@@ -4,7 +4,7 @@
 #include "TestUtils.h"
 
 #include "Melaphyre/Core/Log.h"
-#include "Melaphyre/Scene/ComponentRegistration.h"
+#include "Melaphyre/Engine/Engine.h"
 
 #include <chrono>
 #include <cstdio>
@@ -72,12 +72,21 @@ int main(int argc, char** argv)
 	logSpecification.ConsoleOutput = false;
 	logSpecification.FileOutput = false;
 	Melaphyre::Log::Init(logSpecification);
-	Melaphyre::RegisterAllComponents();
+	// No OS devices and no GPU by default: GPU tests create their own headless device.
+	Melaphyre::EngineSpecification engine;
+	engine.Headless = true;
+	engine.Graphics = false;
+	if (Melaphyre::Result<void> initialized = Melaphyre::Engine::Initialize(engine); initialized.IsError())
+	{
+		std::fprintf(stderr, "Engine initialization failed: %s\n", initialized.GetError().c_str());
+		return 1;
+	}
 
 	doctest::Context context;
 	context.applyCommandLine(argc, argv);
 	const int result = context.run();
 
+	Melaphyre::Engine::Shutdown();
 	Melaphyre::Log::Shutdown();
 	return result;
 }

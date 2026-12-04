@@ -2,7 +2,7 @@
 
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/CommandLine.h"
-#include "Melaphyre/Scene/ComponentRegistration.h"
+#include "Melaphyre/Engine/Engine.h"
 
 namespace Melaphyre {
 
@@ -12,6 +12,9 @@ namespace Melaphyre {
 		explicit EditorApplication(const ApplicationSpecification& specification)
 			: Application(specification)
 		{
+			EngineSpecification engine;
+			engine.Headless = specification.Headless;
+			PushLayer<EngineLayer>(engine);
 			PushLayer<EditorLayer>();
 		}
 	};
@@ -25,7 +28,6 @@ namespace Melaphyre {
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
 			return { nullptr, *exitCode };
 
-		RegisterAllComponents();
 		return { CreateScope<EditorApplication>(specification), 0 };
 	}
 

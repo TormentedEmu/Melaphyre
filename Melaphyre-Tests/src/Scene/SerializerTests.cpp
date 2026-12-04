@@ -1,0 +1,336 @@
+#include <doctest/doctest.h>
+
+#include "TestUtils.h"
+
+#include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Prefab.h"
+#include "Melaphyre/Scene/SceneSerializer.h"
+
+#include <nlohmann/json.hpp>
+
+using namespace Melaphyre;
+
+namespace {
+
+	class PathResolver : public IAssetReferenceResolver
+	{
+	public:
+		std::optional<AssetHandle> Resolve(std::string_view reference, AssetType) const override
+		{
+			if (reference == "Builtin/Cube")
+				return AssetHandle(1);
+			if (reference == "Assets/Materials/Wood.mat")
+				return AssetHandle(5000);
+			return std::nullopt;
+		}
+	};
+
+	// A scene that uses every user-facing component with non-default values.
+	Ref<Scene> BuildFullScene()
+	{
+		Ref<Scene> scene = CreateRef<Scene>("Everything");
+		Entity camera = scene->CreateEntity("Main Camera");
+		camera.GetComponent<EntityInfoComponent>().Tag = "MainCamera";
+		camera.GetTransform().Translation = { 0, 2, 8 };
+		camera.GetTransform().SetRotationEuler({ -10, 0, 0 });
+		auto& cameraComponent = camera.AddComponent<CameraComponent>();
+		cameraComponent.FieldOfView = 70.0f;
+		cameraComponent.Projection = ProjectionType::Orthographic;
+		camera.AddComponent<AudioListenerComponent>().Volume = 0.8f;
+		camera.AddComponent<PostProcessComponent>().Tonemapper = TonemapperType::AgX;
+
+		Entity sun = scene->CreateEntity("Sun");
+		sun.AddComponent<LightComponent>().Intensity = 3.5f;
+		sun.AddComponent<SkyLightComponent>().Environment = UUID(31);
+
+		Entity crate = scene->CreateEntity("Crate");
+		crate.GetTransform().Scale = { 1, 2, 0.5f };
+		auto& renderer = crate.AddComponent<MeshRendererComponent>();
+		renderer.Mesh = UUID(1);
+		renderer.Materials = { UUID(5000), UUID(0) };
+		crate.AddComponent<BoxColliderComponent>().Size = { 1, 2, 0.5f };
+		auto& rigidbody = crate.AddComponent<RigidbodyComponent>();
+		rigidbody.Mass = 12.5f;
+		rigidbody.FreezeRotation = glm::bvec3(true, false, true);
+		crate.AddComponent<AudioSourceComponent>().Loop = true;
+
+		Entity child = scene->CreateEntity("Handle", crate);
+		child.AddComponent<SphereColliderComponent>().Radius = 0.25f;
+		child.AddComponent<CapsuleColliderComponent>().Height = 1.5f;
+		child.AddComponent<MeshColliderComponent>().Convex = true;
+		child.AddComponent<CharacterControllerComponent>().StepHeight = 0.4f;
+		child.AddComponent<TextRendererComponent>().Text = "Hello: \"world\"\nline 2";
+
+		ScriptEntry script;
+		script.Script = UUID(777);
+		script.Properties.Set("speed", Value::Float(4.5));
+		script.Properties.Set("target", Value::Entity(child.GetUUID()));
+		script.Properties.Set("name", Value::String("42"));
+		crate.AddComponent<ScriptComponent>().Scripts.push_back(script);
+
+		PrefabInstanceComponent& instance = child.AddComponent<PrefabInstanceComponent>();
+		instance.Prefab = UUID(88);
+		instance.SourceEntity = UUID(99);
+		return scene;
+	}
+
+}
+
+TEST_SUITE("Serialization")
+{
+	TEST_CASE("SceneSerializer: every component round-trips and re-saving is byte-identical")
+	{
+		Ref<Scene> scene = BuildFullScene();
+		const std::string first = SceneSerializer::Serialize(*scene);
+
+		std::vector<std::string> warnings;
+		SceneLoadOptions options;
+		options.Warnings = &warnings;
+		Result<Ref<Scene>> loaded = SceneSerializer::Deserialize(first, options);
+		REQUIRE_MESSAGE(loaded.IsOk(), (loaded.IsOk() ? "" : loaded.GetError()));
+		CHECK(warnings.empty());
+		CHECK(SceneSerializer::Serialize(**loaded) == first);
+
+		Ref<Scene> scene2 = *loaded;
+		Entity crate = scene2->FindEntityByName("Crate");
+		REQUIRE(crate);
+		CHECK(crate.GetComponent<RigidbodyComponent>().Mass == 12.5f);
+		CHECK(crate.GetComponent<RigidbodyComponent>().FreezeRotation == glm::bvec3(true, false, true));
+		CHECK(crate.GetComponent<MeshRendererComponent>().Materials == std::vector<AssetHandle>{ UUID(5000), UUID(0) });
+		Entity handle = scene2->FindEntityByName("Handle");
+		REQUIRE(handle);
+		CHECK(handle.GetParent() == crate);
+		CHECK(handle.GetComponent<TextRendererComponent>().Text == "Hello: \"world\"\nline 2");
+		const Value& properties = crate.GetComponent<ScriptComponent>().Scripts[0].Properties;
+		Result<UUID> target = Reflection::FieldTraits<UUID>::FromValue(*properties.Find("target"));
+		REQUIRE(target.IsOk());
+		CHECK(*target == handle.GetUUID());
+		CHECK(properties.Find("name")->GetString() == "42");
+		CHECK(scene2->FindEntityByName("Main Camera").GetComponent<CameraComponent>().Projection == ProjectionType::Orthographic);
+
+		// Every user-facing component appears in the test scene.
+		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		{
+			if (!info->IsSerialized())
+				continue;
+			const bool present = info->Name == "ID" || first.find(info->Name + ":") != std::string::npos;
+			CHECK_MESSAGE(present, "missing component " << info->Name);
+		}
+	}
+
+	TEST_CASE("SceneSerializer: files are human-readable YAML")
+	{
+		Scene scene("Readable");
+		Entity entity = scene.CreateEntityWithUUID(UUID(1234), "Lamp");
+		entity.AddComponent<LightComponent>().Type = LightType::Spot;
+		entity.GetTransform().SetRotationEuler({ 90, 0, 0 });
+		const std::string text = SceneSerializer::Serialize(scene);
+		CHECK(text.find("FileVersion: 1") != std::string::npos);
+		CHECK(text.find("Scene: Readable") != std::string::npos);
+		CHECK(text.find("Entity: 1234") != std::string::npos);
+		CHECK(text.find("Type: Spot") != std::string::npos);
+		CHECK(text.find("Rotation: [90, 0, 0]") != std::string::npos);
+		CHECK(text.find("WorldTransform") == std::string::npos);
+	}
+
+	TEST_CASE("SceneSerializer: hand-written files with paths and partial components load")
+	{
+		const char* yaml = R"(FileVersion: 1
+Scene: Authored
+Entities:
+  - Entity: 10
+    EntityInfo: { Name: Floor }
+    Transform: { Translation: [0, -1, 0], Rotation: [0, 45, 0], Scale: [20, 1, 20] }
+    MeshRenderer: { Mesh: Builtin/Cube, Materials: [Assets/Materials/Wood.mat] }
+    BoxCollider: {}
+  - Entity: 11
+    EntityInfo: { Name: Lamp }
+    Relationship: { Parent: 10 }
+    Light: { Type: Point, Color: [1, 0.5, 0], Range: 25 }
+)";
+		PathResolver resolver;
+		SceneLoadOptions options;
+		options.Resolver = &resolver;
+		Result<Ref<Scene>> scene = SceneSerializer::Deserialize(yaml, options);
+		REQUIRE_MESSAGE(scene.IsOk(), (scene.IsOk() ? "" : scene.GetError()));
+		Entity floor = (*scene)->FindEntityByName("Floor");
+		REQUIRE(floor);
+		CHECK(floor.GetComponent<MeshRendererComponent>().Mesh == UUID(1));
+		CHECK(floor.GetComponent<MeshRendererComponent>().Materials == std::vector<AssetHandle>{ UUID(5000) });
+		CHECK(floor.GetComponent<BoxColliderComponent>().Size == glm::vec3(1.0f));
+		CHECK(floor.GetTransform().GetRotationEuler() == glm::vec3(0, 45, 0));
+		Entity lamp = (*scene)->FindEntityByName("Lamp");
+		CHECK(lamp.GetParent() == floor); // the missing Children list was rebuilt from Parent
+		CHECK(lamp.GetComponent<LightComponent>().Type == LightType::Point);
+		CHECK(lamp.GetComponent<LightComponent>().Range == 25.0f);
+	}
+
+	TEST_CASE("SceneSerializer: unknown data warns, malformed data fails")
+	{
+		std::vector<std::string> warnings;
+		SceneLoadOptions options;
+		options.Warnings = &warnings;
+
+		Result<Ref<Scene>> tolerant = SceneSerializer::Deserialize(R"(FileVersion: 1
+Scene: S
+Entities:
+  - Entity: 1
+    EntityInfo: { Name: A, Mood: happy }
+    Teleporter: { Range: 5 }
+    Relationship: { Parent: 999 }
+)",
+			options);
+		REQUIRE(tolerant.IsOk());
+		CHECK(warnings.size() == 3); // unknown field, unknown component, missing parent
+		CHECK((*tolerant)->GetRootEntities().size() == 1);
+
+		CHECK(SceneSerializer::Deserialize("Scene: [unclosed").IsError());
+		CHECK(SceneSerializer::Deserialize("Hello: world").IsError());
+		CHECK(SceneSerializer::Deserialize("FileVersion: 99\nScene: Future\n").IsError());
+		Result<Ref<Scene>> badField = SceneSerializer::Deserialize("FileVersion: 1\nScene: S\nEntities:\n  - Entity: 1\n    Light: { Intensity: bright }\n");
+		REQUIRE(badField.IsError());
+		CHECK(badField.GetError().find("Light.Intensity") != std::string::npos);
+		CHECK(SceneSerializer::Deserialize("FileVersion: 1\nScene: S\nEntities:\n  - Entity: 1\n  - Entity: 1\n").IsError());
+		CHECK(SceneSerializer::Deserialize("FileVersion: 1\nScene: S\nEntities:\n  - Entity: 0\n").IsError());
+	}
+
+	TEST_CASE("SceneSerializer: hierarchy cycles in files are broken, not followed")
+	{
+		std::vector<std::string> warnings;
+		SceneLoadOptions options;
+		options.Warnings = &warnings;
+		Result<Ref<Scene>> scene = SceneSerializer::Deserialize(R"(FileVersion: 1
+Scene: Cycle
+Entities:
+  - Entity: 1
+    Relationship: { Parent: 2, Children: [2] }
+  - Entity: 2
+    Relationship: { Parent: 1, Children: [1] }
+)",
+			options);
+		REQUIRE(scene.IsOk());
+		CHECK_FALSE(warnings.empty());
+		CHECK((*scene)->GetEntitiesInHierarchyOrder().size() == 2);
+	}
+
+	TEST_CASE("SceneSerializer: files on disk")
+	{
+		Tests::TemporaryDirectory directory;
+		Ref<Scene> scene = BuildFullScene();
+		const std::filesystem::path path = directory / "Level.scene";
+		REQUIRE(SceneSerializer::SaveToFile(*scene, path).IsOk());
+		Result<Ref<Scene>> loaded = SceneSerializer::LoadFromFile(path);
+		REQUIRE(loaded.IsOk());
+		CHECK((*loaded)->GetEntityCount() == scene->GetEntityCount());
+		Result<Ref<Scene>> missing = SceneSerializer::LoadFromFile(directory / "Missing.scene");
+		CHECK(missing.IsError());
+	}
+
+	TEST_CASE("SceneSerializer: prefab files")
+	{
+		Ref<Scene> scene = BuildFullScene();
+		Ref<Prefab> prefab = Prefab::CreateFromEntity(scene->FindEntityByName("Crate"));
+		REQUIRE(prefab);
+		const std::string text = SceneSerializer::SerializePrefab(*prefab);
+		CHECK(text.find("Prefab: Crate") != std::string::npos);
+
+		Result<Ref<Prefab>> loaded = SceneSerializer::DeserializePrefab(text);
+		REQUIRE(loaded.IsOk());
+		CHECK((*loaded)->GetRootEntity().GetName() == "Crate");
+		CHECK(SceneSerializer::SerializePrefab(**loaded) == text);
+
+		CHECK(SceneSerializer::DeserializePrefab("FileVersion: 1\nPrefab: Two\nEntities:\n  - Entity: 1\n  - Entity: 2\n").IsError());
+		CHECK(SceneSerializer::DeserializePrefab(SceneSerializer::Serialize(*scene)).IsError());
+	}
+
+	TEST_CASE("SceneSerializer: JSON views and patches for remote control")
+	{
+		Scene scene;
+		Entity entity = scene.CreateEntity("Lamp");
+		entity.AddComponent<LightComponent>();
+		const ComponentInfo& light = *ComponentRegistry::Find("Light");
+
+		nlohmann::json json = SceneSerializer::EntityToJson(entity);
+		CHECK(json["name"] == "Lamp");
+		CHECK(json["id"].is_string());
+		CHECK(json["components"]["Light"]["Type"] == "Directional");
+
+		REQUIRE(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json::parse(R"({"Intensity": 4, "Color": [1, 0, 0], "Type": "Spot"})")).IsOk());
+		CHECK(entity.GetComponent<LightComponent>().Intensity == 4.0f);
+		CHECK(entity.GetComponent<LightComponent>().Type == LightType::Spot);
+
+		// A bad field rejects the whole patch.
+		Result<void> bad = SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json::parse(R"({"Intensity": 9, "Color": "red"})"));
+		CHECK(bad.IsError());
+		CHECK(entity.GetComponent<LightComponent>().Intensity == 4.0f);
+		CHECK(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json::parse(R"({"Nope": 1})")).IsError());
+		CHECK(SceneSerializer::ApplyComponentJson(entity, *ComponentRegistry::Find("Rigidbody"), nlohmann::json::object()).IsError());
+		CHECK(SceneSerializer::ApplyComponentJson(entity, *ComponentRegistry::Find("ID"), nlohmann::json::parse(R"({"ID": "5"})")).IsError());
+	}
+}
+
+TEST_SUITE("Project")
+{
+	TEST_CASE("Project: settings round-trip")
+	{
+		ProjectSettings settings;
+		settings.Name = "Tetris";
+		settings.StartScene = "Assets/Scenes/Main.scene";
+		settings.Player.Width = 800;
+		settings.Player.Fullscreen = true;
+		settings.Physics.Gravity = { 0, -20, 0 };
+		settings.Physics.FixedTimestep = 0.02f;
+		settings.Physics.LayerNames[8] = "Blocks";
+		settings.Physics.SetLayersCollide(8, 5, false);
+		settings.Tags.push_back("Block");
+
+		const std::string text = ProjectSerializer::Serialize(settings);
+		std::vector<std::string> warnings;
+		Result<ProjectSettings> loaded = ProjectSerializer::Deserialize(text, &warnings);
+		REQUIRE_MESSAGE(loaded.IsOk(), (loaded.IsOk() ? "" : loaded.GetError()));
+		CHECK(warnings.empty());
+		CHECK(loaded->Name == "Tetris");
+		CHECK(loaded->StartScene == std::filesystem::path("Assets/Scenes/Main.scene"));
+		CHECK(loaded->Player.Width == 800);
+		CHECK(loaded->Player.Fullscreen);
+		CHECK(loaded->Physics.Gravity == glm::vec3(0, -20, 0));
+		CHECK(loaded->Physics.FixedTimestep == doctest::Approx(0.02f));
+		CHECK(loaded->Physics.FindLayer("Blocks") == 8u);
+		CHECK_FALSE(loaded->Physics.LayersCollide(5, 8));
+		CHECK(loaded->Physics.LayersCollide(5, 5));
+		CHECK(std::find(loaded->Tags.begin(), loaded->Tags.end(), "Block") != loaded->Tags.end());
+		CHECK(ProjectSerializer::Serialize(*loaded) == text);
+	}
+
+	TEST_CASE("Project: invalid files are rejected with a reason")
+	{
+		CHECK(ProjectSerializer::Deserialize("Name: x").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPhysics: { FixedTimestep: 0 }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { Width: wide }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, AssetDirectory: /abs }").IsError());
+		CHECK(ProjectSerializer::Deserialize("FileVersion: 7\nProject: { Name: x }").IsError());
+	}
+
+	TEST_CASE("Project: create, load and the active project")
+	{
+		Tests::TemporaryDirectory directory;
+		Result<Ref<Project>> created = Project::Create(directory.GetPath(), "MyGame");
+		REQUIRE_MESSAGE(created.IsOk(), (created.IsOk() ? "" : created.GetError()));
+		CHECK(std::filesystem::is_directory((*created)->GetAssetDirectory()));
+		CHECK(std::filesystem::is_directory((*created)->GetLibraryDirectory()));
+		CHECK(Project::Create(directory.GetPath(), "MyGame").IsError());
+		CHECK(Project::Create(directory.GetPath(), "Bad/Name").IsError());
+
+		Result<Ref<Project>> loaded = Project::Load(directory.GetPath());
+		REQUIRE(loaded.IsOk());
+		CHECK((*loaded)->GetSettings().Name == "MyGame");
+		CHECK(Project::Load((*created)->GetProjectFile()).IsOk());
+
+		Project::SetActive(*loaded);
+		CHECK(Project::GetActive() == *loaded);
+		Project::SetActive(nullptr);
+		CHECK_FALSE(Project::GetActive());
+	}
+}

@@ -1,0 +1,108 @@
+#include "mppch.h"
+#include "Melaphyre/Scene/ComponentRegistration.h"
+
+#include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
+
+namespace Melaphyre {
+
+	namespace {
+
+		Value GetMaterials(const MeshRendererComponent& component)
+		{
+			ValueArray materials;
+			materials.reserve(component.Materials.size());
+			for (AssetHandle material : component.Materials)
+				materials.push_back(Value::Asset(material, AssetType::Material));
+			return Value::Array(std::move(materials));
+		}
+
+		Result<void> SetMaterials(MeshRendererComponent& component, const Value& value)
+		{
+			if (value.GetType() != ValueType::Array)
+				return Error("expected an array of material references");
+			std::vector<AssetHandle> materials;
+			materials.reserve(value.GetArray().size());
+			for (const Value& element : value.GetArray())
+			{
+				const bool wrongType = element.GetType() == ValueType::Asset && element.GetAsset().Handle != 0 && element.GetAsset().Type != AssetType::None && element.GetAsset().Type != AssetType::Material;
+				if (wrongType)
+					return Error("expected Material assets, got a {}", AssetTypeToString(element.GetAsset().Type));
+				Result<UUID> material = Reflection::FieldTraits<UUID>::FromValue(element);
+				if (material.IsError())
+					return Error(material.GetError());
+				materials.push_back(*material);
+			}
+			component.Materials = std::move(materials);
+			return {};
+		}
+
+	}
+
+	void RegisterRenderingComponents()
+	{
+		{
+			ComponentBuilder<CameraComponent> builder("Camera", "Rendering", "Renders the scene; the active primary camera with the highest depth drives the Game view.");
+			builder.Field("Primary", &CameraComponent::Primary);
+			builder.Field("Projection", &CameraComponent::Projection).Enum({ "Perspective", "Orthographic" });
+			builder.Field("FieldOfView", &CameraComponent::FieldOfView).Range(1.0, 179.0).Tooltip("Vertical field of view in degrees");
+			builder.Field("OrthographicSize", &CameraComponent::OrthographicSize).Range(0.001, 100000.0).Tooltip("Half of the view height in world units");
+			builder.Field("NearClip", &CameraComponent::NearClip).Range(0.0001, 100000.0);
+			builder.Field("FarClip", &CameraComponent::FarClip).Range(0.001, 10000000.0);
+			builder.Field("ClearMode", &CameraComponent::ClearMode).Enum({ "Skybox", "SolidColor" });
+			builder.Field("BackgroundColor", &CameraComponent::BackgroundColor).Color();
+			builder.Field("Depth", &CameraComponent::Depth).Tooltip("Among primary cameras, the highest depth renders the Game view");
+			builder.Register();
+		}
+		{
+			ComponentBuilder<LightComponent> builder("Light", "Lighting", "A directional, point or spot light.");
+			builder.Field("Type", &LightComponent::Type).Enum({ "Directional", "Point", "Spot" });
+			builder.Field("Color", &LightComponent::Color).Color();
+			builder.Field("Intensity", &LightComponent::Intensity).Range(0.0, 1000000.0);
+			builder.Field("Range", &LightComponent::Range).Range(0.001, 100000.0).Tooltip("Point and spot lights: distance where the light fades out");
+			builder.Field("InnerConeAngle", &LightComponent::InnerConeAngle).Range(0.0, 179.0).Tooltip("Spot lights: full-intensity cone angle in degrees");
+			builder.Field("OuterConeAngle", &LightComponent::OuterConeAngle).Range(0.0, 179.0).Tooltip("Spot lights: cone angle where the light reaches zero, in degrees");
+			builder.Field("CastShadows", &LightComponent::CastShadows);
+			builder.Field("ShadowSoftness", &LightComponent::ShadowSoftness).Range(0.0, 100.0).Tooltip("Light size for soft (PCSS) shadows");
+			builder.Field("ShadowBias", &LightComponent::ShadowBias).Range(0.0, 1.0).Step(0.0001);
+			builder.Field("ShadowNormalBias", &LightComponent::ShadowNormalBias).Range(0.0, 1.0).Step(0.001);
+			builder.Register();
+		}
+		{
+			ComponentBuilder<MeshRendererComponent> builder("MeshRenderer", "Rendering", "Draws a mesh with one material per submesh.");
+			builder.DisplayName("Mesh Renderer");
+			builder.Field("Mesh", &MeshRendererComponent::Mesh).Asset(AssetType::StaticMesh);
+			builder.Property("Materials", ValueType::Array, GetMaterials, SetMaterials).Asset(AssetType::Material);
+			builder.Field("CastShadows", &MeshRendererComponent::CastShadows);
+			builder.Field("ReceiveShadows", &MeshRendererComponent::ReceiveShadows);
+			builder.Register();
+		}
+		{
+			ComponentBuilder<SkyLightComponent> builder("SkyLight", "Lighting", "Image-based lighting and skybox from an HDR environment.");
+			builder.DisplayName("Sky Light");
+			builder.Field("Environment", &SkyLightComponent::Environment).Asset(AssetType::EnvironmentMap);
+			builder.Field("Intensity", &SkyLightComponent::Intensity).Range(0.0, 100000.0);
+			builder.Field("Rotation", &SkyLightComponent::Rotation).Range(-360.0, 360.0).Tooltip("Rotation about +Y in degrees");
+			builder.Field("ShowSkybox", &SkyLightComponent::ShowSkybox);
+			builder.Field("SkyboxBlur", &SkyLightComponent::SkyboxBlur).Range(0.0, 1.0);
+			builder.Register();
+		}
+		{
+			ComponentBuilder<PostProcessComponent> builder("PostProcess", "Rendering", "Exposure, tonemapping, bloom, ambient occlusion and anti-aliasing.");
+			builder.DisplayName("Post Process");
+			builder.Field("Exposure", &PostProcessComponent::Exposure).Range(-16.0, 16.0).Tooltip("Exposure compensation in EV");
+			builder.Field("AutoExposure", &PostProcessComponent::AutoExposure);
+			builder.Field("Tonemapper", &PostProcessComponent::Tonemapper).Enum({ "ACES", "AgX", "PBRNeutral", "Reinhard", "None" });
+			builder.Field("BloomEnabled", &PostProcessComponent::BloomEnabled);
+			builder.Field("BloomIntensity", &PostProcessComponent::BloomIntensity).Range(0.0, 1.0);
+			builder.Field("BloomThreshold", &PostProcessComponent::BloomThreshold).Range(0.0, 100.0);
+			builder.Field("SSAOEnabled", &PostProcessComponent::SSAOEnabled).DisplayName("SSAO Enabled");
+			builder.Field("SSAORadius", &PostProcessComponent::SSAORadius).DisplayName("SSAO Radius").Range(0.01, 10.0);
+			builder.Field("SSAOIntensity", &PostProcessComponent::SSAOIntensity).DisplayName("SSAO Intensity").Range(0.0, 4.0);
+			builder.Field("FXAAEnabled", &PostProcessComponent::FXAAEnabled).DisplayName("FXAA Enabled");
+			builder.Field("Gamma", &PostProcessComponent::Gamma).Range(1.0, 3.0);
+			builder.Register();
+		}
+	}
+
+}

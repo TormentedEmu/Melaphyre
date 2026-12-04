@@ -1,0 +1,69 @@
+# Melaphyre: the core engine static library.
+
+set(MP_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+mp_glob_sources(MP_ENGINE_SOURCES
+	"${MP_ENGINE_SOURCE_DIR}/Melaphyre"
+	"${MP_ENGINE_SOURCE_DIR}/Platform/GLFW")
+if(WIN32)
+	mp_glob_sources(MP_ENGINE_PLATFORM_SOURCES "${MP_ENGINE_SOURCE_DIR}/Platform/Windows")
+else()
+	mp_glob_sources(MP_ENGINE_PLATFORM_SOURCES "${MP_ENGINE_SOURCE_DIR}/Platform/Posix")
+endif()
+
+configure_file("${MP_ROOT_DIR}/cmake/Version.h.in" "${PROJECT_BINARY_DIR}/generated/Melaphyre/Core/Version.h" @ONLY)
+
+add_library(Melaphyre STATIC
+	"${MP_ENGINE_SOURCE_DIR}/Melaphyre.h"
+	"${MP_ENGINE_SOURCE_DIR}/mppch.h"
+	"${MP_ENGINE_SOURCE_DIR}/mppch.cpp"
+	${MP_ENGINE_SOURCES}
+	${MP_ENGINE_PLATFORM_SOURCES})
+mp_configure_target(Melaphyre FOLDER "Engine" SOURCE_ROOT "${MP_ENGINE_SOURCE_DIR}")
+target_precompile_headers(Melaphyre PRIVATE "${MP_ENGINE_SOURCE_DIR}/mppch.h")
+
+target_include_directories(Melaphyre PUBLIC
+	"${MP_ENGINE_SOURCE_DIR}"
+	"${PROJECT_BINARY_DIR}/generated")
+
+target_compile_definitions(Melaphyre
+	PUBLIC
+		$<$<CONFIG:Debug>:MP_DEBUG>
+		$<$<CONFIG:Release>:MP_RELEASE>
+		$<$<CONFIG:Dist>:MP_DIST>
+		$<$<AND:$<BOOL:${MP_ENABLE_PROFILING}>,$<NOT:$<CONFIG:Dist>>>:MP_ENABLE_PROFILING>
+	PRIVATE
+		"$<$<PLATFORM_ID:Windows>:WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE>")
+
+# The language settings below are requirements of the engine headers (for example __VA_OPT__ in
+# Assert.h needs the conforming MSVC preprocessor), so every consumer inherits them.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+	target_compile_options(Melaphyre PUBLIC /utf-8 /Zc:__cplusplus /Zc:preprocessor)
+endif()
+
+target_link_libraries(Melaphyre
+	PUBLIC
+		glm
+		spdlog
+		EnTT
+		yaml-cpp
+		nlohmann_json
+		Jolt
+		sol2
+		imgui
+		nvrhi
+	PRIVATE
+		glfw
+		Vulkan::Headers
+		nvrhi_vk
+		stb
+		cgltf
+		miniaudio
+		mikktspace)
+
+if(WIN32)
+	# Winsock (TcpListener/TcpStream) and the shell (RevealInFileBrowser, OpenURL).
+	target_link_libraries(Melaphyre PRIVATE ws2_32 shell32 ole32)
+endif()
+
+mp_add_resource_staging(Melaphyre-EngineResources SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Resources")

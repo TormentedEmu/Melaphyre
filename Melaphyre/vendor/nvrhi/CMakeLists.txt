@@ -73,7 +73,9 @@ if (NVRHI_BUILD_SHARED)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
-if (MSVC)
+# Melaphyre local change: only impose these flags when NVRHI is the top-level project, so the
+# embedding project controls warnings (see Melaphyre/vendor/README.md).
+if (MSVC AND PROJECT_IS_TOP_LEVEL)
     string(REGEX REPLACE "/W[0-4]\\s*" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
     string(APPEND CMAKE_CXX_FLAGS " /W4")
     if (NOT (CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
@@ -229,8 +231,9 @@ set(src_common
     src/common/utils.cpp
     src/common/aftermath.cpp)
 
-if(MSVC)
-    set(misc_common 
+# Melaphyre local change: tools/ is not vendored, so only list the natvis file when it exists.
+if(MSVC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/nvrhi.natvis")
+    set(misc_common
         tools/nvrhi.natvis)
 else()
     set(misc_common "")

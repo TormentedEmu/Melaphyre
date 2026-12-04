@@ -1,0 +1,231 @@
+# Third-party libraries (see README.md for versions, licenses and local changes).
+#
+# Every library is a target built with warnings disabled, filed under the "Vendor" IDE folder, with
+# its include directories exposed as SYSTEM. Upstream build scripts are used where they integrate
+# cleanly (GLFW, Vulkan-Headers, NVRHI, Jolt, spdlog); the others get small targets defined here.
+
+include(MelaphyreVendor)
+
+set(MP_VENDOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# --- GLFW: windows, input, gamepads and Vulkan surfaces ------------------------------------------
+# On Linux GLFW keeps its defaults: both the X11 and the Wayland backends are built.
+mp_vendor_option(GLFW_BUILD_DOCS OFF)
+mp_vendor_option(GLFW_BUILD_EXAMPLES OFF)
+mp_vendor_option(GLFW_BUILD_TESTS OFF)
+mp_vendor_option(GLFW_INSTALL OFF)
+mp_vendor_option(GLFW_LIBRARY_TYPE STATIC)
+add_subdirectory(glfw)
+mp_configure_vendor_target(glfw update_mappings)
+
+# --- Vulkan-Headers and NVRHI (Vulkan backend only) ----------------------------------------------
+mp_vendor_option(VULKAN_HEADERS_ENABLE_TESTS OFF)
+mp_vendor_option(VULKAN_HEADERS_ENABLE_INSTALL OFF)
+mp_vendor_option(VULKAN_HEADERS_ENABLE_MODULE OFF)
+add_subdirectory(Vulkan-Headers)
+mp_configure_vendor_target(Vulkan-Headers)
+
+mp_vendor_option(NVRHI_BUILD_SHARED OFF)
+mp_vendor_option(NVRHI_BUILD_TESTS OFF)
+mp_vendor_option(NVRHI_INSTALL OFF)
+mp_vendor_option(NVRHI_WITH_VULKAN ON)
+mp_vendor_option(NVRHI_WITH_DX12 OFF)
+mp_vendor_option(NVRHI_WITH_NVAPI OFF)
+mp_vendor_option(NVRHI_WITH_RTXMU OFF)
+mp_vendor_option(NVRHI_WITH_AFTERMATH OFF)
+mp_vendor_option(NVRHI_FETCH_VULKAN_HEADERS OFF)
+add_subdirectory(nvrhi)
+mp_configure_vendor_target(nvrhi nvrhi_vk)
+
+# --- Jolt Physics --------------------------------------------------------------------------------
+# Jolt's Build/CMakeLists.txt adds samples, tests and the viewer only when it is the top-level
+# project. Its RTTI, exception and floating-point flags are directory-scoped add_compile_options(),
+# so they stay inside Jolt; its PUBLIC compile definitions reach every target that links Jolt.
+mp_vendor_option(JPH_BUILD_SHARED_LIBS OFF)
+mp_vendor_option(DOUBLE_PRECISION OFF)
+mp_vendor_option(INTERPROCEDURAL_OPTIMIZATION OFF)
+mp_vendor_option(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF)
+mp_vendor_option(ENABLE_ALL_WARNINGS OFF)
+mp_vendor_option(ENABLE_INSTALL OFF)
+mp_vendor_option(ENABLE_OBJECT_STREAM OFF)
+mp_vendor_option(GENERATE_DEBUG_SYMBOLS OFF) # Debug information follows the engine configuration.
+mp_vendor_option(OVERRIDE_CXX_FLAGS OFF)     # Use the engine's optimization flags in every configuration.
+mp_vendor_option(JPH_USE_DX12 OFF)           # No GPU compute (hair simulation) backends.
+mp_vendor_option(JPH_USE_VK OFF)
+mp_vendor_option(JPH_USE_MTL OFF)
+mp_vendor_option(JPH_USE_CPU_COMPUTE OFF)
+# Instruction-set baseline for distributed games: x86-64-v2 (SSE4.2 and POPCNT, every x86-64 CPU
+# since 2009). AVX, AVX2, FMA, F16C, LZCNT and TZCNT would exclude CPUs that are still in use.
+# ARM64 builds always use NEON. See README.md.
+mp_vendor_option(USE_SSE4_1 ON)
+mp_vendor_option(USE_SSE4_2 ON)
+mp_vendor_option(USE_AVX OFF)
+mp_vendor_option(USE_AVX2 OFF)
+mp_vendor_option(USE_AVX512 OFF)
+mp_vendor_option(USE_LZCNT OFF)
+mp_vendor_option(USE_TZCNT OFF)
+mp_vendor_option(USE_F16C OFF)
+mp_vendor_option(USE_FMADD OFF)
+add_subdirectory(JoltPhysics/Build Jolt)
+mp_configure_vendor_target(Jolt)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT CMAKE_GENERATOR MATCHES "^Visual Studio"
+		AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
+	# Jolt.cmake emits its instruction-set definitions for MSVC only under Visual Studio generators
+	# (it checks CMAKE_VS_PLATFORM_NAME). Add the same definitions for Ninja so the library and its
+	# consumers agree on the baseline above. MSVC needs no /arch flag for SSE4.2 intrinsics.
+	target_compile_definitions(Jolt PUBLIC JPH_USE_SSE4_1 JPH_USE_SSE4_2)
+endif()
+
+# --- glm -----------------------------------------------------------------------------------------
+add_library(glm INTERFACE)
+add_library(glm::glm ALIAS glm)
+target_include_directories(glm INTERFACE "${MP_VENDOR_DIR}/glm")
+target_compile_definitions(glm INTERFACE GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
+mp_configure_vendor_target(glm)
+
+# --- Lua, compiled as C++ ------------------------------------------------------------------------
+# Compiled as C++ so lua_error() throws a C++ exception instead of calling longjmp(): destructors of
+# C++ frames between a Lua error and its pcall run. lua.c (the standalone interpreter) is excluded.
+# Platform configuration for an embedded, sandboxed runtime:
+#   - LUA_USE_POSIX on Linux and macOS: thread-safe localtime_r/gmtime_r for os.date and mkstemp.
+#   - No LUA_USE_DLOPEN: native C modules can never be loaded. Windows keeps luaconf.h's default
+#     LUA_USE_WINDOWS (it also selects 64-bit integers); the sandbox never opens the package library,
+#     so its DLL loader is unreachable.
+#   - LUA_USE_APICHECK in Debug builds: C API misuse (for example by bindings) asserts.
+set(MP_LUA_SOURCES
+	lapi.c lauxlib.c lbaselib.c lcode.c lcorolib.c lctype.c ldblib.c ldebug.c ldo.c ldump.c lfunc.c
+	lgc.c linit.c liolib.c llex.c lmathlib.c lmem.c loadlib.c lobject.c lopcodes.c loslib.c lparser.c
+	lstate.c lstring.c lstrlib.c ltable.c ltablib.c ltm.c lundump.c lutf8lib.c lvm.c lzio.c)
+list(TRANSFORM MP_LUA_SOURCES PREPEND "${MP_VENDOR_DIR}/lua/")
+add_library(lua STATIC ${MP_LUA_SOURCES})
+set_source_files_properties(${MP_LUA_SOURCES} PROPERTIES LANGUAGE CXX)
+target_include_directories(lua PUBLIC "${MP_VENDOR_DIR}/lua")
+target_compile_definitions(lua PRIVATE
+	$<$<CONFIG:Debug>:LUA_USE_APICHECK>
+	$<$<OR:$<PLATFORM_ID:Linux>,$<PLATFORM_ID:Darwin>>:LUA_USE_POSIX>)
+mp_configure_vendor_target(lua)
+
+# --- sol2 ----------------------------------------------------------------------------------------
+# SOL_USING_CXX_LUA: Lua headers have C++ linkage (see above). SOL_EXCEPTIONS_SAFE_PROPAGATION: Lua
+# is compiled as C++, so C++ exceptions and Lua errors may unwind through Lua frames.
+# SOL_ALL_SAFETIES_ON: type-checked stack access, usertypes and function arguments.
+add_library(sol2 INTERFACE)
+add_library(sol2::sol2 ALIAS sol2)
+target_include_directories(sol2 INTERFACE "${MP_VENDOR_DIR}/sol2/include")
+target_compile_definitions(sol2 INTERFACE SOL_USING_CXX_LUA=1 SOL_EXCEPTIONS_SAFE_PROPAGATION=1 SOL_ALL_SAFETIES_ON=1)
+target_link_libraries(sol2 INTERFACE lua)
+mp_configure_vendor_target(sol2)
+
+# --- EnTT ----------------------------------------------------------------------------------------
+add_library(EnTT INTERFACE)
+add_library(EnTT::EnTT ALIAS EnTT)
+target_include_directories(EnTT INTERFACE "${MP_VENDOR_DIR}/entt/single_include")
+mp_configure_vendor_target(EnTT)
+
+# --- Dear ImGui (core, GLFW platform backend, imgui_stdlib) --------------------------------------
+add_library(imgui STATIC
+	"${MP_VENDOR_DIR}/imgui/imgui.cpp"
+	"${MP_VENDOR_DIR}/imgui/imgui_demo.cpp"
+	"${MP_VENDOR_DIR}/imgui/imgui_draw.cpp"
+	"${MP_VENDOR_DIR}/imgui/imgui_tables.cpp"
+	"${MP_VENDOR_DIR}/imgui/imgui_widgets.cpp"
+	"${MP_VENDOR_DIR}/imgui/backends/imgui_impl_glfw.cpp"
+	"${MP_VENDOR_DIR}/imgui/misc/cpp/imgui_stdlib.cpp")
+target_include_directories(imgui PUBLIC
+	"${MP_VENDOR_DIR}/imgui"
+	"${MP_VENDOR_DIR}/imgui/backends"
+	"${MP_VENDOR_DIR}/imgui/misc/cpp")
+# imgui_impl_glfw.h only forward-declares GLFW types, so GLFW is a private dependency.
+target_link_libraries(imgui PRIVATE glfw)
+mp_configure_vendor_target(imgui)
+
+# --- ImGuizmo ------------------------------------------------------------------------------------
+add_library(ImGuizmo STATIC "${MP_VENDOR_DIR}/ImGuizmo/src/ImGuizmo.cpp")
+target_include_directories(ImGuizmo PUBLIC "${MP_VENDOR_DIR}/ImGuizmo/src")
+target_link_libraries(ImGuizmo PUBLIC imgui)
+mp_configure_vendor_target(ImGuizmo)
+
+# --- yaml-cpp ------------------------------------------------------------------------------------
+# Built here rather than through its own CMakeLists.txt, which includes CTest (dashboard targets)
+# and hard-codes MSVC warning flags. The library sources are src/*.cpp; src/contrib (the graph
+# builder) is not compiled. Static library, so YAML_CPP_STATIC_DEFINE is a usage requirement.
+file(GLOB MP_YAML_CPP_SOURCES CONFIGURE_DEPENDS "${MP_VENDOR_DIR}/yaml-cpp/src/*.cpp")
+add_library(yaml-cpp STATIC ${MP_YAML_CPP_SOURCES})
+add_library(yaml-cpp::yaml-cpp ALIAS yaml-cpp)
+target_include_directories(yaml-cpp
+	PUBLIC "${MP_VENDOR_DIR}/yaml-cpp/include"
+	PRIVATE "${MP_VENDOR_DIR}/yaml-cpp/src")
+target_compile_definitions(yaml-cpp PUBLIC YAML_CPP_STATIC_DEFINE)
+mp_configure_vendor_target(yaml-cpp)
+
+# --- spdlog (compiled library with its bundled fmt) ----------------------------------------------
+mp_vendor_option(SPDLOG_BUILD_SHARED OFF)
+mp_vendor_option(SPDLOG_BUILD_EXAMPLE OFF)
+mp_vendor_option(SPDLOG_BUILD_EXAMPLE_HO OFF)
+mp_vendor_option(SPDLOG_BUILD_TESTS OFF)
+mp_vendor_option(SPDLOG_BUILD_TESTS_HO OFF)
+mp_vendor_option(SPDLOG_BUILD_BENCH OFF)
+mp_vendor_option(SPDLOG_BUILD_WARNINGS OFF)
+mp_vendor_option(SPDLOG_INSTALL OFF)
+mp_vendor_option(SPDLOG_FMT_EXTERNAL OFF)
+mp_vendor_option(SPDLOG_FMT_EXTERNAL_HO OFF)
+mp_vendor_option(SPDLOG_USE_STD_FORMAT OFF)
+if(WIN32)
+	# UTF-16 file names (log files in user directories with non-ASCII names) and UTF-8 to UTF-16
+	# conversion for console output.
+	mp_vendor_option(SPDLOG_WCHAR_FILENAMES ON)
+	mp_vendor_option(SPDLOG_WCHAR_CONSOLE ON)
+endif()
+add_subdirectory(spdlog)
+mp_configure_vendor_target(spdlog spdlog_header_only)
+
+# --- stb: image load/write, TrueType, rectangle packing ------------------------------------------
+add_library(stb STATIC "${MP_VENDOR_DIR}/Implementation/StbImplementation.c")
+target_include_directories(stb PUBLIC "${MP_VENDOR_DIR}/stb")
+# File names passed to stbi_load() and stbi_write_*() are UTF-8 on Windows too.
+target_compile_definitions(stb PRIVATE STBI_WINDOWS_UTF8 STBIW_WINDOWS_UTF8)
+mp_configure_vendor_target(stb)
+
+# --- cgltf ---------------------------------------------------------------------------------------
+add_library(cgltf STATIC "${MP_VENDOR_DIR}/Implementation/CgltfImplementation.c")
+target_include_directories(cgltf PUBLIC "${MP_VENDOR_DIR}/cgltf")
+mp_configure_vendor_target(cgltf)
+
+# --- miniaudio (with stb_vorbis for Ogg Vorbis) --------------------------------------------------
+add_library(miniaudio STATIC "${MP_VENDOR_DIR}/Implementation/MiniaudioImplementation.c")
+target_include_directories(miniaudio PUBLIC "${MP_VENDOR_DIR}/miniaudio")
+if(UNIX)
+	find_package(Threads REQUIRED)
+	target_link_libraries(miniaudio PUBLIC Threads::Threads m ${CMAKE_DL_LIBS})
+endif()
+mp_configure_vendor_target(miniaudio)
+
+# --- MikkTSpace ----------------------------------------------------------------------------------
+add_library(mikktspace STATIC "${MP_VENDOR_DIR}/MikkTSpace/mikktspace.c")
+target_include_directories(mikktspace PUBLIC "${MP_VENDOR_DIR}/MikkTSpace")
+if(UNIX)
+	target_link_libraries(mikktspace PUBLIC m)
+endif()
+mp_configure_vendor_target(mikktspace)
+
+# --- doctest (header-only) and its CTest discovery script -----------------------------------------
+add_library(doctest INTERFACE)
+add_library(doctest::doctest ALIAS doctest)
+target_include_directories(doctest INTERFACE "${MP_VENDOR_DIR}/doctest")
+mp_configure_vendor_target(doctest)
+# Makes include(doctest) and doctest_discover_tests() available to the test targets.
+list(APPEND CMAKE_MODULE_PATH "${MP_VENDOR_DIR}/doctest/scripts/cmake")
+set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH}" PARENT_SCOPE)
+
+# --- nlohmann/json -------------------------------------------------------------------------------
+# Implicit conversions are disabled (as planned upstream for 4.0): values are read with get<T>().
+add_library(nlohmann_json INTERFACE)
+add_library(nlohmann_json::nlohmann_json ALIAS nlohmann_json)
+target_include_directories(nlohmann_json INTERFACE "${MP_VENDOR_DIR}/json/single_include")
+target_compile_definitions(nlohmann_json INTERFACE JSON_USE_IMPLICIT_CONVERSIONS=0)
+mp_configure_vendor_target(nlohmann_json)
+
+# --- IconFontCppHeaders --------------------------------------------------------------------------
+add_library(IconFontCppHeaders INTERFACE)
+target_include_directories(IconFontCppHeaders INTERFACE "${MP_VENDOR_DIR}/IconFontCppHeaders")
+mp_configure_vendor_target(IconFontCppHeaders)

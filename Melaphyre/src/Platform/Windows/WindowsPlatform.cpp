@@ -1,0 +1,185 @@
+#include "mppch.h"
+#include "Melaphyre/Core/Platform.h"
+
+#include "Melaphyre/Core/StringUtils.h"
+#include "Platform/Windows/WindowsUtils.h"
+
+#include <Windows.h>
+#include <ShlObj.h>
+#include <shellapi.h>
+
+#include <cstdlib>
+
+namespace Melaphyre {
+
+	namespace {
+
+		// Initializes COM on the calling thread for the duration of a shell call.
+		class ScopedComInitialization
+		{
+		public:
+			ScopedComInitialization()
+				: m_Result(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))
+			{
+			}
+
+			~ScopedComInitialization()
+			{
+				// RPC_E_CHANGED_MODE: the thread already uses another apartment model, which works
+				// for these calls too, and must not be uninitialized by us.
+				if (SUCCEEDED(m_Result))
+					CoUninitialize();
+			}
+
+			ScopedComInitialization(const ScopedComInitialization&) = delete;
+			ScopedComInitialization& operator=(const ScopedComInitialization&) = delete;
+		private:
+			HRESULT m_Result;
+		};
+
+		bool IsValidEnvironmentName(std::string_view name)
+		{
+			return !name.empty() && name.find('=') == std::string_view::npos && name.find('\0') == std::string_view::npos;
+		}
+
+		bool HasAllowedURLScheme(std::string_view url)
+		{
+			for (std::string_view scheme : { std::string_view("http://"), std::string_view("https://"), std::string_view("mailto:") })
+			{
+				if (url.size() > scheme.size() && StringUtils::EqualsIgnoreCase(url.substr(0, scheme.size()), scheme))
+					return true;
+			}
+			return false;
+		}
+
+	}
+
+	uint64_t Platform::GetTimeNanoseconds()
+	{
+		static const uint64_t s_Frequency = [] {
+			LARGE_INTEGER frequency;
+			QueryPerformanceFrequency(&frequency);
+			return static_cast<uint64_t>(frequency.QuadPart);
+		}();
+
+		LARGE_INTEGER counter;
+		QueryPerformanceCounter(&counter);
+		const uint64_t ticks = static_cast<uint64_t>(counter.QuadPart);
+		// Whole seconds and the remainder separately, so the multiplication cannot overflow.
+		return (ticks / s_Frequency) * 1'000'000'000ull + (ticks % s_Frequency) * 1'000'000'000ull / s_Frequency;
+	}
+
+	std::optional<std::string> Platform::GetEnv(std::string_view name)
+	{
+		if (!IsValidEnvironmentName(name))
+			return std::nullopt;
+
+		const std::wstring wideName = Unicode::ToWide(name);
+		std::wstring value(64, L'\0');
+		while (true)
+		{
+			SetLastError(ERROR_SUCCESS);
+			const DWORD length = GetEnvironmentVariableW(wideName.c_str(), value.data(), static_cast<DWORD>(value.size()));
+			if (length == 0)
+			{
+				if (GetLastError() == ERROR_ENVVAR_NOT_FOUND)
+					return std::nullopt;
+				return std::string();
+			}
+			if (length < value.size())
+			{
+				value.resize(length);
+				return Unicode::ToUTF8(value);
+			}
+			// Too small: `length` is the required size including the terminator.
+			value.resize(length);
+		}
+	}
+
+	Result<void> Platform::SetEnv(std::string_view name, std::string_view value)
+	{
+		if (!IsValidEnvironmentName(name))
+			return Error("Invalid environment variable name '{}'", name);
+		if (value.find('\0') != std::string_view::npos)
+			return Error("The value of environment variable '{}' contains a null character", name);
+
+		const std::wstring wideName = Unicode::ToWide(name);
+		const std::wstring wideValue = Unicode::ToWide(value);
+		// _wputenv_s keeps the C runtime's copy of the environment (getenv) in sync with the process
+		// environment; it cannot represent empty values, which SetEnvironmentVariableW then sets.
+		if (!wideValue.empty())
+		{
+			if (const errno_t error = _wputenv_s(wideName.c_str(), wideValue.c_str()); error != 0)
+				return Error("Cannot set environment variable '{}': {}", name, std::generic_category().message(error));
+			return {};
+		}
+
+		// Drop any previous value from the C runtime's copy first, so getenv() is not left stale.
+		_wputenv_s(wideName.c_str(), L"");
+		if (SetEnvironmentVariableW(wideName.c_str(), L"") == FALSE)
+			return Error("Cannot set environment variable '{}': {}", name, Windows::FormatLastError());
+		return {};
+	}
+
+	Result<void> Platform::UnsetEnv(std::string_view name)
+	{
+		if (!IsValidEnvironmentName(name))
+			return Error("Invalid environment variable name '{}'", name);
+
+		const std::wstring wideName = Unicode::ToWide(name);
+		if (const errno_t error = _wputenv_s(wideName.c_str(), L""); error != 0)
+			return Error("Cannot remove environment variable '{}': {}", name, std::generic_category().message(error));
+		// An empty value set by SetEnv() exists only in the process environment.
+		if (SetEnvironmentVariableW(wideName.c_str(), nullptr) == FALSE && GetLastError() != ERROR_ENVVAR_NOT_FOUND)
+			return Error("Cannot remove environment variable '{}': {}", name, Windows::FormatLastError());
+		return {};
+	}
+
+	Result<void> Platform::OpenURL(std::string_view url)
+	{
+		// Only web and mail links: the shell would also "open" (run) programs and documents.
+		if (!HasAllowedURLScheme(url))
+			return Error("Refusing to open '{}': only http, https and mailto URLs are allowed", url);
+
+		ScopedComInitialization com;
+		const std::wstring wideURL = Unicode::ToWide(url);
+		const HINSTANCE result = ShellExecuteW(nullptr, L"open", wideURL.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+		// ShellExecuteW returns a value greater than 32 on success.
+		if (reinterpret_cast<INT_PTR>(result) <= 32)
+			return Error("Cannot open '{}': {}", url, Windows::FormatLastError());
+		return {};
+	}
+
+	Result<void> Platform::RevealInFileBrowser(const std::filesystem::path& path)
+	{
+		std::error_code error;
+		const std::filesystem::path absolutePath = std::filesystem::absolute(path, error);
+		if (error || !std::filesystem::exists(absolutePath, error))
+			return Error("Cannot reveal '{}': it does not exist", path);
+
+		ScopedComInitialization com;
+		PIDLIST_ABSOLUTE item = ILCreateFromPathW(absolutePath.c_str());
+		if (!item)
+			return Error("Cannot reveal '{}': the shell does not recognize the path", path);
+
+		const HRESULT result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+		ILFree(item);
+		if (FAILED(result))
+			return Error("Cannot reveal '{}': {}", path, Windows::FormatError(static_cast<DWORD>(result)));
+		return {};
+	}
+
+	bool Platform::IsDebuggerAttached()
+	{
+		return IsDebuggerPresent() != FALSE;
+	}
+
+	void Platform::Abort()
+	{
+		// No "abort() has been called" message box and no Windows Error Reporting dialog: the
+		// reason has been logged, and automated runs must never hang on UI.
+		_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+		std::abort();
+	}
+
+}

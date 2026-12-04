@@ -82,14 +82,17 @@ function(mp_configure_target target)
 endfunction()
 
 # Settings for every Melaphyre executable: the Windows application manifest (UTF-8 code page, long
-# paths), a PDB for Release builds, and the Visual Studio debugger working directory.
+# paths), a PDB for Release builds, an 8 MiB main-thread stack, and the Visual Studio debugger working
+# directory. The stack matches Linux and macOS: Lua scripts run on the main thread and may nest up to
+# LUAI_MAXCCALLS (200) C calls, which overflows Windows' default 1 MiB in Debug builds
+# (Docs/Design/Scripting.md §6.2).
 #   mp_configure_executable(<target>)
 function(mp_configure_executable target)
 	if(WIN32)
 		target_sources(${target} PRIVATE "${MP_ROOT_DIR}/Melaphyre/src/Platform/Windows/Melaphyre.manifest")
 	endif()
 	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-		target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF>")
+		target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF>" /STACK:8388608)
 	endif()
 	set_target_properties(${target} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>")
 endfunction()

@@ -361,11 +361,39 @@ camera), Play/Pause/Stop/PlayOneShot, pause with scene pause, stop at runtime st
 
 ### 4.11 Scripting — Lua (`Melaphyre/Scripting`)
 
-Lua 5.4 (compiled as C++) with sol2. One `lua_State` per running scene (fresh state each
-Play, so runs are reproducible). Sandboxed: base, math, string, table, coroutine, utf8;
-no `io`, `os` except `os.time`/`os.clock`/`os.date`, `require` resolves only inside the
-project's `Assets/`. Script errors are logged with file:line and stack trace, and the failing
-behaviour instance is disabled — the engine never crashes on script errors.
+Lua 5.4 (compiled as C++, so Lua errors unwind C++ frames) with sol2 for bindings. The
+implementation design is `Docs/Design/Scripting.md`; the script-facing reference is
+`Docs/ScriptingAPI.md`.
+
+- **One sandboxed `lua_State` per running scene** (`ScriptSystem`, an `ISceneSystem` registered as
+  "Scripting" with order -100, so scripts' fixed update runs before physics). It is created when the
+  first script needs it and closed at `OnRuntimeStop`: every Play starts fresh. A per-state memory
+  cap and a per-call instruction budget (`ScriptSettings`) turn runaway scripts into script errors.
+- **Sandbox**: scripts never see the real globals (sol2 keeps internals there). Each chunk gets its
+  own environment falling through to a whitelisted `Sandbox` table: base functions, `coroutine`,
+  `string` (no `dump`), `table`, `math`, `utf8`, `os.time/clock/date` (C89 formats). No `io`,
+  `debug`, `package`; `load` is text-only; `require` is the engine's own and resolves only
+  `Assets/…/*.lua` through the script asset provider (case-exact). Engine namespaces and types are
+  read-only with locked metatables. A fixed string-hash seed (`vendor/Implementation/LuaUserConfig.h`)
+  makes `pairs` order reproducible; `math.random` is seeded per scene and the seed is logged.
+- **Errors** are `ScriptError { Message, File, Line, Traceback, Context }` with full chunk paths. An
+  error faults only the instance it ran for (no further callbacks, coroutines stopped, one log line);
+  the engine never aborts. Every engine→Lua call is protected; bindings never let C++ exceptions or
+  Lua errors escape.
+- **Script sources** come from `IScriptAssetProvider` (`ScriptEngine::SetAssetProvider`): handle →
+  `{ Path, Source }`, path → handle, prefabs for `Scene.Instantiate`, and change notifications that
+  drive hot reload (`ScriptDefinitionCache`: edit-mode schemas and errors per script, re-evaluated
+  with every script that requires a changed one; playing scenes keep their version until the next
+  Play). Tests use `InMemoryScriptAssetProvider`; the asset manager provides the real one.
+- **Extension point**: modules add Lua bindings with `ScriptEngine::AddBindingModule({ name,
+  Register(LuaApiBinder&) })`; each new state runs them after the built-in API. Component methods
+  need no Lua code at all: `MethodInfo`s registered in reflection appear on component proxies.
+- **API registry**: every binding goes through `LuaApiBinder`, which binds with sol2 or the C API and
+  records signature, description and coverage ids. From it the tests generate
+  `Melaphyre/Resources/Scripting/melaphyre.d.lua` (LuaLS annotations) and the reference section of
+  `Docs/ScriptingAPI.md`, check that both are current, check that the bound surface matches the
+  registry, and **fail if any function or property is not exercised** by the Lua tests in
+  `Melaphyre-Tests/Lua/` (a describe/it/expect harness run inside a playing scene).
 
 A script returns a behaviour table (Unity's MonoBehaviour):
 
@@ -388,34 +416,36 @@ function Player:OnEnable() end
 function Player:OnDisable() end
 function Player:OnDestroy() end
 function Player:OnCollisionEnter(collision) end   -- collision.entity, .point, .normal, .impulse
+function Player:OnCollisionStay(collision) end
 function Player:OnCollisionExit(collision) end
 function Player:OnTriggerEnter(other) end
+function Player:OnTriggerStay(other) end
 function Player:OnTriggerExit(other) end
 
 return Player
 ```
 
-`self.entity`, `self.transform` are set before `OnCreate`; properties are copied into `self`.
+`self.entity`, `self.transform` are set before `OnCreate`; properties are copied into `self`
+(numbers are Float unless declared `Int`; the Inspector orders them by `order`, then by name).
+Overrides stored in `ScriptComponent.Scripts[i].Properties` are converted to the declared types
+(`ScriptPropertySchema::CoerceOverride`, also used by the Inspector and remote control). Use
+`self:IsEnabled()/SetEnabled()` (no `enabled` field).
 
-API surface (namespaces PascalCase, functions PascalCase, properties camelCase):
-`Vec2/Vec3/Vec4/Quat/Color` (operators, swizzle-free fields, static helpers), `Mathf`,
-`Time`, `Input` (+ `Key`, `MouseButton`, `GamepadButton`, `GamepadAxis` enums,
-`GetAxis("Horizontal"|"Vertical")`), `Debug` (`Log`, `LogWarning`, `LogError`, `DrawLine`,
-`DrawRay`, `DrawWireBox`, `DrawWireSphere`), `Scene` (`CreateEntity`, `Instantiate`,
-`FindEntityByName`, `FindEntitiesWithTag`, `GetEntityByID`, `Load`), `Entity` (identity,
-active, hierarchy, `GetComponent`/`AddComponent`/`HasComponent`/`RemoveComponent`,
-`GetScript`, `AddScript`, `SendMessage`, `Destroy(delay)`), components (every reflected field
-generically, plus methods such as `Rigidbody:AddForce`, `AudioSource:Play`,
-`Transform:LookAt`), `Physics` (raycasts, overlaps, gravity), `Audio` (`PlayOneShot`,
-`masterVolume`), `Camera` (`main`, `ScreenToWorldRay`, `WorldToScreenPoint`), `Assets`
-(`Load`, `CreateMaterial`), `Material` (all PBR parameters), `Screen`, `Application`
-(`Quit`, `isEditor`, `platform`), `Prefs` (persistent key/value store per project),
-coroutines (`self:StartCoroutine(fn)`, `Coroutine.WaitForSeconds/WaitForFrames/WaitUntil`),
-`Plugins.Call(name, ...)` (functions exported by C# plugins).
-
-`Docs/ScriptingAPI.md` is the reference, and `Melaphyre/Resources/Scripting/melaphyre.d.lua`
-holds LuaLS/EmmyLua annotations for editor autocompletion. A test enumerates the bound API and
-**fails if any function or property has no test** in `Melaphyre-Tests/Lua/`.
+API surface (namespaces PascalCase and called with `.`, functions PascalCase, properties camelCase):
+`Vec2/Vec3/Vec4/Quat/Color` (operators, static helpers and constants), `Mathf`, `Time`, `Input`
+(`GetKey/GetKeyDown/GetKeyUp`, mouse, gamepads, `GetAxis("Horizontal"|"Vertical")`, enums `Key`,
+`MouseButton`, `GamepadButton`, `GamepadAxis`), `Debug` (`Log`, `LogWarning`, `LogError`, `DrawLine`,
+`DrawRay`, `DrawWireBox`, `DrawWireSphere` → `ScriptSystem::GetDebugLines()` for the renderer),
+`Scene` (`CreateEntity`, `DestroyEntity`, `Instantiate`, `FindEntityByName`, `FindEntitiesWithTag`,
+`GetEntityByID`, `GetRootEntities`), `Entity` (identity, active, hierarchy, components by name,
+`GetScript`, `AddScript`, `SendMessage`, `Destroy(delay)`), `Transform` (Unity-style world and local
+values, `Translate`, `Rotate`, `LookAt`, point/direction conversions), components (every reflected
+field generically, camelCase, plus `MethodInfo` methods), `Coroutine` waits with
+`self:StartCoroutine`, `Application` (`isEditor`, `platform`, `isPlaying`, `Quit` →
+`ScriptEngine::SetQuitHandler`), `Prefs` (persistent key/value store per project in the user data
+directory), `print` and `require`. Entity and asset IDs are decimal strings (64-bit IDs do not fit
+Lua numbers exactly). Phase 3 adds `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`,
+`Scene.Load` and `Plugins.Call` through binding modules.
 
 ### 4.12 Plugins — C# (`Melaphyre/Plugins`, `Melaphyre-ScriptCore`)
 

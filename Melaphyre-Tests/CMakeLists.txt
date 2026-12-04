@@ -13,6 +13,11 @@ if(TARGET Melaphyre-EditorLib)
 endif()
 # Test data shipped next to the executable.
 target_compile_definitions(Melaphyre-Tests PRIVATE MP_TESTS_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets")
+# Lua API tests read their sources in place (no copy step); the generated-files test compares
+# Melaphyre/Resources/Scripting/melaphyre.d.lua and Docs/ScriptingAPI.md in the source tree.
+target_compile_definitions(Melaphyre-Tests PRIVATE
+	MP_TEST_LUA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Lua"
+	MP_SOURCE_DIR="${MP_ROOT_DIR}")
 add_dependencies(Melaphyre-Tests Melaphyre-EngineResources)
 
 # One CTest entry per doctest test case.

@@ -1,0 +1,16 @@
+describe("Application", function()
+	it("describes the host", function()
+		expect(Application.isEditor):toBe(false)
+		Test.SetEditor(true)
+		expect(Application.isEditor):toBe(true)
+		Test.SetEditor(false)
+		local platform = Application.platform
+		expect(platform == "Windows" or platform == "Linux" or platform == "macOS"):toBe(true)
+		expect(Application.isPlaying):toBe(true)
+	end)
+
+	it("forwards quit requests to the host", function()
+		Application.Quit()
+		expect(Test.QuitRequests()):toBe(1)
+	end)
+end)

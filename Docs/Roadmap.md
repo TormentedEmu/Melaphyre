@@ -21,6 +21,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - 2026-12-05 — Phase 1: build system, Core, reflection, components, scene, serialization, prefabs and
   projects; 91 test cases green in Debug and Release.
 
+- 2026-12-05 — Phase 2 Lua core (`feature/scripting`): sandboxed Lua state per running scene,
+  behaviours with typed Properties and overrides, lifecycle, coroutines, the Phase 2/3 core API
+  (math, Mathf, Time, Input, Debug, Scene, Entity, Transform, generic components and methods,
+  Application, Prefs), the binding extension point, hot reload of definitions, generated LuaLS
+  annotations and `Docs/ScriptingAPI.md`, and the Lua test harness with the API coverage test.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -31,3 +37,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   far; build and test it on Ubuntu 24.04 and macOS before declaring them supported.
 - `Docs/Design/CSharpPlugins.md` is missing (the research run was cut short); write it before the C#
   plugin work starts.
+- Scripting: `Time.unscaledTime`/`unscaledDeltaTime` are derived from the scaled step, so they stop
+  while `Time.timeScale` is 0; `Scene` should report the raw frame time to systems.
+- Scripting: component field writes from Lua go through `FieldInfo::Set` but raise no scene change
+  notification (the scene has no shared "set field" path yet); systems must re-read fields.
+- Scripting: `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`, `Scene.Load`,
+  `Plugins.Call` bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
+  the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
+  settings feeding `ScriptSettings` are Phase 3 integration work.

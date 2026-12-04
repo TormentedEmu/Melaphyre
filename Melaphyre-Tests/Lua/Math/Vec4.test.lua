@@ -1,0 +1,33 @@
+describe("Vec4", function()
+	it("is constructed and has components", function()
+		expect(Vec4()):toEqual(Vec4(0, 0, 0, 0))
+		expect(Vec4(3)):toEqual(Vec4(3, 3, 3, 3))
+		local v = Vec4(1, 2, 3, 4)
+		v.w = 8
+		v.x = 5
+		v.y = 6
+		v.z = 7
+		expect(v):toEqual(Vec4(5, 6, 7, 8))
+		expect(v.w):toBe(8)
+		expect(v.z):toBe(7)
+	end)
+
+	it("has constants, operators and helpers", function()
+		expect(Vec4.zero):toEqual(Vec4(0))
+		expect(Vec4.one):toEqual(Vec4(1))
+		local a = Vec4(1, 2, 3, 4)
+		expect(a + Vec4.one):toEqual(Vec4(2, 3, 4, 5))
+		expect(a - Vec4.one):toEqual(Vec4(0, 1, 2, 3))
+		expect(a * 2):toEqual(Vec4(2, 4, 6, 8))
+		expect(a / 2):toEqual(Vec4(0.5, 1, 1.5, 2))
+		expect(-a):toEqual(Vec4(-1, -2, -3, -4))
+		expect(Vec4.Dot(a, Vec4.one)):toBe(10)
+		expect(Vec4.Lerp(Vec4.zero, a, 0.5)):toBeNear(Vec4(0.5, 1, 1.5, 2))
+		expect(Vec4.Min(a, Vec4(2))):toEqual(Vec4(1, 2, 2, 2))
+		expect(Vec4.Max(a, Vec4(2))):toEqual(Vec4(2, 2, 3, 4))
+		expect(Vec4(3, 0, 4, 0).magnitude):toBeNear(5)
+		expect(Vec4(3, 0, 4, 0).sqrMagnitude):toBeNear(25)
+		expect(Vec4(0, 0, 0, 2).normalized):toEqual(Vec4(0, 0, 0, 1))
+		expect(tostring(Vec4(1, 2, 3, 4))):toBe("Vec4(1, 2, 3, 4)")
+	end)
+end)

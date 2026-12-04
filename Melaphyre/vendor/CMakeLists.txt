@@ -92,6 +92,10 @@ mp_configure_vendor_target(glm)
 #     LUA_USE_WINDOWS (it also selects 64-bit integers); the sandbox never opens the package library,
 #     so its DLL loader is unreachable.
 #   - LUA_USE_APICHECK in Debug builds: C API misuse (for example by bindings) asserts.
+#   - Implementation/LuaUserConfig.h is forced into every Lua source: a fixed string-hash seed (pairs()
+#     order is the same on every run) and the C89 os.date conversions on every OS. Function-like
+#     macros cannot be passed with MSVC's /D, hence the forced include. OBJECT_DEPENDS rebuilds Lua
+#     when it changes (it is not part of the scanned #include graph).
 set(MP_LUA_SOURCES
 	lapi.c lauxlib.c lbaselib.c lcode.c lcorolib.c lctype.c ldblib.c ldebug.c ldo.c ldump.c lfunc.c
 	lgc.c linit.c liolib.c llex.c lmathlib.c lmem.c loadlib.c lobject.c lopcodes.c loslib.c lparser.c
@@ -103,16 +107,24 @@ target_include_directories(lua PUBLIC "${MP_VENDOR_DIR}/lua")
 target_compile_definitions(lua PRIVATE
 	$<$<CONFIG:Debug>:LUA_USE_APICHECK>
 	$<$<OR:$<PLATFORM_ID:Linux>,$<PLATFORM_ID:Darwin>>:LUA_USE_POSIX>)
+set(MP_LUA_USER_CONFIG "${MP_VENDOR_DIR}/Implementation/LuaUserConfig.h")
+target_compile_options(lua PRIVATE
+	$<$<CXX_COMPILER_ID:MSVC>:/FI${MP_LUA_USER_CONFIG}>
+	$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-include;${MP_LUA_USER_CONFIG}>)
+set_property(SOURCE ${MP_LUA_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${MP_LUA_USER_CONFIG}")
 mp_configure_vendor_target(lua)
 
 # --- sol2 ----------------------------------------------------------------------------------------
-# SOL_USING_CXX_LUA: Lua headers have C++ linkage (see above). SOL_EXCEPTIONS_SAFE_PROPAGATION: Lua
-# is compiled as C++, so C++ exceptions and Lua errors may unwind through Lua frames.
-# SOL_ALL_SAFETIES_ON: type-checked stack access, usertypes and function arguments.
+# SOL_USING_CXX_LUA: Lua headers have C++ linkage (see above). SOL_ALL_SAFETIES_ON: type-checked
+# stack access, usertypes and function arguments. SOL_PRINT_ERRORS=0: sol2 never writes to
+# std::cerr; the scripting module logs errors itself. SOL_EXCEPTIONS_SAFE_PROPAGATION must stay off:
+# with Lua compiled as C++ it makes sol2 let C++ exceptions through its trampolines, Lua's catch(...)
+# then loses their message and corrupts the error status (Docs/Design/Scripting.md section 1.1).
+# Every SOL_* macro must be identical in every translation unit, so they live only here.
 add_library(sol2 INTERFACE)
 add_library(sol2::sol2 ALIAS sol2)
 target_include_directories(sol2 INTERFACE "${MP_VENDOR_DIR}/sol2/include")
-target_compile_definitions(sol2 INTERFACE SOL_USING_CXX_LUA=1 SOL_EXCEPTIONS_SAFE_PROPAGATION=1 SOL_ALL_SAFETIES_ON=1)
+target_compile_definitions(sol2 INTERFACE SOL_USING_CXX_LUA=1 SOL_ALL_SAFETIES_ON=1 SOL_PRINT_ERRORS=0)
 target_link_libraries(sol2 INTERFACE lua)
 mp_configure_vendor_target(sol2)
 

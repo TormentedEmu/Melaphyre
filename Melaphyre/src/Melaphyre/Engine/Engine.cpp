@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Scene/ComponentRegistration.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
 
 namespace Melaphyre {
 
@@ -24,6 +25,8 @@ namespace Melaphyre {
 		RegisterAllComponents();
 
 		// Modules initialize here, lower modules first (Docs/Architecture.md §4).
+		if (specification.Scripting)
+			ScriptEngine::Initialize();
 
 		s_Initialized = true;
 		MP_CORE_INFO("Engine initialized (headless: {}, graphics: {}, audio: {}, physics: {}, scripting: {})", specification.Headless, specification.Graphics, specification.Audio, specification.Physics, specification.Scripting);
@@ -36,6 +39,7 @@ namespace Melaphyre {
 			return;
 
 		// Modules shut down here, in reverse order of initialization.
+		ScriptEngine::Shutdown();
 
 		s_Initialized = false;
 	}

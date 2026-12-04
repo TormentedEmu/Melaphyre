@@ -220,6 +220,7 @@ changes.
 | `code-review` | run the pre-commit review over a diff |
 | `add-component` | add a component end to end (struct → reflection → inspector → scripting → tests) |
 | `lua-api` | extend or change the Lua scripting API with docs, annotations and coverage tests |
+| `write-lua-scripts` | write game behaviours in Lua: properties, lifecycle, coroutines, common patterns |
 | `renderer` | add a render pass or shader; render tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
@@ -250,3 +251,25 @@ changes.
 - **Windows process launching**: `SearchPathW(nullptr, ...)` searches the current directory before
   PATH, and `CreateProcessW` runs `.bat`/`.cmd` through `cmd.exe` (arguments re-parsed). Use
   `Process::FindExecutable` (PATH only); batch files are refused.
+- **sol2: `sol::stack::push(L, lambda)` pushes callable userdata, not a function**: use
+  `sol::as_function(...)` (the `LuaApiBinder` does). **MSVC gives every instantiation of one lambda
+  the same demangled name**, and sol2 keys metatables by that name, so different lambdas share (and
+  mix up) metatables: bind named function objects (`LuaBinding::Wrapped<...>`), not lambdas from a
+  template.
+- **sol2 tells instance properties from static ones by the first parameter's type**: put `self`
+  first and `sol::this_state` last in property getters/setters, or sol2 reads `self` from the wrong
+  stack slot ("stack index 3, expected userdata, received no value").
+- **sol2's trampoline did not convert C++ exceptions of bound function pointers** (MSVC): the
+  exception escaped to Lua's `catch (...)`, so `pcall` returned `false` plus a stray stack value.
+  `LuaApiBinder` wraps every callable to turn `std::exception`s into Lua errors itself.
+- **Lua bindings may run on a coroutine thread**: use the `lua_State*` the binding received for
+  everything that touches the caller's stack (`LuaContext::LoadChunk(L, ...)`,
+  `ProtectedInvokeOn(L, ...)`). Using the main state from inside a coroutine pushed values onto the
+  wrong stack (`require` called a table, `SendMessage` hit an API-check abort).
+- **Lua C-call recursion needs a big native stack**: `SendMessage` recursing 98 levels (Lua's
+  `LUAI_MAXCCALLS` limit) overflowed Windows' default 1 MiB main stack in Debug. Executables link with
+  an 8 MiB stack (`mp_configure_executable`); keep deep recursion tests.
+- **`std::clamp(v, lo, hi)` asserts when lo > hi** (MSVC debug): with optional bounds, clamp to each
+  bound separately.
+- **Euler angles have a singularity at ±90° about Y** (`Quat.Euler(0, 90, 0).eulerAngles` is
+  `(-180, 90, 180)`, the same rotation): compare rotations (`Quat.Angle`), not Euler triples.

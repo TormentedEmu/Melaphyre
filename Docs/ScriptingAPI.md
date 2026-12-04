@@ -1,0 +1,811 @@
+# Lua scripting API
+
+Games are scripted in Lua 5.4 (Docs/Architecture.md §4.11). This page explains how scripts work and
+lists the complete API. The reference at the end is **generated** from the engine's API registry,
+together with the LuaLS annotations in `Melaphyre/Resources/Scripting/melaphyre.d.lua` (editor
+autocompletion); a test fails when either is out of date, and another fails when a bound function or
+property is not exercised by a Lua test (`Melaphyre-Tests/Lua/`). How to extend the API: the
+`lua-api` skill. How to write game scripts: the `write-lua-scripts` skill.
+
+## Behaviours
+
+A script file returns a class table; every entry in an entity's `Script` component creates one
+instance of it (Unity's MonoBehaviour). The class name is the file stem (`Player` for
+`Assets/Scripts/Player.lua`).
+
+```lua
+local Player = {}
+
+Player.Properties = {                    -- shown and edited in the Inspector, saved in the scene
+	speed = 5.0,                                         -- Float (plain numbers are always Float)
+	lives = { type = "Int", default = 3, min = 0, max = 9 },
+	jumpImpulse = { default = 6.5, min = 0, max = 20, step = 0.5, tooltip = "Upward impulse" },
+	target = { type = "Entity" },                        -- nil by default
+	tint = Color(1, 0.5, 0, 1),                          -- Color (RGBA)
+	glow = { type = "Color3", default = Color(1, 1, 1) },
+	state = { type = "Enum", values = { "Idle", "Patrol", "Chase" }, default = "Idle" },
+	waypoints = { type = "Array", elementType = "Vec3" },
+	bullet = { type = "Prefab" },                        -- an asset reference (any asset type name)
+	label = { default = "Hero", displayName = "Display Name", category = "UI", order = 1 },
+}
+
+function Player:OnCreate() end                      -- Awake: once, when the entity is first active
+function Player:OnStart() end                       -- before the first update
+function Player:OnUpdate(dt) end                    -- every frame, scaled time
+function Player:OnFixedUpdate(dt) end               -- every fixed step, before physics
+function Player:OnLateUpdate(dt) end                -- after every OnUpdate
+function Player:OnEnable() end
+function Player:OnDisable() end
+function Player:OnDestroy() end
+function Player:OnCollisionEnter(collision) end     -- collision.entity, .point, .normal, .impulse, .relativeVelocity
+function Player:OnCollisionStay(collision) end
+function Player:OnCollisionExit(collision) end
+function Player:OnTriggerEnter(other) end           -- the other Entity
+function Player:OnTriggerStay(other) end
+function Player:OnTriggerExit(other) end
+
+return Player
+```
+
+- `self.entity` and `self.transform` are set before `OnCreate`; every property is a field of `self`.
+- Long-form property keys: `type`, `default`, `min`, `max`, `step`, `tooltip`, `displayName`,
+  `category`, `order`, `hidden`, `readOnly`, `values` (Enum), `elementType` (Array), `assetType`
+  (Asset). Types: `Bool Int Float String Vec2 Vec3 Vec4 Quat Color Color3 Color4 Entity Enum Array
+  Asset` or an asset type name (`Prefab`, `Material`, `Texture2D`, `AudioClip`, ...). Without `type`
+  the type comes from `default`. Invalid declarations stop the class from loading with a message
+  naming the file and the property; unknown long-form keys are warnings.
+- The Inspector lists properties by `order`, then alphabetically (Lua tables keep no declaration
+  order).
+- Values saved in the scene override the defaults and are converted to the declared type (Int and
+  Float, Color3 and Color4, enum names or indices, entity IDs given as numbers or decimal strings).
+  A value that cannot be converted is reported and the default is used; values of properties the
+  script no longer declares are kept in the scene and reported.
+- `self:IsEnabled()` / `self:SetEnabled(enabled)` instead of an `enabled` field. Names reserved for
+  the engine: `entity`, `transform`, `Properties`, the lifecycle names and `StartCoroutine`,
+  `StopCoroutine`, `StopAllCoroutines`, `IsEnabled`, `SetEnabled`.
+- Top-level `local`s of a script are shared by all its instances ("statics").
+- Lifecycle methods are looked up once when the class loads: replacing `Player.OnUpdate` at runtime
+  does not change what the engine calls.
+
+### Order of callbacks
+
+Instances are created when the scene starts, in hierarchy order and then in component order;
+`OnCreate` and `OnEnable` run at once. Per frame: pending `OnStart` calls, then the fixed steps
+(`OnFixedUpdate`, physics, collision callbacks), `OnUpdate`, coroutines, `OnLateUpdate`, and the
+destruction of entities destroyed during the frame (`OnDisable`, `OnDestroy`). Instances created
+during a frame start at the next frame. A destroyed entity's behaviours stop receiving callbacks at
+once. Instances on inactive entities are created when the entity first becomes active;
+deactivating an entity calls `OnDisable` and stops its coroutines. When Play stops, `OnDisable` and
+`OnDestroy` run in reverse creation order, then the scene's Lua state is closed: every Play starts
+fresh.
+
+### Errors
+
+An error in any code running for a behaviour (callbacks, coroutines, `WaitUntil` predicates,
+messages) stops that behaviour only: it gets no further callbacks, its coroutines stop, and one log
+line names the class, callback, entity, file and line, followed by a traceback with full paths. The
+engine never stops because of a script. Endless loops are stopped by an instruction budget per call
+(project setting; 250 million instructions by default), runaway memory by a cap per scene
+(512 MiB by default).
+
+## Coroutines
+
+```lua
+function Player:OnStart()
+	self.blink = self:StartCoroutine(function(times)
+		for i = 1, times do
+			Coroutine.WaitForSeconds(0.25)     -- scaled game time
+		end
+		Coroutine.WaitUntil(function() return self.ready end)
+		Coroutine.WaitForFrames(2)
+		coroutine.yield()                    -- one frame
+	end, 3)
+end
+```
+
+`StartCoroutine` runs the function right away until its first wait and returns an id for
+`StopCoroutine(id)`. Coroutines resume after `OnUpdate`, in start order, never in the frame they
+waited in. They stop when the behaviour fails or is destroyed and when its entity is deactivated
+(`SetEnabled(false)` does not stop them). Waits work only inside coroutines started with
+`StartCoroutine`; inside a coroutine created with Lua's `coroutine.create` they yield to its
+resumer.
+
+## The sandbox
+
+Scripts see the standard functions `assert error getmetatable ipairs next pairs pcall rawequal
+rawget rawlen rawset select setmetatable tonumber tostring type xpcall warn _VERSION`, the libraries
+`coroutine string table math utf8`, `os.time`, `os.clock` and `os.date` (C89 conversions on every
+platform), plus the engine API. There is no `io`, `debug`, `package`, `dofile`, `loadfile` or
+`string.dump`; `load` accepts text only and gives chunks a fresh environment; `collectgarbage`
+accepts `"collect"`, `"count"`, `"step"` and `"isrunning"`; `setmetatable` refuses metatables with
+`__gc` (finalizers would run outside the instruction budget; use `OnDestroy` or `<close>` variables). Each script and module has its own
+global table: assigning a global in one script never changes another. Engine namespaces and types
+are read-only (`Vec3.zero = 1` is an error) and their metatables are locked.
+
+`require("Scripts.Utils")` loads `Assets/Scripts/Utils.lua` or `Assets/Scripts/Utils/init.lua` once
+per scene; names are case-exact on every platform, and a wrong case gets a "did you mean" message.
+
+## Things to know
+
+- **IDs are strings.** Entity and asset IDs are 64-bit and do not fit Lua numbers exactly:
+  `entity.id` is a decimal string, and `Scene.GetEntityByID` takes one.
+- **Values are copies.** `transform.position.x = 5` changes a temporary copy; assign the whole
+  vector: `transform.position = Vec3(5, p.y, p.z)`.
+- **Floats.** Vector components are 32-bit floats: `Vec3(0.1, 0, 0).x` is `0.10000000149012`.
+  Compare with `Mathf.Approximately` or a tolerance.
+- **Angles are degrees** in the API (Euler angles, `Quat.AngleAxis`); `Mathf` trigonometry uses
+  radians. Forward is -Z (`Vec3.forward`).
+- **One Entity value per entity**: `==`, `rawequal` and table keys work. Using a destroyed entity
+  raises "attempt to use a destroyed entity"; `entity.isValid` tells first.
+- **Components** are reached by name: `entity:GetComponent("Light")` gives a proxy with the
+  component's fields in camelCase (`intensity`, `fieldOfView`, `ssaoEnabled`) and its methods
+  (`source:Play()`). Enums read and write as names. `entity.transform` is the Unity-style
+  `Transform` (world and local values); `entity:GetComponent("Transform")` is the raw component
+  (`translation`, `rotation` as Euler degrees, `scale`), documented as `TransformComponent`.
+  `Script` component data is read-only from scripts: use `entity:AddScript` and `SetEnabled`.
+- **Namespaces** (`Time`, `Input`, `Scene`, ...) are called with a dot: `Scene.CreateEntity()`.
+- **Determinism.** Time comes from the engine's timestep, the order of every callback is defined,
+  `pairs` over string keys has the same order on every run, and `math.random` is seeded per scene
+  (the seed is logged). Not reproducible: `os.time/os.clock/os.date`, `pairs` over tables keyed by
+  tables, functions or entities, `tostring` of tables, and finalizer timing.
+- **Hot reload** (editor): saving a script re-checks it at once (errors with file and line go to the
+  console) and updates its properties in the Inspector, together with every script that requires
+  it. A scene that is playing keeps the version it started with; the change applies at the next
+  Play.
+
+## API reference
+
+<!-- BEGIN GENERATED API -->
+
+Generated from the engine's API registry (do not edit this section by hand; see the `lua-api` skill).
+
+### Vec2 (class)
+
+A 2D vector of floats (screen positions, UV offsets).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `__call` | constructor | `Vec2(): Vec2`<br>`Vec2(s: number): Vec2`<br>`Vec2(x: number, y: number): Vec2` | Vec2() is (0, 0); Vec2(s) sets both components; Vec2(x, y). |
+| `x` | property | `number` | X component. |
+| `y` | property | `number` | Y component. |
+| `magnitude` | property (read-only) | `number` | Length of the vector. |
+| `sqrMagnitude` | property (read-only) | `number` | Squared length (cheaper than magnitude for comparisons). |
+| `normalized` | property (read-only) | `Vec2` | The vector scaled to length 1 (zero stays zero). |
+| `Dot` | function | `Vec2.Dot(a: Vec2, b: Vec2): number` | Dot product. |
+| `Lerp` | function | `Vec2.Lerp(a: Vec2, b: Vec2, t: number): Vec2` | Linear interpolation from a to b; t is clamped to [0, 1]. |
+| `Min` | function | `Vec2.Min(a: Vec2, b: Vec2): Vec2` | Component-wise minimum. |
+| `Max` | function | `Vec2.Max(a: Vec2, b: Vec2): Vec2` | Component-wise maximum. |
+| `__add` | operator | `__add(other: Vec2): Vec2` | Component-wise sum. |
+| `__sub` | operator | `__sub(other: Vec2): Vec2` | Component-wise difference. |
+| `__mul` | operator | `__mul(other: number): Vec2`<br>`__mul(other: Vec2): Vec2` | Scales by a number (on either side) or multiplies component-wise. |
+| `__div` | operator | `__div(other: number): Vec2`<br>`__div(other: Vec2): Vec2` | Divides by a number or component-wise. |
+| `__unm` | operator | `__unm(): Vec2` | Negation. |
+| `__eq` | operator | `__eq(other: Vec2): boolean` | Exact component-wise equality. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Vec2(1, 1)". |
+| `zero` | constant | `Vec2` | (0, 0). |
+| `one` | constant | `Vec2` | (1, 1). |
+| `up` | constant | `Vec2` | (0, 1). |
+| `down` | constant | `Vec2` | (0, -1). |
+| `left` | constant | `Vec2` | (-1, 0). |
+| `right` | constant | `Vec2` | (1, 0). |
+| `Distance` | function | `Vec2.Distance(a: Vec2, b: Vec2): number` | Distance between two points. |
+| `Angle` | function | `Vec2.Angle(from: Vec2, to: Vec2): number` | Unsigned angle between two vectors in degrees (0 if either is zero). |
+
+### Vec3 (class)
+
+A 3D vector of floats: positions, directions, scales, Euler angles in degrees.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `__call` | constructor | `Vec3(): Vec3`<br>`Vec3(s: number): Vec3`<br>`Vec3(x: number, y: number, z: number): Vec3` | Vec3() is (0, 0, 0); Vec3(s) sets all components; Vec3(x, y, z). |
+| `x` | property | `number` | X component. |
+| `y` | property | `number` | Y component. |
+| `z` | property | `number` | Z component. |
+| `magnitude` | property (read-only) | `number` | Length of the vector. |
+| `sqrMagnitude` | property (read-only) | `number` | Squared length (cheaper than magnitude for comparisons). |
+| `normalized` | property (read-only) | `Vec3` | The vector scaled to length 1 (zero stays zero). |
+| `Dot` | function | `Vec3.Dot(a: Vec3, b: Vec3): number` | Dot product. |
+| `Lerp` | function | `Vec3.Lerp(a: Vec3, b: Vec3, t: number): Vec3` | Linear interpolation from a to b; t is clamped to [0, 1]. |
+| `Min` | function | `Vec3.Min(a: Vec3, b: Vec3): Vec3` | Component-wise minimum. |
+| `Max` | function | `Vec3.Max(a: Vec3, b: Vec3): Vec3` | Component-wise maximum. |
+| `__add` | operator | `__add(other: Vec3): Vec3` | Component-wise sum. |
+| `__sub` | operator | `__sub(other: Vec3): Vec3` | Component-wise difference. |
+| `__mul` | operator | `__mul(other: number): Vec3`<br>`__mul(other: Vec3): Vec3` | Scales by a number (on either side) or multiplies component-wise. |
+| `__div` | operator | `__div(other: number): Vec3`<br>`__div(other: Vec3): Vec3` | Divides by a number or component-wise. |
+| `__unm` | operator | `__unm(): Vec3` | Negation. |
+| `__eq` | operator | `__eq(other: Vec3): boolean` | Exact component-wise equality. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Vec3(1, 1, 1)". |
+| `zero` | constant | `Vec3` | (0, 0, 0). |
+| `one` | constant | `Vec3` | (1, 1, 1). |
+| `up` | constant | `Vec3` | (0, 1, 0). |
+| `down` | constant | `Vec3` | (0, -1, 0). |
+| `left` | constant | `Vec3` | (-1, 0, 0). |
+| `right` | constant | `Vec3` | (1, 0, 0). |
+| `forward` | constant | `Vec3` | (0, 0, -1): the engine's forward direction. |
+| `back` | constant | `Vec3` | (0, 0, 1). |
+| `Cross` | function | `Vec3.Cross(a: Vec3, b: Vec3): Vec3` | Cross product (right-handed). |
+| `Distance` | function | `Vec3.Distance(a: Vec3, b: Vec3): number` | Distance between two points. |
+| `Angle` | function | `Vec3.Angle(from: Vec3, to: Vec3): number` | Unsigned angle between two vectors in degrees (0 if either is zero). |
+| `Project` | function | `Vec3.Project(vector: Vec3, onNormal: Vec3): Vec3` | Projection of vector onto onNormal (zero for a zero normal). |
+| `Reflect` | function | `Vec3.Reflect(direction: Vec3, normal: Vec3): Vec3` | Reflects a direction off the plane with the given (unit) normal. |
+| `MoveTowards` | function | `Vec3.MoveTowards(current: Vec3, target: Vec3, maxDistanceDelta: number): Vec3` | Moves current towards target by at most maxDistanceDelta. |
+
+### Vec4 (class)
+
+A 4D vector of floats.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `__call` | constructor | `Vec4(): Vec4`<br>`Vec4(s: number): Vec4`<br>`Vec4(x: number, y: number, z: number, w: number): Vec4` | Vec4() is (0, 0, 0, 0); Vec4(s) sets all components; Vec4(x, y, z, w). |
+| `x` | property | `number` | X component. |
+| `y` | property | `number` | Y component. |
+| `z` | property | `number` | Z component. |
+| `w` | property | `number` | W component. |
+| `magnitude` | property (read-only) | `number` | Length of the vector. |
+| `sqrMagnitude` | property (read-only) | `number` | Squared length (cheaper than magnitude for comparisons). |
+| `normalized` | property (read-only) | `Vec4` | The vector scaled to length 1 (zero stays zero). |
+| `Dot` | function | `Vec4.Dot(a: Vec4, b: Vec4): number` | Dot product. |
+| `Lerp` | function | `Vec4.Lerp(a: Vec4, b: Vec4, t: number): Vec4` | Linear interpolation from a to b; t is clamped to [0, 1]. |
+| `Min` | function | `Vec4.Min(a: Vec4, b: Vec4): Vec4` | Component-wise minimum. |
+| `Max` | function | `Vec4.Max(a: Vec4, b: Vec4): Vec4` | Component-wise maximum. |
+| `__add` | operator | `__add(other: Vec4): Vec4` | Component-wise sum. |
+| `__sub` | operator | `__sub(other: Vec4): Vec4` | Component-wise difference. |
+| `__mul` | operator | `__mul(other: number): Vec4`<br>`__mul(other: Vec4): Vec4` | Scales by a number (on either side) or multiplies component-wise. |
+| `__div` | operator | `__div(other: number): Vec4`<br>`__div(other: Vec4): Vec4` | Divides by a number or component-wise. |
+| `__unm` | operator | `__unm(): Vec4` | Negation. |
+| `__eq` | operator | `__eq(other: Vec4): boolean` | Exact component-wise equality. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Vec4(1, 1, 1, 1)". |
+| `zero` | constant | `Vec4` | (0, 0, 0, 0). |
+| `one` | constant | `Vec4` | (1, 1, 1, 1). |
+
+### Quat (class)
+
+A rotation (unit quaternion). Components are x, y, z, w.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `__call` | constructor | `Quat(): Quat`<br>`Quat(x: number, y: number, z: number, w: number): Quat` | Quat() is the identity; Quat(x, y, z, w) takes the components in that order. |
+| `x` | property | `number` | X component. |
+| `y` | property | `number` | Y component. |
+| `z` | property | `number` | Z component. |
+| `w` | property | `number` | W (scalar) component. |
+| `eulerAngles` | property (read-only) | `Vec3` | The rotation as Euler angles in degrees (X, then Y, then Z about the fixed axes). |
+| `normalized` | property (read-only) | `Quat` | The quaternion scaled to length 1 (identity for zero). |
+| `identity` | constant | `Quat` | No rotation. |
+| `Euler` | function | `Quat.Euler(degrees: Vec3): Quat`<br>`Quat.Euler(x: number, y: number, z: number): Quat` | The rotation from Euler angles in degrees (X, then Y, then Z about the fixed axes). |
+| `AngleAxis` | function | `Quat.AngleAxis(degrees: number, axis: Vec3): Quat` | Rotation by an angle in degrees about an axis (identity for a zero axis). |
+| `LookRotation` | function | `Quat.LookRotation(forward: Vec3, up?: Vec3): Quat` | Rotation whose forward (-Z) points along forward with up as close as possible to the given up (default +Y). |
+| `Slerp` | function | `Quat.Slerp(a: Quat, b: Quat, t: number): Quat` | Spherical interpolation; t is clamped to [0, 1]. |
+| `Lerp` | function | `Quat.Lerp(a: Quat, b: Quat, t: number): Quat` | Normalized linear interpolation along the shorter arc; t is clamped to [0, 1]. |
+| `Inverse` | function | `Quat.Inverse(rotation: Quat): Quat` | The inverse rotation. |
+| `Angle` | function | `Quat.Angle(a: Quat, b: Quat): number` | Angle between two rotations in degrees. |
+| `Dot` | function | `Quat.Dot(a: Quat, b: Quat): number` | Dot product of the components. |
+| `__mul` | operator | `__mul(other: Quat): Quat`<br>`__mul(other: Vec3): Vec3` | Combines rotations (the right one first) or rotates a vector. |
+| `__eq` | operator | `__eq(other: Quat): boolean` | Exact component-wise equality. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Quat(0, 0, 0, 1)". |
+
+### Color (class)
+
+A linear RGBA color with float channels.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `__call` | constructor | `Color(): Color`<br>`Color(r: number, g: number, b: number): Color`<br>`Color(r: number, g: number, b: number, a: number): Color` | Color() is opaque black; alpha defaults to 1. |
+| `r` | property | `number` | Red channel. |
+| `g` | property | `number` | Green channel. |
+| `b` | property | `number` | Blue channel. |
+| `a` | property | `number` | Alpha (1 = opaque). |
+| `white` | constant | `Color` | (1, 1, 1, 1). |
+| `black` | constant | `Color` | (0, 0, 0, 1). |
+| `red` | constant | `Color` | (1, 0, 0, 1). |
+| `green` | constant | `Color` | (0, 1, 0, 1). |
+| `blue` | constant | `Color` | (0, 0, 1, 1). |
+| `yellow` | constant | `Color` | (1, 1, 0, 1). |
+| `cyan` | constant | `Color` | (0, 1, 1, 1). |
+| `magenta` | constant | `Color` | (1, 0, 1, 1). |
+| `gray` | constant | `Color` | (0.5, 0.5, 0.5, 1). |
+| `clear` | constant | `Color` | (0, 0, 0, 0). |
+| `Lerp` | function | `Color.Lerp(a: Color, b: Color, t: number): Color` | Linear interpolation of every channel; t is clamped to [0, 1]. |
+| `__add` | operator | `__add(other: Color): Color` | Channel-wise sum. |
+| `__sub` | operator | `__sub(other: Color): Color` | Channel-wise difference. |
+| `__mul` | operator | `__mul(other: number): Color`<br>`__mul(other: Color): Color` | Scales every channel by a number (on either side) or multiplies channel-wise. |
+| `__eq` | operator | `__eq(other: Color): boolean` | Exact channel-wise equality. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Color(1, 0.5, 0, 1)". |
+
+### Mathf (namespace)
+
+Scalar math helpers (Unity's Mathf). Trigonometry uses radians; angle helpers use degrees.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `pi` | constant | `number` | π. |
+| `infinity` | constant | `number` | Positive infinity. |
+| `negativeInfinity` | constant | `number` | Negative infinity. |
+| `epsilon` | constant | `number` | The smallest float step above zero (1.4e-45, Unity's Mathf.Epsilon). |
+| `deg2Rad` | constant | `number` | Degrees to radians factor (π / 180). |
+| `rad2Deg` | constant | `number` | Radians to degrees factor (180 / π). |
+| `Abs` | function | `Mathf.Abs(value: number): number` | Absolute value. |
+| `Sign` | function | `Mathf.Sign(value: number): number` | 1 for values >= 0, else -1. |
+| `Clamp` | function | `Mathf.Clamp(value: number, min: number, max: number): number` | value limited to [min, max]. |
+| `Clamp01` | function | `Mathf.Clamp01(value: number): number` | value limited to [0, 1]. |
+| `Lerp` | function | `Mathf.Lerp(a: number, b: number, t: number): number` | Linear interpolation; t is clamped to [0, 1]. |
+| `LerpUnclamped` | function | `Mathf.LerpUnclamped(a: number, b: number, t: number): number` | Linear interpolation without clamping t. |
+| `InverseLerp` | function | `Mathf.InverseLerp(a: number, b: number, value: number): number` | Where value lies between a and b, clamped to [0, 1] (0 when a == b). |
+| `LerpAngle` | function | `Mathf.LerpAngle(a: number, b: number, t: number): number` | Interpolates angles in degrees along the shortest way around. |
+| `DeltaAngle` | function | `Mathf.DeltaAngle(current: number, target: number): number` | Shortest difference between two angles in degrees, in (-180, 180]. |
+| `MoveTowards` | function | `Mathf.MoveTowards(current: number, target: number, maxDelta: number): number` | Moves current towards target by at most maxDelta. |
+| `SmoothStep` | function | `Mathf.SmoothStep(from: number, to: number, t: number): number` | Interpolation with smooth ease-in and ease-out; t is clamped to [0, 1]. |
+| `Approximately` | function | `Mathf.Approximately(a: number, b: number): boolean` | True when a and b are equal within float precision. |
+| `Repeat` | function | `Mathf.Repeat(t: number, length: number): number` | Wraps t into [0, length). |
+| `PingPong` | function | `Mathf.PingPong(t: number, length: number): number` | Moves back and forth between 0 and length as t grows. |
+| `Floor` | function | `Mathf.Floor(value: number): number` | Largest whole number <= value. |
+| `Ceil` | function | `Mathf.Ceil(value: number): number` | Smallest whole number >= value. |
+| `Round` | function | `Mathf.Round(value: number): number` | Nearest whole number; halves round to the even neighbour. |
+| `Min` | function | `Mathf.Min(a: number, b: number): number` | The smaller value. |
+| `Max` | function | `Mathf.Max(a: number, b: number): number` | The larger value. |
+| `Sqrt` | function | `Mathf.Sqrt(value: number): number` | Square root. |
+| `Pow` | function | `Mathf.Pow(value: number, exponent: number): number` | value raised to exponent. |
+| `Exp` | function | `Mathf.Exp(value: number): number` | e raised to value. |
+| `Log` | function | `Mathf.Log(value: number, base?: number): number` | Natural logarithm, or the logarithm in the given base. |
+| `Sin` | function | `Mathf.Sin(radians: number): number` | Sine. |
+| `Cos` | function | `Mathf.Cos(radians: number): number` | Cosine. |
+| `Tan` | function | `Mathf.Tan(radians: number): number` | Tangent. |
+| `Asin` | function | `Mathf.Asin(value: number): number` | Arc sine in radians. |
+| `Acos` | function | `Mathf.Acos(value: number): number` | Arc cosine in radians. |
+| `Atan` | function | `Mathf.Atan(value: number): number` | Arc tangent in radians. |
+| `Atan2` | function | `Mathf.Atan2(y: number, x: number): number` | Angle in radians of the point (x, y). |
+
+### Globals (globals)
+
+Global functions.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `print` | function | `print(...: any)` | Logs the values (converted with tostring, separated by tabs) at Info level with the caller's file and line, like Debug.Log. |
+| `require` | function | `require(name: string): any` | Loads the module `name` (dotted, e.g. "Scripts.Utils" for Assets/Scripts/Utils.lua or Assets/Scripts/Utils/init.lua) once per scene and returns what it returned. Paths are case-exact on every platform. |
+
+### Time (namespace)
+
+Frame timing of the running scene (seconds).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `deltaTime` | property (read-only) | `number` | Scaled seconds since the last frame; the fixed step inside OnFixedUpdate. |
+| `fixedDeltaTime` | property (read-only) | `number` | The fixed timestep of OnFixedUpdate and physics. |
+| `time` | property (read-only) | `number` | Scaled seconds since the scene started playing. |
+| `unscaledTime` | property (read-only) | `number` | Seconds since the scene started, ignoring timeScale (stops while timeScale is 0). |
+| `unscaledDeltaTime` | property (read-only) | `number` | This frame's seconds ignoring timeScale (0 while timeScale is 0). |
+| `frameCount` | property (read-only) | `integer` | Frames run since the scene started (the first frame is 1). |
+| `timeScale` | property | `number` | Multiplier of game time: 0 pauses gameplay, 0.5 is slow motion (0 to 100). |
+
+### Input (namespace)
+
+Keyboard, mouse and gamepad state of the current frame. Keys and buttons accept enum values (Key.Space) or names ("Space").
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `GetKey` | function | `Input.GetKey(key: integer\|string): boolean` | True while the key is held down. |
+| `GetKeyDown` | function | `Input.GetKeyDown(key: integer\|string): boolean` | True in the frame the key was pressed. |
+| `GetKeyUp` | function | `Input.GetKeyUp(key: integer\|string): boolean` | True in the frame the key was released. |
+| `GetMouseButton` | function | `Input.GetMouseButton(button: integer\|string): boolean` | True while the mouse button is held down (MouseButton.Left, ...). |
+| `GetMouseButtonDown` | function | `Input.GetMouseButtonDown(button: integer\|string): boolean` | True in the frame the mouse button was pressed. |
+| `GetMouseButtonUp` | function | `Input.GetMouseButtonUp(button: integer\|string): boolean` | True in the frame the mouse button was released. |
+| `mousePosition` | property (read-only) | `Vec2` | Cursor position in window pixels from the top-left corner. |
+| `mouseDelta` | property (read-only) | `Vec2` | Cursor movement since the last frame. |
+| `mouseScrollDelta` | property (read-only) | `Vec2` | Scrolling since the last frame (positive Y scrolls up). |
+| `GetAxis` | function | `Input.GetAxis(name: "Horizontal"\|"Vertical"): number` | -1 to 1 from WASD, the arrow keys and the first gamepad's left stick (up and right are positive). |
+| `IsGamepadConnected` | function | `Input.IsGamepadConnected(index: integer): boolean` | True when gamepad index (0 to 15) is connected. |
+| `GetGamepadButton` | function | `Input.GetGamepadButton(index: integer, button: integer\|string): boolean` | True while the gamepad button is held down. |
+| `GetGamepadButtonDown` | function | `Input.GetGamepadButtonDown(index: integer, button: integer\|string): boolean` | True in the frame the gamepad button was pressed. |
+| `GetGamepadButtonUp` | function | `Input.GetGamepadButtonUp(index: integer, button: integer\|string): boolean` | True in the frame the gamepad button was released. |
+| `GetGamepadAxis` | function | `Input.GetGamepadAxis(index: integer, axis: integer\|string): number` | Stick axes -1 to 1 (+Y is down); triggers -1 (released) to 1. |
+
+### Key (enum)
+
+Keyboard keys (values are GLFW key codes).
+
+`Space` = 32, `Apostrophe` = 39, `Comma` = 44, `Minus` = 45, `Period` = 46, `Slash` = 47, `D0` = 48, `D1` = 49, `D2` = 50, `D3` = 51, `D4` = 52, `D5` = 53, `D6` = 54, `D7` = 55, `D8` = 56, `D9` = 57, `Semicolon` = 59, `Equal` = 61, `A` = 65, `B` = 66, `C` = 67, `D` = 68, `E` = 69, `F` = 70, `G` = 71, `H` = 72, `I` = 73, `J` = 74, `K` = 75, `L` = 76, `M` = 77, `N` = 78, `O` = 79, `P` = 80, `Q` = 81, `R` = 82, `S` = 83, `T` = 84, `U` = 85, `V` = 86, `W` = 87, `X` = 88, `Y` = 89, `Z` = 90, `LeftBracket` = 91, `Backslash` = 92, `RightBracket` = 93, `GraveAccent` = 96, `World1` = 161, `World2` = 162, `Escape` = 256, `Enter` = 257, `Tab` = 258, `Backspace` = 259, `Insert` = 260, `Delete` = 261, `Right` = 262, `Left` = 263, `Down` = 264, `Up` = 265, `PageUp` = 266, `PageDown` = 267, `Home` = 268, `End` = 269, `CapsLock` = 280, `ScrollLock` = 281, `NumLock` = 282, `PrintScreen` = 283, `Pause` = 284, `F1` = 290, `F2` = 291, `F3` = 292, `F4` = 293, `F5` = 294, `F6` = 295, `F7` = 296, `F8` = 297, `F9` = 298, `F10` = 299, `F11` = 300, `F12` = 301, `F13` = 302, `F14` = 303, `F15` = 304, `F16` = 305, `F17` = 306, `F18` = 307, `F19` = 308, `F20` = 309, `F21` = 310, `F22` = 311, `F23` = 312, `F24` = 313, `F25` = 314, `KP0` = 320, `KP1` = 321, `KP2` = 322, `KP3` = 323, `KP4` = 324, `KP5` = 325, `KP6` = 326, `KP7` = 327, `KP8` = 328, `KP9` = 329, `KPDecimal` = 330, `KPDivide` = 331, `KPMultiply` = 332, `KPSubtract` = 333, `KPAdd` = 334, `KPEnter` = 335, `KPEqual` = 336, `LeftShift` = 340, `LeftControl` = 341, `LeftAlt` = 342, `LeftSuper` = 343, `RightShift` = 344, `RightControl` = 345, `RightAlt` = 346, `RightSuper` = 347, `Menu` = 348
+
+### MouseButton (enum)
+
+Mouse buttons: Left, Right, Middle, Button3 to Button7.
+
+`Left` = 0, `Right` = 1, `Middle` = 2, `Button3` = 3, `Button4` = 4, `Button5` = 5, `Button6` = 6, `Button7` = 7
+
+### GamepadButton (enum)
+
+Gamepad buttons in the standard (Xbox-style) layout.
+
+`A` = 0, `B` = 1, `X` = 2, `Y` = 3, `LeftBumper` = 4, `RightBumper` = 5, `Back` = 6, `Start` = 7, `Guide` = 8, `LeftThumb` = 9, `RightThumb` = 10, `DpadUp` = 11, `DpadRight` = 12, `DpadDown` = 13, `DpadLeft` = 14
+
+### GamepadAxis (enum)
+
+Gamepad axes: the sticks and the triggers.
+
+`LeftX` = 0, `LeftY` = 1, `RightX` = 2, `RightY` = 3, `LeftTrigger` = 4, `RightTrigger` = 5
+
+### Debug (namespace)
+
+Logging with the caller's file and line, and debug lines drawn over the scene.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `Log` | function | `Debug.Log(...: any)` | Logs the values (tostring, separated by tabs) at Info level with the caller's file:line. |
+| `LogWarning` | function | `Debug.LogWarning(...: any)` | Logs the values at Warning level. |
+| `LogError` | function | `Debug.LogError(...: any)` | Logs the values at Error level (the script keeps running). |
+| `DrawLine` | function | `Debug.DrawLine(from: Vec3, to: Vec3, color?: Color, duration?: number)` | Draws a line for duration seconds (default: one frame). Color defaults to white. |
+| `DrawRay` | function | `Debug.DrawRay(origin: Vec3, direction: Vec3, color?: Color, duration?: number)` | Draws a line from origin to origin + direction. |
+| `DrawWireBox` | function | `Debug.DrawWireBox(center: Vec3, size: Vec3, rotation?: Quat, color?: Color, duration?: number)` | Draws the edges of a box. |
+| `DrawWireSphere` | function | `Debug.DrawWireSphere(center: Vec3, radius: number, color?: Color, duration?: number)` | Draws three circles outlining a sphere. |
+
+### Entity (class)
+
+An entity of the running scene. One Entity value exists per live entity, so ==, rawequal and table keys work. Every member except id, isValid and tostring raises an error once the entity is destroyed.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `id` | property (read-only) | `string` | The persistent ID as a decimal string (64-bit IDs do not fit Lua integers exactly). |
+| `isValid` | property (read-only) | `boolean` | False once the entity has been destroyed. |
+| `name` | property | `string` | The entity's name. |
+| `tag` | property | `string` | The entity's tag. |
+| `layer` | property | `integer` | The layer (0 to 31) used by physics and cameras. |
+| `active` | property | `boolean` | The entity's own active flag (activeSelf). Changing it runs OnEnable/OnDisable at once. |
+| `activeInHierarchy` | property (read-only) | `boolean` | True when the entity and all its parents are active. |
+| `parent` | property | `Entity\|nil` | The parent (nil for a root). Assigning keeps the world transform. |
+| `transform` | property (read-only) | `Transform` | The entity's transform (position, rotation and scale, world and local). |
+| `SetParent` | method | `Entity:SetParent(parent: Entity\|nil, keepWorldTransform?: boolean)` | Moves the entity under parent (nil: root) as its last child; keepWorldTransform defaults to true. |
+| `GetChildren` | method | `Entity:GetChildren(): Entity[]` | The children in order, as a new array. |
+| `CompareTag` | method | `Entity:CompareTag(tag: string): boolean` | True when the entity's tag is tag. |
+| `GetComponent` | method | `Entity:GetComponent(name: string): any` | The component named name ("Light", "Rigidbody", ...) as a proxy with camelCase fields, or nil if the entity has none. |
+| `AddComponent` | method | `Entity:AddComponent(name: string): any` | Adds the component (or returns the existing one) and returns its proxy. |
+| `HasComponent` | method | `Entity:HasComponent(name: string): boolean` | True when the entity has the component. |
+| `RemoveComponent` | method | `Entity:RemoveComponent(name: string)` | Removes the component (Transform cannot be removed). |
+| `GetScript` | method | `Entity:GetScript(name: string): table\|nil` | The behaviour instance whose class name ("Player") or script path is name, or nil. |
+| `AddScript` | method | `Entity:AddScript(script: string\|Asset, properties?: table): table\|nil` | Adds a behaviour (script path, id or Asset) with optional property values; returns its instance (nil while the entity is inactive). |
+| `SendMessage` | method | `Entity:SendMessage(method: string, ...: any)` | Calls method on every enabled behaviour of the entity that has it; errors stop only the receiver. |
+| `Destroy` | method | `Entity:Destroy(delay?: number)` | Destroys the entity and its children at the end of the frame, or after delay seconds of game time. |
+| `__eq` | operator | `__eq(other: Entity): boolean` | True for the same entity. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Entity('Crate', 1795385630925148461)". |
+
+### Asset (class)
+
+A reference to an asset (from component fields and script properties).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `id` | property (read-only) | `string` | The asset handle as a decimal string. |
+| `type` | property (read-only) | `string` | The asset type ("Prefab", "Material", "LuaScript", ...). |
+| `isValid` | property (read-only) | `boolean` | False for the empty reference. |
+| `__eq` | operator | `__eq(other: Asset): boolean` | True for the same asset. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Asset(Prefab, 1234)". |
+
+### Transform (class)
+
+Position, rotation and scale of an entity, in world space and relative to its parent (local). Values are copies: assign whole vectors (transform.position = v), changing a component of a returned vector has no effect.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `position` | property | `Vec3` | World position. |
+| `localPosition` | property | `Vec3` | Position relative to the parent. |
+| `rotation` | property | `Quat` | World rotation. |
+| `localRotation` | property | `Quat` | Rotation relative to the parent. |
+| `eulerAngles` | property | `Vec3` | World rotation as Euler angles in degrees. |
+| `localEulerAngles` | property | `Vec3` | Local rotation as Euler angles in degrees (as entered in the inspector). |
+| `localScale` | property | `Vec3` | Scale relative to the parent. |
+| `lossyScale` | property (read-only) | `Vec3` | Approximate world scale (lengths of the world matrix axes). |
+| `forward` | property (read-only) | `Vec3` | World direction of local -Z. |
+| `right` | property (read-only) | `Vec3` | World direction of local +X. |
+| `up` | property (read-only) | `Vec3` | World direction of local +Y. |
+| `entity` | property (read-only) | `Entity` | The entity this transform belongs to. |
+| `Translate` | method | `Transform:Translate(translation: Vec3, space?: "Self"\|"World")` | Moves the entity; in "Self" space (the default) along its own axes. |
+| `Rotate` | method | `Transform:Rotate(eulerDegrees: Vec3, space?: "Self"\|"World")` | Rotates the entity by Euler angles about its own axes ("Self", the default) or the world axes. |
+| `LookAt` | method | `Transform:LookAt(target: Vec3\|Entity\|Transform, worldUp?: Vec3)` | Turns the entity so its forward (-Z) points at the target, with up close to worldUp (default +Y). |
+| `TransformPoint` | method | `Transform:TransformPoint(point: Vec3): Vec3` | Local point to world space. |
+| `InverseTransformPoint` | method | `Transform:InverseTransformPoint(point: Vec3): Vec3` | World point to local space. |
+| `TransformDirection` | method | `Transform:TransformDirection(direction: Vec3): Vec3` | Local direction to world space (rotation only). |
+| `InverseTransformDirection` | method | `Transform:InverseTransformDirection(direction: Vec3): Vec3` | World direction to local space (rotation only). |
+| `__eq` | operator | `__eq(other: Transform): boolean` | True for the same entity's transform. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Transform('Crate')". |
+
+### Scene (namespace)
+
+The running scene: create, find and destroy entities.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `name` | property (read-only) | `string` | The scene's name. |
+| `CreateEntity` | function | `Scene.CreateEntity(name?: string, parent?: Entity): Entity` | Creates an entity (default name "Entity") at the origin, as a root or under parent. |
+| `DestroyEntity` | function | `Scene.DestroyEntity(entity: Entity)` | Destroys the entity and its children at the end of the frame (same as entity:Destroy()). |
+| `Instantiate` | function | `Scene.Instantiate(prefab: Asset\|string, position?: Vec3, rotation?: Quat, parent?: Entity): Entity` | Copies a prefab (Asset, id or "Assets/..." path) into the scene; its behaviours run OnCreate before this returns. |
+| `FindEntityByName` | function | `Scene.FindEntityByName(name: string): Entity\|nil` | The first entity with the name, in hierarchy order. |
+| `FindEntitiesWithTag` | function | `Scene.FindEntitiesWithTag(tag: string): Entity[]` | Every entity with the tag, in hierarchy order. |
+| `GetEntityByID` | function | `Scene.GetEntityByID(id: string): Entity\|nil` | The entity with the ID (a decimal string, see Entity.id). |
+| `GetRootEntities` | function | `Scene.GetRootEntities(): Entity[]` | The entities without a parent, in order. |
+
+### TransformComponent (component)
+
+Position, rotation and scale relative to the parent.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `translation` | property | `Vec3` | Position (Translation). |
+| `rotation` | property | `Vec3` | Euler angles in degrees (X, then Y, then Z about the parent's axes). |
+| `scale` | property | `Vec3` | Scale (Scale). |
+
+### Camera (component)
+
+Renders the scene; the active primary camera with the highest depth drives the Game view.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `primary` | property | `boolean` | Primary (Primary). |
+| `projection` | property | `"Perspective"\|"Orthographic"` | Projection (Projection). |
+| `fieldOfView` | property | `number` | Vertical field of view in degrees. Range [1, 179]. |
+| `orthographicSize` | property | `number` | Half of the view height in world units. Range [0.001, 100000]. |
+| `nearClip` | property | `number` | Near Clip (NearClip). Range [0.0001, 100000]. |
+| `farClip` | property | `number` | Far Clip (FarClip). Range [0.001, 10000000]. |
+| `clearMode` | property | `"Skybox"\|"SolidColor"` | Clear Mode (ClearMode). |
+| `backgroundColor` | property | `Color` | Background Color (BackgroundColor). |
+| `depth` | property | `integer` | Among primary cameras, the highest depth renders the Game view. |
+
+### Light (component)
+
+A directional, point or spot light.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `type` | property | `"Directional"\|"Point"\|"Spot"` | Type (Type). |
+| `color` | property | `Color` | Color (Color). |
+| `intensity` | property | `number` | Intensity (Intensity). Range [0, 1000000]. |
+| `range` | property | `number` | Point and spot lights: distance where the light fades out. Range [0.001, 100000]. |
+| `innerConeAngle` | property | `number` | Spot lights: full-intensity cone angle in degrees. Range [0, 179]. |
+| `outerConeAngle` | property | `number` | Spot lights: cone angle where the light reaches zero, in degrees. Range [0, 179]. |
+| `castShadows` | property | `boolean` | Cast Shadows (CastShadows). |
+| `shadowSoftness` | property | `number` | Light size for soft (PCSS) shadows. Range [0, 100]. |
+| `shadowBias` | property | `number` | Shadow Bias (ShadowBias). Range [0, 1]. |
+| `shadowNormalBias` | property | `number` | Shadow Normal Bias (ShadowNormalBias). Range [0, 1]. |
+
+### MeshRenderer (component)
+
+Draws a mesh with one material per submesh.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `mesh` | property | `Asset\|nil` | Mesh (Mesh). |
+| `materials` | property | `(Asset\|nil)[]` | Materials (Materials). |
+| `castShadows` | property | `boolean` | Cast Shadows (CastShadows). |
+| `receiveShadows` | property | `boolean` | Receive Shadows (ReceiveShadows). |
+
+### SkyLight (component)
+
+Image-based lighting and skybox from an HDR environment.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `environment` | property | `Asset\|nil` | Environment (Environment). |
+| `intensity` | property | `number` | Intensity (Intensity). Range [0, 100000]. |
+| `rotation` | property | `number` | Rotation about +Y in degrees. Range [-360, 360]. |
+| `showSkybox` | property | `boolean` | Show Skybox (ShowSkybox). |
+| `skyboxBlur` | property | `number` | Skybox Blur (SkyboxBlur). Range [0, 1]. |
+
+### PostProcess (component)
+
+Exposure, tonemapping, bloom, ambient occlusion and anti-aliasing.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `exposure` | property | `number` | Exposure compensation in EV. Range [-16, 16]. |
+| `autoExposure` | property | `boolean` | Auto Exposure (AutoExposure). |
+| `tonemapper` | property | `"ACES"\|"AgX"\|"PBRNeutral"\|"Reinhard"\|"None"` | Tonemapper (Tonemapper). |
+| `bloomEnabled` | property | `boolean` | Bloom Enabled (BloomEnabled). |
+| `bloomIntensity` | property | `number` | Bloom Intensity (BloomIntensity). Range [0, 1]. |
+| `bloomThreshold` | property | `number` | Bloom Threshold (BloomThreshold). Range [0, 100]. |
+| `ssaoEnabled` | property | `boolean` | SSAO Enabled (SSAOEnabled). |
+| `ssaoRadius` | property | `number` | SSAO Radius (SSAORadius). Range [0.01, 10]. |
+| `ssaoIntensity` | property | `number` | SSAO Intensity (SSAOIntensity). Range [0, 4]. |
+| `fxaaEnabled` | property | `boolean` | FXAA Enabled (FXAAEnabled). |
+| `gamma` | property | `number` | Gamma (Gamma). Range [1, 3]. |
+
+### Rigidbody (component)
+
+Simulates the entity as a dynamic or kinematic body.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `mass` | property | `number` | Kilograms. Range [0.0001, 1000000]. |
+| `linearDamping` | property | `number` | Linear Damping (LinearDamping). Range [0, 100]. |
+| `angularDamping` | property | `number` | Angular Damping (AngularDamping). Range [0, 100]. |
+| `useGravity` | property | `boolean` | Use Gravity (UseGravity). |
+| `isKinematic` | property | `boolean` | Moved by its transform, not by forces. |
+| `interpolate` | property | `boolean` | Smooths rendering between physics steps. |
+| `continuousCollision` | property | `boolean` | Prevents fast bodies from passing through thin colliders. |
+| `freezePosition` | property | `any[]` | Locks movement along X, Y, Z. |
+| `freezeRotation` | property | `any[]` | Locks rotation about X, Y, Z. |
+
+### BoxCollider (component)
+
+A box-shaped collider.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `size` | property | `Vec3` | Size (Size). |
+| `center` | property | `Vec3` | Offset from the entity's origin, in local space. |
+| `isTrigger` | property | `boolean` | Reports overlaps instead of colliding. |
+| `friction` | property | `number` | Friction (Friction). Range [0, 10]. |
+| `restitution` | property | `number` | Bounciness. Range [0, 1]. |
+
+### SphereCollider (component)
+
+A sphere-shaped collider.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `radius` | property | `number` | Radius (Radius). Range [0.0001, 100000]. |
+| `center` | property | `Vec3` | Offset from the entity's origin, in local space. |
+| `isTrigger` | property | `boolean` | Reports overlaps instead of colliding. |
+| `friction` | property | `number` | Friction (Friction). Range [0, 10]. |
+| `restitution` | property | `number` | Bounciness. Range [0, 1]. |
+
+### CapsuleCollider (component)
+
+A capsule-shaped collider along local Y.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `radius` | property | `number` | Radius (Radius). Range [0.0001, 100000]. |
+| `height` | property | `number` | Total height including the caps. Range [0.0001, 100000]. |
+| `center` | property | `Vec3` | Offset from the entity's origin, in local space. |
+| `isTrigger` | property | `boolean` | Reports overlaps instead of colliding. |
+| `friction` | property | `number` | Friction (Friction). Range [0, 10]. |
+| `restitution` | property | `number` | Bounciness. Range [0, 1]. |
+
+### MeshCollider (component)
+
+A collider built from a mesh.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `mesh` | property | `Asset\|nil` | Empty: use the Mesh Renderer's mesh. |
+| `convex` | property | `boolean` | Required on dynamic bodies. |
+| `isTrigger` | property | `boolean` | Is Trigger (IsTrigger). |
+| `friction` | property | `number` | Friction (Friction). Range [0, 10]. |
+| `restitution` | property | `number` | Restitution (Restitution). Range [0, 1]. |
+
+### CharacterController (component)
+
+A capsule character moved by scripts that slides along walls and climbs steps.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `height` | property | `number` | Height (Height). Range [0.01, 1000]. |
+| `radius` | property | `number` | Radius (Radius). Range [0.001, 1000]. |
+| `stepHeight` | property | `number` | Step Height (StepHeight). Range [0, 100]. |
+| `slopeLimit` | property | `number` | Steepest walkable slope in degrees. Range [0, 90]. |
+| `center` | property | `Vec3` | Center (Center). |
+
+### AudioSource (component)
+
+Plays an audio clip, in 3D or 2D.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `clip` | property | `Asset\|nil` | Clip (Clip). |
+| `volume` | property | `number` | Volume (Volume). Range [0, 10]. |
+| `pitch` | property | `number` | Pitch (Pitch). Range [0.01, 10]. |
+| `loop` | property | `boolean` | Loop (Loop). |
+| `playOnAwake` | property | `boolean` | Play On Awake (PlayOnAwake). |
+| `spatial` | property | `boolean` | 3D positional audio; off plays at the listener. |
+| `minDistance` | property | `number` | Min Distance (MinDistance). Range [0, 100000]. |
+| `maxDistance` | property | `number` | Max Distance (MaxDistance). Range [0, 100000]. |
+| `rolloff` | property | `"Logarithmic"\|"Linear"` | Rolloff (Rolloff). |
+
+### AudioListener (component)
+
+The position the scene is heard from.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `volume` | property | `number` | Volume (Volume). Range [0, 10]. |
+
+### Script (component)
+
+Lua behaviours attached to the entity.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `scripts` | property (read-only) | `any[]` | Scripts (Scripts). Read-only from scripts: use Entity:AddScript and behaviour:SetEnabled. |
+
+### TextRenderer (component)
+
+Draws text on screen or in the world.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `text` | property | `string` | Text (Text). |
+| `font` | property | `Asset\|nil` | Empty: the built-in Inter font. |
+| `fontSize` | property | `number` | Font Size (FontSize). Range [1, 1000]. |
+| `color` | property | `Color` | Color (Color). |
+| `space` | property | `"Screen"\|"World"` | Space (Space). |
+| `anchor` | property | `"TopLeft"\|"TopCenter"\|"TopRight"\|"MiddleLeft"\|"Center"\|"MiddleRight"\|"BottomLeft"\|"BottomCenter"\|"BottomRight"` | Anchor (Anchor). |
+| `offset` | property | `Vec2` | Pixels from the anchor (Screen space). |
+| `alignment` | property | `"Left"\|"Center"\|"Right"` | Alignment (Alignment). |
+
+### Behaviour (class)
+
+A script instance (self in the lifecycle callbacks): the class table returned by the script, with its Properties copied into fields.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `entity` | field | `Entity` | The entity the behaviour is attached to (set before OnCreate). |
+| `transform` | field | `Transform` | The entity's transform (set before OnCreate). |
+| `StartCoroutine` | method | `Behaviour:StartCoroutine(routine: fun(...), ...: any): integer` | Runs routine as a coroutine owned by this behaviour, right away until its first wait; returns its id. Stopped when the behaviour is destroyed, its entity is deactivated, or it fails. |
+| `StopCoroutine` | method | `Behaviour:StopCoroutine(id: integer)` | Stops one of this behaviour's coroutines (unknown ids are ignored). |
+| `StopAllCoroutines` | method | `Behaviour:StopAllCoroutines()` | Stops every coroutine of this behaviour. |
+| `IsEnabled` | method | `Behaviour:IsEnabled(): boolean` | Whether the behaviour is enabled (receives updates). |
+| `SetEnabled` | method | `Behaviour:SetEnabled(enabled: boolean)` | Enables or disables the behaviour; OnEnable/OnDisable run at once. Coroutines keep running. |
+| `OnCreate` | callback | `Behaviour.OnCreate()` | Called once when the instance is created (its entity is active), before OnEnable. Unity's Awake. |
+| `OnStart` | callback | `Behaviour.OnStart()` | Called once before the first OnFixedUpdate/OnUpdate, at the start of the frame after creation. |
+| `OnUpdate` | callback | `Behaviour.OnUpdate(dt: number)` | Called every frame with the scaled frame time. |
+| `OnFixedUpdate` | callback | `Behaviour.OnFixedUpdate(dt: number)` | Called every fixed step (before physics) with the fixed timestep. |
+| `OnLateUpdate` | callback | `Behaviour.OnLateUpdate(dt: number)` | Called every frame after every OnUpdate. |
+| `OnEnable` | callback | `Behaviour.OnEnable()` | Called when the behaviour becomes enabled and its entity active. |
+| `OnDisable` | callback | `Behaviour.OnDisable()` | Called when the behaviour is disabled, its entity deactivated, or before OnDestroy. |
+| `OnDestroy` | callback | `Behaviour.OnDestroy()` | Called when the entity or the script is removed, or the scene stops. |
+| `OnCollisionEnter` | callback | `Behaviour.OnCollisionEnter(collision: Collision)` | Called when a collision starts (collision.entity, .point, .normal, .impulse, .relativeVelocity). |
+| `OnCollisionStay` | callback | `Behaviour.OnCollisionStay(collision: Collision)` | Called every physics step while a collision lasts. |
+| `OnCollisionExit` | callback | `Behaviour.OnCollisionExit(collision: Collision)` | Called when a collision ends. |
+| `OnTriggerEnter` | callback | `Behaviour.OnTriggerEnter(other: Entity)` | Called when another collider enters a trigger. |
+| `OnTriggerStay` | callback | `Behaviour.OnTriggerStay(other: Entity)` | Called every physics step while another collider is inside a trigger. |
+| `OnTriggerExit` | callback | `Behaviour.OnTriggerExit(other: Entity)` | Called when another collider leaves a trigger. |
+
+### Collision (class)
+
+The table passed to OnCollisionEnter/Stay/Exit (a new table per call).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `entity` | field | `Entity` | The other entity. |
+| `point` | field | `Vec3` | A world-space contact point. |
+| `normal` | field | `Vec3` | The contact normal, pointing away from the other entity. |
+| `impulse` | field | `Vec3` | The impulse applied to resolve the contact. |
+| `relativeVelocity` | field | `Vec3` | The relative velocity of the two bodies. |
+
+### Coroutine (namespace)
+
+Waits for coroutines started with self:StartCoroutine. A plain coroutine.yield() waits one frame.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `WaitForSeconds` | function | `Coroutine.WaitForSeconds(seconds: number)` | Waits the given scaled game time (stops while Time.timeScale is 0). |
+| `WaitForFrames` | function | `Coroutine.WaitForFrames(frames: integer)` | Waits the given number of frames. |
+| `WaitUntil` | function | `Coroutine.WaitUntil(predicate: fun(): boolean)` | Waits until predicate() returns a truthy value (checked once per frame). |
+
+### Application (namespace)
+
+The application running the scene.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `isEditor` | property (read-only) | `boolean` | True inside the editor (Play mode), false in an exported game. |
+| `platform` | property (read-only) | `"Windows"\|"Linux"\|"macOS"` | The operating system. |
+| `isPlaying` | property (read-only) | `boolean` | True while the scene is playing. |
+| `Quit` | function | `Application.Quit()` | Asks the host to quit: an exported game closes, the editor leaves Play mode. |
+
+### Prefs (namespace)
+
+Strings, numbers and booleans that persist between runs, per project (Unity's PlayerPrefs). Saved by Save(), when Play stops and when the application exits.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `GetString` | function | `Prefs.GetString(key: string, default?: string): string\|nil` | The stored string, else default (or nil). |
+| `SetString` | function | `Prefs.SetString(key: string, value: string)` | Stores a string (keys up to 256 bytes, values up to 1 MiB). |
+| `GetNumber` | function | `Prefs.GetNumber(key: string, default?: number): number\|nil` | The stored number, else default (or nil). |
+| `SetNumber` | function | `Prefs.SetNumber(key: string, value: number)` | Stores a finite number. |
+| `GetBool` | function | `Prefs.GetBool(key: string, default?: boolean): boolean\|nil` | The stored boolean, else default (or nil). |
+| `SetBool` | function | `Prefs.SetBool(key: string, value: boolean)` | Stores a boolean. |
+| `HasKey` | function | `Prefs.HasKey(key: string): boolean` | True when a value is stored under key. |
+| `DeleteKey` | function | `Prefs.DeleteKey(key: string)` | Removes the value stored under key. |
+| `DeleteAll` | function | `Prefs.DeleteAll()` | Removes every stored value. |
+| `Save` | function | `Prefs.Save()` | Writes the values to disk now. |
+
+<!-- END GENERATED API -->

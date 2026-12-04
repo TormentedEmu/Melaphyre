@@ -1,0 +1,128 @@
+#include "mppch.h"
+#include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
+
+#include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
+#include "Melaphyre/Scripting/ScriptPrefs.h"
+
+// Application (the host) and Prefs (persistent key/value storage per project).
+
+namespace Melaphyre {
+
+	namespace {
+
+		bool IsEditor()
+		{
+			return ScriptEngine::IsEditor();
+		}
+
+		std::string Platform()
+		{
+#if defined(MP_PLATFORM_WINDOWS)
+			return "Windows";
+#elif defined(MP_PLATFORM_MACOS)
+			return "macOS";
+#else
+			return "Linux";
+#endif
+		}
+
+		bool IsPlaying(sol::this_state state)
+		{
+			Scene* scene = LuaContext::From(state).GetScene();
+			return scene && scene->IsRunning();
+		}
+
+		void Quit(sol::this_state state)
+		{
+			LuaContext::RequireScene(state, "Application.Quit");
+			ScriptEngine::RequestQuit();
+		}
+
+		void Check(lua_State* L, const Result<void>& result, std::string_view what)
+		{
+			if (result.IsError())
+				ScriptRaise(L, "{}: {}", what, result.GetError());
+		}
+
+		sol::optional<std::string> GetString(std::string_view key, sol::optional<std::string> fallback)
+		{
+			if (std::optional<std::string> value = ScriptEngine::GetPrefs().GetString(key))
+				return *value;
+			return fallback;
+		}
+
+		void SetString(sol::this_state state, std::string_view key, std::string_view value)
+		{
+			Check(state, ScriptEngine::GetPrefs().SetString(key, value), "Prefs.SetString");
+		}
+
+		sol::optional<double> GetNumber(std::string_view key, sol::optional<double> fallback)
+		{
+			if (std::optional<double> value = ScriptEngine::GetPrefs().GetNumber(key))
+				return *value;
+			return fallback;
+		}
+
+		void SetNumber(sol::this_state state, std::string_view key, double value)
+		{
+			Check(state, ScriptEngine::GetPrefs().SetNumber(key, value), "Prefs.SetNumber");
+		}
+
+		sol::optional<bool> GetBool(std::string_view key, sol::optional<bool> fallback)
+		{
+			if (std::optional<bool> value = ScriptEngine::GetPrefs().GetBool(key))
+				return *value;
+			return fallback;
+		}
+
+		void SetBool(sol::this_state state, std::string_view key, bool value)
+		{
+			Check(state, ScriptEngine::GetPrefs().SetBool(key, value), "Prefs.SetBool");
+		}
+
+		bool HasKey(std::string_view key)
+		{
+			return ScriptEngine::GetPrefs().HasKey(key);
+		}
+
+		void DeleteKey(std::string_view key)
+		{
+			ScriptEngine::GetPrefs().DeleteKey(key);
+		}
+
+		void DeleteAll()
+		{
+			ScriptEngine::GetPrefs().DeleteAll();
+		}
+
+		void Save(sol::this_state state)
+		{
+			Check(state, ScriptEngine::GetPrefs().Save(), "Prefs.Save");
+		}
+
+	}
+
+	void RegisterApplicationBindings(LuaApiBinder& binder)
+	{
+		binder.Namespace("Application", "The application running the scene.")
+			.Property("isEditor", "boolean", "True inside the editor (Play mode), false in an exported game.", &IsEditor)
+			.Property("platform", "\"Windows\"|\"Linux\"|\"macOS\"", "The operating system.", &Platform)
+			.Property("isPlaying", "boolean", "True while the scene is playing.", &IsPlaying)
+			.Function("Quit", "()", "Asks the host to quit: an exported game closes, the editor leaves Play mode.", &Quit);
+
+		binder.Namespace("Prefs", "Strings, numbers and booleans that persist between runs, per project (Unity's PlayerPrefs). Saved by Save(), when Play stops and when the application exits.")
+			.Function("GetString", "(key: string, default?: string): string|nil", "The stored string, else default (or nil).", &GetString)
+			.Function("SetString", "(key: string, value: string)", "Stores a string (keys up to 256 bytes, values up to 1 MiB).", &SetString)
+			.Function("GetNumber", "(key: string, default?: number): number|nil", "The stored number, else default (or nil).", &GetNumber)
+			.Function("SetNumber", "(key: string, value: number)", "Stores a finite number.", &SetNumber)
+			.Function("GetBool", "(key: string, default?: boolean): boolean|nil", "The stored boolean, else default (or nil).", &GetBool)
+			.Function("SetBool", "(key: string, value: boolean)", "Stores a boolean.", &SetBool)
+			.Function("HasKey", "(key: string): boolean", "True when a value is stored under key.", &HasKey)
+			.Function("DeleteKey", "(key: string)", "Removes the value stored under key.", &DeleteKey)
+			.Function("DeleteAll", "()", "Removes every stored value.", &DeleteAll)
+			.Function("Save", "()", "Writes the values to disk now.", &Save);
+	}
+
+}

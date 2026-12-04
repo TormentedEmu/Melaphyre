@@ -17,7 +17,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 - 2026-12-04 — Phase 0: repository created, dependencies vendored (see `Melaphyre/vendor/README.md`).
 - 2026-12-05 — Design research for Phases 2–4 in `Docs/Design/` (RHI, scene renderer, assets, physics,
-  audio, scripting, editor, remote control; the C# plugin design is still to be written).
+  audio, scripting, editor, remote control, C# plugins).
 - 2026-12-05 — Phase 1: build system, Core, reflection, components, scene, serialization, prefabs and
   projects; 91 test cases green in Debug and Release.
 
@@ -29,5 +29,3 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   scope for 1.0 (see Architecture §1).
 - Linux and macOS: the POSIX platform layer is written but has only been compiled on Windows so
   far; build and test it on Ubuntu 24.04 and macOS before declaring them supported.
-- `Docs/Design/CSharpPlugins.md` is missing (the research run was cut short); write it before the C#
-  plugin work starts.

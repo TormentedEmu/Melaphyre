@@ -3,8 +3,10 @@
 #include "Melaphyre/Core/Assert.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/CommandLine.h"
+#include "Melaphyre/Core/GraphicsContext.h"
 #include "Melaphyre/Core/InputState.h"
 #include "Melaphyre/Core/LayerStack.h"
+#include "Melaphyre/Core/UIFrameHost.h"
 #include "Melaphyre/Core/Window.h"
 #include "Melaphyre/Events/ApplicationEvent.h"
 
@@ -50,9 +52,11 @@ namespace Melaphyre {
 	// runs the main loop. One instance exists at a time, created by CreateApplication().
 	//
 	// Each frame: work submitted with SubmitToMainThread() runs, window events are processed
-	// (input first, then layers from the top down), the input state is latched, and the layers are
-	// updated from the bottom up. While the window is minimized layers are not updated and the loop
-	// sleeps until the window system has events.
+	// (input first, then layers from the top down), the input state is latched, the graphics context
+	// begins a frame, the layers are updated from the bottom up, the UI frame host (if any) wraps every
+	// layer's OnImGuiRender(), and the graphics context ends the frame (presents). While the window is
+	// minimized none of this runs and the loop sleeps until the window system has events. A lost GPU
+	// device ends the loop with exit code 1; the GPU is idle before the layers are detached.
 	class Application
 	{
 	public:
@@ -92,6 +96,15 @@ namespace Melaphyre {
 		// Queues `function` to run on the main thread at the start of the next frame. Thread-safe.
 		void SubmitToMainThread(std::function<void()> function);
 
+		// The graphics device the main loop drives, or null without graphics. Not owned: the engine
+		// sets it when it creates the device and clears it before destroying the device.
+		void SetGraphicsContext(GraphicsContext* context) { m_GraphicsContext = context; }
+		GraphicsContext* GetGraphicsContext() const { return m_GraphicsContext; }
+		// The UI layer that wraps Layer::OnImGuiRender() each frame, or null. Not owned: the UI layer
+		// sets it when attached and clears it when detached.
+		void SetUIFrameHost(UIFrameHost* host) { m_UIFrameHost = host; }
+		UIFrameHost* GetUIFrameHost() const { return m_UIFrameHost; }
+
 		bool HasWindow() const { return m_Window != nullptr; }
 		Window& GetWindow();
 		InputState& GetInputState() { return m_InputState; }
@@ -110,6 +123,7 @@ namespace Melaphyre {
 	private:
 		bool OnWindowClose(WindowCloseEvent& event);
 		bool OnWindowResize(WindowResizeEvent& event);
+		void RunFrame(Timestep timestep);
 		void ExecuteMainThreadQueue();
 		void ApplyPendingLayerOperations();
 	private:
@@ -131,6 +145,8 @@ namespace Melaphyre {
 
 		ApplicationSpecification m_Specification;
 		Scope<Window> m_Window;
+		GraphicsContext* m_GraphicsContext = nullptr;
+		UIFrameHost* m_UIFrameHost = nullptr;
 		InputState m_InputState;
 		LayerStack m_LayerStack;
 		uint32_t m_LayerIterationDepth = 0;

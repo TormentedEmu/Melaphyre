@@ -4,7 +4,8 @@ set(MP_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 mp_glob_sources(MP_ENGINE_SOURCES
 	"${MP_ENGINE_SOURCE_DIR}/Melaphyre"
-	"${MP_ENGINE_SOURCE_DIR}/Platform/GLFW")
+	"${MP_ENGINE_SOURCE_DIR}/Platform/GLFW"
+	"${MP_ENGINE_SOURCE_DIR}/Platform/Vulkan")
 if(WIN32)
 	mp_glob_sources(MP_ENGINE_PLATFORM_SOURCES "${MP_ENGINE_SOURCE_DIR}/Platform/Windows")
 else()
@@ -64,6 +65,15 @@ target_link_libraries(Melaphyre
 if(WIN32)
 	# Winsock (TcpListener/TcpStream) and the shell (RevealInFileBrowser, OpenURL).
 	target_link_libraries(Melaphyre PRIVATE ws2_32 shell32 ole32)
+else()
+	# The Vulkan loader is opened at run time (vulkan.hpp's DynamicLoader uses dlopen).
+	target_link_libraries(Melaphyre PRIVATE ${CMAKE_DL_LIBS})
 endif()
+
+# Engine shaders: HLSL compiled to SPIR-V at build time and embedded (Renderer/ShaderTable.h).
+mp_add_shader_library(
+	TARGET Melaphyre
+	MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/shaders/ShaderManifest.cmake"
+	TABLE_FUNCTION GetEngineShaderTable)
 
 mp_add_resource_staging(Melaphyre-EngineResources SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Resources")

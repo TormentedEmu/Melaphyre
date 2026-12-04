@@ -260,3 +260,29 @@ changes.
   a short read as silence, not as a failure.
 - **Audio tests must own the audio engine**: the test process starts an Offline engine with job
   threads; tests that render use `ScopedAudioEngine` (manual jobs, no ramps) and restore it.
+- **A vendored `assert()` hangs automated runs on Windows**: MSVC Debug CRTs show a modal
+  "Assertion failed" dialog (ImGui's `IM_ASSERT`, NVRHI). `Platform::DisableErrorDialogs()` (called
+  by `ApplicationMain` and the test main) sends the report to stderr and ends the process; new
+  entry points must call it too.
+- **NVRHI clears do not keep their texture alive**: `clearTextureFloat`/`clearDepthStencilTexture`
+  record no reference, so a texture released right after a clear may be destroyed while the GPU
+  still uses it. Draws (framebuffers), binding sets, copies, `writeTexture` and `setTextureState`
+  do hold references; keep the handle or call `setTextureState` first.
+- **A closed NVRHI command list must be executed**: one that was opened and closed but never
+  executed keeps its command buffer in a reference cycle; `vkDestroyDevice` then reports a leaked
+  `VkCommandBuffer` and `VkCommandPool` (`VUID-vkDestroyDevice-device-05137`).
+- **NVRHI's `writeBuffer` rounds small writes up to whole 32-bit words** (`vkCmdUpdateBuffer` for
+  up to 64 KiB): it reads up to 3 bytes past the source and overwrites up to 3 bytes after the
+  range. Pad the source (ImGui's index buffer does) or use `GraphicsDevice::UploadBuffer`, which
+  copies unaligned sizes from a staging buffer.
+- **Array and cube textures need array views**: NVRHI's validation rejects a `Texture2D` SRV
+  dimension on `Texture2DArray`/`TextureCube` resources; view one slice as a one-slice
+  `Texture2DArray` and declare `Texture2DArray` in HLSL (see `MP_MIP_ARRAY` in `Mip/Downsample.hlsl`).
+- **No `;` in test-case names**: CMake's test discovery splits names at semicolons, and the CTest
+  entry then runs no test case (reported as skipped thanks to the `SKIP_REGULAR_EXPRESSION`; it used
+  to pass silently). Commas are fine (escaped).
+- **ImGui icon fonts need a reference size**: `ImFontConfig::GlyphMinAdvanceX` asserts unless the
+  font is added with a non-zero size (the base font size), even with dynamic fonts.
+- **One Vulkan device per process**: vulkan.hpp's dispatcher is global (device-level pointers of the
+  last device). Tests share `GpuTestEnvironment`'s device; a test that needs its own calls
+  `GpuTestEnvironment::SuspendDevice()` first.

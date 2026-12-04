@@ -137,6 +137,11 @@ namespace Melaphyre {
 #endif
 	}
 
+	void Platform::DisableErrorDialogs()
+	{
+		// POSIX C runtimes report failed assertions on stderr and never show dialogs.
+	}
+
 	void Platform::Abort()
 	{
 		std::signal(SIGABRT, SIG_DFL);

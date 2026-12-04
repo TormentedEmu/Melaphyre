@@ -13,6 +13,17 @@ namespace Melaphyre {
 		// headless tools set it; the GPU may still be used (headless rendering).
 		bool Headless = false;
 		bool Graphics = true; // GPU device (windowed when the application has a window, else headless)
+		// Fail to start when the GPU device cannot be created. When false (headless runs), the engine
+		// starts without graphics and logs why.
+		bool GraphicsRequired = true;
+		// Vulkan validation layer and NVRHI checks; messages are logged and counted. On by default in
+		// Debug builds; the MP_VK_VALIDATION environment variable (1 or 0) overrides it.
+#if defined(MP_DEBUG)
+		bool GraphicsValidation = true;
+#else
+		bool GraphicsValidation = false;
+#endif
+		bool VSync = true;
 		bool Audio = true;    // audio device (a silent "no device" engine when false or unavailable)
 		bool Physics = true;
 		bool Scripting = true;

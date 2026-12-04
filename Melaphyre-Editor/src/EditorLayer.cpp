@@ -4,6 +4,9 @@
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Debug/Instrumentor.h"
 
+#include <IconsFontAwesome6.h>
+#include <imgui.h>
+
 namespace Melaphyre {
 
 	EditorLayer::EditorLayer()
@@ -29,8 +32,37 @@ namespace Melaphyre {
 		MP_PROFILE_FUNCTION();
 	}
 
+	void EditorLayer::OnImGuiRender()
+	{
+		MP_PROFILE_FUNCTION();
+
+		DrawMenuBar();
+		ImGui::DockSpaceOverViewport();
+		if (m_ShowDemoWindow)
+			ImGui::ShowDemoWindow(&m_ShowDemoWindow);
+	}
+
 	void EditorLayer::OnEvent([[maybe_unused]] Event& event)
 	{
+	}
+
+	void EditorLayer::DrawMenuBar()
+	{
+		if (!ImGui::BeginMainMenuBar())
+			return;
+
+		if (ImGui::BeginMenu("File"))
+		{
+			if (ImGui::MenuItem(ICON_FA_RIGHT_FROM_BRACKET "  Exit"))
+				Application::Get().Close();
+			ImGui::EndMenu();
+		}
+		if (ImGui::BeginMenu("View"))
+		{
+			ImGui::MenuItem(ICON_FA_BOOK "  ImGui Demo", nullptr, &m_ShowDemoWindow);
+			ImGui::EndMenu();
+		}
+		ImGui::EndMainMenuBar();
 	}
 
 }

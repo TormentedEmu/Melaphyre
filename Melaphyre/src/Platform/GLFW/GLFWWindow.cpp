@@ -5,7 +5,9 @@
 #include "Melaphyre/Events/ApplicationEvent.h"
 #include "Melaphyre/Events/KeyEvent.h"
 #include "Melaphyre/Events/MouseEvent.h"
+#include "Platform/Vulkan/VulkanLoader.h"
 
+// glfwInitVulkanLoader() is declared only after vulkan.h (included by VulkanLoader.h).
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
@@ -35,6 +37,11 @@ namespace Melaphyre {
 				glfwSetErrorCallback([](int code, const char* description) {
 					MP_CORE_ERROR("GLFW error 0x{:X}: {}", code, description ? description : "unknown error");
 				});
+
+				// GLFW uses the engine's Vulkan loader, so both see the same loader instance. Without a
+				// Vulkan loader windows still open; the graphics device reports the missing loader.
+				if (VulkanLoader::Load())
+					glfwInitVulkanLoader(VulkanLoader::GetInstanceProcAddr());
 
 				if (glfwInit() != GLFW_TRUE)
 					return Error("Cannot initialize GLFW (is a display available?): {}", GetLastGLFWError());

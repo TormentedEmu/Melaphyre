@@ -1,27 +1,37 @@
 #!/usr/bin/env python3
 """Build and run every Melaphyre test suite.
 
-    python Scripts/test.py                          # Debug: build, unit tests, format check
+    python Scripts/test.py                          # Debug: build, unit tests, GPU tests, smoke tests, format check
     python Scripts/test.py --config Release
     python Scripts/test.py --filter "Math*"         # doctest test-case filter
     python Scripts/test.py --no-build --no-format
+    python Scripts/test.py --no-gpu                 # skip the GPU suite
+    python Scripts/test.py --windowed               # also open windows: windowed app runs, GPU window test
     python Scripts/test.py --list                   # list the suites and test cases
 
-Suites run in order and the script exits non-zero when any of them fails. Later phases add suites
-(GPU tests, Lua API tests, the FeatureTest project) to SUITES.
+Suites run in order and the script exits non-zero when any of them fails. A suite that cannot run on
+this machine (the GPU suite without a Vulkan device) is reported as SKIP, not as PASS. Later phases
+add suites (Lua API tests, the FeatureTest project) to SUITES.
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
 import mpbuild
+
+# Printed by Melaphyre-Tests when the GPU suite cannot run here (see Melaphyre-Tests/src/TestMain.cpp).
+GPU_SKIPPED_MARKER = "[GPU] SKIPPED"
+# Logged when a graphics device with validation is destroyed (Platform/Vulkan/VulkanGraphicsDevice.cpp).
+VALIDATION_SUMMARY = re.compile(r"Graphics validation: (\d+) message")
 
 
 @dataclass
@@ -30,6 +40,7 @@ class Context:
     config: str
     filter: str | None
     gpu: bool
+    windowed: bool
     list_only: bool
 
     @property
@@ -41,32 +52,97 @@ class Context:
         return self.bin_dir / f"{name}{suffix}"
 
 
-def run_unit_tests(context: Context) -> bool:
+def run_captured(command: list[str], cwd: Path, timeout: float | None = None) -> tuple[int, str]:
+    """Runs a command, echoing its output while keeping a copy. Returns (exit code, output); a run
+    that exceeds `timeout` seconds is killed and reported as exit code -1."""
+    print("> " + " ".join(f'"{part}"' if " " in part else part for part in command), flush=True)
+    process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, encoding="utf-8", errors="replace")
+    lines: list[str] = []
+
+    def echo() -> None:
+        assert process.stdout is not None
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            lines.append(line)
+
+    # A reader thread, so a hung process cannot block the timeout.
+    reader = threading.Thread(target=echo, daemon=True)
+    reader.start()
+    try:
+        code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        print(f"timed out after {timeout} s", file=sys.stderr)
+        code = -1
+    reader.join()
+    return code, "".join(lines)
+
+
+def validation_failures(output: str) -> list[int]:
+    """The non-zero validation message counts reported in an application's log output."""
+    return [int(count) for count in VALIDATION_SUMMARY.findall(output) if int(count) != 0]
+
+
+def test_executable(context: Context) -> Path | None:
     executable = context.executable("Melaphyre-Tests")
     if not executable.is_file():
         print(f"missing {executable}: build first", file=sys.stderr)
+        return None
+    return executable
+
+
+def run_unit_tests(context: Context) -> Optional[bool]:
+    executable = test_executable(context)
+    if not executable:
         return False
-    command = [str(executable)]
+    command = [str(executable), "--test-suite-exclude=GPU*"]
     if context.list_only:
         command.append("--list-test-cases")
     if context.filter:
         command.append(f"--test-case={context.filter}")
-    if not context.gpu:
-        command.append("--test-suite-exclude=GPU*")
     return mpbuild.run(command, cwd=context.bin_dir) == 0
 
 
-def run_smoke_tests(context: Context) -> bool:
+def run_gpu_tests(context: Context) -> Optional[bool]:
+    if not context.gpu:
+        return None
+    executable = test_executable(context)
+    if not executable:
+        return False
+    command = [str(executable), "--test-suite=GPU*"]
+    if context.list_only:
+        command.append("--list-test-cases")
+    if context.filter:
+        command.append(f"--test-case={context.filter}")
+    if context.windowed:
+        command.append("--no-skip")  # the GPU-Window tests open a window
+    code, output = run_captured(command, context.bin_dir)
+    if code == 0 and GPU_SKIPPED_MARKER in output:
+        return None
+    return code == 0
+
+
+def run_smoke_tests(context: Context) -> Optional[bool]:
     if context.list_only or context.filter:
         return True
     ok = True
+    runs = [["--headless", "--frames", "5"]]
+    if context.windowed:
+        runs.append(["--frames", "120"])
     for name in ("Melaphyre-Runtime", "Melaphyre-Editor"):
         executable = context.executable(name)
         if not executable.is_file():
             continue
-        if mpbuild.run([str(executable), "--headless", "--frames", "5"], cwd=context.bin_dir) != 0:
-            print(f"{name} --headless --frames 5 failed", file=sys.stderr)
-            ok = False
+        for arguments in runs:
+            # Validation in every configuration: a run that reports validation messages fails.
+            code, output = run_captured([str(executable), *arguments, "--vk-validation"], context.bin_dir, timeout=300)
+            failures = validation_failures(output)
+            if code != 0 or failures:
+                reason = f"exit code {code}" if code != 0 else f"{failures[0]} validation message(s)"
+                print(f"{name} {' '.join(arguments)} failed: {reason}", file=sys.stderr)
+                ok = False
     cli = context.executable("melaphyre")
     if cli.is_file():
         result = subprocess.run([str(cli), "--version"], capture_output=True, text=True, check=False)
@@ -76,7 +152,7 @@ def run_smoke_tests(context: Context) -> bool:
     return ok
 
 
-def run_format_check(context: Context) -> bool:
+def run_format_check(context: Context) -> Optional[bool]:
     if context.list_only:
         return True
     return mpbuild.run([sys.executable, str(mpbuild.ROOT / "Scripts" / "format.py"), "--check"]) == 0
@@ -85,12 +161,14 @@ def run_format_check(context: Context) -> bool:
 @dataclass
 class Suite:
     name: str
-    run: Callable[[Context], bool]
+    # True: passed, False: failed, None: skipped (cannot run on this machine or disabled).
+    run: Callable[[Context], Optional[bool]]
     needs_build: bool = True
 
 
 SUITES = [
     Suite("unit tests", run_unit_tests),
+    Suite("GPU tests", run_gpu_tests),
     Suite("executable smoke tests", run_smoke_tests),
     Suite("format check", run_format_check, needs_build=False),
 ]
@@ -104,31 +182,34 @@ def main() -> int:
     parser.add_argument("--no-build", action="store_true", help="skip the build step")
     parser.add_argument("--no-format", action="store_true", help="skip the clang-format check")
     parser.add_argument("--no-gpu", action="store_true", help="skip GPU test suites")
+    parser.add_argument("--windowed", action="store_true", help="also run tests that open windows (needs a desktop session)")
     parser.add_argument("--list", action="store_true", help="list test cases instead of running them")
     args = parser.parse_args()
 
-    context = Context(args.preset or mpbuild.host_preset(), args.config, args.filter, not args.no_gpu, args.list)
+    context = Context(args.preset or mpbuild.host_preset(), args.config, args.filter, not args.no_gpu, args.windowed, args.list)
     if not args.no_build:
         mpbuild.configure(context.preset)
         mpbuild.build(context.preset, context.config)
 
-    results: list[tuple[str, bool, float]] = []
+    results: list[tuple[str, Optional[bool], float]] = []
     for suite in SUITES:
         if args.no_format and suite.run is run_format_check:
             continue
         print(f"\n=== {suite.name} ===", flush=True)
         start = time.monotonic()
-        ok = suite.run(context)
-        results.append((suite.name, ok, time.monotonic() - start))
+        outcome = suite.run(context)
+        results.append((suite.name, outcome, time.monotonic() - start))
 
     print("\n=== Summary ===")
-    for name, ok, seconds in results:
-        print(f"  {'PASS' if ok else 'FAIL'}  {name} ({seconds:.1f} s)")
-    failed = [name for name, ok, _ in results if not ok]
+    for name, outcome, seconds in results:
+        label = "SKIP" if outcome is None else "PASS" if outcome else "FAIL"
+        print(f"  {label}  {name} ({seconds:.1f} s)")
+    failed = [name for name, outcome, _ in results if outcome is False]
     if failed:
         print(f"\n{len(failed)} suite(s) failed: {', '.join(failed)}")
         return 1
-    print("\nAll suites passed.")
+    skipped = [name for name, outcome, _ in results if outcome is None]
+    print("\nAll suites passed." if not skipped else f"\nAll suites passed ({len(skipped)} skipped: {', '.join(skipped)}).")
     return 0
 
 

@@ -52,6 +52,7 @@ namespace Melaphyre {
 	int ApplicationMain(int argc, char** argv)
 	{
 		std::set_terminate(OnTerminate);
+		Platform::DisableErrorDialogs();
 
 		LogSpecification logSpecification;
 		Result<std::filesystem::path> executable = FileSystem::GetExecutablePath();

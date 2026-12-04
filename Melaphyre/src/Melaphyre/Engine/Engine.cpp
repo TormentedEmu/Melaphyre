@@ -4,6 +4,8 @@
 #include "Melaphyre/Audio/AudioEngine.h"
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/Application.h"
+#include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Scene/ComponentRegistration.h"
 
 namespace Melaphyre {
@@ -12,6 +14,55 @@ namespace Melaphyre {
 
 		bool s_Initialized = false;
 		EngineSpecification s_Specification;
+		Scope<GraphicsDevice> s_GraphicsDevice;
+
+		bool IsGraphicsValidationEnabled(const EngineSpecification& specification)
+		{
+			const std::optional<std::string> variable = Platform::GetEnv("MP_VK_VALIDATION");
+			if (variable && *variable == "1")
+				return true;
+			if (variable && *variable == "0")
+				return false;
+			return specification.GraphicsValidation;
+		}
+
+		// The GPU device: windowed when the application has a window, else headless. The application's
+		// main loop drives it through the GraphicsContext interface.
+		Result<void> InitializeGraphics(const EngineSpecification& specification)
+		{
+			const bool hasApplication = Application::Exists();
+			Window* window = hasApplication && Application::Get().HasWindow() ? &Application::Get().GetWindow() : nullptr;
+
+			GraphicsDeviceSpecification graphics;
+			graphics.ApplicationName = hasApplication ? Application::Get().GetSpecification().Name : "Melaphyre";
+			graphics.EnableValidation = IsGraphicsValidationEnabled(specification);
+			graphics.VSync = specification.VSync;
+
+			Result<Scope<GraphicsDevice>> device = GraphicsDevice::Create(graphics, window);
+			if (!device)
+				return Error(device.GetError());
+			s_GraphicsDevice = std::move(*device);
+			if (hasApplication)
+				Application::Get().SetGraphicsContext(s_GraphicsDevice.get());
+			return {};
+		}
+
+		std::string_view GetGraphicsMode()
+		{
+			if (!s_GraphicsDevice)
+				return "off";
+			return s_GraphicsDevice->IsHeadless() ? "headless" : "windowed";
+		}
+
+		// Every layer that owned GPU resources has been detached (the engine layer detaches last).
+		void ShutdownGraphics()
+		{
+			if (!s_GraphicsDevice)
+				return;
+			if (Application::Exists() && Application::Get().GetGraphicsContext() == s_GraphicsDevice.get())
+				Application::Get().SetGraphicsContext(nullptr);
+			s_GraphicsDevice.reset();
+		}
 
 	}
 
@@ -26,6 +77,15 @@ namespace Melaphyre {
 		RegisterAllComponents();
 
 		// Modules initialize here, lower modules first (Docs/Architecture.md §4).
+		if (specification.Graphics)
+		{
+			if (Result<void> graphics = InitializeGraphics(specification); !graphics)
+			{
+				if (specification.GraphicsRequired)
+					return Error("the GPU device could not be created: {}", graphics.GetError());
+				MP_CORE_WARN("Starting without graphics: {}", graphics.GetError());
+			}
+		}
 
 		// Audio: a device unless the process is headless or asked for no audio. Without a usable
 		// device (or with an error) the engine falls back to an offline, silent mixer: games run on.
@@ -36,7 +96,8 @@ namespace Melaphyre {
 		AudioSystem::Register();
 
 		s_Initialized = true;
-		MP_CORE_INFO("Engine initialized (headless: {}, graphics: {}, audio: {}, physics: {}, scripting: {})", specification.Headless, specification.Graphics, specification.Audio, specification.Physics, specification.Scripting);
+		const std::string_view graphics = GetGraphicsMode();
+		MP_CORE_INFO("Engine initialized (headless: {}, graphics: {}, audio: {}, physics: {}, scripting: {})", specification.Headless, graphics, specification.Audio, specification.Physics, specification.Scripting);
 		return {};
 	}
 
@@ -50,6 +111,9 @@ namespace Melaphyre {
 		AudioSystem::Unregister();
 		AudioEngine::SetClipProvider(nullptr);
 		AudioEngine::Shutdown();
+
+		// Graphics started first, so it stops last.
+		ShutdownGraphics();
 
 		s_Initialized = false;
 	}

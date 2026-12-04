@@ -68,6 +68,15 @@ Fonts and other data live outside `vendor/`:
 - **Lua** is compiled as C++ (errors unwind as C++ exceptions); see the comment in
   `Melaphyre/vendor/CMakeLists.txt` for the platform defines.
 - **yaml-cpp** is built by our own target (its CMake script pulls in CTest dashboards).
+- **Vulkan-Headers** carry `VK_NO_PROTOTYPES` and `VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1` as interface
+  definitions, so NVRHI and the engine share one vulkan.hpp configuration; the dispatcher storage
+  is defined once in `Melaphyre/src/Platform/Vulkan/VulkanLoader.cpp` (NVRHI only defines it in
+  shared-library builds). vulkan.hpp exceptions stay enabled: NVRHI catches `vk::DeviceLostError`.
+- **NVRHI** gets `_DEBUG` in Debug builds on GCC/Clang (MSVC defines it), so its `checked_cast` and
+  `ASSERT_VK_OK` checks run on every compiler.
+- **Dear ImGui** is configured by `Melaphyre/src/Melaphyre/ImGui/ImGuiConfig.h` through the PUBLIC
+  `IMGUI_USER_CONFIG` definition (an absolute path, so the engine sources stay out of imgui's SYSTEM
+  include directories); imgui, ImGuizmo and the engine see the same configuration.
 
 ## Local changes
 

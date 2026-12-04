@@ -24,6 +24,10 @@ mp_vendor_option(VULKAN_HEADERS_ENABLE_INSTALL OFF)
 mp_vendor_option(VULKAN_HEADERS_ENABLE_MODULE OFF)
 add_subdirectory(Vulkan-Headers)
 mp_configure_vendor_target(Vulkan-Headers)
+# One vulkan.hpp configuration for the whole program, NVRHI included (Docs/Design/Renderer-RHI.md
+# §3.1, §4): no static Vulkan prototypes (the loader library is opened at run time, so executables
+# start on machines without Vulkan) and the dynamic dispatcher, defined once by the engine.
+target_compile_definitions(Vulkan-Headers INTERFACE VK_NO_PROTOTYPES VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1)
 
 mp_vendor_option(NVRHI_BUILD_SHARED OFF)
 mp_vendor_option(NVRHI_BUILD_TESTS OFF)
@@ -36,6 +40,11 @@ mp_vendor_option(NVRHI_WITH_AFTERMATH OFF)
 mp_vendor_option(NVRHI_FETCH_VULKAN_HEADERS OFF)
 add_subdirectory(nvrhi)
 mp_configure_vendor_target(nvrhi nvrhi_vk)
+if(NOT MSVC)
+	# NVRHI's debug checks (checked_cast, ASSERT_VK_OK) are gated on _DEBUG, which only MSVC defines.
+	target_compile_definitions(nvrhi PRIVATE $<$<CONFIG:Debug>:_DEBUG>)
+	target_compile_definitions(nvrhi_vk PRIVATE $<$<CONFIG:Debug>:_DEBUG>)
+endif()
 
 # --- Jolt Physics --------------------------------------------------------------------------------
 # Jolt's Build/CMakeLists.txt adds samples, tests and the viewer only when it is the top-level
@@ -137,6 +146,9 @@ target_include_directories(imgui PUBLIC
 	"${MP_VENDOR_DIR}/imgui/misc/cpp")
 # imgui_impl_glfw.h only forward-declares GLFW types, so GLFW is a private dependency.
 target_link_libraries(imgui PRIVATE glfw)
+# One ImGui configuration for imgui, ImGuizmo and the engine (imconfig.h: IMGUI_USER_CONFIG). An
+# absolute path keeps the engine's source tree out of imgui's (SYSTEM) include directories.
+target_compile_definitions(imgui PUBLIC "IMGUI_USER_CONFIG=\"${MP_ROOT_DIR}/Melaphyre/src/Melaphyre/ImGui/ImGuiConfig.h\"")
 mp_configure_vendor_target(imgui)
 
 # --- ImGuizmo ------------------------------------------------------------------------------------

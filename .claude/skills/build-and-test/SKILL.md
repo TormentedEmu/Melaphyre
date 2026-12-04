@@ -34,12 +34,18 @@ python Scripts/test.py --no-build               # run without rebuilding
 python Scripts/test.py --filter "Scene*"        # doctest test-case wildcard
 python Scripts/test.py --config Release
 python Scripts/test.py --no-gpu --no-format     # skip GPU suites / the clang-format check
+python Scripts/test.py --windowed               # also open windows (windowed app runs, GPU-Window tests)
 python Scripts/test.py --list                   # list test cases
 ```
 
-Suites: doctest unit tests (`Melaphyre-Tests`), executable smoke tests (`--headless --frames 5`
-for the runtime and the editor, `melaphyre --version`), and the format check. Later phases add
-GPU tests, Lua API tests and the FeatureTest project to `SUITES` in `Scripts/test.py`.
+Suites: doctest unit tests (`Melaphyre-Tests`, without the GPU suite), GPU tests
+(`--test-suite=GPU*`: one headless Vulkan device with validation and synchronization validation;
+reported as SKIP when the machine has no Vulkan device, FAIL when the validation layer is missing
+or `MP_GPU_TESTS=require` is set), executable smoke tests (`--headless --frames 5` for the runtime
+and the editor with `--vk-validation`; a `Graphics validation: N message(s)` line with N > 0 fails
+them; `--windowed` adds windowed `--frames 120` runs), `melaphyre --version`, and the format check.
+Later phases add Lua API tests and the FeatureTest project to `SUITES` in `Scripts/test.py`.
+The `renderer` skill covers writing GPU tests and reading validation messages.
 
 Run the test executable directly for doctest's full options:
 
@@ -49,7 +55,9 @@ build/windows-msvc/bin/Debug/Melaphyre-Tests --test-case="Scene: duplicate*" -d 
 ```
 
 Opt-in tests are marked `doctest::skip()`; run them with `--no-skip` (for example the GLFW window
-test, which needs a display).
+test, which needs a display, and `--test-suite=GPU-Window --no-skip` for the swapchain test).
+Runs that exclude the GPU suite (`--test-suite-exclude=GPU*`, other `--test-suite` filters,
+listing) never create a GPU device. CTest registers the GPU suite as one entry, `GPU tests`.
 
 ## Formatting
 
@@ -79,3 +87,7 @@ python Scripts/format.py --changed    # only files changed versus main (plus unt
 | `cl` not found when running CMake by hand | no VS developer environment | use `Scripts/build.py`, or a "Developer PowerShell" |
 | Linker errors for platform functions | a declaration in `Core/Platform.h` or `Core/FileSystem.h` without an implementation for this OS | implement it in `src/Platform/Windows` and `src/Platform/Posix` |
 | Format check fails after a refactor | layout drift | `python Scripts/format.py --fix`, then review the diff |
+| CMake: "dxc ... was not found" | no Vulkan SDK, or `VULKAN_SDK` not set | install the Vulkan SDK, or `--cmake-arg -DMP_DXC_EXECUTABLE=<path>` |
+| A run ends with "Assertion failed: ..." on stderr and exit code 3 | an `assert()` in ImGui or NVRHI (reported instead of a dialog) | the file/line names the broken precondition; fix the caller |
+| GPU tests fail with "validation messages: N (expected 0)" | a Vulkan or NVRHI validation message in that test | read the printed messages; the `renderer` skill lists the common ones |
+| "[GPU] FAILED: ... (ValidationLayerMissing)" | the Khronos validation layer is not installed | install the Vulkan SDK (or set `VK_LAYER_PATH`) |

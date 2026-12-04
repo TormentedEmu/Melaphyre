@@ -9,11 +9,9 @@ namespace Melaphyre {
 	class RuntimeApplication : public Application
 	{
 	public:
-		explicit RuntimeApplication(const ApplicationSpecification& specification)
+		RuntimeApplication(const ApplicationSpecification& specification, const EngineSpecification& engine)
 			: Application(specification)
 		{
-			EngineSpecification engine;
-			engine.Headless = specification.Headless;
 			PushLayer<EngineLayer>(engine);
 			PushLayer<RuntimeLayer>();
 		}
@@ -25,10 +23,18 @@ namespace Melaphyre {
 		specification.Name = "Melaphyre Runtime";
 
 		CommandLine commandLine("Melaphyre-Runtime", "Runs a Melaphyre game.");
+		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
 			return { nullptr, *exitCode };
 
-		return { CreateScope<RuntimeApplication>(specification), 0 };
+		EngineSpecification engine;
+		engine.Headless = specification.Headless;
+		// A window needs the GPU; headless runs (servers, smoke tests) also work without one.
+		engine.GraphicsRequired = !specification.Headless;
+		if (commandLine.Has("vk-validation"))
+			engine.GraphicsValidation = true;
+
+		return { CreateScope<RuntimeApplication>(specification, engine), 0 };
 	}
 
 }

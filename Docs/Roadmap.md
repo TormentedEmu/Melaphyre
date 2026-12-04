@@ -7,7 +7,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 |-------|-------|--------|
 | 0. Bootstrap | Repository + local remote, vendored dependencies, fonts, HDRIs, architecture, AGENTS.md | ✅ |
 | 1. Foundation | CMake build (presets, Dist config, warnings), `Scripts/*.py`, Core (Application, Window, Events, Input with injection, Log + ring buffer, Assert, UUID, FileSystem, Platform services), Reflection (`Value`, registry), all component structs + registration, Scene/Entity (hierarchy, world transforms, systems, copy), YAML scene + prefab serialization, test infrastructure | ✅ |
-| 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | 🔄 |
+| 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | ✅ |
 | 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ⏳ |
 | 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ⏳ |
 | 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ⏳ |
@@ -23,6 +23,14 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - 2026-12-05 — Phase 2 RHI: Vulkan device on NVRHI (dynamic loader, validation sink, windowed
   swapchain, headless), shader pipeline (dxc → embedded SPIR-V tables), ImGui backend and layer,
   mip generator; GPU test suite with validation and synchronization validation.
+
+- 2026-12-05 — Phase 2 Lua core (`feature/scripting`): sandboxed Lua state per running scene,
+  behaviours with typed Properties and overrides, lifecycle, coroutines, the Phase 2/3 core API
+  (math, Mathf, Time, Input, Debug, Scene, Entity, Transform, generic components and methods,
+  Application, Prefs), the binding extension point, hot reload of definitions, generated LuaLS
+  annotations and `Docs/ScriptingAPI.md`, and the Lua test harness with the API coverage test.
+
+- 2026-12-05 — Phase 2: Vulkan device + ImGui, asset database and importers, Jolt physics, miniaudio audio and the Lua core merged and wired together (asset-backed clips, mesh colliders and scripts; physics contacts reach Lua callbacks); 386 unit and 21 GPU test cases green in Debug and Release.
 
 ## Known gaps
 
@@ -66,3 +74,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   system defines how it registers them; the `AudioClip` importer belongs to the Audio module.
 - Assets: moves made outside the editor without the `.meta` are matched by content hash only for files
   the asset database has hashed (all registered files after a scan).
+- Scripting: `Time.unscaledTime`/`unscaledDeltaTime` are derived from the scaled step, so they stop
+  while `Time.timeScale` is 0; `Scene` should report the raw frame time to systems.
+- Scripting: component field writes from Lua go through `FieldInfo::Set` but raise no scene change
+  notification (the scene has no shared "set field" path yet); systems must re-read fields.
+- Scripting: `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`, `Scene.Load`,
+  `Plugins.Call` bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
+  the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
+  settings feeding `ScriptSettings` are Phase 3 integration work.

@@ -17,6 +17,8 @@
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Scene/ComponentRegistration.h"
+#include "Melaphyre/Scripting/AssetScriptProvider.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
 
 namespace Melaphyre {
 
@@ -24,12 +26,17 @@ namespace Melaphyre {
 
 		bool s_Initialized = false;
 		EngineSpecification s_Specification;
+		Ref<AssetScriptProvider> s_ScriptAssets; // set while scripting runs
 
 		// Modules that cache data derived from assets drop it when an asset changes. Listeners belong
 		// to an asset manager, so they are attached again whenever another manager becomes active.
 		void ConnectAssetEvents()
 		{
-			AssetManager::GetActive().AddListener([](AssetEvent, AssetHandle handle) { PhysicsSystem::InvalidateMeshCollider(handle); });
+			AssetManager::GetActive().AddListener([](AssetEvent event, AssetHandle handle) {
+				PhysicsSystem::InvalidateMeshCollider(handle);
+				if (s_ScriptAssets)
+					s_ScriptAssets->OnAssetEvent(event, handle);
+			});
 		}
 		Scope<GraphicsDevice> s_GraphicsDevice;
 
@@ -128,6 +135,13 @@ namespace Melaphyre {
 				MP_CORE_ERROR("Physics is unavailable: scenes run without physics");
 		}
 
+		if (specification.Scripting)
+		{
+			ScriptEngine::Initialize();
+			s_ScriptAssets = CreateRef<AssetScriptProvider>();
+			ScriptEngine::SetAssetProvider(s_ScriptAssets);
+		}
+
 		// The project's assets last: every module has registered its importers by now.
 		if (Result<void> assets = OpenProjectAssets(); assets.IsError())
 			return Error("the project's assets could not be opened: {}", assets.GetError());
@@ -143,9 +157,12 @@ namespace Melaphyre {
 		if (!s_Initialized)
 			return;
 
-		AssetManager::SetActive(nullptr);
-
 		// Modules shut down here, in reverse order of initialization.
+		AssetManager::SetActive(nullptr);
+		ScriptEngine::SetAssetProvider(nullptr);
+		s_ScriptAssets.reset();
+		ScriptEngine::Shutdown();
+
 		PhysicsSystem::UnregisterSceneSystem();
 		PhysicsSystem::Shutdown();
 		PhysicsSystem::SetMeshColliderProvider(nullptr);

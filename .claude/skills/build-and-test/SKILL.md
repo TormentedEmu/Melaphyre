@@ -58,6 +58,15 @@ Opt-in tests are marked `doctest::skip()`; run them with `--no-skip` (for exampl
 test, which needs a display, and `--test-suite=GPU-Window --no-skip` for the swapchain test).
 Runs that exclude the GPU suite (`--test-suite-exclude=GPU*`, other `--test-suite` filters,
 listing) never create a GPU device. CTest registers the GPU suite as one entry, `GPU tests`.
+test, which needs a display, or the generator of the Lua API files).
+
+The Lua API tests (`Melaphyre-Tests/Lua/**/*.test.lua`) run inside the unit tests, one subcase per
+file, and report failures at the Lua file and line:
+
+```sh
+build/windows-msvc/bin/Debug/Melaphyre-Tests --test-case="Scripting: Lua API tests" --subcase="Math/Vec3.test.lua"
+build/windows-msvc/bin/Debug/Melaphyre-Tests --no-skip --test-case="Scripting: write the generated Lua API files"
+```
 
 ## Formatting
 

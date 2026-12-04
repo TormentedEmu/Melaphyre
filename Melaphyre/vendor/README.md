@@ -83,6 +83,8 @@ Fonts and other data live outside `vendor/`:
 
 ## Local changes
 
+- Lua: `Implementation/LuaUserConfig.h` is forced into every Lua source file by `CMakeLists.txt`
+  (fixed string-hash seed, C89 `os.date` conversions). Configuration only; no vendored file is edited.
 - `nvrhi/CMakeLists.txt`: the MSVC warning flags are only applied when NVRHI is the top-level
   project (the engine controls warnings), and `tools/nvrhi.natvis` is only listed when it exists
   (`tools/` is not vendored). Both edits are marked "Melaphyre local change".

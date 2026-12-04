@@ -1,0 +1,23 @@
+#pragma once
+
+namespace Melaphyre {
+
+	class LuaApiBinder;
+
+	// The built-in Lua API, one function per binding file (they compile in parallel). Called for
+	// every new Lua state before the binding modules of other engine modules.
+	void RegisterBuiltinLuaApi(LuaApiBinder& binder);
+
+	void RegisterGlobalBindings(LuaApiBinder& binder);      // print, require
+	void RegisterMathBindings(LuaApiBinder& binder);        // Vec2, Vec3, Vec4, Quat, Color, Mathf
+	void RegisterTimeBindings(LuaApiBinder& binder);        // Time
+	void RegisterInputBindings(LuaApiBinder& binder);       // Input, Key, MouseButton, GamepadButton, GamepadAxis
+	void RegisterDebugBindings(LuaApiBinder& binder);       // Debug
+	void RegisterEntityBindings(LuaApiBinder& binder);      // Entity, Asset
+	void RegisterTransformBindings(LuaApiBinder& binder);   // Transform
+	void RegisterSceneBindings(LuaApiBinder& binder);       // Scene
+	void RegisterComponentBindings(LuaApiBinder& binder);   // generic component proxies from reflection
+	void RegisterBehaviourBindings(LuaApiBinder& binder);   // Behaviour methods, Coroutine
+	void RegisterApplicationBindings(LuaApiBinder& binder); // Application, Prefs
+
+}

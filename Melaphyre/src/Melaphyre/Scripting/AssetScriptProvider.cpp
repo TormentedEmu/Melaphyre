@@ -12,6 +12,7 @@ namespace Melaphyre {
 		if (!script)
 			return std::nullopt;
 
+		m_ServedScripts.insert(handle);
 		ScriptSource source;
 		source.Handle = handle;
 		source.Path = AssetManager::GetActive().GetReferenceText(handle);
@@ -56,10 +57,13 @@ namespace Melaphyre {
 		return *handle;
 	}
 
-	void AssetScriptProvider::OnAssetEvent([[maybe_unused]] AssetEvent event, AssetHandle handle)
+	void AssetScriptProvider::OnAssetEvent(AssetEvent event, AssetHandle handle)
 	{
-		// Only scripts matter; the asset is gone for Removed events, so check the type we knew.
-		if (AssetManager::GetActive().GetAssetType(handle) == AssetType::LuaScript || event == AssetEvent::Removed)
+		// Only scripts matter. A removed asset may already be gone from the manager, so removals
+		// count for the scripts this provider served.
+		const bool isScript = AssetManager::GetActive().GetAssetType(handle) == AssetType::LuaScript;
+		const bool wasServed = event == AssetEvent::Removed && m_ServedScripts.erase(handle) > 0;
+		if (isScript || wasServed)
 			NotifyScriptChanged(handle);
 	}
 

@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
+#include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -284,7 +285,14 @@ namespace Melaphyre {
 
 		std::string AssetTypeName(const ScriptAsset& asset)
 		{
-			return std::string(AssetTypeToString(asset.Type));
+			// References without a type (generic Asset properties) report the asset's own.
+			const AssetType type = asset.Type != AssetType::None ? asset.Type : AssetManager::GetActive().GetAssetType(asset.Handle);
+			return std::string(AssetTypeToString(type));
+		}
+
+		std::string AssetPath(const ScriptAsset& asset)
+		{
+			return AssetManager::GetActive().GetReferenceText(asset.Handle);
 		}
 
 		bool AssetIsValid(const ScriptAsset& asset)
@@ -294,9 +302,10 @@ namespace Melaphyre {
 
 		bool AssetEqual(sol::stack_object a, sol::stack_object b)
 		{
-			if (!a.is<ScriptAsset>() || !b.is<ScriptAsset>())
-				return false;
-			return a.as<const ScriptAsset&>().Handle == b.as<const ScriptAsset&>().Handle;
+			// Materials are assets too: asset == material compares the handles.
+			const std::optional<ScriptAsset> left = ToAssetReference(a.lua_state(), a.stack_index());
+			const std::optional<ScriptAsset> right = ToAssetReference(b.lua_state(), b.stack_index());
+			return left && right && left->Handle == right->Handle;
 		}
 
 		std::string AssetToString(const ScriptAsset& asset)
@@ -414,8 +423,9 @@ namespace Melaphyre {
 		auto asset = binder.Type<ScriptAsset>("Asset", "A reference to an asset (from component fields and script properties).");
 		asset.Property("id", "string", "The asset handle as a decimal string.", &AssetID);
 		asset.Property("type", "string", "The asset type (\"Prefab\", \"Material\", \"LuaScript\", ...).", &AssetTypeName);
+		asset.Property("path", "string", "The asset path (\"Assets/Prefabs/Crate.prefab\", \"Builtin/Cube\", \"Assets/Models/Crate.glb#Mesh0\"); empty for assets made at run time.", &AssetPath);
 		asset.Property("isValid", "boolean", "False for the empty reference.", &AssetIsValid);
-		asset.Operator(sol::meta_function::equal_to, "__eq", "(other: Asset): boolean", "True for the same asset.", &AssetEqual);
+		asset.Operator(sol::meta_function::equal_to, "__eq", "(other: Asset|Material): boolean", "True for the same asset.", &AssetEqual);
 		asset.Operator(sol::meta_function::to_string, "__tostring", "(): string", "Text such as \"Asset(Prefab, 1234)\".", &AssetToString);
 		asset.Finish();
 	}

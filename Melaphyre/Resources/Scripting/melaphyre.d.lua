@@ -496,8 +496,8 @@ function require(name) end
 ---@field deltaTime number Scaled seconds since the last frame; the fixed step inside OnFixedUpdate. (read-only)
 ---@field fixedDeltaTime number The fixed timestep of OnFixedUpdate and physics. (read-only)
 ---@field time number Scaled seconds since the scene started playing. (read-only)
----@field unscaledTime number Seconds since the scene started, ignoring timeScale (stops while timeScale is 0). (read-only)
----@field unscaledDeltaTime number This frame's seconds ignoring timeScale (0 while timeScale is 0). (read-only)
+---@field unscaledTime number Seconds since the scene started, ignoring timeScale (keeps running while timeScale is 0, for pause menus). (read-only)
+---@field unscaledDeltaTime number This frame's seconds ignoring timeScale (also while timeScale is 0). (read-only)
 ---@field frameCount integer Frames run since the scene started (the first frame is 1). (read-only)
 ---@field timeScale number Multiplier of game time: 0 pauses gameplay, 0.5 is slow motion (0 to 100).
 Time = {}
@@ -818,7 +818,7 @@ function Entity:CompareTag(tag) end
 ---@param name string
 ---@return any
 ---@overload fun(self: Entity, name: "Transform"): TransformComponent|nil
----@overload fun(self: Entity, name: "Camera"): Camera|nil
+---@overload fun(self: Entity, name: "Camera"): CameraComponent|nil
 ---@overload fun(self: Entity, name: "Light"): Light|nil
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer|nil
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight|nil
@@ -839,7 +839,7 @@ function Entity:GetComponent(name) end
 ---@param name string
 ---@return any
 ---@overload fun(self: Entity, name: "Transform"): TransformComponent
----@overload fun(self: Entity, name: "Camera"): Camera
+---@overload fun(self: Entity, name: "Camera"): CameraComponent
 ---@overload fun(self: Entity, name: "Light"): Light
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight
@@ -889,6 +889,7 @@ function Entity:Destroy(delay) end
 ---@class Asset
 ---@field id string The asset handle as a decimal string. (read-only)
 ---@field type string The asset type ("Prefab", "Material", "LuaScript", ...). (read-only)
+---@field path string The asset path ("Assets/Prefabs/Crate.prefab", "Builtin/Cube", "Assets/Models/Crate.glb#Mesh0"); empty for assets made at run time. (read-only)
 ---@field isValid boolean False for the empty reference. (read-only)
 Asset = {}
 
@@ -985,6 +986,39 @@ function Scene.GetEntityByID(id) end
 ---@return Entity[]
 function Scene.GetRootEntities() end
 
+---Switches to another scene (a path such as "Assets/Scenes/Level2.scene", a scene name such as "Level2", an id or an Asset) at the end of the frame; this scene stops (OnDisable, OnDestroy) and the new one starts. The last request of a frame wins.
+---@param scene string|Asset
+function Scene.Load(scene) end
+
+---A ray in world space (a new table per call).
+---@class Ray
+---@field origin Vec3 Where the ray starts (on the camera's near plane).
+---@field direction Vec3 The ray's direction (unit length).
+local Ray = {}
+
+---The main camera and conversions between screen pixels (from the top-left corner of the view, like Input.mousePosition) and world space. The Camera component itself is CameraComponent.
+---@class CameraNamespace
+---@field main Entity|nil The entity of the camera that renders the game (the active primary camera with the highest depth), or nil. (read-only)
+Camera = {}
+
+---The ray from the camera through a screen point (Unity's ScreenPointToRay), for Physics.Raycast(ray.origin, ray.direction). camera: an Entity with a Camera component; default Camera.main. nil when there is no camera or the screen has no area.
+---@param screenPoint Vec2|Vec3
+---@param camera? Entity
+---@return Ray|nil
+function Camera.ScreenToWorldRay(screenPoint, camera) end
+
+---The screen position of a world point: x and y in pixels, z = its distance in front of the camera (negative behind it). camera: an Entity with a Camera component; default Camera.main. nil when there is no camera or the screen has no area.
+---@param worldPoint Vec3
+---@param camera? Entity
+---@return Vec3|nil
+function Camera.WorldToScreenPoint(worldPoint, camera) end
+
+---The world point under the pixel (x, y) at depth z in front of the camera. camera: an Entity with a Camera component; default Camera.main. nil when there is no camera or the screen has no area.
+---@param screenPoint Vec3
+---@param camera? Entity
+---@return Vec3|nil
+function Camera.ScreenToWorldPoint(screenPoint, camera) end
+
 ---A component proxy (entity:GetComponent(name)): reflected fields in camelCase and component methods.
 ---@class Component
 
@@ -996,7 +1030,7 @@ function Scene.GetRootEntities() end
 local TransformComponent = {}
 
 ---Renders the scene; the active primary camera with the highest depth drives the Game view.
----@class Camera : Component
+---@class CameraComponent : Component
 ---@field primary boolean Primary (Primary).
 ---@field projection "Perspective"|"Orthographic" Projection (Projection).
 ---@field fieldOfView number Vertical field of view in degrees. Range [1, 179].
@@ -1006,7 +1040,7 @@ local TransformComponent = {}
 ---@field clearMode "Skybox"|"SolidColor" Clear Mode (ClearMode).
 ---@field backgroundColor Color Background Color (BackgroundColor).
 ---@field depth integer Among primary cameras, the highest depth renders the Game view.
-local Camera = {}
+local CameraComponent = {}
 
 ---A directional, point or spot light.
 ---@class Light : Component
@@ -1025,10 +1059,25 @@ local Light = {}
 ---Draws a mesh with one material per submesh.
 ---@class MeshRenderer : Component
 ---@field mesh Asset|nil Mesh (Mesh).
----@field materials (Asset|nil)[] Materials (Materials).
+---@field materials (Material|nil)[] Materials (Materials).
 ---@field castShadows boolean Cast Shadows (CastShadows).
 ---@field receiveShadows boolean Receive Shadows (ReceiveShadows).
 local MeshRenderer = {}
+
+---The material of a slot (1 = first submesh, the default), shared with everything that uses it; nil for an empty slot (drawn with the default material).
+---@param slot? integer
+---@return Material|nil
+function MeshRenderer:GetMaterial(slot) end
+
+---This renderer's own copy of a slot's material (Unity's renderer.material): made on first use from the slot's material (or the default material) and assigned to the slot, so changes affect only this renderer.
+---@param slot? integer
+---@return Material
+function MeshRenderer:GetMaterialInstance(slot) end
+
+---Assigns a material (a Material, an asset path or id) to a slot; nil empties it (the default material).
+---@param slot integer
+---@param material Material|string|nil
+function MeshRenderer:SetMaterial(slot, material) end
 
 ---Image-based lighting and skybox from an HDR environment.
 ---@class SkyLight : Component
@@ -1313,6 +1362,8 @@ function Coroutine.WaitUntil(predicate) end
 ---@field isEditor boolean True inside the editor (Play mode), false in an exported game. (read-only)
 ---@field platform "Windows"|"Linux"|"macOS" The operating system. (read-only)
 ---@field isPlaying boolean True while the scene is playing. (read-only)
+---@field version string The version of the Melaphyre engine running the game ("major.minor.patch"). (read-only)
+---@field targetFrameRate integer Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes.
 Application = {}
 
 ---Asks the host to quit: an exported game closes, the editor leaves Play mode.
@@ -1369,3 +1420,159 @@ function Prefs.DeleteAll() end
 
 ---Writes the values to disk now.
 function Prefs.Save() end
+
+---The view the game draws into (the window, or the editor's Game view) and the mouse cursor.
+---@class ScreenNamespace
+---@field width integer Width of the view in pixels (0 while it has no area, for example when minimized). (read-only)
+---@field height integer Height of the view in pixels. (read-only)
+---@field cursorVisible boolean Whether the mouse cursor is shown over the view (Unity's Cursor.visible).
+---@field cursorLockMode "None"|"Locked"|"Confined" None: the cursor moves freely; Locked: it stays at the centre and Input.mouseDelta keeps reporting movement (mouse look); Confined: it cannot leave the view.
+Screen = {}
+
+---What a physics query hit (a new table per hit).
+---@class RaycastHit
+---@field entity Entity The entity whose collider was hit.
+---@field body Entity The entity that owns the collider's body: its Rigidbody (or CharacterController) entity, else entity itself.
+---@field point Vec3 The world-space point where the ray (or the sphere) touched the collider.
+---@field normal Vec3 The surface normal at point (unit length).
+---@field distance number Distance from the origin along the direction.
+local RaycastHit = {}
+
+---Queries and world settings of the running scene's physics. Colliders added or moved this frame are found from the next fixed step.
+---@class PhysicsNamespace
+---@field gravity Vec3 The world's gravity in m/s² (starts as the project's setting).
+---@field queriesHitTriggers boolean Whether queries report trigger colliders (Unity's Physics.queriesHitTriggers).
+Physics = {}
+
+---The closest collider along the ray (maxDistance defaults to unlimited), or nil. Rays starting inside a collider do not hit it; triggers count unless queriesHitTriggers is false. layerMask: an integer bit mask (bit i = layer i, -1 = all), a layer name or an array of layer names; default all layers.
+---@param origin Vec3
+---@param direction Vec3
+---@param maxDistance? number
+---@param layerMask? integer|string|string[]
+---@return RaycastHit|nil
+function Physics.Raycast(origin, direction, maxDistance, layerMask) end
+
+---Every collider along the ray (the closest hit of each body), nearest first.
+---@param origin Vec3
+---@param direction Vec3
+---@param maxDistance? number
+---@param layerMask? integer|string|string[]
+---@return RaycastHit[]
+function Physics.RaycastAll(origin, direction, maxDistance, layerMask) end
+
+---The first collider a sphere moving along the ray touches (colliders it overlaps at the start are ignored), or nil.
+---@param origin Vec3
+---@param radius number
+---@param direction Vec3
+---@param maxDistance? number
+---@param layerMask? integer|string|string[]
+---@return RaycastHit|nil
+function Physics.SphereCast(origin, radius, direction, maxDistance, layerMask) end
+
+---The entities whose colliders overlap the sphere, each once, in a fixed order.
+---@param center Vec3
+---@param radius number
+---@param layerMask? integer|string|string[]
+---@return Entity[]
+function Physics.OverlapSphere(center, radius, layerMask) end
+
+---The entities whose colliders overlap the (rotated) box, each once, in a fixed order.
+---@param center Vec3
+---@param halfExtents Vec3
+---@param rotation? Quat
+---@param layerMask? integer|string|string[]
+---@return Entity[]
+function Physics.OverlapBox(center, halfExtents, rotation, layerMask) end
+
+---Where the ray meets an infinite plane (default: the ground, normal +Y through the origin) and the distance along the ray; nil when the ray is parallel to the plane or points away from it. Pure geometry: no colliders, no physics needed.
+---@param origin Vec3
+---@param direction Vec3
+---@param planeNormal? Vec3
+---@param planePoint? Vec3
+---@return Vec3|nil
+---@return number|nil
+function Physics.RaycastPlane(origin, direction, planeNormal, planePoint) end
+
+---The bit mask of the named layers (layer names come from the project's physics settings).
+---@param ... string
+---@return integer
+function Physics.GetLayerMask(...) end
+
+---The index (0 to 31) of the layer with that name, or nil.
+---@param name string
+---@return integer|nil
+function Physics.NameToLayer(name) end
+
+---The name of a layer (0 to 31), or nil when it has none.
+---@param layer integer
+---@return string|nil
+function Physics.LayerToName(layer) end
+
+---Sounds owned by the running scene and the master volume. Sounds that follow an entity: AudioSource:PlayOneShot.
+---@class AudioNamespace
+---@field masterVolume number Volume of everything the application plays, 0 to 1. It is not reset when the scene changes.
+Audio = {}
+
+---Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1.
+---@param clip Asset|string
+---@param position Vec3
+---@param volume? number
+function Audio.PlayClipAtPoint(clip, position, volume) end
+
+---Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1.
+---@param clip Asset|string
+---@param volume? number
+function Audio.PlayOneShot(clip, volume) end
+
+---The project's assets: find and load them by path ("Assets/Materials/Red.mat", "Builtin/Cube", "Assets/Models/Crate.glb#Mesh0"), id or Asset.
+---@class AssetsNamespace
+Assets = {}
+
+---The asset a path, id or Asset refers to, without loading it; nil when there is none (or it is not of type, e.g. "Prefab"). Materials are returned as Material.
+---@param reference string|Asset
+---@param type? string
+---@return Asset|Material|nil
+function Assets.Find(reference, type) end
+
+---Like Find, and loads (imports) the asset now; nil when it does not exist or fails to load (the reason is logged).
+---@param reference string|Asset
+---@param type? string
+---@return Asset|Material|nil
+function Assets.Load(reference, type) end
+
+---A new material owned by the running scene (removed when it stops): a copy of a Material, or the defaults with the given properties ({ baseColor = Color(1, 0, 0), metallic = 0.5, name = "Red" }).
+---@param properties? table|Material
+---@return Material
+function Assets.CreateMaterial(properties) end
+
+---A material asset and its PBR properties (metallic-roughness). Project and built-in materials are read-only from scripts; change a copy from renderer:GetMaterialInstance() or Assets.CreateMaterial(). Every change is seen by the renderer at once.
+---@class Material
+---@field id string The asset handle as a decimal string. (read-only)
+---@field name string The material's name. (read-only)
+---@field path string The asset path ("Assets/Materials/Red.mat", "Builtin/DefaultMaterial"); empty for materials made at run time. (read-only)
+---@field isValid boolean False once the material no longer exists. (read-only)
+---@field isReadOnly boolean True for project and built-in materials (scripts change copies). (read-only)
+---@field baseColor Color Base colour (sRGB like every Color; alpha is the opacity for Mask and Blend).
+---@field baseColorMap Asset|nil Base colour texture (Texture2D) multiplied with baseColor, or nil.
+---@field baseColorMapUVSet integer UV set (0 or 1) baseColorMap samples.
+---@field metallic number Metalness, 0 to 1.
+---@field roughness number Roughness, 0 (mirror) to 1 (matte).
+---@field metallicRoughnessMap Asset|nil Texture with roughness in G and metalness in B, or nil.
+---@field metallicRoughnessMapUVSet integer UV set (0 or 1) metallicRoughnessMap samples.
+---@field normalMap Asset|nil Tangent-space normal map, or nil.
+---@field normalMapUVSet integer UV set (0 or 1) normalMap samples.
+---@field normalScale number Strength of the normal map, -100 to 100.
+---@field occlusionMap Asset|nil Ambient occlusion texture (R channel), or nil.
+---@field occlusionMapUVSet integer UV set (0 or 1) occlusionMap samples.
+---@field occlusionStrength number Strength of the occlusion map, 0 to 1.
+---@field emissive Color Emitted colour (sRGB; alpha is ignored).
+---@field emissiveIntensity number Multiplier of the emitted colour, 0 to 1000000 (above 1 for HDR glow).
+---@field emissiveMap Asset|nil Emission texture multiplied with emissive, or nil.
+---@field emissiveMapUVSet integer UV set (0 or 1) emissiveMap samples.
+---@field alphaMode "Opaque"|"Mask"|"Blend" How alpha is used: Opaque ignores it, Mask cuts pixels below alphaCutoff, Blend is transparent.
+---@field alphaCutoff number Alpha below which Mask materials discard pixels, 0 to 1.
+---@field doubleSided boolean Draw back faces too.
+---@field tiling Vec2 UV scale of every texture.
+---@field offset Vec2 UV offset of every texture.
+---@field uvRotation number UV rotation of every texture in degrees (counter-clockwise), -36000 to 36000.
+Material = {}

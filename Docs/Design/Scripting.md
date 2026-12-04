@@ -1185,7 +1185,7 @@ computed-property list requested in section 26), so Lua, C# and RPC share them. 
 | Rigidbody | `velocity angularVelocity` (rw), `isSleeping` (ro) | `AddForce(force, mode = "Force")`, `AddTorque`, `AddForceAtPosition`, `MovePosition`, `MoveRotation`, `Sleep`, `WakeUp` |
 | CharacterController | `isGrounded velocity` (ro) | `Move(delta)` |
 | AudioSource | `isPlaying` (ro) | `Play Pause Stop PlayOneShot(clip, volumeScale = 1)` |
-| Camera | — | `ScreenToWorldRay(screen: Vec2)`, `WorldToScreenPoint(world: Vec3)` |
+| Camera | — | — (conversions live in the `Camera` namespace and take the camera entity) |
 
 Force modes are the strings `"Force" "Impulse" "Acceleration" "VelocityChange"` (Unity semantics).
 
@@ -1245,14 +1245,15 @@ Normative for Phase 3; extended through the `lua-api` skill. Every member is reg
 | `Scene` | `CreateEntity(name?, parent?)`, `Instantiate(prefab, position?, rotation?, parent?)`, `FindEntityByName(name)`, `FindEntitiesWithTag(tag)` (array), `GetEntityByID(id: string)`, `Load(sceneNameOrPath)` (deferred), `Destroy(entity, delay?)` (alias of `entity:Destroy`) |
 | `Entity` | section 12 |
 | components | section 13 |
-| `Physics` | `Raycast(origin, direction, maxDistance = inf, layerMask = all) -> hit|nil`, `RaycastAll(...) -> {hit}` (sorted by distance), `SphereCast(origin, radius, direction, maxDistance?, layerMask?) -> hit|nil`, `OverlapSphere(center, radius, layerMask?) -> {Entity}`, `OverlapBox(center, halfExtents, rotation?, layerMask?) -> {Entity}`, `gravity` (rw Vec3). `hit` = table `{ entity, point, normal, distance }` |
-| `Audio` | `PlayOneShot(clip: Asset|string, position?: Vec3, volume = 1)`, `masterVolume` (rw, 0…1) |
-| `Camera` | `main` (ro: primary camera's `Camera` proxy or nil), `ScreenToWorldRay(screen: Vec2, camera?) -> origin, direction`, `WorldToScreenPoint(world: Vec3, camera?) -> Vec3` (x, y pixels from top-left, z = view depth) |
-| `Assets` | `Load(pathOrId, type?) -> Asset|Material|nil`, `CreateMaterial(base?: Material) -> Material` (memory asset) |
+| `Physics` | `Raycast(origin, direction, maxDistance = inf, layerMask = all) -> hit|nil`, `RaycastAll(...) -> {hit}` (sorted by distance), `SphereCast(origin, radius, direction, maxDistance?, layerMask?) -> hit|nil`, `OverlapSphere(center, radius, layerMask?) -> {Entity}`, `OverlapBox(center, halfExtents, rotation?, layerMask?) -> {Entity}`, `RaycastPlane(origin, direction, planeNormal?, planePoint?) -> Vec3|nil, distance`, `GetLayerMask(...names)`, `NameToLayer`, `LayerToName`, `gravity` (rw Vec3), `queriesHitTriggers` (rw). `hit` = table `{ entity, body, point, normal, distance }`; `layerMask` = integer, layer name or array of names |
+| `Audio` | `PlayClipAtPoint(clip: Asset|string, position: Vec3, volume = 1)` (3D), `PlayOneShot(clip, volume = 1)` (2D), `masterVolume` (rw, 0…1) |
+| `Camera` | `main` (ro: the primary camera's Entity or nil), `ScreenToWorldRay(screen: Vec2|Vec3, camera?: Entity) -> { origin, direction }|nil`, `WorldToScreenPoint(world: Vec3, camera?) -> Vec3|nil` (x, y pixels from top-left, z = view depth), `ScreenToWorldPoint(screen: Vec3, camera?) -> Vec3|nil`; nil without a camera or with an empty view |
+| `Assets` | `Find(reference, type?)` (no import) and `Load(reference, type?)` `-> Asset|Material|nil`, `CreateMaterial(properties?: table|Material) -> Material` (memory asset owned by the running scene) |
 | `Material` | every PBR parameter of the material asset as a property (`baseColor metallic roughness normalScale occlusionStrength emissive emissiveIntensity alphaMode alphaCutoff doubleSided tiling offset` + the texture slots as `Asset`), `id`, `name`. **Persistent (project) materials are read-only from scripts**; modify a copy from `Assets.CreateMaterial(base)` (prevents Play-mode edits leaking into edit-mode assets, section 26) |
 | `Asset` | `id type path isValid`, `__eq`, `__tostring` |
-| `Screen` | `width height dpiScale` (ro), `fullscreen` (rw in the runtime, ro in the editor) |
-| `Application` | `Quit()`, `isEditor platform` (`"Windows" "Linux" "macOS"`), `isPlaying` |
+| `MeshRenderer` | Lua-only methods `GetMaterial(slot?)`, `GetMaterialInstance(slot?)` (Unity's `renderer.material`: one copy per renderer slot), `SetMaterial(slot, material)` |
+| `Screen` | `width height` (ro, from the host), `cursorVisible`, `cursorLockMode` (rw: requests to the host) |
+| `Application` | `Quit()`, `isEditor platform` (`"Windows" "Linux" "macOS"`), `isPlaying`, `version` (engine), `targetFrameRate` (rw, read by the host) |
 | `Prefs` | `GetString(key, default?) SetString GetNumber SetNumber GetBool SetBool HasKey DeleteKey DeleteAll Save()`; per project, YAML in the user data directory, atomic writes; tests redirect the directory |
 | `Coroutine` | `WaitForSeconds(s) WaitForFrames(n) WaitUntil(predicate)` (section 15) |
 | `Behaviour` | instance methods `StartCoroutine(fn, ...) StopCoroutine(id) StopAllCoroutines() IsEnabled() SetEnabled(b)` (section 8.2) |

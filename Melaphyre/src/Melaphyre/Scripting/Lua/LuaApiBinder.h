@@ -342,12 +342,32 @@ namespace Melaphyre {
 			m_Context.SetSandboxGlobal(key.c_str());
 		}
 
+		// A Lua-only method on the proxies of `component` (entity:GetComponent(component)), for
+		// behaviour that cannot be a reflected MethodInfo (it returns script objects such as Material
+		// or needs the scene's scripting state). The callable takes the proxy first, as a
+		// sol::stack_object (ResolveComponentProxy gives its entity). Call after
+		// RegisterComponentBindings; documented under the component's Lua type.
+		template<typename Function>
+		void ComponentMethod(std::string_view component, std::string_view name, std::string_view signatures, std::string_view description, Function function)
+		{
+			const size_t member = RecordMember(GetComponentTypeName(component), name, LuaApiKind::Method, signatures, {}, description, true);
+			sol::stack::push(GetState(), sol::as_function(LuaBinding::Wrap(GetRegistry().GetMembers()[member].CoverageId, function)));
+			StoreComponentMethod(component, name);
+		}
+
 		// Records a member bound elsewhere with the C API (component proxies, behaviour methods).
 		// Returns its index in the registry.
 		size_t RecordMember(std::string_view owner, std::string_view name, LuaApiKind kind, std::string_view signatures, std::string_view type, std::string_view description, bool readOnly);
 
 		// Publishes the global usertype table `name` in the Sandbox.
 		void PublishType(std::string_view name);
+
+		// The Lua type a component is documented as: its name, or <Name>Component when the name is
+		// another Lua type or namespace (Transform, Camera).
+		std::string GetComponentTypeName(std::string_view component);
+	private:
+		// Pops the function on the top of the stack into the component's proxy members.
+		void StoreComponentMethod(std::string_view component, std::string_view name);
 	private:
 		LuaContext& m_Context;
 	};

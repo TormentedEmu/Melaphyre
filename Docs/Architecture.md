@@ -229,6 +229,13 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 - Active state: `EntityInfoComponent::Active` is "activeSelf"; `IsActiveInHierarchy()` also
   checks ancestors. Inactive entities do not render, simulate, play audio or run scripts.
 - `Scene::Copy(const Scene&)` deep-copies every registered component (used by Play mode).
+- Field edits through reflection go through `Scene::SetComponentField(entity, component, field,
+  value)` (conversion and range rules of `FieldInfo::Set`), which then calls
+  `ISceneSystem::OnComponentChanged` on the running systems (Lua writes use it; editor and remote
+  control should too). Code writing component structs directly does not notify, so systems that
+  must see every change keep comparing (physics polls).
+- Clocks: `GetTime`/`GetLastDeltaTime` are scaled; `GetUnscaledTime`/`GetLastUnscaledDeltaTime`
+  keep running while the time scale is 0 (a stepped frame of a paused scene counts one fixed step).
 - Lifecycle: `OnRuntimeStart()`, `OnRuntimeStop()`, `OnUpdateRuntime(Timestep)`,
   `OnUpdateEditor(Timestep)`, `OnSimulationStart/Stop/Update` (physics without scripts, like
   Hazel's simulate mode), `SetPaused`, `Step(frames)`.
@@ -617,8 +624,34 @@ field generically, camelCase, plus `MethodInfo` methods), `Coroutine` waits with
 `self:StartCoroutine`, `Application` (`isEditor`, `platform`, `isPlaying`, `Quit` →
 `ScriptEngine::SetQuitHandler`), `Prefs` (persistent key/value store per project in the user data
 directory), `print` and `require`. Entity and asset IDs are decimal strings (64-bit IDs do not fit
-Lua numbers exactly). Phase 3 adds `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`,
-`Scene.Load` and `Plugins.Call` through binding modules.
+Lua numbers exactly). Built-in binding files also cover the modules Scripting depends on:
+
+- `Physics` (`Raycast`, `RaycastAll`, `SphereCast`, `OverlapSphere`, `OverlapBox` over
+  `PhysicsScene`, results as `RaycastHit` tables `{ entity, body, point, normal, distance }`; layer
+  masks as integers, layer names from the project's physics settings or arrays of names;
+  `RaycastPlane` geometry; `gravity`, `queriesHitTriggers`).
+- `Audio` (`PlayClipAtPoint`, `PlayOneShot` (2D) through the scene's `AudioSystem`; `masterVolume`).
+- `Camera` (`main` = the primary camera's entity; `ScreenToWorldRay` → `{ origin, direction }`,
+  `WorldToScreenPoint`, `ScreenToWorldPoint`) on `CameraProjection` (Scripting), which uses
+  `Math/Projection.h` and never the renderer. Screen points are pixels from the top-left corner, like
+  `Input.mousePosition`. Registered before the component bindings: the component is
+  `CameraComponent` in the docs.
+- `Assets` (`Find`, `Load`, `CreateMaterial`) and `Material`: every material reference reaches Lua
+  as a `Material` with all PBR properties of `MaterialProperties`. Writes edit the asset in place
+  and call `MarkAssetModified` (the renderer compares versions). Project and built-in materials are
+  read-only from scripts; copies (`Assets.CreateMaterial`, `MeshRenderer:GetMaterialInstance` with
+  Unity's clone-once-per-renderer-slot semantics, plus `GetMaterial`/`SetMaterial`) are memory assets
+  owned by the scene's `ScriptSystem` (`ScriptMaterials`) and removed when it stops. Lua-only
+  component methods like these are bound with `LuaApiBinder::ComponentMethod`.
+- `Screen`, `Scene.Load`, `Application.targetFrameRate`: **host services** on `ScriptEngine`, which
+  the runtime player and the editor implement: `SetScreenSize` (window or Game-view pixels; default
+  the project's player resolution, else 1280 x 720), `SetCursorHandler` (`Screen.cursorVisible`,
+  `Screen.cursorLockMode`), `SetSceneLoadHandler` (a validated Scene asset; the host switches after
+  the frame, never inside the call; without a host `Scene.Load` raises "no scene host is
+  installed"), `GetTargetFrameRate`, and `ResetHostRequests` for when Play stops (these requests
+  survive scene switches). `Application.version` is the engine version.
+
+`Plugins.Call` is added by the C# plugin module through a binding module.
 
 ### 4.12 Plugins — C# (`Melaphyre/Plugins`, `Melaphyre-ScriptCore`)
 

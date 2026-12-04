@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Melaphyre/Asset/AssetTypes.h"
 #include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Core/Result.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +40,42 @@ namespace Melaphyre {
 		std::function<void(LuaApiBinder& binder)> Register;
 	};
 
+	// The pixel size of the view scripts see (Screen.width/height, Camera conversions).
+	struct ScriptScreenSize
+	{
+		uint32_t Width = 0;
+		uint32_t Height = 0;
+
+		bool operator==(const ScriptScreenSize&) const = default;
+	};
+
+	// How scripts want the mouse cursor (Screen.cursorVisible, Screen.cursorLockMode; Unity's
+	// Cursor.visible and Cursor.lockState).
+	enum class CursorLockMode : uint8_t
+	{
+		None = 0, // moves freely
+		Locked,   // held at the centre of the view; mouse deltas keep arriving
+		Confined  // kept inside the view
+	};
+
+	struct CursorState
+	{
+		bool Visible = true;
+		CursorLockMode LockMode = CursorLockMode::None;
+
+		bool operator==(const CursorState&) const = default;
+	};
+
+	// A Scene.Load request: the scene asset to switch to.
+	struct SceneLoadRequest
+	{
+		AssetHandle Scene = 0;
+		std::string Path; // its reference text ("Assets/Scenes/Level2.scene"), for messages
+	};
+
+	// Application.targetFrameRate without a cap.
+	inline constexpr int32_t UncappedFrameRate = -1;
+
 	// Process-wide state of the Lua scripting module (Docs/Architecture.md §4.11): the script asset
 	// provider, settings, binding modules, the edit-mode definition cache and the Prefs store. Every
 	// function runs on the main thread. Initialize() registers the "Scripting" scene system, which
@@ -70,6 +108,37 @@ namespace Melaphyre {
 		// Application.isEditor.
 		static void SetEditor(bool isEditor);
 		static bool IsEditor();
+
+		// --- Host services (the runtime player; the editor's Play mode) -------------------------
+		// The view scripts draw into: the window in the runtime, the Game view in the editor. Input
+		// mouse positions must be in the same pixels (from its top-left corner). Without a size set
+		// by the host (nullopt), the active project's player resolution, else 1280 x 720.
+		static void SetScreenSize(std::optional<ScriptScreenSize> size);
+		static ScriptScreenSize GetScreenSize();
+
+		// The cursor state scripts asked for. The handler applies it to the window; without one
+		// (headless runs) requests are only recorded.
+		static void SetCursorHandler(std::function<void(const CursorState&)> handler);
+		static const CursorState& GetCursorState();
+		// Records the state and forwards it to the handler (when it changed).
+		static void RequestCursorState(const CursorState& state);
+
+		// Scene.Load: the handler receives a validated request (a Scene asset) from inside a script
+		// call and switches scenes after the current frame (never from inside the call: the running
+		// scene is still updating). The last request of a frame wins. Its error is raised in the
+		// script. Without a handler Scene.Load raises an error saying that no host is installed.
+		static void SetSceneLoadHandler(std::function<Result<void>(const SceneLoadRequest&)> handler);
+		static bool HasSceneLoadHandler();
+		static Result<void> RequestSceneLoad(const SceneLoadRequest& request);
+
+		// Application.targetFrameRate: frames per second the host should cap its loop to
+		// (UncappedFrameRate: no cap beyond VSync). The host reads it every frame.
+		static void SetTargetFrameRate(int32_t framesPerSecond);
+		static int32_t GetTargetFrameRate();
+
+		// Back to the defaults (cursor visible and free, through the handler; no frame-rate cap). For
+		// hosts when Play stops: these requests deliberately survive Scene.Load, like Unity's.
+		static void ResetHostRequests();
 
 		// Prefs: persistent key/value store of the active project. The file defaults to
 		// <user data directory>/Prefs/<project name>.prefs.yaml; tests redirect it.

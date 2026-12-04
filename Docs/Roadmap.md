@@ -32,6 +32,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 - 2026-12-05 — Phase 2: Vulkan device + ImGui, asset database and importers, Jolt physics, miniaudio audio and the Lua core merged and wired together (asset-backed clips, mesh colliders and scripts; physics contacts reach Lua callbacks); 386 unit and 21 GPU test cases green in Debug and Release.
 
+- 2026-12-05 — Phase 3 Lua API completion (`feature/luaapi`): `Physics`, `Audio`, `Camera`, `Screen`,
+  `Assets` and `Material` (with MeshRenderer material slots and per-renderer instances), `Scene.Load`,
+  `Application.version/targetFrameRate`, `ScriptEngine` host services, `Scene::SetComponentField`
+  with `OnComponentChanged`, and unscaled time that runs while the time scale is 0.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -74,11 +79,18 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   system defines how it registers them; the `AudioClip` importer belongs to the Audio module.
 - Assets: moves made outside the editor without the `.meta` are matched by content hash only for files
   the asset database has hashed (all registered files after a scan).
-- Scripting: `Time.unscaledTime`/`unscaledDeltaTime` are derived from the scaled step, so they stop
-  while `Time.timeScale` is 0; `Scene` should report the raw frame time to systems.
-- Scripting: component field writes from Lua go through `FieldInfo::Set` but raise no scene change
-  notification (the scene has no shared "set field" path yet); systems must re-read fields.
-- Scripting: `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`, `Scene.Load`,
-  `Plugins.Call` bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
-  the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
-  settings feeding `ScriptSettings` are Phase 3 integration work.
+- Scripting: `Plugins.Call` (C# bridge), the edit-mode `lua.exec` context, `LogEntry` source
+  locations for click-to-open, and the project settings feeding `ScriptSettings` are Phase 3
+  integration work.
+- Scripting hosts: the runtime player and the editor must implement `ScriptEngine`'s host services:
+  `SetScreenSize` (window / Game-view pixels, with `Input.mousePosition` in the same view pixels in
+  the editor), `SetCursorHandler`, `SetSceneLoadHandler` (switch after the frame),
+  `GetTargetFrameRate`, and `ResetHostRequests` when Play stops. Until then `Scene.Load` raises "no
+  scene host is installed" and cursor and frame-rate requests are only recorded.
+- Scripting: `Application.version` is the engine version: projects have no version setting yet.
+- Scripting: camera conversions use the whole view (cameras have no viewport rectangles) and ignore
+  the camera's scale; material copies made by scripts live until Play stops (also when their entity
+  is destroyed, as in Unity).
+- Scene: `Scene::SetComponentField` notifies systems (`ISceneSystem::OnComponentChanged`), but the
+  editor and remote control still need to use it, and code that writes component structs directly
+  does not notify; physics keeps polling fields (see above).

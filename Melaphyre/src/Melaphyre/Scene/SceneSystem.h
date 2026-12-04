@@ -44,6 +44,10 @@ namespace Melaphyre {
 		virtual void OnComponentAdded(Entity entity, const ComponentInfo& component);
 		// Called before the component is removed.
 		virtual void OnComponentRemoved(Entity entity, const ComponentInfo& component);
+		// Called after fields of the component were changed through Scene::SetComponentField (scripts,
+		// the editor, remote control) or Scene::NotifyComponentChanged. Code that writes component
+		// structs directly does not notify, so systems that must see every change still compare.
+		virtual void OnComponentChanged(Entity entity, const ComponentInfo& component);
 	};
 
 	struct SceneSystemDescriptor

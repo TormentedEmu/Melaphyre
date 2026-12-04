@@ -40,6 +40,15 @@ type.Operator(sol::meta_function::addition, "__add", "(other: Thing): Thing", "S
 type.Finish();
 
 binder.Enum("Key", "Keyboard keys.", values); // span of { name, value }
+
+// A Lua-only component method (returns script objects, needs per-scene state): after
+// RegisterComponentBindings; the proxy comes first as a sol::stack_object.
+binder.ComponentMethod("MeshRenderer", "GetMaterial", "(slot?: integer): Material|nil", "...", &GetMaterial);
+//   Entity entity = ResolveComponentProxy(L, self.stack_index(), "MeshRenderer", "MeshRenderer:GetMaterial");
+
+// The shape of a plain table the API passes or returns (documented, not bound).
+binder.GetRegistry().AddType("RaycastHit", LuaApiTypeKind::Table, "What a physics query hit.");
+binder.RecordMember("RaycastHit", "point", LuaApiKind::Field, {}, "Vec3", "Where the ray hit.", true);
 ```
 
 Rules:
@@ -60,8 +69,14 @@ Rules:
   API and return `sol::stack_count(n)`; never return `uint64_t` IDs (they become strings).
 - Code that runs on behalf of the caller uses the `lua_State*` it received (it may be a coroutine):
   `context.LoadChunk(L, ...)`, `context.ProtectedInvokeOn(L, ...)`.
-- A component's name that is already a Lua type is documented as `<Name>Component`; never name a
-  namespace after a component (use e.g. `CameraLib`).
+- A component's name that is already a Lua type or namespace is documented as `<Name>Component`
+  (`Transform`, `Camera`): such a namespace must be registered **before** `RegisterComponentBindings`
+  (see `RegisterBuiltinLuaApi`), or the registry and the annotations collide.
+- Asset arguments go through `ResolveAssetArgument` (Asset, Material, id string or reference text)
+  and asset results through `PushAssetReference` (a `Material` for materials, else an `Asset`).
+- Host-dependent behaviour (screen size, cursor, scene switching, frame rate, quit) goes through
+  `ScriptEngine`'s host services with a sensible headless default, never through renderer or
+  window code.
 
 ## 2. Components need no binding code
 
@@ -97,9 +112,15 @@ end)
   `beforeEach`/`afterEach` per `describe`.
 - The test-only `Test` table: `StepFrames(n)`, `InjectKey/InjectMouseButton/InjectMousePosition/
   InjectMouseScroll/InjectGamepadButton/InjectGamepadAxis/ReleaseGamepad`, `LogContains(text)`,
-  `MakePrefab(entity, path?)`, `AddScript(path, source)`, `Collide(self, other, phase)`,
-  `Trigger(self, other, phase)`, `Fault(entity, index)`, `ComponentNames()`, `QuitRequests()`,
-  `SetEditor(b)`, `DebugLineCount()`, `InstanceCount()` (see `LuaTestRunner.cpp`).
+  `MakePrefab(entity, path?)`, `MakeAudioClip(seconds)`, `MakeScene()`, `AddScript(path, source)`,
+  `Collide(self, other, phase)`, `Trigger(self, other, phase)`, `Fault(entity, index)`,
+  `ComponentNames()`, `QuitRequests()`, `SetEditor(b)`, `DebugLineCount()`, `InstanceCount()`,
+  `SetScreenSize(w, h)` (the host reports 800 x 600), `CursorRequests()` (count, visible, lock mode),
+  `SetSceneHost(installed, fails?)`, `SceneLoads()` (count, last id), `VoiceCount()`,
+  `AssetVersion(asset)`, `MaterialCount()` (see `LuaTestRunner.cpp`). Host state and `Make*` assets
+  are reset after each file.
+- Tests of one file share one scene: place colliders, cameras and the like where other tests of the
+  file do not look, or destroy them in `afterEach`.
 - Helper behaviours and modules live in `Melaphyre-Tests/Lua/Scripts/` and are available as
   `Assets/Scripts/<path>`. Per-frame input (`GetKeyDown`) must be sampled by a behaviour during the
   frame (`Scripts/InputProbe.lua`).
@@ -111,17 +132,20 @@ end)
 ## 4. A binding module from another engine module
 
 ```cpp
-void RegisterPhysicsLuaBindings(LuaApiBinder& binder)
+void RegisterNavigationLuaBindings(LuaApiBinder& binder)
 {
-	binder.Namespace("Physics", "Raycasts and overlaps of the running scene.")
-		.Function("Raycast", "(origin: Vec3, direction: Vec3, maxDistance?: number): RaycastHit|nil", "...", &Raycast);
+	binder.Namespace("Navigation", "Paths on the running scene's navigation mesh.")
+		.Function("FindPath", "(from: Vec3, to: Vec3): Vec3[]|nil", "...", &FindPath);
 }
 // At engine start (Engine::Initialize, after ScriptEngine::Initialize):
-ScriptEngine::AddBindingModule({ "Physics", &RegisterPhysicsLuaBindings });
+ScriptEngine::AddBindingModule({ "Navigation", &RegisterNavigationLuaBindings });
 ```
 
 The module's TU includes `Melaphyre/Scripting/Lua/LuaApiBinder.h` (sol2: keep it out of headers).
-A module that fails to register is logged and skipped; scripts keep running.
+A module that fails to register is logged and skipped; scripts keep running. Modules the module map
+lets Scripting depend on (Scene, Asset, Physics, Audio) are bound by the built-in files instead
+(`Bindings/PhysicsBindings.cpp`, `AudioBindings.cpp`, `MaterialBindings.cpp`, ...), so tests and
+tools always have them.
 
 ## 5. Regenerate and verify
 

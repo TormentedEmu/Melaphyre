@@ -20,9 +20,17 @@ namespace Melaphyre {
 		RegisterEntityBindings(binder);
 		RegisterTransformBindings(binder);
 		RegisterSceneBindings(binder);
+		// Namespaces named like a component come before the components (CameraComponent).
+		RegisterCameraBindings(binder);
 		RegisterComponentBindings(binder);
 		RegisterBehaviourBindings(binder);
 		RegisterApplicationBindings(binder);
+		RegisterScreenBindings(binder);
+		RegisterPhysicsBindings(binder);
+		RegisterAudioBindings(binder);
+		RegisterAssetBindings(binder);
+		// After the components: adds methods to MeshRenderer.
+		RegisterMaterialBindings(binder);
 	}
 
 	void RegisterGlobalBindings(LuaApiBinder& binder)

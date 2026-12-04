@@ -33,6 +33,11 @@ namespace Melaphyre::Tests {
 		ScriptEngine::GetPrefs().Bind({});
 		ScriptEngine::SetPrefsFile(std::nullopt);
 		Input::SetActiveState(m_PreviousInput);
+		// Host services a test may have installed or changed.
+		ScriptEngine::SetSceneLoadHandler({});
+		ScriptEngine::SetCursorHandler({});
+		ScriptEngine::ResetHostRequests();
+		ScriptEngine::SetScreenSize(std::nullopt);
 		ScriptEngine::SetSettings(m_PreviousSettings);
 		ScriptEngine::SetAssetProvider(m_PreviousAssets);
 	}

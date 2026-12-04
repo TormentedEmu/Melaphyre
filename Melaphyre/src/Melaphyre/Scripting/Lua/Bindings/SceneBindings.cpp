@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
+#include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
@@ -8,6 +9,7 @@
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
 #include "Melaphyre/Scripting/ScriptAssetProvider.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptText.h"
 
 #include <charconv>
@@ -128,6 +130,72 @@ namespace Melaphyre {
 			return LuaEntityRef{ entity ? entity.GetHandle() : entt::null };
 		}
 
+		// "Level2" for "Assets/Scenes/Level2.scene" (asset paths use '/').
+		std::string_view FileStem(std::string_view path)
+		{
+			const size_t slash = path.rfind('/');
+			std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
+			const size_t dot = name.rfind('.');
+			return dot == std::string_view::npos || dot == 0 ? name : name.substr(0, dot);
+		}
+
+		// Scene assets whose file name (without the extension) is `name`.
+		std::vector<AssetHandle> FindScenesByName(std::string_view name)
+		{
+			AssetManagerBase& manager = AssetManager::GetActive();
+			std::vector<AssetHandle> scenes;
+			for (AssetHandle handle : manager.GetAllAssets(AssetType::Scene))
+			{
+				if (FileStem(manager.GetReferenceText(handle)) == name)
+					scenes.push_back(handle);
+			}
+			return scenes;
+		}
+
+		// A scene asset from a path, a name ("Level2"), an id or an Asset.
+		AssetHandle ResolveScene(lua_State* L, const sol::stack_object& scene)
+		{
+			constexpr std::string_view what = "Scene.Load";
+			AssetManagerBase& manager = AssetManager::GetActive();
+			std::optional<AssetHandle> handle = ResolveAssetArgument(L, scene.stack_index(), AssetType::Scene, what);
+			if (!handle)
+			{
+				// Not a path or id: a scene name.
+				const std::string_view text = LuaStringView(L, scene.stack_index());
+				const std::vector<AssetHandle> named = FindScenesByName(text);
+				if (named.size() > 1)
+				{
+					std::vector<std::string> paths;
+					for (AssetHandle candidate : named)
+						paths.push_back(fmt::format("'{}'", manager.GetReferenceText(candidate)));
+					std::sort(paths.begin(), paths.end());
+					ScriptRaise(L, "{}: '{}' names several scenes ({}); use the path", what, text, fmt::join(paths, ", "));
+				}
+				if (named.empty())
+					ScriptRaise(L, "{}: there is no scene '{}' (give a path such as \"Assets/Scenes/Level2.scene\" or a scene name)", what, text);
+				handle = named.front();
+			}
+			const AssetType type = manager.GetAssetType(*handle);
+			if (type != AssetType::Scene)
+				ScriptRaise(L, "{} expects a Scene (got {})", what, type == AssetType::None ? std::string("an unknown asset") : fmt::format("a {}", AssetTypeToString(type)));
+			return *handle;
+		}
+
+		void LoadScene(sol::stack_object scene, sol::this_state state)
+		{
+			LuaContext::RequireScene(state, "Scene.Load");
+			if (!ScriptEngine::HasSceneLoadHandler())
+				ScriptRaise(state, "Scene.Load: no scene host is installed (scenes are switched by the runtime player and by the editor in Play mode)");
+			SceneLoadRequest request;
+			request.Scene = ResolveScene(state, scene);
+			request.Path = AssetManager::GetActive().GetReferenceText(request.Scene);
+			if (Result<void> requested = ScriptEngine::RequestSceneLoad(request); requested.IsError())
+			{
+				const std::string target = request.Path.empty() ? fmt::format("{}", static_cast<uint64_t>(request.Scene)) : request.Path;
+				ScriptRaise(state, "Scene.Load('{}'): {}", target, requested.GetError());
+			}
+		}
+
 		LuaEntityList GetRootEntities(sol::this_state state)
 		{
 			Scene& scene = LuaContext::RequireScene(state, "Scene.GetRootEntities");
@@ -153,7 +221,9 @@ namespace Melaphyre {
 			.Function("FindEntityByName", "(name: string): Entity|nil", "The first entity with the name, in hierarchy order.", &FindEntityByName)
 			.Function("FindEntitiesWithTag", "(tag: string): Entity[]", "Every entity with the tag, in hierarchy order.", &FindEntitiesWithTag)
 			.Function("GetEntityByID", "(id: string): Entity|nil", "The entity with the ID (a decimal string, see Entity.id).", &GetEntityByID)
-			.Function("GetRootEntities", "(): Entity[]", "The entities without a parent, in order.", &GetRootEntities);
+			.Function("GetRootEntities", "(): Entity[]", "The entities without a parent, in order.", &GetRootEntities)
+			.Function("Load", "(scene: string|Asset)",
+				"Switches to another scene (a path such as \"Assets/Scenes/Level2.scene\", a scene name such as \"Level2\", an id or an Asset) at the end of the frame; this scene stops (OnDisable, OnDestroy) and the new one starts. The last request of a frame wins.", &LoadScene);
 	}
 
 }

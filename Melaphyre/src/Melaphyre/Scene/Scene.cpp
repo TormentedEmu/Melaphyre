@@ -651,6 +651,25 @@ namespace Melaphyre {
 		}
 	}
 
+	Result<void> Scene::SetComponentField(Entity entity, const ComponentInfo& component, const FieldInfo& field, const Value& value)
+	{
+		if (!IsValid(entity))
+			return Error("{}.{}: the entity does not exist", component.Name, field.Name);
+		void* data = component.Get(m_Registry, entity.GetHandle());
+		if (!data)
+			return Error("'{}' has no {} component", entity.GetName(), component.DisplayName);
+		if (Result<void> set = field.Set(data, value); set.IsError())
+			return set;
+		NotifyComponentChanged(entity, component);
+		return {};
+	}
+
+	void Scene::NotifyComponentChanged(Entity entity, const ComponentInfo& component)
+	{
+		for (RunningSystem& system : m_Systems)
+			system.System->OnComponentChanged(entity, component);
+	}
+
 	void Scene::StartSystems(bool simulation)
 	{
 		std::vector<const SceneSystemDescriptor*> descriptors;
@@ -695,6 +714,7 @@ namespace Melaphyre {
 		m_StepFrames = 0;
 		m_FixedAccumulator = 0.0f;
 		m_Time = 0.0;
+		m_UnscaledTime = 0.0;
 		m_FrameCount = 0;
 		UpdateWorldTransforms();
 		StartSystems(false);
@@ -721,6 +741,7 @@ namespace Melaphyre {
 		m_StepFrames = 0;
 		m_FixedAccumulator = 0.0f;
 		m_Time = 0.0;
+		m_UnscaledTime = 0.0;
 		m_FrameCount = 0;
 		UpdateWorldTransforms();
 		StartSystems(true);
@@ -757,7 +778,8 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		float deltaTime = std::max(0.0f, timestep.GetSeconds()) * m_TimeScale;
+		float unscaledDeltaTime = std::max(0.0f, timestep.GetSeconds());
+		float deltaTime = unscaledDeltaTime * m_TimeScale;
 		if (m_IsPaused)
 		{
 			if (m_StepFrames == 0)
@@ -770,9 +792,12 @@ namespace Melaphyre {
 			// A stepped frame advances exactly one fixed step, whatever the time scale.
 			m_StepFrames--;
 			deltaTime = m_FixedTimestep;
+			unscaledDeltaTime = m_FixedTimestep;
 		}
 		m_LastDeltaTime = deltaTime;
+		m_LastUnscaledDeltaTime = unscaledDeltaTime;
 		m_Time += deltaTime;
+		m_UnscaledTime += unscaledDeltaTime;
 		m_FrameCount++;
 
 		UpdateWorldTransforms();
@@ -887,6 +912,10 @@ namespace Melaphyre {
 	}
 
 	void ISceneSystem::OnComponentRemoved([[maybe_unused]] Entity entity, [[maybe_unused]] const ComponentInfo& component)
+	{
+	}
+
+	void ISceneSystem::OnComponentChanged([[maybe_unused]] Entity entity, [[maybe_unused]] const ComponentInfo& component)
 	{
 	}
 

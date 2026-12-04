@@ -21,7 +21,9 @@ namespace Melaphyre {
 
 	class Entity;
 	class Prefab;
+	class Value;
 	struct ComponentInfo;
+	struct FieldInfo;
 
 	// A world of entities (Docs/Architecture.md §4.5): an EnTT registry with Unity-style hierarchy,
 	// active state and play-mode lifecycle. Entities are created with ID, EntityInfo, Relationship,
@@ -98,6 +100,13 @@ namespace Melaphyre {
 		// Called by Entity::AddComponent/RemoveComponent; notifies the running systems.
 		void NotifyComponentAdded(Entity entity, entt::id_type type);
 		void NotifyComponentRemoved(Entity entity, entt::id_type type);
+		// Sets a reflected field (FieldInfo::Set: conversion and range rules) and then notifies the
+		// running systems (ISceneSystem::OnComponentChanged). The shared path for field edits made by
+		// scripts, the editor and remote control. Fails when the entity or the component is missing or
+		// the value does not convert; nothing is notified then.
+		Result<void> SetComponentField(Entity entity, const ComponentInfo& component, const FieldInfo& field, const Value& value);
+		// Tells the running systems that `component` of `entity` was changed in place.
+		void NotifyComponentChanged(Entity entity, const ComponentInfo& component);
 
 		// --- Runtime ----------------------------------------------------------------------------
 		void OnRuntimeStart();
@@ -128,6 +137,10 @@ namespace Melaphyre {
 		double GetTime() const { return m_Time; }
 		uint64_t GetFrameCount() const { return m_FrameCount; }
 		float GetLastDeltaTime() const { return m_LastDeltaTime; }
+		// The same without the time scale: they keep advancing while the time scale is 0. A stepped
+		// frame of a paused scene counts one fixed step.
+		double GetUnscaledTime() const { return m_UnscaledTime; }
+		float GetLastUnscaledDeltaTime() const { return m_LastUnscaledDeltaTime; }
 
 		// Running systems.
 		ISceneSystem* GetSystem(std::string_view name) const;
@@ -195,7 +208,9 @@ namespace Melaphyre {
 		float m_FixedAccumulator = 0.0f;
 		float m_TimeScale = 1.0f;
 		float m_LastDeltaTime = 0.0f;
+		float m_LastUnscaledDeltaTime = 0.0f;
 		double m_Time = 0.0;
+		double m_UnscaledTime = 0.0;
 		uint64_t m_FrameCount = 0;
 
 		friend class Entity;

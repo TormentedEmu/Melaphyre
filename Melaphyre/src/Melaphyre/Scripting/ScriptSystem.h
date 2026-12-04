@@ -6,6 +6,7 @@
 #include "Melaphyre/Reflection/Value.h"
 #include "Melaphyre/Scene/SceneSystem.h"
 #include "Melaphyre/Scripting/ScriptError.h"
+#include "Melaphyre/Scripting/ScriptMaterials.h"
 
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
@@ -151,6 +152,8 @@ namespace Melaphyre {
 		const ScriptTime& GetTime() const { return m_Time; }
 		const std::vector<ScriptDebugLine>& GetDebugLines() const { return m_DebugLines; }
 		void AddDebugLine(const ScriptDebugLine& line);
+		// Materials the scripts created; removed from the asset manager when the scene stops.
+		ScriptMaterials& GetMaterials() { return m_Materials; }
 
 		// --- Used by the Lua bindings (lua_State-level; run inside protected calls) -----------
 		// Pushes the behaviour instance of `entity` whose class name or script path is `name`, or nil.
@@ -241,6 +244,7 @@ namespace Melaphyre {
 		std::unordered_map<entt::entity, std::vector<uint32_t>> m_EntityInstances; // component order
 		std::vector<TimedDestroy> m_TimedDestroys;
 		std::vector<ScriptDebugLine> m_DebugLines;
+		ScriptMaterials m_Materials;
 		ScriptTime m_Time;
 		int m_InstanceIdsRef = -2; // weak-keyed table: self -> instance id
 		uint32_t m_NextInstanceId = 1;

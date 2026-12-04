@@ -221,6 +221,7 @@ changes.
 | `add-component` | add a component end to end (struct → reflection → inspector → scripting → tests) |
 | `lua-api` | extend or change the Lua scripting API with docs, annotations and coverage tests |
 | `renderer` | add a render pass or shader; render tests |
+| `physics` | change the Jolt physics module; deterministic physics tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
 | `csharp-plugins` | write, build and debug C# plugins |
@@ -250,3 +251,21 @@ changes.
 - **Windows process launching**: `SearchPathW(nullptr, ...)` searches the current directory before
   PATH, and `CreateProcessW` runs `.bat`/`.cmd` through `cmd.exe` (arguments re-parsed). Use
   `Process::FindExecutable` (PATH only); batch files are refused.
+- **Nested ternaries get re-wrapped by clang-format** (`a ? x : b ? y : z` splits mid-expression):
+  use a small helper function or if/else.
+- **Jolt SIMD types as struct members** (`JPH::Vec3`, `Quat`, `MassProperties`, `ShapeCastResult`)
+  trigger MSVC C4324 (alignment padding) → `/WX` error: store glm values or scalar fields and
+  convert at the call (`Physics/Jolt/JoltUtils.h`). Locals are fine.
+- **Jolt asserts on huge finite vectors**: it squares lengths (velocity clamping), so a velocity
+  of 1e30 overflows to infinity and asserts. Physics APIs reject vectors longer than 1e12.
+- **Jolt asserts on kinematic mass**: `MotionProperties::GetInverseMass()` asserts the body is
+  dynamic; use `GetInverseMassUnchecked()` for kinematic bodies. Physics tests fail on any Jolt
+  assert (`PhysicsSystem::GetAssertFailureCount`) and print its message.
+- **Physics changes apply at the next fixed step**: a collider added (or a transform edited) this
+  frame is invisible to queries until then, like Unity with `autoSyncTransforms` off. Tests step
+  once before querying.
+- **Interpolated bodies lag one step**: after a frame of exactly one fixed step the alpha is 0, so
+  an `Interpolate` rigidbody's transform shows the previous step. Read the simulated pose with
+  `PhysicsScene::GetBodyInfo` or set `Interpolate = false` in tests.
+- **Restitution and friction combine as the average** (Unity's default), so a restitution-0 ball
+  still bounces on a restitution-1 floor.

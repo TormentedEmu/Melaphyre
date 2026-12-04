@@ -167,7 +167,8 @@ systems unless the generic behavior is insufficient (custom inspector drawers, m
   `Category` (menu group in "Add Component"), `Description`, `Fields`, flags (`Hidden`, `Required`,
   `RuntimeOnly`), and type-erased operations on an EnTT registry: `Has`, `Add`, `Remove`, `Get`,
   `GetConst`, `CopyTo`, `Reset`, plus `Methods` (named callables for scripting/RPC, e.g.
-  `Rigidbody.AddForce`, added by the module that implements them).
+  `Rigidbody.AddForce`, added by the module that implements them with
+  `ComponentRegistry::AddMethod` when it initializes).
 - `ComponentRegistry`: registration at startup (`RegisterCoreComponents()`,
   `RegisterPhysicsComponents()`, ...), lookup by name or `entt::id_type`, iteration in a
   stable display order. Registration is explicit (no static-initialization tricks).
@@ -333,23 +334,51 @@ entity using it in `Projects/FeatureTest`.
 
 ### 4.9 Physics (`Melaphyre/Physics`)
 
-Jolt Physics. `PhysicsSystem` (global: allocator, job system, layer tables) and a
-`PhysicsScene` (`ISceneSystem`) per running scene:
+Jolt Physics 5.7 (design and verification log: [`Design/Physics.md`](Design/Physics.md)).
+`PhysicsSystem` (global, static: Jolt's allocator, type registry, job system and the cooked
+mesh-shape cache; initialized by `Engine::Initialize`) and a `PhysicsScene` (`ISceneSystem`
+"Physics", `Order` 500, also in Simulate mode) per running scene. Jolt types never appear in
+public headers; `Physics/Jolt/*` is private to the module.
 
-- Bodies are created at runtime start and when components are added at runtime; destroyed
-  with their entity. Static (collider only), kinematic, dynamic. Multiple collider types on
-  one entity form a compound shape; trigger colliders are sensors. Scale is baked into shapes
-  (rebuilt when scale changes).
-- 32 layers with a collision matrix from project settings (`EntityInfoComponent::Layer`).
-- Fixed timestep from project settings; render interpolation for `Interpolate` bodies.
-- Kinematic bodies follow transform edits (`MoveKinematic`); dynamic bodies write back to
-  transforms after each step; teleport when a script sets a dynamic body's transform.
-- API: forces/impulses/torque (force modes like Unity), velocities, `MovePosition`/
-  `MoveRotation`, sleep/wake, `Raycast`, `RaycastAll`, `SphereCast`, `OverlapSphere`,
-  `OverlapBox`, gravity get/set. Contact events (`OnCollisionEnter/Stay/Exit`,
-  `OnTriggerEnter/Exit`) are queued from Jolt's threads and dispatched on the main thread
-  after the step.
-- `CharacterControllerComponent` uses `JPH::CharacterVirtual`.
+- **Bodies** (Unity semantics): an entity with a `Rigidbody` owns one moving body holding its
+  colliders and those of active descendants down to the next `Rigidbody`/`CharacterController`
+  (Unity's attached rigidbody); several colliders form a compound, `Center` offsets included.
+  An entity with colliders and no rigidbody above it is static: a static solid body and/or an
+  always-active kinematic sensor for its triggers. `CharacterController` entities own a
+  `JPH::CharacterVirtual` (its inner body makes them visible to bodies, triggers and queries).
+  World scale is baked into the shapes. Inactive entities have no bodies.
+- **Changes** take effect at the next fixed step, in UUID order (deterministic): added/removed
+  components, activation and reparenting (polled every step), collider fields, scale and
+  relative transforms (shape rebuilt in place, mass kept), `Rigidbody` fields, `Layer`.
+  Destroying an entity removes its bodies right away.
+- 32 layers with a symmetric collision matrix from the project settings
+  (`PhysicsSettings::CollisionMasks`; `SetLayerCollision` at runtime). A rigidbody's colliders
+  use the rigidbody entity's layer.
+- **Stepping**: `OnFixedUpdate` runs after the scripts' (lower order). Dynamic bodies write
+  their pose to the `TransformComponent` after each step; `Interpolate` bodies are written in
+  `OnLateUpdate` interpolated with the scene's fixed-step alpha (one step behind, Unity-like).
+  Editing a dynamic body's transform teleports it (velocity kept); kinematic bodies follow
+  transform edits with `MoveKinematic` and stop when no new target arrives. When a project is
+  active its `FixedTimestep` becomes the scene's fixed step at Play/Simulate start.
+- **API** on `PhysicsScene` (C++), and as reflection `MethodInfo`s on `Rigidbody` (`AddForce`,
+  `AddForceAtPosition`, `AddTorque` with Unity force modes, `Get/SetVelocity`,
+  `Get/SetAngularVelocity`, `MovePosition`, `MoveRotation`, `Sleep`, `WakeUp`, `IsSleeping`)
+  and `CharacterController` (`Move(delta, deltaTime?)` → collision flags, `IsGrounded`,
+  `GetVelocity`): queries `Raycast`, `RaycastAll`, `SphereCast`, `OverlapSphere`, `OverlapBox`
+  with layer masks and trigger handling (deterministically sorted results), gravity get/set.
+- **Contact events**: recorded lock-free on Jolt's threads, resolved and sorted on the main
+  thread after each step and delivered to `IPhysicsContactHandler`s (`AddContactHandler`;
+  scripting forwards them to Lua) as collision Enter/Stay/Exit and trigger Enter/Stay/Exit per
+  pair of collider entities, with the body owners, point, normal (A→B), relative velocity and
+  the estimated Enter impulse. Bodies falling asleep send no Exit (Unity). **Deviation:** when an
+  entity is destroyed or deactivated the surviving side gets an Exit (Unity sends none); for a
+  destruction it is delivered from the destroy notification while the entity is still valid.
+  `SetContactEventMask` limits which events an entity wants (default: all).
+- **Mesh colliders** get their triangles from a `MeshColliderProvider` the application connects
+  to the asset system (`PhysicsSystem::SetMeshColliderProvider`, `InvalidateMeshCollider` on
+  reload); non-convex meshes only on static and kinematic bodies (convex hull elsewhere).
+- **Editor**: `ColliderWireframes.h` builds collider outlines from component data (solid,
+  trigger, invalid) for the renderer's debug-line pass.
 
 ### 4.10 Audio (`Melaphyre/Audio`)
 

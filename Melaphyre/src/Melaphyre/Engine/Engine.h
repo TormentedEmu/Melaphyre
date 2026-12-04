@@ -15,6 +15,8 @@ namespace Melaphyre {
 		bool Graphics = true; // GPU device (windowed when the application has a window, else headless)
 		bool Audio = true;    // audio device (a silent "no device" engine when false or unavailable)
 		bool Physics = true;
+		// Jolt worker threads: -1 picks a count for the machine, 0 runs physics on the main thread only.
+		int32_t PhysicsWorkerThreads = -1;
 		bool Scripting = true;
 	};
 

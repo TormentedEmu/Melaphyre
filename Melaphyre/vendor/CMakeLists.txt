@@ -54,6 +54,12 @@ mp_vendor_option(JPH_USE_DX12 OFF)           # No GPU compute (hair simulation) 
 mp_vendor_option(JPH_USE_VK OFF)
 mp_vendor_option(JPH_USE_MTL OFF)
 mp_vendor_option(JPH_USE_CPU_COMPUTE OFF)
+# Physics settings (Docs/Design/Physics.md §2). Floating-point exceptions would stay unmasked on every
+# Jolt worker thread, where our contact callbacks run; Jolt's profiler and debug renderer are unused
+# (collider wireframes come from component data) and would change the library's feature bits.
+mp_vendor_option(FLOATING_POINT_EXCEPTIONS_ENABLED OFF)
+mp_vendor_option(PROFILER_IN_DEBUG_AND_RELEASE OFF)
+mp_vendor_option(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF)
 # Instruction-set baseline for distributed games: x86-64-v2 (SSE4.2 and POPCNT, every x86-64 CPU
 # since 2009). AVX, AVX2, FMA, F16C, LZCNT and TZCNT would exclude CPUs that are still in use.
 # ARM64 builds always use NEON. See README.md.
@@ -75,6 +81,9 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT CMAKE_GENERATOR MATCHES "^Visua
 	# consumers agree on the baseline above. MSVC needs no /arch flag for SSE4.2 intrinsics.
 	target_compile_definitions(Jolt PUBLIC JPH_USE_SSE4_1 JPH_USE_SSE4_2)
 endif()
+# Jolt asserts in Release too (Debug gets them through JPH_DEBUG); the engine logs and counts them and
+# tests fail on any. USE_ASSERTS would also enable them in Dist.
+target_compile_definitions(Jolt PUBLIC $<$<CONFIG:Release>:JPH_ENABLE_ASSERTS>)
 
 # --- glm -----------------------------------------------------------------------------------------
 add_library(glm INTERFACE)

@@ -1,0 +1,64 @@
+# Third-party code
+
+Every dependency is vendored as a trimmed copy of an upstream release (Godot-style), so a
+fresh clone builds offline and reproducibly. Only the files the engine needs were kept
+(sources, headers, build scripts, licenses, and API docs that help development).
+
+**Rules**
+
+- Never edit vendored files in place without recording the change under *Local changes* below.
+- To upgrade a library: replace its folder with the new release (same trimming), update this
+  table, rebuild, and run the full test suite.
+- Vendored code is compiled with warnings disabled and is excluded from formatting checks.
+
+| Library | Version | Upstream commit | License | Used for |
+|---------|---------|-----------------|---------|----------|
+| [GLFW](https://github.com/glfw/glfw) | 3.5.1 | `d9d6f0f1f967` | Zlib | Windows, input, Vulkan surface |
+| [NVRHI](https://github.com/NVIDIA-RTX/NVRHI) | main | `648f745142a9` | MIT | Rendering hardware interface (Vulkan backend) |
+| [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | v1.4.352 | `015e25c3c91b` | Apache-2.0 OR MIT | Vulkan API headers (the version NVRHI pins) |
+| [GLM](https://github.com/g-truc/glm) | 1.0.3 | `8d1fd52e5ab5` | MIT | Math |
+| [miniaudio](https://github.com/mackron/miniaudio) | 0.11.26 | `877ea4a7c260` | Public domain / MIT-0 | Audio (plus its bundled `stb_vorbis.c` for Ogg Vorbis) |
+| [Lua](https://github.com/lua/lua) | 5.4.9 | `312b9efaa106` | MIT | Scripting runtime (compiled as C++) |
+| [sol2](https://github.com/ThePhD/sol2) | v3.5.0 | `9190880c593d` | MIT | C++ ↔ Lua bindings |
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | v5.7.0 | `cf16769bb0ed` | MIT | 3D physics |
+| [EnTT](https://github.com/skypjack/entt) | v3.16.0 | `b4e58bdd364a` | MIT | Entity-component system (single header) |
+| [Dear ImGui](https://github.com/ocornut/imgui) | v1.93.1-docking | `144727fad6de` | MIT | Editor UI (core, GLFW backend, `imgui_stdlib`) |
+| [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) | master | `5b473bc30438` | MIT | Transform gizmos |
+| [yaml-cpp](https://github.com/jbeder/yaml-cpp) | 0.9.0 | `56e3bb550c91` | MIT | Scene, prefab, material, project and meta files |
+| [spdlog](https://github.com/gabime/spdlog) | v1.17.0 | `79524ddd08a4` | MIT | Logging (bundled fmt) |
+| [stb](https://github.com/nothings/stb) | master | `6b5799bae8a1` | MIT / Public domain | Image load/write, TrueType, rect packing |
+| [cgltf](https://github.com/jkuhlmann/cgltf) | v1.15 | `360db1a95480` | MIT | glTF 2.0 import |
+| [doctest](https://github.com/doctest/doctest) | v2.5.3 | `2d0a9359a60c` | MIT | Unit tests |
+| [nlohmann/json](https://github.com/nlohmann/json) | v3.12.0 | `55f93686c015` | MIT | Editor remote-control protocol (JSON-RPC) |
+| [MikkTSpace](https://github.com/mmikk/MikkTSpace) | master | `3e895b49d05e` | Zlib-style (see header) | Tangent generation |
+| [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) | master | `210b5a399a64` | Zlib | Font Awesome 6 code points for the editor |
+
+Fonts and other data live outside `vendor/`:
+
+| Asset | Version | License | Location |
+|-------|---------|---------|----------|
+| [Inter](https://github.com/rsms/inter) | 4.1 | SIL OFL 1.1 | `Melaphyre/Resources/Fonts/Inter/` |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | 2.304 | SIL OFL 1.1 | `Melaphyre/Resources/Fonts/JetBrainsMono/` |
+| [Font Awesome Free](https://github.com/FortAwesome/Font-Awesome) (solid) | 6.7.2 | SIL OFL 1.1 (font) | `Melaphyre-Editor/Resources/Fonts/FontAwesome/` |
+| Poly Haven HDRIs | 2026-12-04 | CC0 1.0 | `Melaphyre/Resources/HDRI/` |
+
+## Trimming notes
+
+- **GLFW**: kept `CMake/`, `deps/`, `include/`, `src/`; dropped docs, examples, tests.
+- **NVRHI**: kept `include/`, `src/`, `cmake/`, `doc/`; dropped tests and CI. NVRHI no longer has
+  submodules; it fetches Vulkan-Headers at configure time unless a `Vulkan::Headers` target
+  exists, so we vendor Vulkan-Headers ourselves and build with `NVRHI_FETCH_VULKAN_HEADERS=OFF`.
+- **Vulkan-Headers**: kept `include/` and the CMake script; dropped the XML registry and tests.
+- **Lua**: the GitHub mirror has a flat layout; kept every `.c`/`.h` except the test harness
+  (`ltests.*`) and the amalgamation (`onelua.c`). `lua.c` (the standalone interpreter) is kept
+  but not compiled. `LICENSE` was extracted from the notice at the end of `lua.h`.
+- **Jolt Physics**: kept `Jolt/`, `Build/CMakeLists.txt`, `Build/Config.cmake.in`, `Docs/*.md`.
+- **EnTT**: single-header distribution only.
+- **Dear ImGui**: core files, the GLFW platform backend, `misc/cpp` (`imgui_stdlib`), the natvis,
+  and `docs/`. The renderer backend is our own (NVRHI), not upstream's.
+- **ImGuizmo**: `ImGuizmo.cpp/.h` only.
+- **miniaudio**: `miniaudio.h`, `miniaudio.c`, and `extras/stb_vorbis.c`.
+
+## Local changes
+
+None yet.

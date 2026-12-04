@@ -1,0 +1,579 @@
+# Melaphyre architecture
+
+Melaphyre is a production-grade 3D game engine for Windows, macOS and Linux (Ubuntu 24.04+)
+with a Unity-style editor. This document is the contract every module is built against.
+When code and this document disagree, fix one of them in the same change.
+
+Source requirements: [`GameEngineDoc.md`](../GameEngineDoc.md). Working rules: [`AGENTS.md`](../AGENTS.md).
+Progress: [`Roadmap.md`](Roadmap.md).
+
+---
+
+## 1. Goals
+
+- **Simple and straightforward to use**, like Unity: entities with components, a hierarchy,
+  an inspector, prefabs, Play/Pause/Step, one-click export of a standalone game.
+- **Solid as a rock**: deterministic builds from vendored sources, warnings as errors,
+  assertions, exhaustive unit tests, Vulkan validation clean, no crashes on bad input
+  (malformed files, script errors, missing assets are reported, never fatal).
+- **Fully controllable by AI agents**: every editor operation is a named command with a JSON
+  schema, reachable over a local JSON-RPC socket, a CLI, an MCP server and a headless batch
+  mode. Text-based, diff-friendly asset formats. Screenshots on demand.
+- **Cross-platform from day one**: no OS calls outside `Platform/`; Vulkan everywhere
+  (MoltenVK on macOS).
+
+Non-goals for 1.0 (documented extension points, not implemented): skeletal animation,
+terrain, networking, D3D12 backend, console platforms, multi-viewport (floating OS windows)
+editor.
+
+## 2. Repository layout
+
+```
+J:/MyGameEngine/                      repository root (git); `origin` = Remote/Melaphyre.git (bare, ignored)
+├─ GameEngineDoc.md                   the user's requirements
+├─ AGENTS.md, CLAUDE.md               agent/developer guidelines
+├─ CMakeLists.txt, CMakePresets.json  build entry points
+├─ cmake/                             CMake helper modules (warnings, shaders, dotnet, resources)
+├─ Scripts/                           build.py, test.py, format.py (cross-platform helpers)
+├─ Docs/                              Architecture.md, Roadmap.md, ScriptingAPI.md, EditorCommands.md, Design/
+├─ Melaphyre/                         core engine — static library `Melaphyre`
+│  ├─ src/Melaphyre.h                 client umbrella header
+│  ├─ src/mppch.h / mppch.cpp         precompiled header
+│  ├─ src/Melaphyre/<Module>/...      engine modules (namespace Melaphyre)
+│  ├─ src/Platform/<Backend>/...      platform/back-end implementations (Vulkan, GLFW, Windows, Posix, ...)
+│  ├─ shaders/                        HLSL sources, compiled to SPIR-V at build time and embedded
+│  ├─ Resources/                      engine runtime resources (fonts, built-in HDRIs) — shipped with games
+│  └─ vendor/                         third-party code (see vendor/README.md)
+├─ Melaphyre-Editor/                  editor — static lib `Melaphyre-EditorLib` + executable `Melaphyre-Editor`
+│  ├─ src/                            EditorApp.cpp (entry), EditorLayer, Panels/, Commands/, Remote/, Export/
+│  └─ Resources/                      editor-only resources (icon font, layouts)
+├─ Melaphyre-Runtime/                 game player executable (no editor code) — what exported games run
+├─ Melaphyre-Cli/                     `melaphyre` command-line client: JSON-RPC calls, MCP stdio server
+├─ Melaphyre-ScriptCore/              C# managed API assembly for plugins (Melaphyre.ScriptCore.dll)
+├─ Melaphyre-Tests/                   doctest unit/integration tests + test assets
+├─ Projects/FeatureTest/              the all-features test project (every component, the whole scripting API)
+└─ Templates/                         new-project templates (Empty, 3D Starter, Plugin)
+```
+
+Build output goes to `build/<preset>/bin/<Config>/` (never into the source tree). Each
+executable directory contains a `Resources/` copy (engine + editor resources) so binaries
+run from anywhere.
+
+## 3. Build system
+
+- CMake ≥ 3.28, C++20, generators: Ninja Multi-Config (preferred) or Visual Studio.
+- Configurations: `Debug` (asserts, validation layers, no optimization), `Release`
+  (optimized, asserts and logging on), `Dist` (optimized, `MP_DIST` defined: asserts and
+  profiling compiled out, logs to file only). Exported games use the `Dist` runtime when built.
+- Presets: `windows-msvc`, `linux-gcc`, `linux-clang`, `macos-clang` (+ `-ci` variants).
+- `Scripts/build.py` wraps configure+build and sets up the MSVC environment on Windows;
+  `Scripts/test.py` builds and runs every test suite; `Scripts/format.py` checks/fixes style.
+- Engine code compiles with `/W4 /permissive- /WX` (MSVC) and `-Wall -Wextra -Wpedantic -Werror`
+  (GCC/Clang). Vendored code is compiled with warnings off and included as `SYSTEM`.
+- Sources are collected with `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)` per module so
+  parallel work never conflicts on source lists.
+- Options: `MP_BUILD_EDITOR` (ON), `MP_BUILD_TESTS` (ON), `MP_ENABLE_DOTNET` (AUTO: ON when a
+  .NET 8+ SDK is found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON).
+- Prerequisites: a C++20 compiler, CMake, Python 3.10+, the Vulkan SDK (for `dxc`, validation
+  layers and MoltenVK on macOS). Optional: .NET SDK 8+ for C# plugins.
+
+## 4. Module map
+
+```
+Core ─┬─ Events, Math, Debug (profiling)
+      ├─ Reflection ── Scene ──┬─ Asset ──┬─ Renderer ── ImGui
+      │                        │          ├─ Audio
+      │                        │          └─ Physics
+      │                        └─ Project
+      └─ Platform (GLFW window/input, Vulkan device, OS services)
+Scripting (Lua)  → Scene, Asset, Physics, Audio, Renderer (read-only queries), Input
+Plugins (C#)     → Scene, Scripting bridge, editor command registry (through an interface)
+Editor           → everything; Runtime → everything except Editor
+```
+
+A lower module never includes a higher one. Cross-module calls go through interfaces
+declared in the lower module (for example `ISceneSystem`).
+
+### 4.1 Core (`Melaphyre/Core`)
+
+Hazel's structure, adapted:
+
+- `Base.h`: `Ref<T>`/`Scope<T>` (+ `CreateRef`, `CreateScope`), `BIT(x)`, `MP_BIND_EVENT_FN`,
+  `MP_EXPAND_MACRO`, `MP_STRINGIFY_MACRO`, platform/config macros.
+- `PlatformDetection.h`: `MP_PLATFORM_WINDOWS|LINUX|MACOS`, compiler, architecture.
+- `Assert.h`: `MP_CORE_ASSERT(cond, ...)`, `MP_ASSERT(...)` (debug break + log, compiled out in
+  Dist), `MP_CORE_VERIFY(cond, ...)` (always evaluated, asserts only outside Dist).
+- `Log.h`: spdlog-backed `MP_CORE_TRACE/INFO/WARN/ERROR/CRITICAL` (engine) and
+  `MP_TRACE/...` (client). Sinks: colored console, rotating file in the user log directory,
+  and an in-memory ring buffer (`LogBuffer`) the editor console and the RPC `log.*` commands
+  read. `fmt::formatter` specializations for glm vectors/quaternions/matrices and `UUID`.
+- `Application`: `ApplicationSpecification { Name, WorkingDirectory, CommandLineArgs,
+  Headless, WindowWidth/Height, VSync, ... }`, `LayerStack`, main loop, `SubmitToMainThread`,
+  `Close()`. `Headless = true` runs without a window or swapchain (tests, batch, servers).
+- `EntryPoint.h`: `main` → `CreateApplication(ApplicationCommandLineArgs)` (defined by the app).
+- `Window` (abstract) → `Platform/GLFW/GLFWWindow` (`GLFW_NO_API`, Vulkan surface creation,
+  DPI scale, cursor modes, fullscreen toggle).
+- `Layer`, `LayerStack`, `Timestep`, `Timer`, `UUID` (random 64-bit; 0 = invalid),
+  `Buffer`/`ScopedBuffer`, `Hash` (FNV-1a 64 for strings).
+- `Input`: static query API over an `InputState` updated from events once per frame:
+  `IsKeyDown/Pressed(ThisFrame)/Released(ThisFrame)`, mouse buttons, position, delta,
+  scroll, gamepads (GLFW). Supports **injection** (`Input::InjectKey`, `InjectMouseButton`,
+  `InjectMousePosition`) so tests and AI agents can drive games deterministically. Key and
+  mouse codes mirror GLFW values (`KeyCodes.h`, `MouseCodes.h`).
+- `FileSystem`: read/write text and binary, **atomic writes** (temp file + rename), directory
+  helpers, `GetExecutableDirectory()`, `GetUserDataDirectory()` (per-OS), `GetResourcesDirectory()`.
+- `Platform/<OS>` services (behind `Melaphyre/Core/Platform.h`): high-resolution time,
+  process spawning with captured output (`Process::Run`), localhost TCP sockets
+  (`TcpListener`/`TcpStream`), environment variables, opening URLs/folders.
+
+### 4.2 Events (`Melaphyre/Events`)
+
+Hazel's blocking event system: `Event`, `EventDispatcher`, `EventType`, categories.
+Application events (window close/resize/focus/drop files), key events
+(pressed with repeat/released/typed), mouse events (moved/scrolled/button pressed/released).
+
+### 4.3 Math (`Melaphyre/Math`)
+
+glm with `GLM_FORCE_DEPTH_ZERO_TO_ONE`, `GLM_FORCE_RADIANS`, `GLM_ENABLE_EXPERIMENTAL`
+(set globally by CMake). Right-handed, **+Y up, −Z forward** (glTF and Unity-style
+"forward" for cameras is −Z in view space; `Transform.forward` = rotation × (0,0,−1)).
+Helpers: `DecomposeTransform`, `ComposeTransform`, `AABB`, `Ray`, `Plane`, `Frustum`,
+Euler helpers (`EulerDegreesToQuat`, `QuatToEulerDegrees` using glm's convention:
+q = quat(radians(euler)), i.e. X, then Y, then Z about the fixed axes).
+
+The renderer uses **reversed-Z** depth (near = 1, far = 0) with an infinite-far perspective
+for gameplay cameras; projection helpers live in `Math/Projection.h`.
+
+### 4.4 Reflection (`Melaphyre/Reflection`)
+
+One reflection description per component drives **serialization, the inspector, undo,
+remote control, Lua and C# access**. Nothing component-specific is hand-written in those
+systems unless the generic behavior is insufficient (custom inspector drawers, methods).
+
+- `Value`: a tagged union of `None, Bool, Int (int64), Float (double), String, Vec2, Vec3,
+  Vec4, Quat, Color3, Color4, Enum (int64 + type), Entity (UUID), Asset (AssetHandle +
+  AssetType), Array (vector<Value>), Map (ordered vector<pair<string, Value>>)`. Conversion to and
+  from YAML and JSON lives in `Reflection/ValueSerialization`.
+- `FieldInfo`: `Name` (PascalCase, stable: it is the serialized key), `DisplayName`, `Type`
+  (`FieldType`), getter/setter (type-erased; member-pointer based by default), metadata:
+  `Min`, `Max`, `Step`, `Tooltip`, `EnumNames`, `AssetType` filter, `Hidden`, `ReadOnly`,
+  `Runtime` (not serialized), `Category`.
+- `ComponentInfo`: `Name` (e.g. `"Light"`; the C++ type is `LightComponent`), `DisplayName`,
+  `Category` (menu path in "Add Component"), `Fields`, flags (`Hidden`, `Internal`,
+  `AllowMultiple = false`, `RequiresTransform`), and type-erased operations: `Has`, `Add`,
+  `Remove`, `Get (void*)`, `CopyTo(src, dst entity, scene)`, `Reset`, plus optional
+  `Methods` (named callables for scripting/RPC, e.g. `Rigidbody.AddForce`).
+- `ComponentRegistry`: registration at startup (`RegisterCoreComponents()`,
+  `RegisterPhysicsComponents()`, ...), lookup by name or `entt::id_type`, iteration in a
+  stable display order. Registration is explicit (no static-initialization tricks).
+- Field names convert mechanically per consumer: YAML and RPC use the PascalCase name;
+  Lua and C# use camelCase (`Intensity` → `intensity`).
+
+### 4.5 Scene (`Melaphyre/Scene`)
+
+EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, cheap to copy).
+
+- `Scene::CreateEntity(name, parent = {})`, `CreateEntityWithUUID`, `DestroyEntity`
+  (deferred to end of frame while running; immediate in edit mode), `DuplicateEntity`,
+  `FindEntityByName`, `FindEntitiesWithTag`, `GetEntityByUUID` (hash map), `GetPrimaryCamera`.
+- Hierarchy: `RelationshipComponent { Parent, Children (ordered) }`; `Entity::SetParent(p,
+  keepWorldTransform)`; cycles rejected. World transforms are cached in
+  `WorldTransformComponent` (runtime, not serialized) and recomputed for dirty subtrees before
+  physics, scripts' late update and rendering.
+- Active state: `EntityInfoComponent::Active` is "activeSelf"; `IsActiveInHierarchy()` also
+  checks ancestors. Inactive entities do not render, simulate, play audio or run scripts.
+- `Scene::Copy(const Scene&)` deep-copies every registered component (used by Play mode).
+- Lifecycle: `OnRuntimeStart()`, `OnRuntimeStop()`, `OnUpdateRuntime(Timestep)`,
+  `OnUpdateEditor(Timestep)`, `OnSimulationStart/Stop/Update` (physics without scripts, like
+  Hazel's simulate mode), `SetPaused`, `Step(frames)`.
+- **Scene systems**: `ISceneSystem` with `OnRuntimeStart`, `OnRuntimeStop`, `OnFixedUpdate`,
+  `OnUpdate`, `OnLateUpdate`, `OnEntityCreated/Destroyed`, `OnComponentAdded/Removed`. The
+  scene owns systems created by a `SceneSystemRegistry` (physics, audio, scripting, plugins),
+  so `Scene.cpp` never changes when a subsystem is added.
+- Serialization (`SceneSerializer`): YAML, fully reflection-driven, stable key order,
+  entities written in hierarchy order. Unknown components/fields produce warnings, never
+  failures. Versioned (`FileVersion: 1`) with an upgrade hook.
+- Prefabs (`Prefab` asset): a serialized entity subtree. `Scene::Instantiate(prefab,
+  position, rotation, parent)` creates new UUIDs and **remaps every Entity-typed field inside
+  the subtree** to the new copies. Instances carry `PrefabInstanceComponent { Prefab,
+  SourceEntity }` so the editor can "Select prefab", "Apply" and "Revert" (whole-instance).
+
+#### Update order (runtime, per frame — Unity-compatible)
+
+1. Input state update (events, injected input), `Time` update (time scale, pause, step).
+2. Pending "Start" calls for scripts created last frame.
+3. Fixed loop (accumulator, `FixedTimestep` default 1/60 s, max 8 steps per frame):
+   scripts `OnFixedUpdate` → physics step → contact/trigger callbacks.
+4. Scripts `OnUpdate`, then coroutines resume.
+5. Scripts `OnLateUpdate`.
+6. Transform propagation; physics interpolation for rendering (if enabled per body).
+7. Audio listener/source updates.
+8. Deferred destruction and deferred scene loads.
+9. Rendering (outside the scene: the layer calls the `SceneRenderer`).
+
+### 4.6 Components
+
+Every component is a plain struct in `Melaphyre/Scene/Components.h` (or the module's own
+`*Components.h`) with defaults, registered in the reflection registry. `Hidden` components do
+not appear in "Add Component". Field names below are the serialized names.
+
+| Component | Fields (defaults) | Notes |
+|-----------|-------------------|-------|
+| `IDComponent` | `ID: UUID` | Hidden, always present |
+| `EntityInfoComponent` | `Name: "Entity"`, `Tag: "Untagged"`, `Layer: 0` (0–31), `Active: true` | Hidden (drawn as the inspector header), always present |
+| `RelationshipComponent` | `Parent: UUID(0)`, `Children: [UUID]` | Hidden, always present |
+| `TransformComponent` | `Translation: vec3(0)`, `Rotation: quat(identity)` (serialized as Euler degrees), `Scale: vec3(1)` | Local space; always present |
+| `CameraComponent` | `Primary: true`, `Projection: Perspective\|Orthographic`, `FieldOfView: 60` (vertical degrees), `OrthographicSize: 5` (half height), `NearClip: 0.1`, `FarClip: 1000`, `ClearMode: Skybox\|SolidColor`, `BackgroundColor: (0.19,0.30,0.47,1)`, `Depth: 0` | Highest-priority active primary camera renders the Game view |
+| `LightComponent` | `Type: Directional\|Point\|Spot`, `Color: (1,1,1)`, `Intensity: 1` (directional: lux-like multiplier; point/spot: candela-like), `Range: 10`, `InnerConeAngle: 25`, `OuterConeAngle: 35` (degrees), `CastShadows: true`, `ShadowSoftness: 1` (light size for PCSS), `ShadowBias: 0.002`, `ShadowNormalBias: 0.02` | Directional lights face their forward (−Z) |
+| `MeshRendererComponent` | `Mesh: Asset<StaticMesh>`, `Materials: [Asset<Material>]` (one per submesh; empty slot = default material), `CastShadows: true`, `ReceiveShadows: true` | Unity's MeshFilter + MeshRenderer in one |
+| `SkyLightComponent` | `Environment: Asset<EnvironmentMap>` (an HDR texture), `Intensity: 1`, `Rotation: 0` (degrees about Y), `ShowSkybox: true`, `SkyboxBlur: 0` (0–1) | First active one lights the scene (IBL + skybox) |
+| `PostProcessComponent` | `Exposure: 0` (EV compensation), `AutoExposure: false`, `Tonemapper: ACES\|AgX\|PBRNeutral\|Reinhard\|None`, `BloomEnabled: true`, `BloomIntensity: 0.04`, `BloomThreshold: 1`, `SSAOEnabled: true`, `SSAORadius: 0.5`, `SSAOIntensity: 1`, `FXAAEnabled: true`, `Gamma: 2.2` | First active one applies to every camera |
+| `RigidbodyComponent` | `Mass: 1`, `LinearDamping: 0.05`, `AngularDamping: 0.05`, `UseGravity: true`, `IsKinematic: false`, `Interpolate: true`, `ContinuousCollision: false`, `FreezePosition: bvec3`, `FreezeRotation: bvec3` | Unity semantics: a collider without a rigidbody is static |
+| `BoxColliderComponent` | `Size: (1,1,1)`, `Center: (0,0,0)`, `IsTrigger: false`, `Friction: 0.6`, `Restitution: 0` | Scaled by the transform's world scale |
+| `SphereColliderComponent` | `Radius: 0.5`, `Center`, `IsTrigger`, `Friction`, `Restitution` | |
+| `CapsuleColliderComponent` | `Radius: 0.5`, `Height: 2` (total, Y axis), `Center`, `IsTrigger`, `Friction`, `Restitution` | |
+| `MeshColliderComponent` | `Mesh: Asset<StaticMesh>` (empty = MeshRenderer's mesh), `Convex: false`, `IsTrigger`, `Friction`, `Restitution` | Non-convex only on static/kinematic bodies |
+| `CharacterControllerComponent` | `Height: 2`, `Radius: 0.5`, `StepHeight: 0.3`, `SlopeLimit: 45`, `Center` | Jolt `CharacterVirtual`; `Move(delta)`, `isGrounded` |
+| `AudioSourceComponent` | `Clip: Asset<AudioClip>`, `Volume: 1`, `Pitch: 1`, `Loop: false`, `PlayOnAwake: true`, `Spatial: true`, `MinDistance: 1`, `MaxDistance: 50`, `Rolloff: Logarithmic\|Linear` | |
+| `AudioListenerComponent` | — | First active one is the listener (else the primary camera) |
+| `ScriptComponent` | `Scripts: [{ Script: Asset<LuaScript>, Enabled: true, Properties: Map }]` | Several Lua behaviours per entity, like MonoBehaviours |
+| `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values), `Offset: vec2` (pixels), `Alignment: Left\|Center\|Right` | Screen-space UI text or 3D text |
+| `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |
+| `WorldTransformComponent` | `Matrix: mat4` | Hidden, runtime only |
+
+Adding a component is covered by the `add-component` skill: struct, registration,
+inspector (only if the generic drawer is not enough), scripting exposure, tests, and an
+entity using it in `Projects/FeatureTest`.
+
+### 4.7 Assets (`Melaphyre/Asset`)
+
+- `AssetHandle` = `UUID`. `AssetType`: `Scene, Prefab, Model, StaticMesh, Material,
+  Texture2D, EnvironmentMap, AudioClip, LuaScript, Font, PluginAssembly`.
+- Every file under a project's `Assets/` has a sidecar **`.meta`** (YAML: `Handle`, `Type`,
+  `Importer` settings, `SubAssets`), exactly like Unity, so references survive renames.
+  Models (glTF/GLB) expose **sub-assets** (meshes, materials, textures) with stable handles
+  stored in the model's `.meta`.
+- `AssetManager` interface with two implementations: `EditorAssetManager` (scans `Assets/`,
+  creates/repairs `.meta` files, imports on demand, hot-reloads changed files, tracks
+  dependencies) and `RuntimeAssetManager` (reads `AssetRegistry.yaml` written at export;
+  never writes). `AssetManager::GetAsset<T>(handle)`; memory-only assets (created at runtime,
+  e.g. material instances) get handles with the `Memory` flag and are never serialized.
+- Built-in assets use reserved handles below 1024 (`BuiltinAssets.h`): primitive meshes
+  (Cube, Sphere, Plane, Quad, Cylinder, Capsule, Cone, Torus), the default material, white /
+  black / flat-normal textures, the default font (Inter), the default sky
+  (`kloppenheim_06_puresky_2k.hdr`).
+- Importers (CPU side, no GPU required, unit-testable): textures (stb_image: PNG, JPG, TGA, BMP,
+  HDR), glTF 2.0 / GLB (cgltf: meshes, all primitives → submeshes, PBR metallic-roughness
+  materials incl. emissive strength and alpha modes, embedded/external textures, node
+  hierarchy → prefab-like model description), audio (miniaudio decoders: WAV, FLAC, MP3, Ogg
+  Vorbis), Lua scripts, fonts (TTF/OTF). Tangents are generated with MikkTSpace when absent.
+- GPU resources are created lazily by the renderer from CPU data (`Texture2D::GetGPUTexture()`
+  etc. through the `RenderResourceCache`), so asset code runs in headless tests.
+- References in YAML are written as the handle (`Mesh: 1234`); **a string path is accepted
+  on load** (`Mesh: Assets/Models/Crate.glb#Mesh0`, `Material: Assets/Materials/Red.mat`) so
+  humans and AI agents can author files without looking up handles.
+
+### 4.8 Renderer (`Melaphyre/Renderer`, `Platform/Vulkan`)
+
+- **RHI**: NVRHI (Vulkan backend) on all platforms. `GraphicsDevice` owns the Vulkan
+  instance/device/queues (created by our `Platform/Vulkan/VulkanDeviceManager`, Vulkan 1.3,
+  `VK_KHR_portability_*` on macOS), the NVRHI device, the swapchain (windowed) or nothing
+  (headless), frames in flight, and deferred resource release. Validation layers in Debug
+  (and in tests); validation errors are routed to the log and counted (tests fail on any).
+- **Shaders**: HLSL in `Melaphyre/shaders/`, compiled at build time with the Vulkan SDK's
+  `dxc` to SPIR-V (NVRHI register shifts t=0, s=128, b=256, u=384), embedded into the binary
+  through a generated shader table. A manifest lists entry points and permutations.
+- **SceneRenderer** (one per viewport; Scene view, Game view, runtime, screenshots), forward
+  rendering in linear HDR:
+  1. Shadow maps: directional = 4-cascade CSM (stable, texel-snapped, cascade blending);
+     spot = atlas tiles; point = cube shadows (capped count). **Soft shadows** via PCSS
+     (blocker search + variable-size PCF, Poisson disk rotated per pixel).
+  2. Depth + normal (+ entity ID in editor) prepass, reversed-Z `D32_FLOAT`.
+  3. **SSAO**: GTAO-style horizon-based AO on depth+normals, half or full resolution,
+     bilateral (depth-aware) denoise, multi-bounce approximation when applied.
+  4. Opaque forward pass: Cook-Torrance GGX + Smith height-correlated + Schlick Fresnel,
+     Lambert/Burley diffuse, metallic-roughness; base color/metal-rough/normal/occlusion/
+     emissive maps; alpha mask; double-sided; **IBL** (split-sum: prefiltered specular
+     cubemap + BRDF LUT + diffuse irradiance as SH9) with energy compensation; directional,
+     point and spot lights from a structured buffer.
+  5. Skybox (HDRI cubemap, rotation, intensity, blur via prefiltered mips).
+  6. Transparent pass (sorted back to front).
+  7. Post: bloom (13-tap down/up-sample chain), exposure (manual or histogram auto-exposure),
+     tonemapping (ACES fitted, AgX, Khronos PBR Neutral, Reinhard), FXAA, output encoding.
+  8. Overlays: screen-space text (SDF font atlas), debug lines (`Debug.DrawLine`), and in the
+     editor: infinite grid, selection outline, light/camera/audio icons, collider wireframes,
+     camera frustums.
+- **IBL preprocessing** on GPU when an environment map loads: equirect → cubemap, GGX
+  prefilter (mip chain), SH9 irradiance, BRDF LUT (once). Cached per asset.
+- **Picking**: `R32_UINT` entity-ID target in the editor; readback without stalls.
+- **Screenshots**: any SceneRenderer output can be read back to an RGBA8 PNG
+  (`stb_image_write`), in windowed and headless mode.
+- **ImGui** renders through our own NVRHI backend (`ImGui/ImGuiRenderer`), supporting the
+  dynamic font atlas protocol (`ImGuiBackendFlags_RendererHasTextures`) and user textures
+  (viewport images).
+
+### 4.9 Physics (`Melaphyre/Physics`)
+
+Jolt Physics. `PhysicsSystem` (global: allocator, job system, layer tables) and a
+`PhysicsScene` (`ISceneSystem`) per running scene:
+
+- Bodies are created at runtime start and when components are added at runtime; destroyed
+  with their entity. Static (collider only), kinematic, dynamic. Multiple collider types on
+  one entity form a compound shape; trigger colliders are sensors. Scale is baked into shapes
+  (rebuilt when scale changes).
+- 32 layers with a collision matrix from project settings (`EntityInfoComponent::Layer`).
+- Fixed timestep from project settings; render interpolation for `Interpolate` bodies.
+- Kinematic bodies follow transform edits (`MoveKinematic`); dynamic bodies write back to
+  transforms after each step; teleport when a script sets a dynamic body's transform.
+- API: forces/impulses/torque (force modes like Unity), velocities, `MovePosition`/
+  `MoveRotation`, sleep/wake, `Raycast`, `RaycastAll`, `SphereCast`, `OverlapSphere`,
+  `OverlapBox`, gravity get/set. Contact events (`OnCollisionEnter/Stay/Exit`,
+  `OnTriggerEnter/Exit`) are queued from Jolt's threads and dispatched on the main thread
+  after the step.
+- `CharacterControllerComponent` uses `JPH::CharacterVirtual`.
+
+### 4.10 Audio (`Melaphyre/Audio`)
+
+miniaudio `ma_engine`. `AudioEngine` (global device, master volume, `noDevice` mode for tests
+and headless runs), `AudioClip` asset (decoded or streamed: clips over ~1 MB decoded size stream
+from disk), `AudioSystem` (`ISceneSystem`): sources follow entity transforms, 3D spatialization
+with min/max distance and rolloff, listener from `AudioListenerComponent` (or primary
+camera), Play/Pause/Stop/PlayOneShot, pause with scene pause, stop at runtime stop.
+
+### 4.11 Scripting — Lua (`Melaphyre/Scripting`)
+
+Lua 5.4 (compiled as C++) with sol2. One `lua_State` per running scene (fresh state each
+Play, so runs are reproducible). Sandboxed: base, math, string, table, coroutine, utf8;
+no `io`, `os` except `os.time`/`os.clock`/`os.date`, `require` resolves only inside the
+project's `Assets/`. Script errors are logged with file:line and stack trace, and the failing
+behaviour instance is disabled — the engine never crashes on script errors.
+
+A script returns a behaviour table (Unity's MonoBehaviour):
+
+```lua
+local Player = {}
+
+Player.Properties = {           -- shown and editable in the Inspector, saved in the scene
+	speed = 5.0,
+	jumpImpulse = { default = 6.5, min = 0, max = 20, tooltip = "Upward impulse" },
+	target = { type = "Entity" },
+	tint = Color(1, 0.5, 0, 1),
+}
+
+function Player:OnCreate() end          -- Awake
+function Player:OnStart() end           -- before the first update
+function Player:OnUpdate(dt) end
+function Player:OnFixedUpdate(dt) end
+function Player:OnLateUpdate(dt) end
+function Player:OnEnable() end
+function Player:OnDisable() end
+function Player:OnDestroy() end
+function Player:OnCollisionEnter(collision) end   -- collision.entity, .point, .normal, .impulse
+function Player:OnCollisionExit(collision) end
+function Player:OnTriggerEnter(other) end
+function Player:OnTriggerExit(other) end
+
+return Player
+```
+
+`self.entity`, `self.transform` are set before `OnCreate`; properties are copied into `self`.
+
+API surface (namespaces PascalCase, functions PascalCase, properties camelCase):
+`Vec2/Vec3/Vec4/Quat/Color` (operators, swizzle-free fields, static helpers), `Mathf`,
+`Time`, `Input` (+ `Key`, `MouseButton`, `GamepadButton`, `GamepadAxis` enums,
+`GetAxis("Horizontal"|"Vertical")`), `Debug` (`Log`, `LogWarning`, `LogError`, `DrawLine`,
+`DrawRay`, `DrawWireBox`, `DrawWireSphere`), `Scene` (`CreateEntity`, `Instantiate`,
+`FindEntityByName`, `FindEntitiesWithTag`, `GetEntityByID`, `Load`), `Entity` (identity,
+active, hierarchy, `GetComponent`/`AddComponent`/`HasComponent`/`RemoveComponent`,
+`GetScript`, `AddScript`, `SendMessage`, `Destroy(delay)`), components (every reflected field
+generically, plus methods such as `Rigidbody:AddForce`, `AudioSource:Play`,
+`Transform:LookAt`), `Physics` (raycasts, overlaps, gravity), `Audio` (`PlayOneShot`,
+`masterVolume`), `Camera` (`main`, `ScreenToWorldRay`, `WorldToScreenPoint`), `Assets`
+(`Load`, `CreateMaterial`), `Material` (all PBR parameters), `Screen`, `Application`
+(`Quit`, `isEditor`, `platform`), `Prefs` (persistent key/value store per project),
+coroutines (`self:StartCoroutine(fn)`, `Coroutine.WaitForSeconds/WaitForFrames/WaitUntil`),
+`Plugins.Call(name, ...)` (functions exported by C# plugins).
+
+`Docs/ScriptingAPI.md` is the reference, and `Melaphyre/Resources/Scripting/melaphyre.d.lua`
+holds LuaLS/EmmyLua annotations for editor autocompletion. A test enumerates the bound API and
+**fails if any function or property has no test** in `Melaphyre-Tests/Lua/`.
+
+### 4.12 Plugins — C# (`Melaphyre/Plugins`, `Melaphyre-ScriptCore`)
+
+.NET (8+, built against .NET 10 LTS) hosted through `nethost`/`hostfxr`
+(`load_assembly_and_get_function_pointer` with `[UnmanagedCallersOnly]` entry points).
+
+- `Melaphyre.ScriptCore.dll` exposes `Melaphyre.Plugin` (lifecycle: `OnLoad`, `OnUnload`,
+  `OnSceneStart`, `OnSceneStop`, `OnUpdate(float)`, `OnFixedUpdate(float)`) and an API that
+  mirrors the Lua one where it makes sense: `Log`, `Scene`, `Entity`, generic component field
+  access, `Transform`, `Input`, `Time`, `Physics.Raycast`, plus extension points:
+  `EditorCommands.Register(name, description, handler)` (appears in the editor's command
+  registry, hence in RPC/CLI/MCP) and `ScriptBridge.Register(name, func)` (callable from Lua
+  with `Plugins.Call`).
+- Native ↔ managed interop through one function-pointer table (blittable structs only).
+- Plugins are class libraries in the project's `Plugins/<Name>/` folder, built with
+  `dotnet build` (the editor can trigger it), loaded into a collectible
+  `AssemblyLoadContext` (hot reload in the editor). Exceptions are caught at the boundary
+  and logged.
+- When .NET is unavailable the engine runs without plugins and says so once.
+
+### 4.13 Project (`Melaphyre/Project`)
+
+A project is a folder:
+
+```
+MyGame/
+├─ MyGame.mproj          YAML: name, start scene, asset dir, player + physics + tag/layer settings
+├─ Assets/               scenes, prefabs, materials, models, textures, audio, scripts (+ .meta)
+├─ Plugins/              optional C# plugin projects
+└─ Library/              machine-local cache, editor session file, imgui layout (ignored)
+```
+
+`ProjectSettings`: `Player` (window title, width, height, fullscreen, vsync, resizable),
+`Physics` (gravity, fixed timestep, 32 layer names, collision matrix), `Tags`, `StartScene`.
+
+### 4.14 Editor (`Melaphyre-Editor`)
+
+Unity 6–style dark editor built with ImGui docking:
+
+- Default layout: toolbar (top: transform tools Hand/Move/Rotate/Scale (Q/W/E/R), pivot/global,
+  snapping; centre: Play/Pause/Step; right: layout menu), **Hierarchy** (left), **Scene** and
+  **Game** views (centre tabs), **Inspector** (right), **Project** and **Console** (bottom).
+- Scene view: editor camera (RMB + WASD/QE fly with speed scroll, Alt+LMB orbit, MMB pan,
+  wheel zoom, F frames selection), gizmos (ImGuizmo: translate/rotate/scale, local/world,
+  snapping with Ctrl), click selection through the ID buffer, drag-and-drop assets into the
+  view, camera previews, overlays toggles (grid, icons, colliders, wireframe).
+- Hierarchy: tree, drag-and-drop reparent/reorder, rename (F2), multi-select (Ctrl/Shift),
+  context menu (Create Empty, 3D Object ▸ primitives, Light ▸, Camera, Audio ▸, UI Text,
+  Duplicate Ctrl+D, Delete, Create Prefab, Unpack Prefab).
+- Inspector: entity header (active, name, tag, layer), component cards (collapse, enable,
+  context menu: Reset, Remove, Copy/Paste values), Add Component (searchable, categorized),
+  script properties, asset inspectors (material editor with preview, texture and model
+  import settings, audio clip preview).
+- Project window: folder tree + asset grid with thumbnails, create menu (Folder, Scene,
+  Material, Lua Script, Prefab), rename/delete/duplicate, reveal in file browser, drag into
+  scene/inspector fields, search.
+- Console: log list with severity filters, collapse, search, clear on play, click for details,
+  script errors with file:line.
+- Windows: Lighting (environment, post-processing defaults), Project Settings, Build
+  (export), Poly Haven HDRI browser (search, preview, download into `Assets/HDRI`),
+  Preferences.
+- Play mode: scene copy, tinted UI, Pause/Step, stop restores the edit scene exactly.
+- **Undo/redo for every edit**, snapshot-based (serialized before/after state of the affected
+  entities/assets), merged for continuous drags.
+- All edits go through the **command layer** (below); the UI never mutates the scene directly.
+
+### 4.15 Command layer and AI control (`Melaphyre-Editor/src/Commands`, `Remote`, `Melaphyre-Cli`)
+
+- `CommandRegistry`: named commands (`entity.create`, `component.set`, ...) with a
+  description, a JSON-schema for parameters, a handler returning JSON, and an `Undoable` flag.
+  The editor UI, the RPC server, headless batch runs, C# plugins and tests all call the same
+  commands. `editor.commands` returns the full catalogue with schemas, and
+  `Docs/EditorCommands.md` is **generated** from it.
+- Command families: `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
+  `material.*`, `prefab.*`, `play.*` (start, stop, pause, step N frames), `input.*` (inject
+  keys/mouse while playing), `view.*` (scene camera, `view.screenshot` of Scene or Game view),
+  `log.*`, `lua.exec` (run Lua in the edit or play context), `build.export`, `hdri.*`
+  (Poly Haven search/download), `editor.*` (undo, redo, select, quit, commands).
+- Transports:
+  - **JSON-RPC 2.0 over localhost TCP** (newline-delimited). Every editor instance (GUI or
+    headless) listens on 127.0.0.1 and writes `Library/EditorSession.json` (`pid`, `port`,
+    `token`); requests must carry the token.
+  - **Headless editor**: `Melaphyre-Editor --project <dir> --headless [--exec <file.json>]
+    [--serve]`: no window; offscreen rendering for screenshots; executes a command file and/or
+    serves RPC until `editor.quit`.
+  - **CLI** `melaphyre`: `melaphyre call <method> [json]`, `melaphyre batch <file>`,
+    `melaphyre start|stop --project <dir>` (headless server), `melaphyre screenshot`,
+    `melaphyre mcp --project <dir>` (MCP stdio server exposing every command as a tool;
+    registered in the repository's `.mcp.json`).
+- Responses are JSON with explicit errors (`code`, `message`, `data.hint`), never crashes.
+
+### 4.16 Runtime and export (`Melaphyre-Runtime`, `Melaphyre-Editor/src/Export`)
+
+- `Melaphyre-Runtime` loads `<exe dir>/Game/` (project file, `AssetRegistry.yaml`, assets,
+  plugins), opens the window from player settings and runs the start scene. No editor code is
+  linked. `--headless --frames N` and `--test` (exit code = failed test count) exist for
+  automated verification.
+- `build.export { outputDir, configuration }`: copies the runtime (renamed to the game name),
+  engine resources, project assets (+ registry), built plugins with the managed runtime
+  config, and verifies the result by launching it headless for a few frames.
+
+## 5. File formats
+
+All text formats are YAML (UTF-8, LF, two-space indent), with PascalCase keys and a
+`FileVersion`. Examples:
+
+```yaml
+# Assets/Scenes/Main.scene
+FileVersion: 1
+Scene: Main
+Entities:
+  - Entity: 1795385630925148461
+    EntityInfo: { Name: Main Camera, Tag: MainCamera, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 2, 8], Rotation: [-10, 0, 0], Scale: [1, 1, 1] }
+    Camera: { Primary: true, Projection: Perspective, FieldOfView: 60, NearClip: 0.1, FarClip: 1000 }
+  - Entity: 9012783456120934
+    EntityInfo: { Name: Crate, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0.5, 0], Rotation: [0, 45, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Cube, Materials: [Assets/Materials/Wood.mat] }
+    BoxCollider: { Size: [1, 1, 1] }
+    Rigidbody: { Mass: 10 }
+    Script:
+      Scripts:
+        - { Script: Assets/Scripts/Spin.lua, Enabled: true, Properties: { speed: 90 } }
+```
+
+```yaml
+# Assets/Materials/Wood.mat
+FileVersion: 1
+Material:
+  BaseColor: [1, 1, 1, 1]
+  BaseColorMap: Assets/Textures/wood_albedo.png
+  Metallic: 0
+  Roughness: 0.8
+  MetallicRoughnessMap: 0
+  NormalMap: Assets/Textures/wood_normal.png
+  NormalScale: 1
+  OcclusionMap: 0
+  OcclusionStrength: 1
+  Emissive: [0, 0, 0]
+  EmissiveIntensity: 1
+  EmissiveMap: 0
+  AlphaMode: Opaque        # Opaque | Mask | Blend
+  AlphaCutoff: 0.5
+  DoubleSided: false
+  Tiling: [1, 1]
+  Offset: [0, 0]
+```
+
+Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial`,
+`Builtin/DefaultSky`, `Builtin/Inter`).
+
+## 6. Testing
+
+- `Melaphyre-Tests` (doctest), one folder per module; registered with CTest. Every bug fix
+  gets a regression test. Tests never depend on test order or wall-clock timing.
+- **GPU tests** (`[gpu]` test suite) create a headless Vulkan device with validation enabled;
+  they **fail on any validation error** and are skipped (reported as skipped, never silently
+  passed) when no Vulkan device exists.
+- **Lua API tests**: `Melaphyre-Tests/Lua/*.lua` run inside a scene through a small test
+  harness; an API-coverage test fails when a bound function/property is untested.
+- **Component coverage**: a test fails if a registered, non-hidden component does not appear in
+  `Projects/FeatureTest/Assets/Scenes/FeatureTest.scene`.
+- **FeatureTest project**: every component and the whole scripting API in one scene, with Lua
+  test scripts and a C# test plugin; `Melaphyre-Runtime --test` exits non-zero on failure;
+  runs in CI and in `Scripts/test.py`.
+- **Editor/command tests**: commands, undo/redo, prefabs, export, RPC server round trips,
+  headless screenshot, CLI end-to-end.
+- `Scripts/test.py` = build + unit tests + GPU tests + FeatureTest + format check.
+
+## 7. Platform notes
+
+- Windows: MSVC 2022/2026, Windows 10+. Linux: GCC 13+/Clang 17+, X11 and Wayland through
+  GLFW. macOS: Apple Clang 15+, Vulkan via MoltenVK (portability enumeration + subset
+  extension), `.app` packaging is future work.
+- Only this machine (Windows 11, RTX 3090 Ti) is available for running tests today; Linux
+  and macOS code paths must still compile by construction: no OS headers outside
+  `Platform/`, `std::filesystem` for paths, no MSVC-only extensions.

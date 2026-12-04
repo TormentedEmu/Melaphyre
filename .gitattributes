@@ -1,0 +1,26 @@
+# Normalize text to LF in the repository and in working trees, on every platform.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets.
+*.ttf  binary
+*.otf  binary
+*.hdr  binary
+*.exr  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.ktx2 binary
+*.glb  binary
+*.bin  binary
+*.wav  binary
+*.ogg  binary
+*.mp3  binary
+*.flac binary
+*.spv  binary
+*.dll  binary
+*.so   binary
+*.dylib binary

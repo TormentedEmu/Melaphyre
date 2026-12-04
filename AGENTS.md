@@ -29,15 +29,20 @@ Prerequisites: CMake ≥ 3.28, Python ≥ 3.10, a C++20 compiler (MSVC 2022+/GCC
 the Vulkan SDK (dxc, validation layers). Optional: .NET SDK 8+ (C# plugins).
 
 ```sh
-python Scripts/build.py                  # configure + build Debug (default preset for this OS)
-python Scripts/build.py --config Release
-python Scripts/test.py                   # build + all tests (unit, GPU, Lua API, FeatureTest, format)
-python Scripts/format.py --check         # clang-format check of changed engine sources (--fix to apply)
+python Scripts/build.py                          # configure (first time) + build Debug
+python Scripts/build.py --config Release         # Debug | Release | Dist
+python Scripts/build.py --target Melaphyre-Tests # one target
+python Scripts/test.py                           # build + unit tests + executable smoke tests + format check
+python Scripts/test.py --no-build --filter "Scene*"   # doctest test-case filter
+python Scripts/format.py --check                 # clang-format check (--fix rewrites, --changed = vs main)
 ```
 
-Binaries land in `build/<preset>/bin/<Config>/`. The build scripts locate MSVC through
-`vswhere` on Windows, so they work from any shell. (The exact commands are kept current by
-whoever changes the build; see the `build-and-test` skill.)
+Binaries land in `build/<preset>/bin/<Config>/` (`Melaphyre-Editor`, `Melaphyre-Runtime`,
+`melaphyre` CLI, `Melaphyre-Tests`). On Windows the scripts import the Visual Studio developer
+environment (found with `vswhere`, including Preview/Insiders installs) and use VS's bundled Ninja,
+so they work from any shell. The test executable also accepts doctest options directly
+(`Melaphyre-Tests --test-suite=Scene --success`). The `build-and-test` skill has the details and
+common failures.
 
 ## Code style (TheCherno/Hazel)
 
@@ -224,3 +229,24 @@ changes.
 ## Known gotchas
 
 (Append concrete lessons here as they are learned: symptom → cause → fix.)
+
+- **clang-format mangles lambdas passed as call arguments** (deep, misaligned indentation):
+  define them as named functions (anonymous namespace) or named local variables first.
+- **Macro bodies** keep their hand-written layout: wrap them in `// clang-format off/on`.
+- **`Entity` is incomplete in `Scene.h` / `SceneSystem.h`**: no default arguments of type
+  `Entity` and no inline bodies taking `Entity` there; use overloads and out-of-line definitions.
+- **Random IDs in tests**: anything derived from a random `UUID` (for example whether it exceeds
+  `INT64_MAX`) must not change what a test asserts; compare IDs, not their representation.
+- **doctest "Expression Too Complex"**: `CHECK(a || b)` does not compile; compute a `bool` first.
+- **`std::filesystem::path::is_absolute()` is false for `/abs` on Windows**: validate relative
+  paths with `has_root_path()` and reject a leading `..`.
+- **Shell heredocs eat backslashes**: a Python patch script fed through a Bash heredoc turned
+  `'\0'` into a real NUL byte in a C++ file. Edit C++ with the Edit tool, or write patch scripts
+  to a file and use raw strings; after scripted edits check for NUL bytes.
+- **`glm::eulerAngles` is wrong near yaw ±90°**: use `Math::QuatToEulerDegrees` (matrix-based,
+  one shared singularity decision).
+- **Untrusted readers need limits**: YAML aliases can build self-referencing nodes and exponential
+  expansions; every recursive reader carries a depth limit and an element budget.
+- **Windows process launching**: `SearchPathW(nullptr, ...)` searches the current directory before
+  PATH, and `CreateProcessW` runs `.bat`/`.cmd` through `cmd.exe` (arguments re-parsed). Use
+  `Process::FindExecutable` (PATH only); batch files are refused.

@@ -1,0 +1,81 @@
+---
+name: build-and-test
+description: Configure, build and test Melaphyre (CMake presets via Scripts/build.py and Scripts/test.py), read failures, and fix common build problems. Use before every commit and whenever code changes.
+---
+
+# Build and test Melaphyre
+
+All commands run from the repository root (`J:/MyGameEngine`). They work from any shell: on
+Windows the scripts import the Visual Studio developer environment themselves.
+
+## Build
+
+```sh
+python Scripts/build.py                            # Debug (configures on first use)
+python Scripts/build.py --config Release           # Debug | Release | Dist
+python Scripts/build.py --target Melaphyre-Tests   # a single target (repeatable)
+python Scripts/build.py --reconfigure              # re-run CMake (after editing CMakeLists/presets)
+python Scripts/build.py --cmake-arg -DMP_ENABLE_PROFILING=ON
+python Scripts/build.py --clean                    # delete build/<preset> first (full rebuild, minutes)
+```
+
+- Output: `build/<preset>/bin/<Config>/` (`windows-msvc` on Windows). Engine resources are staged
+  into `bin/<Config>/Resources/`, editor-only ones into `Resources/Editor/`.
+- New source files are picked up automatically (globbing with `CONFIGURE_DEPENDS`).
+- Warnings are errors in engine code (`/W4 /WX`, `-Wall -Wextra -Wpedantic -Werror`).
+- A first full build compiles every vendored library (Jolt is the slowest): allow ~5 minutes and
+  use a long timeout or a background job.
+
+## Test
+
+```sh
+python Scripts/test.py                          # build Debug + every suite
+python Scripts/test.py --no-build               # run without rebuilding
+python Scripts/test.py --filter "Scene*"        # doctest test-case wildcard
+python Scripts/test.py --config Release
+python Scripts/test.py --no-gpu --no-format     # skip GPU suites / the clang-format check
+python Scripts/test.py --list                   # list test cases
+```
+
+Suites: doctest unit tests (`Melaphyre-Tests`), executable smoke tests (`--headless --frames 5`
+for the runtime and the editor, `melaphyre --version`), and the format check. Later phases add
+GPU tests, Lua API tests and the FeatureTest project to `SUITES` in `Scripts/test.py`.
+
+Run the test executable directly for doctest's full options:
+
+```sh
+build/windows-msvc/bin/Debug/Melaphyre-Tests --test-suite=Serialization --success
+build/windows-msvc/bin/Debug/Melaphyre-Tests --test-case="Scene: duplicate*" -d   # with durations
+```
+
+Opt-in tests are marked `doctest::skip()`; run them with `--no-skip` (for example the GLFW window
+test, which needs a display).
+
+## Formatting
+
+```sh
+python Scripts/format.py --check      # what test.py runs
+python Scripts/format.py --fix        # rewrite files in place
+python Scripts/format.py --changed    # only files changed versus main (plus untracked)
+```
+
+## Reading failures
+
+- Compiler errors: `python Scripts/build.py 2>&1 | grep -E "error|warning C"` shows only the
+  diagnostics. MSVC prints the first error of a template instantiation chain last; look for the
+  `.cpp(line)` of our own file in the "see reference to" notes.
+- doctest prints `file(line): ERROR: CHECK(...) is NOT correct!` plus `values:`. Re-run one case
+  with `--test-case="exact name"`.
+- Logs: tests log only into the in-memory buffer; the editor and runtime log to the console and to
+  `%LOCALAPPDATA%/Melaphyre/Logs/<App>.log` (Windows), `~/.local/state/Melaphyre/Logs` (Linux),
+  `~/Library/Logs/Melaphyre` (macOS).
+
+## Common problems
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| `error C2027: use of undefined type 'Melaphyre::Entity'` | default argument or inline body taking `Entity` in `Scene.h`/`SceneSystem.h` | overloads / out-of-line definitions |
+| doctest `Expression Too Complex` | `CHECK(a || b)` | compute a `bool` first |
+| `cl` not found when running CMake by hand | no VS developer environment | use `Scripts/build.py`, or a "Developer PowerShell" |
+| Linker errors for platform functions | a declaration in `Core/Platform.h` or `Core/FileSystem.h` without an implementation for this OS | implement it in `src/Platform/Windows` and `src/Platform/Posix` |
+| Format check fails after a refactor | layout drift | `python Scripts/format.py --fix`, then review the diff |

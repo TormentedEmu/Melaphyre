@@ -1,0 +1,205 @@
+#pragma once
+
+#include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Core/Result.h"
+#include "Melaphyre/Core/Timestep.h"
+#include "Melaphyre/Core/UUID.h"
+#include "Melaphyre/Scene/SceneSystem.h"
+
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace Melaphyre {
+
+	class Entity;
+	class Prefab;
+	struct ComponentInfo;
+
+	// A world of entities (Docs/Architecture.md §4.5): an EnTT registry with Unity-style hierarchy,
+	// active state and play-mode lifecycle. Entities are created with ID, EntityInfo, Relationship,
+	// Transform and WorldTransform components.
+	//
+	// While the scene runs, DestroyEntity() is deferred to the end of the frame so systems and
+	// scripts never see entities vanish mid-update; in edit mode it is immediate.
+	class Scene
+	{
+	public:
+		explicit Scene(std::string name = "Untitled");
+		~Scene();
+
+		Scene(const Scene&) = delete;
+		Scene& operator=(const Scene&) = delete;
+
+		// Deep copy with the same UUIDs (Play mode runs on a copy of the edited scene).
+		static Ref<Scene> Copy(const Scene& source);
+
+		// --- Entities ---------------------------------------------------------------------------
+		Entity CreateEntity(const std::string& name = "Entity");
+		Entity CreateEntity(const std::string& name, Entity parent);
+		// Fails (returns an invalid entity) when the UUID is 0 or already used.
+		Entity CreateEntityWithUUID(UUID uuid, const std::string& name = "Entity");
+		Entity CreateEntityWithUUID(UUID uuid, const std::string& name, Entity parent);
+		// Destroys the entity and its descendants.
+		void DestroyEntity(Entity entity);
+		// Copies the entity and its descendants (fresh UUIDs, internal references remapped) and
+		// places the copy right after the original among its siblings.
+		Entity DuplicateEntity(Entity entity);
+		// Copies the prefab's root and descendants into this scene (fresh UUIDs, remapped references)
+		// and records the prefab link on every created entity.
+		Entity Instantiate(const Prefab& prefab, std::optional<glm::vec3> position = std::nullopt, std::optional<glm::quat> rotation = std::nullopt);
+		Entity Instantiate(const Prefab& prefab, std::optional<glm::vec3> position, std::optional<glm::quat> rotation, Entity parent);
+		// Copies an entity and its descendants from another scene (fresh UUIDs, remapped references).
+		Entity CopyEntityFrom(const Scene& source, Entity sourceRoot);
+		Entity CopyEntityFrom(const Scene& source, Entity sourceRoot, Entity parent);
+
+		bool IsValid(Entity entity) const;
+		bool IsPendingDestroy(Entity entity) const;
+		Entity GetEntityByUUID(UUID uuid) const;
+		Entity FindEntityByName(std::string_view name) const;
+		std::vector<Entity> FindEntitiesWithTag(std::string_view tag) const;
+		// The active primary camera with the highest Depth (first in hierarchy order on ties).
+		Entity GetPrimaryCameraEntity() const;
+		size_t GetEntityCount() const { return m_EntityMap.size(); }
+
+		// --- Hierarchy --------------------------------------------------------------------------
+		const std::vector<UUID>& GetRootEntities() const { return m_RootEntities; }
+		// Every entity, parents before children, siblings in order.
+		std::vector<Entity> GetEntitiesInHierarchyOrder() const;
+		// Moves `entity` under `parent` (an invalid parent makes it a root), as the last child. With
+		// `keepWorldTransform` the local transform is recomputed so the entity does not move.
+		Result<void> SetParent(Entity entity, Entity parent, bool keepWorldTransform = true);
+		Result<void> SetSiblingIndex(Entity entity, size_t index);
+		size_t GetSiblingIndex(Entity entity) const;
+		bool IsDescendantOf(Entity entity, Entity ancestor) const;
+		// The entity and all its ancestors are active.
+		bool IsActiveInHierarchy(Entity entity) const;
+
+		// --- Transforms -------------------------------------------------------------------------
+		// Recomputes every cached WorldTransformComponent from the local transforms.
+		void UpdateWorldTransforms();
+		// The world matrix computed now from the local transforms (never stale).
+		glm::mat4 GetWorldTransform(Entity entity) const;
+		// Sets the local transform so the world transform becomes `world` (shear is discarded). Fails for
+		// degenerate matrices (zero scale, collinear axes) and non-affine ones.
+		Result<void> SetWorldTransform(Entity entity, const glm::mat4& world);
+
+		// --- Components through reflection ------------------------------------------------------
+		// Adds a default component (or returns the existing one) and notifies the running systems.
+		void* AddComponent(Entity entity, const ComponentInfo& component);
+		Result<void> RemoveComponent(Entity entity, const ComponentInfo& component);
+		// Called by Entity::AddComponent/RemoveComponent; notifies the running systems.
+		void NotifyComponentAdded(Entity entity, entt::id_type type);
+		void NotifyComponentRemoved(Entity entity, entt::id_type type);
+
+		// --- Runtime ----------------------------------------------------------------------------
+		void OnRuntimeStart();
+		void OnRuntimeStop();
+		void OnUpdateRuntime(Timestep timestep);
+		// Physics without scripts (the editor's Simulate mode).
+		void OnSimulationStart();
+		void OnSimulationStop();
+		void OnUpdateSimulation(Timestep timestep);
+		// Edit mode: keeps the cached world transforms current.
+		void OnUpdateEditor(Timestep timestep);
+
+		bool IsRunning() const { return m_IsRunning; }
+		bool IsSimulating() const { return m_IsSimulating; }
+		bool IsPaused() const { return m_IsPaused; }
+		void SetPaused(bool paused);
+		// While paused, advances the given number of frames, each by exactly one fixed timestep.
+		void Step(uint32_t frames = 1);
+
+		float GetFixedTimestep() const { return m_FixedTimestep; }
+		void SetFixedTimestep(float seconds);
+		void SetMaxFixedStepsPerFrame(uint32_t steps) { m_MaxFixedStepsPerFrame = std::max(1u, steps); }
+		float GetTimeScale() const { return m_TimeScale; }
+		void SetTimeScale(float scale);
+		// Fraction of a fixed step left in the accumulator, for render interpolation.
+		float GetFixedStepAlpha() const { return m_FixedTimestep > 0.0f ? m_FixedAccumulator / m_FixedTimestep : 0.0f; }
+		// Scaled time since OnRuntimeStart and the number of frames run.
+		double GetTime() const { return m_Time; }
+		uint64_t GetFrameCount() const { return m_FrameCount; }
+		float GetLastDeltaTime() const { return m_LastDeltaTime; }
+
+		// Running systems.
+		ISceneSystem* GetSystem(std::string_view name) const;
+		template<typename T>
+		T* GetSystem() const
+		{
+			for (const auto& entry : m_Systems)
+			{
+				if (T* system = dynamic_cast<T*>(entry.System.get()))
+					return system;
+			}
+			return nullptr;
+		}
+
+		const std::string& GetName() const { return m_Name; }
+		void SetName(std::string name) { m_Name = std::move(name); }
+
+		entt::registry& GetRegistry() { return m_Registry; }
+		const entt::registry& GetRegistry() const { return m_Registry; }
+
+		template<typename... Components>
+		auto GetAllEntitiesWith()
+		{
+			return m_Registry.view<Components...>();
+		}
+	private:
+		struct RunningSystem
+		{
+			std::string Name;
+			int32_t Order = 0;
+			Scope<ISceneSystem> System;
+		};
+
+		void StartSystems(bool simulation);
+		void StopSystems();
+		void Advance(Timestep timestep);
+		void DestroyEntityImmediate(Entity entity);
+		void ProcessPendingDestroys();
+		void DetachFromParent(Entity entity);
+		void AttachToParent(Entity entity, Entity parent, std::optional<size_t> index = std::nullopt);
+		Entity CopySubtree(const Scene& source, Entity sourceRoot, Entity targetParent, std::optional<size_t> index, std::unordered_map<UUID, UUID>& mapping);
+		void NotifySubtreeAdded(Entity root);
+	private:
+		std::string m_Name;
+		entt::registry m_Registry;
+		std::unordered_map<UUID, entt::entity> m_EntityMap;
+		std::vector<UUID> m_RootEntities;
+
+		std::vector<RunningSystem> m_Systems;
+		struct TransformWorkItem
+		{
+			UUID ID;
+			glm::mat4 ParentWorld;
+		};
+		std::vector<TransformWorkItem> m_TransformStack; // reused by UpdateWorldTransforms()
+		std::vector<UUID> m_PendingDestroy;
+		std::unordered_set<UUID> m_PendingDestroySet;
+
+		bool m_IsRunning = false;
+		bool m_IsSimulating = false;
+		bool m_IsPaused = false;
+		uint32_t m_StepFrames = 0;
+		float m_FixedTimestep = 1.0f / 60.0f;
+		uint32_t m_MaxFixedStepsPerFrame = 8;
+		float m_FixedAccumulator = 0.0f;
+		float m_TimeScale = 1.0f;
+		float m_LastDeltaTime = 0.0f;
+		double m_Time = 0.0;
+		uint64_t m_FrameCount = 0;
+
+		friend class Entity;
+		friend class SceneDocumentReader;
+	};
+
+}

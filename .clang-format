@@ -53,7 +53,7 @@ ReferenceAlignment: Left
 SpaceAfterTemplateKeyword: false
 SpaceBeforeParens: ControlStatements
 SpacesInAngles: Never
-Cpp11BracedListStyle: true
+Cpp11BracedListStyle: false
 
 BreakConstructorInitializers: BeforeColon
 ConstructorInitializerIndentWidth: 4
@@ -73,6 +73,8 @@ AlignTrailingComments:
   Kind: Leave
 AlignConsecutiveAssignments: None
 AlignConsecutiveDeclarations: None
-AlignAfterOpenBracket: Align
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+AlignEscapedNewlines: DontAlign
 InsertNewlineAtEOF: true
 ...

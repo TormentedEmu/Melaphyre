@@ -137,12 +137,15 @@ Application events (window close/resize/focus/drop files), key events
 glm with `GLM_FORCE_DEPTH_ZERO_TO_ONE`, `GLM_FORCE_RADIANS`, `GLM_ENABLE_EXPERIMENTAL`
 (set globally by CMake). Right-handed, **+Y up, −Z forward** (glTF and Unity-style
 "forward" for cameras is −Z in view space; `Transform.forward` = rotation × (0,0,−1)).
-Helpers: `DecomposeTransform`, `ComposeTransform`, `AABB`, `Ray`, `Plane`, `Frustum`,
-Euler helpers (`EulerDegreesToQuat`, `QuatToEulerDegrees` using glm's convention:
-q = quat(radians(euler)), i.e. X, then Y, then Z about the fixed axes).
+Helpers (`Math/Math.h`, `Math/Geometry.h`, `Math/Projection.h`): `DecomposeTransform`,
+`ComposeTransform`, `LookRotation`, Euler helpers (`EulerDegreesToQuat`, `QuatToEulerDegrees`
+using glm's convention: q = quat(radians(euler)), i.e. X, then Y, then Z about the fixed axes),
+`AABB`, `Plane`, `Ray` (box/plane/sphere/triangle tests), `Frustum` (works with conventional,
+reversed and infinite projections).
 
 The renderer uses **reversed-Z** depth (near = 1, far = 0) with an infinite-far perspective
-for gameplay cameras; projection helpers live in `Math/Projection.h`.
+for gameplay cameras; projection helpers live in `Math/Projection.h`. Clip-space Y points up: the
+Vulkan back end flips the viewport, so projections never flip Y.
 
 ### 4.4 Reflection (`Melaphyre/Reflection`)
 
@@ -150,24 +153,38 @@ One reflection description per component drives **serialization, the inspector, 
 remote control, Lua and C# access**. Nothing component-specific is hand-written in those
 systems unless the generic behavior is insufficient (custom inspector drawers, methods).
 
-- `Value`: a tagged union of `None, Bool, Int (int64), Float (double), String, Vec2, Vec3,
-  Vec4, Quat, Color3, Color4, Enum (int64 + type), Entity (UUID), Asset (AssetHandle +
-  AssetType), Array (vector<Value>), Map (ordered vector<pair<string, Value>>)`. Conversion to and
-  from YAML and JSON lives in `Reflection/ValueSerialization`.
-- `FieldInfo`: `Name` (PascalCase, stable: it is the serialized key), `DisplayName`, `Type`
-  (`FieldType`), getter/setter (type-erased; member-pointer based by default), metadata:
-  `Min`, `Max`, `Step`, `Tooltip`, `EnumNames`, `AssetType` filter, `Hidden`, `ReadOnly`,
-  `Runtime` (not serialized), `Category`.
+- `Value` (`Reflection/Value.h`): a tagged union of `None, Bool, Int (int64), Float (double),
+  String, Vec2, Vec3, Vec4, Quat, Color3, Color4, Enum (int64 index; names live in the FieldInfo),
+  Entity (UUID), Asset (AssetHandle + AssetType), Array (vector<Value>), Map (ordered
+  vector<pair<string, Value>>)`. Conversion to and from YAML and JSON lives in
+  `Reflection/ValueSerialization`.
+- `FieldInfo`: `Name` (PascalCase, stable: it is the serialized key), `DisplayName`, `Type`,
+  `ElementType` (arrays), `AssetFilter`, `EnumNames`, `Min`/`Max`/`Step`, `Tooltip`, flags
+  (`Hidden`, `ReadOnly` — not editable from the inspector or remote control, `RuntimeOnly` — never
+  serialized or copied) and type-erased getter/setter (member-pointer based, or named accessor
+  functions through `ComponentBuilder::Property`).
 - `ComponentInfo`: `Name` (e.g. `"Light"`; the C++ type is `LightComponent`), `DisplayName`,
-  `Category` (menu path in "Add Component"), `Fields`, flags (`Hidden`, `Internal`,
-  `AllowMultiple = false`, `RequiresTransform`), and type-erased operations: `Has`, `Add`,
-  `Remove`, `Get (void*)`, `CopyTo(src, dst entity, scene)`, `Reset`, plus optional
-  `Methods` (named callables for scripting/RPC, e.g. `Rigidbody.AddForce`).
+  `Category` (menu group in "Add Component"), `Description`, `Fields`, flags (`Hidden`, `Required`,
+  `RuntimeOnly`), and type-erased operations on an EnTT registry: `Has`, `Add`, `Remove`, `Get`,
+  `GetConst`, `CopyTo`, `Reset`, plus `Methods` (named callables for scripting/RPC, e.g.
+  `Rigidbody.AddForce`, added by the module that implements them).
 - `ComponentRegistry`: registration at startup (`RegisterCoreComponents()`,
   `RegisterPhysicsComponents()`, ...), lookup by name or `entt::id_type`, iteration in a
   stable display order. Registration is explicit (no static-initialization tricks).
 - Field names convert mechanically per consumer: YAML and RPC use the PascalCase name;
   Lua and C# use camelCase (`Intensity` → `intensity`).
+- `FieldInfo::Set` is lenient and safe for untrusted input: numbers convert between Int and Float
+  and are clamped to the field's range; non-finite numbers and out-of-range integers are errors;
+  enums accept names or indices; vectors accept arrays of finite numbers; Quat values accept Euler
+  degrees or `[x, y, z, w]` (the Transform's `Rotation` field is Euler degrees in files and RPC; its
+  setter also takes a quaternion Value). Asset text references (paths, `Builtin/...`) are resolved by
+  the readers through an `IAssetReferenceResolver`. Errors name the field.
+- Serialization (`Reflection/ValueSerialization.h`): YAML numbers use the shortest exact text
+  (`0.1`, not `0.100000001`); vectors are flow sequences; strings that would read back as another
+  type are quoted. JSON writes entity and asset IDs as strings (JavaScript clients lose 64-bit
+  integers). Schema-less maps (script properties) keep their types: references are tagged
+  (`!entity 123`, `!asset 456`) and whole floats keep `.0`. Readers reject nesting deeper than 64
+  levels and YAML alias expansions beyond a million elements.
 
 ### 4.5 Scene (`Melaphyre/Scene`)
 
@@ -186,8 +203,10 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 - Lifecycle: `OnRuntimeStart()`, `OnRuntimeStop()`, `OnUpdateRuntime(Timestep)`,
   `OnUpdateEditor(Timestep)`, `OnSimulationStart/Stop/Update` (physics without scripts, like
   Hazel's simulate mode), `SetPaused`, `Step(frames)`.
-- **Scene systems**: `ISceneSystem` with `OnRuntimeStart`, `OnRuntimeStop`, `OnFixedUpdate`,
-  `OnUpdate`, `OnLateUpdate`, `OnEntityCreated/Destroyed`, `OnComponentAdded/Removed`. The
+- **Scene systems**: `ISceneSystem` with `OnRuntimeStart`, `OnRuntimeStop`, `OnBeginFrame`,
+  `OnFixedUpdate`, `OnUpdate`, `OnLateUpdate`, `OnPostUpdate`, `OnPauseChanged`,
+  `OnEntityCreated/Destroyed`, `OnComponentAdded/Removed` (copies made by Duplicate/Instantiate
+  report `OnEntityCreated` plus each non-required component, parents first). The
   scene owns systems created by a `SceneSystemRegistry` (physics, audio, scripting, plugins),
   so `Scene.cpp` never changes when a subsystem is added.
 - Serialization (`SceneSerializer`): YAML, fully reflection-driven, stable key order,
@@ -222,7 +241,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `IDComponent` | `ID: UUID` | Hidden, always present |
 | `EntityInfoComponent` | `Name: "Entity"`, `Tag: "Untagged"`, `Layer: 0` (0–31), `Active: true` | Hidden (drawn as the inspector header), always present |
 | `RelationshipComponent` | `Parent: UUID(0)`, `Children: [UUID]` | Hidden, always present |
-| `TransformComponent` | `Translation: vec3(0)`, `Rotation: quat(identity)` (serialized as Euler degrees), `Scale: vec3(1)` | Local space; always present |
+| `TransformComponent` | `Translation: vec3(0)`, `Rotation: quat(identity)` (serialized as Euler degrees), `Scale: vec3(1)` | Local space; always present. Keeps an Euler hint so files and the inspector show the angles that were entered; `SetRotation`/`SetRotationEuler` keep both in sync |
 | `CameraComponent` | `Primary: true`, `Projection: Perspective\|Orthographic`, `FieldOfView: 60` (vertical degrees), `OrthographicSize: 5` (half height), `NearClip: 0.1`, `FarClip: 1000`, `ClearMode: Skybox\|SolidColor`, `BackgroundColor: (0.19,0.30,0.47,1)`, `Depth: 0` | Highest-priority active primary camera renders the Game view |
 | `LightComponent` | `Type: Directional\|Point\|Spot`, `Color: (1,1,1)`, `Intensity: 1` (directional: lux-like multiplier; point/spot: candela-like), `Range: 10`, `InnerConeAngle: 25`, `OuterConeAngle: 35` (degrees), `CastShadows: true`, `ShadowSoftness: 1` (light size for PCSS), `ShadowBias: 0.002`, `ShadowNormalBias: 0.02` | Directional lights face their forward (−Z) |
 | `MeshRendererComponent` | `Mesh: Asset<StaticMesh>`, `Materials: [Asset<Material>]` (one per submesh; empty slot = default material), `CastShadows: true`, `ReceiveShadows: true` | Unity's MeshFilter + MeshRenderer in one |
@@ -235,7 +254,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `MeshColliderComponent` | `Mesh: Asset<StaticMesh>` (empty = MeshRenderer's mesh), `Convex: false`, `IsTrigger`, `Friction`, `Restitution` | Non-convex only on static/kinematic bodies |
 | `CharacterControllerComponent` | `Height: 2`, `Radius: 0.5`, `StepHeight: 0.3`, `SlopeLimit: 45`, `Center` | Jolt `CharacterVirtual`; `Move(delta)`, `isGrounded` |
 | `AudioSourceComponent` | `Clip: Asset<AudioClip>`, `Volume: 1`, `Pitch: 1`, `Loop: false`, `PlayOnAwake: true`, `Spatial: true`, `MinDistance: 1`, `MaxDistance: 50`, `Rolloff: Logarithmic\|Linear` | |
-| `AudioListenerComponent` | — | First active one is the listener (else the primary camera) |
+| `AudioListenerComponent` | `Volume: 1` | First active one is the listener (else the primary camera) |
 | `ScriptComponent` | `Scripts: [{ Script: Asset<LuaScript>, Enabled: true, Properties: Map }]` | Several Lua behaviours per entity, like MonoBehaviours |
 | `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values), `Offset: vec2` (pixels), `Alignment: Left\|Center\|Right` | Screen-space UI text or 3D text |
 | `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |

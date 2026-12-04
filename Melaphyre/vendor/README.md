@@ -59,6 +59,18 @@ Fonts and other data live outside `vendor/`:
 - **ImGuizmo**: `ImGuizmo.cpp/.h` only.
 - **miniaudio**: `miniaudio.h`, `miniaudio.c`, and `extras/stb_vorbis.c`.
 
+## Build configuration
+
+- **Jolt instruction set**: x86-64 builds target x86-64-v2 (SSE4.1/SSE4.2, no AVX/AVX2/FMA/F16C/
+  LZCNT/TZCNT) so distributed games run on every x86-64 CPU since ~2009. ARM64 always uses NEON.
+  Jolt's CMake only emits the matching `JPH_USE_*` definitions for Visual Studio generators, so
+  `Melaphyre/vendor/CMakeLists.txt` adds them for Ninja builds.
+- **Lua** is compiled as C++ (errors unwind as C++ exceptions); see the comment in
+  `Melaphyre/vendor/CMakeLists.txt` for the platform defines.
+- **yaml-cpp** is built by our own target (its CMake script pulls in CTest dashboards).
+
 ## Local changes
 
-None yet.
+- `nvrhi/CMakeLists.txt`: the MSVC warning flags are only applied when NVRHI is the top-level
+  project (the engine controls warnings), and `tools/nvrhi.natvis` is only listed when it exists
+  (`tools/` is not vendored). Both edits are marked "Melaphyre local change".

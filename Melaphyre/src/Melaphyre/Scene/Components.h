@@ -1,0 +1,305 @@
+#pragma once
+
+#include "Melaphyre/Asset/AssetTypes.h"
+#include "Melaphyre/Core/UUID.h"
+#include "Melaphyre/Reflection/Value.h"
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <string>
+#include <vector>
+
+// Every component of the engine (Docs/Architecture.md §4.6). Components are plain data with
+// defaults; behaviour lives in systems. The serialized field names are registered in
+// Scene/Registration/*.cpp; keep both in sync with the Architecture table.
+
+namespace Melaphyre {
+
+	// --- Always present ------------------------------------------------------------------------
+
+	struct IDComponent
+	{
+		UUID ID;
+	};
+
+	struct EntityInfoComponent
+	{
+		std::string Name = "Entity";
+		std::string Tag = "Untagged";
+		uint32_t Layer = 0;  // 0..31: physics collision filtering and camera culling
+		bool Active = true;  // activeSelf; IsActiveInHierarchy() also checks the ancestors
+	};
+
+	struct RelationshipComponent
+	{
+		UUID Parent = 0;            // 0: a root entity
+		std::vector<UUID> Children; // in sibling order
+	};
+
+	// Local transform. Rotation is the authoritative quaternion; the Euler hint remembers the Euler
+	// angles that produced it so the inspector and the scene files show what was entered (90, 0, 0
+	// rather than an equivalent decomposition) and saving is stable.
+	struct TransformComponent
+	{
+		glm::vec3 Translation = glm::vec3(0.0f);
+		glm::quat Rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+		glm::vec3 Scale = glm::vec3(1.0f);
+
+		glm::mat4 GetLocalMatrix() const;
+
+		// Euler angles in degrees: the hint when it still describes Rotation, else a decomposition.
+		glm::vec3 GetRotationEuler() const;
+		void SetRotationEuler(const glm::vec3& degrees);
+		void SetRotation(const glm::quat& rotation);
+	private:
+		glm::vec3 m_RotationEulerHint = glm::vec3(0.0f);
+		glm::quat m_RotationHintSource = glm::quat(1.0f, 0.0f, 0.0f, 0.0f); // Rotation the hint describes
+	};
+
+	// The cached world matrix (runtime only, recomputed by Scene::UpdateWorldTransforms()).
+	struct WorldTransformComponent
+	{
+		glm::mat4 Matrix = glm::mat4(1.0f);
+	};
+
+	// --- Rendering ------------------------------------------------------------------------------
+
+	enum class ProjectionType
+	{
+		Perspective = 0,
+		Orthographic
+	};
+
+	enum class CameraClearMode
+	{
+		Skybox = 0,
+		SolidColor
+	};
+
+	struct CameraComponent
+	{
+		bool Primary = true;
+		ProjectionType Projection = ProjectionType::Perspective;
+		float FieldOfView = 60.0f;     // vertical, degrees
+		float OrthographicSize = 5.0f; // half of the view height, world units
+		float NearClip = 0.1f;
+		float FarClip = 1000.0f;
+		CameraClearMode ClearMode = CameraClearMode::Skybox;
+		glm::vec4 BackgroundColor = glm::vec4(0.19f, 0.30f, 0.47f, 1.0f);
+		int32_t Depth = 0; // among primary cameras the highest depth renders the Game view
+	};
+
+	enum class LightType
+	{
+		Directional = 0,
+		Point,
+		Spot
+	};
+
+	struct LightComponent
+	{
+		LightType Type = LightType::Directional;
+		glm::vec3 Color = glm::vec3(1.0f);
+		float Intensity = 1.0f;
+		float Range = 10.0f;
+		float InnerConeAngle = 25.0f; // degrees
+		float OuterConeAngle = 35.0f; // degrees
+		bool CastShadows = true;
+		float ShadowSoftness = 1.0f; // light size for PCSS
+		float ShadowBias = 0.002f;
+		float ShadowNormalBias = 0.02f;
+	};
+
+	struct MeshRendererComponent
+	{
+		AssetHandle Mesh = 0;
+		std::vector<AssetHandle> Materials; // one per submesh; 0 or a missing slot = default material
+		bool CastShadows = true;
+		bool ReceiveShadows = true;
+	};
+
+	struct SkyLightComponent
+	{
+		AssetHandle Environment = 0; // an HDR texture; 0 = no image-based lighting
+		float Intensity = 1.0f;
+		float Rotation = 0.0f; // degrees about +Y
+		bool ShowSkybox = true;
+		float SkyboxBlur = 0.0f; // 0..1
+	};
+
+	enum class TonemapperType
+	{
+		ACES = 0,
+		AgX,
+		PBRNeutral,
+		Reinhard,
+		None
+	};
+
+	struct PostProcessComponent
+	{
+		float Exposure = 0.0f; // EV compensation
+		bool AutoExposure = false;
+		TonemapperType Tonemapper = TonemapperType::ACES;
+		bool BloomEnabled = true;
+		float BloomIntensity = 0.04f;
+		float BloomThreshold = 1.0f;
+		bool SSAOEnabled = true;
+		float SSAORadius = 0.5f;
+		float SSAOIntensity = 1.0f;
+		bool FXAAEnabled = true;
+		float Gamma = 2.2f;
+	};
+
+	// --- Physics --------------------------------------------------------------------------------
+
+	struct RigidbodyComponent
+	{
+		float Mass = 1.0f;
+		float LinearDamping = 0.05f;
+		float AngularDamping = 0.05f;
+		bool UseGravity = true;
+		bool IsKinematic = false;
+		bool Interpolate = true;
+		bool ContinuousCollision = false;
+		glm::bvec3 FreezePosition = glm::bvec3(false);
+		glm::bvec3 FreezeRotation = glm::bvec3(false);
+	};
+
+	struct BoxColliderComponent
+	{
+		glm::vec3 Size = glm::vec3(1.0f);
+		glm::vec3 Center = glm::vec3(0.0f);
+		bool IsTrigger = false;
+		float Friction = 0.6f;
+		float Restitution = 0.0f;
+	};
+
+	struct SphereColliderComponent
+	{
+		float Radius = 0.5f;
+		glm::vec3 Center = glm::vec3(0.0f);
+		bool IsTrigger = false;
+		float Friction = 0.6f;
+		float Restitution = 0.0f;
+	};
+
+	struct CapsuleColliderComponent
+	{
+		float Radius = 0.5f;
+		float Height = 2.0f; // total height along local Y, including the caps
+		glm::vec3 Center = glm::vec3(0.0f);
+		bool IsTrigger = false;
+		float Friction = 0.6f;
+		float Restitution = 0.0f;
+	};
+
+	struct MeshColliderComponent
+	{
+		AssetHandle Mesh = 0; // 0: the MeshRenderer's mesh
+		bool Convex = false;  // non-convex meshes only on static or kinematic bodies
+		bool IsTrigger = false;
+		float Friction = 0.6f;
+		float Restitution = 0.0f;
+	};
+
+	struct CharacterControllerComponent
+	{
+		float Height = 2.0f;
+		float Radius = 0.5f;
+		float StepHeight = 0.3f;
+		float SlopeLimit = 45.0f; // degrees
+		glm::vec3 Center = glm::vec3(0.0f);
+	};
+
+	// --- Audio ----------------------------------------------------------------------------------
+
+	enum class AudioRolloff
+	{
+		Logarithmic = 0,
+		Linear
+	};
+
+	struct AudioSourceComponent
+	{
+		AssetHandle Clip = 0;
+		float Volume = 1.0f;
+		float Pitch = 1.0f;
+		bool Loop = false;
+		bool PlayOnAwake = true;
+		bool Spatial = true;
+		float MinDistance = 1.0f;
+		float MaxDistance = 50.0f;
+		AudioRolloff Rolloff = AudioRolloff::Logarithmic;
+	};
+
+	// The first active listener hears the scene; without one the primary camera does.
+	struct AudioListenerComponent
+	{
+		float Volume = 1.0f;
+	};
+
+	// --- Scripting ------------------------------------------------------------------------------
+
+	struct ScriptEntry
+	{
+		AssetHandle Script = 0;
+		bool Enabled = true;
+		Value Properties = Value::Map(); // overrides of the script's declared properties
+	};
+
+	struct ScriptComponent
+	{
+		std::vector<ScriptEntry> Scripts;
+	};
+
+	// --- UI -------------------------------------------------------------------------------------
+
+	enum class TextSpace
+	{
+		Screen = 0,
+		World
+	};
+
+	enum class TextAnchor
+	{
+		TopLeft = 0,
+		TopCenter,
+		TopRight,
+		MiddleLeft,
+		Center,
+		MiddleRight,
+		BottomLeft,
+		BottomCenter,
+		BottomRight
+	};
+
+	enum class TextAlignment
+	{
+		Left = 0,
+		Center,
+		Right
+	};
+
+	struct TextRendererComponent
+	{
+		std::string Text;
+		AssetHandle Font = 0; // 0: the built-in Inter font
+		float FontSize = 32.0f; // pixels in Screen space; 100 units per world unit in World space
+		glm::vec4 Color = glm::vec4(1.0f);
+		TextSpace Space = TextSpace::Screen;
+		TextAnchor Anchor = TextAnchor::TopLeft;
+		glm::vec2 Offset = glm::vec2(0.0f); // pixels from the anchor (Screen space)
+		TextAlignment Alignment = TextAlignment::Left;
+	};
+
+	// --- Prefabs --------------------------------------------------------------------------------
+
+	struct PrefabInstanceComponent
+	{
+		AssetHandle Prefab = 0;
+		UUID SourceEntity = 0; // the entity in the prefab this one was instantiated from
+	};
+
+}

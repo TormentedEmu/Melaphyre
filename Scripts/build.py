@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Configure and build Melaphyre with the CMake preset for this host.
+
+    python Scripts/build.py                     # Debug
+    python Scripts/build.py --config Release
+    python Scripts/build.py --target Melaphyre-Tests --config Dist
+    python Scripts/build.py --reconfigure       # re-run CMake configuration first
+
+On Windows the Visual Studio developer environment (cl, link, Ninja) is imported automatically,
+so the script works from any shell.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+
+import mpbuild
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", default="Debug", choices=mpbuild.CONFIGS, help="build configuration (default: Debug)")
+    parser.add_argument("--preset", default=None, help="CMake configure preset (default: the one for this host)")
+    parser.add_argument("--target", action="append", default=[], help="build only this target (repeatable)")
+    parser.add_argument("--reconfigure", action="store_true", help="re-run the CMake configuration step")
+    parser.add_argument("--clean", action="store_true", help="delete the build directory first")
+    parser.add_argument("--jobs", type=int, default=None, help="parallel build jobs")
+    parser.add_argument("--verbose", action="store_true", help="print every compiler command")
+    parser.add_argument("--cmake-arg", action="append", default=[], help="extra -D argument for configuration (repeatable)")
+    args = parser.parse_args()
+
+    preset = args.preset or mpbuild.host_preset()
+    if args.clean and mpbuild.build_directory(preset).exists():
+        print(f"Removing {mpbuild.build_directory(preset)}")
+        shutil.rmtree(mpbuild.build_directory(preset))
+
+    mpbuild.configure(preset, reconfigure=args.reconfigure or bool(args.cmake_arg), extra=args.cmake_arg)
+    mpbuild.build(preset, args.config, args.target, args.jobs, args.verbose)
+    print(f"\nBuild succeeded: {mpbuild.binary_directory(preset, args.config)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

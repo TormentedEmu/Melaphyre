@@ -4,8 +4,9 @@
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
 
-// Physics, audio, scripting and UI components. Their behaviour is implemented by the respective
-// modules, which add component methods (for example Rigidbody.AddForce) when they initialize.
+// Physics, scripting and UI components. Their behaviour is implemented by the respective modules,
+// which add component methods (for example Rigidbody.AddForce) when they initialize. The audio
+// components are registered by the Audio module (Audio/AudioComponentRegistration.cpp).
 
 namespace Melaphyre {
 
@@ -143,30 +144,6 @@ namespace Melaphyre {
 			builder.Field("StepHeight", &CharacterControllerComponent::StepHeight).Range(0.0, 100.0);
 			builder.Field("SlopeLimit", &CharacterControllerComponent::SlopeLimit).Range(0.0, 90.0).Tooltip("Steepest walkable slope in degrees");
 			builder.Field("Center", &CharacterControllerComponent::Center);
-			builder.Register();
-		}
-	}
-
-	void RegisterAudioComponents()
-	{
-		{
-			ComponentBuilder<AudioSourceComponent> builder("AudioSource", "Audio", "Plays an audio clip, in 3D or 2D.");
-			builder.DisplayName("Audio Source");
-			builder.Field("Clip", &AudioSourceComponent::Clip).Asset(AssetType::AudioClip);
-			builder.Field("Volume", &AudioSourceComponent::Volume).Range(0.0, 10.0);
-			builder.Field("Pitch", &AudioSourceComponent::Pitch).Range(0.01, 10.0);
-			builder.Field("Loop", &AudioSourceComponent::Loop);
-			builder.Field("PlayOnAwake", &AudioSourceComponent::PlayOnAwake);
-			builder.Field("Spatial", &AudioSourceComponent::Spatial).Tooltip("3D positional audio; off plays at the listener");
-			builder.Field("MinDistance", &AudioSourceComponent::MinDistance).Range(0.0, 100000.0);
-			builder.Field("MaxDistance", &AudioSourceComponent::MaxDistance).Range(0.0, 100000.0);
-			builder.Field("Rolloff", &AudioSourceComponent::Rolloff).Enum({ "Logarithmic", "Linear" });
-			builder.Register();
-		}
-		{
-			ComponentBuilder<AudioListenerComponent> builder("AudioListener", "Audio", "The position the scene is heard from.");
-			builder.DisplayName("Audio Listener");
-			builder.Field("Volume", &AudioListenerComponent::Volume).Range(0.0, 10.0);
 			builder.Register();
 		}
 	}

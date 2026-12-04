@@ -41,6 +41,8 @@ namespace Melaphyre {
 		explicit EngineLayer(const EngineSpecification& specification = {});
 
 		void OnAttach() override;
+		// Per-frame engine services (the offline audio pump).
+		void OnUpdate(Timestep timestep) override;
 		void OnDetach() override;
 	private:
 		EngineSpecification m_Specification;

@@ -6,7 +6,8 @@ namespace Melaphyre {
 	// and by tests; calling it again is a no-op.
 	void RegisterAllComponents();
 
-	// Per-category registration, defined in Scene/Registration/*.cpp.
+	// Per-category registration, defined in Scene/Registration/*.cpp (audio: in the Audio module,
+	// Audio/AudioComponentRegistration.cpp, together with the AudioSource methods).
 	void RegisterCoreComponents();
 	void RegisterRenderingComponents();
 	void RegisterPhysicsComponents();

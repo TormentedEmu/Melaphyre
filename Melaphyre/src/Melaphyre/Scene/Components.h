@@ -232,6 +232,7 @@ namespace Melaphyre {
 		float MinDistance = 1.0f;
 		float MaxDistance = 50.0f;
 		AudioRolloff Rolloff = AudioRolloff::Logarithmic;
+		float DopplerLevel = 1.0f; // 0 disables the pitch shift from relative motion
 	};
 
 	// The first active listener hears the scene; without one the primary camera does.

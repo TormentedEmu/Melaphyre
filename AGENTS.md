@@ -221,6 +221,7 @@ changes.
 | `add-component` | add a component end to end (struct → reflection → inspector → scripting → tests) |
 | `lua-api` | extend or change the Lua scripting API with docs, annotations and coverage tests |
 | `renderer` | add a render pass or shader; render tests |
+| `audio` | audio engine, clips, AudioSource playback and spatialization; deterministic audio tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
 | `csharp-plugins` | write, build and debug C# plugins |
@@ -250,3 +251,12 @@ changes.
 - **Windows process launching**: `SearchPathW(nullptr, ...)` searches the current directory before
   PATH, and `CreateProcessW` runs `.bat`/`.cmd` through `cmd.exe` (arguments re-parsed). Use
   `Process::FindExecutable` (PATH only); batch files are refused.
+- **miniaudio sound groups delay stops**: a voice stopped inside an `ma_sound_group` kept sounding
+  for up to 480 frames (the group caches its inputs and resamples once more). Route voices through
+  a passthrough node (`AudioBus`) instead; passthrough nodes read inputs straight to the output.
+- **miniaudio custom nodes need `onProcess`**: `ma_node_init` returns `MA_INVALID_ARGS` for a vtable
+  without a processing callback, even for passthrough nodes; give them an empty one.
+- **`ma_engine_read_pcm_frames` reads 0 frames when nothing is attached** (and fills silence): treat
+  a short read as silence, not as a failure.
+- **Audio tests must own the audio engine**: the test process starts an Offline engine with job
+  threads; tests that render use `ScopedAudioEngine` (manual jobs, no ramps) and restore it.

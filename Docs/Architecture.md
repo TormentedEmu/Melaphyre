@@ -76,6 +76,13 @@ run from anywhere.
   .NET 8+ SDK is found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON).
 - Prerequisites: a C++20 compiler, CMake, Python 3.10+, the Vulkan SDK (for `dxc`, validation
   layers and MoltenVK on macOS). Optional: .NET SDK 8+ for C# plugins.
+- No Vulkan library is linked: the loader is opened at run time (`Platform/Vulkan/VulkanLoader`),
+  so every executable starts on machines without Vulkan. `Vulkan-Headers` carries
+  `VK_NO_PROTOTYPES` and `VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1` for NVRHI and the engine alike.
+- Shaders: `cmake/MelaphyreShaders.cmake` finds the Vulkan SDK's `dxc` (configuration fails with
+  instructions when it is missing; `-DMP_DXC_EXECUTABLE=` overrides) and compiles every manifest
+  entry at build time (`MP_SHADER_DEBUG_INFO=ON`: `-Od -Zi` for RenderDoc). C++20 module scanning
+  is off (`CMAKE_CXX_SCAN_FOR_MODULES`): no modules are used and the scan slows every build.
 
 ## 4. Module map
 
@@ -110,6 +117,17 @@ Hazel's structure, adapted:
 - `Application`: `ApplicationSpecification { Name, WorkingDirectory, CommandLineArgs,
   Headless, WindowWidth/Height, VSync, ... }`, `LayerStack`, main loop, `SubmitToMainThread`,
   `Close()`. `Headless = true` runs without a window or swapchain (tests, batch, servers).
+- Frame hooks without a Core → Renderer dependency: `GraphicsContext` (`BeginFrame`, `EndFrame`,
+  `OnFramebufferResize`, `WaitIdle`, `IsLost`; implemented by `GraphicsDevice`) and
+  `UIFrameHost` (`BeginUIFrame`, `EndUIFrame`; implemented by `ImGuiLayer`). The application
+  holds both as non-owning pointers (`SetGraphicsContext`, `SetUIFrameHost`): the engine owns the
+  device, the ImGui layer registers itself. Each frame: `BeginFrame` → every layer's `OnUpdate` →
+  `BeginUIFrame` → every layer's `OnImGuiRender` → `EndUIFrame` → `EndFrame` (present). Nothing
+  runs while minimized; a lost device ends the loop with exit code 1; the GPU is idle before
+  layers detach.
+- `Platform::DisableErrorDialogs()` (called by `ApplicationMain` and the test main): unless a
+  debugger is attached, C runtime assertion reports (the `assert()` of vendored ImGui and NVRHI)
+  go to stderr instead of a modal dialog, so automated runs end instead of hanging.
 - `EntryPoint.h`: `main` → `CreateApplication(ApplicationCommandLineArgs)` (defined by the app).
 - `Window` (abstract) → `Platform/GLFW/GLFWWindow` (`GLFW_NO_API`, Vulkan surface creation,
   DPI scale, cursor modes, fullscreen toggle).
@@ -299,9 +317,33 @@ entity using it in `Projects/FeatureTest`.
   `VK_KHR_portability_*` on macOS), the NVRHI device, the swapchain (windowed) or nothing
   (headless), frames in flight, and deferred resource release. Validation layers in Debug
   (and in tests); validation errors are routed to the log and counted (tests fail on any).
+  Implementation-ready design: [`Design/Renderer-RHI.md`](Design/Renderer-RHI.md). As built:
+  - `Engine::Initialize` creates the device when `EngineSpecification::Graphics` is set: windowed
+    when the application has a window, else headless. `GraphicsRequired` (the apps: windowed runs
+    only) decides whether a missing GPU fails start-up or just disables graphics.
+    `GraphicsValidation` (Debug default, `--vk-validation`, `MP_VK_VALIDATION=1/0`) turns on the
+    Khronos layer and NVRHI's validation wrapper; `MP_VULKAN_DEVICE` picks a GPU by name.
+  - One device per process (`GraphicsDevice::Get()`): vulkan.hpp's dispatcher is global.
+    `GraphicsDevice` is declared in `Renderer/` and implemented in
+    `Platform/Vulkan/VulkanGraphicsDevice.cpp`, so no Vulkan or OS header reaches the Renderer.
+  - Errors: creation returns `Result` plus a `GraphicsDeviceError` code. Every entry point that
+    calls NVRHI runs through `RunGpuWork()` (`Renderer/GpuGuard.h`), which stops vulkan.hpp's
+    `std::system_error` (device lost, out of memory) and marks the device lost; afterwards every
+    call is a no-op and the application closes.
+  - Resources: `GraphicsResources` builds descriptions with the engine's conventions (debug
+    name, automatic state tracking); `GraphicsDevice` creates them, uploads through transient
+    command lists (`UploadTexture`, `UploadBuffer`) and reads back synchronously
+    (`ReadbackTexture` → `TextureReadback::ToRGBA8()`, `ReadbackBuffer`). `MipGenerator` fills mip
+    chains with exact box filters (2D, arrays, cubes; sRGB in linear space).
+  - Swapchain: BGRA8/RGBA8 UNORM (display-encoded), sRGB formats as fallback; FIFO with VSync,
+    else IMMEDIATE → MAILBOX → FIFO; recreated on resize, out-of-date, VSync change; none while
+    minimized. Two frames in flight, throttled with event queries.
 - **Shaders**: HLSL in `Melaphyre/shaders/`, compiled at build time with the Vulkan SDK's
   `dxc` to SPIR-V (NVRHI register shifts t=0, s=128, b=256, u=384), embedded into the binary
-  through a generated shader table. A manifest lists entry points and permutations.
+  through a generated shader table. A manifest lists entry points and permutations
+  (`Melaphyre/shaders/ShaderManifest.cmake`, `mp_shader()`); `ShaderLibrary` looks shaders up by
+  name, stage and canonical permutation key ("NAME=VALUE" pairs in byte order, joined with ',').
+  Include dependencies are tracked through dxc depfiles. Recipe: the `renderer` skill.
 - **SceneRenderer** (one per viewport; Scene view, Game view, runtime, screenshots), forward
   rendering in linear HDR:
   1. Shadow maps: directional = 4-cascade CSM (stable, texel-snapped, cascade blending);
@@ -329,7 +371,11 @@ entity using it in `Projects/FeatureTest`.
   (`stb_image_write`), in windowed and headless mode.
 - **ImGui** renders through our own NVRHI backend (`ImGui/ImGuiRenderer`), supporting the
   dynamic font atlas protocol (`ImGuiBackendFlags_RendererHasTextures`) and user textures
-  (viewport images).
+  (viewport images: `ImGuiRenderer::RegisterTexture` every frame they are drawn).
+  `ImGui/ImGuiLayer` (an overlay and the `UIFrameHost`) owns the context with docking, the GLFW
+  platform backend, Inter + JetBrains Mono with an optional merged icon font (the editor's Font
+  Awesome), and restyles on DPI changes. Configuration: `ImGui/ImGuiConfig.h` through
+  `IMGUI_USER_CONFIG` (`IMGUI_DISABLE_OBSOLETE_FUNCTIONS`).
 
 ### 4.9 Physics (`Melaphyre/Physics`)
 
@@ -574,9 +620,13 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
 
 - `Melaphyre-Tests` (doctest), one folder per module; registered with CTest. Every bug fix
   gets a regression test. Tests never depend on test order or wall-clock timing.
-- **GPU tests** (`[gpu]` test suite) create a headless Vulkan device with validation enabled;
-  they **fail on any validation error** and are skipped (reported as skipped, never silently
-  passed) when no Vulkan device exists.
+- **GPU tests** (`GPU` test suite) share one headless Vulkan device with the validation layer
+  (required), synchronization validation and NVRHI's validation wrapper; they **fail on any
+  validation message**, including objects still alive when the device is destroyed. Without a
+  Vulkan loader, driver or suitable device they are excluded and reported as skipped (never
+  silently passed); a broken setup (no validation layer) fails; `MP_GPU_TESTS=require` turns
+  skipping into failure. Runs whose filters exclude the suite never create a device. Window
+  tests (`GPU-Window`) are opt-in (`--no-skip`, `Scripts/test.py --windowed`).
 - **Lua API tests**: `Melaphyre-Tests/Lua/*.lua` run inside a scene through a small test
   harness; an API-coverage test fails when a bound function/property is untested.
 - **Component coverage**: a test fails if a registered, non-hidden component does not appear in
@@ -586,7 +636,8 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
   runs in CI and in `Scripts/test.py`.
 - **Editor/command tests**: commands, undo/redo, prefabs, export, RPC server round trips,
   headless screenshot, CLI end-to-end.
-- `Scripts/test.py` = build + unit tests + GPU tests + FeatureTest + format check.
+- `Scripts/test.py` = build + unit tests + GPU tests + executable smoke tests (with Vulkan
+  validation; a validation message fails them) + FeatureTest + format check.
 
 ## 7. Platform notes
 

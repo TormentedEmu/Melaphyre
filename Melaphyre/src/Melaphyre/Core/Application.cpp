@@ -59,8 +59,13 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		// Layers detach while the window still exists.
+		// Layers own GPU resources: the GPU finishes its work before they are detached. Layers detach
+		// while the window still exists.
+		if (m_GraphicsContext)
+			m_GraphicsContext->WaitIdle();
 		m_LayerStack.Clear();
+		m_UIFrameHost = nullptr;
+		m_GraphicsContext = nullptr;
 		m_Window.reset();
 
 		Input::SetActiveState(nullptr);
@@ -90,15 +95,17 @@ namespace Melaphyre {
 				m_Minimized = m_Window->IsMinimized();
 			}
 
+			if (m_GraphicsContext && m_GraphicsContext->IsLost())
+			{
+				MP_CORE_CRITICAL("The GPU device was lost; '{}' is closing", m_Specification.Name);
+				m_ExitCode = 1;
+				m_Running = false;
+				break;
+			}
+
 			m_InputState.BeginFrame();
 			if (!m_Minimized)
-			{
-				m_LayerIterationDepth++;
-				for (Scope<Layer>& layer : m_LayerStack)
-					layer->OnUpdate(timestep);
-				m_LayerIterationDepth--;
-				ApplyPendingLayerOperations();
-			}
+				RunFrame(timestep);
 			m_InputState.EndFrame();
 
 			m_FrameCount++;
@@ -110,6 +117,36 @@ namespace Melaphyre {
 			if (m_Running && m_Minimized && m_Window)
 				m_Window->WaitEvents(MinimizedWaitTimeout);
 		}
+
+		// The GPU finishes the last frames before the layers that own its resources are detached.
+		if (m_GraphicsContext)
+			m_GraphicsContext->WaitIdle();
+	}
+
+	void Application::RunFrame(Timestep timestep)
+	{
+		MP_PROFILE_FUNCTION();
+
+		// A lost device is reported by the check at the start of the next iteration.
+		if (m_GraphicsContext && !m_GraphicsContext->BeginFrame())
+			return;
+
+		m_LayerIterationDepth++;
+		for (Scope<Layer>& layer : m_LayerStack)
+			layer->OnUpdate(timestep);
+
+		if (m_UIFrameHost)
+		{
+			m_UIFrameHost->BeginUIFrame();
+			for (Scope<Layer>& layer : m_LayerStack)
+				layer->OnImGuiRender();
+			m_UIFrameHost->EndUIFrame();
+		}
+		m_LayerIterationDepth--;
+		ApplyPendingLayerOperations();
+
+		if (m_GraphicsContext)
+			m_GraphicsContext->EndFrame();
 	}
 
 	void Application::Close()
@@ -209,6 +246,12 @@ namespace Melaphyre {
 	bool Application::OnWindowResize(WindowResizeEvent& event)
 	{
 		m_Minimized = event.GetWidth() == 0 || event.GetHeight() == 0;
+		// The event carries screen coordinates; the swapchain needs pixels.
+		if (m_GraphicsContext && m_Window)
+		{
+			const glm::uvec2 framebufferSize = m_Window->GetFramebufferSize();
+			m_GraphicsContext->OnFramebufferResize(framebufferSize.x, framebufferSize.y);
+		}
 		return false;
 	}
 

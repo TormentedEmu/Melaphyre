@@ -8,6 +8,7 @@
 #include <ShlObj.h>
 #include <shellapi.h>
 
+#include <crtdbg.h>
 #include <cstdlib>
 
 namespace Melaphyre {
@@ -172,6 +173,20 @@ namespace Melaphyre {
 	bool Platform::IsDebuggerAttached()
 	{
 		return IsDebuggerPresent() != FALSE;
+	}
+
+	void Platform::DisableErrorDialogs()
+	{
+		if (IsDebuggerAttached())
+			return;
+
+		// Debug CRTs show a modal "Assertion failed" dialog for assert() by default.
+		_CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+		_CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+		_CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+		_CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+		_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+		SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 	}
 
 	void Platform::Abort()

@@ -20,6 +20,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   audio, scripting, editor, remote control; the C# plugin design is still to be written).
 - 2026-12-05 — Phase 1: build system, Core, reflection, components, scene, serialization, prefabs and
   projects; 91 test cases green in Debug and Release.
+- 2026-12-05 — Phase 2 RHI: Vulkan device on NVRHI (dynamic loader, validation sink, windowed
+  swapchain, headless), shader pipeline (dxc → embedded SPIR-V tables), ImGui backend and layer,
+  mip generator; GPU test suite with validation and synchronization validation.
 
 ## Known gaps
 
@@ -31,3 +34,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   far; build and test it on Ubuntu 24.04 and macOS before declaring them supported.
 - `Docs/Design/CSharpPlugins.md` is missing (the research run was cut short); write it before the C#
   plugin work starts.
+- Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
+  (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
+  fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache
+  persistence (NVRHI's `VkPipelineCache` is not exposed); hosts whose first host-visible memory
+  type is not coherent are rejected, not supported.
+- Renderer (RHI), not yet verified: Linux/macOS (MoltenVK portability paths), present modes other
+  than FIFO/IMMEDIATE, surface-lost recreation, minimize/restore (the automated window test
+  resizes and toggles VSync but cannot minimize), mixed-DPI monitors.

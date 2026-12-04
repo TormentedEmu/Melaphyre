@@ -4,7 +4,9 @@
 #include "TestUtils.h"
 
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Renderer/GpuTestEnvironment.h"
 
 #include <chrono>
 #include <cstdio>
@@ -12,6 +14,7 @@
 #include <filesystem>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -56,6 +59,36 @@ namespace {
 		return std::atoi(argv[2]);
 	}
 
+	// Creates the shared GPU device when the run may include the GPU suite. doctest has no run-time
+	// skip, so without a usable GPU the suite is excluded and reported as skipped (not passed); a
+	// broken setup (for example a missing validation layer, or no GPU with MP_GPU_TESTS=require)
+	// keeps the suite, whose tests then fail.
+	void PrepareGpuTests(doctest::Context& context, int argc, char** argv)
+	{
+		using namespace Melaphyre::Tests;
+
+		const std::vector<std::string_view> arguments(argv + 1, argv + argc);
+		if (!MayRunGpuSuite(arguments))
+			return;
+
+		switch (GpuTestEnvironment::Initialize())
+		{
+			case GpuAvailability::Available:
+				std::printf("[GPU] device: %s\n", GpuTestEnvironment::GetStatus().c_str());
+				break;
+			case GpuAvailability::Skipped:
+				std::printf("[GPU] SKIPPED: %s\n", GpuTestEnvironment::GetStatus().c_str());
+				context.addFilter("test-suite-exclude", "GPU*");
+				break;
+			case GpuAvailability::Failed:
+				std::printf("[GPU] FAILED: %s\n", GpuTestEnvironment::GetStatus().c_str());
+				break;
+			case GpuAvailability::NotProbed:
+				break;
+		}
+		std::fflush(stdout);
+	}
+
 }
 
 int main(int argc, char** argv)
@@ -63,6 +96,8 @@ int main(int argc, char** argv)
 	if (argc >= 2 && std::string_view(argv[1]) == Melaphyre::Tests::ChildProcessFlag)
 		return RunTestChild(argc, argv);
 
+	// A failing assert() in vendored code (ImGui, NVRHI) must end the run, not open a dialog.
+	Melaphyre::Platform::DisableErrorDialogs();
 	Melaphyre::Tests::SetExecutablePath(argv[0]);
 
 	// Tests log into the in-memory buffer only: console output would drown doctest's report and the
@@ -84,7 +119,12 @@ int main(int argc, char** argv)
 
 	doctest::Context context;
 	context.applyCommandLine(argc, argv);
-	const int result = context.run();
+	PrepareGpuTests(context, argc, argv);
+	int result = context.run();
+
+	// Objects a GPU test leaked are reported when the device is destroyed.
+	if (!Melaphyre::Tests::GpuTestEnvironment::Shutdown() && result == 0)
+		result = 1;
 
 	Melaphyre::Engine::Shutdown();
 	Melaphyre::Log::Shutdown();

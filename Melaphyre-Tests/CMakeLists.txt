@@ -7,7 +7,8 @@ add_executable(Melaphyre-Tests ${MP_TESTS_SOURCES})
 mp_configure_target(Melaphyre-Tests FOLDER "Tests" SOURCE_ROOT "${MP_TESTS_SOURCE_DIR}")
 mp_configure_executable(Melaphyre-Tests)
 target_include_directories(Melaphyre-Tests PRIVATE "${MP_TESTS_SOURCE_DIR}")
-target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest)
+# Vulkan-Headers: the Vulkan back end's selection logic is unit-tested with Vulkan types.
+target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest Vulkan::Headers)
 if(TARGET Melaphyre-EditorLib)
 	target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre-EditorLib)
 endif()
@@ -15,8 +16,22 @@ endif()
 target_compile_definitions(Melaphyre-Tests PRIVATE MP_TESTS_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets")
 add_dependencies(Melaphyre-Tests Melaphyre-EngineResources)
 
-# One CTest entry per doctest test case.
+# Test-only shaders (Renderer/Shaders), embedded like the engine's.
+mp_add_shader_library(
+	TARGET Melaphyre-Tests
+	MANIFEST "${MP_TESTS_SOURCE_DIR}/Renderer/Shaders/TestShaderManifest.cmake"
+	TABLE_FUNCTION GetTestShaderTable)
+
+# One CTest entry per doctest test case. The GPU suite's cases share one GPU device per process, so
+# they run in the single "GPU tests" entry, which reports "skipped" on machines without a Vulkan
+# device; their per-case entries exclude the suite and, like opt-in (doctest::skip) cases, run no
+# test case, which CTest reports as skipped rather than passed.
 include(doctest)
 doctest_discover_tests(Melaphyre-Tests
+	EXTRA_ARGS "--test-suite-exclude=GPU*"
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}"
-	ADD_LABELS 1)
+	ADD_LABELS 1
+	# No shell metacharacters: the discovery step passes the properties through cmd.exe on Windows.
+	PROPERTIES SKIP_REGULAR_EXPRESSION "test cases: +0 ")
+add_test(NAME "GPU tests" COMMAND Melaphyre-Tests "--test-suite=GPU*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("GPU tests" PROPERTIES SKIP_REGULAR_EXPRESSION "\\[GPU\\] SKIPPED" LABELS "GPU")

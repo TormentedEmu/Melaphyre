@@ -41,6 +41,11 @@ namespace Melaphyre {
 		Result<void> RevealInFileBrowser(const std::filesystem::path& path);
 
 		bool IsDebuggerAttached();
+		// Unless a debugger is attached, routes C runtime assertion and error reports (the assert()
+		// of vendored libraries) to stderr and turns off system error dialogs, so a failure in an
+		// automated run terminates the process instead of waiting on a message box. Call it once at
+		// startup.
+		void DisableErrorDialogs();
 
 		// Clamps a timeout to [0, 24 h] so deadline arithmetic (now + timeout) cannot overflow.
 		inline std::chrono::milliseconds ClampTimeout(std::chrono::milliseconds timeout)

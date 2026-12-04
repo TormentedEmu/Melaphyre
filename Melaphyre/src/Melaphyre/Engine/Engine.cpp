@@ -5,11 +5,13 @@
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Asset/Importers/AssetImporter.h"
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
+#include "Melaphyre/Audio/AudioClipImporter.h"
 #include "Melaphyre/Audio/AudioEngine.h"
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Physics/PhysicsAssets.h"
 #include "Melaphyre/Physics/PhysicsMethods.h"
 #include "Melaphyre/Physics/PhysicsSystem.h"
 #include "Melaphyre/Project/Project.h"
@@ -22,6 +24,13 @@ namespace Melaphyre {
 
 		bool s_Initialized = false;
 		EngineSpecification s_Specification;
+
+		// Modules that cache data derived from assets drop it when an asset changes. Listeners belong
+		// to an asset manager, so they are attached again whenever another manager becomes active.
+		void ConnectAssetEvents()
+		{
+			AssetManager::GetActive().AddListener([](AssetEvent, AssetHandle handle) { PhysicsSystem::InvalidateMeshCollider(handle); });
+		}
 		Scope<GraphicsDevice> s_GraphicsDevice;
 
 		bool IsGraphicsValidationEnabled(const EngineSpecification& specification)
@@ -85,6 +94,8 @@ namespace Melaphyre {
 		RegisterAllComponents();
 		RegisterPhysicsMethods();
 		AssetImporterRegistry::RegisterBuiltinImporters();
+		// Importers of asset types owned by other modules (before the project's assets are scanned).
+		AssetImporterRegistry::Register(CreateScope<AudioClipImporter>());
 
 		// Modules initialize here, lower modules first (Docs/Architecture.md §4).
 		if (specification.Graphics)
@@ -104,11 +115,13 @@ namespace Melaphyre {
 		if (Result<void> audioInitialized = AudioEngine::Init(audio); audioInitialized.IsError())
 			MP_CORE_ERROR("Audio is unavailable: {}", audioInitialized.GetError());
 		AudioSystem::Register();
+		AudioEngine::SetClipProvider(CreateRef<AssetAudioClipProvider>());
 
 		if (specification.Physics)
 		{
 			PhysicsSystemSpecification physics;
 			physics.WorkerThreads = specification.PhysicsWorkerThreads;
+			PhysicsSystem::SetMeshColliderProvider(LoadMeshColliderFromAssets);
 			if (PhysicsSystem::Init(physics))
 				PhysicsSystem::RegisterSceneSystem();
 			else
@@ -135,6 +148,7 @@ namespace Melaphyre {
 		// Modules shut down here, in reverse order of initialization.
 		PhysicsSystem::UnregisterSceneSystem();
 		PhysicsSystem::Shutdown();
+		PhysicsSystem::SetMeshColliderProvider(nullptr);
 
 		AudioSystem::Unregister();
 		AudioEngine::SetClipProvider(nullptr);
@@ -165,6 +179,7 @@ namespace Melaphyre {
 		if (!project)
 		{
 			AssetManager::SetActive(nullptr);
+			ConnectAssetEvents();
 			return {};
 		}
 
@@ -179,6 +194,7 @@ namespace Melaphyre {
 			if (manager.IsError())
 				return Error(manager.GetError());
 			AssetManager::SetActive(*manager);
+			ConnectAssetEvents();
 			return {};
 		}
 
@@ -188,6 +204,7 @@ namespace Melaphyre {
 		Ref<EditorAssetManager> manager = CreateRef<EditorAssetManager>(assets);
 		manager->Scan();
 		AssetManager::SetActive(manager);
+		ConnectAssetEvents();
 		return {};
 	}
 

@@ -2,6 +2,7 @@
 
 #include "Asset/AssetTestUtils.h"
 
+#include "Melaphyre/Audio/AudioClipImporter.h"
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/EnvironmentMap.h"
@@ -292,6 +293,8 @@ TEST_SUITE("Asset")
 
 	TEST_CASE("AssetImporterRegistry: other modules register importers by type and extension")
 	{
+		// The engine registers the Audio module's importer at start-up; set it aside for this test.
+		const bool hadAudioImporter = AssetImporterRegistry::Unregister("AudioClip");
 		CHECK(AssetImporterRegistry::FindByExtension(".wav") == nullptr);
 		AssetImporterRegistry::Register(CreateScope<FakeAudioImporter>());
 		CHECK(AssetImporterRegistry::FindByExtension(".ogg")->GetName() == "FakeAudio");
@@ -315,5 +318,8 @@ TEST_SUITE("Asset")
 		CHECK(AssetImporterRegistry::Unregister("FakeAudio"));
 		CHECK(AssetImporterRegistry::FindByExtension(".wav") == nullptr);
 		CHECK_FALSE(AssetImporterRegistry::Unregister("FakeAudio"));
+
+		if (hadAudioImporter)
+			AssetImporterRegistry::Register(CreateScope<AudioClipImporter>());
 	}
 }

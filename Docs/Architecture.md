@@ -101,6 +101,13 @@ Editor           → everything; Runtime → everything except Editor
 A lower module never includes a higher one. Cross-module calls go through interfaces
 declared in the lower module (for example `ISceneSystem`).
 
+`Engine::Initialize` (`Melaphyre/Engine/Engine.cpp`) is the single wiring point. It registers
+components and importers (including those of asset types owned by other modules, such as the
+Audio module's `AudioClipImporter`), starts graphics, audio and physics, connects the consumers of
+assets to the asset manager (`AssetAudioClipProvider` for audio clips,
+`LoadMeshColliderFromAssets` for mesh colliders, and a listener that drops cached colliders when a
+mesh changes, attached to every newly activated asset manager), and opens the project's assets last.
+
 ### 4.1 Core (`Melaphyre/Core`)
 
 Hazel's structure, adapted:

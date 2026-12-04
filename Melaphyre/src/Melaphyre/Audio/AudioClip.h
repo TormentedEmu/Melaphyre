@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Melaphyre/Asset/Asset.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Result.h"
 
@@ -48,9 +49,12 @@ namespace Melaphyre {
 	// own channel count and sample rate; voices resample) or a reference to a file that is streamed
 	// while playing. Immutable once created, so voices on miniaudio's threads read it safely.
 	// AudioClipLoader creates clips from files; procedural audio uses CreateFromSamples().
-	class AudioClip
+	// An audio clip asset (AssetType::AudioClip), imported by AudioClipImporter.
+	class AudioClip : public Asset
 	{
 	public:
+		MP_ASSET_TYPE(AudioClip)
+
 		// Clips are only made by the factories below, which validate them; only AudioClip can create
 		// the key, so CreateRef works while nobody else can call the constructor.
 		class ConstructorKey

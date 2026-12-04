@@ -5,6 +5,8 @@
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Physics/PhysicsMethods.h"
+#include "Melaphyre/Physics/PhysicsSystem.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Scene/ComponentRegistration.h"
 
@@ -75,6 +77,7 @@ namespace Melaphyre {
 
 		s_Specification = specification;
 		RegisterAllComponents();
+		RegisterPhysicsMethods();
 
 		// Modules initialize here, lower modules first (Docs/Architecture.md §4).
 		if (specification.Graphics)
@@ -95,6 +98,16 @@ namespace Melaphyre {
 			MP_CORE_ERROR("Audio is unavailable: {}", audioInitialized.GetError());
 		AudioSystem::Register();
 
+		if (specification.Physics)
+		{
+			PhysicsSystemSpecification physics;
+			physics.WorkerThreads = specification.PhysicsWorkerThreads;
+			if (PhysicsSystem::Init(physics))
+				PhysicsSystem::RegisterSceneSystem();
+			else
+				MP_CORE_ERROR("Physics is unavailable: scenes run without physics");
+		}
+
 		s_Initialized = true;
 		const std::string_view graphics = GetGraphicsMode();
 		MP_CORE_INFO("Engine initialized (headless: {}, graphics: {}, audio: {}, physics: {}, scripting: {})", specification.Headless, graphics, specification.Audio, specification.Physics, specification.Scripting);
@@ -107,6 +120,8 @@ namespace Melaphyre {
 			return;
 
 		// Modules shut down here, in reverse order of initialization.
+		PhysicsSystem::UnregisterSceneSystem();
+		PhysicsSystem::Shutdown();
 
 		AudioSystem::Unregister();
 		AudioEngine::SetClipProvider(nullptr);

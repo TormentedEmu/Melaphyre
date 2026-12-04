@@ -1377,3 +1377,53 @@ code and this document disagree, fix one of them"):
 7. **Core**: an `IsMainThread()` query (for example on `Application`) for the threading asserts.
    `Platform::IsDebuggerAttached()` (used by the Jolt assert handler so asserts break only under a
    debugger) already exists in `Core/Platform.h`.
+
+## 23. Implementation notes (Phase 2)
+
+What the implementation (`Melaphyre/src/Melaphyre/Physics/`) does differently from the plan above,
+and why. Architecture §4.9 describes the result.
+
+- **Components and registration** stay where Phase 1 put them (`Scene/Components.h`,
+  `Scene/Registration/GameplayComponents.cpp`). The physics module adds the component methods with
+  `ComponentRegistry::AddMethod` (new, Reflection) from `RegisterPhysicsMethods()`, called by
+  `Engine::Initialize`; methods exist even when physics is disabled and then fail with "requires a
+  running scene with physics".
+- **No new scene hooks** (§22.2): structural changes (component set, activation, parent/owner) are
+  polled at the start of every fixed step (`JoltScene::PollStructure`, O(physics entities ×
+  depth)); destruction uses `OnEntityDestroyed`. Render interpolation runs in `OnLateUpdate`; the
+  physics system's `Order` (500) puts it after scripting, which gives the §4.5 order (scripts'
+  fixed update → physics step; scripts' late update → interpolation → transform propagation).
+- **Change detection**: user transform edits are detected by comparing the owner's freshly computed
+  world matrix bitwise with the one physics last read or wrote (`BodyRecord::LastWorld`); scale
+  changes use a relative tolerance (1e-5) because a rotating body's decomposed scale wobbles in the
+  last bits; descendant colliders compare the product of the local matrices below the owner.
+- **Shapes**: every rigidbody gets explicit mass properties (`MassAndInertiaProvided`; volume-less
+  shapes such as meshes and flat boxes use a box of their bounds). A degenerate convex hull (points
+  on a line; Jolt builds flat hulls for coplanar points) falls back to a box of the bounds. Mesh
+  data comes from a `MeshColliderProvider` callback (`MeshColliderData.h`), not from `StaticMesh`.
+- **Characters**: `CharacterVirtual::SetInnerBodyShape` exists in 5.7, so shape changes never
+  recreate the character. `Move` takes an optional time step (no `Time::IsInFixedUpdate`).
+- **Events**: trigger Stay is delivered too (mask bit `TriggerStay`); the default event mask is
+  `All` for every entity, and nothing is recorded while no `IPhysicsContactHandler` is registered.
+  Shape rebuilds keep contacts alive (pairs are suspended and re-found in the next step, Exit only
+  if they are not). Exits caused by destroying an entity are dispatched from `OnEntityDestroyed`.
+  Colliders of a destroyed child are skipped by queries until the owner's body is rebuilt.
+- **Kinematic toggles** use `SetMotionType` in place (contacts survive); only bodies with a
+  non-convex mesh are recreated (dynamic needs the hull).
+- **Manifold reduction** is off for every body whose slots differ in entity, trigger flag or
+  material (not only for mixed trigger bodies, §7.5): Jolt merges manifolds by normal and keeps one
+  sub-shape pair, which would hide the contacts of a compound's other colliders.
+- **Static trigger bodies** are kinematic, so they get explicit mass properties too (a flat trigger
+  has no volume and Jolt asserts on a zero mass).
+- **Contact processing** handles each sub-shape pair's callbacks in arrival order (a sequence number
+  from the listener's atomic slot), so collision sub-steps and continuous collision (several
+  callbacks per pair and step) are deterministic; pairs keep a contact count across the solid and
+  trigger bodies of a static entity. Events of one pair are delivered in the order they arose
+  (stable sort by pair), so a recreated body's Exit precedes its new Enter.
+- **Edits win over physics writes**: render interpolation skips (and stops interpolating) bodies
+  whose transform changed since physics last wrote it; the next step teleports them.
+- **API input bounds**: vector arguments must be finite and no longer than 1e12 (Jolt squares
+  lengths, and larger values overflow to infinity); forces scaled by the mass are checked again.
+- **Tests**: `Melaphyre-Tests/src/Physics/` (64 cases) run with the engine's default worker count;
+  the determinism tests re-initialize Jolt with 0 and 4 workers and compare pose and event logs
+  byte for byte.

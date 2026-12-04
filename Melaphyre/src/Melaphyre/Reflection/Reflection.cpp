@@ -212,6 +212,20 @@ namespace Melaphyre {
 		return stored;
 	}
 
+	bool ComponentRegistry::AddMethod(entt::id_type typeID, MethodInfo method)
+	{
+		MP_CORE_ASSERT(method.Invoke, "Method '{}' has no implementation", method.Name);
+		for (const std::unique_ptr<ComponentInfo>& info : GetRegistry().Infos)
+		{
+			if (info->TypeID != typeID)
+				continue;
+			std::erase_if(info->Methods, [&method](const MethodInfo& existing) { return existing.Name == method.Name; });
+			info->Methods.push_back(std::move(method));
+			return true;
+		}
+		return false;
+	}
+
 	void ComponentRegistry::Clear()
 	{
 		RegistryData& registry = GetRegistry();

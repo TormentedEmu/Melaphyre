@@ -40,3 +40,18 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Renderer (RHI), not yet verified: Linux/macOS (MoltenVK portability paths), present modes other
   than FIFO/IMMEDIATE, surface-lost recreation, minimize/restore (the automated window test
   resizes and toggles VSync but cannot minimize), mixed-DPI monitors.
+- `Docs/Design/CSharpPlugins.md` is missing (the research run was cut short); write it before the C#
+  plugin work starts.
+- Physics integration: the asset system must connect `PhysicsSystem::SetMeshColliderProvider`
+  (mesh colliders report "no mesh data provider" until then) and call
+  `PhysicsSystem::InvalidateMeshCollider` when a mesh is reloaded.
+- Physics: `EngineSpecification::PhysicsWorkerThreads` has no `--physics-threads` command-line
+  option yet (needs `ParseApplicationCommandLine` / the apps).
+- Physics: there is no `Time::IsInFixedUpdate()`; `CharacterController.Move` without a `deltaTime`
+  argument uses the scene's last frame time, so scripting should pass the fixed step when called
+  from `OnFixedUpdate`.
+- Physics: activation and parent changes are found by polling every fixed step
+  (O(physics entities × depth)); a scene notification would make it O(changes) (Phase 5
+  performance pass). Removing a body scans all tracked contact pairs.
+- Physics: collision Stay events carry no impulse (Jolt exposes no solved impulses); joints, soft
+  bodies, vehicles and ragdolls are out of scope for 1.0 (`Docs/Design/Physics.md` §1).

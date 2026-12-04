@@ -1,0 +1,91 @@
+---
+name: physics
+description: Work on Melaphyre's physics module (Jolt Physics) — bodies from Rigidbody/collider/CharacterController components, the fixed step, contact events, queries, component methods, mesh colliders, wireframes — and write deterministic physics tests. Use when changing anything under Melaphyre/src/Melaphyre/Physics or adding physics behaviour.
+---
+
+# Physics (Jolt)
+
+Contract: `Docs/Architecture.md` §4.9. Design, Jolt facts and the verification log:
+`Docs/Design/Physics.md` (read §19 "Pitfalls" before touching Jolt calls).
+
+## Map
+
+| File | What |
+|------|------|
+| `Physics/PhysicsSystem.h` | Global init/shutdown (Engine::Initialize), worker threads, mesh provider, scene-system registration |
+| `Physics/PhysicsScene.h` | The `ISceneSystem` + the whole public API (queries, rigidbody, character, events, introspection) |
+| `Physics/PhysicsTypes.h` | `ForceMode`, `RaycastHit`, `CollisionEvent`, `TriggerEvent`, `ContactEventMask`, `IPhysicsContactHandler` |
+| `Physics/PhysicsMethods.cpp` | `Rigidbody.*` / `CharacterController.*` `MethodInfo`s (`ComponentRegistry::AddMethod`) |
+| `Physics/ColliderGeometry.h` | Pure math: effective collider sizes (Unity scale rules), wireframe lines |
+| `Physics/ColliderWireframes.h` | Entity/scene collider outlines for the editor |
+| `Physics/MeshColliderData.h` | The mesh provider interface the asset system plugs into |
+| `Physics/Jolt/JoltScene*.cpp` | Implementation: lifecycle and step, structure (polling, build, rebuild), sync, events, characters |
+| `Physics/Jolt/JoltBodyRecord.h` | `BodyRecord` (per owner entity), `JoltBody` (per Jolt body, `Body::GetUserData`), slots |
+| `Physics/Jolt/JoltContactListener.*` | Worker-thread contact capture (lock-free buffer), friction/restitution combine |
+
+Only `Physics/` may include `Physics/Jolt/*` or Jolt headers (tests may, for white-box checks).
+Never `using namespace JPH` (`JPH::PhysicsSystem`/`JPH::PhysicsScene` collide with ours).
+
+## The step (`JoltScene::Step`)
+
+1. `PollStructure` — every entity with a physics component: owner (nearest Rigidbody up the
+   hierarchy, not past a CharacterController), active state, component set → dirty owners.
+2. `DetectShapeChanges` — collider fields (bitwise), owner scale (tolerance), relative transforms
+   of descendant colliders → dirty; friction/restitution are patched in place.
+3. `ApplyStructuralChanges` — per dirty owner, in UUID order: create, `SetShape` in place (same
+   layout), recreate (layout or type changed), or destroy.
+4. `SyncRigidbodyFields` — mass, freeze axes, damping, gravity, kinematic, CCD, layer.
+5. `SyncTransforms` — transform edits (bitwise vs `LastWorld`): static → move + wake, kinematic →
+   `MoveKinematic`, dynamic → teleport; `MovePosition` targets; zero stale kinematic velocity.
+6. `PhysicsSystem::Update` (Jolt workers run here and only here).
+7. `WriteBack` (parents first), `ProcessContacts`, `Dispatch`.
+
+Rules that keep it deterministic: Jolt calls in UUID order (records live in a `std::map`), raw
+contacts sorted before processing, events sorted by (A, B, kind, phase), query results sorted.
+`LastWorld` is the world matrix as physics last read or wrote it: never compare poses with a
+tolerance to detect user edits.
+
+## Adding a feature
+
+- New per-body behaviour: read the component in `SyncRigidbodyFields` (diff against
+  `CachedRigidbody`) or treat it as geometry in `DetectShapeChanges` if it changes the shape.
+- New public API: declare it on `PhysicsScene`, implement it in `PhysicsScene.cpp` (or
+  `PhysicsSceneQueries.cpp`), validate input (finite numbers, valid entity) with
+  `WarnRateLimited`, never assert on input. Add a `MethodInfo` in `PhysicsMethods.cpp` when
+  scripts/RPC need it.
+- Anything touched from the contact listener must be immutable during `Update` (worker threads):
+  `JoltBody::Slots`, flags, `EventMask`. Mutate them only on the main thread between steps.
+- Jolt SIMD types (`JPH::Vec3`, `Quat`, `MassProperties`, `ShapeCastResult`) never become members
+  of our structs (MSVC C4324 with /WX): store glm values or the scalar fields.
+
+## Tests
+
+`Melaphyre-Tests/src/Physics/`, helpers in `PhysicsTestUtils.h`:
+
+```cpp
+PhysicsTestWorld world;                       // a Scene + PhysicsScene (custom spec optional)
+Entity floor = world.CreateStaticBox("Floor", glm::vec3(0, -0.5f, 0), glm::vec3(20, 1, 20), 1000);
+Entity box = world.CreateDynamicBox("Box", glm::vec3(0, 2, 0), glm::vec3(1), 2000);  // fixed UUIDs fix event A/B order
+world.Start();
+REQUIRE(world.StepUntilSleeping(box));        // Step(n): one fixed step (1/60) per frame
+CHECK(world.GetBodyPosition(box).y == doctest::Approx(0.5f).epsilon(0.01));
+CHECK(world.GetEvents().Count(false, ContactPhase::Enter, "Floor", "Box") == 1);
+```
+
+- The world fails the test if Jolt asserted (and prints the assert messages).
+- `GetBodyPosition` is the simulated pose; transforms of `Interpolate` bodies lag one step (alpha
+  is 0 after a frame of exactly one step). Set `Interpolate = false` to test transforms directly.
+- `LogCapture` checks warnings; `ScopedFakeMeshProvider` serves meshes 1–4; `ScopedPhysicsWorkers`
+  re-initializes Jolt with a worker count (determinism tests compare 0 and 4 workers).
+- Run: `python Scripts/test.py --no-build --filter "Physics*,Character*,ColliderGeometry*,CollisionMatrix*,JoltLayers*"`
+  or `Melaphyre-Tests --test-suite=Physics`.
+
+## Common problems
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| Test fails with "Assertion 'mCachedMotionType == EMotionType::Dynamic'" | `GetInverseMass()` on a kinematic body | `GetInverseMassUnchecked()`, or check `IsDynamic()` |
+| A body jitters back each step | the transform was compared with a tolerance, or written without refreshing `LastWorld` | write through `WriteWorldPose` |
+| Collider change ignored | field not compared in `CompareSource`/`SameGeometry` | add it there |
+| `RegisterTypes` aborts at startup | a TU includes Jolt without Jolt's PUBLIC definitions | link `Jolt` to that target |
+| Events missing for an entity | its `ContactEventMask`, or no handler registered (nothing is recorded without one) | |

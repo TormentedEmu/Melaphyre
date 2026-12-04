@@ -65,6 +65,9 @@ Fonts and other data live outside `vendor/`:
   LZCNT/TZCNT) so distributed games run on every x86-64 CPU since ~2009. ARM64 always uses NEON.
   Jolt's CMake only emits the matching `JPH_USE_*` definitions for Visual Studio generators, so
   `Melaphyre/vendor/CMakeLists.txt` adds them for Ninja builds.
+- **Jolt features**: floating-point exceptions, the profiler and the debug renderer are off (they
+  would unmask FP exceptions on worker threads and change Jolt's feature bits); Jolt asserts are on
+  in Debug and Release (`JPH_ENABLE_ASSERTS`), off in Dist (see `Docs/Design/Physics.md` §2).
 - **Lua** is compiled as C++ (errors unwind as C++ exceptions); see the comment in
   `Melaphyre/vendor/CMakeLists.txt` for the platform defines.
 - **yaml-cpp** is built by our own target (its CMake script pulls in CTest dashboards).

@@ -119,6 +119,10 @@ namespace Melaphyre {
 	public:
 		static ComponentInfo& Register(ComponentInfo info);
 		static void Clear();
+		// Adds a method to a registered component, replacing one with the same name. Modules that
+		// implement a component's behaviour add its methods when they initialize. False when the
+		// component is not registered.
+		static bool AddMethod(entt::id_type typeID, MethodInfo method);
 
 		static const ComponentInfo* Find(std::string_view name);
 		static const ComponentInfo* Find(entt::id_type typeID);

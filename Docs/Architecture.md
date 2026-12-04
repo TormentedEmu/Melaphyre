@@ -253,8 +253,8 @@ not appear in "Add Component". Field names below are the serialized names.
 | `CapsuleColliderComponent` | `Radius: 0.5`, `Height: 2` (total, Y axis), `Center`, `IsTrigger`, `Friction`, `Restitution` | |
 | `MeshColliderComponent` | `Mesh: Asset<StaticMesh>` (empty = MeshRenderer's mesh), `Convex: false`, `IsTrigger`, `Friction`, `Restitution` | Non-convex only on static/kinematic bodies |
 | `CharacterControllerComponent` | `Height: 2`, `Radius: 0.5`, `StepHeight: 0.3`, `SlopeLimit: 45`, `Center` | Jolt `CharacterVirtual`; `Move(delta)`, `isGrounded` |
-| `AudioSourceComponent` | `Clip: Asset<AudioClip>`, `Volume: 1`, `Pitch: 1`, `Loop: false`, `PlayOnAwake: true`, `Spatial: true`, `MinDistance: 1`, `MaxDistance: 50`, `Rolloff: Logarithmic\|Linear` | |
-| `AudioListenerComponent` | `Volume: 1` | First active one is the listener (else the primary camera) |
+| `AudioSourceComponent` | `Clip: Asset<AudioClip>`, `Volume: 1` (0–1), `Pitch: 1` (0.01–3; no reverse playback), `Loop: false`, `PlayOnAwake: true`, `Spatial: true`, `MinDistance: 1`, `MaxDistance: 50`, `Rolloff: Logarithmic\|Linear`, `DopplerLevel: 1` (0–5; 0 disables doppler) | Methods: `Play`, `Pause`, `UnPause`, `Stop`, `IsPlaying`, `PlayOneShot(Clip, VolumeScale)`, `GetTime`, `SetTime(Seconds)` |
+| `AudioListenerComponent` | `Volume: 1` (0–10, scales the scene) | First active one is the listener (else the primary camera) |
 | `ScriptComponent` | `Scripts: [{ Script: Asset<LuaScript>, Enabled: true, Properties: Map }]` | Several Lua behaviours per entity, like MonoBehaviours |
 | `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values), `Offset: vec2` (pixels), `Alignment: Left\|Center\|Right` | Screen-space UI text or 3D text |
 | `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |
@@ -353,11 +353,56 @@ Jolt Physics. `PhysicsSystem` (global: allocator, job system, layer tables) and 
 
 ### 4.10 Audio (`Melaphyre/Audio`)
 
-miniaudio `ma_engine`. `AudioEngine` (global device, master volume, `noDevice` mode for tests
-and headless runs), `AudioClip` asset (decoded or streamed: clips over ~1 MB decoded size stream
-from disk), `AudioSystem` (`ISceneSystem`): sources follow entity transforms, 3D spatialization
-with min/max distance and rolloff, listener from `AudioListenerComponent` (or primary
-camera), Play/Pause/Stop/PlayOneShot, pause with scene pause, stop at runtime stop.
+miniaudio 0.11 (`ma_engine` + our own `ma_resource_manager`; WAV, FLAC, MP3, Ogg Vorbis through
+stb_vorbis). Design and measurements: [`Design/Audio.md`](Design/Audio.md); recipe: the `audio`
+skill. miniaudio headers appear only in `.cpp` files and `Audio/Miniaudio/` (private).
+
+- **`AudioEngine`** (static, main thread): `Init(AudioEngineSpecification)` /
+  `Shutdown()` from `Engine::Initialize/Shutdown`. `Mode = Device` (default playback device,
+  native rate and channels) or `Offline` (no device; `EngineSpecification::Headless` or
+  `Audio = false`). Device failure never stops the game: the engine falls back to Offline with
+  `AutoPump` (`EngineLayer::OnUpdate` → `AudioEngine::Update(ts)` renders and discards
+  `ts · rate` frames, so sounds advance with game time; at most 1 s per frame). Tests drive an
+  Offline engine with `Render(span<float>)` and `ManualJobProcessing` (stream jobs run inside
+  `Render`, no threads: fully deterministic). Master volume (clamped [0, 1]), `MaxVoices`
+  (default 256; more are refused with one warning), live voice count, backend/device names. Files
+  are opened through a UTF-8 VFS over `std::filesystem` (miniaudio's default VFS breaks non-ASCII
+  paths on Windows).
+- **`AudioClip`** (`Audio/AudioClip.h`): immutable; decoded f32 samples at the file's own channel
+  count and rate (voices resample), or a streamed file reference plus `AudioClipInfo` (format,
+  channels, rate, exact length). `AudioClipLoader` is the importer: `ReadInfo`, `Decode` (from
+  memory), `Load(path, AudioClipLoadSettings)` and `Load(path, settings, importedInfo)` for
+  exported games (streamed clips then never touch the file before playing). Load types `Auto`
+  (stream when the decoded size exceeds `StreamingThresholdBytes`, default 1 MiB),
+  `DecompressOnLoad` (≤ 1 GiB), `Streaming`. The format is sniffed (extension = first guess).
+- **Clip lookup**: `AudioSourceComponent::Clip` handles are resolved through
+  `IAudioClipProvider::GetAudioClip(handle)` set with `AudioEngine::SetClipProvider` (the asset
+  manager at integration; `AudioClipLibrary` maps handles to memory clips or files for tests and
+  tools). Missing clips are warnings (once per source and clip), never errors.
+- **`AudioSystem`** (`ISceneSystem` "Audio", order 900, not in Simulate mode; updated in
+  `OnPostUpdate`, after the final transform update): Unity `AudioSource` semantics — `Play`
+  (restarts; resumes a paused source), `Pause`, `UnPause`, `Stop` (rewinds, ends one-shots),
+  `IsPlaying`, `GetTime/SetTime` (setting before `Play` sets the start), `PlayOneShot(clip,
+  volumeScale)` (follows the source), scene-owned `PlayClipAtPoint(clip, position, volume)` and
+  `PlayClip(clip, volume)`. `PlayOnAwake` runs at the first update after a source becomes live
+  (runtime start, created or re-activated), so scripts can set the clip after `AddComponent`.
+  Inactive, destroyed or removed sources stop at once; assigning another clip stops the source.
+  Invalid component values are clamped with one warning per source. The AudioSource methods are
+  `MethodInfo`s (`Play Pause UnPause Stop IsPlaying PlayOneShot GetTime SetTime`) registered in
+  `Audio/AudioComponentRegistration.cpp` with the components.
+- **Spatialization**: the miniaudio listener stays at the origin facing −Z; each voice gets its
+  position in listener space (`Rᵀ(p − l)`), so any listener orientation (also looking straight
+  up) is exact. Listener = first active `AudioListenerComponent` (several: first in hierarchy
+  order, one warning), else the primary camera, else the origin (one warning); its `Volume`
+  scales the scene. `Logarithmic` = inverse distance `min/d` (held beyond `MaxDistance`),
+  `Linear` = silent at `MaxDistance`; a centred 3D sound plays at half amplitude per stereo
+  channel. Doppler uses the velocity relative to the listener (world-space deltas rotated into
+  listener space, clamped to half the speed of sound / level, zero after a jump > 10 m).
+- **Threads**: everything above runs on the main thread. miniaudio's audio thread mixes and its
+  job thread decodes stream pages; the engine touches no engine state from either (the log
+  bridge is thread-safe). End of playback is polled on the main thread (`ma_sound_at_end`), so no
+  engine code runs in miniaudio callbacks. Each scene's voices feed a passthrough bus node:
+  pausing the scene stops the bus (voices freeze in place), runtime stop destroys every voice.
 
 ### 4.11 Scripting — Lua (`Melaphyre/Scripting`)
 

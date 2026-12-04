@@ -11,7 +11,7 @@ run on this machine.
 Contents: 1 Scope · 2 Build integration · 3 Module layout · 4 AudioEngine · 5 Resource manager and
 file access · 6 AudioClip asset · 7 Voices · 8 AudioSystem · 9 Spatialization · 10 Threading ·
 11 Errors · 12 Platform notes · 13 Exported games · 14 Pitfalls · 15 Test plan ·
-16 Verification log · 17 Contract changes this design needs
+16 Verification log · 17 Contract changes this design needs · 18 Implementation notes
 
 ---
 
@@ -951,3 +951,42 @@ To apply to `Docs/Architecture.md` with the implementation:
    last); headless applications select Offline mode with `AutoPump`.
 5. **Platform (Windows)**: initialize COM as STA on the main thread before `AudioEngine::Init` if the
    editor needs an STA main thread.
+
+## 18. Implementation notes (Phase 2, 2026-12-05)
+
+The implementation follows this design with these deliberate differences (Architecture §4.10 is
+the contract):
+
+1. **`AudioClip` lives in the Audio module** (`Audio/AudioClip.h`, importer `Audio/AudioClipLoader`),
+   not in `Asset/`: the asset system was written in parallel. Clips are found through
+   `IAudioClipProvider` (`AudioEngine::SetClipProvider`); the asset manager implements it at
+   integration and registers `AudioClipLoader::Load` as the AudioClip importer. `AudioClip` does
+   not derive from `Asset` yet.
+2. **Components stay in `Scene/Components.h`**; only their registration moved to
+   `Audio/AudioComponentRegistration.cpp` (with the methods). `DopplerLevel` was added (§17.1).
+   `isPlaying` and `time` are methods (`IsPlaying`, `GetTime`, `SetTime`): reflected fields have
+   no access to the scene.
+3. **Scene voices go through a passthrough node (`AudioBus`), not an `ma_sound_group`.** Measured:
+   a voice stopped inside a group kept sounding for up to 480 frames, because a group is an engine
+   node with an input bus that caches 480 input frames and resamples them once more (one more
+   frame of latency). A passthrough node reads its input directly, supports start/stop (freeze)
+   and output volume, and stops are immediate.
+4. **Doppler uses relative velocity.** The miniaudio listener's velocity stays zero; each voice
+   gets `Rᵀ(v_source − v_listener)`, clamped to `0.5 · c / level`. The shift equals miniaudio's
+   two-velocity formula to first order and no listener state is shared between scenes.
+5. **`Play()` on a paused source resumes it** (Unity's documented behaviour, see `UnPause`);
+   on a playing source it restarts. `SetTime` before `Play` sets the start position.
+6. **Assigning another clip stops the source** (checked each update); the next `Play()` uses it.
+7. **The engine is owned by `Engine::Initialize/Shutdown`** (the engine-wide init point), the
+   auto pump runs from `EngineLayer::OnUpdate`. The AudioSystem updates in the existing
+   `OnPostUpdate` hook (after the final transform update) and polls activation changes each
+   update (no activation hook exists yet).
+8. **End detection is polled** on the main thread (`ma_sound_at_end`); no end callbacks are
+   registered, so no engine code runs on the audio thread.
+9. `MA_NO_ENCODING`/`MA_NO_GENERATION` are not defined (the existing build target was kept as is;
+   tests write WAV files with their own writer).
+10. **Finished voices are released, never restarted** (§7.2 "start / resume" is not used after the
+    end): `Play()` on a finished source builds a new voice, `time` reads 0 again, streams close.
+11. **Open gap — device loss**: if the device stops without being rerouted (all outputs gone), the
+    mixer stops; voices freeze (`IsPlaying` stays true) until the device returns. Recovering into
+    the offline pump needs a main-thread switch that never reads the graph while the device does.

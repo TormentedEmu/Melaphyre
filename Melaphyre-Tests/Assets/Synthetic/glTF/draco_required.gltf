@@ -1,0 +1,69 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Melaphyre test generator"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "Node"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Quad",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     }
+    }
+   ]
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_draco_mesh_compression"
+ ],
+ "extensionsRequired": [
+  "KHR_draco_mesh_compression"
+ ],
+ "buffers": [
+  {
+   "byteLength": 48,
+   "uri": "data:application/octet-stream;base64,AAAAvwAAAL8AAAAAAAAAPwAAAL8AAAAAAAAAPwAAAD8AAAAAAAAAvwAAAD8AAAAA"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 48
+  }
+ ],
+ "accessors": [
+  {
+   "componentType": 5126,
+   "type": "VEC3",
+   "count": 4,
+   "bufferView": 0,
+   "min": [
+    -0.5,
+    -0.5,
+    0
+   ],
+   "max": [
+    0.5,
+    0.5,
+    0
+   ]
+  }
+ ]
+}

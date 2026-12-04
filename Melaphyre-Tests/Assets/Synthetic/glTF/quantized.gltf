@@ -1,0 +1,107 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Melaphyre test generator"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "Node"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Quad",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3
+    }
+   ]
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_mesh_quantization"
+ ],
+ "extensionsRequired": [
+  "KHR_mesh_quantization"
+ ],
+ "buffers": [
+  {
+   "byteLength": 64,
+   "uri": "data:application/octet-stream;base64,/////wAAAQD//wAAAQABAAAA//8BAAAAAACAAACAAACAAACAAAD//////////wAAAAAAAAAAAgABAAAAAwACAA=="
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 24
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24,
+   "byteLength": 12
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 36,
+   "byteLength": 16
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 52,
+   "byteLength": 12
+  }
+ ],
+ "accessors": [
+  {
+   "componentType": 5122,
+   "type": "VEC3",
+   "count": 4,
+   "bufferView": 0,
+   "min": [
+    -1,
+    -1,
+    0
+   ],
+   "max": [
+    1,
+    1,
+    0
+   ]
+  },
+  {
+   "componentType": 5120,
+   "type": "VEC3",
+   "count": 4,
+   "bufferView": 1,
+   "normalized": true
+  },
+  {
+   "componentType": 5123,
+   "type": "VEC2",
+   "count": 4,
+   "bufferView": 2,
+   "normalized": true
+  },
+  {
+   "componentType": 5123,
+   "type": "SCALAR",
+   "count": 6,
+   "bufferView": 3
+  }
+ ]
+}

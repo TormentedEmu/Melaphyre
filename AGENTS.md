@@ -219,6 +219,7 @@ changes.
 | `build-and-test` | configure, build, run tests, read failures |
 | `code-review` | run the pre-commit review over a diff |
 | `add-component` | add a component end to end (struct → reflection → inspector → scripting → tests) |
+| `assets` | load assets, .meta files and handles, text references, hot reload, add an importer |
 | `lua-api` | extend or change the Lua scripting API with docs, annotations and coverage tests |
 | `renderer` | add a render pass or shader; render tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
@@ -250,3 +251,25 @@ changes.
 - **Windows process launching**: `SearchPathW(nullptr, ...)` searches the current directory before
   PATH, and `CreateProcessW` runs `.bat`/`.cmd` through `cmd.exe` (arguments re-parsed). Use
   `Process::FindExecutable` (PATH only); batch files are refused.
+- **cgltf 1.15 sparse accessors**: `cgltf_accessor_unpack_floats` reads sparse values with the base
+  view's byte stride (garbage for interleaved bases) and leaves snorm `-128/127` unclamped; use
+  `GltfAccessors::UnpackFloats/UnpackIndices`, never the cgltf unpackers directly.
+- **cgltf names are raw JSON tokens**: `é` stays escaped; pass every name and image URI through
+  `GltfDocument::DecodeName` (`cgltf_decode_string`), URIs also through `cgltf_decode_uri`.
+- **MikkTSpace and glTF UVs**: feed `(u, 1 - v)`; with raw glTF UVs every tangent sign flips.
+  MikkTSpace works per face corner: re-weld by (vertex, tangent), never average into shared vertices.
+- **`LinearToSrgb(1.0f)` is not 1** in float with the textbook formula (1.0000001): `ColorSpace`
+  special-cases the end points so imported white stays exactly white.
+- **`.meta` files written by the editor come back through the watcher**: compare the file's text hash
+  with the one last written/read (`m_KnownMetaHashes`) before treating it as a user edit, or every
+  write re-imports the asset.
+- **Watcher moves**: report removals after two polls like additions, or a move's removal and
+  addition land in different batches and the handle is lost.
+- **Case-insensitive file systems** (Windows, macOS) open `Wood.png.meta` for `wood.png` and report
+  both spellings as existing: a case-only rename looked like a copy (new handles) and a scan deleted
+  an in-use `.meta` as an orphan. Compare files with `std::filesystem::equivalent`, check orphans with
+  `Exists`, and register paths in their on-disk case.
+- **stb_truetype trusts its input** (heap overflows, endless loops and asserts on hostile fonts):
+  `FontValidator` mirrors every read of stb_truetype 1.28; re-check it when upgrading stb.
+- **A partial directory listing looks like mass deletion**: listings that hit an error return
+  `std::nullopt` and the scan or poll is skipped, never treated as "files gone".

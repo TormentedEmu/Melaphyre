@@ -4,9 +4,10 @@
 namespace Melaphyre {
 
 	Prefab::Prefab(Ref<Scene> scene, AssetHandle handle)
-		: m_Scene(std::move(scene)), m_Handle(handle)
+		: m_Scene(std::move(scene))
 	{
 		MP_CORE_ASSERT(m_Scene, "A prefab needs a scene");
+		SetHandle(handle);
 	}
 
 	Ref<Prefab> Prefab::CreateFromEntity(Entity root, AssetHandle handle)

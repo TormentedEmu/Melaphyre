@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Writes the synthetic test assets of the Asset tests (deterministic, standard library only).
+
+    python Melaphyre-Tests/Assets/Synthetic/generate.py
+
+Outputs (committed together with this script):
+    Images/   PNG (8-bit RGBA, RGB, grey, grey + alpha, 16-bit RGB, a truncated file, a 64x64
+              gradient), TGA, BMP, Radiance HDR, a GIF (refused by the importer) and a non-image.
+    glTF/     small .gltf files with embedded base64 buffers that cover accessor, topology,
+              material, image and hierarchy features, plus malformed files that must fail cleanly.
+Run it again after editing; the tests depend on the exact values written here.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import math
+import struct
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+IMAGES = ROOT / "Images"
+GLTF = ROOT / "glTF"
+
+
+# --- Images ------------------------------------------------------------------------------------
+
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+
+def png(width: int, height: int, color_type: int, bit_depth: int, rows: list[bytes]) -> bytes:
+    raw = b"".join(b"\x00" + row for row in rows)
+    header = struct.pack(">IIBBBBB", width, height, bit_depth, color_type, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header) + png_chunk(b"IDAT", zlib.compress(raw, 9)) + png_chunk(b"IEND", b"")
+
+
+def write_images() -> None:
+    IMAGES.mkdir(parents=True, exist_ok=True)
+    # 4x2 RGBA: row 0 red, green, blue, white; row 1 grey 128 with alpha 0, 64, 128, 255.
+    rgba = [bytes([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]),
+            bytes([128, 128, 128, 0, 128, 128, 128, 64, 128, 128, 128, 128, 128, 128, 128, 255])]
+    rgba_png = png(4, 2, 6, 8, rgba)
+    (IMAGES / "rgba8.png").write_bytes(rgba_png)
+    (IMAGES / "truncated.png").write_bytes(rgba_png[: len(rgba_png) // 2])
+    # 3x3 RGB (odd size), pixel (x, y) = (10x, 10y, 100).
+    (IMAGES / "rgb8.png").write_bytes(png(3, 3, 2, 8, [bytes(v for x in range(3) for v in (10 * x, 10 * y, 100)) for y in range(3)]))
+    # 2x2 grey: 0, 64 / 128, 255.
+    (IMAGES / "grey.png").write_bytes(png(2, 2, 0, 8, [bytes([0, 64]), bytes([128, 255])]))
+    # 2x1 grey + alpha: (200, 255), (50, 100).
+    (IMAGES / "grey_alpha.png").write_bytes(png(2, 1, 4, 8, [bytes([200, 255, 50, 100])]))
+    # 2x2 16-bit RGB: (0, 32768, 65535), (1000, 2000, 3000) / (65535, 65535, 65535), (0, 0, 0).
+    pixels16 = [[(0, 32768, 65535), (1000, 2000, 3000)], [(65535, 65535, 65535), (0, 0, 0)]]
+    (IMAGES / "rgb16.png").write_bytes(png(2, 2, 2, 16, [b"".join(struct.pack(">HHH", *p) for p in row) for row in pixels16]))
+    # 64x64 RGBA gradient for MaxSize downsampling: R = 4x, G = 4y, B = 0, A = 255.
+    (IMAGES / "gradient64.png").write_bytes(png(64, 64, 6, 8, [bytes(v for x in range(64) for v in (4 * x, 4 * y, 0, 255)) for y in range(64)]))
+
+    # TGA: 2x2 uncompressed 24-bit BGR, top-left origin (descriptor bit 5).
+    # Top row: red, green; bottom row: blue, white.
+    tga_header = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 2, 2, 24, 0x20)
+    tga_pixels = bytes([0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255])
+    (IMAGES / "image.tga").write_bytes(tga_header + tga_pixels)
+
+    # BMP: 2x2 24-bit, bottom-up rows padded to 4 bytes. Same picture as the TGA.
+    bottom = bytes([255, 0, 0, 255, 255, 255]) + b"\x00\x00"  # blue, white (BGR)
+    top = bytes([0, 0, 255, 0, 255, 0]) + b"\x00\x00"         # red, green (BGR)
+    pixel_data = bottom + top
+    info = struct.pack("<IiiHHIIiiII", 40, 2, 2, 1, 24, 0, len(pixel_data), 2835, 2835, 0, 0)
+    file_header = struct.pack("<2sIHHI", b"BM", 14 + len(info) + len(pixel_data), 0, 0, 14 + len(info))
+    (IMAGES / "image.bmp").write_bytes(file_header + info + pixel_data)
+
+    # Radiance HDR, 8x2 flat RGBE scanlines. Pixel 0 = (1, 0.5, 0.25); pixel 1 = 2^119 (beyond the
+    # half-float range, clamped by the importer); the rest 0.
+    def rgbe(r: float, g: float, b: float) -> bytes:
+        v = max(r, g, b)
+        if v < 1e-32:
+            return bytes(4)
+        mantissa, exponent = math.frexp(v)
+        scale = mantissa * 256.0 / v
+        return bytes([int(r * scale), int(g * scale), int(b * scale), exponent + 128])
+    row0 = rgbe(1.0, 0.5, 0.25) + bytes([128, 128, 128, 255]) + bytes(4 * 6)
+    row1 = bytes(4 * 8)
+    (IMAGES / "sky.hdr").write_bytes(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 8\n" + row0 + row1)
+
+    # A 1x1 GIF (stb_image reads it, the importer refuses it) and a text file named .png.
+    gif = (b"GIF89a" + struct.pack("<HHBBB", 1, 1, 0x80, 0, 0) + bytes([0, 0, 0, 255, 255, 255]) +
+           b"\x2c" + struct.pack("<HHHHB", 0, 0, 1, 1, 0) + b"\x02\x02\x44\x01\x00\x3b")
+    (IMAGES / "image.gif").write_bytes(gif)
+    (IMAGES / "not_an_image.png").write_bytes(b"This is not a PNG file.\n")
+
+
+# --- glTF --------------------------------------------------------------------------------------
+
+FLOAT, UBYTE, USHORT, UINT, BYTE, SHORT = 5126, 5121, 5123, 5125, 5120, 5122
+FORMATS = {FLOAT: "f", UBYTE: "B", USHORT: "H", UINT: "I", BYTE: "b", SHORT: "h"}
+
+
+class Builder:
+    """Collects buffer views and accessors into one embedded buffer."""
+
+    def __init__(self) -> None:
+        self.data = bytearray()
+        self.views: list[dict] = []
+        self.accessors: list[dict] = []
+
+    def view(self, payload: bytes, stride: int | None = None, align: int = 4) -> int:
+        while len(self.data) % align:
+            self.data.append(0)
+        view = {"buffer": 0, "byteOffset": len(self.data), "byteLength": len(payload)}
+        if stride:
+            view["byteStride"] = stride
+        self.data.extend(payload)
+        self.views.append(view)
+        return len(self.views) - 1
+
+    def accessor(self, values: list, component: int, kind: str, normalized: bool = False, view: int | None = None,
+                 offset: int = 0, count: int | None = None, minmax: bool = False, sparse: dict | None = None) -> int:
+        components = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[kind]
+        if view is None and values:
+            view = self.view(struct.pack("<" + FORMATS[component] * len(values), *values))
+        accessor = {"componentType": component, "type": kind, "count": count if count is not None else len(values) // components}
+        if view is not None:
+            accessor["bufferView"] = view
+        if offset:
+            accessor["byteOffset"] = offset
+        if normalized:
+            accessor["normalized"] = True
+        if minmax and values:
+            accessor["min"] = [min(values[i::components]) for i in range(components)]
+            accessor["max"] = [max(values[i::components]) for i in range(components)]
+        if sparse:
+            accessor["sparse"] = sparse
+        self.accessors.append(accessor)
+        return len(self.accessors) - 1
+
+    def document(self, **parts) -> dict:
+        document = {"asset": {"version": "2.0", "generator": "Melaphyre test generator"}}
+        document.update(parts)
+        if self.data:
+            document["buffers"] = [{"byteLength": len(self.data),
+                                    "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(self.data)).decode()}]
+            document["bufferViews"] = self.views
+            document["accessors"] = self.accessors
+        return document
+
+
+def write_json(name: str, document: dict) -> None:
+    (GLTF / name).write_text(json.dumps(document, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+QUAD_POSITIONS = [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]
+QUAD_NORMALS = [0, 0, 1] * 4
+QUAD_UVS = [0, 1, 1, 1, 1, 0, 0, 0]
+QUAD_INDICES = [0, 1, 2, 0, 2, 3]
+
+
+def single_mesh(builder: Builder, primitives: list[dict], name: str = "Quad", **extra) -> dict:
+    return builder.document(scene=0, scenes=[{"nodes": [0]}], nodes=[{"mesh": 0, "name": "Node"}],
+                            meshes=[{"name": name, "primitives": primitives}], **extra)
+
+
+def write_gltf() -> None:
+    GLTF.mkdir(parents=True, exist_ok=True)
+    tiny_png = png(2, 2, 6, 8, [bytes([255, 0, 0, 255, 0, 255, 0, 255]), bytes([0, 0, 255, 255, 255, 255, 255, 255])])
+    tiny_png_uri = "data:image/png;base64," + base64.b64encode(tiny_png).decode()
+
+    # u8 indices, float attributes, JSON-escaped mesh name.
+    b = Builder()
+    attributes = {"POSITION": b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True), "NORMAL": b.accessor(QUAD_NORMALS, FLOAT, "VEC3"),
+                  "TEXCOORD_0": b.accessor(QUAD_UVS, FLOAT, "VEC2")}
+    write_json("indices_u8.gltf", single_mesh(b, [{"attributes": attributes, "indices": b.accessor(QUAD_INDICES, UBYTE, "SCALAR")}], name="Café Quad"))
+
+    # KHR_mesh_quantization: SHORT positions, BYTE normalized normals (-128 clamps to -1),
+    # UNSIGNED_SHORT normalized UVs, u16 indices.
+    b = Builder()
+    attributes = {"POSITION": b.accessor([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], SHORT, "VEC3", minmax=True),
+                  "NORMAL": b.accessor([0, 0, -128, 0, 0, -128, 0, 0, -128, 0, 0, -128], BYTE, "VEC3", normalized=True),
+                  "TEXCOORD_0": b.accessor([0, 65535, 65535, 65535, 65535, 0, 0, 0], USHORT, "VEC2", normalized=True)}
+    write_json("quantized.gltf", single_mesh(b, [{"attributes": attributes, "indices": b.accessor([0, 2, 1, 0, 3, 2], USHORT, "SCALAR")}],
+                                             extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"]))
+
+    # Sparse POSITION over an interleaved base view (position + normal, stride 24); two values
+    # replaced: vertex 1 -> (10, 11, 12), vertex 3 -> (13, 14, 15). cgltf 1.15 would read the second
+    # sparse value with the base stride.
+    b = Builder()
+    interleaved = []
+    for i in range(4):
+        interleaved += QUAD_POSITIONS[i * 3:i * 3 + 3] + QUAD_NORMALS[i * 3:i * 3 + 3]
+    base_view = b.view(struct.pack("<24f", *interleaved), stride=24)
+    sparse = {"count": 2, "indices": {"bufferView": b.view(struct.pack("<2H", 1, 3)), "componentType": USHORT},
+              "values": {"bufferView": b.view(struct.pack("<6f", 10, 11, 12, 13, 14, 15))}}
+    position = b.accessor([], FLOAT, "VEC3", view=base_view, count=4, sparse=sparse)
+    normal = b.accessor([], FLOAT, "VEC3", view=base_view, offset=12, count=4)
+    b.accessors[position].update({"min": [-0.5, -0.5, 0], "max": [13, 14, 15]})
+    write_json("sparse_interleaved.gltf", single_mesh(b, [{"attributes": {"POSITION": position, "NORMAL": normal},
+                                                           "indices": b.accessor(QUAD_INDICES, UBYTE, "SCALAR")}]))
+
+    # Sparse without a base view: zeros except vertex 1 = (1, 0, 0) and vertex 2 = (0, 2, 0).
+    b = Builder()
+    sparse = {"count": 2, "indices": {"bufferView": b.view(struct.pack("<2I", 1, 2)), "componentType": UINT},
+              "values": {"bufferView": b.view(struct.pack("<6f", 1, 0, 0, 0, 2, 0))}}
+    position = b.accessor([], FLOAT, "VEC3", count=3, sparse=sparse)
+    b.accessors[position].update({"min": [0, 0, 0], "max": [1, 2, 0]})
+    write_json("sparse_no_base.gltf", single_mesh(b, [{"attributes": {"POSITION": position}}]))
+
+    # Sparse indices out of order: the primitive fails, the mesh has an empty submesh plus a good one.
+    b = Builder()
+    sparse = {"count": 2, "indices": {"bufferView": b.view(struct.pack("<2B", 2, 1)), "componentType": UBYTE},
+              "values": {"bufferView": b.view(struct.pack("<6f", 1, 2, 3, 4, 5, 6))}}
+    bad = b.accessor(QUAD_POSITIONS[:9], FLOAT, "VEC3", minmax=True, sparse=sparse)
+    good = b.accessor(QUAD_POSITIONS[:9], FLOAT, "VEC3", minmax=True)
+    write_json("sparse_unsorted.gltf", single_mesh(b, [{"attributes": {"POSITION": bad}}, {"attributes": {"POSITION": good}}]))
+
+    # Topologies: strip (5 vertices -> 3 triangles), fan (5 -> 3), points and lines (skipped).
+    b = Builder()
+    five = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 2, 0]
+    fan = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, -1, 1, 0]
+    strip_position = b.accessor(five, FLOAT, "VEC3", minmax=True)
+    fan_position = b.accessor(fan, FLOAT, "VEC3", minmax=True)
+    write_json("topology.gltf", single_mesh(b, [{"attributes": {"POSITION": strip_position}, "mode": 5},
+                                                {"attributes": {"POSITION": fan_position}, "mode": 6},
+                                                {"attributes": {"POSITION": strip_position}, "mode": 0},
+                                                {"attributes": {"POSITION": strip_position}, "mode": 1}]))
+
+    # Two UV sets: occlusion samples TEXCOORD_1, the normal map's KHR_texture_transform overrides its
+    # texCoord to 1 (tangents then come from UV1). The texture is an embedded data-URI PNG.
+    b = Builder()
+    attributes = {"POSITION": b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True), "NORMAL": b.accessor(QUAD_NORMALS, FLOAT, "VEC3"),
+                  "TEXCOORD_0": b.accessor(QUAD_UVS, FLOAT, "VEC2"),
+                  "TEXCOORD_1": b.accessor([1, 1, 0, 1, 0, 0, 1, 0], FLOAT, "VEC2")}
+    material = {"name": "TwoSets", "occlusionTexture": {"index": 0, "texCoord": 1, "strength": 0.5},
+                "normalTexture": {"index": 0, "scale": 2, "extensions": {"KHR_texture_transform": {"texCoord": 1}}}}
+    write_json("texcoord1.gltf", single_mesh(b, [{"attributes": attributes, "indices": b.accessor(QUAD_INDICES, UBYTE, "SCALAR"), "material": 0}],
+                                             materials=[material], textures=[{"source": 0}], images=[{"uri": tiny_png_uri}],
+                                             extensionsUsed=["KHR_texture_transform"]))
+
+    # Image sources: percent-encoded and JSON-escaped relative URIs, a missing file, an escape attempt,
+    # a URI scheme.
+    (GLTF / "my image.png").write_bytes(tiny_png)
+    (GLTF / "sub").mkdir(exist_ok=True)
+    (GLTF / "sub" / "escaped.png").write_bytes(tiny_png)
+    b = Builder()
+    document = b.document(images=[{"uri": "my%20image.png"}, {"uri": "sub/escaped.png"}, {"uri": "missing.png"},
+                                  {"uri": "../outside.png"}, {"uri": "http://example.com/x.png"}],
+                          textures=[{"source": i} for i in range(5)])
+    text = json.dumps(document, indent=1) + "\n"
+    (GLTF / "image_uris.gltf").write_text(text.replace("sub/escaped.png", "sub\\/escaped.png"), encoding="utf-8", newline="\n")
+
+    # A required extension the engine does not support.
+    b = Builder()
+    write_json("draco_required.gltf", single_mesh(b, [{"attributes": {"POSITION": b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True)}}],
+                                                  extensionsUsed=["KHR_draco_mesh_compression"], extensionsRequired=["KHR_draco_mesh_compression"]))
+
+    # Hierarchy: a matrix node (translation (1, 2, 3), rotation 90 degrees about Y, scale 2) with a TRS
+    # child holding the mesh, a perspective camera, a spot light, and a node outside the scene.
+    b = Builder()
+    mesh = {"name": "Quad", "primitives": [{"attributes": {"POSITION": b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True)}, "material": 0}]}
+    matrix = [0, 0, -2, 0, 0, 2, 0, 0, 2, 0, 0, 0, 1, 2, 3, 1]
+    nodes = [{"name": "Root", "matrix": matrix, "children": [1, 2, 3]},
+             {"name": "Child", "translation": [0, 1, 0], "rotation": [0, 0, 0.7071068, 0.7071068], "scale": [1, 1, -1], "mesh": 0},
+             {"name": "Camera", "camera": 0},
+             {"name": "Light", "extensions": {"KHR_lights_punctual": {"light": 0}}},
+             {"name": "Unused", "mesh": 0}]
+    document = b.document(scene=0, scenes=[{"nodes": [0]}], nodes=nodes, meshes=[mesh], materials=[{"name": "Red", "pbrMetallicRoughness": {"baseColorFactor": [1, 0, 0, 1]}}],
+                          cameras=[{"type": "perspective", "perspective": {"yfov": 0.7853982, "znear": 0.05, "zfar": 500, "aspectRatio": 1.5}}],
+                          extensionsUsed=["KHR_lights_punctual"],
+                          extensions={"KHR_lights_punctual": {"lights": [{"type": "spot", "color": [1, 0.5, 0], "intensity": 100, "range": 0,
+                                                                          "spot": {"innerConeAngle": 0.2, "outerConeAngle": 0.6}}]}})
+    write_json("hierarchy.gltf", document)
+
+    # Indexed without normals: flat normals (two triangles folded at 90 degrees share an edge).
+    b = Builder()
+    positions = [0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 1, 0]
+    write_json("no_normals.gltf", single_mesh(b, [{"attributes": {"POSITION": b.accessor(positions, FLOAT, "VEC3", minmax=True)},
+                                                   "indices": b.accessor([0, 1, 2, 0, 3, 1], UBYTE, "SCALAR")}]))
+
+    # Materials: defaults without pbrMetallicRoughness; factors (linear 0.5 -> sRGB 0.7353569);
+    # emissive strength; mask; double-sided; unlit; the KHR_texture_transform README example.
+    b = Builder()
+    materials = [
+        {"name": "Defaults"},
+        {"name": "Factors", "pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.5, 0.5, 0.25], "metallicFactor": 0.25, "roughnessFactor": 0.75},
+         "emissiveFactor": [1, 0.5, 0], "alphaMode": "MASK", "alphaCutoff": 0.3, "doubleSided": True,
+         "extensions": {"KHR_materials_emissive_strength": {"emissiveStrength": 5}}},
+        {"name": "Transformed", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "extensions": {"KHR_texture_transform": {"offset": [0, 1], "rotation": 1.5707963, "scale": [0.5, 0.5]}}}},
+         "extensions": {"KHR_materials_unlit": {}}},
+        {"name": "Blend", "alphaMode": "BLEND", "normalTexture": {"index": 0}, "emissiveTexture": {"index": 0}},
+    ]
+    write_json("materials.gltf", b.document(materials=materials, textures=[{"source": 0, "sampler": 0}], images=[{"uri": tiny_png_uri}],
+                                            samplers=[{"magFilter": 9728, "minFilter": 9729, "wrapS": 33071, "wrapT": 33648}],
+                                            extensionsUsed=["KHR_texture_transform", "KHR_materials_emissive_strength", "KHR_materials_unlit"]))
+
+    # Malformed files.
+    (GLTF / "invalid_json.gltf").write_text('{"asset": {"version": "2.0"}, "meshes": [ \n', encoding="utf-8", newline="\n")
+    (GLTF / "bad_magic.glb").write_bytes(b"glTX" + struct.pack("<II", 2, 20) + bytes(8))
+    (GLTF / "truncated.glb").write_bytes(b"glTF" + struct.pack("<II", 2, 1000) + struct.pack("<I", 100) + b"JSON" + b'{"asset":')
+    b = Builder()
+    accessor = b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True)
+    b.accessors[accessor]["count"] = 100  # beyond its buffer view
+    write_json("accessor_out_of_bounds.gltf", single_mesh(b, [{"attributes": {"POSITION": accessor}}]))
+    b = Builder()
+    write_json("index_out_of_range.gltf", single_mesh(b, [{"attributes": {"POSITION": b.accessor(QUAD_POSITIONS[:9], FLOAT, "VEC3", minmax=True)},
+                                                           "indices": b.accessor([0, 1, 99], UBYTE, "SCALAR")}]))
+    b = Builder()
+    write_json("node_cycle.gltf", b.document(nodes=[{"children": [1]}, {"children": [0]}]))
+    b = Builder()
+    huge = b.accessor([], FLOAT, "VEC3", count=1 << 40)
+    b.accessors[huge].update({"min": [0, 0, 0], "max": [0, 0, 0]})
+    b.view(bytes(4))
+    write_json("huge_count.gltf", single_mesh(b, [{"attributes": {"POSITION": huge}}]))
+    b = Builder()
+    misaligned_view = b.view(bytes(2) + struct.pack("<9f", *QUAD_POSITIONS[:9]))
+    write_json("misaligned.gltf", single_mesh(b, [{"attributes": {"POSITION": b.accessor([], FLOAT, "VEC3", view=misaligned_view, offset=2, count=3)}}]))
+    write_json("missing_buffer.gltf", {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 36, "uri": "does_not_exist.bin"}]})
+
+
+if __name__ == "__main__":
+    write_images()
+    write_gltf()

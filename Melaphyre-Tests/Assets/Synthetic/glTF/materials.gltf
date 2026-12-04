@@ -1,0 +1,95 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Melaphyre test generator"
+ },
+ "materials": [
+  {
+   "name": "Defaults"
+  },
+  {
+   "name": "Factors",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.5,
+     0.5,
+     0.5,
+     0.25
+    ],
+    "metallicFactor": 0.25,
+    "roughnessFactor": 0.75
+   },
+   "emissiveFactor": [
+    1,
+    0.5,
+    0
+   ],
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.3,
+   "doubleSided": true,
+   "extensions": {
+    "KHR_materials_emissive_strength": {
+     "emissiveStrength": 5
+    }
+   }
+  },
+  {
+   "name": "Transformed",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0,
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0,
+        1
+       ],
+       "rotation": 1.5707963,
+       "scale": [
+        0.5,
+        0.5
+       ]
+      }
+     }
+    }
+   },
+   "extensions": {
+    "KHR_materials_unlit": {}
+   }
+  },
+  {
+   "name": "Blend",
+   "alphaMode": "BLEND",
+   "normalTexture": {
+    "index": 0
+   },
+   "emissiveTexture": {
+    "index": 0
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR42mP4z8DwHwyBNBgAAEnICfcD2WTxAAAAAElFTkSuQmCC"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9728,
+   "minFilter": 9729,
+   "wrapS": 33071,
+   "wrapT": 33648
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_texture_transform",
+  "KHR_materials_emissive_strength",
+  "KHR_materials_unlit"
+ ]
+}

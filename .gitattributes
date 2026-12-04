@@ -13,6 +13,9 @@
 *.png  binary
 *.jpg  binary
 *.jpeg binary
+*.tga  binary
+*.bmp  binary
+*.gif  binary
 *.ktx2 binary
 *.glb  binary
 *.bin  binary

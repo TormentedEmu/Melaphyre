@@ -1,0 +1,169 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Melaphyre test generator"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Root",
+   "matrix": [
+    0,
+    0,
+    -2,
+    0,
+    0,
+    2,
+    0,
+    0,
+    2,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    1
+   ],
+   "children": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "name": "Child",
+   "translation": [
+    0,
+    1,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0.7071068,
+    0.7071068
+   ],
+   "scale": [
+    1,
+    1,
+    -1
+   ],
+   "mesh": 0
+  },
+  {
+   "name": "Camera",
+   "camera": 0
+  },
+  {
+   "name": "Light",
+   "extensions": {
+    "KHR_lights_punctual": {
+     "light": 0
+    }
+   }
+  },
+  {
+   "name": "Unused",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Quad",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     },
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "Red",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     0,
+     0,
+     1
+    ]
+   }
+  }
+ ],
+ "cameras": [
+  {
+   "type": "perspective",
+   "perspective": {
+    "yfov": 0.7853982,
+    "znear": 0.05,
+    "zfar": 500,
+    "aspectRatio": 1.5
+   }
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_lights_punctual"
+ ],
+ "extensions": {
+  "KHR_lights_punctual": {
+   "lights": [
+    {
+     "type": "spot",
+     "color": [
+      1,
+      0.5,
+      0
+     ],
+     "intensity": 100,
+     "range": 0,
+     "spot": {
+      "innerConeAngle": 0.2,
+      "outerConeAngle": 0.6
+     }
+    }
+   ]
+  }
+ },
+ "buffers": [
+  {
+   "byteLength": 48,
+   "uri": "data:application/octet-stream;base64,AAAAvwAAAL8AAAAAAAAAPwAAAL8AAAAAAAAAPwAAAD8AAAAAAAAAvwAAAD8AAAAA"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 48
+  }
+ ],
+ "accessors": [
+  {
+   "componentType": 5126,
+   "type": "VEC3",
+   "count": 4,
+   "bufferView": 0,
+   "min": [
+    -0.5,
+    -0.5,
+    0
+   ],
+   "max": [
+    0.5,
+    0.5,
+    0
+   ]
+  }
+ ]
+}

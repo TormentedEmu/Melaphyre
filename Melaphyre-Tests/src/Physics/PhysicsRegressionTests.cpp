@@ -106,7 +106,7 @@ TEST_SUITE("Physics")
 
 	TEST_CASE("Physics regression: a parent scaled to zero does not write NaN into its rigidbody child")
 	{
-		LogCapture log;
+		PhysicsLogCapture log;
 		PhysicsTestWorld world;
 		Entity parent = world.CreateEntity("Hidden", glm::vec3(0.0f, 5.0f, 0.0f));
 		Entity child = world.GetScene().CreateEntity("Child", parent);
@@ -140,7 +140,7 @@ TEST_SUITE("Physics")
 
 	TEST_CASE("Physics regression: forces that overflow are rejected")
 	{
-		LogCapture log;
+		PhysicsLogCapture log;
 		PhysicsTestWorld world;
 		Entity box = world.CreateDynamicBox("Box", glm::vec3(0.0f), glm::vec3(1.0f));
 		box.GetComponent<RigidbodyComponent>().Mass = 1e9f;

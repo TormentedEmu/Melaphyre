@@ -1,0 +1,70 @@
+#include "mppch.h"
+#include "ModelInstantiator.h"
+
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Scene.h"
+
+namespace Melaphyre {
+
+	Entity ModelInstantiator::Instantiate(Scene& scene, const Model& model)
+	{
+		return Instantiate(scene, model, Entity());
+	}
+
+	Entity ModelInstantiator::Instantiate(Scene& scene, const Model& model, Entity parent)
+	{
+		MP_PROFILE_FUNCTION();
+
+		Entity root = parent ? scene.CreateEntity(model.GetName(), parent) : scene.CreateEntity(model.GetName());
+		if (!root)
+			return root;
+
+		const ModelDescription& description = model.GetDescription();
+		std::vector<Entity> entities(description.Nodes.size());
+		// Nodes are stored parents first, so every parent exists when its children are created.
+		for (size_t i = 0; i < description.Nodes.size(); i++)
+		{
+			const ModelNode& node = description.Nodes[i];
+			const Entity nodeParent = node.Parent >= 0 && static_cast<size_t>(node.Parent) < i ? entities[static_cast<size_t>(node.Parent)] : root;
+			Entity entity = scene.CreateEntity(node.Name, nodeParent);
+			entities[i] = entity;
+
+			TransformComponent& transform = entity.GetTransform();
+			transform.Translation = node.Translation;
+			transform.SetRotation(node.Rotation);
+			transform.Scale = node.Scale;
+
+			if (static_cast<uint64_t>(node.Mesh) != 0)
+			{
+				MeshRendererComponent& renderer = entity.AddComponent<MeshRendererComponent>();
+				renderer.Mesh = node.Mesh;
+				renderer.Materials = node.Materials;
+			}
+			if (node.Camera)
+			{
+				CameraComponent& camera = entity.AddComponent<CameraComponent>();
+				// An imported camera never takes over the scene's main camera.
+				camera.Primary = false;
+				camera.Projection = node.Camera->Projection == ModelCameraProjection::Orthographic ? ProjectionType::Orthographic : ProjectionType::Perspective;
+				camera.FieldOfView = node.Camera->FieldOfView;
+				camera.OrthographicSize = node.Camera->OrthographicSize;
+				camera.NearClip = node.Camera->NearClip;
+				camera.FarClip = node.Camera->FarClip;
+			}
+			if (node.Light)
+			{
+				LightComponent& light = entity.AddComponent<LightComponent>();
+				light.Type = node.Light->Type == ModelLightType::Directional ? LightType::Directional : node.Light->Type == ModelLightType::Spot ? LightType::Spot
+																																				 : LightType::Point;
+				light.Color = node.Light->Color;
+				light.Intensity = node.Light->Intensity;
+				light.Range = node.Light->Range;
+				light.InnerConeAngle = node.Light->InnerConeAngle;
+				light.OuterConeAngle = node.Light->OuterConeAngle;
+			}
+		}
+		scene.UpdateWorldTransforms();
+		return root;
+	}
+
+}

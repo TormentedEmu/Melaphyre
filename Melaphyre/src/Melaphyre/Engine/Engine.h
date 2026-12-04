@@ -5,6 +5,14 @@
 
 namespace Melaphyre {
 
+	// Which asset database serves the active project.
+	enum class AssetDatabaseMode
+	{
+		Auto = 0, // Runtime when the project folder holds an AssetRegistry.yaml (an exported game), else Editor
+		Editor,   // scan Assets/, create and repair .meta files, hot-reload changed files
+		Runtime   // read AssetRegistry.yaml only; never write
+	};
+
 	// What the process needs from the engine. Tests and command-line tools start only the parts they
 	// use; the editor and the runtime start everything.
 	struct EngineSpecification
@@ -29,6 +37,8 @@ namespace Melaphyre {
 		// Jolt worker threads: -1 picks a count for the machine, 0 runs physics on the main thread only.
 		int32_t PhysicsWorkerThreads = -1;
 		bool Scripting = true;
+		// Used when a project is active at Initialize() (built-in assets are always available).
+		AssetDatabaseMode Assets = AssetDatabaseMode::Auto;
 	};
 
 	// Process-wide start-up and shut-down of the engine modules, in dependency order. This is the
@@ -44,6 +54,10 @@ namespace Melaphyre {
 
 		static bool IsInitialized();
 		static const EngineSpecification& GetSpecification();
+
+		// Creates the asset manager for Project::GetActive() (or the project-less one when no project
+		// is active). Initialize() calls it; the editor calls it again after opening a project.
+		static Result<void> OpenProjectAssets();
 	};
 
 	// Initializes the engine when attached and shuts it down when detached. Push it first (the
@@ -54,7 +68,7 @@ namespace Melaphyre {
 		explicit EngineLayer(const EngineSpecification& specification = {});
 
 		void OnAttach() override;
-		// Per-frame engine services (the offline audio pump).
+		// Per-frame engine services: the offline audio pump and asset file changes (hot reload).
 		void OnUpdate(Timestep timestep) override;
 		void OnDetach() override;
 	private:

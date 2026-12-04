@@ -8,7 +8,8 @@ mp_configure_target(Melaphyre-Tests FOLDER "Tests" SOURCE_ROOT "${MP_TESTS_SOURC
 mp_configure_executable(Melaphyre-Tests)
 target_include_directories(Melaphyre-Tests PRIVATE "${MP_TESTS_SOURCE_DIR}")
 # Vulkan-Headers: the Vulkan back end's selection logic is unit-tested with Vulkan types.
-target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest Vulkan::Headers)
+# stb: tests write images (JPEG round trips) with stb_image_write.
+target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest Vulkan::Headers stb)
 if(TARGET Melaphyre-EditorLib)
 	target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre-EditorLib)
 endif()

@@ -1,0 +1,87 @@
+---
+name: assets
+description: Work with Melaphyre's asset system — importing files, .meta files and handles, text references, built-in assets, hot reload, and adding an importer for a new asset type or file format (including from another module such as Audio). Use whenever code loads, creates or imports assets, or a new file type must be supported.
+---
+
+# Assets
+
+Design: `Docs/Design/Assets.md`. Contract: `Docs/Architecture.md` §4.7. Code: `Melaphyre/src/Melaphyre/Asset/`.
+Tests: `Melaphyre-Tests/src/Asset/` (`python Scripts/test.py --filter "*glTF*"`, or
+`Melaphyre-Tests --test-suite=Asset`).
+
+## Loading assets
+
+```cpp
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/StaticMesh.h"
+
+Ref<StaticMesh> cube = AssetManager::GetAsset<StaticMesh>(BuiltinAssets::Cube);
+Result<AssetHandle> handle = AssetManager::GetActive().ResolveReference("Assets/Models/Crate.glb#Mesh0");
+if (handle)
+	Ref<StaticMesh> crate = AssetManager::GetAsset<StaticMesh>(*handle); // nullptr if missing/failed (logged once)
+```
+
+- `GetAsset` imports on first use (synchronous, main thread) and caches. Failures are logged once and
+  return `nullptr`; use the built-in defaults then (`Builtin/DefaultMaterial`, `Builtin/White`, ...).
+- Keep handles, not `Ref`s, in components. Re-imports replace the object and bump
+  `GetAssetVersion(handle)`; compare versions (or listen with `AddListener`) to rebuild derived data.
+- Text references accepted everywhere a handle is read from YAML/JSON: `Builtin/Cube`,
+  `Assets/Materials/Red.mat`, `Assets/Models/Helmet.glb#Mesh0` (key), `...#Material:Visor` (kind and
+  name: `Mesh`, `Material`, `Texture`). Pass the manager as the resolver:
+  `SceneLoadOptions options; options.Resolver = &AssetManager::GetActive();`.
+- Run-time assets (material instances): `AssetManager::AddMemoryAsset(asset)` → a handle with bit 63
+  set, never serialized. After editing a shared material in place call `MarkAssetModified(handle)`.
+
+## Projects, .meta files and handles
+
+- Every importable file under `Assets/` gets `<file>.meta` (handle, importer name/version, settings,
+  sub-assets). Commit `.meta` files with their assets; never edit handles by hand.
+- `EditorAssetManager::Scan()` runs when a project opens (`Engine::OpenProjectAssets()`): creates
+  missing `.meta` files, repairs bad ones (`.meta.corrupt` keeps the unreadable original), gives
+  copied files new handles (the older `.meta` keeps its handle), deletes orphan `.meta` files.
+- Prefer the editor API for file operations (`CreateAsset`, `MoveAsset`, `DuplicateAsset`,
+  `DeleteAsset`, `SetImportSettings`): they keep the registry consistent at once. Changes made
+  outside the editor are picked up by the watcher within ~1 s (`Update()` every frame).
+- Exported games read `AssetRegistry.yaml` (`EditorAssetManager::WriteRegistry`) through
+  `RuntimeAssetManager`; `.meta` files are not needed there.
+- Tests use `Tests::TestProject` (temporary project, seeded handles, no watcher thread) and call
+  `PollFileChanges()` twice before `Update()` to simulate the watcher deterministically.
+
+## Adding an importer
+
+1. If the type is new, add it to `AssetType` (`AssetTypes.h/.cpp`) — a file format change: never
+   renumber existing values; names are written to files.
+2. The asset class: CPU data only, `class MyAsset : public Asset { public: MP_ASSET_TYPE(MyType) ... };`
+   in the owning module (`Melaphyre/<Module>/`), never GPU handles.
+3. The importer: derive from `AssetImporter` (`Asset/Importers/AssetImporter.h`):
+   - `GetName()` (stable, written to `.meta`), `GetVersion()` (bump when output changes),
+     `GetAssetType()`, `GetExtensions()` (lower-case with the dot).
+   - `GetSettingsSchema()`: `ImportSettingInfo::MakeChoice/MakeInt/...`; read values with
+     `context.Settings.GetString("LoadType", "Auto")` (already normalized against the schema).
+   - `Import(ImportContext& context)`: read only `context.SourcePath` (and record any other file in
+     `context.Dependencies`); report partial problems with `context.Warn(...)`/`Fail(...)`; return
+     `Error(...)` without the file path (the manager adds it). No global state, no GPU, no asserts on
+     file contents.
+   - Files with sub-assets: `HasSubAssets()` + `UpdateSubAssets()` rebuilding `context.SubAssets`
+     (keep handles of entries that still exist; `context.AllocateHandle()` for new ones).
+4. Register it during `Engine::Initialize`, after `AssetImporterRegistry::RegisterBuiltinImporters()`
+   and before the project's assets open (they open last):
+   `AssetImporterRegistry::Register(CreateScope<AudioClipImporter>());`
+5. Tests in `Melaphyre-Tests/src/<Module>/`: real files under `Melaphyre-Tests/Assets/` (add sources
+   and licenses to its `README.md`), malformed input returns errors, `Tests::DirectImport` runs an
+   importer without a manager.
+
+## Gotchas
+
+- cgltf 1.15's `cgltf_accessor_unpack_floats` reads sparse values with the base view's stride and
+  does not clamp snorm values; always go through `GltfAccessors`.
+- Never call stb_image's global setters (`stbi_set_flip_vertically_on_load` & co.): nothing is
+  flipped anywhere (glTF UVs, stb_image and the GPU all start at the top-left).
+- stb_truetype trusts its input: `FontValidator` mirrors every read stb_truetype 1.28 makes (tables,
+  the cmap it selects, glyph outlines, kern, GPOS) and must be re-checked when stb_truetype is
+  upgraded. CFF (`OTTO`) fonts are refused.
+- Case-insensitive file systems (Windows, macOS) find `Wood.png.meta` for `wood.png`: compare files
+  with `std::filesystem::equivalent`, register paths in their on-disk case (`FindOnDiskPath`).
+- Generated test data comes from `Melaphyre-Tests/Assets/Synthetic/generate.py`; edit the script,
+  re-run it, and commit both.

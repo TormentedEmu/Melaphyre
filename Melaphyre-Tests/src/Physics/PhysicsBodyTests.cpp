@@ -126,7 +126,7 @@ TEST_SUITE("Physics")
 
 	TEST_CASE("Physics: frozen axes, all axes frozen, gravity and damping")
 	{
-		LogCapture log;
+		PhysicsLogCapture log;
 		PhysicsTestWorld world;
 		Entity frozen = world.CreateDynamicBox("Frozen", glm::vec3(0.0f, 10.0f, 0.0f), glm::vec3(1.0f));
 		frozen.GetComponent<RigidbodyComponent>().FreezePosition = glm::bvec3(false, true, false);
@@ -191,7 +191,7 @@ TEST_SUITE("Physics")
 
 	TEST_CASE("Physics: zero scale skips spheres but keeps flat boxes")
 	{
-		LogCapture log;
+		PhysicsLogCapture log;
 		PhysicsTestWorld world;
 		Entity sphere = world.CreateEntity("FlatSphere", glm::vec3(0.0f, 0.0f, 10.0f));
 		sphere.GetTransform().Scale = glm::vec3(1.0f, 0.0f, 1.0f);
@@ -257,7 +257,7 @@ TEST_SUITE("Physics")
 	TEST_CASE("Physics: mesh colliders through the mesh provider")
 	{
 		ScopedFakeMeshProvider meshes;
-		LogCapture log;
+		PhysicsLogCapture log;
 		PhysicsTestWorld world;
 		Entity floor = world.CreateEntity("MeshFloor", glm::vec3(0.0f));
 		floor.AddComponent<MeshColliderComponent>().Mesh = ScopedFakeMeshProvider::FloorMesh;
@@ -304,7 +304,7 @@ TEST_SUITE("Physics")
 
 	TEST_CASE("Physics: the body limit leaves extra entities without a body")
 	{
-		LogCapture log;
+		PhysicsLogCapture log;
 		PhysicsSceneSpecification specification;
 		specification.MaxBodies = 4;
 		PhysicsTestWorld world(specification);

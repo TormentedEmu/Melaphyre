@@ -1,0 +1,158 @@
+#pragma once
+
+#include "Melaphyre/Asset/Asset.h"
+#include "Melaphyre/Asset/AssetHandleGenerator.h"
+#include "Melaphyre/Asset/AssetMetadata.h"
+#include "Melaphyre/Asset/ImportSettings.h"
+#include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Core/Result.h"
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Melaphyre {
+
+	class IAssetReferenceResolver;
+
+	enum class ImportMessageSeverity : uint8_t
+	{
+		Info = 0, // an unsupported optional feature was ignored
+		Warning,  // data was changed or ignored
+		Error     // a part of the asset failed (the rest may still import)
+	};
+
+	struct ImportMessage
+	{
+		ImportMessageSeverity Severity = ImportMessageSeverity::Info;
+		std::string Text;
+	};
+
+	// Scratch storage shared by the imports of one frame, so for example the 40 sub-assets of one
+	// glTF file parse the file once. Entries are keyed by importer-chosen strings; the cache keeps the
+	// most recent few and is cleared by the asset manager at the end of every Update().
+	class ImportCache
+	{
+	public:
+		static constexpr size_t MaxEntries = 2;
+
+		template<typename T>
+		Ref<T> Find(std::string_view key) const
+		{
+			for (const auto& [entryKey, value] : m_Entries)
+			{
+				if (entryKey == key)
+					return std::static_pointer_cast<T>(value);
+			}
+			return nullptr;
+		}
+
+		void Store(std::string key, std::shared_ptr<void> value);
+		void Clear() { m_Entries.clear(); }
+	private:
+		std::vector<std::pair<std::string, std::shared_ptr<void>>> m_Entries;
+	};
+
+	// Everything an importer gets and returns. Importers are pure functions of this context: they
+	// read files only through it (so dependencies are recorded) and never touch global state, so they
+	// run in headless tests and could later run on worker threads.
+	struct ImportContext
+	{
+		std::filesystem::path SourcePath;       // absolute path of the source file
+		std::string AssetPath;                  // project-relative path ("Assets/Models/Helmet.glb")
+		std::filesystem::path ProjectDirectory; // files outside it are never read (external references)
+		AssetHandle Handle = 0;                 // the main asset's handle
+		ImportSettings Settings;                // normalized against the importer's schema
+		// The sub-asset table: read by Import(), rebuilt by UpdateSubAssets() (stable handles).
+		std::vector<SubAssetEntry> SubAssets;
+		std::string SubAssetKey;                     // the sub-asset to import; "" = the main asset
+		AssetHandleGenerator* Handles = nullptr;     // null: the table is read-only (exported games)
+		std::function<bool(AssetHandle)> IsHandleUsed; // collision check for new handles
+		const IAssetReferenceResolver* Resolver = nullptr; // text references inside the file
+		ImportCache* Cache = nullptr;
+		std::vector<std::filesystem::path> Dependencies; // out: other files read (absolute)
+		std::vector<ImportMessage> Messages;             // out
+
+		template<typename... Args>
+		void Info(fmt::format_string<Args...> format, Args&&... args)
+		{
+			Messages.push_back({ ImportMessageSeverity::Info, fmt::format(format, std::forward<Args>(args)...) });
+		}
+
+		template<typename... Args>
+		void Warn(fmt::format_string<Args...> format, Args&&... args)
+		{
+			Messages.push_back({ ImportMessageSeverity::Warning, fmt::format(format, std::forward<Args>(args)...) });
+		}
+
+		template<typename... Args>
+		void Fail(fmt::format_string<Args...> format, Args&&... args)
+		{
+			Messages.push_back({ ImportMessageSeverity::Error, fmt::format(format, std::forward<Args>(args)...) });
+		}
+
+		bool HasErrors() const;
+		// A new persistent handle that no asset uses; 0 when the table is read-only.
+		AssetHandle AllocateHandle();
+		// Whether a file may be read: inside the project directory (or anywhere when it is empty).
+		bool IsPathAllowed(const std::filesystem::path& path) const;
+	};
+
+	// Converts source files into assets. One importer per asset type and file format; registered in
+	// the AssetImporterRegistry by the module that owns the asset type (the Audio module registers
+	// the AudioClip importer, for example).
+	class AssetImporter
+	{
+	public:
+		virtual ~AssetImporter() = default;
+
+		// Stable name written to .meta files ("Texture", "glTF").
+		virtual std::string_view GetName() const = 0;
+		// Increment when the output changes: assets imported by older versions are re-imported.
+		virtual uint32_t GetVersion() const = 0;
+		virtual AssetType GetAssetType() const = 0;
+		// Lower-case extensions with the dot (".png"); empty for types that are registered by code
+		// rather than found under Assets/ (plugin assemblies).
+		virtual std::vector<std::string> GetExtensions() const = 0;
+		virtual const ImportSettingsSchema& GetSettingsSchema() const;
+
+		// Importers whose files contain sub-assets rebuild context.SubAssets from the file's
+		// structure (without decoding heavy data), keeping the handles of entries that still exist.
+		virtual bool HasSubAssets() const { return false; }
+		virtual Result<void> UpdateSubAssets(ImportContext& context) const;
+
+		// Imports the main asset, or the sub-asset context.SubAssetKey. Errors name the problem; the
+		// caller adds the file path.
+		virtual Result<Ref<Asset>> Import(ImportContext& context) const = 0;
+
+		// Import() and UpdateSubAssets() behind the module boundary: an exception from the importer or
+		// a library it uses (std::bad_alloc for a huge file) becomes an error. Managers call these.
+		Result<Ref<Asset>> RunImport(ImportContext& context) const;
+		Result<void> RunUpdateSubAssets(ImportContext& context) const;
+	};
+
+	// The importers known to the engine, keyed by name, extension and asset type. Registration
+	// happens on the main thread during Engine::Initialize (before projects are opened).
+	class AssetImporterRegistry
+	{
+	public:
+		// Adds an importer; an importer with the same name is replaced. An extension claimed by an
+		// earlier importer moves to the new one (with a warning).
+		static void Register(Scope<AssetImporter> importer);
+		static bool Unregister(std::string_view name);
+		// The engine's own importers (everything in Asset/Importers). Safe to call repeatedly.
+		static void RegisterBuiltinImporters();
+		static void Clear();
+
+		static const AssetImporter* FindByName(std::string_view name);
+		static const AssetImporter* FindByExtension(std::string_view extension);
+		static const AssetImporter* FindByType(AssetType type);
+		// The importer for a file: by extension, else the first importer of the type.
+		static const AssetImporter* FindForFile(std::string_view path, AssetType type = AssetType::None);
+		static std::vector<const AssetImporter*> GetAll();
+	};
+
+}

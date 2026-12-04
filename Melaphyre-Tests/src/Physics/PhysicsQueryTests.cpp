@@ -178,7 +178,7 @@ TEST_SUITE("Physics")
 
 	TEST_CASE("Physics queries: invalid input returns nothing and warns")
 	{
-		LogCapture log;
+		PhysicsLogCapture log;
 		PhysicsTestWorld world;
 		world.CreateStaticBox("Box", glm::vec3(0.0f), glm::vec3(1.0f));
 		world.Start();

@@ -23,10 +23,10 @@ namespace Melaphyre::Tests {
 	inline constexpr float FixedStep = 1.0f / 60.0f;
 
 	// Log messages written since construction.
-	class LogCapture
+	class PhysicsLogCapture
 	{
 	public:
-		LogCapture();
+		PhysicsLogCapture();
 
 		bool Contains(LogLevel minimumLevel, std::string_view text) const;
 		size_t Count(LogLevel minimumLevel, std::string_view text) const;

@@ -97,7 +97,7 @@ TEST_SUITE("Physics")
 		CHECK(Invoke(box, "Rigidbody", "MoveRotation", { Value::Bool(true) }).IsError());
 
 		// An entity without a body: a warning and no effect.
-		LogCapture log;
+		PhysicsLogCapture log;
 		Entity plain = world.CreateEntity("Plain", glm::vec3(0.0f));
 		CHECK(Invoke(plain, "Rigidbody", "AddForce", { Value::Vec3(glm::vec3(1.0f)) }).IsOk());
 		CHECK(log.Contains(LogLevel::Warning, "has no simulated rigidbody"));

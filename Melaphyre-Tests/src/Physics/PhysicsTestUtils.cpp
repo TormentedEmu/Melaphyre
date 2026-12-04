@@ -40,17 +40,17 @@ namespace Melaphyre::Tests {
 
 	}
 
-	LogCapture::LogCapture()
+	PhysicsLogCapture::PhysicsLogCapture()
 		: m_Start(Log::GetBuffer()->GetLatestSequence())
 	{
 	}
 
-	bool LogCapture::Contains(LogLevel minimumLevel, std::string_view text) const
+	bool PhysicsLogCapture::Contains(LogLevel minimumLevel, std::string_view text) const
 	{
 		return Count(minimumLevel, text) > 0;
 	}
 
-	size_t LogCapture::Count(LogLevel minimumLevel, std::string_view text) const
+	size_t PhysicsLogCapture::Count(LogLevel minimumLevel, std::string_view text) const
 	{
 		size_t count = 0;
 		for (const LogEntry& entry : Log::GetBuffer()->GetEntriesAfter(m_Start))

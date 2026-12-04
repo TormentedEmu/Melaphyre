@@ -285,31 +285,74 @@ entity using it in `Projects/FeatureTest`.
 
 ### 4.7 Assets (`Melaphyre/Asset`)
 
-- `AssetHandle` = `UUID`. `AssetType`: `Scene, Prefab, Model, StaticMesh, Material,
-  Texture2D, EnvironmentMap, AudioClip, LuaScript, Font, PluginAssembly`.
-- Every file under a project's `Assets/` has a sidecar **`.meta`** (YAML: `Handle`, `Type`,
-  `Importer` settings, `SubAssets`), exactly like Unity, so references survive renames.
-  Models (glTF/GLB) expose **sub-assets** (meshes, materials, textures) with stable handles
-  stored in the model's `.meta`.
-- `AssetManager` interface with two implementations: `EditorAssetManager` (scans `Assets/`,
-  creates/repairs `.meta` files, imports on demand, hot-reloads changed files, tracks
-  dependencies) and `RuntimeAssetManager` (reads `AssetRegistry.yaml` written at export;
-  never writes). `AssetManager::GetAsset<T>(handle)`; memory-only assets (created at runtime,
-  e.g. material instances) get handles with the `Memory` flag and are never serialized.
-- Built-in assets use reserved handles below 1024 (`BuiltinAssets.h`): primitive meshes
-  (Cube, Sphere, Plane, Quad, Cylinder, Capsule, Cone, Torus), the default material, white /
-  black / flat-normal textures, the default font (Inter), the default sky
-  (`kloppenheim_06_puresky_2k.hdr`).
-- Importers (CPU side, no GPU required, unit-testable): textures (stb_image: PNG, JPG, TGA, BMP,
-  HDR), glTF 2.0 / GLB (cgltf: meshes, all primitives → submeshes, PBR metallic-roughness
-  materials incl. emissive strength and alpha modes, embedded/external textures, node
-  hierarchy → prefab-like model description), audio (miniaudio decoders: WAV, FLAC, MP3, Ogg
-  Vorbis), Lua scripts, fonts (TTF/OTF). Tangents are generated with MikkTSpace when absent.
-- GPU resources are created lazily by the renderer from CPU data (`Texture2D::GetGPUTexture()`
-  etc. through the `RenderResourceCache`), so asset code runs in headless tests.
+Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the `assets` skill.
+
+- **Identity** (`AssetTypes.h`, `Asset.h`, usable by Reflection and Scene without the rest of the
+  module): `AssetHandle` = `UUID`; 0 = none, `1..1023` built-in, `>= 1024` project assets and
+  sub-assets, bit 63 = memory asset (never serialized). `AssetType`: `Scene, Prefab, Model,
+  StaticMesh, Material, Texture2D, EnvironmentMap, AudioClip, LuaScript, Font, PluginAssembly`.
+  `Asset` is the base class (`GetHandle()`, `GetAssetType()`, `MP_ASSET_TYPE(Type)`); `Prefab`
+  (in Scene) derives from it. Assets are CPU data only, immutable once handed out (a re-import
+  replaces the object; materials and memory assets may be edited and then bumped with
+  `MarkAssetModified`).
+- Every importable file under a project's `Assets/` has a sidecar **`.meta`** (YAML: `FileVersion`,
+  `Handle`, `Type`, `Importer { Name, Version }`, `Settings`, `SubAssets`), exactly like Unity, so
+  references survive renames. Models (glTF/GLB) expose **sub-assets** with stable keys (`Mesh<i>`,
+  `Material<i>`, `Texture<t>`, `Texture<t>@sRGB|@Linear` for a texture used both ways) whose handles
+  are stored in the model's `.meta` and re-matched by name, then key, on re-import.
+- **Managers** (`AssetManager.h`): `AssetManagerBase` (implements `IAssetReferenceResolver`):
+  `GetAsset<T>(handle)` imports lazily and caches; `GetAssetType`, `GetAssetState` (`Unloaded,
+  Loaded, Missing, Failed`), `GetMetadata`, `GetAssetVersion` (bumps on every reload; the renderer
+  compares it), `ResolveReference`/`GetReferenceText`, `AddMemoryAsset`/`RemoveMemoryAsset`, and
+  events (`AssetEvent::Reloaded`/`Removed` through `AddListener`). Implementations:
+  - `EditorAssetManager`: `Scan()` (creates/repairs `.meta` files, resolves duplicate handles — the
+    older `.meta` keeps its handle, renames unreadable ones to `.meta.corrupt`, deletes orphans,
+    refreshes sub-asset tables of models whose content hash changed, using
+    `Library/AssetDatabase.yaml`), hot reload by polling (`AssetFileWatcher`, background thread,
+    changes reported after two equal polls; moves with or without the `.meta` keep handles; deleted
+    files become `Missing`; edited `.meta` files re-import; file-level dependencies re-import a model
+    when its `.bin` or images change), and `ImportAsset`, `ReimportAsset`, `CreateAsset`, `MoveAsset`,
+    `DuplicateAsset`, `DeleteAsset`, `SetImportSettings`, `GetDependents`, `WriteRegistry` (the
+    export step's `AssetRegistry.yaml`).
+  - `RuntimeAssetManager`: reads `AssetRegistry.yaml` (the union of all `.meta` files plus paths),
+    never reads `.meta` files, never writes, never watches.
+  - `AssetManager` is the static facade over the active manager. Without a project it serves
+    built-in and memory assets only. `Engine::Initialize` registers the importers and calls
+    `Engine::OpenProjectAssets()` (`EngineSpecification::Assets`: `Auto` picks Runtime when the
+    project folder holds `AssetRegistry.yaml`, else Editor); `EngineLayer::OnUpdate` calls
+    `AssetManager::Update()` every frame (hot reload, per-frame import cache).
+- Built-in assets use reserved handles below 1024 (`BuiltinAssets.h`), referenced as
+  `Builtin/<Name>`: primitive meshes (Cube 1, Sphere 2, Plane 3, Quad 4, Cylinder 5, Capsule 6,
+  Cone 7, Torus 8), `DefaultMaterial` 16, `White` 32 / `Black` 33 / `FlatNormal` 34 textures, fonts
+  `Inter` 64 and `JetBrainsMono` 65, skies `DefaultSky` 96 (`kloppenheim_06_puresky_2k.hdr`),
+  `StudioSmall` 97, `VeniceSunset` 98.
+- **Importers** (`Asset/Importers`, CPU only, no global state, unit-testable): `AssetImporter`
+  (name, version, type, extensions, settings schema, `UpdateSubAssets`, `Import(ImportContext&)`)
+  registered in `AssetImporterRegistry` by type and extension — other modules register importers
+  for their own types (the Audio module registers `AudioClip` for `.wav .flac .mp3 .ogg`). Settings
+  are schema-driven (`ImportSettingInfo`: bool, int, float, choice, string, string list, asset map),
+  normalized with warnings and written in schema order. Engine importers: textures (stb_image: PNG,
+  JPEG, TGA, BMP; 8/16-bit; colour → `RGBA8_SRGB` or linear `RGBA16_FLOAT`, data → UNORM; `MaxSize`
+  box downsampling; mipmaps are generated by the renderer), HDR environment maps (RGBA16F, clamped to
+  the half range), glTF 2.0 / GLB (cgltf; all triangle primitives → submeshes, strips/fans
+  converted, sparse and normalized/quantized accessors, MikkTSpace tangents when absent,
+  metallic-roughness materials with emissive strength, texture transform, alpha modes and
+  double-sided, embedded/external/data-URI images, node hierarchy, optional cameras and
+  `KHR_lights_punctual`), `.mat` materials, TrueType fonts (signed-distance atlas, kerning; `FontValidator` bounds-checks
+  everything stb_truetype reads first), Lua
+  scripts, scenes (`SceneAsset`, a reference loaded on demand), prefabs, and a `PluginAssembly`
+  placeholder (registered by code as a memory asset until the plugin system owns it).
+- `ModelInstantiator::Instantiate(scene, model, parent)` creates a root entity named after the
+  model and one entity per node (transforms as in the file, `MeshRenderer` with the mesh and
+  material sub-assets, `MaterialRemaps` applied, imported cameras never primary).
+- GPU resources are created lazily by the renderer from CPU data through its
+  `RenderResourceCache`, keyed by handle and version, so asset code runs in headless tests.
 - References in YAML are written as the handle (`Mesh: 1234`); **a string path is accepted
-  on load** (`Mesh: Assets/Models/Crate.glb#Mesh0`, `Material: Assets/Materials/Red.mat`) so
-  humans and AI agents can author files without looking up handles.
+  on load** (`Mesh: Assets/Models/Crate.glb#Mesh0`, `...#Mesh:Crate` by name,
+  `Material: Assets/Materials/Red.mat`, `Builtin/Cube`), resolved through the active manager, so
+  humans and AI agents can author files without looking up handles. A path that differs only in
+  case resolves with a warning; a model path given for a mesh field resolves to its only mesh; in
+  the editor a file written after the scan is registered on demand.
 
 ### 4.8 Renderer (`Melaphyre/Renderer`, `Platform/Vulkan`)
 
@@ -668,23 +711,50 @@ Entities:
 # Assets/Materials/Wood.mat
 FileVersion: 1
 Material:
-  BaseColor: [1, 1, 1, 1]
+  BaseColor: [1, 1, 1, 1]  # sRGB rgb, linear alpha (every Color field is sRGB-encoded)
   BaseColorMap: Assets/Textures/wood_albedo.png
+  BaseColorMapUVSet: 0     # 0 | 1 (every map has a UV set)
   Metallic: 0
   Roughness: 0.8
   MetallicRoughnessMap: 0
+  MetallicRoughnessMapUVSet: 0
   NormalMap: Assets/Textures/wood_normal.png
+  NormalMapUVSet: 0
   NormalScale: 1
   OcclusionMap: 0
+  OcclusionMapUVSet: 0
   OcclusionStrength: 1
   Emissive: [0, 0, 0]
   EmissiveIntensity: 1
   EmissiveMap: 0
+  EmissiveMapUVSet: 0
   AlphaMode: Opaque        # Opaque | Mask | Blend
   AlphaCutoff: 0.5
   DoubleSided: false
   Tiling: [1, 1]
   Offset: [0, 0]
+  UVRotation: 0            # degrees (KHR_texture_transform: scale, then rotation, then offset)
+```
+
+```yaml
+# Assets/Textures/wood_albedo.png.meta (written by the editor; Settings follow the importer's schema)
+FileVersion: 1
+Handle: 7345981230984512
+Type: Texture2D
+Importer:
+  Name: Texture
+  Version: 1
+Settings:
+  Usage: Color             # Color | Normal | Linear
+  FlipGreen: false
+  GenerateMipmaps: true
+  Filter: Trilinear        # Point | Bilinear | Trilinear
+  Anisotropy: 8
+  WrapU: Repeat            # Repeat | Clamp | Mirror
+  WrapV: Repeat
+  MaxSize: 8192
+  ReadWrite: false
+SubAssets: []
 ```
 
 Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial`,

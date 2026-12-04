@@ -1,0 +1,307 @@
+#include "mppch.h"
+#include "GltfDocument.h"
+
+#include "Melaphyre/Asset/AssetPath.h"
+#include "Melaphyre/Asset/Importers/Base64.h"
+#include "Melaphyre/Asset/Importers/GltfAccessors.h"
+#include "Melaphyre/Core/FileSystem.h"
+
+#include <cgltf.h>
+
+namespace Melaphyre {
+
+	namespace {
+
+		constexpr std::string_view s_SupportedRequiredExtensions[] = {
+			"KHR_texture_transform",
+			"KHR_materials_emissive_strength",
+			"KHR_mesh_quantization",
+			"KHR_lights_punctual",
+		};
+
+		struct ReadContext
+		{
+			std::filesystem::path AllowedRoot;
+			std::filesystem::path MainPath;
+			std::vector<std::filesystem::path>* Dependencies = nullptr;
+			std::string Error;
+		};
+
+		bool IsInside(const std::filesystem::path& root, const std::filesystem::path& path)
+		{
+			return root.empty() || AssetPath::MakeRelative(root, path).has_value();
+		}
+
+		// cgltf's file callback contract (cgltf.h 1.15): `path` is UTF-8; when *size is non-zero exactly
+		// that many bytes are wanted (external buffers pass their byteLength), otherwise the whole file.
+		// Memory returned here is freed by ReleaseFile.
+		cgltf_result ReadFile(const cgltf_memory_options*, const cgltf_file_options* fileOptions, const char* path, cgltf_size* size, void** data)
+		{
+			ReadContext& context = *static_cast<ReadContext*>(fileOptions->user_data);
+			const std::filesystem::path filePath = FileSystem::FromUTF8(path).lexically_normal();
+			if (!IsInside(context.AllowedRoot, filePath))
+			{
+				context.Error = fmt::format("'{}' is outside the project", path);
+				return cgltf_result_file_not_found;
+			}
+			if (filePath != context.MainPath)
+				context.Dependencies->push_back(filePath);
+
+			Result<ScopedBuffer> bytes = FileSystem::ReadBinary(filePath);
+			if (bytes.IsError())
+			{
+				context.Error = bytes.GetError();
+				return FileSystem::Exists(filePath) ? cgltf_result_io_error : cgltf_result_file_not_found;
+			}
+			const size_t wanted = *size != 0 ? static_cast<size_t>(*size) : static_cast<size_t>(bytes->Size());
+			if (bytes->Size() < wanted)
+			{
+				context.Error = fmt::format("'{}' has {} bytes, {} are needed", path, bytes->Size(), wanted);
+				return cgltf_result_io_error;
+			}
+
+			void* memory = std::malloc(std::max<size_t>(wanted, 1));
+			if (!memory)
+				return cgltf_result_out_of_memory;
+			if (wanted > 0)
+				std::memcpy(memory, bytes->Data(), wanted);
+			*size = wanted;
+			*data = memory;
+			return cgltf_result_success;
+		}
+
+		void ReleaseFile(const cgltf_memory_options*, const cgltf_file_options*, void* data)
+		{
+			std::free(data);
+		}
+
+		std::string_view ResultToString(cgltf_result result)
+		{
+			switch (result)
+			{
+				case cgltf_result_success: return "success";
+				case cgltf_result_data_too_short: return "the data is too short";
+				case cgltf_result_unknown_format: return "unknown format";
+				case cgltf_result_invalid_json: return "invalid JSON";
+				case cgltf_result_invalid_gltf: return "invalid glTF";
+				case cgltf_result_invalid_options: return "invalid options";
+				case cgltf_result_file_not_found: return "file not found";
+				case cgltf_result_io_error: return "I/O error";
+				case cgltf_result_out_of_memory: return "out of memory";
+				case cgltf_result_legacy_gltf: return "glTF 1.0 files are not supported";
+				default: return "unknown error";
+			}
+		}
+
+	}
+
+	GltfDocument::~GltfDocument()
+	{
+		cgltf_free(m_Data);
+	}
+
+	Result<Ref<GltfDocument>> GltfDocument::Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot)
+	{
+		MP_PROFILE_FUNCTION();
+
+		Ref<GltfDocument> document = CreateRef<GltfDocument>(PrivateTag());
+		document->m_Path = path.lexically_normal();
+		document->m_AllowedRoot = allowedRoot.empty() ? std::filesystem::path() : allowedRoot.lexically_normal();
+
+		ReadContext readContext;
+		readContext.AllowedRoot = document->m_AllowedRoot;
+		readContext.MainPath = document->m_Path;
+		readContext.Dependencies = &document->m_Dependencies;
+
+		cgltf_options options = {};
+		options.file.read = &ReadFile;
+		options.file.release = &ReleaseFile;
+		options.file.user_data = &readContext;
+
+		const std::string utf8Path = FileSystem::ToUTF8(document->m_Path);
+		const auto fail = [&](std::string_view stage, cgltf_result result) {
+			const std::string detail = readContext.Error.empty() ? std::string() : fmt::format(" ({})", readContext.Error);
+			return Error("{}: {}{}", stage, ResultToString(result), detail);
+		};
+
+		cgltf_result result = cgltf_parse_file(&options, utf8Path.c_str(), &document->m_Data);
+		if (result != cgltf_result_success)
+			return fail("parsing failed", result);
+		result = cgltf_load_buffers(&options, document->m_Data, utf8Path.c_str());
+		if (result != cgltf_result_success)
+			return fail("loading buffers failed", result);
+		result = cgltf_validate(document->m_Data);
+		if (result != cgltf_result_success)
+			return fail("validation failed", result);
+
+		const cgltf_data& data = *document->m_Data;
+		std::vector<std::string> unsupported;
+		for (cgltf_size i = 0; i < data.extensions_required_count; i++)
+		{
+			const std::string_view extension = data.extensions_required[i] ? data.extensions_required[i] : "";
+			if (std::find(std::begin(s_SupportedRequiredExtensions), std::end(s_SupportedRequiredExtensions), extension) == std::end(s_SupportedRequiredExtensions))
+				unsupported.emplace_back(extension);
+		}
+		if (!unsupported.empty())
+			return Error("the file requires unsupported extensions: {}", fmt::join(unsupported, ", "));
+
+		for (cgltf_size i = 0; i < data.accessors_count; i++)
+		{
+			if (Result<void> aligned = GltfAccessors::CheckAlignment(data.accessors[i]); aligned.IsError())
+				return Error("accessor {}: {}", i, aligned.GetError());
+		}
+
+		document->ComputeTextureColorSpaces();
+		return document;
+	}
+
+	std::string GltfDocument::DecodeName(const char* name)
+	{
+		if (!name)
+			return {};
+		std::string text(name);
+		text.resize(cgltf_decode_string(text.data()));
+		return text;
+	}
+
+	Result<std::vector<uint8_t>> GltfDocument::ReadImage(const cgltf_texture& texture, std::vector<std::filesystem::path>& dependencies) const
+	{
+		const cgltf_image* image = texture.image;
+		if (!image)
+		{
+			if (texture.has_basisu || texture.has_webp)
+				return Error("only a KHR_texture_basisu or EXT_texture_webp image is given; those formats are not supported");
+			return Error("the texture has no image");
+		}
+
+		if (image->buffer_view)
+		{
+			const uint8_t* bytes = cgltf_buffer_view_data(image->buffer_view);
+			if (!bytes)
+				return Error("the image's buffer is not loaded");
+			return std::vector<uint8_t>(bytes, bytes + image->buffer_view->size);
+		}
+		if (!image->uri)
+			return Error("the image has neither a bufferView nor a uri");
+
+		const std::string_view uri = image->uri;
+		if (uri.starts_with("data:"))
+		{
+			const size_t comma = uri.find(',');
+			if (comma == std::string_view::npos)
+				return Error("malformed data URI");
+			const std::string_view header = uri.substr(5, comma - 5);
+			if (!header.ends_with(";base64"))
+				return Error("only base64 data URIs are supported");
+			Result<std::vector<uint8_t>> bytes = Base64::Decode(uri.substr(comma + 1));
+			if (bytes.IsError())
+				return Error("data URI: {}", bytes.GetError());
+			return bytes;
+		}
+
+		std::string decoded(uri);
+		decoded.resize(cgltf_decode_string(decoded.data()));
+		decoded.resize(cgltf_decode_uri(decoded.data()));
+		const size_t colon = decoded.find(':');
+		if (colon != std::string::npos && colon < decoded.find('/'))
+			return Error("image URI '{}': only relative file paths and data URIs are supported", decoded);
+		const std::filesystem::path relative = FileSystem::FromUTF8(decoded);
+		if (decoded.empty() || relative.has_root_path())
+			return Error("image URI '{}' is not a relative path", decoded);
+
+		const std::filesystem::path imagePath = (m_Path.parent_path() / relative).lexically_normal();
+		if (!IsInside(m_AllowedRoot, imagePath))
+			return Error("image '{}' is outside the project", decoded);
+		dependencies.push_back(imagePath);
+
+		Result<ScopedBuffer> bytes = FileSystem::ReadBinary(imagePath);
+		if (bytes.IsError())
+			return Error(bytes.GetError());
+		const std::span<const uint8_t> span = bytes->GetSpan();
+		return std::vector<uint8_t>(span.begin(), span.end());
+	}
+
+	void GltfDocument::ComputeTextureColorSpaces()
+	{
+		const cgltf_data& data = *m_Data;
+		std::vector<int> firstUse(data.textures_count, -1); // -1 unused, 0 linear, 1 sRGB
+		m_TextureUsedBothWays.assign(data.textures_count, false);
+
+		const auto use = [&](const cgltf_texture* texture, bool srgb) {
+			if (!texture)
+				return;
+			const size_t index = cgltf_texture_index(&data, texture);
+			if (firstUse[index] < 0)
+				firstUse[index] = srgb ? 1 : 0;
+			else if ((firstUse[index] == 1) != srgb)
+				m_TextureUsedBothWays[index] = true;
+		};
+
+		for (cgltf_size m = 0; m < data.materials_count; m++)
+		{
+			const cgltf_material& material = data.materials[m];
+			if (material.has_pbr_metallic_roughness)
+			{
+				use(material.pbr_metallic_roughness.base_color_texture.texture, true);
+				use(material.pbr_metallic_roughness.metallic_roughness_texture.texture, false);
+			}
+			else if (material.has_pbr_specular_glossiness)
+				use(material.pbr_specular_glossiness.diffuse_texture.texture, true);
+			use(material.normal_texture.texture, false);
+			use(material.occlusion_texture.texture, false);
+			use(material.emissive_texture.texture, true);
+		}
+
+		m_TextureSrgb.resize(data.textures_count);
+		for (size_t t = 0; t < data.textures_count; t++)
+			m_TextureSrgb[t] = firstUse[t] != 0;
+	}
+
+	std::vector<SubAssetEntry> GltfDocument::BuildSubAssetTable(bool importMaterials) const
+	{
+		const cgltf_data& data = *m_Data;
+		std::vector<SubAssetEntry> entries;
+
+		for (cgltf_size i = 0; i < data.meshes_count; i++)
+		{
+			const std::string key = fmt::format("Mesh{}", i);
+			const std::string name = DecodeName(data.meshes[i].name);
+			entries.push_back({ key, name.empty() ? key : name, AssetType::StaticMesh, 0 });
+		}
+
+		if (importMaterials)
+		{
+			for (cgltf_size i = 0; i < data.materials_count; i++)
+			{
+				const std::string key = fmt::format("Material{}", i);
+				const std::string name = DecodeName(data.materials[i].name);
+				entries.push_back({ key, name.empty() ? key : name, AssetType::Material, 0 });
+			}
+		}
+
+		for (cgltf_size i = 0; i < data.textures_count; i++)
+		{
+			const cgltf_texture& texture = data.textures[i];
+			const std::string key = fmt::format("Texture{}", i);
+			std::string name = DecodeName(texture.name);
+			if (name.empty() && texture.image)
+				name = DecodeName(texture.image->name);
+			if (name.empty())
+				name = key;
+			entries.push_back({ key, name, AssetType::Texture2D, 0 });
+			if (m_TextureUsedBothWays[i])
+				entries.push_back({ GetTextureKey(i, !m_TextureSrgb[i]), name, AssetType::Texture2D, 0 });
+		}
+
+		std::sort(entries.begin(), entries.end(), [](const SubAssetEntry& left, const SubAssetEntry& right) { return left.Key < right.Key; });
+		return entries;
+	}
+
+	std::string GltfDocument::GetTextureKey(size_t index, bool srgb) const
+	{
+		if (index < m_TextureSrgb.size() && m_TextureSrgb[index] != srgb)
+			return fmt::format("Texture{}@{}", index, srgb ? "sRGB" : "Linear");
+		return fmt::format("Texture{}", index);
+	}
+
+}

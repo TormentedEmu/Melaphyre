@@ -1,0 +1,208 @@
+#include "mppch.h"
+#include "AssetImporter.h"
+
+#include "Melaphyre/Asset/AssetPath.h"
+#include "Melaphyre/Asset/Importers/EnvironmentMapImporter.h"
+#include "Melaphyre/Asset/Importers/FontImporter.h"
+#include "Melaphyre/Asset/Importers/GltfImporter.h"
+#include "Melaphyre/Asset/Importers/LuaScriptImporter.h"
+#include "Melaphyre/Asset/Importers/MaterialImporter.h"
+#include "Melaphyre/Asset/Importers/PluginAssemblyImporter.h"
+#include "Melaphyre/Asset/Importers/PrefabImporter.h"
+#include "Melaphyre/Asset/Importers/SceneImporter.h"
+#include "Melaphyre/Asset/Importers/TextureImporter.h"
+
+namespace Melaphyre {
+
+	namespace {
+
+		struct ImporterRegistryData
+		{
+			std::vector<Scope<AssetImporter>> Importers; // registration order
+			std::unordered_map<std::string, const AssetImporter*> ByExtension;
+		};
+
+		ImporterRegistryData& GetData()
+		{
+			static ImporterRegistryData s_Data;
+			return s_Data;
+		}
+
+		void RebuildExtensionIndex(ImporterRegistryData& data)
+		{
+			data.ByExtension.clear();
+			for (const Scope<AssetImporter>& importer : data.Importers)
+			{
+				for (const std::string& extension : importer->GetExtensions())
+					data.ByExtension[extension] = importer.get();
+			}
+		}
+
+	}
+
+	void ImportCache::Store(std::string key, std::shared_ptr<void> value)
+	{
+		std::erase_if(m_Entries, [&](const auto& entry) { return entry.first == key; });
+		if (m_Entries.size() >= MaxEntries)
+			m_Entries.erase(m_Entries.begin());
+		m_Entries.emplace_back(std::move(key), std::move(value));
+	}
+
+	bool ImportContext::HasErrors() const
+	{
+		return std::any_of(Messages.begin(), Messages.end(), [](const ImportMessage& message) { return message.Severity == ImportMessageSeverity::Error; });
+	}
+
+	AssetHandle ImportContext::AllocateHandle()
+	{
+		if (!Handles)
+			return 0;
+		while (true)
+		{
+			const AssetHandle handle = Handles->GeneratePersistent();
+			const bool usedHere = handle == Handle || std::any_of(SubAssets.begin(), SubAssets.end(), [&](const SubAssetEntry& entry) { return entry.Handle == handle; });
+			if (!usedHere && (!IsHandleUsed || !IsHandleUsed(handle)))
+				return handle;
+		}
+	}
+
+	bool ImportContext::IsPathAllowed(const std::filesystem::path& path) const
+	{
+		if (ProjectDirectory.empty())
+			return true;
+		return AssetPath::MakeRelative(ProjectDirectory, path.lexically_normal()).has_value();
+	}
+
+	const ImportSettingsSchema& AssetImporter::GetSettingsSchema() const
+	{
+		static const ImportSettingsSchema s_Empty;
+		return s_Empty;
+	}
+
+	Result<void> AssetImporter::UpdateSubAssets(ImportContext& context) const
+	{
+		context.SubAssets.clear();
+		return {};
+	}
+
+	Result<Ref<Asset>> AssetImporter::RunImport(ImportContext& context) const
+	{
+		try
+		{
+			return Import(context);
+		}
+		catch (const std::bad_alloc&)
+		{
+			return Error("out of memory (the {} importer)", GetName());
+		}
+		catch (const std::exception& exception)
+		{
+			return Error("the {} importer failed: {}", GetName(), exception.what());
+		}
+	}
+
+	Result<void> AssetImporter::RunUpdateSubAssets(ImportContext& context) const
+	{
+		try
+		{
+			return UpdateSubAssets(context);
+		}
+		catch (const std::bad_alloc&)
+		{
+			return Error("out of memory (the {} importer)", GetName());
+		}
+		catch (const std::exception& exception)
+		{
+			return Error("the {} importer failed: {}", GetName(), exception.what());
+		}
+	}
+
+	void AssetImporterRegistry::Register(Scope<AssetImporter> importer)
+	{
+		MP_CORE_ASSERT(importer, "Registering a null importer");
+		ImporterRegistryData& data = GetData();
+		const std::string name(importer->GetName());
+		std::erase_if(data.Importers, [&](const Scope<AssetImporter>& existing) { return existing->GetName() == name; });
+
+		for (const std::string& extension : importer->GetExtensions())
+		{
+			MP_CORE_ASSERT(extension == AssetPath::GetExtension("x" + extension), "Importer extensions are lower-case and start with a dot");
+			if (const auto it = data.ByExtension.find(extension); it != data.ByExtension.end() && it->second->GetName() != name)
+				MP_CORE_WARN("The {} importer takes over '{}' files from the {} importer", name, extension, it->second->GetName());
+		}
+		data.Importers.push_back(std::move(importer));
+		RebuildExtensionIndex(data);
+	}
+
+	bool AssetImporterRegistry::Unregister(std::string_view name)
+	{
+		ImporterRegistryData& data = GetData();
+		const size_t removed = std::erase_if(data.Importers, [&](const Scope<AssetImporter>& importer) { return importer->GetName() == name; });
+		RebuildExtensionIndex(data);
+		return removed > 0;
+	}
+
+	void AssetImporterRegistry::RegisterBuiltinImporters()
+	{
+		Register(CreateScope<TextureImporter>());
+		Register(CreateScope<EnvironmentMapImporter>());
+		Register(CreateScope<GltfImporter>());
+		Register(CreateScope<MaterialImporter>());
+		Register(CreateScope<FontImporter>());
+		Register(CreateScope<LuaScriptImporter>());
+		Register(CreateScope<SceneImporter>());
+		Register(CreateScope<PrefabImporter>());
+		Register(CreateScope<PluginAssemblyImporter>());
+	}
+
+	void AssetImporterRegistry::Clear()
+	{
+		ImporterRegistryData& data = GetData();
+		data.Importers.clear();
+		data.ByExtension.clear();
+	}
+
+	const AssetImporter* AssetImporterRegistry::FindByName(std::string_view name)
+	{
+		for (const Scope<AssetImporter>& importer : GetData().Importers)
+		{
+			if (importer->GetName() == name)
+				return importer.get();
+		}
+		return nullptr;
+	}
+
+	const AssetImporter* AssetImporterRegistry::FindByExtension(std::string_view extension)
+	{
+		const ImporterRegistryData& data = GetData();
+		const auto it = data.ByExtension.find(std::string(extension));
+		return it != data.ByExtension.end() ? it->second : nullptr;
+	}
+
+	const AssetImporter* AssetImporterRegistry::FindByType(AssetType type)
+	{
+		for (const Scope<AssetImporter>& importer : GetData().Importers)
+		{
+			if (importer->GetAssetType() == type)
+				return importer.get();
+		}
+		return nullptr;
+	}
+
+	const AssetImporter* AssetImporterRegistry::FindForFile(std::string_view path, AssetType type)
+	{
+		const AssetImporter* importer = FindByExtension(AssetPath::GetExtension(path));
+		if (importer && (type == AssetType::None || importer->GetAssetType() == type))
+			return importer;
+		return type == AssetType::None ? nullptr : FindByType(type);
+	}
+
+	std::vector<const AssetImporter*> AssetImporterRegistry::GetAll()
+	{
+		std::vector<const AssetImporter*> importers;
+		for (const Scope<AssetImporter>& importer : GetData().Importers)
+			importers.push_back(importer.get());
+		return importers;
+	}
+
+}

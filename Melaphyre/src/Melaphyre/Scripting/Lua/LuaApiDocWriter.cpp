@@ -180,8 +180,8 @@ namespace Melaphyre {
 					default: break;
 				}
 			}
-			// Component classes and Behaviour are not globals.
-			const bool global = type.Kind == LuaApiTypeKind::Class && type.Name != "Behaviour" && type.Name != "Collision";
+			// Component classes, table shapes and Behaviour are not globals.
+			const bool global = type.Kind == LuaApiTypeKind::Class && type.Name != "Behaviour";
 			out += global ? fmt::format("{} = {{}}\n\n", type.Name) : fmt::format("local {} = {{}}\n\n", type.Name);
 
 			for (const LuaApiMember* member : members)
@@ -289,6 +289,7 @@ namespace Melaphyre {
 				case LuaApiTypeKind::Class: return "class";
 				case LuaApiTypeKind::Enum: return "enum";
 				case LuaApiTypeKind::Component: return "component";
+				case LuaApiTypeKind::Table: return "table";
 			}
 			return "";
 		}
@@ -318,7 +319,8 @@ namespace Melaphyre {
 					}
 					WriteClass(out, registry, type);
 					break;
-				case LuaApiTypeKind::Class: WriteClass(out, registry, type); break;
+				case LuaApiTypeKind::Class:
+				case LuaApiTypeKind::Table: WriteClass(out, registry, type); break;
 			}
 		}
 		while (out.ends_with("\n\n"))

@@ -128,7 +128,7 @@ namespace Melaphyre {
 		AddCallback(binder, "OnTriggerStay", "(other: Entity)", "Called every physics step while another collider is inside a trigger.");
 		AddCallback(binder, "OnTriggerExit", "(other: Entity)", "Called when another collider leaves a trigger.");
 
-		binder.GetRegistry().AddType("Collision", LuaApiTypeKind::Class, "The table passed to OnCollisionEnter/Stay/Exit (a new table per call).");
+		binder.GetRegistry().AddType("Collision", LuaApiTypeKind::Table, "The table passed to OnCollisionEnter/Stay/Exit (a new table per call).");
 		binder.RecordMember("Collision", "entity", LuaApiKind::Field, {}, "Entity", "The other entity.", true);
 		binder.RecordMember("Collision", "point", LuaApiKind::Field, {}, "Vec3", "A world-space contact point.", true);
 		binder.RecordMember("Collision", "normal", LuaApiKind::Field, {}, "Vec3", "The contact normal, pointing away from the other entity.", true);

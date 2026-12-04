@@ -1,6 +1,8 @@
 #include "mppch.h"
 #include "LuaApiBinder.h"
 
+#include "Melaphyre/Scripting/Lua/Bindings/LuaComponentProxy.h"
+
 namespace Melaphyre {
 
 	namespace {
@@ -358,6 +360,17 @@ namespace Melaphyre {
 		const std::string key(name);
 		lua_getglobal(GetState(), key.c_str());
 		m_Context.SetSandboxGlobal(key.c_str());
+	}
+
+	std::string LuaApiBinder::GetComponentTypeName(std::string_view component)
+	{
+		const LuaApiType* type = GetRegistry().FindType(component);
+		return type && type->Kind != LuaApiTypeKind::Component ? fmt::format("{}Component", component) : std::string(component);
+	}
+
+	void LuaApiBinder::StoreComponentMethod(std::string_view component, std::string_view name)
+	{
+		SetComponentMethod(GetState(), component, name);
 	}
 
 }

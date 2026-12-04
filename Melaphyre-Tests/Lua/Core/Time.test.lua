@@ -21,6 +21,17 @@ describe("Time", function()
 		Time.timeScale = 1
 	end)
 
+	it("keeps unscaled time running while the time scale is 0", function()
+		local scaled, unscaled = Time.time, Time.unscaledTime
+		Time.timeScale = 0
+		Test.StepFrames(6)
+		expect(Time.time):toBeNear(scaled, 1e-9)
+		expect(Time.deltaTime):toBe(0)
+		expect(Time.unscaledDeltaTime):toBeNear(1 / 60)
+		expect(Time.unscaledTime - unscaled):toBeNear(6 / 60, 1e-6)
+		Time.timeScale = 1
+	end)
+
 	it("rejects invalid time scales and writes to read-only values", function()
 		expect(function() Time.timeScale = -1 end):toFail("between 0 and 100")
 		expect(function() Time.timeScale = "fast" end):toFail()

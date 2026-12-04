@@ -16,8 +16,14 @@ namespace Melaphyre {
 	void RegisterEntityBindings(LuaApiBinder& binder);      // Entity, Asset
 	void RegisterTransformBindings(LuaApiBinder& binder);   // Transform
 	void RegisterSceneBindings(LuaApiBinder& binder);       // Scene
+	void RegisterCameraBindings(LuaApiBinder& binder);      // Camera, Ray (before the components: CameraComponent)
 	void RegisterComponentBindings(LuaApiBinder& binder);   // generic component proxies from reflection
 	void RegisterBehaviourBindings(LuaApiBinder& binder);   // Behaviour methods, Coroutine
 	void RegisterApplicationBindings(LuaApiBinder& binder); // Application, Prefs
+	void RegisterScreenBindings(LuaApiBinder& binder);      // Screen
+	void RegisterPhysicsBindings(LuaApiBinder& binder);     // Physics, RaycastHit
+	void RegisterAudioBindings(LuaApiBinder& binder);       // Audio
+	void RegisterAssetBindings(LuaApiBinder& binder);       // Assets
+	void RegisterMaterialBindings(LuaApiBinder& binder);    // Material, Assets.CreateMaterial, MeshRenderer material slots
 
 }

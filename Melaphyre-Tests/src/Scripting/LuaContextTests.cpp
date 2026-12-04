@@ -114,7 +114,7 @@ TEST_SUITE("Scripting")
 		{
 			if (type.Kind == LuaApiTypeKind::Namespace || type.Kind == LuaApiTypeKind::Enum)
 				expected.insert(type.Name);
-			else if (type.Kind == LuaApiTypeKind::Class && type.Name != "Behaviour" && type.Name != "Collision")
+			else if (type.Kind == LuaApiTypeKind::Class && type.Name != "Behaviour")
 				expected.insert(type.Name);
 		}
 		for (const LuaApiMember& member : context->GetApiRegistry().GetMembers())

@@ -73,8 +73,8 @@ namespace Melaphyre {
 			.Property("deltaTime", "number", "Scaled seconds since the last frame; the fixed step inside OnFixedUpdate.", &DeltaTime)
 			.Property("fixedDeltaTime", "number", "The fixed timestep of OnFixedUpdate and physics.", &FixedDeltaTime)
 			.Property("time", "number", "Scaled seconds since the scene started playing.", &CurrentTime)
-			.Property("unscaledTime", "number", "Seconds since the scene started, ignoring timeScale (stops while timeScale is 0).", &UnscaledTime)
-			.Property("unscaledDeltaTime", "number", "This frame's seconds ignoring timeScale (0 while timeScale is 0).", &UnscaledDeltaTime)
+			.Property("unscaledTime", "number", "Seconds since the scene started, ignoring timeScale (keeps running while timeScale is 0, for pause menus).", &UnscaledTime)
+			.Property("unscaledDeltaTime", "number", "This frame's seconds ignoring timeScale (also while timeScale is 0).", &UnscaledDeltaTime)
 			.Property("frameCount", "integer", "Frames run since the scene started (the first frame is 1).", &FrameCount)
 			.Property("timeScale", "number", "Multiplier of game time: 0 pauses gameplay, 0.5 is slow motion (0 to 100).", &GetTimeScale, &SetTimeScale);
 	}

@@ -351,3 +351,14 @@ changes.
   bound separately.
 - **Euler angles have a singularity at ±90° about Y** (`Quat.Euler(0, 90, 0).eulerAngles` is
   `(-180, 90, 180)`, the same rotation): compare rotations (`Quat.Angle`), not Euler triples.
+- **A Lua namespace named like a component** (`Camera`) collides with the component's Lua type in the
+  API registry and the annotations unless it is registered before `RegisterComponentBindings`; the
+  component is then documented as `<Name>Component` (like `Transform`).
+- **`AssetManagerBase::ResolveReference(text, type)` fails for an asset of another type** instead of
+  returning it: resolve again without a type to report "expects a Texture2D (got a StaticMesh)"
+  rather than "not found" (`ResolveAssetArgument` does).
+- **Removing a memory asset sends `AssetEvent::Removed`** and its type is gone by then: listeners must
+  recognise their own assets (`AssetScriptProvider` rebuilt the script definitions for every material
+  a Play session removed when it treated each removal as a script change).
+- **doctest's `--test-case` filter splits at commas**: select test names that contain commas with
+  wildcards (`--test-case="*Scene.Load finds*"`).

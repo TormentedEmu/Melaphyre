@@ -152,6 +152,85 @@ per scene; names are case-exact on every platform, and a wrong case gets a "did 
   console) and updates its properties in the Inspector, together with every script that requires
   it. A scene that is playing keeps the version it started with; the change applies at the next
   Play.
+- **Time.** `Time.deltaTime` and `Time.time` follow `Time.timeScale`; `Time.unscaledDeltaTime` and
+  `Time.unscaledTime` keep running while it is 0 (pause menus, UI animation).
+
+## Physics queries
+
+```lua
+local hit = Physics.Raycast(origin, direction, 100, "Enemies")   -- RaycastHit or nil
+if hit then
+	print(hit.entity.name, hit.point, hit.normal, hit.distance, hit.body.name)
+end
+for _, h in ipairs(Physics.RaycastAll(origin, direction)) do end  -- nearest first
+local near = Physics.OverlapSphere(position, 3, { "Default", "Enemies" })   -- Entity[]
+local ground = Physics.RaycastPlane(ray.origin, ray.direction)   -- Vec3 on y = 0, or nil
+```
+
+- `RaycastHit` is a new table per hit: `entity` (whose collider was hit), `body` (the entity of
+  its Rigidbody, or `entity` for static colliders), `point`, `normal`, `distance`.
+- Layer masks: an integer bit mask (bit i = layer i, `-1` = all), a layer name from the project's
+  physics settings, or an array of names; default all layers. `Physics.GetLayerMask("A", "B")`,
+  `Physics.NameToLayer(name)`, `Physics.LayerToName(index)`; `entity.layer` is the index.
+- Colliders created or moved this frame are found from the next fixed step (like Unity without
+  `autoSyncTransforms`). Rays that start inside a collider do not hit it. Degenerate queries (zero
+  direction, non-positive distance or radius) find nothing. Triggers count unless
+  `Physics.queriesHitTriggers` is false.
+- `Physics.RaycastPlane` is plain geometry (no colliders): useful for "the point on the ground under
+  the mouse".
+
+## Camera and screen
+
+Screen points are **pixels from the top-left corner** of the view the game draws into (the window, or
+the editor's Game view), y pointing down: the same pixels as `Input.mousePosition`. Depth is the
+distance in front of the camera along its forward axis (-Z).
+
+```lua
+local ray = Camera.ScreenToWorldRay(Input.mousePosition)          -- { origin, direction } or nil
+local hit = ray and Physics.Raycast(ray.origin, ray.direction)
+local screen = Camera.WorldToScreenPoint(enemy.transform.position) -- Vec3(x, y, depth) or nil
+local world = Camera.ScreenToWorldPoint(Vec3(Screen.width / 2, Screen.height / 2, 10))
+```
+
+- `Camera.main` is the **entity** of the active primary camera with the highest depth (nil if none);
+  its settings are `Camera.main:GetComponent("Camera")` (documented as `CameraComponent`).
+- The conversions take an optional camera entity and return nil without a camera or while the view
+  has no area (a minimized window). Cameras ignore their scale.
+- `Screen.width`/`Screen.height` come from the host (in tests and headless runs: the project's player
+  resolution). `Screen.cursorVisible` and `Screen.cursorLockMode` (`"None"`, `"Locked"` for mouse
+  look, `"Confined"`) are requests to the host; they last across scene switches.
+
+## Materials
+
+Every material reference reaches Lua as a `Material` with all PBR properties (`baseColor`,
+`metallic`, `roughness`, texture slots and their UV sets, `normalScale`, `occlusionStrength`,
+`emissive`, `emissiveIntensity`, `alphaMode`, `alphaCutoff`, `doubleSided`, `tiling`, `offset`,
+`uvRotation`): `MeshRenderer.materials`, script properties of type `Material`, `Assets.Load`.
+
+```lua
+local renderer = self.entity:GetComponent("MeshRenderer")
+renderer:GetMaterialInstance().baseColor = Color(1, 0, 0)      -- this renderer only
+local shared = renderer:GetMaterial(1)                         -- what slot 1 shows (maybe nil)
+local glow = Assets.CreateMaterial({ emissive = Color(0, 1, 1), emissiveIntensity = 5 })
+renderer:SetMaterial(1, glow)                                  -- or a path: "Assets/Materials/Red.mat"
+```
+
+- **Project and built-in materials are read-only from scripts**, so Play mode never changes the
+  project's files. Change a copy: `renderer:GetMaterialInstance(slot)` (Unity's `renderer.material`:
+  made once per renderer slot from what the slot shows, the default material for an empty slot, and
+  assigned to it) or `Assets.CreateMaterial(material or table)`.
+- Copies belong to the playing scene and are removed when it stops. Every change is visible to the
+  renderer at once (the asset's version is bumped). Slots are 1-based, one per submesh.
+- Invalid values (out-of-range numbers, a mesh where a texture belongs, unknown alpha modes) raise
+  errors naming the property and leave the material unchanged.
+
+## Switching scenes
+
+`Scene.Load("Assets/Scenes/Level2.scene")` (or a scene name such as `"Level2"`, an id or an Asset)
+asks the host to switch scenes at the end of the frame: the current scene stops (`OnDisable`,
+`OnDestroy`) and the new one starts. The runtime player and the editor's Play mode provide the host;
+elsewhere (tests, tools) the call raises "no scene host is installed". `Audio.masterVolume`, the
+cursor requests and `Application.targetFrameRate` survive scene switches.
 
 ## API reference
 
@@ -373,8 +452,8 @@ Frame timing of the running scene (seconds).
 | `deltaTime` | property (read-only) | `number` | Scaled seconds since the last frame; the fixed step inside OnFixedUpdate. |
 | `fixedDeltaTime` | property (read-only) | `number` | The fixed timestep of OnFixedUpdate and physics. |
 | `time` | property (read-only) | `number` | Scaled seconds since the scene started playing. |
-| `unscaledTime` | property (read-only) | `number` | Seconds since the scene started, ignoring timeScale (stops while timeScale is 0). |
-| `unscaledDeltaTime` | property (read-only) | `number` | This frame's seconds ignoring timeScale (0 while timeScale is 0). |
+| `unscaledTime` | property (read-only) | `number` | Seconds since the scene started, ignoring timeScale (keeps running while timeScale is 0, for pause menus). |
+| `unscaledDeltaTime` | property (read-only) | `number` | This frame's seconds ignoring timeScale (also while timeScale is 0). |
 | `frameCount` | property (read-only) | `integer` | Frames run since the scene started (the first frame is 1). |
 | `timeScale` | property | `number` | Multiplier of game time: 0 pauses gameplay, 0.5 is slow motion (0 to 100). |
 
@@ -475,8 +554,9 @@ A reference to an asset (from component fields and script properties).
 |--------|------|-------------------|-------------|
 | `id` | property (read-only) | `string` | The asset handle as a decimal string. |
 | `type` | property (read-only) | `string` | The asset type ("Prefab", "Material", "LuaScript", ...). |
+| `path` | property (read-only) | `string` | The asset path ("Assets/Prefabs/Crate.prefab", "Builtin/Cube", "Assets/Models/Crate.glb#Mesh0"); empty for assets made at run time. |
 | `isValid` | property (read-only) | `boolean` | False for the empty reference. |
-| `__eq` | operator | `__eq(other: Asset): boolean` | True for the same asset. |
+| `__eq` | operator | `__eq(other: Asset\|Material): boolean` | True for the same asset. |
 | `__tostring` | operator | `__tostring(): string` | Text such as "Asset(Prefab, 1234)". |
 
 ### Transform (class)
@@ -521,6 +601,27 @@ The running scene: create, find and destroy entities.
 | `FindEntitiesWithTag` | function | `Scene.FindEntitiesWithTag(tag: string): Entity[]` | Every entity with the tag, in hierarchy order. |
 | `GetEntityByID` | function | `Scene.GetEntityByID(id: string): Entity\|nil` | The entity with the ID (a decimal string, see Entity.id). |
 | `GetRootEntities` | function | `Scene.GetRootEntities(): Entity[]` | The entities without a parent, in order. |
+| `Load` | function | `Scene.Load(scene: string\|Asset)` | Switches to another scene (a path such as "Assets/Scenes/Level2.scene", a scene name such as "Level2", an id or an Asset) at the end of the frame; this scene stops (OnDisable, OnDestroy) and the new one starts. The last request of a frame wins. |
+
+### Ray (table)
+
+A ray in world space (a new table per call).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `origin` | field | `Vec3` | Where the ray starts (on the camera's near plane). |
+| `direction` | field | `Vec3` | The ray's direction (unit length). |
+
+### Camera (namespace)
+
+The main camera and conversions between screen pixels (from the top-left corner of the view, like Input.mousePosition) and world space. The Camera component itself is CameraComponent.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `main` | property (read-only) | `Entity\|nil` | The entity of the camera that renders the game (the active primary camera with the highest depth), or nil. |
+| `ScreenToWorldRay` | function | `Camera.ScreenToWorldRay(screenPoint: Vec2\|Vec3, camera?: Entity): Ray\|nil` | The ray from the camera through a screen point (Unity's ScreenPointToRay), for Physics.Raycast(ray.origin, ray.direction). camera: an Entity with a Camera component; default Camera.main. nil when there is no camera or the screen has no area. |
+| `WorldToScreenPoint` | function | `Camera.WorldToScreenPoint(worldPoint: Vec3, camera?: Entity): Vec3\|nil` | The screen position of a world point: x and y in pixels, z = its distance in front of the camera (negative behind it). camera: an Entity with a Camera component; default Camera.main. nil when there is no camera or the screen has no area. |
+| `ScreenToWorldPoint` | function | `Camera.ScreenToWorldPoint(screenPoint: Vec3, camera?: Entity): Vec3\|nil` | The world point under the pixel (x, y) at depth z in front of the camera. camera: an Entity with a Camera component; default Camera.main. nil when there is no camera or the screen has no area. |
 
 ### TransformComponent (component)
 
@@ -532,7 +633,7 @@ Position, rotation and scale relative to the parent.
 | `rotation` | property | `Vec3` | Euler angles in degrees (X, then Y, then Z about the parent's axes). |
 | `scale` | property | `Vec3` | Scale (Scale). |
 
-### Camera (component)
+### CameraComponent (component)
 
 Renders the scene; the active primary camera with the highest depth drives the Game view.
 
@@ -572,9 +673,12 @@ Draws a mesh with one material per submesh.
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `mesh` | property | `Asset\|nil` | Mesh (Mesh). |
-| `materials` | property | `(Asset\|nil)[]` | Materials (Materials). |
+| `materials` | property | `(Material\|nil)[]` | Materials (Materials). |
 | `castShadows` | property | `boolean` | Cast Shadows (CastShadows). |
 | `receiveShadows` | property | `boolean` | Receive Shadows (ReceiveShadows). |
+| `GetMaterial` | method | `MeshRenderer:GetMaterial(slot?: integer): Material\|nil` | The material of a slot (1 = first submesh, the default), shared with everything that uses it; nil for an empty slot (drawn with the default material). |
+| `GetMaterialInstance` | method | `MeshRenderer:GetMaterialInstance(slot?: integer): Material` | This renderer's own copy of a slot's material (Unity's renderer.material): made on first use from the slot's material (or the default material) and assigned to the slot, so changes affect only this renderer. |
+| `SetMaterial` | method | `MeshRenderer:SetMaterial(slot: integer, material: Material\|string\|nil)` | Assigns a material (a Material, an asset path or id) to a slot; nil empties it (the default material). |
 
 ### SkyLight (component)
 
@@ -782,7 +886,7 @@ A script instance (self in the lifecycle callbacks): the class table returned by
 | `OnTriggerStay` | callback | `Behaviour.OnTriggerStay(other: Entity)` | Called every physics step while another collider is inside a trigger. |
 | `OnTriggerExit` | callback | `Behaviour.OnTriggerExit(other: Entity)` | Called when another collider leaves a trigger. |
 
-### Collision (class)
+### Collision (table)
 
 The table passed to OnCollisionEnter/Stay/Exit (a new table per call).
 
@@ -813,6 +917,8 @@ The application running the scene.
 | `isEditor` | property (read-only) | `boolean` | True inside the editor (Play mode), false in an exported game. |
 | `platform` | property (read-only) | `"Windows"\|"Linux"\|"macOS"` | The operating system. |
 | `isPlaying` | property (read-only) | `boolean` | True while the scene is playing. |
+| `version` | property (read-only) | `string` | The version of the Melaphyre engine running the game ("major.minor.patch"). |
+| `targetFrameRate` | property | `integer` | Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes. |
 | `Quit` | function | `Application.Quit()` | Asks the host to quit: an exported game closes, the editor leaves Play mode. |
 
 ### Prefs (namespace)
@@ -831,5 +937,103 @@ Strings, numbers and booleans that persist between runs, per project (Unity's Pl
 | `DeleteKey` | function | `Prefs.DeleteKey(key: string)` | Removes the value stored under key. |
 | `DeleteAll` | function | `Prefs.DeleteAll()` | Removes every stored value. |
 | `Save` | function | `Prefs.Save()` | Writes the values to disk now. |
+
+### Screen (namespace)
+
+The view the game draws into (the window, or the editor's Game view) and the mouse cursor.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `width` | property (read-only) | `integer` | Width of the view in pixels (0 while it has no area, for example when minimized). |
+| `height` | property (read-only) | `integer` | Height of the view in pixels. |
+| `cursorVisible` | property | `boolean` | Whether the mouse cursor is shown over the view (Unity's Cursor.visible). |
+| `cursorLockMode` | property | `"None"\|"Locked"\|"Confined"` | None: the cursor moves freely; Locked: it stays at the centre and Input.mouseDelta keeps reporting movement (mouse look); Confined: it cannot leave the view. |
+
+### RaycastHit (table)
+
+What a physics query hit (a new table per hit).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `entity` | field | `Entity` | The entity whose collider was hit. |
+| `body` | field | `Entity` | The entity that owns the collider's body: its Rigidbody (or CharacterController) entity, else entity itself. |
+| `point` | field | `Vec3` | The world-space point where the ray (or the sphere) touched the collider. |
+| `normal` | field | `Vec3` | The surface normal at point (unit length). |
+| `distance` | field | `number` | Distance from the origin along the direction. |
+
+### Physics (namespace)
+
+Queries and world settings of the running scene's physics. Colliders added or moved this frame are found from the next fixed step.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `Raycast` | function | `Physics.Raycast(origin: Vec3, direction: Vec3, maxDistance?: number, layerMask?: integer\|string\|string[]): RaycastHit\|nil` | The closest collider along the ray (maxDistance defaults to unlimited), or nil. Rays starting inside a collider do not hit it; triggers count unless queriesHitTriggers is false. layerMask: an integer bit mask (bit i = layer i, -1 = all), a layer name or an array of layer names; default all layers. |
+| `RaycastAll` | function | `Physics.RaycastAll(origin: Vec3, direction: Vec3, maxDistance?: number, layerMask?: integer\|string\|string[]): RaycastHit[]` | Every collider along the ray (the closest hit of each body), nearest first. |
+| `SphereCast` | function | `Physics.SphereCast(origin: Vec3, radius: number, direction: Vec3, maxDistance?: number, layerMask?: integer\|string\|string[]): RaycastHit\|nil` | The first collider a sphere moving along the ray touches (colliders it overlaps at the start are ignored), or nil. |
+| `OverlapSphere` | function | `Physics.OverlapSphere(center: Vec3, radius: number, layerMask?: integer\|string\|string[]): Entity[]` | The entities whose colliders overlap the sphere, each once, in a fixed order. |
+| `OverlapBox` | function | `Physics.OverlapBox(center: Vec3, halfExtents: Vec3, rotation?: Quat, layerMask?: integer\|string\|string[]): Entity[]` | The entities whose colliders overlap the (rotated) box, each once, in a fixed order. |
+| `RaycastPlane` | function | `Physics.RaycastPlane(origin: Vec3, direction: Vec3, planeNormal?: Vec3, planePoint?: Vec3): Vec3\|nil, number\|nil` | Where the ray meets an infinite plane (default: the ground, normal +Y through the origin) and the distance along the ray; nil when the ray is parallel to the plane or points away from it. Pure geometry: no colliders, no physics needed. |
+| `GetLayerMask` | function | `Physics.GetLayerMask(...: string): integer` | The bit mask of the named layers (layer names come from the project's physics settings). |
+| `NameToLayer` | function | `Physics.NameToLayer(name: string): integer\|nil` | The index (0 to 31) of the layer with that name, or nil. |
+| `LayerToName` | function | `Physics.LayerToName(layer: integer): string\|nil` | The name of a layer (0 to 31), or nil when it has none. |
+| `gravity` | property | `Vec3` | The world's gravity in m/s² (starts as the project's setting). |
+| `queriesHitTriggers` | property | `boolean` | Whether queries report trigger colliders (Unity's Physics.queriesHitTriggers). |
+
+### Audio (namespace)
+
+Sounds owned by the running scene and the master volume. Sounds that follow an entity: AudioSource:PlayOneShot.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `PlayClipAtPoint` | function | `Audio.PlayClipAtPoint(clip: Asset\|string, position: Vec3, volume?: number)` | Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1. |
+| `PlayOneShot` | function | `Audio.PlayOneShot(clip: Asset\|string, volume?: number)` | Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1. |
+| `masterVolume` | property | `number` | Volume of everything the application plays, 0 to 1. It is not reset when the scene changes. |
+
+### Assets (namespace)
+
+The project's assets: find and load them by path ("Assets/Materials/Red.mat", "Builtin/Cube", "Assets/Models/Crate.glb#Mesh0"), id or Asset.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `Find` | function | `Assets.Find(reference: string\|Asset, type?: string): Asset\|Material\|nil` | The asset a path, id or Asset refers to, without loading it; nil when there is none (or it is not of type, e.g. "Prefab"). Materials are returned as Material. |
+| `Load` | function | `Assets.Load(reference: string\|Asset, type?: string): Asset\|Material\|nil` | Like Find, and loads (imports) the asset now; nil when it does not exist or fails to load (the reason is logged). |
+| `CreateMaterial` | function | `Assets.CreateMaterial(properties?: table\|Material): Material` | A new material owned by the running scene (removed when it stops): a copy of a Material, or the defaults with the given properties ({ baseColor = Color(1, 0, 0), metallic = 0.5, name = "Red" }). |
+
+### Material (class)
+
+A material asset and its PBR properties (metallic-roughness). Project and built-in materials are read-only from scripts; change a copy from renderer:GetMaterialInstance() or Assets.CreateMaterial(). Every change is seen by the renderer at once.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `id` | property (read-only) | `string` | The asset handle as a decimal string. |
+| `name` | property (read-only) | `string` | The material's name. |
+| `path` | property (read-only) | `string` | The asset path ("Assets/Materials/Red.mat", "Builtin/DefaultMaterial"); empty for materials made at run time. |
+| `isValid` | property (read-only) | `boolean` | False once the material no longer exists. |
+| `isReadOnly` | property (read-only) | `boolean` | True for project and built-in materials (scripts change copies). |
+| `baseColor` | property | `Color` | Base colour (sRGB like every Color; alpha is the opacity for Mask and Blend). |
+| `baseColorMap` | property | `Asset\|nil` | Base colour texture (Texture2D) multiplied with baseColor, or nil. |
+| `baseColorMapUVSet` | property | `integer` | UV set (0 or 1) baseColorMap samples. |
+| `metallic` | property | `number` | Metalness, 0 to 1. |
+| `roughness` | property | `number` | Roughness, 0 (mirror) to 1 (matte). |
+| `metallicRoughnessMap` | property | `Asset\|nil` | Texture with roughness in G and metalness in B, or nil. |
+| `metallicRoughnessMapUVSet` | property | `integer` | UV set (0 or 1) metallicRoughnessMap samples. |
+| `normalMap` | property | `Asset\|nil` | Tangent-space normal map, or nil. |
+| `normalMapUVSet` | property | `integer` | UV set (0 or 1) normalMap samples. |
+| `normalScale` | property | `number` | Strength of the normal map, -100 to 100. |
+| `occlusionMap` | property | `Asset\|nil` | Ambient occlusion texture (R channel), or nil. |
+| `occlusionMapUVSet` | property | `integer` | UV set (0 or 1) occlusionMap samples. |
+| `occlusionStrength` | property | `number` | Strength of the occlusion map, 0 to 1. |
+| `emissive` | property | `Color` | Emitted colour (sRGB; alpha is ignored). |
+| `emissiveIntensity` | property | `number` | Multiplier of the emitted colour, 0 to 1000000 (above 1 for HDR glow). |
+| `emissiveMap` | property | `Asset\|nil` | Emission texture multiplied with emissive, or nil. |
+| `emissiveMapUVSet` | property | `integer` | UV set (0 or 1) emissiveMap samples. |
+| `alphaMode` | property | `"Opaque"\|"Mask"\|"Blend"` | How alpha is used: Opaque ignores it, Mask cuts pixels below alphaCutoff, Blend is transparent. |
+| `alphaCutoff` | property | `number` | Alpha below which Mask materials discard pixels, 0 to 1. |
+| `doubleSided` | property | `boolean` | Draw back faces too. |
+| `tiling` | property | `Vec2` | UV scale of every texture. |
+| `offset` | property | `Vec2` | UV offset of every texture. |
+| `uvRotation` | property | `number` | UV rotation of every texture in degrees (counter-clockwise), -36000 to 36000. |
+| `__eq` | operator | `__eq(other: Material\|Asset): boolean` | True for the same material asset. |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Material('Red', 1234)". |
 
 <!-- END GENERATED API -->

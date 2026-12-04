@@ -14,6 +14,8 @@ namespace Melaphyre {
 	namespace {
 
 		constexpr std::string_view SystemName = "Scripting";
+		constexpr uint32_t DefaultScreenWidth = 1280;
+		constexpr uint32_t DefaultScreenHeight = 720;
 
 		struct ScriptEngineData
 		{
@@ -23,6 +25,11 @@ namespace Melaphyre {
 			std::vector<ScriptBindingModule> BindingModules;
 			std::function<void()> QuitHandler;
 			bool IsEditor = false;
+			std::optional<ScriptScreenSize> ScreenSize;
+			CursorState Cursor;
+			std::function<void(const CursorState&)> CursorHandler;
+			std::function<Result<void>(const SceneLoadRequest&)> SceneLoadHandler;
+			int32_t TargetFrameRate = UncappedFrameRate;
 			ScriptPrefs Prefs;
 			std::optional<std::filesystem::path> PrefsFile;
 			Scope<ScriptDefinitionCache> Definitions;
@@ -160,6 +167,77 @@ namespace Melaphyre {
 	bool ScriptEngine::IsEditor()
 	{
 		return GetData().IsEditor;
+	}
+
+	void ScriptEngine::SetScreenSize(std::optional<ScriptScreenSize> size)
+	{
+		GetData().ScreenSize = size;
+	}
+
+	ScriptScreenSize ScriptEngine::GetScreenSize()
+	{
+		if (const std::optional<ScriptScreenSize>& size = GetData().ScreenSize)
+			return *size;
+		if (const Ref<Project>& project = Project::GetActive())
+		{
+			const PlayerSettings& player = project->GetSettings().Player;
+			return { player.Width, player.Height };
+		}
+		return { DefaultScreenWidth, DefaultScreenHeight };
+	}
+
+	void ScriptEngine::SetCursorHandler(std::function<void(const CursorState&)> handler)
+	{
+		GetData().CursorHandler = std::move(handler);
+	}
+
+	const CursorState& ScriptEngine::GetCursorState()
+	{
+		return GetData().Cursor;
+	}
+
+	void ScriptEngine::RequestCursorState(const CursorState& state)
+	{
+		ScriptEngineData& data = GetData();
+		if (data.Cursor == state)
+			return;
+		data.Cursor = state;
+		if (data.CursorHandler)
+			data.CursorHandler(state);
+	}
+
+	void ScriptEngine::SetSceneLoadHandler(std::function<Result<void>(const SceneLoadRequest&)> handler)
+	{
+		GetData().SceneLoadHandler = std::move(handler);
+	}
+
+	bool ScriptEngine::HasSceneLoadHandler()
+	{
+		return static_cast<bool>(GetData().SceneLoadHandler);
+	}
+
+	Result<void> ScriptEngine::RequestSceneLoad(const SceneLoadRequest& request)
+	{
+		const auto& handler = GetData().SceneLoadHandler;
+		if (!handler)
+			return Error("no scene host is installed (scenes are switched by the runtime player and by the editor in Play mode)");
+		return handler(request);
+	}
+
+	void ScriptEngine::SetTargetFrameRate(int32_t framesPerSecond)
+	{
+		GetData().TargetFrameRate = framesPerSecond;
+	}
+
+	int32_t ScriptEngine::GetTargetFrameRate()
+	{
+		return GetData().TargetFrameRate;
+	}
+
+	void ScriptEngine::ResetHostRequests()
+	{
+		RequestCursorState(CursorState());
+		GetData().TargetFrameRate = UncappedFrameRate;
 	}
 
 	ScriptPrefs& ScriptEngine::GetPrefs()

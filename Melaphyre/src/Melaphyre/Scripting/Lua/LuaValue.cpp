@@ -172,7 +172,7 @@ namespace Melaphyre {
 						return Value::Quat(*rotation);
 					if (const ScriptColor* color = TryGet<ScriptColor>(L, index))
 						return Value::Color4(glm::vec4(color->r, color->g, color->b, color->a));
-					if (const ScriptAsset* asset = TryGet<ScriptAsset>(L, index))
+					if (std::optional<ScriptAsset> asset = ToAssetReference(L, index))
 						return Value::Asset(asset->Handle, asset->Type);
 					if (ScriptEntity* entity = ToScriptEntity(L, index))
 					{
@@ -333,9 +333,9 @@ namespace Melaphyre {
 							return Value::Asset(*handle, type.AssetFilter);
 						return Error("'{}' is not an asset ID", LuaStringView(L, index));
 					}
-					const ScriptAsset* asset = TryGet<ScriptAsset>(L, index);
+					const std::optional<ScriptAsset> asset = ToAssetReference(L, index);
 					if (!asset)
-						return Expected(L, index, "Asset");
+						return Expected(L, index, type.AssetFilter == AssetType::Material ? "Material" : "Asset");
 					if (type.AssetFilter != AssetType::None && asset->Type != AssetType::None && asset->Type != type.AssetFilter)
 						return Error("expected a {} asset, got a {}", AssetTypeToString(type.AssetFilter), AssetTypeToString(asset->Type));
 					return Value::Asset(asset->Handle, type.AssetFilter != AssetType::None ? type.AssetFilter : asset->Type);
@@ -427,7 +427,7 @@ namespace Melaphyre {
 					lua_pushnil(L);
 					return;
 				}
-				sol::stack::push(L, ScriptAsset{ asset.Handle, asset.Type != AssetType::None ? asset.Type : type.AssetFilter });
+				PushAssetReference(L, asset.Handle, asset.Type != AssetType::None ? asset.Type : type.AssetFilter);
 				return;
 			}
 			case ValueType::Array:

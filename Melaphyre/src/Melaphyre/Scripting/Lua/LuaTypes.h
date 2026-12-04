@@ -6,6 +6,7 @@
 
 #include <entt/entt.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -52,6 +53,13 @@ namespace Melaphyre {
 		AssetType Type = AssetType::None;
 	};
 
+	// Lua `Material`: a material asset with its PBR properties. Every material reference reaches Lua
+	// as one (component fields, script properties, Assets.Load).
+	struct ScriptMaterial
+	{
+		AssetHandle Handle = 0;
+	};
+
 	// Return types of bindings, pushed by the customization points below.
 	struct LuaEntityRef
 	{
@@ -76,6 +84,20 @@ namespace Melaphyre {
 
 	// The Entity userdata at `index`, or null when the value is not an Entity.
 	ScriptEntity* ToScriptEntity(lua_State* L, int index);
+
+	// The asset an Asset or Material userdata at `index` refers to (type None when unknown); nullopt
+	// for every other value.
+	std::optional<ScriptAsset> ToAssetReference(lua_State* L, int index);
+
+	// Pushes a reference to `handle`: a Material for material assets, else an Asset; nil for 0. A
+	// `type` of None is looked up in the active asset manager.
+	void PushAssetReference(lua_State* L, AssetHandle handle, AssetType type);
+
+	// The asset an argument names: an Asset or Material, an id string, or a reference text resolved
+	// by the active asset manager (`type` picks a sub-asset of a model file; a reference to an asset of
+	// another type gives that asset, for the caller's type check). nullopt for strings that name
+	// nothing ("0" included); raises for values of other types.
+	std::optional<AssetHandle> ResolveAssetArgument(lua_State* L, int index, AssetType type, std::string_view what);
 
 	int sol_lua_push(sol::types<LuaEntityRef>, lua_State* L, const LuaEntityRef& entity);
 	int sol_lua_push(sol::types<LuaEntityList>, lua_State* L, const LuaEntityList& entities);

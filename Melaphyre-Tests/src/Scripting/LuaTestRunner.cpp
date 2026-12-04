@@ -3,7 +3,9 @@
 #include "Scripting/ScriptingTestUtils.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/SceneAsset.h"
 #include "Melaphyre/Audio/AudioClip.h"
+#include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Reflection/Reflection.h"
@@ -28,6 +30,14 @@ namespace Melaphyre::Tests {
 			uint32_t QuitRequests = 0;
 			uint64_t LogStart = 0;
 			uint64_t NextHandle = 0x7E57000;
+			// Host services the tests drive (Screen, cursor, Scene.Load).
+			uint32_t CursorRequests = 0;
+			CursorState LastCursor;
+			bool SceneHostFails = false;
+			uint32_t SceneLoads = 0;
+			AssetHandle LastSceneLoad = 0;
+			// Memory assets made by Test.Make* helpers, removed after the file.
+			std::vector<AssetHandle> MemoryAssets;
 		};
 
 		// Counts Application.Quit() requests while a file runs.
@@ -46,6 +56,39 @@ namespace Melaphyre::Tests {
 
 			QuitHandlerScope(const QuitHandlerScope&) = delete;
 			QuitHandlerScope& operator=(const QuitHandlerScope&) = delete;
+		};
+
+		// Installs the host handlers of the test run and restores the defaults afterwards, so no state
+		// leaks into other tests (handlers capture the driver).
+		class HostScope
+		{
+		public:
+			explicit HostScope(LuaTestDriver& driver)
+				: m_Driver(driver)
+			{
+				// A fixed screen, whatever the active project says.
+				ScriptEngine::SetScreenSize(ScriptScreenSize{ 800, 600 });
+				auto recordCursor = [&driver](const CursorState& state) {
+					driver.CursorRequests++;
+					driver.LastCursor = state;
+				};
+				ScriptEngine::SetCursorHandler(recordCursor);
+			}
+
+			~HostScope()
+			{
+				ScriptEngine::SetSceneLoadHandler({});
+				ScriptEngine::SetCursorHandler({});
+				ScriptEngine::ResetHostRequests();
+				ScriptEngine::SetScreenSize(std::nullopt);
+				for (AssetHandle handle : m_Driver.MemoryAssets)
+					AssetManager::RemoveMemoryAsset(handle);
+			}
+
+			HostScope(const HostScope&) = delete;
+			HostScope& operator=(const HostScope&) = delete;
+		private:
+			LuaTestDriver& m_Driver;
 		};
 
 		LuaTestDriver& Driver(lua_State* L)
@@ -211,7 +254,96 @@ namespace Melaphyre::Tests {
 				return luaL_error(L, "MakeAudioClip: %s", clip.GetError().c_str());
 
 			const AssetHandle handle = AssetManager::AddMemoryAsset(*clip);
+			Driver(L).MemoryAssets.push_back(handle);
 			sol::stack::push(L, ScriptAsset{ handle, AssetType::AudioClip });
+			return 1;
+		}
+
+		// Test.MakeScene(): a scene asset (a memory asset without a file) for Scene.Load.
+		int MakeScene(lua_State* L)
+		{
+			const AssetHandle handle = AssetManager::AddMemoryAsset(CreateRef<SceneAsset>(std::filesystem::path(), std::string()));
+			Driver(L).MemoryAssets.push_back(handle);
+			sol::stack::push(L, ScriptAsset{ handle, AssetType::Scene });
+			return 1;
+		}
+
+		// Test.SetScreenSize(width, height): the view size the host reports.
+		int SetScreenSize(lua_State* L)
+		{
+			const lua_Integer width = CheckInteger(L, 1, "SetScreenSize");
+			const lua_Integer height = CheckInteger(L, 2, "SetScreenSize");
+			if (width < 0 || height < 0 || width > 65536 || height > 65536)
+				ScriptRaise(L, "Test.SetScreenSize: the size is out of range");
+			ScriptEngine::SetScreenSize(ScriptScreenSize{ static_cast<uint32_t>(width), static_cast<uint32_t>(height) });
+			return 0;
+		}
+
+		// Test.CursorRequests(): how often the cursor handler ran, and the last state it received.
+		int CursorRequests(lua_State* L)
+		{
+			const LuaTestDriver& driver = Driver(L);
+			constexpr const char* lockModes[] = { "None", "Locked", "Confined" };
+			lua_pushinteger(L, static_cast<lua_Integer>(driver.CursorRequests));
+			lua_pushboolean(L, driver.LastCursor.Visible ? 1 : 0);
+			lua_pushstring(L, lockModes[static_cast<size_t>(driver.LastCursor.LockMode) % std::size(lockModes)]);
+			return 3;
+		}
+
+		// Test.SetSceneHost(installed [, fails]): installs a Scene.Load handler that records requests
+		// (or rejects them), or removes it.
+		int SetSceneHost(lua_State* L)
+		{
+			LuaTestDriver& driver = Driver(L);
+			driver.SceneHostFails = !lua_isnoneornil(L, 2) && CheckBool(L, 2, "SetSceneHost");
+			if (!CheckBool(L, 1, "SetSceneHost"))
+			{
+				ScriptEngine::SetSceneLoadHandler({});
+				return 0;
+			}
+			auto recordLoad = [&driver](const SceneLoadRequest& request) -> Result<void> {
+				if (driver.SceneHostFails)
+					return Error("the host refused");
+				driver.SceneLoads++;
+				driver.LastSceneLoad = request.Scene;
+				return {};
+			};
+			ScriptEngine::SetSceneLoadHandler(recordLoad);
+			return 0;
+		}
+
+		// Test.SceneLoads(): the number of accepted Scene.Load requests and the last scene's id.
+		int SceneLoads(lua_State* L)
+		{
+			const LuaTestDriver& driver = Driver(L);
+			lua_pushinteger(L, static_cast<lua_Integer>(driver.SceneLoads));
+			const std::string id = fmt::format("{}", static_cast<uint64_t>(driver.LastSceneLoad));
+			lua_pushlstring(L, id.data(), id.size());
+			return 2;
+		}
+
+		// Test.VoiceCount(): voices the scene's audio system plays.
+		int VoiceCount(lua_State* L)
+		{
+			AudioSystem* audio = Driver(L).Fixture.GetScene().GetSystem<AudioSystem>();
+			lua_pushinteger(L, audio ? static_cast<lua_Integer>(audio->GetVoiceCount()) : 0);
+			return 1;
+		}
+
+		// Test.AssetVersion(assetOrMaterial): the asset manager's version of the asset.
+		int AssetVersion(lua_State* L)
+		{
+			std::optional<ScriptAsset> asset = ToAssetReference(L, 1);
+			if (!asset)
+				ScriptRaise(L, "Test.AssetVersion expects an Asset or a Material");
+			lua_pushinteger(L, static_cast<lua_Integer>(AssetManager::GetActive().GetAssetVersion(asset->Handle)));
+			return 1;
+		}
+
+		// Test.MaterialCount(): materials the scene's scripts created.
+		int MaterialCount(lua_State* L)
+		{
+			lua_pushinteger(L, static_cast<lua_Integer>(Driver(L).Fixture.GetSystem().GetMaterials().GetCount()));
 			return 1;
 		}
 
@@ -294,6 +426,14 @@ namespace Melaphyre::Tests {
 				{ "InstanceCount", &InstanceCount },
 				{ "MakePrefab", &MakePrefab },
 				{ "MakeAudioClip", &MakeAudioClip },
+				{ "MakeScene", &MakeScene },
+				{ "SetScreenSize", &SetScreenSize },
+				{ "CursorRequests", &CursorRequests },
+				{ "SetSceneHost", &SetSceneHost },
+				{ "SceneLoads", &SceneLoads },
+				{ "VoiceCount", &VoiceCount },
+				{ "AssetVersion", &AssetVersion },
+				{ "MaterialCount", &MaterialCount },
 				{ "AddScript", &AddScriptAsset },
 				{ "Collide", &Collide },
 				{ "Trigger", &Trigger },
@@ -411,6 +551,7 @@ namespace Melaphyre::Tests {
 		LuaTestDriver driver{ fixture };
 		driver.LogStart = Log::GetBuffer() ? Log::GetBuffer()->GetLatestSequence() : 0;
 		QuitHandlerScope quitHandler(driver);
+		HostScope host(driver);
 		ScriptEngine::SetEditor(false);
 
 		// Helper behaviours and modules: Lua/Scripts/X.lua is Assets/Scripts/X.lua.

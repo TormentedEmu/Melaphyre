@@ -136,6 +136,8 @@ namespace Melaphyre {
 			HandlePanic(panic);
 		}
 		ShutdownContext();
+		// After the last script ran (OnDestroy may still use its materials).
+		m_Materials.RemoveAll();
 
 		if (ScriptEngine::GetPrefs().IsDirty())
 		{
@@ -151,17 +153,11 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		// Lua's clock. A paused scene's stepped frames always advance one fixed step.
-		const float deltaTime = timestep.GetSeconds();
-		const float timeScale = m_Scene.GetTimeScale();
-		float unscaled = 0.0f;
-		if (m_Scene.IsPaused())
-			unscaled = deltaTime;
-		else if (timeScale > 0.0f)
-			unscaled = deltaTime / timeScale;
-		m_Time.DeltaTime = deltaTime;
+		// Lua's clock: the scene's, which keeps unscaled time running while the time scale is 0.
+		const float unscaled = m_Scene.GetLastUnscaledDeltaTime();
+		m_Time.DeltaTime = timestep.GetSeconds();
 		m_Time.UnscaledDeltaTime = unscaled;
-		m_Time.UnscaledTime += unscaled;
+		m_Time.UnscaledTime = m_Scene.GetUnscaledTime();
 		m_Time.Time = m_Scene.GetTime();
 		m_Time.FixedDeltaTime = m_Scene.GetFixedTimestep();
 		m_Time.FrameCount = m_Scene.GetFrameCount();

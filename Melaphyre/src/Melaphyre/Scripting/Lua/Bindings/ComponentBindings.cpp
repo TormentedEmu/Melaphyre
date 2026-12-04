@@ -13,7 +13,8 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr const char* ComponentsKey = "@Components";
+		constexpr const char* ComponentsKey = "@Components";             // type index + 1 -> metatable
+		constexpr const char* ComponentMembersKey = "@ComponentMembers"; // type index + 1 -> members table
 
 		struct ComponentProxy
 		{
@@ -138,8 +139,9 @@ namespace Melaphyre {
 			if (value.IsError())
 				ScriptRaise(L, "{}.{}: {}", info.Name, key, value.GetError());
 			Scene* scene = nullptr;
-			void* component = ResolveComponent(L, proxy, info, scene);
-			if (Result<void> set = fieldInfo.Set(component, *value); set.IsError())
+			ResolveComponent(L, proxy, info, scene);
+			// The scene's shared path: the running systems hear about the change.
+			if (Result<void> set = scene->SetComponentField(Entity(proxy.Handle, scene), info, fieldInfo, *value); set.IsError())
 				ScriptRaise(L, "{}.{}: {}", info.Name, key, set.GetError());
 			RecordFieldCoverage(L, field, 2);
 			return 0;
@@ -238,11 +240,11 @@ namespace Melaphyre {
 			{
 				if (i > 0)
 					signature += ", ";
-				signature += fmt::format("{}: {}", method.Parameters[i].Name, LuaTypeOfField(method.Parameters[i].Type, ValueType::None, nullptr));
+				signature += fmt::format("{}: {}", method.Parameters[i].Name, LuaTypeOfField(method.Parameters[i].Type, ValueType::None, AssetType::None, nullptr));
 			}
 			signature += ")";
 			if (method.ReturnType != ValueType::None)
-				signature += ": " + LuaTypeOfField(method.ReturnType, ValueType::None, nullptr);
+				signature += ": " + LuaTypeOfField(method.ReturnType, ValueType::None, AssetType::None, nullptr);
 			return signature;
 		}
 
@@ -256,13 +258,13 @@ namespace Melaphyre {
 			return description;
 		}
 
-		void BindComponent(LuaApiBinder& binder, uint32_t typeIndex, const ComponentInfo& info, int componentsIndex)
+		void BindComponent(LuaApiBinder& binder, uint32_t typeIndex, const ComponentInfo& info, int componentsIndex, int membersIndex)
 		{
 			lua_State* L = binder.GetState();
 			LuaApiRegistry& registry = binder.GetRegistry();
-			// A component whose name is already a Lua type (Transform) is documented as <Name>Component;
-			// GetComponent still takes the component name.
-			const std::string typeName = registry.FindType(info.Name) ? info.Name + "Component" : info.Name;
+			// A component whose name is already a Lua type or namespace (Transform, Camera) is documented
+			// as <Name>Component; GetComponent still takes the component name.
+			const std::string typeName = binder.GetComponentTypeName(info.Name);
 			registry.AddType(typeName, LuaApiTypeKind::Component, info.Description.empty() ? fmt::format("The {} component.", info.DisplayName) : info.Description);
 
 			lua_createtable(L, 0, static_cast<int>(info.Fields.size() + info.Methods.size()));
@@ -276,7 +278,7 @@ namespace Melaphyre {
 			{
 				const FieldInfo& field = info.Fields[i];
 				const std::string name = ToLuaFieldName(field.Name);
-				const std::string type = LuaTypeOfField(field.Type, field.ElementType, field.EnumNames.empty() ? nullptr : &field.EnumNames);
+				const std::string type = LuaTypeOfField(field.Type, field.ElementType, field.AssetFilter, field.EnumNames.empty() ? nullptr : &field.EnumNames);
 				const size_t member = binder.RecordMember(typeName, name, LuaApiKind::Property, {}, type, FieldDescription(info, field), IsReadOnly(info, field));
 				const LuaApiMember& recorded = registry.GetMembers()[member];
 				lua_pushinteger(L, static_cast<lua_Integer>(i));
@@ -325,7 +327,19 @@ namespace Melaphyre {
 			lua_setfield(L, metatable, "__metatable");
 
 			lua_rawseti(L, componentsIndex, static_cast<lua_Integer>(typeIndex) + 1);
-			lua_pop(L, 2);
+			lua_pop(L, 1);
+			lua_rawseti(L, membersIndex, static_cast<lua_Integer>(typeIndex) + 1);
+		}
+
+		// The members table of component `typeIndex` on top of the stack.
+		void PushMembers(lua_State* L, uint32_t typeIndex)
+		{
+			const auto& bindings = LuaContext::From(L).GetBindingRefs();
+			const auto members = bindings.find(ComponentMembersKey);
+			MP_CORE_ASSERT(members != bindings.end(), "component bindings are not registered");
+			lua_rawgeti(L, LUA_REGISTRYINDEX, members->second);
+			lua_rawgeti(L, -1, static_cast<lua_Integer>(typeIndex) + 1);
+			lua_remove(L, -2);
 		}
 
 	}
@@ -338,19 +352,61 @@ namespace Melaphyre {
 	uint32_t RequireComponentType(lua_State* L, std::string_view name)
 	{
 		const auto& components = ComponentRegistry::GetAll();
-		std::vector<std::string> names;
 		for (uint32_t i = 0; i < components.size(); i++)
 		{
-			if (components[i]->Name == name)
-			{
-				if (!IsScriptableComponent(*components[i]))
-					ScriptRaise(L, "the {} component is not available to scripts", name);
-				return i;
-			}
-			if (IsScriptableComponent(*components[i]))
-				names.push_back(components[i]->Name);
+			if (components[i]->Name != name)
+				continue;
+			if (!IsScriptableComponent(*components[i]))
+				ScriptRaise(L, "the {} component is not available to scripts", name);
+			return i;
+		}
+		// Names for the suggestion only when the lookup failed: this runs on every component access.
+		std::vector<std::string> names;
+		for (const ComponentInfo* component : components)
+		{
+			if (IsScriptableComponent(*component))
+				names.push_back(component->Name);
 		}
 		ScriptRaise(L, "unknown component '{}'{}", name, LuaBinding::Suggest(name, names));
+	}
+
+	void SetComponentMethod(lua_State* L, std::string_view component, std::string_view name)
+	{
+		const int function = lua_gettop(L);
+		const uint32_t typeIndex = RequireComponentType(L, component);
+		PushMembers(L, typeIndex);
+		MP_CORE_ASSERT(lua_type(L, -1) == LUA_TTABLE, "component '{}' has no Lua bindings", component);
+		lua_pushlstring(L, name.data(), name.size());
+		[[maybe_unused]] const int existing = lua_rawget(L, -2);
+		MP_CORE_ASSERT(existing == LUA_TNIL, "{} already has a member '{}'", component, name);
+		lua_pop(L, 1);
+		lua_pushlstring(L, name.data(), name.size());
+		lua_pushvalue(L, function);
+		lua_rawset(L, -3);
+		lua_settop(L, function - 1);
+	}
+
+	Entity ResolveComponentProxy(lua_State* L, int index, std::string_view component, std::string_view what)
+	{
+		index = lua_absindex(L, index);
+		const uint32_t typeIndex = RequireComponentType(L, component);
+		bool matches = false;
+		if (lua_type(L, index) == LUA_TUSERDATA && lua_getmetatable(L, index))
+		{
+			const auto& bindings = LuaContext::From(L).GetBindingRefs();
+			const auto components = bindings.find(ComponentsKey);
+			MP_CORE_ASSERT(components != bindings.end(), "component bindings are not registered");
+			lua_rawgeti(L, LUA_REGISTRYINDEX, components->second);
+			lua_rawgeti(L, -1, static_cast<lua_Integer>(typeIndex) + 1);
+			matches = lua_rawequal(L, -1, -3) != 0;
+			lua_pop(L, 3);
+		}
+		if (!matches)
+			ScriptRaise(L, "{} is a {} method: call it with ':' on a {} component (got {})", what, component, component, LuaTypeName(L, index));
+		const auto& proxy = *static_cast<const ComponentProxy*>(lua_touserdata(L, index));
+		Scene* scene = nullptr;
+		ResolveComponent(L, proxy, InfoOf(typeIndex), scene);
+		return Entity(proxy.Handle, scene);
 	}
 
 	void PushComponentProxy(lua_State* L, entt::entity entity, uint32_t typeIndex)
@@ -382,7 +438,7 @@ namespace Melaphyre {
 		return result;
 	}
 
-	std::string LuaTypeOfField(ValueType type, ValueType elementType, const std::vector<std::string>* enumNames)
+	std::string LuaTypeOfField(ValueType type, ValueType elementType, AssetType assetFilter, const std::vector<std::string>* enumNames)
 	{
 		switch (type)
 		{
@@ -407,10 +463,10 @@ namespace Melaphyre {
 				return literals;
 			}
 			case ValueType::Entity: return "Entity|nil";
-			case ValueType::Asset: return "Asset|nil";
+			case ValueType::Asset: return assetFilter == AssetType::Material ? "Material|nil" : "Asset|nil";
 			case ValueType::Array:
 			{
-				const std::string element = elementType == ValueType::None ? std::string("any") : LuaTypeOfField(elementType, ValueType::None, enumNames);
+				const std::string element = elementType == ValueType::None ? std::string("any") : LuaTypeOfField(elementType, ValueType::None, assetFilter, enumNames);
 				return element.find('|') != std::string::npos ? fmt::format("({})[]", element) : element + "[]";
 			}
 			case ValueType::Map: return "table<string, any>";
@@ -424,17 +480,21 @@ namespace Melaphyre {
 		const auto& components = ComponentRegistry::GetAll();
 		lua_createtable(L, static_cast<int>(components.size()), 0);
 		const int componentsIndex = lua_gettop(L);
+		lua_createtable(L, static_cast<int>(components.size()), 0);
+		const int membersIndex = lua_gettop(L);
 		for (uint32_t i = 0; i < components.size(); i++)
 		{
 			if (IsScriptableComponent(*components[i]))
-				BindComponent(binder, i, *components[i], componentsIndex);
+				BindComponent(binder, i, *components[i], componentsIndex, membersIndex);
 			else
 			{
 				lua_pushboolean(L, 0);
 				lua_rawseti(L, componentsIndex, static_cast<lua_Integer>(i) + 1);
 			}
 		}
-		binder.GetContext().GetBindingRefs()[ComponentsKey] = luaL_ref(L, LUA_REGISTRYINDEX);
+		auto& bindings = binder.GetContext().GetBindingRefs();
+		bindings[ComponentMembersKey] = luaL_ref(L, LUA_REGISTRYINDEX);
+		bindings[ComponentsKey] = luaL_ref(L, LUA_REGISTRYINDEX);
 	}
 
 }

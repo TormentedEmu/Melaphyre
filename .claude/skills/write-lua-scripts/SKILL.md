@@ -97,6 +97,58 @@ Prefs.Save()
 local Utils = require("Scripts.Utils")                       -- Assets/Scripts/Utils.lua
 ```
 
+## Physics, camera, materials, sound and scenes
+
+```lua
+-- Raycast shooting: from the camera through the mouse, on the "Enemies" layer.
+function Gun:OnUpdate(dt)
+	if Input.GetMouseButtonDown(MouseButton.Left) then
+		local ray = Camera.ScreenToWorldRay(Input.mousePosition)  -- nil without a camera
+		local hit = ray and Physics.Raycast(ray.origin, ray.direction, 200, "Enemies")
+		if hit then
+			hit.entity:SendMessage("TakeDamage", 10)
+			Audio.PlayClipAtPoint(self.hitSound, hit.point)         -- property { type = "AudioClip" }
+		end
+	end
+end
+
+-- Spawning prefabs where the mouse points at the ground (y = 0; no collider needed).
+local ray = Camera.ScreenToWorldRay(Input.mousePosition)
+local point = ray and Physics.RaycastPlane(ray.origin, ray.direction)
+if point then
+	Scene.Instantiate(self.crate, point + Vec3(0, 0.5, 0))
+end
+
+-- Changing colours at run time: this renderer's own copy of its material.
+local material = self.entity:GetComponent("MeshRenderer"):GetMaterialInstance()
+material.baseColor = Color(1, 0.2, 0.2)
+material.emissive = Color(1, 0, 0)
+material.emissiveIntensity = 4
+
+-- One material shared by many renderers (made once, assigned to each).
+self.highlight = self.highlight or Assets.CreateMaterial({ baseColor = Color(1, 1, 0), name = "Highlight" })
+other:GetComponent("MeshRenderer"):SetMaterial(1, self.highlight)
+
+-- Sounds: 2D interface sounds, 3D sounds at a point, sounds that follow an entity.
+Audio.PlayOneShot(self.clickSound, 0.8)
+Audio.PlayClipAtPoint("Assets/Audio/Explosion.wav", self.transform.position)
+self.entity:GetComponent("AudioSource"):PlayOneShot(self.stepSound)
+
+-- Switching scenes (at the end of the frame; this scene's OnDestroy runs first).
+if self.lives == 0 then
+	Scene.Load("Assets/Scenes/GameOver.scene")                -- or Scene.Load("GameOver")
+end
+
+-- Mouse look: lock the cursor; Input.mouseDelta keeps reporting movement.
+Screen.cursorLockMode = "Locked"
+Screen.cursorVisible = false
+
+-- Finding nearby things.
+for _, entity in ipairs(Physics.OverlapSphere(self.transform.position, 5, "Pickups")) do
+	entity:Destroy()
+end
+```
+
 ## Pitfalls
 
 - Vectors are copies: `self.transform.position.x = 1` does nothing; assign the whole vector.
@@ -104,6 +156,13 @@ local Utils = require("Scripts.Utils")                       -- Assets/Scripts/U
 - Check `entity.isValid` before using an entity another script may have destroyed.
 - Angles are degrees (`Quat.Euler`, `transform.eulerAngles`); compare rotations with `Quat.Angle`,
   not Euler triples. Forward is -Z (`transform.forward`).
+- Project materials are read-only from scripts (`... is a project material and read-only`): change
+  `renderer:GetMaterialInstance()` or a material from `Assets.CreateMaterial(...)` instead.
+- Screen coordinates are pixels from the **top-left** (like `Input.mousePosition`), not Unity's
+  bottom-left. `Camera.main` is the camera's Entity; its settings are `:GetComponent("Camera")`.
+- Colliders created or moved this frame are invisible to `Physics.*` queries until the next fixed
+  step.
+- `Time.unscaledDeltaTime` keeps running while `Time.timeScale` is 0: use it for pause menus.
 - Errors stop only the failing behaviour; read the log line (file:line and traceback) and fix it.
 - Endless loops are stopped by the instruction budget: wait in a coroutine instead of spinning.
 - No `io`, `os.execute`, `debug` or binary chunks: scripts are sandboxed.

@@ -159,6 +159,7 @@ TEST_SUITE("Scripting")
 			{ "Entity", UsertypeKeys<ScriptEntity>(L) },
 			{ "Transform", UsertypeKeys<ScriptTransform>(L) },
 			{ "Asset", UsertypeKeys<ScriptAsset>(L) },
+			{ "Material", UsertypeKeys<ScriptMaterial>(L) },
 		};
 		for (const auto& [name, keys] : usertypes)
 		{

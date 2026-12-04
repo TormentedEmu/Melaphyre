@@ -22,7 +22,8 @@ namespace Melaphyre {
 		Namespace,   // a read-only table of functions and properties ("Time", "Input")
 		Class,       // a value type or handle ("Vec3", "Entity")
 		Enum,        // a read-only table of named integers ("Key")
-		Component    // a component proxy generated from reflection ("Light")
+		Component,   // a component proxy generated from reflection ("Light")
+		Table        // the shape of a plain table the engine passes or returns ("Collision", "RaycastHit")
 	};
 
 	enum class LuaApiKind : uint8_t

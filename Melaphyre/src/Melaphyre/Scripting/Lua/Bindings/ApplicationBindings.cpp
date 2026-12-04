@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
+#include "Melaphyre/Core/Version.h"
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
@@ -11,6 +12,8 @@
 namespace Melaphyre {
 
 	namespace {
+
+		constexpr int64_t MaxTargetFrameRate = 1000;
 
 		bool IsEditor()
 		{
@@ -38,6 +41,24 @@ namespace Melaphyre {
 		{
 			LuaContext::RequireScene(state, "Application.Quit");
 			ScriptEngine::RequestQuit();
+		}
+
+		std::string_view Version()
+		{
+			return VersionString;
+		}
+
+		int64_t GetTargetFrameRate()
+		{
+			return ScriptEngine::GetTargetFrameRate();
+		}
+
+		void SetTargetFrameRate(int64_t framesPerSecond, sol::this_state state)
+		{
+			LuaContext::RequireScene(state, "Application.targetFrameRate");
+			if (framesPerSecond != UncappedFrameRate && (framesPerSecond < 1 || framesPerSecond > MaxTargetFrameRate))
+				ScriptRaise(state, "Application.targetFrameRate must be -1 (no cap) or between 1 and {} (got {})", MaxTargetFrameRate, framesPerSecond);
+			ScriptEngine::SetTargetFrameRate(static_cast<int32_t>(framesPerSecond));
 		}
 
 		void Check(lua_State* L, const Result<void>& result, std::string_view what)
@@ -110,6 +131,8 @@ namespace Melaphyre {
 			.Property("isEditor", "boolean", "True inside the editor (Play mode), false in an exported game.", &IsEditor)
 			.Property("platform", "\"Windows\"|\"Linux\"|\"macOS\"", "The operating system.", &Platform)
 			.Property("isPlaying", "boolean", "True while the scene is playing.", &IsPlaying)
+			.Property("version", "string", "The version of the Melaphyre engine running the game (\"major.minor.patch\").", &Version)
+			.Property("targetFrameRate", "integer", "Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes.", &GetTargetFrameRate, &SetTargetFrameRate)
 			.Function("Quit", "()", "Asks the host to quit: an exported game closes, the editor leaves Play mode.", &Quit);
 
 		binder.Namespace("Prefs", "Strings, numbers and booleans that persist between runs, per project (Unity's PlayerPrefs). Saved by Save(), when Play stops and when the application exits.")

@@ -61,7 +61,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   deferred `Scene.Load`, frame limiter), headless `--frames` verification and `--test` runs (fixed frame
   time, failures as the exit code, `--timeout-frames`, `--api-coverage`); `Application.Quit(exitCode)`.
   Game export library (`GameExporter`: marker-guarded output folders, runtime + resources + project +
-  assets + registry + plugins, headless verification).
+  assets + registry + plugins, headless verification; `ExportJson` for `build.export`). The
+  `Projects/FeatureTest` project: every component in one scene, in-game Lua suites over the whole
+  scripting API (606 members with `--api-coverage`), a C# test plugin, scene switching; run by
+  `Scripts/test.py` and CTest directly and after an export.
 
 ## Known gaps
 
@@ -135,8 +138,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   params against `ParameterSchema`, which the registry only checks to be an object schema).
 - C# plugins: exported games are framework-dependent (the export ships `DotNet/` and the built
   plugins); self-contained deployment (bundling the runtime, app-local hostfxr) is not supported.
-- Export: `GameExporter` is a library; the `build.export`/`build.run` editor commands that call it
-  belong to the command layer. Exports run synchronously (the RPC layer runs them as async commands);
+- Export: `GameExporter` is a library (with `ExportJson` for the command); the `build.export`/`build.run`
+  editor commands that call it belong to the command layer, and `ErrorCode` still lacks `BuildFailed`
+  (1501) and `BuildVerificationFailed` (1502). Exports run synchronously (async commands are a gap);
   macOS `.app` bundles and an icon/version resource for the executable are not made.
 - C# plugins: `dotnet build` runs synchronously on the main thread (the editor stalls while a changed
   plugin builds); builds need the .NET SDK 10+ (net10.0), so .NET 8/9 runtimes cannot run plugins.
@@ -172,7 +176,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   switching the play scene); mirror C# plugin commands into the `CommandRegistry`.
 - Remote control: `view.screenshot`, `view.getCamera` and `view.setCamera` answer `ViewUnavailable`
   until the scene renderer implements `IViewportService` (`EditorContext::SetViewportService`);
-  `build.export` is registered with the runtime/export work.
+  `build.export`/`build.run` are not registered yet: they wrap `GameExporter::Export` with
+  `ExportJson` (parameter schema, options, result and error data; `Melaphyre-Editor/src/Export`).
 - Remote control: no asynchronous commands, `session.cancel`, progress notifications or MCP
   `notifications/cancelled` (`Docs/Design/RemoteControl.md` §6.7, §9.8): long commands
   (`play.wait`, `hdri.download`) hold the main thread up to their limits. The GUI's "remote control

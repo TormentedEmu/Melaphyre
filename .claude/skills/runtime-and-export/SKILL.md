@@ -1,0 +1,96 @@
+---
+name: runtime-and-export
+description: Run Melaphyre games with the game player (Melaphyre-Runtime) - exported games, projects with --project, headless verification, --test runs whose exit code is the failure count, API coverage - export standalone games with GameExporter (and its build.export JSON glue), and maintain Projects/FeatureTest, the all-features project with in-game Lua tests. Use when changing Melaphyre-Runtime, Melaphyre-Editor/src/Export or the FeatureTest, when a FeatureTest or export test fails, or when a new component or Lua binding needs FeatureTest coverage.
+---
+
+# Runtime, export and the FeatureTest
+
+Contract: `Docs/Architecture.md` §4.16 (runtime and export) and §6 (FeatureTest). Export safety rules:
+`Docs/Design/RemoteControl.md` §5.14.
+
+## Run a game
+
+```sh
+B=build/windows-msvc/bin/Debug
+$B/Melaphyre-Runtime                                   # the exported game in <exe dir>/Game
+$B/Melaphyre-Runtime --project path/to/Game.mproj      # a source project (editor asset mode, plugins built)
+$B/Melaphyre-Runtime --project ... --scene Assets/Scenes/Level2.scene
+$B/Melaphyre-Runtime --project ... --headless --frames 120      # verification: exit 0 or non-zero
+$B/Melaphyre-Runtime --project ... --test --headless [--timeout-frames N] [--api-coverage] [--no-plugins]
+$B/Melaphyre-Runtime --demo-scene                     # the renderer's demo scene, no game
+```
+
+| Exit code | Meaning |
+|-----------|---------|
+| 0 | clean run |
+| `Application.Quit(n)` | the game's code (0–255) |
+| ≥ 1 | engine errors (`Core:` error lines: script faults, imports, validation), runtime failures (start scene missing), unused API with `--api-coverage` |
+| 1 | the game cannot start (no `Game/`, no project, engine start failed) |
+| 2 | bad command line |
+| `--test` | reported failures + engine errors + runtime failures + unused API + 1 if the game never quit; capped at 255 |
+
+- `--test` gives every frame the project's fixed timestep (`ApplicationSpecification::FixedFrameTime`),
+  seeds `math.random` with 1, puts `Prefs` in a temporary file and disables the frame limiter.
+- `Debug.LogError`/C# `Log.Error` never fail a run: games count their failures and pass them to
+  `Application.Quit`. The summary line is `Test run finished: N failure(s) (reported by the game: ...)`.
+- Headless runs render offscreen when a GPU exists and run without graphics otherwise; Vulkan loader
+  errors ("Found no drivers!") are warnings, so no-GPU machines pass.
+- The log also goes to `<user log directory>/<executable name>.log` (the game's name once exported).
+
+Code: `Melaphyre-Runtime/src/RuntimeApp.cpp` (command line, game location, specifications) and
+`RuntimeLayer.cpp` (scene lifecycle, host services, rendering, error counting, exit code). Host
+services: quit (closes after the frame), screen size (window size, render size headless), cursor
+(window cursor modes), `Scene.Load` (parsed in the call, swapped after the update), target frame rate
+(`FrameLimiter` + `Platform::SleepUntil`), `ResetHostRequests` in `OnDetach`. The scene stops in
+`OnDetach`, so faults in `OnDestroy` count (ApplicationMain reads the exit code after
+`DetachAllLayers()`).
+
+Tests: `Melaphyre-Tests/src/Runtime/RuntimeTests.cpp` runs the player as a process on projects made
+with `TestGameProject` (`Runtime/GameTestUtils.h`); add a case for every new flag or host behaviour.
+
+## Export a game
+
+```cpp
+ExportOptions options;
+options.OutputDirectory = "D:/Builds/SpaceRocks";         // outside the project; empty, missing or an earlier export
+options.Configuration = ExportConfiguration::Dist;        // FindRuntimeDirectory: build/<preset>/bin/Dist
+options.Assets = &editorAssetManager;                     // optional: the open asset database
+ExportFailure failure;
+Result<ExportReport> report = GameExporter::Export(*Project::GetActive(), options, &failure);
+// report->Verification: the headless run (Passed, Run.ExitCode, Run.Log); failure.Kind/Step on errors
+```
+
+- The output gets `<Game>[.exe]`, shared libraries, `Resources/` (never `Resources/Editor`), `DotNet/`
+  (only with plugins), `Game/` (project file, assets without `.meta`, `AssetRegistry.yaml`, plugins built
+  in Release) and the `.melaphyre-export` marker, written first. `Clean` empties only marked folders.
+- `build.export` (registered by the command layer): `ExportJson::ParameterSchema()`,
+  `ExportJson::ParseOptions(params)`, then `GameExporter::Export`, then `ExportJson::Report(report)`;
+  errors are named by `ExportErrorKindToString(failure.Kind)` with `ExportJson::FailureData`, a failed
+  verification is `BuildVerificationFailed` with `ExportJson::VerificationData`.
+- `GameExporter::RunGame(executable, args, timeout)` runs an exported game (verification, `build.run`).
+- Tests: `Melaphyre-Tests/src/Export/GameExportTests.cpp` (a stand-in engine build for the layout and
+  the refusals; the real runtime end to end). Never weaken the folder checks: they guard user data.
+
+## The FeatureTest (`Projects/FeatureTest`)
+
+- `Assets/Scenes/FeatureTest.scene` holds every user-facing component; the "every registered
+  user-facing component appears in the scene" test fails for a new component until an entity uses it.
+  Script entries in the scene use `Script: !asset Assets/Scripts/...` (plain paths stay strings).
+- The `Test Runner` entity's `Runner.lua` requires the modules listed in its `suites` property; each
+  suite registers tests with `Scripts.FeatureTest.Harness` (`describe`, `it`, `beforeEach`, `afterEach`,
+  `expect` with `toBe`, `toEqual`, `toBeNear`, `toBeNil`, `toBeTruthy`, `toBeFalsy`, `toHaveType`,
+  `toFail(fragment)`). Tests run one after the other in the runner's coroutine: wait with
+  `Coroutine.WaitForFrames(n)` (one fixed step per frame in `--test`), `WaitForSeconds`, `WaitUntil`.
+  Coroutines resume after `OnUpdate` and before `OnLateUpdate`.
+- After its suites the first scene `Scene.Load`s `FeatureTestLoaded.scene` (counts travel in `Prefs`);
+  its `SceneLoad` suite runs, then the runner quits with the failure count.
+- A new Lua binding: add a check to the matching suite (`Suites/*.lua`), or `--api-coverage` reports it
+  as unused. Error paths: only raised Lua errors (`toFail`); faults, broken assets or anything the
+  engine logs at error level fail the run. Build far from the authored scene (x ≥ 100 in `Physics.lua`)
+  and destroy what a test made in `afterEach`.
+- `Plugins/FeatureTestPlugin` provides `FeatureTest.*` functions for `Suites/Plugins.lua`; without .NET
+  (or with `--no-plugins`) those checks are skipped, while a plugin that fails to build or load is an
+  engine error.
+- Runs: suites "FeatureTest" (the runtime on the project) and "FeatureTest export" (Melaphyre-Tests
+  `--test-suite=FeatureTest*`: export, verify, `--test --api-coverage` on the export) in
+  `Scripts/test.py` and CTest. Watch it: run the project without `--headless`.

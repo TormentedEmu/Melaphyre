@@ -3,6 +3,8 @@
 #include "Runtime/GameTestUtils.h"
 #include "TestUtils.h"
 
+#include "Commands/JsonSchema.h"
+#include "Export/ExportJson.h"
 #include "Export/GameExporter.h"
 #include "Melaphyre/Asset/AssetRegistry.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
@@ -171,6 +173,75 @@ TEST_SUITE("Export")
 			CHECK(ExportConfigurationFromString(ExportConfigurationToString(configuration)) == configuration);
 		CHECK_FALSE(ExportConfigurationFromString("dist").has_value());
 		CHECK(ExportErrorKindToString(ExportErrorKind::NotAllowed) == "NotAllowed");
+	}
+
+	TEST_CASE("Export: build.export parameters become options and reports become its result")
+	{
+		const Schema schema = ExportJson::ParameterSchema();
+		CHECK(SchemaValidator::CheckSubset(schema.ToJson()).empty());
+		CHECK(SchemaValidator::Validate(schema.ToJson(), Json{ { "outputDir", "C:/Games/Out" } }).empty());
+		CHECK_FALSE(SchemaValidator::Validate(schema.ToJson(), Json{ { "outputDir", "C:/Games/Out" }, { "verifyFrames", 0 } }).empty());
+
+#if defined(MP_PLATFORM_WINDOWS)
+		const std::string absolute = "C:/Games/Space Rocks";
+#else
+		const std::string absolute = "/tmp/Space Rocks";
+#endif
+		Result<ExportOptions> defaults = ExportJson::ParseOptions(Json{ { "outputDir", absolute } });
+		REQUIRE(defaults.IsOk());
+		CHECK(defaults->OutputDirectory == FileSystem::FromUTF8(absolute));
+		CHECK(defaults->Configuration == ExportConfiguration::Dist);
+		CHECK_FALSE(defaults->Clean);
+		CHECK(defaults->Verify);
+		CHECK(defaults->VerifyFrames == 120);
+		Result<ExportOptions> given = ExportJson::ParseOptions(Json{ { "outputDir", absolute }, { "configuration", "Release" }, { "clean", true }, { "verify", false }, { "verifyFrames", 30 } });
+		REQUIRE(given.IsOk());
+		CHECK(given->Configuration == ExportConfiguration::Release);
+		CHECK(given->Clean);
+		CHECK_FALSE(given->Verify);
+		CHECK(given->VerifyFrames == 30);
+		for (const Json& invalid : { Json::array(), Json{ { "outputDir", "relative/folder" } }, Json{ { "outputDir", absolute }, { "configuration", "Debug" } }, Json{ { "outputDir", absolute }, { "verifyFrames", 10001 } }, Json{ { "outputDir", absolute }, { "clean", "yes" } }, Json::object() })
+		{
+			INFO(JsonUtils::Dump(invalid));
+			CHECK(ExportJson::ParseOptions(invalid).IsError());
+		}
+
+		ExportReport report;
+		report.Executable = FileSystem::FromUTF8(absolute) / "Space Rocks.exe";
+		report.OutputDirectory = FileSystem::FromUTF8(absolute);
+		report.SizeBytes = 1234;
+		report.FileCount = 7;
+		report.DurationSeconds = 2.5;
+		report.Plugins = { "Gameplay" };
+		const Json unverified = ExportJson::Report(report);
+		CHECK(unverified["executable"] == absolute + "/Space Rocks.exe");
+		CHECK(unverified["sizeBytes"] == 1234);
+		CHECK(unverified["fileCount"] == 7);
+		CHECK(unverified["configuration"] == "Dist");
+		CHECK(unverified["plugins"] == Json::array({ "Gameplay" }));
+		CHECK(unverified["verification"].is_null());
+
+		ExportVerification verification;
+		verification.Passed = false;
+		verification.Frames = 30;
+		verification.Run.ExitCode = 3;
+		verification.Run.Log = { "line one", "line two" };
+		report.Verification = verification;
+		const Json verified = ExportJson::Report(report);
+		CHECK(verified["verification"]["passed"] == false);
+		CHECK(verified["verification"]["exitCode"] == 3);
+		CHECK(verified["verification"]["log"].size() == 2);
+		CHECK(ExportJson::VerificationData(verification)["exitCode"] == 3);
+
+		ExportFailure failure;
+		failure.Kind = ExportErrorKind::BuildFailed;
+		failure.Step = "plugins";
+		failure.Log = "error CS1002";
+		const Json data = ExportJson::FailureData(failure, "the plugin 'Gameplay' did not build");
+		CHECK(data["step"] == "plugins");
+		CHECK(data["detail"] == "the plugin 'Gameplay' did not build");
+		CHECK(data["log"] == "error CS1002");
+		CHECK_FALSE(data.contains("path"));
 	}
 
 	TEST_CASE("Export: the game folder has the runtime, resources, project, assets and registry")

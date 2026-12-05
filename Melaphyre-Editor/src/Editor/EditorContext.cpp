@@ -90,12 +90,14 @@ namespace Melaphyre {
 
 	void EditorContext::ConnectScriptQuitHandler()
 	{
-		// Application.Quit() in play mode stops playing, like in Unity's editor. The request is
-		// handled after the frame: stopping would destroy the scene the script is running in.
-		ScriptEngine::SetQuitHandler([this] {
+		// Application.Quit() in play mode stops playing, like in Unity's editor (the exit code only
+		// matters to the runtime player). The request is handled after the frame: stopping would
+		// destroy the scene the script is running in.
+		auto onQuit = [this](int32_t) {
 			if (IsPlaying())
 				m_StopRequestedByScript = true;
-		});
+		};
+		ScriptEngine::SetQuitHandler(onQuit);
 		s_QuitHandlerOwner = this;
 	}
 

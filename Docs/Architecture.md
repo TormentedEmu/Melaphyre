@@ -868,10 +868,12 @@ Design: `Docs/Design/RemoteControl.md`. The editor's state and every command liv
   `Application.Quit(failures)`: exit code = reported failures + counted failures + 1 if the run ended
   without `Quit` (`--timeout-frames N`, default 36000, or a closed window), capped at 255.
   `--api-coverage` turns on `ScriptSettings::RecordApiCoverage` in every scene and adds one failure
-  per Lua API member no script used.
+  per Lua API member no script used. `--no-plugins` runs without the game's C# plugins (machines
+  without .NET).
 - Export is the library `GameExporter::Export(project, ExportOptions) → Result<ExportReport>`
   (`Melaphyre-Editor/src/Export`, in `Melaphyre-EditorLib`); the `build.export` command
-  (RemoteControl.md §5.14) maps its parameters onto `ExportOptions` and its `ExportFailure`
+  (RemoteControl.md §5.14) uses `ExportJson` (parameter schema, `ParseOptions`, `Report`,
+  `FailureData`, `VerificationData`) to map its parameters onto `ExportOptions` and its `ExportFailure`
   (`NotAllowed`, `IoError`, `BuildFailed`, `Cancelled`, with the step) and a failed
   `ExportReport::Verification` (`BuildVerificationFailed`) onto error codes. Steps: validate (the
   output folder must not be inside the project nor contain it or the engine build; it must be
@@ -983,13 +985,23 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
   harness; an API-coverage test fails when a bound function/property is untested.
 - **Component coverage**: a test fails if a registered, non-hidden component does not appear in
   `Projects/FeatureTest/Assets/Scenes/FeatureTest.scene`.
-- **FeatureTest project**: every component and the whole scripting API in one scene, with Lua
-  test scripts and a C# test plugin; `Melaphyre-Runtime --test` exits non-zero on failure;
-  runs in CI and in `Scripts/test.py`.
+- **FeatureTest project** (`Projects/FeatureTest`): every component in one scene, Lua suites run
+  by an in-game harness (`Assets/Scripts/FeatureTest/Harness.lua`: describe/it/expect, tests run in
+  a behaviour's coroutine and wait frames) that cover the whole scripting API, including real
+  contacts and triggers, `Scene.Load` into a second scene and `Plugins.Call` into its C# plugin.
+  `Melaphyre-Runtime --project Projects/FeatureTest/FeatureTest.mproj --test --headless
+  --api-coverage` exits with the number of failures (suite "FeatureTest" of `Scripts/test.py` and
+  CTest; with `--no-plugins` in builds without .NET), with or without a GPU. Melaphyre-Tests'
+  `FeatureTest` suite exports it and runs the export the same way ("FeatureTest export").
+- **Runtime and export tests**: the `Runtime` suite runs `Melaphyre-Runtime` as a process on small
+  generated projects (exit codes, faults, test runs, `Scene.Load`, frame cap, start failures, usage
+  errors); the `Export` suite checks `GameExporter` with a stand-in engine build and end to end with
+  the real runtime. Melaphyre-Tests depends on Melaphyre-Runtime.
 - **Editor/command tests**: commands, undo/redo, prefabs, export, RPC server round trips,
   headless screenshot, CLI end-to-end.
-- `Scripts/test.py` = build + unit tests + GPU tests + executable smoke tests (with Vulkan
-  validation; a validation message fails them) + FeatureTest + format check.
+- `Scripts/test.py` = build + unit tests + C# plugin tests + GPU tests + executable smoke tests
+  (with Vulkan validation; a validation message fails them; the runtime runs `--demo-scene`) +
+  FeatureTest + FeatureTest export + format check.
 
 ## 7. Platform notes
 

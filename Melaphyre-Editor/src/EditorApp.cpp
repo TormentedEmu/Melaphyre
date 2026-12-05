@@ -1,5 +1,10 @@
 #include "EditorLayer.h"
 
+#include "Commands/Builtin/BuiltinCommands.h"
+#include "Commands/CommandCatalog.h"
+#include "Commands/CommandRegistry.h"
+#include "Remote/EditorOptions.h"
+
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
@@ -8,6 +13,8 @@
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 
 #include <IconsFontAwesome6.h>
+
+#include <cstdio>
 
 namespace Melaphyre {
 
@@ -25,18 +32,40 @@ namespace Melaphyre {
 			return specification;
 		}
 
+		// --dump-commands / --dump-commands-md: the catalogue needs no project and no engine.
+		int DumpCatalog(const EditorOptions& options)
+		{
+			CommandRegistry registry;
+			RegisterBuiltinCommands(registry);
+			const std::pair<const std::filesystem::path*, std::string> outputs[] = {
+				{ &options.DumpCommands, JsonUtils::DumpPretty(CommandCatalog::ToJson(registry)) + "\n" },
+				{ &options.DumpCommandsMarkdown, CommandCatalog::ToMarkdown(registry) },
+			};
+			for (const auto& [path, text] : outputs)
+			{
+				if (path->empty())
+					continue;
+				if (Result<void> written = FileSystem::WriteTextAtomic(*path, text); written.IsError())
+				{
+					std::fprintf(stderr, "Melaphyre-Editor: %s\n", written.GetError().c_str());
+					return EditorExitCode::InvalidArguments;
+				}
+			}
+			return EditorExitCode::Success;
+		}
+
 	}
 
 	class EditorApplication : public Application
 	{
 	public:
-		EditorApplication(const ApplicationSpecification& specification, const EngineSpecification& engine)
+		EditorApplication(const ApplicationSpecification& specification, const EngineSpecification& engine, EditorOptions options)
 			: Application(specification)
 		{
 			PushLayer<EngineLayer>(engine);
 			if (HasWindow() && GraphicsDevice::Exists())
 				PushOverlay<ImGuiLayer>(CreateImGuiSpecification());
-			PushLayer<EditorLayer>();
+			PushLayer<EditorLayer>(std::move(options));
 		}
 	};
 
@@ -45,19 +74,39 @@ namespace Melaphyre {
 		ApplicationSpecification specification;
 		specification.Name = "Melaphyre Editor";
 
-		CommandLine commandLine("Melaphyre-Editor", "The Melaphyre editor.");
+		CommandLine commandLine("Melaphyre-Editor", "The Melaphyre editor. Remote control: Docs/Design/RemoteControl.md, the editor-control skill.");
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
+		commandLine.AddFlag("no-gpu", "Headless: start without a GPU device");
+		EditorOptions::Declare(commandLine);
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
 			return { nullptr, *exitCode };
 
+		Result<EditorOptions> options = EditorOptions::Read(commandLine);
+		if (options.IsError())
+		{
+			std::fprintf(stderr, "Melaphyre-Editor: %s\nRun 'Melaphyre-Editor --help' for the list of options.\n", options.GetError().c_str());
+			return { nullptr, EditorExitCode::InvalidArguments };
+		}
+		if (!options->DumpCommands.empty() || !options->DumpCommandsMarkdown.empty())
+			return { nullptr, DumpCatalog(*options) };
+
 		EngineSpecification engine;
 		engine.Headless = specification.Headless;
-		// A window needs the GPU; headless runs (batch jobs, smoke tests) also work without one.
+		// A window needs the GPU; headless runs (batch jobs, servers, smoke tests) also work without one.
 		engine.GraphicsRequired = !specification.Headless;
 		if (commandLine.Has("vk-validation"))
 			engine.GraphicsValidation = true;
+		if (commandLine.Has("no-gpu"))
+		{
+			if (!specification.Headless)
+			{
+				std::fprintf(stderr, "Melaphyre-Editor: --no-gpu needs --headless (the window needs the GPU)\n");
+				return { nullptr, EditorExitCode::InvalidArguments };
+			}
+			engine.Graphics = false;
+		}
 
-		return { CreateScope<EditorApplication>(specification, engine), 0 };
+		return { CreateScope<EditorApplication>(specification, engine, std::move(*options)), 0 };
 	}
 
 }

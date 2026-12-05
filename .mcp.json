@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "melaphyre": {
+      "type": "stdio",
+      "command": "${MELAPHYRE_PYTHON:-python}",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/Scripts/melaphyre.py", "mcp", "--root", "${CLAUDE_PROJECT_DIR:-.}"],
+      "timeout": 900000
+    }
+  }
+}

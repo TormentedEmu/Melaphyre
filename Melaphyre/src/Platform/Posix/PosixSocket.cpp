@@ -115,13 +115,21 @@ namespace Melaphyre {
 		return stream;
 	}
 
+	void TcpStream::Shutdown()
+	{
+		if (m_Shutdown.exchange(true))
+			return;
+		const NativeHandle socket = m_Socket.load();
+		if (socket != InvalidHandle)
+			shutdown(ToFd(socket), SHUT_RDWR);
+	}
+
 	void TcpStream::Close()
 	{
-		if (m_Socket != InvalidHandle)
-		{
-			close(ToFd(m_Socket));
-			m_Socket = InvalidHandle;
-		}
+		const NativeHandle socket = m_Socket.exchange(InvalidHandle);
+		m_Shutdown = false;
+		if (socket != InvalidHandle)
+			close(ToFd(socket));
 	}
 
 	Result<void> TcpStream::Send(std::string_view data, std::chrono::milliseconds timeout)
@@ -143,20 +151,20 @@ namespace Melaphyre {
 			if (sent < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
 			{
 				const int error = errno;
-				Close();
+				Shutdown();
 				return Error("TcpStream::Send failed: {}", std::strerror(error));
 			}
 
 			const auto now = std::chrono::steady_clock::now();
 			if (now >= deadline)
 			{
-				Close();
+				Shutdown();
 				return Error("TcpStream::Send timed out");
 			}
 			Result<bool> writable = WaitForSocket(ToFd(m_Socket), true, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now));
 			if (writable.IsError())
 			{
-				Close();
+				Shutdown();
 				return Error(writable.GetError());
 			}
 		}
@@ -171,7 +179,7 @@ namespace Melaphyre {
 		Result<bool> readable = WaitForSocket(ToFd(m_Socket), false, timeout);
 		if (readable.IsError())
 		{
-			Close();
+			Shutdown();
 			return Error(readable.GetError());
 		}
 		if (!*readable)
@@ -185,7 +193,7 @@ namespace Melaphyre {
 				return std::optional<std::string>(std::string(buffer, static_cast<size_t>(received)));
 			if (received == 0)
 			{
-				Close();
+				Shutdown();
 				return Error("TcpStream::Receive: the connection was closed by the peer");
 			}
 			if (errno == EINTR)
@@ -194,7 +202,7 @@ namespace Melaphyre {
 				return std::optional<std::string>();
 
 			const int error = errno;
-			Close();
+			Shutdown();
 			return Error("TcpStream::Receive failed: {}", std::strerror(error));
 		}
 	}

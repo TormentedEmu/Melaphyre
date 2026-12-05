@@ -210,4 +210,32 @@ namespace Melaphyre {
 			dlclose(library);
 	}
 
+	Result<void> Platform::GetSecureRandomBytes(std::span<uint8_t> bytes)
+	{
+#if defined(MP_PLATFORM_MACOS)
+		arc4random_buf(bytes.data(), bytes.size());
+		return {};
+#else
+		// getentropy() returns at most 256 bytes per call.
+		while (!bytes.empty())
+		{
+			const size_t chunk = std::min<size_t>(bytes.size(), 256);
+			if (getentropy(bytes.data(), chunk) != 0)
+				return Error("The system random number generator failed: {}", std::strerror(errno));
+			bytes = bytes.subspan(chunk);
+		}
+		return {};
+#endif
+	}
+
+	void Platform::SetBinaryStandardStreams()
+	{
+		// POSIX streams never translate line endings.
+	}
+
+	void Platform::EnableUTF8ConsoleOutput()
+	{
+		// Terminals take UTF-8 from the locale; nothing to switch.
+	}
+
 }

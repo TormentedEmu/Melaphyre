@@ -12,6 +12,8 @@ target_include_directories(Melaphyre-Tests PRIVATE "${MP_TESTS_SOURCE_DIR}")
 target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest Vulkan::Headers stb)
 if(TARGET Melaphyre-EditorLib)
 	target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre-EditorLib)
+	# Remote-control tests run the editor and the CLI as processes from the same folder.
+	add_dependencies(Melaphyre-Tests Melaphyre-Editor Melaphyre-Cli Melaphyre-EditorResources)
 endif()
 # Test data shipped next to the executable.
 target_compile_definitions(Melaphyre-Tests PRIVATE MP_TESTS_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets")

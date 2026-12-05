@@ -24,9 +24,20 @@ namespace {
 	//   Melaphyre-Tests --mp-test-child big <bytes>   (writes <bytes> to stdout and to stderr)
 	//   Melaphyre-Tests --mp-test-child sleep <ms>
 	//   Melaphyre-Tests --mp-test-child cwd           (prints the working directory)
+	//   Melaphyre-Tests --mp-test-child stdin         (copies stdin to stdout, byte for byte)
 	int RunTestChild(int argc, char** argv)
 	{
 		const std::string_view mode = argc >= 3 ? std::string_view(argv[2]) : std::string_view();
+		if (mode == "stdin")
+		{
+			Melaphyre::Platform::SetBinaryStandardStreams();
+			char buffer[4096];
+			size_t count = 0;
+			while ((count = std::fread(buffer, 1, sizeof(buffer), stdin)) > 0)
+				std::fwrite(buffer, 1, count, stdout);
+			std::fflush(stdout);
+			return 0;
+		}
 		if (mode == "big" && argc >= 4)
 		{
 			const long bytes = std::atol(argv[3]);

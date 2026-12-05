@@ -1,0 +1,5797 @@
+# Editor commands
+
+<!-- Generated from the command registry; do not edit. Regenerate with:
+     Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
+
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 104 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+
+Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
+
+Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive**, **idempotent**, **requiresProject**, **network** (uses the internet), **nonTransactional** (switches project, scene or play state: not allowed inside an atomic `editor.batch`), **requiresViewport** (needs the scene renderer). Mode: **any**, **editOnly** (fails in play mode), **playOnly**.
+
+## Families
+
+| Family | Commands |
+|---|---|
+| [asset](#asset) | `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.write` |
+| [component](#component) | `component.add`, `component.call`, `component.copy`, `component.get`, `component.list`, `component.remove`, `component.reset`, `component.set`, `component.setField` |
+| [editor](#editor) | `editor.batch`, `editor.commands`, `editor.describe`, `editor.history`, `editor.info`, `editor.notify`, `editor.quit`, `editor.redo`, `editor.select`, `editor.selection`, `editor.undo` |
+| [entity](#entity) | `entity.copy`, `entity.create`, `entity.destroy`, `entity.duplicate`, `entity.find`, `entity.get`, `entity.lookAt`, `entity.paste`, `entity.rename`, `entity.reorder`, `entity.setActive`, `entity.setLayer`, `entity.setParent`, `entity.setTag`, `entity.setTransform` |
+| [hdri](#hdri) | `hdri.apply`, `hdri.categories`, `hdri.download`, `hdri.info`, `hdri.search` |
+| [input](#input) | `input.clear`, `input.gamepad`, `input.key`, `input.mouseButton`, `input.mouseMove`, `input.scroll`, `input.sequence`, `input.state` |
+| [log](#log) | `log.clear`, `log.read` |
+| [lua](#lua) | `lua.api`, `lua.attach`, `lua.check`, `lua.detach`, `lua.exec`, `lua.setProperty` |
+| [material](#material) | `material.assign`, `material.create`, `material.get`, `material.set` |
+| [play](#play) | `play.pause`, `play.start`, `play.state`, `play.step`, `play.stop`, `play.wait` |
+| [prefab](#prefab) | `prefab.apply`, `prefab.create`, `prefab.info`, `prefab.instantiate`, `prefab.revert`, `prefab.unpack` |
+| [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
+| [scene](#scene) | `scene.get`, `scene.info`, `scene.list`, `scene.new`, `scene.open`, `scene.save` |
+| [view](#view) | `view.getCamera`, `view.screenshot`, `view.setCamera` |
+
+## asset
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `asset.create` | Creates a folder, scene, material, Lua script or prefab, optionally with contents. | undoable, requiresProject | editOnly |
+| `asset.delete` | Deletes files or folders (with their .meta files); undo brings them back with the same handles. | undoable, destructive, requiresProject | editOnly |
+| `asset.dependencies` | Lists what uses an asset: assets whose files read it and entities of the open scene that reference it. | readOnly, idempotent | any |
+| `asset.duplicate` | Copies an asset file next to the original ("Name 1.ext"); the copy gets new handles and the same import settings. | undoable, requiresProject | editOnly |
+| `asset.find` | Finds assets anywhere in the project by file or sub-asset name (wildcards * and ?) and type. | readOnly, idempotent, requiresProject | any |
+| `asset.getImportSettings` | Returns an asset's import settings and the importer's schema (names, kinds, defaults, choices, ranges). | readOnly, idempotent, requiresProject | any |
+| `asset.import` | Copies files or a folder from outside the project into an Assets folder and imports them. | requiresProject, nonTransactional | editOnly |
+| `asset.info` | Returns an asset's path, type, size, modification time, import settings and sub-assets. | readOnly, idempotent | any |
+| `asset.list` | Lists the files and folders under a project folder (default Assets) with their asset handles and types. | readOnly, idempotent, requiresProject | any |
+| `asset.move` | Moves files or folders into another folder (created when missing); handles and references stay valid. | undoable, requiresProject | editOnly |
+| `asset.read` | Reads a project file (a script, scene, material, data file) as UTF-8 text or base64. | readOnly, idempotent, requiresProject | any |
+| `asset.reimport` | Imports assets again from their files (after outside changes or for a fresh import). | idempotent, requiresProject, nonTransactional | editOnly |
+| `asset.rename` | Renames a file or folder in place (the extension is kept when the new name has none); handles and references stay valid. | undoable, requiresProject | editOnly |
+| `asset.setImportSettings` | Changes an asset's import settings (merge patch, PascalCase names from asset.getImportSettings) and re-imports it. | undoable, idempotent, requiresProject | editOnly |
+| `asset.write` | Writes a text or binary file in the project (a Lua script, a JSON data file, ...), registering or re-importing it. | undoable, idempotent, requiresProject | editOnly |
+
+### asset.create
+
+**Create an asset.** Creates a folder, scene, material, Lua script or prefab, optionally with contents.
+
+Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .prefab). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `type` | "Folder" \| "Scene" \| "Material" \| "LuaScript" \| "Prefab" | yes |  |  |
+| `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `template` | "Basic" \| "Empty" \| "Behaviour" |  |  |  |
+| `content` | string [..8388608] |  |  |  |
+| `values` | object |  |  | Material properties. |
+| `overwrite` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/AssetType"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "handle",
+    "path",
+    "type"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AlreadyExists`, `PathOutsideProject`, `IoError`, `InvalidValue`, `InvalidFile` (and `InvalidParams`).
+
+Example — A behaviour script:
+
+```json
+{"type":"LuaScript","path":"Assets/Scripts/Player.lua"}
+```
+
+Example — A red material:
+
+```json
+{"type":"Material","path":"Assets/Materials/Red.mat","values":{"BaseColor":"#FF2020","Roughness":0.4}}
+```
+
+### asset.delete
+
+**Delete assets.** Deletes files or folders (with their .meta files); undo brings them back with the same handles.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `assets` | AssetRef[] [1..1000] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deleted": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "deleted"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `ReadOnly`, `NotAllowed`, `IoError` (and `InvalidParams`).
+
+### asset.dependencies
+
+**Asset usages.** Lists what uses an asset: assets whose files read it and entities of the open scene that reference it.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `asset` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    }
+  },
+  "required": [
+    "assets",
+    "entities"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound` (and `InvalidParams`).
+
+### asset.duplicate
+
+**Duplicate an asset.** Copies an asset file next to the original ("Name 1.ext"); the copy gets new handles and the same import settings.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `asset` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `name` | string [1..] |  |  | File name of the copy (default: "<Name> 1.<ext>"). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/AssetType"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "handle",
+    "path",
+    "type"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `AlreadyExists`, `ReadOnly` (and `InvalidParams`).
+
+### asset.find
+
+**Find assets.** Finds assets anywhere in the project by file or sub-asset name (wildcards * and ?) and type.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string [1..] | yes |  | Name pattern, e.g. "*Wood*" or "Player.lua". |
+| `type` | AssetType |  |  | Folder and File (a file no importer handles) appear in listings only. |
+| `limit` | integer [1..10000] |  | `100` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    },
+    "total": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "assets",
+    "total"
+  ],
+  "additionalProperties": false
+}
+```
+
+### asset.getImportSettings
+
+**Get import settings.** Returns an asset's import settings and the importer's schema (names, kinds, defaults, choices, ranges).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `asset` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "importer": {
+      "type": "string"
+    },
+    "importSettings": {
+      "type": "object"
+    },
+    "schema": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "importer",
+    "importSettings",
+    "schema"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `ReadOnly` (and `InvalidParams`).
+
+### asset.import
+
+**Import files.** Copies files or a folder from outside the project into an Assets folder and imports them.
+
+For models, textures, audio and fonts made elsewhere. Not undoable (like Unity's imports); delete the result with asset.delete. `.meta` files in the source are not copied.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `source` | string [1..] | yes |  | Absolute path of a file or folder. |
+| `folder` | ProjectPath |  | `"Assets"` | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `overwrite` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    }
+  },
+  "required": [
+    "assets"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `AlreadyExists`, `ImportFailed`, `IoError` (and `InvalidParams`).
+
+### asset.info
+
+**Asset information.** Returns an asset's path, type, size, modification time, import settings and sub-assets.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `asset` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/AssetType"
+    },
+    "size": {
+      "type": "integer"
+    },
+    "modified": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "Unloaded",
+        "Loaded",
+        "Missing",
+        "Failed"
+      ]
+    },
+    "importSettings": {
+      "type": "object"
+    },
+    "subAssets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    },
+    "readOnly": {
+      "type": "boolean"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "handle",
+    "path",
+    "type",
+    "size",
+    "modified",
+    "state",
+    "importSettings",
+    "subAssets",
+    "readOnly"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound` (and `InvalidParams`).
+
+### asset.list
+
+**List assets.** Lists the files and folders under a project folder (default Assets) with their asset handles and types.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `folder` | ProjectPath |  | `"Assets"` | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `recursive` | boolean |  | `true` |  |
+| `type` | AssetType |  |  | Only assets of this type. |
+| `search` | string |  |  | Case-insensitive part of the path. |
+| `includeSubAssets` | boolean |  | `false` | Also list the meshes, materials and textures inside models. |
+| `limit` | integer [1..100000] |  | `1000` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    },
+    "folders": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "total": {
+      "type": "integer"
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "assets",
+    "folders",
+    "total",
+    "truncated"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `PathOutsideProject` (and `InvalidParams`).
+
+### asset.move
+
+**Move assets.** Moves files or folders into another folder (created when missing); handles and references stay valid.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `assets` | AssetRef[] [1..1000] | yes |  |  |
+| `folder` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    }
+  },
+  "required": [
+    "assets"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `AlreadyExists`, `PathOutsideProject`, `ReadOnly`, `InvalidValue` (and `InvalidParams`).
+
+### asset.read
+
+**Read a file.** Reads a project file (a script, scene, material, data file) as UTF-8 text or base64.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `asset` | AssetRef | yes |  | An asset reference or the project path of any file. |
+| `encoding` | "utf8" \| "base64" |  | `"utf8"` |  |
+| `maxBytes` | integer [1..33554432] |  | `1048576` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string"
+    },
+    "content": {
+      "type": "string"
+    },
+    "encoding": {
+      "type": "string",
+      "enum": [
+        "utf8",
+        "base64"
+      ]
+    },
+    "size": {
+      "type": "integer"
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "path",
+    "content",
+    "encoding",
+    "size",
+    "truncated"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `InvalidFile`, `ReadOnly` (and `InvalidParams`).
+
+### asset.reimport
+
+**Reimport assets.** Imports assets again from their files (after outside changes or for a fresh import).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `assets` | AssetRef[] [1..1000] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "reimported": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    }
+  },
+  "required": [
+    "reimported"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `ImportFailed` (and `InvalidParams`).
+
+### asset.rename
+
+**Rename an asset.** Renames a file or folder in place (the extension is kept when the new name has none); handles and references stay valid.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `asset` | AssetRef | yes |  | An asset reference or a folder path. |
+| `name` | string [1..255] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/AssetType"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "handle",
+    "path",
+    "type"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `AlreadyExists`, `InvalidValue`, `ReadOnly` (and `InvalidParams`).
+
+### asset.setImportSettings
+
+**Change import settings.** Changes an asset's import settings (merge patch, PascalCase names from asset.getImportSettings) and re-imports it.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `asset` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `settings` | object | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "importSettings": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "importSettings"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `FieldNotFound`, `InvalidValue`, `ImportFailed` (and `InvalidParams`).
+
+Example — A texture as a normal map:
+
+```json
+{"asset":"Assets/Textures/Bricks_N.png","settings":{"Usage":"Normal"}}
+```
+
+### asset.write
+
+**Write a file.** Writes a text or binary file in the project (a Lua script, a JSON data file, ...), registering or re-importing it.
+
+The usual way to author Lua scripts: write them, check them with lua.check, attach them with lua.attach. Scripts changed while playing apply at the next play.start. `.meta` files and Library/ cannot be written.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `content` | string [..50331648] | yes |  |  |
+| `encoding` | "utf8" \| "base64" |  | `"utf8"` |  |
+| `overwrite` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/AssetType"
+    },
+    "bytes": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "handle",
+    "path",
+    "type",
+    "bytes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AlreadyExists`, `PathOutsideProject`, `InvalidValue`, `ReadOnly`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+Example — A Lua behaviour:
+
+```json
+{"path":"Assets/Scripts/Spinner.lua","content":"local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt)\n\tself.transform:Rotate(Vec3(0, self.speed * dt, 0))\nend\nreturn Spinner\n"}
+```
+
+## component
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `component.add` | Adds a component (with optional field values) to entities. | undoable | any |
+| `component.call` | Calls a component method (e.g. Rigidbody.AddForce, GetVelocity); most need play mode. | undoable | any |
+| `component.copy` | Copies a component's values from one entity to others (adding it where missing, unless addIfMissing is false). | undoable | any |
+| `component.get` | Returns the field values of one component of an entity. | readOnly, idempotent | any |
+| `component.list` | Lists the component types with their fields (type, default, range, enum names, asset type) and methods. | readOnly, idempotent | any |
+| `component.remove` | Removes a component from entities. | undoable, destructive | any |
+| `component.reset` | Resets a component of entities to its default values. | undoable, idempotent | any |
+| `component.set` | Sets fields of a component on entities; every value is validated before anything changes. | undoable, idempotent | any |
+| `component.setField` | Sets one field, or one element inside a field, given as a path: "Translation/1", "Materials/0", "Scripts/0/Properties/speed". | undoable, idempotent | any |
+
+### component.add
+
+**Add component.** Adds a component (with optional field values) to entities.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `component` | string [1..] | yes |  | Component type, e.g. "Rigidbody" (see component.list). |
+| `values` | object |  |  | { Field: value } |
+| `ifMissing` | boolean |  | `false` | Skip entities that already have it instead of failing. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "added": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "added",
+    "skipped"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `ComponentAlreadyPresent`, `NotAllowed`, `FieldNotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — A rigidbody of 2 kg:
+
+```json
+{"entities":["Crate"],"component":"Rigidbody","values":{"Mass":2}}
+```
+
+### component.call
+
+**Call a component method.** Calls a component method (e.g. Rigidbody.AddForce, GetVelocity); most need play mode.
+
+component.list shows each component's methods and parameter types. Arguments are positional, in the method's parameter order; trailing optional ones may be left out.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `component` | string [1..] | yes |  |  |
+| `method` | string [1..] | yes |  |  |
+| `args` | any[] [..16] |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "result": {},
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "result"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `ComponentMissing`, `NotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — Push a body up:
+
+```json
+{"entity":"Ball","component":"Rigidbody","method":"AddForce","args":[[0,10,0],"Impulse"]}
+```
+
+### component.copy
+
+**Copy component values.** Copies a component's values from one entity to others (adding it where missing, unless addIfMissing is false).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `source` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `targets` | EntityRef[] [1..10000] | yes |  |  |
+| `component` | string [1..] | yes |  |  |
+| `addIfMissing` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "updated": {
+      "type": "integer"
+    },
+    "added": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "updated",
+    "added"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `ComponentMissing` (and `InvalidParams`).
+
+### component.get
+
+**Get component.** Returns the field values of one component of an entity.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `component` | string [1..] | yes |  |  |
+| `fields` | string[] |  |  | Only these fields. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "component": {
+      "type": "string"
+    },
+    "values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "component",
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `ComponentMissing`, `FieldNotFound` (and `InvalidParams`).
+
+### component.list
+
+**List component types.** Lists the component types with their fields (type, default, range, enum names, asset type) and methods.
+
+Field names are PascalCase and are what component.set and entity.create take. Types: Bool, Int, Float, String, Vec2/Vec3/Vec4, Color3/Color4 ([r,g,b(,a)] or "#RRGGBB"), Enum (a name), Entity (an EntityRef), Asset (an AssetRef of assetType), Array, Map.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string |  |  | Only this component type. |
+| `includeHidden` | boolean |  | `false` | Also the internal ones (ID, EntityInfo, Relationship, PrefabInstance). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "components"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ComponentTypeNotFound` (and `InvalidParams`).
+
+Example — The Light component:
+
+```json
+{"name":"Light"}
+```
+
+### component.remove
+
+**Remove component.** Removes a component from entities.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `component` | string [1..] | yes |  |  |
+| `ifPresent` | boolean |  | `false` | Skip entities without it instead of failing. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "removed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "removed",
+    "skipped"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `ComponentMissing`, `NotAllowed` (and `InvalidParams`).
+
+### component.reset
+
+**Reset component.** Resets a component of entities to its default values.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `component` | string [1..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "updated": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "updated"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `ComponentMissing` (and `InvalidParams`).
+
+### component.set
+
+**Set component fields.** Sets fields of a component on entities; every value is validated before anything changes.
+
+Numbers outside a field's range are clamped (the result shows the stored values). Rotations are Euler degrees; colors [r,g,b,a] or "#RRGGBBAA"; enums by name; entity fields take an EntityRef; asset fields an AssetRef or null.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `component` | string [1..] | yes |  | Component type name, e.g. "Light" (see component.list). |
+| `values` | object | yes |  | Field name (PascalCase, e.g. "Intensity") -> value in the field's JSON form. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "updated": {
+      "type": "integer"
+    },
+    "values": {
+      "type": "object",
+      "description": "The first entity's component after the change."
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "updated",
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `ComponentMissing`, `FieldNotFound`, `InvalidValue`, `TypeMismatch`, `ReadOnly` (and `InvalidParams`).
+
+Example — Brighter, warmer light:
+
+```json
+{"entities":["Directional Light"],"component":"Light","values":{"Intensity":3,"Color":"#FFE0B0"}}
+```
+
+### component.setField
+
+**Set one field.** Sets one field, or one element inside a field, given as a path: "Translation/1", "Materials/0", "Scripts/0/Properties/speed".
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `component` | string [1..] | yes |  |  |
+| `field` | string [1..] | yes |  | Field name, then JSON Pointer tokens: "Size/0". "-" appends to an array. |
+| `value` | any | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "updated": {
+      "type": "integer"
+    },
+    "value": {
+      "description": "The first entity's field after the change."
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "updated",
+    "value"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `ComponentMissing`, `FieldNotFound`, `InvalidValue`, `ReadOnly` (and `InvalidParams`).
+
+Example — Raise only Y:
+
+```json
+{"entities":["Player"],"component":"Transform","field":"Translation/1","value":2.5}
+```
+
+## editor
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `editor.batch` | Runs several commands in order; atomic batches (default) are all-or-nothing and one undo step. |  | any |
+| `editor.commands` | Lists every command (optionally one family) with its summary and flags, or with full schemas. | readOnly, idempotent | any |
+| `editor.describe` | Returns one command's description, parameter and result schemas, errors and examples. | readOnly, idempotent | any |
+| `editor.history` | Lists the undo history: entry names, the current position and whether the scene has unsaved changes. | readOnly | any |
+| `editor.info` | Returns the editor's version, mode, process id, open project and play state. | readOnly, idempotent | any |
+| `editor.notify` | Shows a message to the person at the editor (headless: logs it). | readOnly | any |
+| `editor.quit` | Ends the editor process after answering; refuses unsaved changes unless saved or forced. | nonTransactional | any |
+| `editor.redo` | Redoes changes undone with editor.undo. | nonTransactional | any |
+| `editor.select` | Selects entities or assets (replace, add, remove or toggle); with neither, clears the selection. | idempotent | any |
+| `editor.selection` | Returns the selected entities or assets. | readOnly, idempotent | any |
+| `editor.undo` | Undoes the last changes (scene, assets, settings); in play mode, the play-mode changes. | nonTransactional | any |
+
+### editor.batch
+
+**Run a batch.** Runs several commands in order; atomic batches (default) are all-or-nothing and one undo step.
+
+Each step is `{id?, method, params?}`. A string parameter that is exactly `"${<id>.<path>}"` is replaced by that earlier result's value (`"${player.id}"`, `"${list.entities.0.id}"`); inside longer strings the value is inserted as text; `$${` writes a literal `${`.
+
+`atomic: true` (default): the first failing step rolls everything back and the batch fails with that step's error (`data.failedStep`, `data.results`); the batch is one undo entry. Steps that switch the project, scene or play state (flag nonTransactional) are refused. Saving with `scene.save` inside is allowed.
+
+`atomic: false`: steps run one by one as separate undo entries; a failure stops the batch (or is skipped with `continueOnError`) and the result lists every step's outcome with `failed > 0`. Use it for setups that create projects, open scenes or play.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `steps` | object[] [1..1000] | yes |  |  |
+| `atomic` | boolean |  | `true` |  |
+| `continueOnError` | boolean |  | `false` | With atomic: false, run the remaining steps after a failure. |
+| `undoName` | string [..256] |  |  | Name of the undo entry of an atomic batch. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object"
+          },
+          "error": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "method",
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "succeeded": {
+      "type": "integer"
+    },
+    "failed": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "results",
+    "succeeded",
+    "failed"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotAllowed` (and `InvalidParams`).
+
+Example — Create a player and give it a rigidbody:
+
+```json
+{"steps":[{"id":"player","method":"entity.create","params":{"name":"Player","preset":"Capsule","position":[0,1,0]}},{"method":"component.add","params":{"entities":["${player.id}"],"component":"Rigidbody","values":{"Mass":2}}}]}
+```
+
+### editor.commands
+
+**List commands.** Lists every command (optionally one family) with its summary and flags, or with full schemas.
+
+The live catalogue, including commands added by plugins. Use `editor.describe` for one command's description, schemas, errors and examples. The static catalogue is also in Docs/EditorCommands.md.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `family` | string |  |  | Only this family, e.g. "entity". |
+| `includeSchemas` | boolean |  | `false` | Add each command's params and result schemas. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "defs": {
+      "type": "object",
+      "description": "The shared $defs, with includeSchemas."
+    }
+  },
+  "required": [
+    "commands"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound` (and `InvalidParams`).
+
+Example — Every entity command:
+
+```json
+{"family":"entity"}
+```
+
+### editor.describe
+
+**Describe a command.** Returns one command's description, parameter and result schemas, errors and examples.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string [1..] | yes |  | Command name, e.g. "entity.create" ("entity_create" also works). |
+
+Result:
+
+```json
+{
+  "type": "object"
+}
+```
+
+Errors: `NotFound` (and `InvalidParams`).
+
+Example — Describe entity.create:
+
+```json
+{"name":"entity.create"}
+```
+
+### editor.history
+
+**Undo history.** Lists the undo history: entry names, the current position and whether the scene has unsaved changes.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `limit` | integer [1..1000] |  | `50` | Newest entries to return. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "applied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "source",
+          "applied"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "position": {
+      "type": "integer",
+      "description": "Entries before this index are applied."
+    },
+    "canUndo": {
+      "type": "boolean"
+    },
+    "canRedo": {
+      "type": "boolean"
+    },
+    "dirty": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entries",
+    "position",
+    "canUndo",
+    "canRedo",
+    "dirty"
+  ],
+  "additionalProperties": false
+}
+```
+
+### editor.info
+
+**Editor information.** Returns the editor's version, mode, process id, open project and play state.
+
+The first call of a session: it tells whether a project is open (`project` is null otherwise), which scene is open and whether the scene renderer is available for `view.*` commands.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "editorVersion": {
+      "type": "string"
+    },
+    "protocolVersion": {
+      "type": "integer"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "gui",
+        "headless"
+      ]
+    },
+    "pid": {
+      "type": "integer"
+    },
+    "project": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "scene": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "dirty"
+      ],
+      "additionalProperties": false
+    },
+    "playState": {
+      "$ref": "#/$defs/PlayState"
+    },
+    "viewport": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "available"
+      ],
+      "additionalProperties": false
+    },
+    "commandCount": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "editorVersion",
+    "protocolVersion",
+    "mode",
+    "pid",
+    "project",
+    "scene",
+    "playState",
+    "viewport",
+    "commandCount"
+  ],
+  "additionalProperties": false
+}
+```
+
+### editor.notify
+
+**Notify.** Shows a message to the person at the editor (headless: logs it).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `message` | string [1..500] | yes |  |  |
+| `title` | string [..100] |  |  |  |
+| `severity` | "info" \| "success" \| "warning" \| "error" |  | `"info"` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}
+```
+
+### editor.quit
+
+**Quit the editor.** Ends the editor process after answering; refuses unsaved changes unless saved or forced.
+
+`save: "all"` saves the open scene first. `force: true` quits anyway and writes the unsaved scene to `Library/Recovery/` (listed by project.info, restored with project.recover). Play mode is stopped first.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `save` | "none" \| "all" |  | `"none"` |  |
+| `force` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recoveryWritten": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "recoveryWritten"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `UnsavedChanges` (and `InvalidParams`).
+
+### editor.redo
+
+**Redo.** Redoes changes undone with editor.undo.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `steps` | integer [1..100] |  | `1` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "redone": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "canUndo": {
+      "type": "boolean"
+    },
+    "canRedo": {
+      "type": "boolean"
+    },
+    "dirty": {
+      "type": "boolean"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "redone",
+    "canUndo",
+    "canRedo",
+    "dirty"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `Busy` (and `InvalidParams`).
+
+### editor.select
+
+**Select.** Selects entities or assets (replace, add, remove or toggle); with neither, clears the selection.
+
+The selection is what the future UI highlights and what `entity.duplicate`-style UI actions use; commands never depend on it. Pass `entities` or `assets`, not both.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [..10000] |  |  |  |
+| `assets` | AssetRef[] [..10000] |  |  |  |
+| `mode` | "replace" \| "add" \| "remove" \| "toggle" |  | `"replace"` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "none",
+        "entities",
+        "assets"
+      ]
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    },
+    "active": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Id or handle of the active (last selected) item."
+    }
+  },
+  "required": [
+    "kind",
+    "entities",
+    "assets",
+    "active"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AssetNotFound` (and `InvalidParams`).
+
+Example — Select the player:
+
+```json
+{"entities":["Player"]}
+```
+
+### editor.selection
+
+**Get the selection.** Returns the selected entities or assets.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "none",
+        "entities",
+        "assets"
+      ]
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    },
+    "active": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Id or handle of the active (last selected) item."
+    }
+  },
+  "required": [
+    "kind",
+    "entities",
+    "assets",
+    "active"
+  ],
+  "additionalProperties": false
+}
+```
+
+### editor.undo
+
+**Undo.** Undoes the last changes (scene, assets, settings); in play mode, the play-mode changes.
+
+Every undoable command is one step; an atomic `editor.batch` is one step. Returns the names of the undone steps (empty when there was nothing to undo).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `steps` | integer [1..100] |  | `1` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "undone": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "canUndo": {
+      "type": "boolean"
+    },
+    "canRedo": {
+      "type": "boolean"
+    },
+    "dirty": {
+      "type": "boolean"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "undone",
+    "canUndo",
+    "canRedo",
+    "dirty"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `Busy` (and `InvalidParams`).
+
+## entity
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `entity.copy` | Returns entities with their descendants as scene YAML, for entity.paste (here or in another scene). | readOnly, idempotent | any |
+| `entity.create` | Creates an entity: empty, a primitive (Cube, Sphere, ...) or a preset (Camera, PointLight, TextScreen, ...), optionally with component values. | undoable | any |
+| `entity.destroy` | Destroys entities and their descendants. | undoable, destructive | any |
+| `entity.duplicate` | Copies entities with their descendants (new ids, internal references remapped), placed right after the originals. | undoable | any |
+| `entity.find` | Finds entities by name (wildcards * and ?, case-insensitive), tag, component, layer or subtree. | readOnly, idempotent | any |
+| `entity.get` | Returns an entity: identity, hierarchy, tag, layer, prefab link, world transform and component values. | readOnly, idempotent | any |
+| `entity.lookAt` | Rotates an entity so its forward (-Z) points at another entity or a world point. | undoable, idempotent | any |
+| `entity.paste` | Adds the entities of scene YAML (from entity.copy) with new ids; references inside the pasted set are remapped. | undoable | any |
+| `entity.rename` | Renames an entity. | undoable, idempotent | any |
+| `entity.reorder` | Moves an entity to another position among its siblings (0 = first). | undoable, idempotent | any |
+| `entity.setActive` | Sets entities active or inactive (inactive entities and their children do not update, render or simulate). | undoable, idempotent | any |
+| `entity.setLayer` | Sets the layer (0-31) of entities: physics collision filtering and camera culling. | undoable, idempotent | any |
+| `entity.setParent` | Moves entities under a new parent (null: to the scene root), keeping their world transform by default. | undoable | any |
+| `entity.setTag` | Sets the tag of entities (the tag must be defined in the project settings). | undoable, idempotent | any |
+| `entity.setTransform` | Sets an entity's position, rotation and/or scale, in local (default) or world space. | undoable, idempotent | any |
+
+### entity.copy
+
+**Copy entities.** Returns entities with their descendants as scene YAML, for entity.paste (here or in another scene).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "yaml": {
+      "type": "string"
+    },
+    "count": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "yaml",
+    "count"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound` (and `InvalidParams`).
+
+### entity.create
+
+**Create entity.** Creates an entity: empty, a primitive (Cube, Sphere, ...) or a preset (Camera, PointLight, TextScreen, ...), optionally with component values.
+
+Primitives get a MeshRenderer with the built-in mesh and a collider (Cube: BoxCollider, Sphere: SphereCollider, Capsule/Cylinder: CapsuleCollider, others: MeshCollider). `components` adds components or updates the preset's ones: `{"Light": {"Intensity": 3}, "Rigidbody": {}}` (component.list shows the fields). Without `position` the entity is created at the origin. Returns `{id, name, path, components}`: use the id in later calls.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string [1..256] |  |  | Entity name. Default: the preset's name. |
+| `preset` | string (19 names) |  | `"Empty"` |  |
+| `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `siblingIndex` | integer [0..] |  |  |  |
+| `position` | Vec3 |  |  | Local position. Default [0, 0, 0]. |
+| `rotation` | Euler |  |  | Rotation as Euler degrees [x, y, z] (applied X, then Y, then Z about fixed axes) or a quaternion [x, y, z, w]. |
+| `scale` | Vec3 |  |  | [x, y, z] |
+| `components` | { <name>: object } |  |  | Component name -> { Field: value }, added or updated after the preset. |
+| `tag` | string [1..] |  |  |  |
+| `layer` | integer [0..31] |  |  |  |
+| `active` | boolean |  | `true` |  |
+| `select` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "path",
+    "components"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound`, `FieldNotFound`, `InvalidValue`, `TypeMismatch`, `NotFound` (and `InvalidParams`).
+
+Example — A red point light:
+
+```json
+{"name":"Lamp","preset":"PointLight","position":[0,3,0],"components":{"Light":{"Color":[1,0.2,0.2],"Intensity":5}}}
+```
+
+Example — A physics crate:
+
+```json
+{"name":"Crate","preset":"Cube","position":[0,5,0],"components":{"Rigidbody":{"Mass":2}}}
+```
+
+### entity.destroy
+
+**Destroy entities.** Destroys entities and their descendants.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "destroyed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "count": {
+      "type": "integer",
+      "description": "Including descendants."
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "destroyed",
+    "count"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound` (and `InvalidParams`).
+
+### entity.duplicate
+
+**Duplicate entities.** Copies entities with their descendants (new ids, internal references remapped), placed right after the originals.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1000] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entities"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound` (and `InvalidParams`).
+
+### entity.find
+
+**Find entities.** Finds entities by name (wildcards * and ?, case-insensitive), tag, component, layer or subtree.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string |  |  | Name pattern, e.g. "Enemy*". |
+| `tag` | string |  |  |  |
+| `component` | string |  |  | Entities with this component. |
+| `layer` | integer [0..31] |  |  |  |
+| `activeOnly` | boolean |  | `false` | Only entities active in the hierarchy. |
+| `under` | EntityRef |  |  | Only descendants of this entity. |
+| `limit` | integer [1..10000] |  | `100` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "total": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "entities",
+    "total"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ComponentTypeNotFound`, `EntityNotFound` (and `InvalidParams`).
+
+Example — Every enemy:
+
+```json
+{"name":"Enemy*"}
+```
+
+### entity.get
+
+**Get entity.** Returns an entity: identity, hierarchy, tag, layer, prefab link, world transform and component values.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `components` | string[] |  |  | Only these components (default: all). |
+| `includeChildren` | boolean |  | `false` | Also return the children's details. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "active": {
+      "type": "boolean"
+    },
+    "activeInHierarchy": {
+      "type": "boolean"
+    },
+    "tag": {
+      "type": "string"
+    },
+    "layer": {
+      "type": "integer"
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EntityInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "children": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "prefab": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "asset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceEntity": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset",
+        "sourceEntity"
+      ],
+      "additionalProperties": false
+    },
+    "components": {
+      "type": "object",
+      "description": "{ Component: { Field: value } }"
+    },
+    "world": {
+      "$ref": "#/$defs/Transform"
+    },
+    "childDetails": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "path",
+    "active",
+    "activeInHierarchy",
+    "tag",
+    "layer",
+    "parent",
+    "children",
+    "prefab",
+    "components",
+    "world"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentTypeNotFound` (and `InvalidParams`).
+
+### entity.lookAt
+
+**Look at.** Rotates an entity so its forward (-Z) points at another entity or a world point.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `target` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `point` | Vec3 |  |  | [x, y, z] |
+| `up` | Vec3 |  | `[0,1,0]` | [x, y, z] |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "local": {
+      "$ref": "#/$defs/Transform"
+    },
+    "world": {
+      "$ref": "#/$defs/Transform"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "local",
+    "world"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `InvalidValue` (and `InvalidParams`).
+
+### entity.paste
+
+**Paste entities.** Adds the entities of scene YAML (from entity.copy) with new ids; references inside the pasted set are remapped.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `yaml` | string [1..8388608] | yes |  |  |
+| `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `position` | Vec3 |  |  | Local position of every pasted root. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entities"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidFile`, `EntityNotFound` (and `InvalidParams`).
+
+### entity.rename
+
+**Rename entity.** Renames an entity.
+
+Names need not be unique, but references by name need a unique one. Names cannot contain '/' (it separates entity paths); names that are all digits can only be referenced by id.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `name` | string [1..256] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "path"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `InvalidValue` (and `InvalidParams`).
+
+### entity.reorder
+
+**Reorder entity.** Moves an entity to another position among its siblings (0 = first).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `siblingIndex` | integer [0..] | yes |  | Clamped to the last position. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "siblingIndex": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entity",
+    "siblingIndex"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound` (and `InvalidParams`).
+
+### entity.setActive
+
+**Activate or deactivate.** Sets entities active or inactive (inactive entities and their children do not update, render or simulate).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `active` | boolean | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entities"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound` (and `InvalidParams`).
+
+### entity.setLayer
+
+**Set layer.** Sets the layer (0-31) of entities: physics collision filtering and camera culling.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `layer` | integer [0..31] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entities"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound` (and `InvalidParams`).
+
+### entity.setParent
+
+**Set parent.** Moves entities under a new parent (null: to the scene root), keeping their world transform by default.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `parent` | EntityRef \| null | yes |  | The new parent, or null for the scene root. |
+| `siblingIndex` | integer [0..] |  |  | Position among the new siblings (default: last). |
+| `keepWorldTransform` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entities"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `InvalidHierarchy` (and `InvalidParams`).
+
+### entity.setTag
+
+**Set tag.** Sets the tag of entities (the tag must be defined in the project settings).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `tag` | string [1..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entities"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `NotFound` (and `InvalidParams`).
+
+### entity.setTransform
+
+**Set transform.** Sets an entity's position, rotation and/or scale, in local (default) or world space.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `position` | Vec3 |  |  | [x, y, z] |
+| `rotation` | Euler |  |  | Rotation as Euler degrees [x, y, z] (applied X, then Y, then Z about fixed axes) or a quaternion [x, y, z, w]. |
+| `scale` | Vec3 |  |  | [x, y, z] |
+| `space` | "local" \| "world" |  | `"local"` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "local": {
+      "$ref": "#/$defs/Transform"
+    },
+    "world": {
+      "$ref": "#/$defs/Transform"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "local",
+    "world"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — Move up and turn:
+
+```json
+{"entity":"Player","position":[0,2,0],"rotation":[0,90,0]}
+```
+
+## hdri
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `hdri.apply` | Sets the scene's sky light (created when missing) to an HDRI asset, downloading a Poly Haven HDRI first when given an id. | undoable, network | editOnly |
+| `hdri.categories` | Lists Poly Haven's HDRI categories with their sizes. | readOnly, network | any |
+| `hdri.download` | Downloads a Poly Haven HDRI (.hdr) into the project (default Assets/HDRI/<id>_<resolution>.hdr), verified by size and MD5. | requiresProject, network, nonTransactional | editOnly |
+| `hdri.info` | Returns one HDRI's details and its downloadable .hdr files (resolution, size). | readOnly, network | any |
+| `hdri.search` | Searches Poly Haven's free (CC0) HDRI skies by text and category; the catalogue is cached for 12 hours. | readOnly, network | any |
+
+### hdri.apply
+
+**Light the scene with an HDRI.** Sets the scene's sky light (created when missing) to an HDRI asset, downloading a Poly Haven HDRI first when given an id.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `asset` | AssetRef |  |  | An .hdr asset already in the project. |
+| `id` | string [1..] |  |  | A Poly Haven id (downloaded first). |
+| `resolution` | "1k" \| "2k" \| "4k" \| "8k" |  | `"2k"` |  |
+| `intensity` | number [0..] |  |  |  |
+| `rotation` | number |  |  | Degrees about +Y. |
+| `createSkyLight` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "skyLight": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "environment": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "skyLight",
+    "environment"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `TypeMismatch`, `ComponentMissing`, `NetworkError`, `HttpError`, `IntegrityError` (and `InvalidParams`).
+
+Example — Poly Haven sky:
+
+```json
+{"id":"kloofendal_48d_partly_cloudy_puresky"}
+```
+
+### hdri.categories
+
+**HDRI categories.** Lists Poly Haven's HDRI categories with their sizes.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `refresh` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "count"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "categories"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NetworkError`, `HttpError` (and `InvalidParams`).
+
+### hdri.download
+
+**Download an HDRI.** Downloads a Poly Haven HDRI (.hdr) into the project (default Assets/HDRI/<id>_<resolution>.hdr), verified by size and MD5.
+
+Already downloaded files are reused unless `overwrite`. Assets/HDRI/Credits.txt records the source. Use the result as a SkyLight's Environment, or call hdri.apply.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string [1..] | yes |  |  |
+| `resolution` | "1k" \| "2k" \| "4k" \| "8k" |  | `"2k"` |  |
+| `folder` | ProjectPath |  | `"Assets/HDRI"` | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `overwrite` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/AssetType"
+    },
+    "bytes": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "handle",
+    "path",
+    "type",
+    "bytes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `NetworkError`, `HttpError`, `IntegrityError`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+Example — A 2k sunset sky:
+
+```json
+{"id":"kloofendal_48d_partly_cloudy_puresky"}
+```
+
+### hdri.info
+
+**HDRI details.** Returns one HDRI's details and its downloadable .hdr files (resolution, size).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string [1..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "authors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "maxResolution": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "downloadCount": {
+      "type": "integer"
+    },
+    "published": {
+      "type": "integer",
+      "description": "Unix seconds."
+    },
+    "thumbnailUrl": {
+      "type": "string"
+    },
+    "downloaded": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Project files of this HDRI already downloaded."
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "resolution": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolution",
+          "size",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "categories",
+    "tags",
+    "authors",
+    "maxResolution",
+    "downloadCount",
+    "published",
+    "thumbnailUrl",
+    "downloaded",
+    "files"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `NetworkError`, `HttpError` (and `InvalidParams`).
+
+### hdri.search
+
+**Search HDRIs.** Searches Poly Haven's free (CC0) HDRI skies by text and category; the catalogue is cached for 12 hours.
+
+Words must all appear in the id, name, tags or categories. Download one with hdri.download, or download and light the scene with hdri.apply. Powered by Poly Haven (https://polyhaven.com); HDRIs are CC0.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `query` | string |  |  | e.g. "sunset clear" |
+| `category` | string |  |  | e.g. "outdoor", "skies", "indoor" (hdri.categories lists them). |
+| `sort` | "popular" \| "newest" \| "name" |  | `"popular"` |  |
+| `offset` | integer [0..] |  | `0` |  |
+| `limit` | integer [1..100] |  | `24` |  |
+| `refresh` | boolean |  | `false` | Fetch the catalogue again. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "total": {
+      "type": "integer"
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxResolution": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "downloadCount": {
+            "type": "integer"
+          },
+          "published": {
+            "type": "integer",
+            "description": "Unix seconds."
+          },
+          "thumbnailUrl": {
+            "type": "string"
+          },
+          "downloaded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Project files of this HDRI already downloaded."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "categories",
+          "tags",
+          "authors",
+          "maxResolution",
+          "downloadCount",
+          "published",
+          "thumbnailUrl",
+          "downloaded"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "fetchedAt": {
+      "type": "string"
+    },
+    "offline": {
+      "type": "boolean",
+      "description": "The network failed; results come from the cache."
+    },
+    "credit": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "total",
+    "results",
+    "fetchedAt",
+    "offline",
+    "credit"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NetworkError`, `HttpError` (and `InvalidParams`).
+
+Example — Sunsets:
+
+```json
+{"query":"sunset","limit":5}
+```
+
+## input
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `input.clear` | Drops scheduled input events and releases every key, button and injected gamepad. | idempotent, nonTransactional | playOnly |
+| `input.gamepad` | Presses a gamepad button or sets an axis on an injected gamepad slot. | nonTransactional | playOnly |
+| `input.key` | Presses, releases or taps a key in the game (play mode); applies at the next frame (+ delay). | nonTransactional | playOnly |
+| `input.mouseButton` | Presses, releases or clicks (tap) a mouse button in the game. | nonTransactional | playOnly |
+| `input.mouseMove` | Moves the game's mouse cursor to a position (Game view pixels, top-left origin) or by a delta. | nonTransactional | playOnly |
+| `input.scroll` | Scrolls the game's mouse wheel (positive dy scrolls up). | nonTransactional | playOnly |
+| `input.sequence` | Schedules many input events by frame offset (relative to the next frame); with step: true, also runs those frames. | nonTransactional | playOnly |
+| `input.state` | Returns what the game's input sees in the current frame: keys and mouse buttons down, mouse position, gamepads. | readOnly, idempotent | playOnly |
+
+### input.clear
+
+**Clear input.** Drops scheduled input events and releases every key, button and injected gamepad.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+### input.gamepad
+
+**Gamepad input.** Presses a gamepad button or sets an axis on an injected gamepad slot.
+
+Pass `button` (with `action`) or `axis` (with `value` in [-1, 1]). An injected slot ignores real hardware until input.clear.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `index` | integer [0..15] |  | `0` |  |
+| `button` | GamepadButtonName |  |  |  |
+| `action` | "press" \| "release" \| "tap" |  | `"tap"` | tap = press now, release `frames` frames later. |
+| `frames` | integer [1..600] |  | `1` | How many frames a tap holds the key. |
+| `axis` | GamepadAxisName |  |  |  |
+| `value` | number [-1..1] |  |  |  |
+| `delay` | integer [0..100000] |  | `0` | Frames to wait after the next frame. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "applyAtFrame": {
+      "type": "integer",
+      "description": "Play frame (play.state frame) the event applies at."
+    },
+    "releaseAtFrame": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "applyAtFrame"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `InvalidValue` (and `InvalidParams`).
+
+### input.key
+
+**Key input.** Presses, releases or taps a key in the game (play mode); applies at the next frame (+ delay).
+
+The game reads it through Input.GetKey/GetKeyDown/GetKeyUp. Combine with play.step to run the frames. Key names match the Lua Key enum.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `key` | KeyName | yes |  | Key name as in the Lua Key enum: "A".."Z", "D0".."D9", "Space", "Enter", "Escape", "Left", "Right", "Up", "Down", "LeftShift", "F1"... |
+| `action` | "press" \| "release" \| "tap" |  | `"tap"` | tap = press now, release `frames` frames later. |
+| `frames` | integer [1..600] |  | `1` | How many frames a tap holds the key. |
+| `delay` | integer [0..100000] |  | `0` | Frames to wait after the next frame. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "applyAtFrame": {
+      "type": "integer",
+      "description": "Play frame (play.state frame) the event applies at."
+    },
+    "releaseAtFrame": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "applyAtFrame"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `InvalidValue` (and `InvalidParams`).
+
+Example — Tap space:
+
+```json
+{"key":"Space"}
+```
+
+### input.mouseButton
+
+**Mouse button input.** Presses, releases or clicks (tap) a mouse button in the game.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `button` | MouseButtonName | yes |  |  |
+| `action` | "press" \| "release" \| "tap" |  | `"tap"` | tap = press now, release `frames` frames later. |
+| `frames` | integer [1..600] |  | `1` | How many frames a tap holds the key. |
+| `delay` | integer [0..100000] |  | `0` | Frames to wait after the next frame. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "applyAtFrame": {
+      "type": "integer",
+      "description": "Play frame (play.state frame) the event applies at."
+    },
+    "releaseAtFrame": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "applyAtFrame"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+### input.mouseMove
+
+**Mouse move.** Moves the game's mouse cursor to a position (Game view pixels, top-left origin) or by a delta.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `x` | number | yes |  |  |
+| `y` | number | yes |  |  |
+| `relative` | boolean |  | `false` |  |
+| `delay` | integer [0..100000] |  | `0` | Frames to wait after the next frame. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "applyAtFrame": {
+      "type": "integer",
+      "description": "Play frame (play.state frame) the event applies at."
+    },
+    "releaseAtFrame": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "applyAtFrame"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `InvalidValue` (and `InvalidParams`).
+
+### input.scroll
+
+**Mouse scroll.** Scrolls the game's mouse wheel (positive dy scrolls up).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `dx` | number |  | `0` |  |
+| `dy` | number | yes |  |  |
+| `delay` | integer [0..100000] |  | `0` | Frames to wait after the next frame. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "applyAtFrame": {
+      "type": "integer",
+      "description": "Play frame (play.state frame) the event applies at."
+    },
+    "releaseAtFrame": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "applyAtFrame"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+### input.sequence
+
+**Input sequence.** Schedules many input events by frame offset (relative to the next frame); with step: true, also runs those frames.
+
+Event types: key {key, action}, mouseButton {button, action}, mouseMove {x, y, relative?}, scroll {dx?, dy}, gamepadButton {index?, button, action}, gamepadAxis {index?, axis, value}. `action` is press, release or tap (tap: press and release `frames` frames later, default 1).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `events` | object[] [1..10000] | yes |  |  |
+| `step` | boolean |  | `false` | Run the frames now (until one frame after the last event). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduled": {
+      "type": "integer"
+    },
+    "lastFrame": {
+      "type": "integer"
+    },
+    "state": {
+      "$ref": "#/$defs/PlayState"
+    }
+  },
+  "required": [
+    "scheduled",
+    "lastFrame",
+    "state"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `InvalidValue` (and `InvalidParams`).
+
+Example — Walk right for half a second, then jump:
+
+```json
+{"events":[{"frame":0,"type":"key","key":"D","action":"press"},{"frame":30,"type":"key","key":"D","action":"release"},{"frame":30,"type":"key","key":"Space"}],"step":true}
+```
+
+### input.state
+
+**Input state.** Returns what the game's input sees in the current frame: keys and mouse buttons down, mouse position, gamepads.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "mouseButtons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "mouse": {
+      "$ref": "#/$defs/Vec2"
+    },
+    "gamepads": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "keys",
+    "mouseButtons",
+    "mouse",
+    "gamepads"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+## log
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `log.clear` | Removes every entry from the log buffer (sequence numbers keep counting). | idempotent | any |
+| `log.read` | Returns log entries after a sequence number (script errors, warnings, prints), optionally filtered by level, text or logger. | readOnly, idempotent | any |
+
+### log.clear
+
+**Clear the log.** Removes every entry from the log buffer (sequence numbers keep counting).
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "nextSeq": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "nextSeq"
+  ],
+  "additionalProperties": false
+}
+```
+
+### log.read
+
+**Read the log.** Returns log entries after a sequence number (script errors, warnings, prints), optionally filtered by level, text or logger.
+
+Poll with `since` = the previous `nextSeq` to see only new entries; to read only what comes after now, remember `latestSeq` and pass it as `since` later. `dropped` is true when entries after `since` were already overwritten (the buffer keeps the newest 8192). Script errors are logged with file:line and a traceback.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `since` | integer [0..] |  | `0` | Return entries with a larger sequence number. |
+| `limit` | integer [1..5000] |  | `200` |  |
+| `levels` | ("trace" \| "debug" \| "info" \| "warn" \| "error" \| "critical")[] |  |  | Only these levels. |
+| `search` | string |  |  | Case-insensitive text the message must contain. |
+| `logger` | "Core" \| "App" |  |  | Core: engine messages and script errors; App: the editor, remote commands and script output (print, Debug.Log). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "time": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "logger": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "time",
+          "level",
+          "logger",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "nextSeq": {
+      "type": "integer",
+      "description": "Pass as `since` next time."
+    },
+    "latestSeq": {
+      "type": "integer",
+      "description": "The newest entry's sequence number (0: none yet)."
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "warn": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "warn",
+        "error"
+      ],
+      "additionalProperties": false,
+      "description": "Warnings and errors among the returned entries."
+    },
+    "dropped": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "entries",
+    "nextSeq",
+    "latestSeq",
+    "counts",
+    "dropped"
+  ],
+  "additionalProperties": false
+}
+```
+
+Example — New errors since sequence 120:
+
+```json
+{"since":120,"levels":["error","critical"]}
+```
+
+## lua
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `lua.api` | Returns the Lua scripting API as LuaLS annotations (all, or one class/namespace such as Input or Rigidbody). | readOnly, idempotent | any |
+| `lua.attach` | Adds a Lua behaviour to entities (adding the Script component when missing), with property values. | undoable | any |
+| `lua.check` | Checks a script asset or a code string: syntax, and for scripts whether the file loads and which properties it declares. | readOnly, idempotent | any |
+| `lua.detach` | Removes a Lua behaviour from entities. | undoable, destructive | any |
+| `lua.exec` | Runs Lua code with the scripting API and returns its results (and what it printed). | undoable | any |
+| `lua.setProperty` | Sets one property value of a behaviour on entities (stored in the scene; while playing, also on the live instance). | undoable, idempotent | any |
+
+### lua.api
+
+**Scripting API reference.** Returns the Lua scripting API as LuaLS annotations (all, or one class/namespace such as Input or Rigidbody).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `namespace` | string [1..] |  |  | A class or namespace: Input, Scene, Entity, Transform, Vec3, Rigidbody, ... |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "text": {
+      "type": "string"
+    },
+    "namespaces": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "text",
+    "namespaces"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `IoError` (and `InvalidParams`).
+
+### lua.attach
+
+**Attach a script.** Adds a Lua behaviour to entities (adding the Script component when missing), with property values.
+
+`properties` override the values the script declares in its Properties table (names as in the script, usually camelCase). The script must load; lua.check shows why it does not.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `script` | AssetRef | yes |  | e.g. "Assets/Scripts/Player.lua". |
+| `properties` | object |  |  |  |
+| `enabled` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "updated": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "updated"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AssetNotFound`, `TypeMismatch`, `FieldNotFound`, `InvalidValue`, `LuaError` (and `InvalidParams`).
+
+Example — A player controller:
+
+```json
+{"entities":["Player"],"script":"Assets/Scripts/Player.lua","properties":{"speed":7.5}}
+```
+
+### lua.check
+
+**Check Lua.** Checks a script asset or a code string: syntax, and for scripts whether the file loads and which properties it declares.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `script` | AssetRef |  |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `code` | string [..1048576] |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "className": {
+      "type": "string"
+    },
+    "properties": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "methods": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Lifecycle methods the behaviour implements."
+    }
+  },
+  "required": [
+    "ok",
+    "errors"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound` (and `InvalidParams`).
+
+### lua.detach
+
+**Detach a script.** Removes a Lua behaviour from entities.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `script` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "updated": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "updated"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AssetNotFound`, `NotFound` (and `InvalidParams`).
+
+### lua.exec
+
+**Run Lua.** Runs Lua code with the scripting API and returns its results (and what it printed).
+
+`context`: "play" runs in the playing scene's own Lua state (its entities, scripts' globals are not visible: each chunk has its own environment), "edit" in a state bound to the edit scene (changes are one undo step), "auto" picks play while playing. `return` values come back as JSON (entities as id strings). Example: `return Scene.FindEntityByName("Player").transform.position`. The instruction budget stops endless loops (`timeoutMs`).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `code` | string [1..1048576] | yes |  |  |
+| `context` | "auto" \| "edit" \| "play" |  | `"auto"` |  |
+| `chunkName` | string [1..128] |  | `"rpc"` |  |
+| `timeoutMs` | integer [1..60000] |  | `5000` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "returns": {
+      "type": "array",
+      "items": {}
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "returns",
+    "output"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `LuaError`, `LuaTimeout`, `WrongPlayMode`, `Unsupported` (and `InvalidParams`).
+
+Example — Count the entities:
+
+```json
+{"code":"local count = 0\nfor _, id in ipairs(Scene.GetRootEntities()) do count = count + 1 end\nreturn count"}
+```
+
+### lua.setProperty
+
+**Set a script property.** Sets one property value of a behaviour on entities (stored in the scene; while playing, also on the live instance).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `script` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `property` | string [1..] | yes |  |  |
+| `value` | any | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "updated": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "updated"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AssetNotFound`, `NotFound`, `FieldNotFound`, `InvalidValue` (and `InvalidParams`).
+
+## material
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `material.assign` | Assigns a material to the MeshRenderer of entities (one slot, or every slot). | undoable, idempotent | any |
+| `material.create` | Creates a .mat material asset with optional property values. | undoable, requiresProject | editOnly |
+| `material.get` | Returns a material's properties (also of built-in and model materials, which are read-only). | readOnly, idempotent | any |
+| `material.set` | Changes properties of a .mat material and saves it; every entity using it updates. | undoable, idempotent, requiresProject | editOnly |
+
+### material.assign
+
+**Assign a material.** Assigns a material to the MeshRenderer of entities (one slot, or every slot).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+| `material` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `slot` | integer [0..255] |  |  | Submesh slot (default: every slot, at least the first). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "updated": {
+      "type": "integer"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "updated"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AssetNotFound`, `TypeMismatch`, `ComponentMissing` (and `InvalidParams`).
+
+Example — Paint the floor:
+
+```json
+{"entities":["Floor"],"material":"Assets/Materials/Floor.mat"}
+```
+
+### material.create
+
+**Create a material.** Creates a .mat material asset with optional property values.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `values` | object |  |  | Material properties (.mat keys): BaseColor, BaseColorMap, Metallic, Roughness, NormalMap, NormalScale, Emissive, EmissiveIntensity, AlphaMode (Opaque\|Mask\|Blend), AlphaCutoff, DoubleSided, Tiling, Offset, UVRotation, ... Textures take an AssetRef or null. |
+| `overwrite` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "type": {
+      "$ref": "#/$defs/AssetType"
+    }
+  },
+  "required": [
+    "handle",
+    "path",
+    "type"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AlreadyExists`, `FieldNotFound`, `InvalidValue`, `PathOutsideProject` (and `InvalidParams`).
+
+Example — A shiny gold material:
+
+```json
+{"path":"Assets/Materials/Gold.mat","values":{"BaseColor":[1,0.78,0.34,1],"Metallic":1,"Roughness":0.25}}
+```
+
+### material.get
+
+**Get material properties.** Returns a material's properties (also of built-in and model materials, which are read-only).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `material` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "material": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    },
+    "readOnly": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "material",
+    "values",
+    "readOnly"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `InvalidFile` (and `InvalidParams`).
+
+### material.set
+
+**Set material properties.** Changes properties of a .mat material and saves it; every entity using it updates.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `material` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `values` | object | yes |  | Material properties (.mat keys): BaseColor, BaseColorMap, Metallic, Roughness, NormalMap, NormalScale, Emissive, EmissiveIntensity, AlphaMode (Opaque\|Mask\|Blend), AlphaCutoff, DoubleSided, Tiling, Offset, UVRotation, ... Textures take an AssetRef or null. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `FieldNotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — Rougher and blue:
+
+```json
+{"material":"Assets/Materials/Floor.mat","values":{"BaseColor":"#3050FF","Roughness":0.9}}
+```
+
+## play
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `play.pause` | Pauses (paused: true, default) or resumes play mode. | idempotent, nonTransactional | playOnly |
+| `play.start` | Starts playing a copy of the scene (scripts and physics), or simulating (physics only); optionally paused. | nonTransactional | editOnly |
+| `play.state` | Returns the play state, frame count, game time, fixed timestep and the number of scheduled input events. | readOnly, idempotent | any |
+| `play.step` | Pauses, then runs exactly N frames of one fixed step each (deterministic), and returns the new state. | nonTransactional | playOnly |
+| `play.stop` | Stops playing and returns to the edit scene, exactly as it was before play.start. | nonTransactional | playOnly |
+| `play.wait` | Runs frames back to back (fixed step) until N frames, N seconds of game time, or a Lua condition is true. | nonTransactional | playOnly |
+
+### play.pause
+
+**Pause or resume.** Pauses (paused: true, default) or resumes play mode.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `paused` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "playing",
+        "paused",
+        "simulating",
+        "simulatingPaused"
+      ]
+    },
+    "frame": {
+      "type": "integer",
+      "description": "Frames run since play.start."
+    },
+    "time": {
+      "type": "number",
+      "description": "Scaled game time in seconds."
+    },
+    "deltaTime": {
+      "type": "number",
+      "description": "Length of the last frame in seconds."
+    },
+    "fixedTimestep": {
+      "type": "number"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "state",
+    "frame",
+    "time",
+    "deltaTime"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+### play.start
+
+**Enter play mode.** Starts playing a copy of the scene (scripts and physics), or simulating (physics only); optionally paused.
+
+Edits made while playing change only the copy (results say `transient`); play.stop restores the edit scene exactly. For deterministic tests start paused and advance with play.step / play.wait / input.sequence. The headless editor runs fixed 1/60 s frames.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `mode` | "play" \| "simulate" |  | `"play"` |  |
+| `paused` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "playing",
+        "paused",
+        "simulating",
+        "simulatingPaused"
+      ]
+    },
+    "frame": {
+      "type": "integer",
+      "description": "Frames run since play.start."
+    },
+    "time": {
+      "type": "number",
+      "description": "Scaled game time in seconds."
+    },
+    "deltaTime": {
+      "type": "number",
+      "description": "Length of the last frame in seconds."
+    },
+    "fixedTimestep": {
+      "type": "number"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "state",
+    "frame",
+    "time",
+    "deltaTime"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+Example — Start paused for a scripted test:
+
+```json
+{"paused":true}
+```
+
+### play.state
+
+**Play state.** Returns the play state, frame count, game time, fixed timestep and the number of scheduled input events.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "playing",
+        "paused",
+        "simulating",
+        "simulatingPaused"
+      ]
+    },
+    "frame": {
+      "type": "integer"
+    },
+    "time": {
+      "type": "number"
+    },
+    "deltaTime": {
+      "type": "number"
+    },
+    "fixedTimestep": {
+      "type": "number"
+    },
+    "timeScale": {
+      "type": "number"
+    },
+    "pendingInput": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "state",
+    "frame",
+    "time",
+    "deltaTime",
+    "fixedTimestep",
+    "timeScale",
+    "pendingInput"
+  ],
+  "additionalProperties": false
+}
+```
+
+### play.step
+
+**Step frames.** Pauses, then runs exactly N frames of one fixed step each (deterministic), and returns the new state.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `frames` | integer [1..100000] |  | `1` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "playing",
+        "paused",
+        "simulating",
+        "simulatingPaused"
+      ]
+    },
+    "frame": {
+      "type": "integer",
+      "description": "Frames run since play.start."
+    },
+    "time": {
+      "type": "number",
+      "description": "Scaled game time in seconds."
+    },
+    "deltaTime": {
+      "type": "number",
+      "description": "Length of the last frame in seconds."
+    },
+    "fixedTimestep": {
+      "type": "number"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "state",
+    "frame",
+    "time",
+    "deltaTime"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+Example — One second of game time:
+
+```json
+{"frames":60}
+```
+
+### play.stop
+
+**Exit play mode.** Stops playing and returns to the edit scene, exactly as it was before play.start.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "playing",
+        "paused",
+        "simulating",
+        "simulatingPaused"
+      ]
+    },
+    "frame": {
+      "type": "integer",
+      "description": "Frames run since play.start."
+    },
+    "time": {
+      "type": "number",
+      "description": "Scaled game time in seconds."
+    },
+    "deltaTime": {
+      "type": "number",
+      "description": "Length of the last frame in seconds."
+    },
+    "fixedTimestep": {
+      "type": "number"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "state",
+    "frame",
+    "time",
+    "deltaTime"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+### play.wait
+
+**Run until.** Runs frames back to back (fixed step) until N frames, N seconds of game time, or a Lua condition is true.
+
+`until` is a Lua expression evaluated in the playing scene after each frame, e.g. `Scene.FindEntityByName("Ball").transform.position.y < 0`; its last value is returned. The editor stays paused afterwards when it was paused before. Stops early when play mode ends (Application.Quit). `timeoutSeconds` bounds the game time.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `frames` | integer [1..1000000] |  |  |  |
+| `seconds` | number [0..3600] |  |  | Game time. |
+| `until` | string [1..4096] |  |  |  |
+| `timeoutSeconds` | number [0..3600] |  | `60` | Bounds `seconds` and `until` (game time); `frames` alone is not bounded by it. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "satisfied": {
+      "type": "boolean"
+    },
+    "frames": {
+      "type": "integer",
+      "description": "Frames run by this call."
+    },
+    "time": {
+      "type": "number",
+      "description": "Game time at the end."
+    },
+    "value": {
+      "description": "The last value of `until`."
+    }
+  },
+  "required": [
+    "satisfied",
+    "frames",
+    "time"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `LuaError`, `LuaTimeout`, `Unsupported` (and `InvalidParams`).
+
+Example — Wait for the ball to fall below 0:
+
+```json
+{"until":"Scene.FindEntityByName(\"Ball\").transform.position.y < 0","timeoutSeconds":10}
+```
+
+## prefab
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `prefab.apply` | Writes a prefab instance (the whole subtree) back to its .prefab file. | undoable, requiresProject | editOnly |
+| `prefab.create` | Saves an entity and its descendants as a .prefab asset; by default the entity becomes an instance of it. | undoable, requiresProject | editOnly |
+| `prefab.info` | Returns the prefab an entity belongs to, the instance root and whether the instance differs from the prefab. | readOnly, idempotent | any |
+| `prefab.instantiate` | Creates entities from a prefab (linked instance) or a model (glTF: one entity per node with meshes and materials). | undoable | any |
+| `prefab.revert` | Replaces a prefab instance with a fresh copy of its prefab, keeping its parent, place, name and root transform. | undoable | any |
+| `prefab.unpack` | Turns a prefab instance into plain entities (removes the prefab link). | undoable | any |
+
+### prefab.apply
+
+**Apply instance to prefab.** Writes a prefab instance (the whole subtree) back to its .prefab file.
+
+Whole-instance apply: the prefab becomes a copy of the instance. Other instances in the open scene are not updated (instantiate them again, or prefab.revert them).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `instance` | EntityRef | yes |  | Any entity of the instance. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "prefab": {
+      "$ref": "#/$defs/AssetInfo"
+    }
+  },
+  "required": [
+    "prefab"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `NotAllowed`, `IoError` (and `InvalidParams`).
+
+### prefab.create
+
+**Create a prefab.** Saves an entity and its descendants as a .prefab asset; by default the entity becomes an instance of it.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `path` | ProjectPath | yes |  | e.g. "Assets/Prefabs/Enemy.prefab" (the extension is added when missing). |
+| `replaceWithInstance` | boolean |  | `true` | Link the scene entities to the new prefab. |
+| `overwrite` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "prefab": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "instance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EntityInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "prefab",
+    "instance"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AlreadyExists`, `PathOutsideProject`, `IoError` (and `InvalidParams`).
+
+Example — Turn the enemy into a prefab:
+
+```json
+{"entity":"Enemy","path":"Assets/Prefabs/Enemy.prefab"}
+```
+
+### prefab.info
+
+**Prefab instance information.** Returns the prefab an entity belongs to, the instance root and whether the instance differs from the prefab.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "prefab": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "root": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "sourceEntity": {
+      "type": "string"
+    },
+    "modified": {
+      "type": "boolean",
+      "description": "The instance (except its root's transform and name) differs from the prefab."
+    }
+  },
+  "required": [
+    "prefab",
+    "root",
+    "sourceEntity",
+    "modified"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
+
+### prefab.instantiate
+
+**Instantiate a prefab or model.** Creates entities from a prefab (linked instance) or a model (glTF: one entity per node with meshes and materials).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `prefab` | AssetRef | yes |  | A .prefab asset or a model (.glb/.gltf). |
+| `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `name` | string [1..256] |  |  |  |
+| `position` | Vec3 |  |  | [x, y, z] |
+| `rotation` | Vec3 |  |  | Euler degrees. |
+| `scale` | Vec3 |  |  | [x, y, z] |
+| `select` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "prefab": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "path",
+    "prefab"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `EntityNotFound`, `ImportFailed` (and `InvalidParams`).
+
+Example — Spawn an enemy:
+
+```json
+{"prefab":"Assets/Prefabs/Enemy.prefab","position":[4,0,0]}
+```
+
+### prefab.revert
+
+**Revert instance.** Replaces a prefab instance with a fresh copy of its prefab, keeping its parent, place, name and root transform.
+
+The instance's entities are recreated: their ids change (the result has the new root id).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `instance` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "path"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `NotAllowed`, `AssetNotFound` (and `InvalidParams`).
+
+### prefab.unpack
+
+**Unpack instance.** Turns a prefab instance into plain entities (removes the prefab link).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `instance` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "path"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
+
+## project
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `project.create` | Creates a project folder from a template and opens it. | nonTransactional | editOnly |
+| `project.getSettings` | Returns the project settings (Project, Player, Physics, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
+| `project.info` | Returns the open project's name, folder, start scene, open scene, asset count and recovery files. | readOnly, idempotent, requiresProject | any |
+| `project.open` | Opens a project (its folder or .mproj file) and its start scene. | nonTransactional | editOnly |
+| `project.recover` | Lists, restores or discards the recovery files a forced quit left in Library/Recovery. | requiresProject, nonTransactional | editOnly |
+| `project.refresh` | Rescans the Assets folder for files changed outside the editor and imports them. | idempotent, requiresProject | any |
+| `project.save` | Saves the open scene (when it has a path) and the project settings file. | requiresProject, nonTransactional | editOnly |
+| `project.setSettings` | Changes project settings with a JSON merge patch and saves the .mproj file. | undoable, idempotent, requiresProject | editOnly |
+
+### project.create
+
+**Create a project.** Creates a project folder from a template and opens it.
+
+The folder must be new or empty. Templates: `3DStarter` (default) has `Assets/Scenes/Main.scene` with a camera, a directional light, a sky light and post-processing; `Empty` has an empty main scene. Either way the main scene is the start scene and is opened. A `.gitignore` excludes `Library/`.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | string [1..] | yes |  | Project folder: absolute, or relative to the editor's working directory. |
+| `name` | string [1..128] |  |  | Project name. Default: the folder name. |
+| `template` | "3DStarter" \| "Empty" |  | `"3DStarter"` |  |
+| `unsavedChanges` | "error" \| "save" \| "discard" |  | `"error"` | What to do when the open scene has unsaved changes: fail with UnsavedChanges (default), save them first, or discard them. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Absolute project folder, '/' separators."
+    },
+    "projectFile": {
+      "type": "string"
+    },
+    "startScene": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "openScene": {
+      "$ref": "#/$defs/SceneInfo"
+    },
+    "assetCount": {
+      "type": "integer",
+      "description": "Registered source files."
+    },
+    "recovery": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scene": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "file",
+          "savedAt"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Unsaved scenes kept by a forced quit; see project.recover."
+    }
+  },
+  "required": [
+    "name",
+    "path",
+    "projectFile",
+    "startScene",
+    "openScene",
+    "assetCount",
+    "recovery"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AlreadyExists`, `IoError`, `UnsavedChanges` (and `InvalidParams`).
+
+Example — A new 3D project:
+
+```json
+{"path":"C:/Games/Tetris","name":"Tetris"}
+```
+
+### project.getSettings
+
+**Get project settings.** Returns the project settings (Project, Player, Physics, Tags) as stored in the .mproj file.
+
+Keys are PascalCase like the file. `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `section` | "Project" \| "Player" \| "Physics" \| "Tags" |  |  | Only this section. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "settings"
+  ],
+  "additionalProperties": false
+}
+```
+
+### project.info
+
+**Project information.** Returns the open project's name, folder, start scene, open scene, asset count and recovery files.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Absolute project folder, '/' separators."
+    },
+    "projectFile": {
+      "type": "string"
+    },
+    "startScene": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "openScene": {
+      "$ref": "#/$defs/SceneInfo"
+    },
+    "assetCount": {
+      "type": "integer",
+      "description": "Registered source files."
+    },
+    "recovery": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scene": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "file",
+          "savedAt"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Unsaved scenes kept by a forced quit; see project.recover."
+    }
+  },
+  "required": [
+    "name",
+    "path",
+    "projectFile",
+    "startScene",
+    "openScene",
+    "assetCount",
+    "recovery"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NoProject` (and `InvalidParams`).
+
+### project.open
+
+**Open a project.** Opens a project (its folder or .mproj file) and its start scene.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | string [1..] | yes |  | Project folder or .mproj file: absolute, or relative to the editor's working directory. |
+| `unsavedChanges` | "error" \| "save" \| "discard" |  | `"error"` | What to do when the open scene has unsaved changes: fail with UnsavedChanges (default), save them first, or discard them. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Absolute project folder, '/' separators."
+    },
+    "projectFile": {
+      "type": "string"
+    },
+    "startScene": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "openScene": {
+      "$ref": "#/$defs/SceneInfo"
+    },
+    "assetCount": {
+      "type": "integer",
+      "description": "Registered source files."
+    },
+    "recovery": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scene": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "file",
+          "savedAt"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Unsaved scenes kept by a forced quit; see project.recover."
+    }
+  },
+  "required": [
+    "name",
+    "path",
+    "projectFile",
+    "startScene",
+    "openScene",
+    "assetCount",
+    "recovery"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `InvalidFile`, `UnsavedChanges` (and `InvalidParams`).
+
+### project.recover
+
+**Recover unsaved scenes.** Lists, restores or discards the recovery files a forced quit left in Library/Recovery.
+
+`restore` opens the recovered scene as the edit scene (unsaved; save it with scene.save). `scene` selects one file by its scene path ("" for an untitled scene); default: the newest.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `action` | "list" \| "restore" \| "discard" | yes |  |  |
+| `scene` | string |  |  | Scene path of the recovery file to restore or discard. |
+| `unsavedChanges` | "error" \| "save" \| "discard" |  | `"error"` | What to do when the open scene has unsaved changes: fail with UnsavedChanges (default), save them first, or discard them. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recovery": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scene": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "file",
+          "savedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "restored": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "recovery",
+    "restored"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `InvalidFile` (and `InvalidParams`).
+
+### project.refresh
+
+**Refresh assets.** Rescans the Assets folder for files changed outside the editor and imports them.
+
+The editor also watches the folder; call this after copying many files in so the next commands see them at once.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "registered": {
+      "type": "integer"
+    },
+    "createdMetas": {
+      "type": "integer"
+    },
+    "skipped": {
+      "type": "integer",
+      "description": "Files no importer handles."
+    },
+    "failed": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "registered",
+    "createdMetas",
+    "skipped",
+    "failed"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `Unsupported` (and `InvalidParams`).
+
+### project.save
+
+**Save the project.** Saves the open scene (when it has a path) and the project settings file.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "projectFile": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "scenes",
+    "projectFile"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `IoError`, `InvalidValue` (and `InvalidParams`).
+
+### project.setSettings
+
+**Change project settings.** Changes project settings with a JSON merge patch and saves the .mproj file.
+
+RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `settings` | object | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "settings": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "settings"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `FieldNotFound`, `InvalidValue`, `ReadOnly`, `IoError` (and `InvalidParams`).
+
+Example — A 800x600 window and stronger gravity:
+
+```json
+{"settings":{"Player":{"Width":800,"Height":600},"Physics":{"Gravity":[0,-20,0]}}}
+```
+
+## scene
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `scene.get` | Returns the entity hierarchy (or a subtree) with component names or full component values. | readOnly, idempotent | any |
+| `scene.info` | Returns the open scene's name, path, dirty state and entity counts. | readOnly, idempotent | any |
+| `scene.list` | Lists the project's scene assets. | readOnly, idempotent, requiresProject | any |
+| `scene.new` | Replaces the open scene with a new, unsaved one (Basic: camera, light, sky, post-processing). | nonTransactional | editOnly |
+| `scene.open` | Opens a scene asset as the edit scene. | requiresProject, nonTransactional | editOnly |
+| `scene.save` | Saves the open scene to its file, or to `path` (Save As, required for a new scene). | requiresProject | editOnly |
+
+### scene.get
+
+**Scene hierarchy.** Returns the entity hierarchy (or a subtree) with component names or full component values.
+
+`components`: "names" (default), "values" (every field, as component.get) or "none". `depth` limits the levels below the roots (-1: all); deeper children are counted in `childCount`. Large scenes: lower `limit` or use entity.find.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `root` | EntityRef |  |  | Only this entity and its descendants. |
+| `depth` | integer [-1..64] |  | `-1` | Levels below the roots (-1: all, up to 64; deeper children are counted in childCount). |
+| `components` | "none" \| "names" \| "values" |  | `"names"` |  |
+| `limit` | integer [1..100000] |  | `2000` | Maximum entities returned. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scene": {
+      "$ref": "#/$defs/SceneInfo"
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "components": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object"
+              }
+            ],
+            "description": "Names, or { Component: { Field: value } } with components: \"values\"."
+          },
+          "childCount": {
+            "type": "integer",
+            "description": "Children not listed because of depth."
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "EntityNode[]"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "active",
+          "children"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "count": {
+      "type": "integer"
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "scene",
+    "entities",
+    "count",
+    "truncated"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound` (and `InvalidParams`).
+
+### scene.info
+
+**Scene information.** Returns the open scene's name, path, dirty state and entity counts.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Project-relative path of the scene file; \"\" while it was never saved."
+    },
+    "asset": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "dirty": {
+      "type": "boolean",
+      "description": "Unsaved changes."
+    },
+    "runtime": {
+      "type": "boolean",
+      "description": "True while playing: commands act on the play-mode copy."
+    },
+    "entityCount": {
+      "type": "integer"
+    },
+    "rootCount": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name",
+    "path",
+    "asset",
+    "dirty",
+    "runtime",
+    "entityCount",
+    "rootCount"
+  ],
+  "additionalProperties": false
+}
+```
+
+### scene.list
+
+**List scenes.** Lists the project's scene assets.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scenes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    },
+    "open": {
+      "type": "string"
+    },
+    "start": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "scenes",
+    "open",
+    "start"
+  ],
+  "additionalProperties": false
+}
+```
+
+### scene.new
+
+**New scene.** Replaces the open scene with a new, unsaved one (Basic: camera, light, sky, post-processing).
+
+Clears the undo history. Save it with scene.save {"path": ...}.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `template` | "Basic" \| "Empty" |  | `"Basic"` |  |
+| `unsavedChanges` | "error" \| "save" \| "discard" |  | `"error"` | What to do when the open scene has unsaved changes: fail with UnsavedChanges (default), save them first, or discard them. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Project-relative path of the scene file; \"\" while it was never saved."
+    },
+    "asset": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "dirty": {
+      "type": "boolean",
+      "description": "Unsaved changes."
+    },
+    "runtime": {
+      "type": "boolean",
+      "description": "True while playing: commands act on the play-mode copy."
+    },
+    "entityCount": {
+      "type": "integer"
+    },
+    "rootCount": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name",
+    "path",
+    "asset",
+    "dirty",
+    "runtime",
+    "entityCount",
+    "rootCount"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `UnsavedChanges` (and `InvalidParams`).
+
+### scene.open
+
+**Open a scene.** Opens a scene asset as the edit scene.
+
+Clears the undo history.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `scene` | AssetRef | yes |  | The scene, e.g. "Assets/Scenes/Level1.scene". |
+| `unsavedChanges` | "error" \| "save" \| "discard" |  | `"error"` | What to do when the open scene has unsaved changes: fail with UnsavedChanges (default), save them first, or discard them. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Project-relative path of the scene file; \"\" while it was never saved."
+    },
+    "asset": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "dirty": {
+      "type": "boolean",
+      "description": "Unsaved changes."
+    },
+    "runtime": {
+      "type": "boolean",
+      "description": "True while playing: commands act on the play-mode copy."
+    },
+    "entityCount": {
+      "type": "integer"
+    },
+    "rootCount": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name",
+    "path",
+    "asset",
+    "dirty",
+    "runtime",
+    "entityCount",
+    "rootCount"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `InvalidFile`, `UnsavedChanges` (and `InvalidParams`).
+
+### scene.save
+
+**Save the scene.** Saves the open scene to its file, or to `path` (Save As, required for a new scene).
+
+The path is project-relative inside Assets (".scene" is appended when missing). With `overwrite: false` an existing different file is not replaced. Nothing is saved automatically: call this after changes you want to keep.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | ProjectPath |  |  | Save As target, e.g. "Assets/Scenes/Main.scene". |
+| `overwrite` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "asset": {
+      "$ref": "#/$defs/AssetInfo"
+    }
+  },
+  "required": [
+    "asset"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AlreadyExists`, `PathOutsideProject`, `IoError`, `InvalidValue` (and `InvalidParams`).
+
+Example — Save a new scene:
+
+```json
+{"path":"Assets/Scenes/Main.scene"}
+```
+
+## view
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `view.getCamera` | Returns the Scene view's editor camera (position, rotation, pivot, distance, projection). | readOnly, idempotent, requiresViewport | any |
+| `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
+| `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport | any |
+
+### view.getCamera
+
+**Get the scene camera.** Returns the Scene view's editor camera (position, rotation, pivot, distance, projection).
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "position": {
+      "$ref": "#/$defs/Vec3"
+    },
+    "rotation": {
+      "$ref": "#/$defs/Vec3",
+      "description": "Euler degrees."
+    },
+    "pivot": {
+      "$ref": "#/$defs/Vec3"
+    },
+    "distance": {
+      "type": "number"
+    },
+    "fieldOfView": {
+      "type": "number"
+    },
+    "orthographic": {
+      "type": "boolean"
+    },
+    "orthographicSize": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "position",
+    "rotation",
+    "pivot",
+    "distance",
+    "fieldOfView",
+    "orthographic",
+    "orthographicSize"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable` (and `InvalidParams`).
+
+### view.screenshot
+
+**Screenshot.** Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file.
+
+Use it to check what the game looks like after changes. `path` is absolute or project-relative (folders are created). Needs the scene renderer (editor.info viewport.available).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `view` | "game" \| "scene" |  | `"game"` |  |
+| `width` | integer [16..8192] |  |  |  |
+| `height` | integer [16..8192] |  |  |  |
+| `path` | string [1..] |  |  | Also write the PNG here. |
+| `returnData` | boolean |  | `true` | Include the image bytes (base64) in the result. |
+| `overlays` | boolean |  | `true` | Scene view: grid, gizmos and icons. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mimeType": {
+      "type": "string",
+      "enum": [
+        "image/png",
+        "image/jpeg"
+      ]
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    },
+    "data": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "The image bytes, when returnData is true."
+    },
+    "path": {
+      "type": "string",
+      "description": "The written file, when a path was given."
+    }
+  },
+  "required": [
+    "mimeType",
+    "width",
+    "height"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable`, `GpuUnavailable`, `IoError` (and `InvalidParams`).
+
+Example — The game at 960x540:
+
+```json
+{"width":960,"height":540}
+```
+
+### view.setCamera
+
+**Set the scene camera.** Moves the Scene view's editor camera; `lookAt` turns it towards a point.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `position` | Vec3 |  |  | [x, y, z] |
+| `rotation` | Vec3 |  |  | Euler degrees. |
+| `pivot` | Vec3 |  |  | [x, y, z] |
+| `distance` | number [0..] |  |  |  |
+| `lookAt` | Vec3 |  |  | [x, y, z] |
+| `fieldOfView` | number [1..179] |  |  |  |
+| `orthographic` | boolean |  |  |  |
+| `orthographicSize` | number [0..] |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "position": {
+      "$ref": "#/$defs/Vec3"
+    },
+    "rotation": {
+      "$ref": "#/$defs/Vec3",
+      "description": "Euler degrees."
+    },
+    "pivot": {
+      "$ref": "#/$defs/Vec3"
+    },
+    "distance": {
+      "type": "number"
+    },
+    "fieldOfView": {
+      "type": "number"
+    },
+    "orthographic": {
+      "type": "boolean"
+    },
+    "orthographicSize": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "position",
+    "rotation",
+    "pivot",
+    "distance",
+    "fieldOfView",
+    "orthographic",
+    "orthographicSize"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable`, `InvalidValue` (and `InvalidParams`).
+
+## Shared definitions
+
+Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool schemas have them inlined.
+
+### AssetInfo
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "handle": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Asset handle as a decimal string; null for folders and files that are not assets."
+    },
+    "path": {
+      "type": "string",
+      "description": "Project-relative path, or \"Builtin/<Name>\"."
+    },
+    "type": {
+      "$ref": "#/$defs/AssetType"
+    }
+  },
+  "required": [
+    "handle",
+    "path",
+    "type"
+  ],
+  "additionalProperties": false
+}
+```
+
+### AssetRef
+
+```json
+{
+  "type": "string",
+  "minLength": 1,
+  "maxLength": 1024,
+  "description": "Asset handle as a decimal string, a project-relative path (\"Assets/Materials/Wood.mat\", sub-asset \"Assets/Models/Crate.glb#Mesh0\") or a built-in (\"Builtin/Cube\")."
+}
+```
+
+### AssetType
+
+```json
+{
+  "type": "string",
+  "enum": [
+    "Scene",
+    "Prefab",
+    "Model",
+    "StaticMesh",
+    "Material",
+    "Texture2D",
+    "EnvironmentMap",
+    "AudioClip",
+    "LuaScript",
+    "Font",
+    "PluginAssembly",
+    "Folder",
+    "File"
+  ],
+  "description": "Folder and File (a file no importer handles) appear in listings only."
+}
+```
+
+### Color
+
+```json
+{
+  "anyOf": [
+    {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 4
+    },
+    {
+      "type": "string",
+      "minLength": 7,
+      "maxLength": 9,
+      "description": "\"#RRGGBB\" or \"#RRGGBBAA\""
+    }
+  ],
+  "description": "[r, g, b] or [r, g, b, a] (0..1, sRGB-encoded like the inspector), or \"#RRGGBB\" / \"#RRGGBBAA\"."
+}
+```
+
+### EntityInfo
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "UUID as a decimal string; use it in later calls."
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Absolute hierarchy path, \"/Parent/Child\"."
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "path"
+  ],
+  "additionalProperties": false
+}
+```
+
+### EntityRef
+
+```json
+{
+  "type": "string",
+  "minLength": 1,
+  "maxLength": 1024,
+  "description": "Entity id as a decimal string (e.g. \"1795385630925148461\"), an absolute hierarchy path (\"/Level/Player\") or a unique entity name."
+}
+```
+
+### Euler
+
+```json
+{
+  "type": "array",
+  "items": {
+    "type": "number"
+  },
+  "minItems": 3,
+  "maxItems": 4,
+  "description": "Rotation as Euler degrees [x, y, z] (applied X, then Y, then Z about fixed axes) or a quaternion [x, y, z, w]."
+}
+```
+
+### GamepadAxisName
+
+```json
+{
+  "type": "string",
+  "enum": [
+    "LeftX",
+    "LeftY",
+    "RightX",
+    "RightY",
+    "LeftTrigger",
+    "RightTrigger"
+  ]
+}
+```
+
+### GamepadButtonName
+
+```json
+{
+  "type": "string",
+  "enum": [
+    "A",
+    "B",
+    "X",
+    "Y",
+    "LeftBumper",
+    "RightBumper",
+    "Back",
+    "Start",
+    "Guide",
+    "LeftThumb",
+    "RightThumb",
+    "DpadUp",
+    "DpadRight",
+    "DpadDown",
+    "DpadLeft"
+  ]
+}
+```
+
+### Image
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mimeType": {
+      "type": "string",
+      "enum": [
+        "image/png",
+        "image/jpeg"
+      ]
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    },
+    "data": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "The image bytes, when returnData is true."
+    },
+    "path": {
+      "type": "string",
+      "description": "The written file, when a path was given."
+    }
+  },
+  "required": [
+    "mimeType",
+    "width",
+    "height"
+  ],
+  "additionalProperties": false
+}
+```
+
+### KeyName
+
+```json
+{
+  "type": "string",
+  "enum": [
+    "Space",
+    "Apostrophe",
+    "Comma",
+    "Minus",
+    "Period",
+    "Slash",
+    "D0",
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "D7",
+    "D8",
+    "D9",
+    "Semicolon",
+    "Equal",
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y",
+    "Z",
+    "LeftBracket",
+    "Backslash",
+    "RightBracket",
+    "GraveAccent",
+    "World1",
+    "World2",
+    "Escape",
+    "Enter",
+    "Tab",
+    "Backspace",
+    "Insert",
+    "Delete",
+    "Right",
+    "Left",
+    "Down",
+    "Up",
+    "PageUp",
+    "PageDown",
+    "Home",
+    "End",
+    "CapsLock",
+    "ScrollLock",
+    "NumLock",
+    "PrintScreen",
+    "Pause",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "F9",
+    "F10",
+    "F11",
+    "F12",
+    "F13",
+    "F14",
+    "F15",
+    "F16",
+    "F17",
+    "F18",
+    "F19",
+    "F20",
+    "F21",
+    "F22",
+    "F23",
+    "F24",
+    "F25",
+    "KP0",
+    "KP1",
+    "KP2",
+    "KP3",
+    "KP4",
+    "KP5",
+    "KP6",
+    "KP7",
+    "KP8",
+    "KP9",
+    "KPDecimal",
+    "KPDivide",
+    "KPMultiply",
+    "KPSubtract",
+    "KPAdd",
+    "KPEnter",
+    "KPEqual",
+    "LeftShift",
+    "LeftControl",
+    "LeftAlt",
+    "LeftSuper",
+    "RightShift",
+    "RightControl",
+    "RightAlt",
+    "RightSuper",
+    "Menu"
+  ],
+  "description": "Key name as in the Lua Key enum: \"A\"..\"Z\", \"D0\"..\"D9\", \"Space\", \"Enter\", \"Escape\", \"Left\", \"Right\", \"Up\", \"Down\", \"LeftShift\", \"F1\"..."
+}
+```
+
+### MouseButtonName
+
+```json
+{
+  "type": "string",
+  "enum": [
+    "Left",
+    "Right",
+    "Middle",
+    "Button3",
+    "Button4",
+    "Button5",
+    "Button6",
+    "Button7"
+  ]
+}
+```
+
+### PlayState
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "playing",
+        "paused",
+        "simulating",
+        "simulatingPaused"
+      ]
+    },
+    "frame": {
+      "type": "integer",
+      "description": "Frames run since play.start."
+    },
+    "time": {
+      "type": "number",
+      "description": "Scaled game time in seconds."
+    },
+    "deltaTime": {
+      "type": "number",
+      "description": "Length of the last frame in seconds."
+    },
+    "fixedTimestep": {
+      "type": "number"
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "state",
+    "frame",
+    "time",
+    "deltaTime"
+  ],
+  "additionalProperties": false
+}
+```
+
+### ProjectPath
+
+```json
+{
+  "type": "string",
+  "minLength": 1,
+  "maxLength": 1024,
+  "description": "Project-relative path with '/' separators, e.g. \"Assets/Scenes/Main.scene\"."
+}
+```
+
+### SceneInfo
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "Project-relative path of the scene file; \"\" while it was never saved."
+    },
+    "asset": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "dirty": {
+      "type": "boolean",
+      "description": "Unsaved changes."
+    },
+    "runtime": {
+      "type": "boolean",
+      "description": "True while playing: commands act on the play-mode copy."
+    },
+    "entityCount": {
+      "type": "integer"
+    },
+    "rootCount": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name",
+    "path",
+    "asset",
+    "dirty",
+    "runtime",
+    "entityCount",
+    "rootCount"
+  ],
+  "additionalProperties": false
+}
+```
+
+### Selection
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "none",
+        "entities",
+        "assets"
+      ]
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetInfo"
+      }
+    },
+    "active": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Id or handle of the active (last selected) item."
+    }
+  },
+  "required": [
+    "kind",
+    "entities",
+    "assets",
+    "active"
+  ],
+  "additionalProperties": false
+}
+```
+
+### Transform
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "position": {
+      "$ref": "#/$defs/Vec3"
+    },
+    "rotation": {
+      "$ref": "#/$defs/Vec3",
+      "description": "Euler degrees."
+    },
+    "scale": {
+      "$ref": "#/$defs/Vec3"
+    }
+  },
+  "required": [
+    "position",
+    "rotation",
+    "scale"
+  ],
+  "additionalProperties": false
+}
+```
+
+### Vec2
+
+```json
+{
+  "type": "array",
+  "items": {
+    "type": "number"
+  },
+  "minItems": 2,
+  "maxItems": 2,
+  "description": "[x, y]"
+}
+```
+
+### Vec3
+
+```json
+{
+  "type": "array",
+  "items": {
+    "type": "number"
+  },
+  "minItems": 3,
+  "maxItems": 3,
+  "description": "[x, y, z]"
+}
+```
+
+## Error codes
+
+| Code | Name | Meaning |
+|---|---|---|
+| -32700 | `ParseError` | The message is not valid JSON. |
+| -32600 | `InvalidRequest` | Not a valid JSON-RPC request (bad `jsonrpc`/`id`, too large, too deep, empty batch). |
+| -32601 | `MethodNotFound` | Unknown command; `data.suggestions` lists close names. |
+| -32602 | `InvalidParams` | The parameters do not match the command's schema; `data.errors` lists `{pointer, message}`. |
+| -32603 | `InternalError` | An editor bug; logged with context. |
+| 1001 | `Unauthorized` | The connection has not authenticated with the session token. |
+| 1002 | `NoProject` | The command needs an open project. |
+| 1003 | `WrongPlayMode` | Not allowed in the current play state (`data.state`, `data.allowed`). |
+| 1004 | `Busy` | The editor cannot take the request now (`data.reason`). |
+| 1005 | `Cancelled` | The request was cancelled. |
+| 1006 | `Timeout` | A documented wait timed out. |
+| 1007 | `Unsupported` | Not available in this build, mode or platform. |
+| 1101 | `EntityNotFound` | An entity reference resolves to nothing; `data.suggestions` lists close entities. |
+| 1102 | `ComponentTypeNotFound` | Unknown component type name. |
+| 1103 | `ComponentMissing` | The entity lacks the component. |
+| 1104 | `FieldNotFound` | Unknown field, script property, setting or import key. |
+| 1105 | `AssetNotFound` | An asset reference resolves to nothing. |
+| 1106 | `NotFound` | Another named thing (method, tag, file, HDRI id) was not found. |
+| 1201 | `AlreadyExists` | The target path exists. |
+| 1202 | `ComponentAlreadyPresent` | The entity already has the component. |
+| 1203 | `InvalidHierarchy` | The change would make an entity its own ancestor. |
+| 1204 | `AmbiguousReference` | A name or path matches several entities; `data.candidates` lists them. |
+| 1205 | `TypeMismatch` | A value or asset of the wrong type. |
+| 1206 | `ReadOnly` | Read-only field, built-in asset or model sub-asset. |
+| 1207 | `InvalidValue` | Out of range, not finite, bad enum name, malformed color or index. |
+| 1208 | `UnsavedChanges` | The command would discard unsaved changes; pass `unsavedChanges`. |
+| 1209 | `NotAllowed` | The operation is not permitted on this target. |
+| 1210 | `Locked` | The project is open in another editor process. |
+| 1301 | `IoError` | A file-system operation failed. |
+| 1302 | `ImportFailed` | An importer failed. |
+| 1303 | `InvalidFile` | Malformed content (YAML, JSON, not UTF-8). |
+| 1304 | `PathOutsideProject` | A path escapes the project or targets `Library/`. |
+| 1401 | `LuaError` | A Lua syntax or runtime error. |
+| 1402 | `LuaTimeout` | Lua code exceeded its instruction budget. |
+| 1601 | `NetworkError` | Connection failure, offline, or `curl` missing. |
+| 1602 | `HttpError` | The server answered with an HTTP error status. |
+| 1603 | `IntegrityError` | A download's size or MD5 does not match. |
+| 1701 | `GpuUnavailable` | The command needs a GPU device. |
+| 1702 | `ViewUnavailable` | No viewport service (scene renderer) is available. |

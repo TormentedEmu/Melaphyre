@@ -1,0 +1,278 @@
+#include <doctest/doctest.h>
+
+#include "Editor/EditorTestUtils.h"
+
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/FileSystem.h"
+
+// asset.*, material.* and prefab.*: files on disk, handles that survive moves and undo, import
+// settings, and prefab instances.
+
+using namespace Melaphyre;
+
+namespace {
+
+	constexpr std::string_view Script = "local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt) end\nreturn Spinner\n";
+
+	std::filesystem::path File(Tests::EditorFixture& fixture, std::string_view path)
+	{
+		return fixture.GetProjectDirectory() / std::filesystem::path(std::string(path));
+	}
+
+}
+
+TEST_SUITE("Editor")
+{
+	TEST_CASE("Editor: asset.create makes folders, scenes, materials, scripts and prefabs")
+	{
+		Tests::EditorFixture fixture;
+		CHECK(fixture.Call("asset.create", Json{ { "type", "Folder" }, { "path", "Assets/Art" } })["type"] == "Folder");
+		CHECK(FileSystem::IsDirectory(File(fixture, "Assets/Art")));
+		fixture.Fail("asset.create", Json{ { "type", "Folder" }, { "path", "Assets/Art" } }, ErrorCode::AlreadyExists);
+
+		const Json scene = fixture.Call("asset.create", Json{ { "type", "Scene" }, { "path", "Assets/Scenes/Menu" } });
+		CHECK(scene["path"] == "Assets/Scenes/Menu.scene");
+		CHECK(scene["type"] == "Scene");
+		CHECK_FALSE(scene["handle"].is_null());
+
+		const Json material = fixture.Call("asset.create", Json::parse(R"({"type":"Material","path":"Assets/Materials/Red","values":{"BaseColor":"#FF0000","Roughness":0.25}})"));
+		CHECK(material["path"] == "Assets/Materials/Red.mat");
+		CHECK(fixture.Call("material.get", Json{ { "material", "Assets/Materials/Red.mat" } })["values"]["Roughness"] == 0.25);
+		fixture.Fail("asset.create", Json::parse(R"({"type":"Material","path":"Assets/Materials/Bad","values":{"Roughnes":1}})"), ErrorCode::FieldNotFound);
+		CHECK_FALSE(FileSystem::Exists(File(fixture, "Assets/Materials/Bad.mat")));
+
+		const Json script = fixture.Call("asset.create", Json{ { "type", "LuaScript" }, { "path", "Assets/Scripts/Player Controller.lua" } });
+		CHECK(script["type"] == "LuaScript");
+		const Json checked = fixture.Call("lua.check", Json{ { "script", "Assets/Scripts/Player Controller.lua" } });
+		CHECK(checked["ok"] == true);
+		CHECK(checked["properties"][0]["name"] == "speed");
+
+		const Json prefab = fixture.Call("asset.create", Json{ { "type", "Prefab" }, { "path", "Assets/Prefabs/Empty" } });
+		CHECK(prefab["type"] == "Prefab");
+		fixture.Fail("asset.create", Json{ { "type", "Prefab" }, { "path", "Assets/Prefabs/Broken" }, { "content", "not a prefab" } }, ErrorCode::InvalidFile);
+		fixture.Fail("asset.create", Json{ { "type", "Scene" }, { "path", "Assets/Scenes/Main.scene" }, { "overwrite", true } }, ErrorCode::NotAllowed);
+		fixture.Fail("asset.create", Json{ { "type", "Folder" }, { "path", "../Escape" } }, ErrorCode::PathOutsideProject);
+		fixture.Fail("asset.create", Json{ { "type", "Folder" }, { "path", "Library/Cache" } }, ErrorCode::PathOutsideProject);
+
+		// Undo removes what was created (newest first).
+		fixture.Call("editor.undo", Json{ { "steps", 5 } });
+		CHECK_FALSE(FileSystem::Exists(File(fixture, "Assets/Prefabs/Empty.prefab")));
+		CHECK_FALSE(FileSystem::Exists(File(fixture, "Assets/Materials/Red.mat")));
+		CHECK_FALSE(FileSystem::Exists(File(fixture, "Assets/Art")));
+		fixture.Fail("asset.info", Json{ { "asset", "Assets/Scenes/Menu.scene" } }, ErrorCode::AssetNotFound);
+		fixture.Call("editor.redo", Json{ { "steps", 5 } });
+		CHECK(fixture.Call("asset.info", Json{ { "asset", "Assets/Scenes/Menu.scene" } })["handle"] == scene["handle"]);
+	}
+
+	TEST_CASE("Editor: asset.write and asset.read handle text, binary and errors")
+	{
+		Tests::EditorFixture fixture;
+		const Json written = fixture.Call("asset.write", Json{ { "path", "Assets/Scripts/Spinner.lua" }, { "content", std::string(Script) } });
+		CHECK(written["type"] == "LuaScript");
+		CHECK(written["bytes"] == Script.size());
+		const Json read = fixture.Call("asset.read", Json{ { "asset", "Assets/Scripts/Spinner.lua" } });
+		CHECK(read["content"] == Script);
+		CHECK(read["truncated"] == false);
+		CHECK(fixture.Call("asset.read", Json{ { "asset", written["handle"] }, { "maxBytes", 5 } })["content"] == "local");
+
+		// Files that are not assets (data, notes) are files all the same.
+		CHECK(fixture.Call("asset.write", Json{ { "path", "Assets/Data/levels.json" }, { "content", "{\"levels\":3}" } })["type"] == "File");
+		CHECK(fixture.Call("asset.write", Json{ { "path", "README.md" }, { "content", "# Game\n" } })["type"] == "File");
+		CHECK(fixture.Call("asset.read", Json{ { "asset", "Assets/Data/levels.json" } })["content"] == "{\"levels\":3}");
+
+		// Binary through base64; reading it as text is refused.
+		fixture.Call("asset.write", Json{ { "path", "Assets/Data/blob.bin" }, { "content", Base64::Encode(std::string("\x00\xFF\xFE", 3)) }, { "encoding", "base64" } });
+		CHECK(fixture.Call("asset.read", Json{ { "asset", "Assets/Data/blob.bin" }, { "encoding", "base64" } })["content"] == "AP/+");
+		fixture.Fail("asset.read", Json{ { "asset", "Assets/Data/blob.bin" } }, ErrorCode::InvalidFile);
+		fixture.Fail("asset.write", Json{ { "path", "Assets/x.bin" }, { "content", "!!" }, { "encoding", "base64" } }, ErrorCode::InvalidValue);
+		fixture.Fail("asset.write", Json{ { "path", "Assets/Scripts/Spinner.lua.meta" }, { "content", "x" } }, ErrorCode::ReadOnly);
+		fixture.Fail("asset.write", Json{ { "path", "Library/x" }, { "content", "x" } }, ErrorCode::PathOutsideProject);
+		fixture.Fail("asset.write", Json{ { "path", "Assets/Scripts/Spinner.lua" }, { "content", "x" }, { "overwrite", false } }, ErrorCode::AlreadyExists);
+		fixture.Fail("asset.write", Json{ { "path", "Assets/Scenes/Main.scene" }, { "content", "x" } }, ErrorCode::NotAllowed);
+		fixture.Fail("asset.read", Json{ { "asset", "Builtin/Cube" } }, ErrorCode::ReadOnly);
+
+		// Overwriting is undoable: the old content comes back, the handle stays.
+		fixture.Call("asset.write", Json{ { "path", "Assets/Scripts/Spinner.lua" }, { "content", "return {}\n" } });
+		fixture.Call("editor.undo");
+		CHECK(fixture.Call("asset.read", Json{ { "asset", "Assets/Scripts/Spinner.lua" } })["content"] == Script);
+		CHECK(fixture.Call("asset.info", Json{ { "asset", "Assets/Scripts/Spinner.lua" } })["handle"] == written["handle"]);
+	}
+
+	TEST_CASE("Editor: rename, move, duplicate and delete keep handles, also through undo")
+	{
+		Tests::EditorFixture fixture;
+		const std::string handle = fixture.Call("asset.write", Json{ { "path", "Assets/Scripts/A.lua" }, { "content", std::string(Script) } })["handle"].get<std::string>();
+		fixture.Call("asset.write", Json{ { "path", "Assets/Scripts/Utils/B.lua" }, { "content", "return {}\n" } });
+
+		CHECK(fixture.Call("asset.rename", Json{ { "asset", "Assets/Scripts/A.lua" }, { "name", "Hero" } })["path"] == "Assets/Scripts/Hero.lua");
+		CHECK(fixture.Call("asset.info", Json{ { "asset", handle } })["path"] == "Assets/Scripts/Hero.lua");
+		fixture.Fail("asset.rename", Json{ { "asset", "Assets/Scripts/Hero.lua" }, { "name", "Hero.txt" } }, ErrorCode::InvalidValue);
+		fixture.Fail("asset.rename", Json{ { "asset", "Assets/Scripts/Hero.lua" }, { "name", "a/b" } }, ErrorCode::InvalidValue);
+
+		const Json moved = fixture.Call("asset.move", Json{ { "assets", Json::array({ "Assets/Scripts/Utils" }) }, { "folder", "Assets/Lib" } });
+		CHECK(moved["assets"][0]["path"] == "Assets/Lib/Utils");
+		CHECK(moved["assets"][0]["type"] == "Folder");
+		CHECK(FileSystem::Exists(File(fixture, "Assets/Lib/Utils/B.lua")));
+		CHECK_FALSE(FileSystem::Exists(File(fixture, "Assets/Scripts/Utils")));
+		fixture.Fail("asset.move", Json{ { "assets", Json::array({ "Assets/Lib" }) }, { "folder", "Assets/Lib/Utils" } }, ErrorCode::InvalidValue);
+
+		const Json copy = fixture.Call("asset.duplicate", Json{ { "asset", "Assets/Scripts/Hero.lua" } });
+		CHECK(copy["path"] == "Assets/Scripts/Hero 1.lua");
+		CHECK(copy["handle"] != handle);
+
+		CHECK(fixture.Call("asset.delete", Json{ { "assets", Json::array({ "Assets/Scripts/Hero.lua", "Assets/Lib" }) } })["deleted"].size() == 2);
+		fixture.Fail("asset.info", Json{ { "asset", handle } }, ErrorCode::AssetNotFound);
+		fixture.Fail("asset.delete", Json{ { "assets", Json::array({ "Builtin/Cube" }) } }, ErrorCode::ReadOnly);
+		fixture.Fail("asset.delete", Json{ { "assets", Json::array({ "Assets/Scenes/Main.scene" }) } }, ErrorCode::NotAllowed);
+		fixture.Fail("asset.delete", Json{ { "assets", Json::array({ "Assets/Scenes" }) } }, ErrorCode::NotAllowed);
+
+		// Undo the delete: same handle, same contents, the folder tree is back.
+		fixture.Call("editor.undo");
+		CHECK(fixture.Call("asset.info", Json{ { "asset", handle } })["path"] == "Assets/Scripts/Hero.lua");
+		CHECK(FileSystem::Exists(File(fixture, "Assets/Lib/Utils/B.lua")));
+		fixture.Call("editor.undo", Json{ { "steps", 3 } }); // duplicate, move, rename
+		CHECK(fixture.Call("asset.info", Json{ { "asset", handle } })["path"] == "Assets/Scripts/A.lua");
+		CHECK(FileSystem::Exists(File(fixture, "Assets/Scripts/Utils/B.lua")));
+		CHECK_FALSE(FileSystem::Exists(File(fixture, "Assets/Lib")));
+		CHECK_FALSE(FileSystem::Exists(File(fixture, "Assets/Scripts/Hero 1.lua")));
+		fixture.Call("editor.redo", Json{ { "steps", 4 } });
+		fixture.Fail("asset.info", Json{ { "asset", handle } }, ErrorCode::AssetNotFound);
+	}
+
+	TEST_CASE("Editor: asset.list, asset.find, asset.info, import settings and asset.import")
+	{
+		Tests::EditorFixture fixture;
+		fixture.WriteAsset("Assets/Scripts/A.lua", Script);
+		fixture.WriteAsset("Assets/Scripts/Deep/B.lua", Script);
+		const std::filesystem::path box = std::filesystem::path(MP_TESTS_ASSETS_DIR) / "glTF" / "Box";
+
+		Json list = fixture.Call("asset.list", Json{ { "folder", "Assets/Scripts" } });
+		CHECK(list["total"] == 2);
+		CHECK(list["folders"] == Json::array({ "Assets/Scripts/Deep" }));
+		list = fixture.Call("asset.list", Json{ { "folder", "Assets/Scripts" }, { "recursive", false } });
+		CHECK(list["total"] == 1);
+		CHECK(fixture.Call("asset.list", Json{ { "type", "Scene" } })["total"] == 1);
+		CHECK(fixture.Call("asset.list", Json{ { "search", "deep/b" } })["total"] == 1);
+		CHECK(fixture.Call("asset.list", Json{ { "limit", 1 } })["truncated"] == true);
+		fixture.Fail("asset.list", Json{ { "folder", "Assets/Nope" } }, ErrorCode::NotFound);
+		CHECK(fixture.Call("asset.find", Json{ { "name", "?.lua" } })["total"] == 2);
+		CHECK(fixture.Call("asset.find", Json{ { "name", "*" }, { "type", "LuaScript" } })["total"] == 2);
+
+		// Importing a glTF folder from outside the project brings its sub-assets.
+		const Json imported = fixture.Call("asset.import", Json{ { "source", box.generic_string() }, { "folder", "Assets/Models" } });
+		CHECK(imported["assets"].size() >= 2);
+		fixture.Fail("asset.import", Json{ { "source", box.generic_string() }, { "folder", "Assets/Models" } }, ErrorCode::AlreadyExists);
+		fixture.Fail("asset.import", Json{ { "source", "relative/path" } }, ErrorCode::NotFound);
+		const Json model = fixture.Call("asset.info", Json{ { "asset", "Assets/Models/Box/glTF-Binary/Box.glb" } });
+		CHECK(model["type"] == "Model");
+		CHECK(model["subAssets"].size() >= 2);
+		CHECK(fixture.Call("asset.list", Json{ { "folder", "Assets/Models" }, { "includeSubAssets", true }, { "type", "StaticMesh" } })["total"] >= 1);
+
+		const Json settings = fixture.Call("asset.getImportSettings", Json{ { "asset", "Assets/Models/Box/glTF-Binary/Box.glb" } });
+		CHECK(settings["importer"] == "glTF");
+		REQUIRE(settings["schema"].size() > 0);
+		const std::string firstSetting = settings["schema"][0]["name"].get<std::string>();
+		CHECK(fixture.Fail("asset.setImportSettings", Json{ { "asset", "Assets/Models/Box/glTF-Binary/Box.glb" }, { "settings", Json{ { "Nonsense", 1 } } } }, ErrorCode::FieldNotFound).Data["field"] == "Nonsense");
+		fixture.Fail("asset.getImportSettings", Json{ { "asset", "Assets/Data" } }, ErrorCode::AssetNotFound);
+		static_cast<void>(firstSetting);
+
+		CHECK(fixture.Call("asset.reimport", Json{ { "assets", Json::array({ "Assets/Scripts/A.lua" }) } })["reimported"].size() == 1);
+		CHECK(fixture.Call("project.refresh")["registered"].get<int>() >= 4);
+	}
+
+	TEST_CASE("Editor: materials: get, set, assign; built-in materials are read-only")
+	{
+		Tests::EditorFixture fixture;
+		fixture.Call("material.create", Json::parse(R"({"path":"Assets/Materials/Floor.mat","values":{"BaseColor":[0.2,0.4,0.6,1],"Tiling":[4,4]}})"));
+		Json values = fixture.Call("material.get", Json{ { "material", "Assets/Materials/Floor.mat" } })["values"];
+		CHECK(values["Tiling"] == Json::array({ 4, 4 }));
+		CHECK(values["AlphaMode"] == "Opaque");
+		CHECK(values["BaseColorMap"].is_null());
+
+		values = fixture.Call("material.set", Json::parse(R"({"material":"Assets/Materials/Floor.mat","values":{"Metallic":2,"AlphaMode":"Blend","DoubleSided":true}})"))["values"];
+		CHECK(values["Metallic"] == 1); // clamped to [0, 1]
+		CHECK(values["AlphaMode"] == "Blend");
+		fixture.Fail("material.set", Json::parse(R"({"material":"Assets/Materials/Floor.mat","values":{"AlphaMode":"Glass"}})"), ErrorCode::InvalidValue);
+		fixture.Fail("material.set", Json::parse(R"({"material":"Assets/Materials/Floor.mat","values":{"BaseColorMap":"Assets/Materials/Floor.mat"}})"), ErrorCode::TypeMismatch);
+		CHECK(fixture.Call("material.get", Json{ { "material", "Builtin/DefaultMaterial" } })["readOnly"] == true);
+		fixture.Fail("material.set", Json::parse(R"({"material":"Builtin/DefaultMaterial","values":{"Metallic":1}})"), ErrorCode::ReadOnly);
+		fixture.Fail("material.get", Json{ { "material", "Builtin/Cube" } }, ErrorCode::TypeMismatch);
+
+		fixture.Call("editor.undo");
+		CHECK(fixture.Call("material.get", Json{ { "material", "Assets/Materials/Floor.mat" } })["values"]["Metallic"] == 0);
+
+		fixture.CreateEntity(Json{ { "name", "Ground" }, { "preset", "Plane" } });
+		fixture.CreateEntity(Json{ { "name", "Empty" } });
+		CHECK(fixture.Call("material.assign", Json{ { "entities", Json::array({ "Ground" }) }, { "material", "Assets/Materials/Floor.mat" } })["updated"] == 1);
+		CHECK(fixture.Component("Ground", "MeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Floor.mat" }));
+		fixture.Call("material.assign", Json{ { "entities", Json::array({ "Ground" }) }, { "material", "Builtin/DefaultMaterial" }, { "slot", 2 } });
+		CHECK(fixture.Component("Ground", "MeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Floor.mat", nullptr, "Builtin/DefaultMaterial" }));
+		fixture.Fail("material.assign", Json{ { "entities", Json::array({ "Empty" }) }, { "material", "Assets/Materials/Floor.mat" } }, ErrorCode::ComponentMissing);
+
+		// Asset fields accept paths and report paths.
+		fixture.Call("component.set", Json::parse(R"({"entities":["Ground"],"component":"MeshRenderer","values":{"Mesh":"Builtin/Sphere"}})"));
+		CHECK(fixture.Component("Ground", "MeshRenderer")["Mesh"] == "Builtin/Sphere");
+		fixture.Fail("component.set", Json::parse(R"({"entities":["Ground"],"component":"MeshRenderer","values":{"Mesh":"Builtin/Sphear"}})"), ErrorCode::AssetNotFound);
+		fixture.Fail("component.set", Json::parse(R"({"entities":["Ground"],"component":"MeshRenderer","values":{"Mesh":"Assets/Materials/Floor.mat"}})"), ErrorCode::TypeMismatch);
+		CHECK(fixture.Call("asset.dependencies", Json{ { "asset", "Assets/Materials/Floor.mat" } })["entities"][0]["name"] == "Ground");
+	}
+
+	TEST_CASE("Editor: prefabs: create, instantiate, info, apply, revert and unpack")
+	{
+		Tests::EditorFixture fixture;
+		const std::string enemy = fixture.CreateEntity(Json::parse(R"({"name":"Enemy","preset":"Cube","components":{"Rigidbody":{"Mass":5}}})"));
+		fixture.CreateEntity(Json{ { "name", "Eye" }, { "parent", enemy } });
+
+		const Json created = fixture.Call("prefab.create", Json{ { "entity", enemy }, { "path", "Assets/Prefabs/Enemy" } });
+		CHECK(created["prefab"]["path"] == "Assets/Prefabs/Enemy.prefab");
+		CHECK(created["instance"]["id"] == enemy);
+		Json info = fixture.Call("prefab.info", Json{ { "entity", "Eye" } });
+		CHECK(info["root"]["id"] == enemy);
+		CHECK(info["modified"] == false);
+		fixture.Fail("prefab.create", Json{ { "entity", enemy }, { "path", "Assets/Prefabs/Enemy.prefab" } }, ErrorCode::AlreadyExists);
+
+		const Json instance = fixture.Call("prefab.instantiate", Json::parse(R"({"prefab":"Assets/Prefabs/Enemy.prefab","name":"Enemy 2","position":[5,0,0]})"));
+		CHECK(instance["prefab"]["path"] == "Assets/Prefabs/Enemy.prefab");
+		const std::string second = instance["id"].get<std::string>();
+		CHECK(fixture.Component(second, "Rigidbody")["Mass"] == 5);
+		CHECK(fixture.Component(second, "Transform")["Translation"] == Json::array({ 5, 0, 0 }));
+		CHECK(fixture.Call("entity.get", Json{ { "entity", second } })["children"].size() == 1);
+
+		// Change the instance, see it as modified, apply it to the prefab.
+		fixture.Call("component.set", Json{ { "entities", Json::array({ second }) }, { "component", "Rigidbody" }, { "values", Json{ { "Mass", 9 } } } });
+		CHECK(fixture.Call("prefab.info", Json{ { "entity", second } })["modified"] == true);
+		fixture.Call("prefab.apply", Json{ { "instance", second } });
+		CHECK(fixture.Call("prefab.info", Json{ { "entity", second } })["modified"] == false);
+		const Json third = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Prefabs/Enemy.prefab" } });
+		CHECK(fixture.Component(third["id"].get<std::string>(), "Rigidbody")["Mass"] == 9);
+
+		// Revert replaces the instance with the prefab's state, keeping its place and name.
+		fixture.Call("component.set", Json{ { "entities", Json::array({ second }) }, { "component", "Rigidbody" }, { "values", Json{ { "Mass", 1 } } } });
+		const Json reverted = fixture.Call("prefab.revert", Json{ { "instance", second } });
+		CHECK(reverted["name"] == "Enemy 2");
+		CHECK(fixture.Component(reverted["id"].get<std::string>(), "Rigidbody")["Mass"] == 9);
+		CHECK(fixture.Component(reverted["id"].get<std::string>(), "Transform")["Translation"] == Json::array({ 5, 0, 0 }));
+
+		fixture.Call("prefab.unpack", Json{ { "instance", reverted["id"] } });
+		fixture.Fail("prefab.info", Json{ { "entity", reverted["id"] } }, ErrorCode::NotAllowed);
+		fixture.Fail("prefab.apply", Json{ { "instance", reverted["id"] } }, ErrorCode::NotAllowed);
+		fixture.Fail("prefab.instantiate", Json{ { "prefab", "Assets/Scenes/Main.scene" } }, ErrorCode::TypeMismatch);
+
+		// Undo walks it all back: unpack, revert, set, instantiate, apply, set, instantiate.
+		fixture.Call("editor.undo", Json{ { "steps", 7 } });
+		CHECK(fixture.Call("entity.find", Json{ { "name", "Enemy*" } })["total"] == 1);
+		CHECK(fixture.Component(enemy, "Rigidbody")["Mass"] == 5);
+	}
+
+	TEST_CASE("Editor: models instantiate into entities with mesh renderers")
+	{
+		Tests::EditorFixture fixture;
+		const std::filesystem::path box = std::filesystem::path(MP_TESTS_ASSETS_DIR) / "glTF" / "Box";
+		fixture.Call("asset.import", Json{ { "source", box.generic_string() }, { "folder", "Assets/Models" } });
+		const Json root = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/Box/glTF-Binary/Box.glb" }, { "position", Json::array({ 0, 1, 0 }) } });
+		CHECK(root["prefab"]["type"] == "Model");
+		CHECK(fixture.Call("entity.find", Json{ { "component", "MeshRenderer" } })["total"].get<int>() >= 1);
+		fixture.Call("editor.undo");
+		CHECK(fixture.Call("entity.find", Json{ { "component", "MeshRenderer" } })["total"] == 0);
+	}
+}

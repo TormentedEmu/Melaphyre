@@ -1,0 +1,182 @@
+---
+name: make-a-game
+description: Build a complete game (Tetris, Breakout, a dodger, a platformer, ...) with Melaphyre using only the editor's tools - project setup, scenes, materials, prefabs, Lua gameplay scripts, UI text, settings, deterministic play-testing with injected input and logs, and iteration. Use when asked to make or extend a game.
+---
+
+# Make a game
+
+You drive the editor through its commands (the `editor-control` skill: MCP tools such as
+`entity_create`, or `python Scripts/melaphyre.py call entity.create ...`). Write gameplay in Lua (the
+`write-lua-scripts` skill; `lua.api` returns the exact API of this build). The examples below use
+command names; with MCP replace `.` by `_`.
+
+## 0. Plan
+
+Before any command, write down: the rules, the win/lose conditions, the controls, the entities
+(camera, player, pieces, walls, UI text), which scripts own which behaviour, what is a prefab (anything
+spawned more than once), and a test plan (input sequences and the state each should produce). Keep
+the plan in the project's `README.md` (`asset.write {"path": "README.md", ...}`) and update it.
+
+## 1. Project and scene
+
+```jsonc
+project.create {"path": "Games/Dodger", "template": "3DStarter"}   // camera, light, sky, post-processing
+project.setSettings {"settings": {"Player": {"WindowTitle": "Dodger", "Width": 1280, "Height": 720},
+                                  "Physics": {"Gravity": [0, -9.81, 0]},
+                                  "Tags": ["Untagged", "MainCamera", "Player", "Hazard"]}}
+scene.get {}                                                       // what the template made
+```
+
+- A 2D-style game: put the camera on +Z looking at -Z (`entity.setTransform {"entity": "Main Camera",
+  "position": [0, 5, 18]}`), optionally orthographic
+  (`component.set {"entities": ["Main Camera"], "component": "Camera", "values": {"Projection": "Orthographic", "OrthographicSize": 8}}`).
+- Levels are scenes: `scene.save {"path": "Assets/Scenes/Level1.scene"}`; set the first one as
+  `Project.StartScene` with `project.setSettings`.
+
+## 2. Content
+
+```jsonc
+material.create {"path": "Assets/Materials/Player.mat", "values": {"BaseColor": "#3080FF", "Roughness": 0.4}}
+material.create {"path": "Assets/Materials/Hazard.mat", "values": {"BaseColor": "#FF4020", "Emissive": [1, 0.2, 0.1], "EmissiveIntensity": 2}}
+entity.create {"name": "Ground", "preset": "Cube", "position": [0, -0.5, 0], "scale": [16, 1, 4]}
+entity.create {"name": "Player", "preset": "Cube", "position": [0, 0.5, 0], "tag": "Player",
+               "components": {"Rigidbody": {"IsKinematic": true}}}
+material.assign {"entities": ["Player"], "material": "Assets/Materials/Player.mat"}
+entity.create {"name": "Hazard", "preset": "Sphere", "position": [0, 12, 0], "scale": [0.8, 0.8, 0.8], "tag": "Hazard",
+               "components": {"Rigidbody": {"Mass": 1}}}
+material.assign {"entities": ["Hazard"], "material": "Assets/Materials/Hazard.mat"}
+prefab.create {"entity": "Hazard", "path": "Assets/Prefabs/Hazard.prefab", "replaceWithInstance": false}
+entity.destroy {"entities": ["Hazard"]}                            // spawned at run time instead
+entity.create {"name": "Score", "preset": "TextScreen", "components": {"TextRenderer": {"Text": "Score: 0", "FontSize": 40, "Offset": [24, 24]}}}
+```
+
+Models, textures and sounds made elsewhere: `asset.import {"source": "C:/art/ship.glb", "folder": "Assets/Models"}`,
+then `prefab.instantiate {"prefab": "Assets/Models/ship.glb"}`. Skies: `hdri.search {"query": "sunset"}`
+and `hdri.apply {"id": ...}`.
+
+## 3. Gameplay scripts
+
+Write each behaviour with `asset.write`, check it with `lua.check`, attach it with `lua.attach`
+(property values per entity). A minimal set for the dodger:
+
+```lua
+-- Assets/Scripts/PlayerController.lua
+local PlayerController = {}
+PlayerController.Properties = { speed = 8.0, limit = 7.0 }
+
+function PlayerController:OnUpdate(dt)
+	local move = 0
+	if Input.GetKey(Key.Left) or Input.GetKey(Key.A) then move = move - 1 end
+	if Input.GetKey(Key.Right) or Input.GetKey(Key.D) then move = move + 1 end
+	local p = self.transform.position
+	local x = Mathf.Clamp(p.x + move * self.speed * dt, -self.limit, self.limit)
+	self.transform.position = Vec3(x, p.y, p.z)
+end
+
+function PlayerController:OnCollisionEnter(collision)
+	if collision.entity.tag == "Hazard" then
+		Debug.Log("Game over")
+		local game = Scene.FindEntityByName("Game")
+		if game then game:SendMessage("GameOver") end
+	end
+end
+
+return PlayerController
+```
+
+```lua
+-- Assets/Scripts/GameManager.lua (on an empty "Game" entity)
+local GameManager = {}
+GameManager.Properties = { hazard = { type = "Prefab" }, interval = 0.8, width = 7.0 }
+
+function GameManager:OnStart()
+	self.score = 0
+	self.over = false
+	self.timer = 0
+	self.text = Scene.FindEntityByName("Score"):GetComponent("TextRenderer")
+end
+
+function GameManager:OnUpdate(dt)
+	if self.over then return end
+	self.timer = self.timer + dt
+	if self.timer >= self.interval then
+		self.timer = 0
+		local x = (math.random() * 2 - 1) * self.width
+		local hazard = Scene.Instantiate(self.hazard, Vec3(x, 12, 0))
+		hazard:Destroy(4.0)
+		self.score = self.score + 1
+		self.text.text = "Score: " .. self.score
+	end
+end
+
+function GameManager:GameOver()
+	self.over = true
+	self.text.text = "Game over - score " .. self.score
+end
+
+return GameManager
+```
+
+```jsonc
+asset.write {"path": "Assets/Scripts/PlayerController.lua", "content": "..."}
+lua.check {"script": "Assets/Scripts/PlayerController.lua"}       // ok, errors (line), properties
+lua.attach {"entities": ["Player"], "script": "Assets/Scripts/PlayerController.lua", "properties": {"speed": 9}}
+entity.create {"name": "Game"}
+lua.attach {"entities": ["Game"], "script": "Assets/Scripts/GameManager.lua", "properties": {"hazard": "Assets/Prefabs/Hazard.prefab"}}
+scene.save {}
+```
+
+Rules of thumb: per-instance state in `self`; find other entities in `OnStart`; assign whole vectors
+(`self.transform.position = v`); spawn with `Scene.Instantiate` and clean up with `entity:Destroy(t)`;
+talk between behaviours with `SendMessage` or `GetScript`; randomness is seeded per play (the seed is
+logged) and `math.randomseed(n)` makes runs repeatable for tests.
+
+## 4. Play-test loop
+
+Test every rule with injected input, deterministically:
+
+```jsonc
+log.read {"limit": 1}                               // remember latestSeq (where the log is now)
+play.start {"paused": true}
+play.step {"frames": 2}                             // Start ran
+input.sequence {"events": [{"frame": 0, "type": "key", "key": "Right", "action": "press"},
+                           {"frame": 30, "type": "key", "key": "Right", "action": "release"}], "step": true}
+entity.get {"entity": "Player"}                     // world.position.x = 4.5 (30 frames of 1/60 s at speed 9)
+play.wait {"until": "Scene.FindEntityByName('Game'):GetScript('GameManager').over", "timeoutSeconds": 30}
+lua.exec {"code": "return Scene.FindEntityByName('Game'):GetScript('GameManager').score"}
+log.read {"since": <latestSeq>, "levels": ["warn", "error"]} // must be empty
+play.stop
+```
+
+- Fix every script error the log reports (file:line, traceback) after `play.stop` (files are edited
+  in edit mode only: `asset.write` answers `WrongPlayMode` while playing), then run the same
+  sequence again.
+- `Debug.Log`/`print` lines come back as `"Assets/Scripts/PlayerController.lua:15: Game over"`:
+  find them with `log.read {"since": <latestSeq>, "search": "Game over"}`.
+- Check the boundaries: limits (`limit`), game over, restart, scores.
+- Speed up iteration with `editor.batch` setups and `lua.exec` probes; undo experiments with
+  `editor.undo`.
+- `view.screenshot` shows the result once the scene renderer is available
+  (`editor.info.viewport.available`); until then verify through entity state, component values and logs.
+
+## 5. Polish
+
+Lights and sky (`hdri.apply`, `component.set` on `Light`), post-processing (`PostProcess` fields),
+audio (`asset.import` a sound, `entity.create {"preset": "AudioSource", "components": {"AudioSource": {"Clip": "Assets/Audio/hit.wav"}}}`),
+UI text (`TextRenderer`: `Anchor`, `Offset`, `FontSize`, `Color`), juice in scripts (scale pulses,
+coroutines). Keep `log.read {"levels": ["warn", "error"]}` empty.
+
+## 6. Ship
+
+Save everything (`scene.save`, `project.save`), make sure the start scene is set
+(`project.getSettings {"section": "Project"}`), and write how to play into README.md. Exporting a
+standalone build (`build.export`) arrives with the runtime/export phase; until then the game runs in
+the editor (`play.start`) or in a windowed editor (`melaphyre start --gui`).
+
+## Checklist
+
+- [ ] Plan written; every rule has a test sequence.
+- [ ] Every script passes `lua.check`; the log has no warnings or errors after a full play-through.
+- [ ] Controls, scoring, win and lose verified with `input.sequence` + `entity.get` / `lua.exec`.
+- [ ] Repeated things are prefabs; materials are assets, not per-entity tweaks.
+- [ ] Scenes saved; start scene set; README explains the controls.

@@ -8,8 +8,12 @@
 #include <ShlObj.h>
 #include <shellapi.h>
 
+#include <bcrypt.h>
 #include <crtdbg.h>
+#include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
+#include <io.h>
 
 namespace Melaphyre {
 
@@ -228,6 +232,51 @@ namespace Melaphyre {
 		_CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
 		_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 		SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+	}
+
+	Result<void> Platform::GetSecureRandomBytes(std::span<uint8_t> bytes)
+	{
+		while (!bytes.empty())
+		{
+			const ULONG chunk = static_cast<ULONG>(std::min<size_t>(bytes.size(), 1u << 20));
+			const NTSTATUS status = BCryptGenRandom(nullptr, bytes.data(), chunk, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+			if (!BCRYPT_SUCCESS(status))
+				return Error("The system random number generator failed (NTSTATUS 0x{:08x})", static_cast<uint32_t>(status));
+			bytes = bytes.subspan(chunk);
+		}
+		return {};
+	}
+
+	void Platform::SetBinaryStandardStreams()
+	{
+		_setmode(_fileno(stdin), _O_BINARY);
+		_setmode(_fileno(stdout), _O_BINARY);
+	}
+
+	namespace {
+
+		UINT s_PreviousConsoleOutputCP = 0;
+
+		void RestoreConsoleOutputCP()
+		{
+			if (s_PreviousConsoleOutputCP != 0)
+				SetConsoleOutputCP(s_PreviousConsoleOutputCP);
+		}
+
+	}
+
+	void Platform::EnableUTF8ConsoleOutput()
+	{
+		// The code page belongs to the console shared with the parent shell: put it back at exit.
+		// Without a console (redirected output) GetConsoleOutputCP() is 0 and nothing changes.
+		const UINT previous = GetConsoleOutputCP();
+		if (previous == 0 || previous == CP_UTF8 || s_PreviousConsoleOutputCP != 0)
+			return;
+		if (SetConsoleOutputCP(CP_UTF8))
+		{
+			s_PreviousConsoleOutputCP = previous;
+			std::atexit(RestoreConsoleOutputCP);
+		}
 	}
 
 	void Platform::Abort()

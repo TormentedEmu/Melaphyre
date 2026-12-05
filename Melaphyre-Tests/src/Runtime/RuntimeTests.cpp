@@ -174,6 +174,26 @@ return Checker
 		CHECK(Contains(result, "Scene.Load: switching to 'Assets/Scenes/Second.scene'"));
 	}
 
+	TEST_CASE("Runtime: quitting wins over a scene switch requested in the same frame")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/LoadAndQuit.lua", R"(local LoadAndQuit = {}
+function LoadAndQuit:OnStart()
+	Scene.Load("Assets/Scenes/Other.scene")
+	Application.Quit(0)
+end
+return LoadAndQuit
+)");
+		// Starting the other scene would replace the exit code.
+		project.Write("Assets/Scripts/QuitNine.lua", "local QuitNine = {}\nfunction QuitNine:OnCreate() Application.Quit(9) end\nreturn QuitNine\n");
+		project.WriteScriptScene("Main", "Assets/Scripts/LoadAndQuit.lua");
+		project.WriteScriptScene("Other", "Assets/Scripts/QuitNine.lua");
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless", "--timeout-frames", "50" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 0);
+		CHECK_FALSE(Contains(result, "switching to"));
+	}
+
 	TEST_CASE("Runtime: Application.targetFrameRate caps the frame rate")
 	{
 		TestGameProject project;

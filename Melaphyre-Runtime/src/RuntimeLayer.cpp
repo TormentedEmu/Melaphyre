@@ -269,6 +269,9 @@ namespace Melaphyre {
 			return;
 		Ref<Scene> next = std::move(m_PendingScene);
 		m_PendingScene.reset();
+		// Quitting wins over a switch requested in the same frame: the next scene would only start to stop.
+		if (m_QuitRequested)
+			return;
 		MP_INFO("Scene.Load: switching to '{}'", m_PendingScenePath);
 		StopScene();
 		StartScene(std::move(next));

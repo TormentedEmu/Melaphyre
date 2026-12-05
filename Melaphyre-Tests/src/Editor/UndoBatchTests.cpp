@@ -353,7 +353,12 @@ TEST_SUITE("Editor")
 		for (const std::string& path : unsafePaths)
 		{
 			CAPTURE(path);
-			const CommandError error = fixture.Fail("asset.write", Json{ { "path", path }, { "content", "x" } }, path.ends_with("META") ? ErrorCode::ReadOnly : ErrorCode::PathOutsideProject);
+			ErrorCode expected = ErrorCode::InvalidValue; // a name some OS would alter or read as a device
+			if (path.ends_with("META"))
+				expected = ErrorCode::ReadOnly;
+			else if (path.starts_with("library/"))
+				expected = ErrorCode::ProtectedPath;
+			const CommandError error = fixture.Fail("asset.write", Json{ { "path", path }, { "content", "x" } }, expected);
 			CHECK_FALSE(error.Message.empty());
 		}
 

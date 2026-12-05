@@ -107,8 +107,8 @@ TEST_SUITE("Editor")
 		fixture.Fail("project.save", Json::object(), ErrorCode::InvalidValue);
 		fixture.Fail("scene.save", Json::object(), ErrorCode::InvalidValue);
 		fixture.Fail("scene.save", Json{ { "path", "../Outside.scene" } }, ErrorCode::PathOutsideProject);
-		fixture.Fail("scene.save", Json{ { "path", "Library/X.scene" } }, ErrorCode::PathOutsideProject);
-		fixture.Fail("scene.save", Json{ { "path", "Readme.scene" } }, ErrorCode::PathOutsideProject);
+		fixture.Fail("scene.save", Json{ { "path", "Library/X.scene" } }, ErrorCode::ProtectedPath);
+		fixture.Fail("scene.save", Json{ { "path", "Readme.scene" } }, ErrorCode::PathOutsideAssets);
 		const Json saved = fixture.Call("scene.save", Json{ { "path", "Assets/Scenes/Level1" } });
 		CHECK(saved["asset"]["path"] == "Assets/Scenes/Level1.scene");
 		CHECK(saved["asset"]["type"] == "Scene");

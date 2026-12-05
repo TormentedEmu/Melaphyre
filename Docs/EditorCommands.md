@@ -95,7 +95,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `PathOutsideProject`, `IoError`, `InvalidValue`, `InvalidFile` (and `InvalidParams`).
+Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile` (and `InvalidParams`).
 
 Example — A behaviour script:
 
@@ -112,6 +112,8 @@ Example — A red material:
 ### asset.delete
 
 **Delete assets.** Deletes files or folders (with their .meta files); undo brings them back with the same handles.
+
+Any project file or folder, inside the asset folder or not (Screenshots/), except the asset folder itself, folders holding the open scene, and the files the editor manages: Library/ and the project file (ProtectedPath).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -137,7 +139,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `ReadOnly`, `NotAllowed`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `ReadOnly`, `NotAllowed`, `IoError`, `ProtectedPath`, `PathOutsideProject` (and `InvalidParams`).
 
 ### asset.dependencies
 
@@ -322,7 +324,7 @@ Result:
 }
 ```
 
-Errors: `NotFound`, `AlreadyExists`, `ImportFailed`, `IoError` (and `InvalidParams`).
+Errors: `NotFound`, `AlreadyExists`, `ImportFailed`, `IoError`, `PathOutsideAssets` (and `InvalidParams`).
 
 ### asset.info
 
@@ -405,9 +407,11 @@ Errors: `AssetNotFound` (and `InvalidParams`).
 
 **List assets.** Lists the files and folders under a project folder (default Assets) with their asset handles and types.
 
+Any project folder works: files outside the asset folder (README.md, Screenshots/) are listed with type `File`. "." lists the project folder itself. The files the editor manages are never listed (Library/, the project file), nor hidden folders such as .git.
+
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `folder` | ProjectPath |  | `"Assets"` | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `folder` | ProjectPath |  | `"Assets"` | A project folder, "." for the project folder itself. |
 | `recursive` | boolean |  | `true` |  |
 | `type` | AssetType |  |  | Only assets of this type. |
 | `search` | string |  |  | Case-insensitive part of the path. |
@@ -449,7 +453,7 @@ Result:
 }
 ```
 
-Errors: `NotFound`, `PathOutsideProject` (and `InvalidParams`).
+Errors: `NotFound`, `PathOutsideProject`, `ProtectedPath` (and `InvalidParams`).
 
 ### asset.move
 
@@ -480,11 +484,13 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `AlreadyExists`, `PathOutsideProject`, `ReadOnly`, `InvalidValue` (and `InvalidParams`).
+Errors: `AssetNotFound`, `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `ReadOnly`, `InvalidValue` (and `InvalidParams`).
 
 ### asset.read
 
 **Read a file.** Reads a project file (a script, scene, material, data file) as UTF-8 text or base64.
+
+Any file of the project, inside the asset folder or not (README.md, Screenshots/shot.png), except the files the editor manages: Library/ and the project file (ProtectedPath).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -529,7 +535,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `InvalidFile`, `ReadOnly` (and `InvalidParams`).
+Errors: `AssetNotFound`, `InvalidFile`, `ReadOnly`, `ProtectedPath`, `PathOutsideProject` (and `InvalidParams`).
 
 ### asset.reimport
 
@@ -685,7 +691,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `PathOutsideProject`, `InvalidValue`, `ReadOnly`, `IoError`, `ImportFailed` (and `InvalidParams`).
+Errors: `AlreadyExists`, `PathOutsideProject`, `ProtectedPath`, `InvalidValue`, `ReadOnly`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 Example — A Lua behaviour:
 
@@ -1818,7 +1824,7 @@ Result:
 }
 ```
 
-Errors: `ViewUnavailable`, `GpuUnavailable`, `IoError` (and `InvalidParams`).
+Errors: `ViewUnavailable`, `GpuUnavailable`, `IoError`, `ProtectedPath` (and `InvalidParams`).
 
 Example — Save the editor's look:
 
@@ -2844,7 +2850,7 @@ Result:
 }
 ```
 
-Errors: `NotFound`, `NetworkError`, `HttpError`, `IntegrityError`, `IoError`, `ImportFailed` (and `InvalidParams`).
+Errors: `NotFound`, `NetworkError`, `HttpError`, `IntegrityError`, `IoError`, `ImportFailed`, `PathOutsideAssets` (and `InvalidParams`).
 
 Example — A 2k sunset sky:
 
@@ -3880,7 +3886,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `FieldNotFound`, `InvalidValue`, `PathOutsideProject` (and `InvalidParams`).
+Errors: `AlreadyExists`, `FieldNotFound`, `InvalidValue`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath` (and `InvalidParams`).
 
 Example — A shiny gold material:
 
@@ -4385,7 +4391,7 @@ Result:
 }
 ```
 
-Errors: `EntityNotFound`, `AlreadyExists`, `PathOutsideProject`, `IoError` (and `InvalidParams`).
+Errors: `EntityNotFound`, `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError` (and `InvalidParams`).
 
 Example — Turn the enemy into a prefab:
 
@@ -5382,7 +5388,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `PathOutsideProject`, `IoError`, `InvalidValue` (and `InvalidParams`).
+Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue` (and `InvalidParams`).
 
 Example — Save a new scene:
 
@@ -5611,7 +5617,7 @@ Result:
 }
 ```
 
-Errors: `ViewUnavailable`, `GpuUnavailable`, `IoError` (and `InvalidParams`).
+Errors: `ViewUnavailable`, `GpuUnavailable`, `IoError`, `ProtectedPath` (and `InvalidParams`).
 
 Example — The game at 960x540:
 
@@ -6429,7 +6435,9 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
 | 1301 | `IoError` | A file-system operation failed. |
 | 1302 | `ImportFailed` | An importer failed. |
 | 1303 | `InvalidFile` | Malformed content (YAML, JSON, not UTF-8). |
-| 1304 | `PathOutsideProject` | A path escapes the project or targets `Library/`. |
+| 1304 | `PathOutsideProject` | A path leaves the project (absolute, or with `..`). |
+| 1305 | `ProtectedPath` | A file the editor manages: `Library/` (caches, session, lock) or the project file (`data.reason`). |
+| 1306 | `PathOutsideAssets` | The command makes assets, which live in the asset folder (`Assets/`). |
 | 1401 | `LuaError` | A Lua syntax or runtime error. |
 | 1402 | `LuaTimeout` | Lua code exceeded its instruction budget. |
 | 1501 | `BuildFailed` | An export step failed, or the runtime is not built from the editor's sources (`data.step`, `data.detail`, `data.log`, `data.hint`). |

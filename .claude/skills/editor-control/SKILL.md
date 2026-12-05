@@ -50,6 +50,9 @@ live. The same commands are reachable four ways:
 - Entities: the id string from results (`"1795385630925148461"`, always works), an absolute path
   (`"/Level/Player"`) or a unique name (`"Player"`). Ambiguous names fail with `AmbiguousReference`
   and list candidates; names cannot contain `/`, and names made of digits need the id.
+- Project files outside `Assets/` (README.md, `Screenshots/` from `view.screenshot`) are files too:
+  `asset.list {"folder": "."}` (the project folder) or `{"folder": "Screenshots"}`, `asset.read`, `asset.write`,
+  `asset.delete`. Never reachable: `Library/` and the project file (`ProtectedPath`).
 - Assets: `"Assets/Materials/Red.mat"` (case-sensitive), `"Builtin/Cube"` (also Sphere, Plane, Quad,
   Cylinder, Capsule, Cone, Torus, DefaultMaterial, DefaultSky, ...), a sub-asset
   `"Assets/Models/Ship.glb#Mesh0"`, or a handle string.
@@ -178,6 +181,9 @@ Errors carry `data.name` and usually `data.hint` (MCP: `isError` with the text).
 | `EntityNotFound` / `AmbiguousReference` | use `data.suggestions` / `data.candidates` ids; `entity.find` |
 | `ComponentTypeNotFound`, `FieldNotFound` | `component.list` (names are PascalCase) |
 | `AssetNotFound` | `asset.list` / `asset.find`; paths are case-sensitive and start with `Assets/` |
+| `PathOutsideAssets` | assets (materials, scenes, prefabs, scripts made with asset.create) live under `Assets/`; other files (README.md, Screenshots/) are written with `asset.write` |
+| `ProtectedPath` | `Library/` (caches, session, lock) and the project file are the editor's; settings go through `project.setSettings` |
+| `PathOutsideProject` | the path leaves the project (absolute or `..`): use a project-relative path |
 | `ComponentMissing` | `component.add` first (or `ifMissing` / `ifPresent` flags) |
 | `WrongPlayMode` | `play.stop` (edit-only: saving, settings, prefab apply, asset/material/script file edits) or `play.start` (input) |
 | `UnsavedChanges` | `scene.save`, or pass `"unsavedChanges": "save"` / `"discard"` |

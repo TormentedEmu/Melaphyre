@@ -211,7 +211,7 @@ agents reach them with `editor.commands` and the MCP `editor_call` tool.
 |------|----------------|------------|
 | `EntityRef` (string) | digits only → UUID; leading `/` → absolute hierarchy path (`/Level/Player`); anything else → unique entity name | path segments match names exactly; a name or path segment matching several siblings/entities → `AmbiguousReference` with candidates; nothing → `EntityNotFound` with up to 5 close names. Names that are all digits or contain `/` must be addressed by id |
 | `AssetRef` (string) | digits only → handle; `Builtin/<Name>` → built-in asset; otherwise a project-relative path, optionally `#<SubAsset>` (`Assets/Models/Crate.glb#Mesh0`) | case-exact on every OS (Linux is case-sensitive; Editor.md §24); `..` segments and absolute paths → `PathOutsideProject` |
-| `ProjectPath` (string) | project-relative path | normalized, must stay inside the project (canonical path prefix check), never inside `Library/` |
+| `ProjectPath` (string) | project-relative path | normalized, must stay inside the project (canonical path prefix check; else `PathOutsideProject`); never `Library/` or the project file (`ProtectedPath`); usable on every OS (else `InvalidValue`); commands that make assets need it inside `Assets/` (`PathOutsideAssets`) |
 
 Results always return `EntityInfo { id, name, path }` and `AssetInfo { handle, path, type }` so
 clients can switch to ids.
@@ -312,7 +312,9 @@ Messages name the failing thing; hints say what to do next (agents use them to s
 | 1301 | IoError | file-system failure | `path`, `detail` |
 | 1302 | ImportFailed | importer error | `path`, `detail` |
 | 1303 | InvalidFile | malformed content (YAML, JSON, not UTF-8) | `path`, `line`, `detail` |
-| 1304 | PathOutsideProject | path escapes the project or targets `Library/` | `path` |
+| 1304 | PathOutsideProject | path leaves the project (absolute, `..`) | `path` |
+| 1305 | ProtectedPath | a file the editor manages: `Library/` (caches, session, lock) or the project file | `path`, `reason` (`library`, `projectFile`) |
+| 1306 | PathOutsideAssets | an asset-making command got a path outside the asset folder | `path` |
 | 1401 | LuaError | Lua syntax/runtime error | `message`, `chunk`, `line`, `traceback` |
 | 1402 | LuaTimeout | Lua exceeded `timeoutMs` | `timeoutMs` |
 | 1501 | BuildFailed | export step failed; runtime not built from the editor's sources (both build identities and the rebuild command in the message, the command in `hint`) | `step`, `detail`, `log`, `hint` |
@@ -467,16 +469,16 @@ changes nothing.
 
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
-| `asset.list` | `folder?: ProjectPath = "Assets"`, `recursive?: boolean = true`, `type?: AssetType`, `search?: string`, `includeSubAssets?: boolean = false`, `limit?: integer[1..100000] = 1000` | `{ assets: AssetInfo[], folders: string[], total, truncated }` | R I \* | NotFound (folder) |
+| `asset.list` | `folder?: ProjectPath = "Assets"` (any project folder, `"."` for the project folder; never `Library/`, the project file or hidden folders), `recursive?: boolean = true`, `type?: AssetType`, `search?: string`, `includeSubAssets?: boolean = false`, `limit?: integer[1..100000] = 1000` | `{ assets: AssetInfo[], folders: string[], total, truncated }` | R I \* | NotFound (folder), ProtectedPath |
 | `asset.info` | `asset: AssetRef` | `AssetInfo & { size, modified, importSettings: Json, subAssets: AssetInfo[], readOnly }` | R I \* | AssetNotFound |
 | `asset.create` | `type: "Folder"\|"Scene"\|"Material"\|"LuaScript"`, `path: ProjectPath`, `template?: string` (Scene `Basic`/`Empty`; LuaScript `Behaviour`/`Empty`), `content?: string` (LuaScript), `values?: Json` (Material), `overwrite?: boolean = false` | `AssetInfo` | U \* | AlreadyExists, PathOutsideProject, IoError |
 | `asset.import` | `source: string` (absolute file or folder outside the project), `folder?: ProjectPath = "Assets"`, `overwrite?: boolean = false` | `{ assets: AssetInfo[] }` | A \* | NotFound, AlreadyExists, ImportFailed, IoError |
 | `asset.write` | `path: ProjectPath`, `content: string`, `encoding?: "utf8"\|"base64" = "utf8"`, `overwrite?: boolean = true` | `AssetInfo & { bytes }` | U \* | AlreadyExists, PathOutsideProject, InvalidValue (bad base64), ReadOnly (`.meta` files), IoError |
-| `asset.read` | `asset: AssetRef`, `encoding?: "utf8"\|"base64" = "utf8"`, `maxBytes?: integer[1..33554432] = 1048576` | `{ content, encoding, size, truncated }` | R I \* | AssetNotFound, InvalidFile (not UTF-8; use base64) |
+| `asset.read` | `asset: AssetRef` (or the project path of any file outside `Library/`, the project file excepted), `encoding?: "utf8"\|"base64" = "utf8"`, `maxBytes?: integer[1..33554432] = 1048576` | `{ content, encoding, size, truncated }` | R I \* | AssetNotFound, InvalidFile (not UTF-8; use base64), ProtectedPath |
 | `asset.rename` | `asset: AssetRef` (or a folder path), `name: string` (extension kept when omitted) | `AssetInfo` | U \* | AlreadyExists, InvalidValue (characters, reserved names) |
 | `asset.move` | `assets: AssetRef[1..]` (files or folders), `folder: ProjectPath` | `{ assets: AssetInfo[] }` | U \* | AlreadyExists, PathOutsideProject |
 | `asset.duplicate` | `asset: AssetRef` | `AssetInfo` (new handle, name `X 1.ext`) | U \* | AssetNotFound |
-| `asset.delete` | `assets: AssetRef[1..]` (files or folders) | `{ deleted: string[] }` | U D \* | ReadOnly (built-in), NotAllowed (the open scene) |
+| `asset.delete` | `assets: AssetRef[1..]` (files or folders, inside `Assets/` or not) | `{ deleted: string[] }` | U D \* | ReadOnly (built-in), NotAllowed (the asset folder, the open scene), ProtectedPath (`Library/`, the project file) |
 | `asset.reimport` | `assets: AssetRef[1..]` | `{ reimported: AssetInfo[] }` | A \* | ImportFailed |
 | `asset.setImportSettings` | `asset: AssetRef`, `settings: Json` (merge patch, PascalCase) | `{ importSettings: Json }` | U \* | FieldNotFound, InvalidValue, ImportFailed |
 | `asset.dependencies` | `asset: AssetRef`, `direction?: "dependencies"\|"dependents" = "dependents"`, `scope?: "project"\|"openScene" = "project"` | `{ assets: AssetInfo[], entities: EntityInfo[] }` | R I \* | AssetNotFound |

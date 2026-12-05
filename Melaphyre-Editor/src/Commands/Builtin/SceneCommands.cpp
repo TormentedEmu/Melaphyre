@@ -141,7 +141,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("asset", Schema::Ref("AssetInfo")))
 			.Flags(CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::IoError, ErrorCode::InvalidValue })
+			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::InvalidValue })
 			.Example("Save a new scene", Json{ { "path", "Assets/Scenes/Main.scene" } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			EditorContext& editor = context.GetEditor();

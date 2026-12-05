@@ -224,7 +224,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("handle", Schema::String().Nullable()).Required("path", Schema::String()).Required("type", Schema::Ref("AssetType")).Required("bytes", Schema::Integer()))
 			.Flags(CommandFlags::Network | CommandFlags::RequiresProject | CommandFlags::NonTransactional)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::NotFound, ErrorCode::NetworkError, ErrorCode::HttpError, ErrorCode::IntegrityError, ErrorCode::IoError, ErrorCode::ImportFailed })
+			.Errors({ ErrorCode::NotFound, ErrorCode::NetworkError, ErrorCode::HttpError, ErrorCode::IntegrityError, ErrorCode::IoError, ErrorCode::ImportFailed, ErrorCode::PathOutsideAssets })
 			.Example("A 2k sunset sky", Json{ { "id", "kloofendal_48d_partly_cloudy_puresky" } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			Expected<std::string> folder = context.ResolveProjectPath(context.GetString("folder"));

@@ -70,7 +70,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("handle", Schema::String().Nullable()).Required("path", Schema::String()).Required("type", Schema::Ref("AssetType")))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AlreadyExists, ErrorCode::FieldNotFound, ErrorCode::InvalidValue, ErrorCode::PathOutsideProject })
+			.Errors({ ErrorCode::AlreadyExists, ErrorCode::FieldNotFound, ErrorCode::InvalidValue, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath })
 			.Example("A shiny gold material", Json::parse(R"({"path":"Assets/Materials/Gold.mat","values":{"BaseColor":[1,0.78,0.34,1],"Metallic":1,"Roughness":0.25}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Json arguments = Json{ { "type", "Material" }, { "path", context.GetString("path") }, { "overwrite", context.GetBool("overwrite") } };

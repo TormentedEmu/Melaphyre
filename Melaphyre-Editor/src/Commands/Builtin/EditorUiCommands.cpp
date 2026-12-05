@@ -30,7 +30,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("returnData", Schema::Boolean().Default(true).Description("Include the image bytes (base64) in the result.")))
 			.Result(Definition("Image"))
 			.Flags(CommandFlags::ReadOnly)
-			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::GpuUnavailable, ErrorCode::IoError })
+			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::GpuUnavailable, ErrorCode::IoError, ErrorCode::ProtectedPath })
 			.Example("Save the editor's look", Json{ { "path", "Screenshots/editor.png" }, { "returnData", false } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			IEditorUiService* ui = context.GetEditor().GetUiService();
@@ -46,7 +46,7 @@ namespace Melaphyre::BuiltinCommands {
 				std::filesystem::path file = FileSystem::FromUTF8(context.GetString("path"));
 				if (!file.has_root_path())
 				{
-					Expected<std::string> relative = context.ResolveProjectPath(context.GetString("path"), false);
+					Expected<std::string> relative = context.ResolveProjectPath(context.GetString("path"), ProjectPathScope::Project);
 					if (!relative)
 						return relative.GetError();
 					file = AssetPath::ToAbsolute(context.GetEditor().GetProjectDirectory(), *relative);

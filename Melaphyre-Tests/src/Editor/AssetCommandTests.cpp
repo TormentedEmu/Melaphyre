@@ -5,6 +5,10 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 // asset.*, material.* and prefab.*: files on disk, handles that survive moves and undo, import
 // settings, and prefab instances.
 
@@ -52,7 +56,8 @@ TEST_SUITE("Editor")
 		fixture.Fail("asset.create", Json{ { "type", "Prefab" }, { "path", "Assets/Prefabs/Broken" }, { "content", "not a prefab" } }, ErrorCode::InvalidFile);
 		fixture.Fail("asset.create", Json{ { "type", "Scene" }, { "path", "Assets/Scenes/Main.scene" }, { "overwrite", true } }, ErrorCode::NotAllowed);
 		fixture.Fail("asset.create", Json{ { "type", "Folder" }, { "path", "../Escape" } }, ErrorCode::PathOutsideProject);
-		fixture.Fail("asset.create", Json{ { "type", "Folder" }, { "path", "Library/Cache" } }, ErrorCode::PathOutsideProject);
+		fixture.Fail("asset.create", Json{ { "type", "Folder" }, { "path", "Library/Cache" } }, ErrorCode::ProtectedPath);
+		fixture.Fail("asset.create", Json{ { "type", "Folder" }, { "path", "Art" } }, ErrorCode::PathOutsideAssets);
 
 		// Undo removes what was created (newest first).
 		fixture.Call("editor.undo", Json{ { "steps", 5 } });
@@ -62,6 +67,65 @@ TEST_SUITE("Editor")
 		fixture.Fail("asset.info", Json{ { "asset", "Assets/Scenes/Menu.scene" } }, ErrorCode::AssetNotFound);
 		fixture.Call("editor.redo", Json{ { "steps", 5 } });
 		CHECK(fixture.Call("asset.info", Json{ { "asset", "Assets/Scenes/Menu.scene" } })["handle"] == scene["handle"]);
+	}
+
+	TEST_CASE("Editor: project files outside the asset folder are listed, read and deleted; the editor's own are protected")
+	{
+		Tests::EditorFixture fixture;
+		fixture.Call("asset.write", Json{ { "path", "README.md" }, { "content", "# Game\n" } });
+		fixture.Call("asset.write", Json{ { "path", "Screenshots/notes.txt" }, { "content", "shot 1" } });
+		REQUIRE(FileSystem::CreateDirectories(File(fixture, ".git")).IsOk());
+		REQUIRE(FileSystem::WriteText(File(fixture, ".git/config"), "[core]").IsOk());
+		const std::string projectFile = std::filesystem::path(fixture.Call("project.info")["projectFile"].get<std::string>()).filename().generic_string();
+
+		// Listing the project folder: its files and folders, never Library/, the project file or hidden folders.
+		auto paths = [](const Json& entries) {
+			std::vector<std::string> result;
+			for (const Json& entry : entries)
+				result.push_back(entry.is_object() ? entry["path"].get<std::string>() : entry.get<std::string>());
+			return result;
+		};
+		auto contains = [](const std::vector<std::string>& list, std::string_view value) { return std::find(list.begin(), list.end(), value) != list.end(); };
+		const Json root = fixture.Call("asset.list", Json{ { "folder", "." }, { "recursive", false } });
+		CHECK(contains(paths(root["assets"]), "README.md"));
+		CHECK(root["assets"][0]["type"] == "File");
+		CHECK(contains(paths(root["folders"]), "Assets"));
+		CHECK(contains(paths(root["folders"]), "Screenshots"));
+		CHECK_FALSE(contains(paths(root["folders"]), "Library"));
+		CHECK_FALSE(contains(paths(root["folders"]), ".git"));
+		CHECK_FALSE(contains(paths(root["assets"]), projectFile));
+		const Json everything = fixture.Call("asset.list", Json{ { "folder", "." } });
+		CHECK(contains(paths(everything["assets"]), "Screenshots/notes.txt"));
+		CHECK(contains(paths(everything["assets"]), "Assets/Scenes/Main.scene"));
+		for (const std::string& path : paths(everything["assets"]))
+		{
+			INFO(path);
+			CHECK_FALSE(path.starts_with("Library/"));
+			CHECK_FALSE(path.starts_with(".git/"));
+		}
+		const Json shots = fixture.Call("asset.list", Json{ { "folder", "Screenshots" } });
+		REQUIRE(shots["assets"].size() == 1);
+		CHECK(shots["assets"][0]["path"] == "Screenshots/notes.txt");
+
+		// Reading and deleting them (undoable) works like for assets.
+		CHECK(fixture.Call("asset.read", Json{ { "asset", "Screenshots/notes.txt" } })["content"] == "shot 1");
+		CHECK(fixture.Call("asset.delete", Json{ { "assets", Json::array({ "Screenshots" }) } })["deleted"] == Json::array({ "Screenshots" }));
+		CHECK_FALSE(FileSystem::Exists(File(fixture, "Screenshots")));
+		fixture.Call("editor.undo");
+		CHECK(FileSystem::ReadText(File(fixture, "Screenshots/notes.txt")).ValueOr(std::string()) == "shot 1");
+
+		// The files the editor manages, with errors that say so.
+		CHECK(fixture.Fail("asset.list", Json{ { "folder", "Library" } }, ErrorCode::ProtectedPath).Data["reason"] == "library");
+		fixture.Fail("asset.read", Json{ { "asset", "Library/EditorState.yaml" } }, ErrorCode::ProtectedPath);
+		CHECK(fixture.Fail("asset.read", Json{ { "asset", projectFile } }, ErrorCode::ProtectedPath).Data["reason"] == "projectFile");
+		fixture.Fail("asset.delete", Json{ { "assets", Json::array({ projectFile }) } }, ErrorCode::ProtectedPath);
+		fixture.Fail("asset.write", Json{ { "path", projectFile }, { "content", "x" } }, ErrorCode::ProtectedPath);
+		CHECK(FileSystem::Exists(File(fixture, projectFile)));
+		fixture.Fail("asset.delete", Json{ { "assets", Json::array({ "." }) } }, ErrorCode::InvalidValue);
+		fixture.Fail("asset.list", Json{ { "folder", "../Elsewhere" } }, ErrorCode::PathOutsideProject);
+		fixture.Fail("asset.list", Json{ { "folder", "Nowhere" } }, ErrorCode::NotFound);
+		// Commands that make assets keep them in the asset folder.
+		fixture.Fail("material.create", Json{ { "path", "Screenshots/Red.mat" } }, ErrorCode::PathOutsideAssets);
 	}
 
 	TEST_CASE("Editor: asset.write and asset.read handle text, binary and errors")
@@ -86,7 +150,7 @@ TEST_SUITE("Editor")
 		fixture.Fail("asset.read", Json{ { "asset", "Assets/Data/blob.bin" } }, ErrorCode::InvalidFile);
 		fixture.Fail("asset.write", Json{ { "path", "Assets/x.bin" }, { "content", "!!" }, { "encoding", "base64" } }, ErrorCode::InvalidValue);
 		fixture.Fail("asset.write", Json{ { "path", "Assets/Scripts/Spinner.lua.meta" }, { "content", "x" } }, ErrorCode::ReadOnly);
-		fixture.Fail("asset.write", Json{ { "path", "Library/x" }, { "content", "x" } }, ErrorCode::PathOutsideProject);
+		fixture.Fail("asset.write", Json{ { "path", "Library/x" }, { "content", "x" } }, ErrorCode::ProtectedPath);
 		fixture.Fail("asset.write", Json{ { "path", "Assets/Scripts/Spinner.lua" }, { "content", "x" }, { "overwrite", false } }, ErrorCode::AlreadyExists);
 		fixture.Fail("asset.write", Json{ { "path", "Assets/Scenes/Main.scene" }, { "content", "x" } }, ErrorCode::NotAllowed);
 		fixture.Fail("asset.read", Json{ { "asset", "Builtin/Cube" } }, ErrorCode::ReadOnly);

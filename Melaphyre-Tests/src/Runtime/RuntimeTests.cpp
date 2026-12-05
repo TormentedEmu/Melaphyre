@@ -1,0 +1,253 @@
+#include <doctest/doctest.h>
+
+#include "Runtime/GameTestUtils.h"
+
+#include <string>
+#include <vector>
+
+// The game player as a process (Melaphyre-Runtime, Docs/Architecture.md §4.16): every test writes a
+// small project, runs it headless with --project and checks the exit code and the output.
+
+using namespace Melaphyre;
+using namespace Melaphyre::Tests;
+
+namespace {
+
+	// Quits with `code` on the frame `frames` (both script properties).
+	constexpr std::string_view QuitScript = R"(local Quitter = {}
+Quitter.Properties = { frames = { type = "Int", default = 3 }, code = { type = "Int", default = 0 } }
+function Quitter:OnStart() self.count = 0 end
+function Quitter:OnUpdate(dt)
+	self.count = self.count + 1
+	if self.count == self.frames then Application.Quit(self.code) end
+end
+return Quitter
+)";
+
+	// Raises an error in its first update (a script fault).
+	constexpr std::string_view FaultScript = R"(local Faulty = {}
+function Faulty:OnUpdate(dt) error("deliberate fault") end
+return Faulty
+)";
+
+	// Does nothing: the scene keeps running.
+	constexpr std::string_view IdleScript = R"(local Idle = {}
+function Idle:OnUpdate(dt) end
+return Idle
+)";
+
+	bool Contains(const ProcessResult& result, std::string_view text)
+	{
+		return result.StdOut.find(text) != std::string::npos || result.StdErr.find(text) != std::string::npos;
+	}
+
+}
+
+TEST_SUITE("Runtime")
+{
+	TEST_CASE("Runtime: Application.Quit sets the exit code of a headless run")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Quitter.lua", QuitScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Quitter.lua", "{ frames: 4, code: 3 }");
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "100" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 3);
+		CHECK(Contains(result, "Application.Quit(3) was called"));
+		CHECK(Contains(result, "shut down after 4 frame(s)"));
+	}
+
+	TEST_CASE("Runtime: a clean headless run exits 0 after --frames and a script fault fails it")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Idle.lua", IdleScript);
+		project.Write("Assets/Scripts/Faulty.lua", FaultScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Idle.lua");
+		project.WriteScriptScene("Faulty", "Assets/Scripts/Faulty.lua");
+
+		const ProcessResult clean = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "5" });
+		INFO(clean.StdOut << clean.StdErr);
+		CHECK(clean.ExitCode == 0);
+		CHECK(Contains(clean, "shut down after 5 frame(s)"));
+
+		const ProcessResult faulty = RunRuntime({ "--project", project.GetDirectoryText(), "--scene", "Assets/Scenes/Faulty.scene", "--headless", "--frames", "5" });
+		INFO(faulty.StdOut << faulty.StdErr);
+		CHECK(faulty.ExitCode == 1);
+		CHECK(Contains(faulty, "deliberate fault"));
+		CHECK(Contains(faulty, "1 engine error(s)"));
+	}
+
+	TEST_CASE("Runtime: a test run counts reported failures, script faults and an unfinished run")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Quitter.lua", QuitScript);
+		project.Write("Assets/Scripts/Faulty.lua", FaultScript);
+		project.Write("Assets/Scripts/Idle.lua", IdleScript);
+		project.Write("Assets/Scenes/Main.scene", R"(FileVersion: 1
+Scene: Main
+Entities:
+  - Entity: 1
+    EntityInfo: { Name: Reporter }
+    Script:
+      Scripts:
+        - { Script: !asset Assets/Scripts/Quitter.lua, Properties: { frames: 3, code: 2 } }
+        - { Script: !asset Assets/Scripts/Faulty.lua, Properties: { } }
+)");
+		project.WriteScriptScene("Idle", "Assets/Scripts/Idle.lua");
+
+		// Two failures reported by the game plus one fault.
+		const ProcessResult reported = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless" });
+		INFO(reported.StdOut << reported.StdErr);
+		CHECK(reported.ExitCode == 3);
+		CHECK(Contains(reported, "Test run finished: 3 failure(s)"));
+
+		// A game that never quits: one failure when the timeout ends the run.
+		const ProcessResult unfinished = RunRuntime({ "--project", project.GetDirectoryText(), "--scene", "Assets/Scenes/Idle.scene", "--test", "--headless", "--timeout-frames", "10" });
+		INFO(unfinished.StdOut << unfinished.StdErr);
+		CHECK(unfinished.ExitCode == 1);
+		CHECK(Contains(unfinished, "did not call Application.Quit within 10 frames"));
+		CHECK(Contains(unfinished, "shut down after 10 frame(s)"));
+	}
+
+	TEST_CASE("Runtime: test runs have a fixed frame time and seed from the project")
+	{
+		TestGameProject project("Fixed Step", "Physics:\n  FixedTimestep: 0.02\n");
+		project.Write("Assets/Scripts/Clock.lua", R"(local Clock = {}
+function Clock:OnStart() self.frames = 0; self.failures = 0; self.first = math.random(1000000) end
+function Clock:OnUpdate(dt)
+	self.frames = self.frames + 1
+	if math.abs(dt - 0.02) > 1e-6 or math.abs(Time.unscaledDeltaTime - 0.02) > 1e-6 then self.failures = self.failures + 1 end
+	if self.frames == 20 then
+		if math.abs(Time.time - 0.4) > 1e-4 then self.failures = self.failures + 1 end
+		print("first random", self.first)
+		Application.Quit(self.failures)
+	end
+end
+return Clock
+)");
+		project.WriteScriptScene("Main", "Assets/Scripts/Clock.lua");
+		const ProcessResult first = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless" });
+		INFO(first.StdOut << first.StdErr);
+		CHECK(first.ExitCode == 0);
+		const ProcessResult second = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless" });
+		const size_t firstAt = first.StdOut.find("first random");
+		const size_t secondAt = second.StdOut.find("first random");
+		REQUIRE(firstAt != std::string::npos);
+		REQUIRE(secondAt != std::string::npos);
+		CHECK(first.StdOut.substr(firstAt, first.StdOut.find('\n', firstAt) - firstAt) == second.StdOut.substr(secondAt, second.StdOut.find('\n', secondAt) - secondAt));
+	}
+
+	TEST_CASE("Runtime: Scene.Load switches after the frame and raises load errors in the script")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scenes/Broken.scene", "FileVersion: 1\nScene: Broken\nEntities: [ { Entity: 5, Transform: { Translation: nope } } ]\n");
+		project.Write("Assets/Scripts/Loader.lua", R"(local Loader = {}
+function Loader:OnStart()
+	Application.targetFrameRate = 1000
+	local ok, message = pcall(Scene.Load, "Assets/Scenes/Broken.scene")
+	self.reported = not ok and string.find(message, "Broken.scene", 1, true) ~= nil
+	Scene.Load("Assets/Scenes/Second.scene")
+	self.stillHere = Scene.name == "Main"
+end
+function Loader:OnDestroy()
+	Prefs.SetBool("reported", self.reported)
+	Prefs.SetBool("stillHere", self.stillHere)
+end
+return Loader
+)");
+		project.Write("Assets/Scripts/Checker.lua", R"(local Checker = {}
+function Checker:OnStart()
+	local failures = 0
+	if Scene.name ~= "Second" then failures = failures + 1 end
+	if not Prefs.GetBool("reported", false) then failures = failures + 1 end
+	if not Prefs.GetBool("stillHere", false) then failures = failures + 1 end
+	if Application.targetFrameRate ~= 1000 then failures = failures + 1 end
+	Application.Quit(failures)
+end
+return Checker
+)");
+		project.WriteScriptScene("Main", "Assets/Scripts/Loader.lua");
+		project.WriteScriptScene("Second", "Assets/Scripts/Checker.lua");
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless", "--timeout-frames", "100" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 0);
+		CHECK(Contains(result, "Scene.Load: switching to 'Assets/Scenes/Second.scene'"));
+	}
+
+	TEST_CASE("Runtime: Application.targetFrameRate caps the frame rate")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Capped.lua", R"(local Capped = {}
+function Capped:OnStart() Application.targetFrameRate = 50; self.frames = 0 end
+function Capped:OnUpdate(dt)
+	self.frames = self.frames + 1
+	if self.frames == 11 then
+		-- The cap waits at least one period between frames (no upper bound: machines may be busy).
+		Application.Quit(Time.unscaledTime >= 0.19 and 0 or 1)
+	end
+end
+return Capped
+)");
+		project.WriteScriptScene("Main", "Assets/Scripts/Capped.lua");
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "100" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 0);
+	}
+
+	TEST_CASE("Runtime: --api-coverage counts the Lua API no script used")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Quitter.lua", QuitScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Quitter.lua", "{ frames: 2, code: 0 }");
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless", "--api-coverage" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 255); // hundreds of unused members, capped
+		CHECK(Contains(result, "Lua API members were not used by any script"));
+		CHECK(Contains(result, "Physics.Raycast"));
+		CHECK_FALSE(Contains(result, "\n  Application.Quit\n"));
+	}
+
+	TEST_CASE("Runtime: a game that cannot start fails with exit code 1")
+	{
+		// No exported game next to the executable, and nothing else to run.
+		const ProcessResult noGame = RunRuntime({ "--headless", "--frames", "2" });
+		CHECK(noGame.ExitCode == 1);
+		CHECK(Contains(noGame, "there is no game to run"));
+
+		TestGameProject project;
+		const ProcessResult missingScene = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "2" });
+		INFO(missingScene.StdOut << missingScene.StdErr);
+		CHECK(missingScene.ExitCode == 1);
+		CHECK(Contains(missingScene, "The start scene 'Assets/Scenes/Main.scene' was not found"));
+
+		const ProcessResult missingProject = RunRuntime({ "--project", project.GetDirectoryText() + "/Nowhere", "--headless", "--frames", "2" });
+		CHECK(missingProject.ExitCode == 1);
+		CHECK(Contains(missingProject, "cannot open the project"));
+	}
+
+	TEST_CASE("Runtime: invalid command lines exit with code 2")
+	{
+		TestGameProject project;
+		const std::vector<std::vector<std::string>> invalid = {
+			{ "--project", project.GetDirectoryText(), "--test", "--frames", "5" },
+			{ "--project", project.GetDirectoryText(), "--timeout-frames", "5" },
+			{ "--project", project.GetDirectoryText(), "--test", "--timeout-frames", "0" },
+			{ "--demo-scene", "--project", project.GetDirectoryText() },
+			{ "--unknown-flag" },
+		};
+		for (const std::vector<std::string>& arguments : invalid)
+		{
+			const ProcessResult result = RunRuntime(arguments);
+			INFO(arguments.front() << " ...: " << result.StdOut << result.StdErr);
+			CHECK(result.ExitCode == 2);
+		}
+	}
+
+	TEST_CASE("Runtime: the demo scene runs without a game")
+	{
+		const ProcessResult result = RunRuntime({ "--demo-scene", "--headless", "--frames", "3" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 0);
+		CHECK(Contains(result, "shut down after 3 frame(s)"));
+	}
+}

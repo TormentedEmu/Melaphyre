@@ -4,6 +4,7 @@
 #include "Melaphyre/Core/Window.h"
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -118,6 +119,64 @@ TEST_SUITE("Application")
 		CHECK(log.front() == "Spawned:attach");
 		CHECK(std::count(log.begin(), log.end(), "Spawned:update") == 1);
 		CHECK(log.back() == "Spawned:detach");
+	}
+
+	TEST_CASE("Application: layers can set the exit code when they detach")
+	{
+		class ReportingLayer : public Layer
+		{
+		public:
+			ReportingLayer()
+				: Layer("Reporter")
+			{
+			}
+
+			void OnDetach() override { Application::Get().SetExitCode(7); }
+		};
+
+		Application application(HeadlessSpecification(1));
+		application.PushLayer<ReportingLayer>();
+		application.Run();
+		CHECK(application.GetExitCode() == 0);
+		application.DetachAllLayers();
+		CHECK(application.GetExitCode() == 7);
+		application.DetachAllLayers(); // nothing left to detach
+		CHECK(application.GetExitCode() == 7);
+	}
+
+	TEST_CASE("Application: a fixed frame time gives every frame the same timestep")
+	{
+		class TimestepLayer : public Layer
+		{
+		public:
+			explicit TimestepLayer(std::vector<float>& timesteps)
+				: Layer("Timesteps"), m_Timesteps(timesteps)
+			{
+			}
+
+			void OnUpdate(Timestep timestep) override { m_Timesteps.push_back(timestep.GetSeconds()); }
+		private:
+			std::vector<float>& m_Timesteps;
+		};
+
+		std::vector<float> timesteps;
+		{
+			ApplicationSpecification specification = HeadlessSpecification(4);
+			specification.FixedFrameTime = 0.25f;
+			Application application(specification);
+			application.PushLayer<TimestepLayer>(timesteps);
+			application.Run();
+		}
+		CHECK(timesteps == std::vector<float>(4, 0.25f));
+
+		// Invalid values are reported and ignored (frames use the measured time).
+		for (float invalid : { 0.0f, -1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() })
+		{
+			ApplicationSpecification specification = HeadlessSpecification(1);
+			specification.FixedFrameTime = invalid;
+			Application application(specification);
+			CHECK_FALSE(application.GetSpecification().FixedFrameTime.has_value());
+		}
 	}
 
 	TEST_CASE("Window: a GLFW window opens and closes" * doctest::skip(true))

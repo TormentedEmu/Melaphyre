@@ -919,7 +919,7 @@ The application running the scene.
 | `isPlaying` | property (read-only) | `boolean` | True while the scene is playing. |
 | `version` | property (read-only) | `string` | The version of the Melaphyre engine running the game ("major.minor.patch"). |
 | `targetFrameRate` | property | `integer` | Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes. |
-| `Quit` | function | `Application.Quit()` | Asks the host to quit: an exported game closes, the editor leaves Play mode. |
+| `Quit` | function | `Application.Quit(exitCode?: integer)` | Asks the host to quit after the current frame: an exported game closes and exits with exitCode (0 to 255, default 0; automated test runs report their failure count with it), the editor leaves Play mode. |
 
 ### Prefs (namespace)
 

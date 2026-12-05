@@ -48,6 +48,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   editor overlays, non-stalling picking and screenshots; GPU asset cache; the runtime and the editor's
   Scene window render through it.
 
+- 2026-12-05 — Phase 3 runtime (`feature/runtime`): `Melaphyre-Runtime` plays the exported game in
+  `<exe dir>/Game` or a project given with `--project`: player settings (fullscreen, resizable, VSync),
+  start scene or `--scene`, every scripting host service (quit with an exit code, screen size, cursor,
+  deferred `Scene.Load`, frame limiter), headless `--frames` verification and `--test` runs (fixed frame
+  time, failures as the exit code, `--timeout-frames`, `--api-coverage`); `Application.Quit(exitCode)`.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -92,11 +98,14 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Scripting: `Plugins.Call` (C# bridge), the edit-mode `lua.exec` context, `LogEntry` source
   locations for click-to-open, and the project settings feeding `ScriptSettings` are Phase 3
   integration work.
-- Scripting hosts: the runtime player and the editor must implement `ScriptEngine`'s host services:
-  `SetScreenSize` (window / Game-view pixels, with `Input.mousePosition` in the same view pixels in
-  the editor), `SetCursorHandler`, `SetSceneLoadHandler` (switch after the frame),
-  `GetTargetFrameRate`, and `ResetHostRequests` when Play stops. Until then `Scene.Load` raises "no
-  scene host is installed" and cursor and frame-rate requests are only recorded.
+- Scripting hosts: the editor's Play mode must implement `ScriptEngine`'s host services (the runtime
+  player does): `SetQuitHandler` (stop Play), `SetScreenSize` (Game-view pixels, with
+  `Input.mousePosition` in the same view pixels), `SetCursorHandler`, `SetSceneLoadHandler` (switch
+  after the frame), `GetTargetFrameRate`, and `ResetHostRequests` when Play stops. Until then
+  `Scene.Load` raises "no scene host is installed" in the editor and cursor and frame-rate requests
+  are only recorded.
+- Runtime: a confined cursor stays visible (GLFW has no hidden-and-confined mode); `Screen` sizes are
+  window screen coordinates (equal to pixels on Windows and X11, points on macOS).
 - Scripting: `Application.version` is the engine version: projects have no version setting yet.
 - Scripting: camera conversions use the whole view (cameras have no viewport rectangles) and ignore
   the camera's scale; material copies made by scripts live until Play stops (also when their entity

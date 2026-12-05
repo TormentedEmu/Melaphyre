@@ -75,6 +75,8 @@ namespace Melaphyre {
 
 	// Application.targetFrameRate without a cap.
 	inline constexpr int32_t UncappedFrameRate = -1;
+	// The largest exit code Application.Quit accepts (POSIX keeps the low 8 bits of an exit status).
+	inline constexpr int32_t MaxQuitExitCode = 255;
 
 	// Process-wide state of the Lua scripting module (Docs/Architecture.md §4.11): the script asset
 	// provider, settings, binding modules, the edit-mode definition cache and the Prefs store. Every
@@ -100,10 +102,11 @@ namespace Melaphyre {
 		static void RemoveBindingModule(std::string_view name);
 		static const std::vector<ScriptBindingModule>& GetBindingModules();
 
-		// Application.Quit(): the runtime closes the application, the editor stops Play mode. Without
-		// a handler the request is logged and ignored.
-		static void SetQuitHandler(std::function<void()> handler);
-		static void RequestQuit();
+		// Application.Quit(exitCode): the runtime closes the application after the frame and exits with
+		// the code (0 to MaxQuitExitCode), the editor stops Play mode. Without a handler the request is
+		// logged and ignored.
+		static void SetQuitHandler(std::function<void(int32_t exitCode)> handler);
+		static void RequestQuit(int32_t exitCode = 0);
 
 		// Application.isEditor.
 		static void SetEditor(bool isEditor);

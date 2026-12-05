@@ -28,6 +28,10 @@ namespace Melaphyre {
 		uint64_t GetTimeNanoseconds();
 		// The same clock in seconds.
 		double GetTime();
+		// Blocks the calling thread until GetTimeNanoseconds() reaches `deadline` (returns at once when
+		// it has passed). Precise to well under a millisecond (a frame limiter's needs): it sleeps on a
+		// high-resolution timer and spins only for the last fraction of a millisecond.
+		void SleepUntil(uint64_t deadline);
 
 		// Environment variables (names and values are UTF-8). Not thread-safe with respect to other
 		// threads reading the environment: change it on the main thread, for example at startup.

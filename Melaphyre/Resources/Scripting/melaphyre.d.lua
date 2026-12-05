@@ -1366,8 +1366,9 @@ function Coroutine.WaitUntil(predicate) end
 ---@field targetFrameRate integer Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes.
 Application = {}
 
----Asks the host to quit: an exported game closes, the editor leaves Play mode.
-function Application.Quit() end
+---Asks the host to quit after the current frame: an exported game closes and exits with exitCode (0 to 255, default 0; automated test runs report their failure count with it), the editor leaves Play mode.
+---@param exitCode? integer
+function Application.Quit(exitCode) end
 
 ---Strings, numbers and booleans that persist between runs, per project (Unity's PlayerPrefs). Saved by Save(), when Play stops and when the application exits.
 ---@class PrefsNamespace

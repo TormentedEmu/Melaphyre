@@ -1,41 +1,111 @@
 #pragma once
 
+#include "Melaphyre/Asset/AssetTypes.h"
 #include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Core/FrameLimiter.h"
 #include "Melaphyre/Core/Layer.h"
+#include "Melaphyre/Core/Result.h"
 
 #include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace Melaphyre {
 
 	class Scene;
 	class SceneRenderer;
+	struct CursorState;
+	struct SceneLoadRequest;
 
-	// The game player's layer: renders its scene from the scene's primary camera with a SceneRenderer
-	// and copies the image to the window. Without a scene it clears the window to the default camera
-	// background colour; loading the exported project and its start scene arrive with the runtime phase
-	// (Docs/Roadmap.md). `demoScene` (the --demo-scene flag) shows the renderer's built-in demo scene.
+	// What the game player runs and how it reports (Docs/Architecture.md §4.16).
+	struct RuntimeSpecification
+	{
+		// The renderer's built-in demo scene instead of a game (no project).
+		bool DemoScene = false;
+		// The first scene as reference text ("Assets/Scenes/Level2.scene"); empty: the project's start scene.
+		std::string StartScene;
+		// Test run: the exit code is the number of failures, the sum of the code the game passes to
+		// Application.Quit, script faults and other engine errors, unexercised Lua API (ApiCoverage)
+		// and one for a run that ends before the game quit (TimeoutFrames reached, window closed).
+		bool Test = false;
+		uint64_t TimeoutFrames = 0; // Test: frames before an unfinished run ends (0: no limit)
+		// Count Lua API use in every scene; members no script used are failures.
+		bool ApiCoverage = false;
+		// math.random seed of every scene (fixed in test runs); empty: from the clock.
+		std::optional<int64_t> RandomSeed;
+		// Prefs file for the run (test runs use a temporary one, deleted at the end); empty: the default.
+		std::optional<std::filesystem::path> PrefsFile;
+	};
+
+	// The game player (Melaphyre-Runtime): loads and starts the start scene of the active project,
+	// updates it every frame, renders it from its primary camera with a SceneRenderer and copies the
+	// image to the window (or renders offscreen when headless). It implements the scripting host
+	// services: Application.Quit closes the application with the exit code, Screen reports the window
+	// size, cursor requests go to the window, Scene.Load switches scenes after the frame (load errors
+	// are raised in the calling script) and Application.targetFrameRate caps the frame rate.
+	//
+	// Errors logged by the engine ("Core" logger: script faults, asset, physics, audio and plugin
+	// failures) and the player's own failures make the run fail: the exit code is at least 1, or counts
+	// them in test runs. Messages scripts and plugins write themselves (Debug.LogError, Log.Error) are
+	// the game's own output; games report failures through Application.Quit(exitCode). Push it above
+	// the EngineLayer.
 	class RuntimeLayer : public Layer
 	{
 	public:
-		explicit RuntimeLayer(bool demoScene = false);
+		explicit RuntimeLayer(const RuntimeSpecification& specification);
 		~RuntimeLayer() override;
 
 		void OnAttach() override;
 		void OnDetach() override;
 		void OnUpdate(Timestep timestep) override;
+	private:
+		void InstallHostServices();
+		void RemoveHostServices();
+		Result<void> OnSceneLoadRequested(const SceneLoadRequest& request);
+		void OnQuitRequested(int32_t exitCode);
+		void ApplyCursorState(const CursorState& state);
 
-		// The scene to show (null: none). The runtime phase sets the project's start scene here.
-		void SetScene(Ref<Scene> scene);
-	private:
+		Result<Ref<Scene>> LoadScene(AssetHandle handle, std::string_view reference) const;
+		void StartScene(Ref<Scene> scene);
+		void StopScene();
+		void SwitchToPendingScene();
+		void UpdateScreenSize();
+
+		void Render(Timestep timestep);
 		void Present();
+
+		// Counts the engine's error messages logged since the last call.
+		void CountLoggedErrors();
+		void RecordApiCoverage();
+		// Lua API members no scene used; nullopt when no scene ever ran a script.
+		std::optional<uint64_t> CountUnusedApi() const;
+		// A failure the player found itself: logged and counted.
+		void ReportFailure(std::string_view message);
+		void Finish();
 	private:
+		RuntimeSpecification m_Specification;
 		nvrhi::CommandListHandle m_CommandList;
 		glm::vec4 m_ClearColor = glm::vec4(0.0f);
 		Ref<Scene> m_Scene;
+		Ref<Scene> m_PendingScene; // Scene.Load: replaces m_Scene after the frame
+		std::string m_PendingScenePath;
 		Scope<SceneRenderer> m_Renderer;
+		FrameLimiter m_FrameLimiter;
+		std::map<std::string, uint64_t> m_ApiCoverage; // coverage label -> uses, over every scene
+		uint64_t m_LogSequence = 0; // the newest log entry already counted
+		uint64_t m_EngineErrors = 0;
+		uint64_t m_Failures = 0;
+		int32_t m_QuitExitCode = 0;
 		float m_Time = 0.0f;
-		bool m_DemoScene = false;
+		bool m_Started = false; // the engine runs and the host services are installed
+		bool m_QuitRequested = false;
+		bool m_TimedOut = false;
 	};
 
 }

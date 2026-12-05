@@ -185,7 +185,7 @@ namespace Melaphyre {
 			return Value::Asset(0, context.AssetFilter);
 		}
 
-		Value InferScalar(const YAML::Node& node)
+		Result<Value> InferScalar(const YAML::Node& node, const ValueReadContext& context)
 		{
 			const std::string& text = node.Scalar();
 			// A quoted scalar carries the non-specific tag "!": always a string. "!entity" and "!asset"
@@ -197,6 +197,13 @@ namespace Melaphyre {
 				Result<uint64_t> id = ParseID(text);
 				if (id.IsOk())
 					return node.Tag() == "!entity" ? Value::Entity(*id) : Value::Asset(*id);
+				// Hand-written files may name an asset by its reference text ("!asset Assets/Scripts/Player.lua").
+				if (node.Tag() == "!asset" && context.Resolver)
+				{
+					ValueReadContext assetContext = context;
+					assetContext.AssetFilter = AssetType::None;
+					return ResolveAsset(text, assetContext);
+				}
 				return Value::String(text);
 			}
 			if (IsIntegerText(text))
@@ -386,7 +393,7 @@ namespace Melaphyre {
 						if (!node.IsDefined() || node.IsNull())
 							return Value();
 						if (node.IsScalar())
-							return InferScalar(node);
+							return InferScalar(node, context);
 						ValueReadContext elementContext = context;
 						elementContext.ExpectedType = ValueType::None;
 						if (node.IsSequence())

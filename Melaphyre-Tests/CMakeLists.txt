@@ -21,6 +21,8 @@ target_compile_definitions(Melaphyre-Tests PRIVATE
 	MP_TEST_LUA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Lua"
 	MP_SOURCE_DIR="${MP_ROOT_DIR}")
 add_dependencies(Melaphyre-Tests Melaphyre-EngineResources)
+# The runtime and export tests run the game player as a process.
+add_dependencies(Melaphyre-Tests Melaphyre-Runtime)
 
 # C# plugin tests (src/Plugins): the test plugin is built against Melaphyre.ScriptCore into
 # <bin>/<Config>/TestPlugins/TestPlugin/; the reload test builds a plugin made from Templates/Plugin.

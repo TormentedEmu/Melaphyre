@@ -23,7 +23,7 @@ namespace Melaphyre {
 			Ref<IScriptAssetProvider> Assets;
 			ScriptSettings Settings;
 			std::vector<ScriptBindingModule> BindingModules;
-			std::function<void()> QuitHandler;
+			std::function<void(int32_t)> QuitHandler;
 			bool IsEditor = false;
 			std::optional<ScriptScreenSize> ScreenSize;
 			CursorState Cursor;
@@ -146,17 +146,17 @@ namespace Melaphyre {
 		return GetData().BindingModules;
 	}
 
-	void ScriptEngine::SetQuitHandler(std::function<void()> handler)
+	void ScriptEngine::SetQuitHandler(std::function<void(int32_t exitCode)> handler)
 	{
 		GetData().QuitHandler = std::move(handler);
 	}
 
-	void ScriptEngine::RequestQuit()
+	void ScriptEngine::RequestQuit(int32_t exitCode)
 	{
 		if (const auto& handler = GetData().QuitHandler)
-			handler();
+			handler(exitCode);
 		else
-			MP_CORE_INFO("Application.Quit() was called; no quit handler is set, so it is ignored");
+			MP_CORE_INFO("Application.Quit({}) was called; no quit handler is set, so it is ignored", exitCode);
 	}
 
 	void ScriptEngine::SetEditor(bool isEditor)

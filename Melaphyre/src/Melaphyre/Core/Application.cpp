@@ -5,6 +5,7 @@
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Debug/Instrumentor.h"
 
+#include <cmath>
 #include <cstdio>
 #include <system_error>
 
@@ -24,6 +25,12 @@ namespace Melaphyre {
 		s_Instance = this;
 		Input::SetActiveState(&m_InputState);
 
+		if (m_Specification.FixedFrameTime && !(std::isfinite(*m_Specification.FixedFrameTime) && *m_Specification.FixedFrameTime > 0.0f))
+		{
+			MP_CORE_ERROR("Ignoring the fixed frame time {} of '{}': it must be a positive number of seconds", *m_Specification.FixedFrameTime, m_Specification.Name);
+			m_Specification.FixedFrameTime.reset();
+		}
+
 		if (!m_Specification.WorkingDirectory.empty())
 		{
 			std::error_code error;
@@ -38,6 +45,8 @@ namespace Melaphyre {
 			windowSpecification.Title = m_Specification.Name;
 			windowSpecification.Width = m_Specification.WindowWidth;
 			windowSpecification.Height = m_Specification.WindowHeight;
+			windowSpecification.Resizable = m_Specification.WindowResizable;
+			windowSpecification.Fullscreen = m_Specification.WindowFullscreen;
 
 			Result<Scope<Window>> window = Window::Create(windowSpecification);
 			if (!window)
@@ -59,11 +68,8 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		// Layers own GPU resources: the GPU finishes its work before they are detached. Layers detach
-		// while the window still exists.
-		if (m_GraphicsContext)
-			m_GraphicsContext->WaitIdle();
-		m_LayerStack.Clear();
+		// Layers detach while the window still exists.
+		DetachAllLayers();
 		m_UIFrameHost = nullptr;
 		m_GraphicsContext = nullptr;
 		m_Window.reset();
@@ -83,7 +89,7 @@ namespace Melaphyre {
 			MP_PROFILE_SCOPE("Application::Frame");
 
 			const double time = Platform::GetTime();
-			const Timestep timestep(static_cast<float>(time - m_LastFrameTime));
+			const Timestep timestep(m_Specification.FixedFrameTime.value_or(static_cast<float>(time - m_LastFrameTime)));
 			m_LastFrameTime = time;
 
 			ExecuteMainThreadQueue();
@@ -152,6 +158,14 @@ namespace Melaphyre {
 	void Application::Close()
 	{
 		m_Running = false;
+	}
+
+	void Application::DetachAllLayers()
+	{
+		// Layers own GPU resources: the GPU finishes its work before they are detached.
+		if (m_GraphicsContext)
+			m_GraphicsContext->WaitIdle();
+		m_LayerStack.Clear();
 	}
 
 	void Application::OnEvent(Event& event)

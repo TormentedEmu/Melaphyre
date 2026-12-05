@@ -1,8 +1,13 @@
 #include "RuntimeLayer.h"
 
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/SceneAsset.h"
 #include "Melaphyre/Core/Application.h"
+#include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Debug/Instrumentor.h"
+#include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Renderer/DemoScene.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
@@ -10,11 +15,36 @@
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/Lua/LuaContext.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
+#include "Melaphyre/Scripting/ScriptSystem.h"
+
+#include <algorithm>
+#include <system_error>
 
 namespace Melaphyre {
 
-	RuntimeLayer::RuntimeLayer(bool demoScene)
-		: Layer("RuntimeLayer"), m_ClearColor(CameraComponent().BackgroundColor), m_DemoScene(demoScene)
+	namespace {
+
+		// The logger engine code writes to (MP_CORE_*); applications, scripts and plugins use "App".
+		constexpr std::string_view EngineLoggerName = "Core";
+
+		// GLFW has no hidden-and-confined mode: a confined cursor stays visible.
+		CursorMode ToCursorMode(const CursorState& state)
+		{
+			switch (state.LockMode)
+			{
+				case CursorLockMode::Locked: return CursorMode::Locked;
+				case CursorLockMode::Confined: return CursorMode::Confined;
+				case CursorLockMode::None: break;
+			}
+			return state.Visible ? CursorMode::Normal : CursorMode::Hidden;
+		}
+
+	}
+
+	RuntimeLayer::RuntimeLayer(const RuntimeSpecification& specification)
+		: Layer("RuntimeLayer"), m_Specification(specification), m_ClearColor(CameraComponent().BackgroundColor)
 	{
 	}
 
@@ -22,7 +52,24 @@ namespace Melaphyre {
 
 	void RuntimeLayer::OnAttach()
 	{
-		MP_INFO("Runtime started ({}, {})", Application::Get().HasWindow() ? "windowed" : "headless", GraphicsDevice::Exists() ? "graphics" : "no graphics");
+		MP_PROFILE_FUNCTION();
+
+		// The EngineLayer below has already reported a failed start (exit code 1) and closed.
+		if (!Engine::IsInitialized())
+			return;
+
+		Application& application = Application::Get();
+		MP_INFO("Runtime started ({}, {})", application.HasWindow() ? "windowed" : "headless", GraphicsDevice::Exists() ? "graphics" : "no graphics");
+		m_Started = true;
+		// Problems while the engine started (plugin builds, the project's assets) count too.
+		CountLoggedErrors();
+
+		ScriptSettings scripting = ScriptEngine::GetSettings();
+		scripting.RandomSeed = m_Specification.RandomSeed;
+		scripting.RecordApiCoverage = m_Specification.ApiCoverage;
+		ScriptEngine::SetSettings(scripting);
+		if (m_Specification.PrefsFile)
+			ScriptEngine::SetPrefsFile(m_Specification.PrefsFile);
 
 		if (GraphicsDevice::Exists())
 		{
@@ -31,34 +78,69 @@ namespace Melaphyre {
 				m_CommandList = device.GetDevice()->createCommandList();
 			});
 		}
-		if (m_DemoScene)
-			SetScene(CreateRendererDemoScene());
+		InstallHostServices();
+
+		if (m_Specification.DemoScene)
+		{
+			m_Scene = CreateRendererDemoScene();
+			if (Renderer::IsInitialized())
+				m_Renderer = CreateScope<SceneRenderer>(SceneRendererSpecification{ .DebugName = "Runtime" });
+			return;
+		}
+
+		const Ref<Project>& project = Project::GetActive();
+		std::string reference = m_Specification.StartScene;
+		if (reference.empty() && project)
+		{
+			// Asset references use '/' on every platform.
+			reference = FileSystem::ToUTF8(project->GetSettings().StartScene);
+			std::replace(reference.begin(), reference.end(), '\\', '/');
+		}
+		if (reference.empty())
+		{
+			ReportFailure("The project has no start scene: set StartScene in the project file or pass --scene <path>");
+			application.Close();
+			return;
+		}
+
+		Result<AssetHandle> handle = AssetManager::GetActive().ResolveReference(reference, AssetType::Scene);
+		if (handle.IsError())
+		{
+			ReportFailure(fmt::format("The start scene '{}' was not found: {}", reference, handle.GetError()));
+			application.Close();
+			return;
+		}
+		Result<Ref<Scene>> scene = LoadScene(*handle, reference);
+		if (scene.IsError())
+		{
+			ReportFailure(fmt::format("The start scene could not be loaded: {}", scene.GetError()));
+			application.Close();
+			return;
+		}
+		StartScene(std::move(*scene));
 	}
 
 	void RuntimeLayer::OnDetach()
 	{
+		MP_PROFILE_FUNCTION();
+
+		if (m_Started)
+			Finish();
 		m_Renderer.reset();
 		m_Scene.reset();
 		m_CommandList = nullptr;
 		MP_INFO("Runtime shutting down");
 	}
 
-	void RuntimeLayer::SetScene(Ref<Scene> scene)
-	{
-		m_Scene = std::move(scene);
-		if (m_Scene && !m_Renderer && Renderer::IsInitialized())
-		{
-			SceneRendererSpecification specification;
-			specification.DebugName = "Runtime";
-			m_Renderer = CreateScope<SceneRenderer>(specification);
-		}
-	}
-
 	void RuntimeLayer::OnUpdate(Timestep timestep)
 	{
 		MP_PROFILE_FUNCTION();
 
+		if (!m_Started)
+			return;
+
 		m_Time += timestep;
+		UpdateScreenSize();
 		if (m_Scene)
 		{
 			if (m_Scene->IsRunning())
@@ -66,12 +148,159 @@ namespace Melaphyre {
 			else
 				m_Scene->OnUpdateEditor(timestep);
 		}
+		// The safe point for Scene.Load: the old scene has finished its frame.
+		SwitchToPendingScene();
+
+		Render(timestep);
+		CountLoggedErrors();
+
+		// Test runs are as fast as possible (the frame time is fixed anyway) and end after the last
+		// frame they may run.
+		if (!m_Specification.Test)
+			m_FrameLimiter.EndFrame(ScriptEngine::GetTargetFrameRate());
+		else if (!m_QuitRequested && m_Specification.TimeoutFrames > 0 && Application::Get().GetFrameCount() + 1 >= m_Specification.TimeoutFrames)
+		{
+			m_TimedOut = true;
+			MP_ERROR("The test run timed out: the game did not call Application.Quit within {} frames", m_Specification.TimeoutFrames);
+			Application::Get().Close();
+		}
+	}
+
+	void RuntimeLayer::InstallHostServices()
+	{
+		auto onQuit = [this](int32_t exitCode) { OnQuitRequested(exitCode); };
+		ScriptEngine::SetQuitHandler(onQuit);
+		auto onSceneLoad = [this](const SceneLoadRequest& request) { return OnSceneLoadRequested(request); };
+		ScriptEngine::SetSceneLoadHandler(onSceneLoad);
+		if (Application::Get().HasWindow())
+		{
+			auto onCursor = [this](const CursorState& state) { ApplyCursorState(state); };
+			ScriptEngine::SetCursorHandler(onCursor);
+		}
+		UpdateScreenSize();
+	}
+
+	void RuntimeLayer::RemoveHostServices()
+	{
+		// Back to a visible, free cursor (through the handler) and no frame-rate cap.
+		ScriptEngine::ResetHostRequests();
+		ScriptEngine::SetQuitHandler({});
+		ScriptEngine::SetSceneLoadHandler({});
+		ScriptEngine::SetCursorHandler({});
+		ScriptEngine::SetScreenSize(std::nullopt);
+	}
+
+	Result<void> RuntimeLayer::OnSceneLoadRequested(const SceneLoadRequest& request)
+	{
+		// Parsed now, so a broken file is an error in the calling script; started after the frame.
+		Result<Ref<Scene>> scene = LoadScene(request.Scene, request.Path);
+		if (scene.IsError())
+			return Error(scene.GetError());
+		m_PendingScene = std::move(*scene);
+		m_PendingScenePath = request.Path;
+		return {};
+	}
+
+	void RuntimeLayer::OnQuitRequested(int32_t exitCode)
+	{
+		MP_INFO("Application.Quit({}) was called", exitCode);
+		m_QuitRequested = true;
+		m_QuitExitCode = std::clamp(exitCode, 0, MaxQuitExitCode);
+		// The loop ends after this frame.
+		Application::Get().Close();
+	}
+
+	void RuntimeLayer::ApplyCursorState(const CursorState& state)
+	{
+		Application& application = Application::Get();
+		if (application.HasWindow())
+			application.GetWindow().SetCursorMode(ToCursorMode(state));
+	}
+
+	Result<Ref<Scene>> RuntimeLayer::LoadScene(AssetHandle handle, std::string_view reference) const
+	{
+		Ref<SceneAsset> asset = AssetManager::GetAsset<SceneAsset>(handle);
+		if (!asset)
+			return Error("'{}' could not be loaded as a scene (see the log)", reference);
+		std::vector<std::string> warnings;
+		Result<Ref<Scene>> scene = asset->Load(&AssetManager::GetActive(), &warnings);
+		for (const std::string& warning : warnings)
+			MP_WARN("{}: {}", asset->GetAssetPath(), warning);
+		return scene;
+	}
+
+	void RuntimeLayer::StartScene(Ref<Scene> scene)
+	{
+		MP_PROFILE_FUNCTION();
+
+		m_Scene = std::move(scene);
+		if (!m_Renderer && Renderer::IsInitialized())
+		{
+			SceneRendererSpecification specification;
+			specification.DebugName = "Runtime";
+			if (const Ref<Project>& project = Project::GetActive())
+			{
+				specification.Width = project->GetSettings().Player.Width;
+				specification.Height = project->GetSettings().Player.Height;
+			}
+			m_Renderer = CreateScope<SceneRenderer>(specification);
+		}
+		UpdateScreenSize();
+		MP_INFO("Starting scene '{}'", m_Scene->GetName());
+		m_Scene->OnRuntimeStart();
+	}
+
+	void RuntimeLayer::StopScene()
+	{
+		if (!m_Scene)
+			return;
+		if (m_Scene->IsRunning())
+		{
+			// The scene's Lua state (and its coverage counts) ends with the scene.
+			RecordApiCoverage();
+			m_Scene->OnRuntimeStop();
+		}
+		m_Scene.reset();
+	}
+
+	void RuntimeLayer::SwitchToPendingScene()
+	{
+		if (!m_PendingScene)
+			return;
+		Ref<Scene> next = std::move(m_PendingScene);
+		m_PendingScene.reset();
+		MP_INFO("Scene.Load: switching to '{}'", m_PendingScenePath);
+		StopScene();
+		StartScene(std::move(next));
+	}
+
+	void RuntimeLayer::UpdateScreenSize()
+	{
+		// The window's size in screen coordinates, the units of Input.mousePosition; headless runs
+		// report the size the renderer draws at.
+		Application& application = Application::Get();
+		ScriptScreenSize size;
+		if (application.HasWindow())
+			size = { application.GetWindow().GetWidth(), application.GetWindow().GetHeight() };
+		else if (m_Renderer)
+			size = { m_Renderer->GetWidth(), m_Renderer->GetHeight() };
+		else
+			return; // the project's player resolution (ScriptEngine's default)
+
+		// Minimized: keep the last size.
+		if (size.Width > 0 && size.Height > 0)
+			ScriptEngine::SetScreenSize(size);
+	}
+
+	void RuntimeLayer::Render(Timestep timestep)
+	{
 		if (!m_CommandList || !GraphicsDevice::Exists())
 			return;
 
 		GraphicsDevice& device = GraphicsDevice::Get();
+		Application& application = Application::Get();
 		// A minimized window has no back buffer: nothing would be shown.
-		const bool visible = !Application::Get().HasWindow() || device.HasBackBuffer();
+		const bool visible = !application.HasWindow() || device.HasBackBuffer();
 		if (m_Scene && m_Renderer && m_Renderer->IsReady() && visible)
 		{
 			// Windowed: the swapchain's size; headless: the renderer keeps its own (offscreen).
@@ -80,7 +309,7 @@ namespace Melaphyre {
 			SceneRendererOptions options;
 			options.Time = m_Time;
 			options.DeltaTime = timestep;
-			options.ContentScale = Application::Get().HasWindow() ? Application::Get().GetWindow().GetContentScale().x : 1.0f;
+			options.ContentScale = application.HasWindow() ? application.GetWindow().GetContentScale().x : 1.0f;
 			m_Renderer->Render(*m_Scene, options);
 		}
 		Present();
@@ -103,6 +332,116 @@ namespace Melaphyre {
 		});
 		if (recorded)
 			device.ExecuteCommandList(m_CommandList);
+	}
+
+	void RuntimeLayer::CountLoggedErrors()
+	{
+		const Ref<LogBuffer>& buffer = Log::GetBuffer();
+		if (!buffer)
+			return;
+		const std::vector<LogEntry> entries = buffer->GetEntriesAfter(m_LogSequence);
+		if (entries.empty())
+			return;
+		// The ring buffer dropped entries before they were seen: their levels are unknown.
+		if (entries.front().Sequence > m_LogSequence + 1 && m_LogSequence > 0)
+			ReportFailure(fmt::format("{} log messages were dropped before they could be checked for errors", entries.front().Sequence - m_LogSequence - 1));
+		for (const LogEntry& entry : entries)
+		{
+			if (entry.Level >= LogLevel::Error && entry.Logger == EngineLoggerName)
+				m_EngineErrors++;
+		}
+		m_LogSequence = entries.back().Sequence;
+	}
+
+	void RuntimeLayer::RecordApiCoverage()
+	{
+		if (!m_Specification.ApiCoverage || !m_Scene)
+			return;
+		ScriptSystem* scripts = m_Scene->GetSystem<ScriptSystem>();
+		LuaContext* context = scripts ? scripts->GetExistingLuaContext() : nullptr;
+		if (!context)
+			return;
+		const std::vector<std::string>& labels = context->GetApiRegistry().GetCoverageLabels();
+		const std::vector<uint32_t>& counts = context->GetCoverageCounts();
+		for (size_t i = 0; i < labels.size(); i++)
+			m_ApiCoverage[labels[i]] += i < counts.size() ? counts[i] : 0;
+	}
+
+	std::optional<uint64_t> RuntimeLayer::CountUnusedApi() const
+	{
+		if (m_ApiCoverage.empty())
+			return std::nullopt;
+		uint64_t unused = 0;
+		std::string list;
+		for (const auto& [label, uses] : m_ApiCoverage)
+		{
+			if (uses > 0)
+				continue;
+			unused++;
+			list += "\n  " + label;
+		}
+		if (unused > 0)
+			MP_ERROR("API coverage: {} of {} Lua API members were not used by any script:{}", unused, m_ApiCoverage.size(), list);
+		else
+			MP_INFO("API coverage: every one of the {} Lua API members was used", m_ApiCoverage.size());
+		return unused;
+	}
+
+	void RuntimeLayer::ReportFailure(std::string_view message)
+	{
+		MP_ERROR("{}", message);
+		m_Failures++;
+	}
+
+	void RuntimeLayer::Finish()
+	{
+		m_PendingScene.reset();
+		// OnDisable/OnDestroy run now: their faults count too.
+		StopScene();
+		RemoveHostServices();
+		if (m_Specification.PrefsFile)
+		{
+			ScriptEngine::SetPrefsFile(std::nullopt);
+			std::error_code error;
+			std::filesystem::remove(*m_Specification.PrefsFile, error);
+		}
+
+		uint64_t unusedApi = 0;
+		if (m_Specification.ApiCoverage)
+		{
+			std::optional<uint64_t> unused = CountUnusedApi();
+			if (!unused)
+				ReportFailure("API coverage: no scene ran a script");
+			unusedApi = unused.value_or(0);
+		}
+		CountLoggedErrors();
+
+		const uint64_t problems = m_EngineErrors + m_Failures + unusedApi;
+		uint64_t exitCode = 0;
+		if (m_Specification.Test)
+		{
+			uint64_t unfinished = 0;
+			if (!m_QuitRequested)
+			{
+				if (!m_TimedOut)
+					MP_ERROR("The test run ended before the game called Application.Quit");
+				unfinished = 1;
+			}
+			exitCode = static_cast<uint64_t>(m_QuitExitCode) + problems + unfinished;
+			MP_INFO("Test run finished: {} failure(s) (reported by the game: {}, engine errors: {}, runtime failures: {}, unused API: {}, unfinished: {})", exitCode, m_QuitExitCode, m_EngineErrors, m_Failures, unusedApi, unfinished);
+		}
+		else
+		{
+			exitCode = m_QuitExitCode != 0 ? static_cast<uint64_t>(m_QuitExitCode) : (problems > 0 ? 1 : 0);
+			if (problems > 0)
+				MP_ERROR("The run had problems: {} engine error(s), {} runtime failure(s), {} unused API member(s)", m_EngineErrors, m_Failures, unusedApi);
+		}
+
+		// POSIX keeps 8 bits of an exit status: a count of 256 must not read as success.
+		Application& application = Application::Get();
+		const int code = static_cast<int>(std::min<uint64_t>(exitCode, MaxQuitExitCode));
+		application.SetExitCode(std::max(application.GetExitCode(), code));
+		m_Started = false;
 	}
 
 }

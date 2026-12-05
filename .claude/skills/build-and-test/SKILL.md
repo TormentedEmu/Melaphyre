@@ -43,8 +43,8 @@ Suites: doctest unit tests (`Melaphyre-Tests`, without the GPU and DotNet suites
 `csharp-plugins` skill), GPU tests
 (`--test-suite=GPU*`: one headless Vulkan device with validation and synchronization validation;
 reported as SKIP when the machine has no Vulkan device, FAIL when the validation layer is missing
-or `MP_GPU_TESTS=require` is set), executable smoke tests (`--headless --frames 5` for the runtime
-and the editor with `--vk-validation`; a `Graphics validation: N message(s)` line with N > 0 fails
+or `MP_GPU_TESTS=require` is set), executable smoke tests (`--headless --frames 5` for the runtime's
+`--demo-scene` and the editor with `--vk-validation`; a `Graphics validation: N message(s)` line with N > 0 fails
 them; `--windowed` adds windowed `--frames 120` runs), `melaphyre --version`, and the format check.
 Later phases add Lua API tests and the FeatureTest project to `SUITES` in `Scripts/test.py`.
 The `renderer` skill covers writing GPU tests and reading validation messages.

@@ -150,13 +150,16 @@ def run_smoke_tests(context: Context) -> Optional[bool]:
     runs = [["--headless", "--frames", "5"]]
     if context.windowed:
         runs.append(["--frames", "120"])
-    for name in ("Melaphyre-Runtime", "Melaphyre-Editor"):
+    # The runtime needs a game: without one it shows the renderer's demo scene (the FeatureTest suites run
+    # real projects).
+    executables = {"Melaphyre-Runtime": ["--demo-scene"], "Melaphyre-Editor": []}
+    for name, extra in executables.items():
         executable = context.executable(name)
         if not executable.is_file():
             continue
         for arguments in runs:
             # Validation in every configuration: a run that reports validation messages fails.
-            code, output = run_captured([str(executable), *arguments, "--vk-validation"], context.bin_dir, timeout=300)
+            code, output = run_captured([str(executable), *extra, *arguments, "--vk-validation"], context.bin_dir, timeout=300)
             failures = validation_failures(output)
             if code != 0 or failures:
                 reason = f"exit code {code}" if code != 0 else f"{failures[0]} validation message(s)"

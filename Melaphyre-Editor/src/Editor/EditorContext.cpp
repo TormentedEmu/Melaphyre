@@ -153,8 +153,10 @@ namespace Melaphyre {
 		return std::nullopt;
 	}
 
-	std::optional<CommandError> EditorContext::CreateProject(const std::filesystem::path& directory, const std::string& name, ProjectTemplate projectTemplate)
+	std::optional<CommandError> EditorContext::CheckNewProject(const std::filesystem::path& directory, std::string_view name)
 	{
+		if (name.empty() || name.find_first_of("/\\:*?<>|\"") != std::string_view::npos)
+			return CommandError::Make(ErrorCode::InvalidValue, fmt::format("'{}' is not a valid project name", name), "Pass \"name\", or a path that ends in the project folder's name.").WithData("field", "name");
 		std::error_code error;
 		if (std::filesystem::exists(directory, error))
 		{
@@ -163,6 +165,13 @@ namespace Melaphyre {
 			if (!std::filesystem::is_empty(directory, error))
 				return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("'{}' is not empty", FileSystem::ToUTF8(directory)), "Choose a new or empty folder, or open the existing project with project.open.").WithData("path", FileSystem::ToUTF8(directory));
 		}
+		return std::nullopt;
+	}
+
+	std::optional<CommandError> EditorContext::CreateProject(const std::filesystem::path& directory, const std::string& name, ProjectTemplate projectTemplate)
+	{
+		if (std::optional<CommandError> refused = CheckNewProject(directory, name))
+			return refused;
 
 		Result<Ref<Project>> project = Project::Create(directory, name);
 		if (project.IsError())

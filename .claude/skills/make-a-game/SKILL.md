@@ -21,6 +21,7 @@ the plan in the project's `README.md` (`asset.write {"path": "README.md", ...}`)
 
 ```jsonc
 project.create {"path": "Games/Dodger", "template": "3DStarter"}   // camera, light, sky, post-processing
+// CLI: python Scripts/melaphyre.py new Games/Dodger   (no --project needed; later calls add --project Games/Dodger)
 project.setSettings {"settings": {"Player": {"WindowTitle": "Dodger", "Width": 1280, "Height": 720},
                                   "Physics": {"Gravity": [0, -9.81, 0]},
                                   "Tags": ["Untagged", "MainCamera", "Player", "Hazard"]}}

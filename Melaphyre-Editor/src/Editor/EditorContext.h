@@ -98,6 +98,10 @@ namespace Melaphyre {
 		std::optional<CommandError> OpenProject(const std::filesystem::path& path);
 		// Creates a project in `directory` (which must not contain one yet) from a template and opens it.
 		std::optional<CommandError> CreateProject(const std::filesystem::path& directory, const std::string& name, ProjectTemplate projectTemplate);
+		// Why no project named `name` can be created in `directory` (AlreadyExists: a file or a folder that
+		// is not empty; InvalidValue: a name a project file cannot have); nullopt when it can. Also for
+		// tools that create projects through a new editor (the CLI's `melaphyre new`).
+		static std::optional<CommandError> CheckNewProject(const std::filesystem::path& directory, std::string_view name);
 		void CloseProject();
 		bool HasProject() const { return m_Project != nullptr; }
 		const Ref<Project>& GetProject() const { return m_Project; }

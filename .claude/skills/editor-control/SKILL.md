@@ -24,10 +24,13 @@ live. The same commands are reachable four ways:
 - MCP: call `project_create {path, template}` (template `3DStarter`: camera, light, sky,
   post-processing; `Empty`) or `project_open {path}`. Relative paths start at the repository root. The
   server starts a headless editor that lives as long as the MCP session.
-- CLI: any `melaphyre ... --project <dir>` starts a headless editor when none runs (it exits after
-  15 minutes without requests); `melaphyre start` starts one explicitly, `melaphyre status` shows it,
-  `melaphyre stop [--save all] [--force]` ends it. A new project:
-  `Melaphyre-Editor --new-project <dir> --headless --serve` (or `project.create` on a running editor).
+- CLI: a new project needs no `--project`: `python Scripts/melaphyre.py new Games/Dodger [--template
+  Empty] [--name "Dodger"]` (or `call project.create path=Games/Dodger`; paths relative to the working
+  directory) creates it and starts its headless editor; `call project.open path=<dir>` attaches to an
+  existing one. Then `melaphyre call ... --project <dir>` (or run inside the project folder) starts a
+  headless editor when none runs (it exits after 15 minutes without requests); `melaphyre start`
+  starts one explicitly, `melaphyre status` shows it (it never starts one: exit 3 when none runs),
+  `melaphyre stop [--save all] [--force]` ends it.
 - One editor per project (`Library/EditorLock`). A windowed editor serves the same commands, so the
   CLI and MCP work against it too. Its session is `Library/EditorSession.json`; its output (headless,
   started by the CLI) is `Library/Logs/EditorHeadless.log`.

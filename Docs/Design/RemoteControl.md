@@ -960,11 +960,13 @@ The wake-up primitive (`Application::WaitForWork`) is a Core requirement (Editor
 ```text
 melaphyre <command> [options]
 
+  new <dir> [--template 3DStarter|Empty] [--name N] [--gui]
+                              Create a project and start its editor (= call project.create)
   call <method> [params]      Call a command. params: JSON object, key=value pairs, @file.json or - (stdin)
   batch <file.json>           Run a batch file (editor.batch)
   start [--gui]               Start an editor for the project (headless by default) and wait until it serves
   stop [--save all|none] [--force]
-  status                      Show the running editor (session + editor.info)
+  status                      Show the running editor (session + editor.info); never starts one
   screenshot [--view game|scene|editor] [--out file.png] [--width N --height N] [--format png|jpeg]
   log [--follow] [--level warn] [--limit N] [--since SEQ]
   commands [family] [--json]  List commands (offline, from the catalogue)
@@ -995,6 +997,16 @@ Global options:
   `key=value`, `@file` or stdin there.
 
 ### 8.3 Connecting and auto-start
+
+Commands that name their project need no `--project`: `new <dir>` and `call project.create {path}`
+check the parameters against the command's schema and the folder and name like the command
+(`EditorContext::CheckNewProject`: `InvalidParams`, `InvalidValue`, `AlreadyExists`, exit 1), then
+start `Melaphyre-Editor --new-project <dir> --headless --serve --idle-timeout 900`, which creates the
+project and keeps serving it, and print `project.info` (the command's own result). `call project.open
+{path}` connects to (or starts) the editor of that project and prints `project.info`; a folder
+without a `.mproj` is `NotFound`. With `--port`/`--token` both go to that editor unchanged. `commands`,
+`describe` and `version` are offline; `status` and `stop` never start an editor; every other command
+needs a project:
 
 1. Locate the project; read `Library/EditorSession.json`; connect; authenticate.
 2. Stale or missing session: if the lock is held by a live editor that does not answer → exit 3

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Editor/EditorContext.h"
 #include "Editor/EditorTestUtils.h"
 
 #include "Melaphyre/Core/FileSystem.h"
@@ -30,6 +31,17 @@ TEST_SUITE("Editor")
 
 		const CommandError exists = fixture.Fail("project.create", Json{ { "path", directory.generic_string() } }, ErrorCode::AlreadyExists);
 		CHECK(exists.Data["path"].is_string());
+		// The same checks for every way of creating a project (the CLI's `melaphyre new`, --new-project).
+		for (std::string_view name : { "a/b", "a\\b", "x:y", "q?", "\"quoted\"", "" })
+		{
+			INFO(name);
+			const std::optional<CommandError> invalid = EditorContext::CheckNewProject(fixture.GetTemporaryDirectory() / "Named", name);
+			REQUIRE(invalid.has_value());
+			CHECK(invalid->Code == ErrorCode::InvalidValue);
+		}
+		CHECK(EditorContext::CheckNewProject(directory, "Starter")->Code == ErrorCode::AlreadyExists);
+		CHECK_FALSE(EditorContext::CheckNewProject(fixture.GetTemporaryDirectory() / "Named", "Space Game").has_value());
+		fixture.Fail("project.create", Json{ { "path", (fixture.GetTemporaryDirectory() / "Named").generic_string() }, { "name", "a|b" } }, ErrorCode::InvalidValue);
 		fixture.Fail("project.open", Json{ { "path", (fixture.GetTemporaryDirectory() / "Nowhere").generic_string() } }, ErrorCode::NotFound);
 
 		// Unsaved changes block opening another project unless saved or discarded.

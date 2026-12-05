@@ -109,24 +109,65 @@ namespace Melaphyre {
 			Windows::ScopedHandle Write;
 		};
 
-		// Creates a pipe whose write end the child inherits and whose read end stays private.
-		Result<Pipe> CreateOutputPipe()
+		// Creates a pipe whose `childEnd` the child inherits; the other end stays private. Both ends
+		// start non-inheritable so that no other CreateProcess running meanwhile (a plugin's, say)
+		// can inherit the private end and keep the pipe open.
+		enum class ChildEnd
 		{
-			SECURITY_ATTRIBUTES attributes = {};
-			attributes.nLength = sizeof(attributes);
-			attributes.bInheritHandle = TRUE;
-
+			Read,
+			Write
+		};
+		Result<Pipe> CreateChildPipe(ChildEnd childEnd)
+		{
 			HANDLE readHandle = nullptr;
 			HANDLE writeHandle = nullptr;
-			if (!CreatePipe(&readHandle, &writeHandle, &attributes, 0))
+			if (!CreatePipe(&readHandle, &writeHandle, nullptr, 0))
 				return Error("Cannot create a pipe: {}", Windows::FormatLastError());
 
 			Pipe pipe;
 			pipe.Read.Reset(readHandle);
 			pipe.Write.Reset(writeHandle);
-			if (!SetHandleInformation(pipe.Read.Get(), HANDLE_FLAG_INHERIT, 0))
+			const HANDLE inherited = childEnd == ChildEnd::Read ? pipe.Read.Get() : pipe.Write.Get();
+			if (!SetHandleInformation(inherited, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
 				return Error("Cannot configure a pipe: {}", Windows::FormatLastError());
 			return pipe;
+		}
+
+		// The child writes (its stdout/stderr).
+		Result<Pipe> CreateOutputPipe()
+		{
+			return CreateChildPipe(ChildEnd::Write);
+		}
+		// The child reads (its stdin).
+		Result<Pipe> CreateInputPipe()
+		{
+			return CreateChildPipe(ChildEnd::Read);
+		}
+
+		// Writes all of `data`; stops quietly when the reader has gone (the child exited or closed stdin).
+		void WriteAll(HANDLE handle, std::string_view data)
+		{
+			while (!data.empty())
+			{
+				const DWORD chunk = static_cast<DWORD>(std::min<size_t>(data.size(), 1u << 20));
+				DWORD written = 0;
+				if (!WriteFile(handle, data.data(), chunk, &written, nullptr) || written == 0)
+					return;
+				data.remove_prefix(written);
+			}
+		}
+
+		// An inheritable handle to `path` (created or truncated) for a child's output. stdout and
+		// stderr share the handle, hence its file position: their writes never overlap.
+		Result<Windows::ScopedHandle> OpenOutputFile(const std::filesystem::path& path)
+		{
+			SECURITY_ATTRIBUTES attributes = {};
+			attributes.nLength = sizeof(attributes);
+			attributes.bInheritHandle = TRUE;
+			HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &attributes, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+			if (handle == INVALID_HANDLE_VALUE)
+				return Error("Cannot open '{}' for the process output: {}", path, Windows::FormatLastError());
+			return Windows::ScopedHandle(handle);
 		}
 
 		Result<Windows::ScopedHandle> OpenNullDevice(DWORD access)
@@ -202,8 +243,10 @@ namespace Melaphyre {
 
 	}
 
-	Result<ProcessResult> Process::Run(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory, std::optional<std::chrono::milliseconds> timeout)
+	Result<ProcessResult> Process::Run(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const ProcessRunOptions& options)
 	{
+		const std::filesystem::path& workingDirectory = options.WorkingDirectory;
+		const std::optional<std::chrono::milliseconds>& timeout = options.Timeout;
 		Result<std::filesystem::path> resolved = ResolveExecutable(executable, arguments);
 		if (resolved.IsError())
 			return Error(resolved.GetError());
@@ -214,9 +257,9 @@ namespace Melaphyre {
 		Result<Pipe> stderrPipe = CreateOutputPipe();
 		if (stderrPipe.IsError())
 			return Error(stderrPipe.GetError());
-		Result<Windows::ScopedHandle> nullInput = OpenNullDevice(GENERIC_READ);
-		if (nullInput.IsError())
-			return Error(nullInput.GetError());
+		Result<Pipe> stdinPipe = CreateInputPipe();
+		if (stdinPipe.IsError())
+			return Error(stdinPipe.GetError());
 
 		// The job owns the child and everything it starts: closing it terminates them all.
 		Windows::ScopedHandle job(CreateJobObjectW(nullptr, nullptr));
@@ -227,7 +270,7 @@ namespace Melaphyre {
 		if (!SetInformationJobObject(job.Get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
 			return Error("Cannot configure a job object: {}", Windows::FormatLastError());
 
-		HANDLE handles[3] = { nullInput->Get(), stdoutPipe->Write.Get(), stderrPipe->Write.Get() };
+		HANDLE handles[3] = { stdinPipe->Read.Get(), stdoutPipe->Write.Get(), stderrPipe->Write.Get() };
 		Result<PROCESS_INFORMATION> started = StartProcess(*resolved, arguments, workingDirectory, handles, CREATE_SUSPENDED | CREATE_NO_WINDOW);
 		if (started.IsError())
 			return Error(started.GetError());
@@ -246,17 +289,23 @@ namespace Melaphyre {
 		// child (and everything it started) has exited.
 		stdoutPipe->Write.Reset();
 		stderrPipe->Write.Reset();
-		nullInput->Reset();
+		stdinPipe->Read.Reset();
 
 		// Both pipes are drained on their own threads so neither can fill up and block the child while
-		// this thread enforces the timeout.
+		// this thread enforces the timeout; the input is written on a third one, which closes the
+		// child's stdin when done.
 		ProcessResult result;
 		std::thread stderrReader;
 		std::thread stdoutReader;
+		std::thread stdinWriter;
 		try
 		{
 			stderrReader = std::thread([&] { ReadAll(stderrPipe->Read.Get(), result.StdErr); });
 			stdoutReader = std::thread([&] { ReadAll(stdoutPipe->Read.Get(), result.StdOut); });
+			stdinWriter = std::thread([&] {
+				WriteAll(stdinPipe->Write.Get(), options.StandardInput);
+				stdinPipe->Write.Reset();
+			});
 		}
 		catch (const std::system_error& error)
 		{
@@ -264,6 +313,8 @@ namespace Melaphyre {
 			TerminateJobObject(job.Get(), 1);
 			if (stderrReader.joinable())
 				stderrReader.join();
+			if (stdoutReader.joinable())
+				stdoutReader.join();
 			return Error("Cannot run '{}': no thread to read its output ({})", *resolved, error.what());
 		}
 
@@ -280,6 +331,7 @@ namespace Melaphyre {
 		TerminateJobObject(job.Get(), 1);
 		stdoutReader.join();
 		stderrReader.join();
+		stdinWriter.join(); // the child's end is closed, so a pending write has failed by now
 
 		DWORD exitCode = 0;
 		GetExitCodeProcess(process.Get(), &exitCode);
@@ -287,8 +339,9 @@ namespace Melaphyre {
 		return result;
 	}
 
-	Result<ProcessID> Process::Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory)
+	Result<ProcessID> Process::Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const ProcessSpawnOptions& options)
 	{
+		const std::filesystem::path& workingDirectory = options.WorkingDirectory;
 		Result<std::filesystem::path> resolved = ResolveExecutable(executable, arguments);
 		if (resolved.IsError())
 			return Error(resolved.GetError());
@@ -296,11 +349,11 @@ namespace Melaphyre {
 		Result<Windows::ScopedHandle> nullInput = OpenNullDevice(GENERIC_READ);
 		if (nullInput.IsError())
 			return Error(nullInput.GetError());
-		Result<Windows::ScopedHandle> nullOutput = OpenNullDevice(GENERIC_WRITE);
-		if (nullOutput.IsError())
-			return Error(nullOutput.GetError());
+		Result<Windows::ScopedHandle> output = options.OutputFile.empty() ? OpenNullDevice(GENERIC_WRITE) : OpenOutputFile(options.OutputFile);
+		if (output.IsError())
+			return Error(output.GetError());
 
-		HANDLE handles[3] = { nullInput->Get(), nullOutput->Get(), nullOutput->Get() };
+		HANDLE handles[3] = { nullInput->Get(), output->Get(), output->Get() };
 		Result<PROCESS_INFORMATION> started = StartProcess(*resolved, arguments, workingDirectory, handles, CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB);
 		if (started.IsError())
 		{

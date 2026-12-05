@@ -107,13 +107,21 @@ namespace Melaphyre {
 		return stream;
 	}
 
+	void TcpStream::Shutdown()
+	{
+		if (m_Shutdown.exchange(true))
+			return;
+		const NativeHandle socket = m_Socket.load();
+		if (socket != InvalidHandle)
+			shutdown(ToSocket(socket), SD_BOTH);
+	}
+
 	void TcpStream::Close()
 	{
-		if (m_Socket != InvalidHandle)
-		{
-			closesocket(ToSocket(m_Socket));
-			m_Socket = InvalidHandle;
-		}
+		const NativeHandle socket = m_Socket.exchange(InvalidHandle);
+		m_Shutdown = false;
+		if (socket != InvalidHandle)
+			closesocket(ToSocket(socket));
 	}
 
 	Result<void> TcpStream::Send(std::string_view data, std::chrono::milliseconds timeout)
@@ -135,20 +143,20 @@ namespace Melaphyre {
 			const int error = WSAGetLastError();
 			if (error != WSAEWOULDBLOCK)
 			{
-				Close();
+				Shutdown();
 				return Error("TcpStream::Send failed: {}", FormatSocketError(error));
 			}
 
 			const auto now = std::chrono::steady_clock::now();
 			if (now >= deadline)
 			{
-				Close();
+				Shutdown();
 				return Error("TcpStream::Send timed out");
 			}
 			Result<bool> writable = WaitForSocket(ToSocket(m_Socket), true, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now));
 			if (writable.IsError())
 			{
-				Close();
+				Shutdown();
 				return Error(writable.GetError());
 			}
 		}
@@ -163,7 +171,7 @@ namespace Melaphyre {
 		Result<bool> readable = WaitForSocket(ToSocket(m_Socket), false, timeout);
 		if (readable.IsError())
 		{
-			Close();
+			Shutdown();
 			return Error(readable.GetError());
 		}
 		if (!*readable)
@@ -175,14 +183,14 @@ namespace Melaphyre {
 			return std::optional<std::string>(std::string(buffer, static_cast<size_t>(received)));
 		if (received == 0)
 		{
-			Close();
+			Shutdown();
 			return Error("TcpStream::Receive: the connection was closed by the peer");
 		}
 
 		const int error = WSAGetLastError();
 		if (error == WSAEWOULDBLOCK)
 			return std::optional<std::string>();
-		Close();
+		Shutdown();
 		return Error("TcpStream::Receive failed: {}", FormatSocketError(error));
 	}
 

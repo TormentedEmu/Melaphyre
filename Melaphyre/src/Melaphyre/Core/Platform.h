@@ -4,10 +4,12 @@
 #include "Melaphyre/Core/Result.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +72,18 @@ namespace Melaphyre {
 		// Releases a library loaded with LoadSharedLibrary (the system unloads it with the last reference).
 		void FreeSharedLibrary(SharedLibraryHandle library);
 
+		// Fills `bytes` from the operating system's cryptographically secure random generator
+		// (BCryptGenRandom, getentropy/arc4random_buf). For secrets such as the editor's session token.
+		Result<void> GetSecureRandomBytes(std::span<uint8_t> bytes);
+
+		// Switches stdin and stdout to binary mode, so protocols on the standard streams (the MCP
+		// server) see "\n" unchanged and a 0x1A byte is not taken for the end of input on Windows.
+		// No effect on other systems.
+		void SetBinaryStandardStreams();
+		// Makes the console print UTF-8 output correctly (the console output code page on Windows).
+		// No effect on other systems.
+		void EnableUTF8ConsoleOutput();
+
 	}
 
 	struct ProcessResult
@@ -78,6 +92,22 @@ namespace Melaphyre {
 		std::string StdOut;   // everything the process wrote to stdout
 		std::string StdErr;   // everything the process wrote to stderr
 		bool TimedOut = false; // the process was terminated because it exceeded the timeout
+	};
+
+	struct ProcessRunOptions
+	{
+		std::filesystem::path WorkingDirectory; // empty: this process's working directory
+		std::optional<std::chrono::milliseconds> Timeout;
+		// Written to the child's stdin, which is then closed (empty: stdin is empty). The child may
+		// exit without reading it all; the rest is discarded.
+		std::string StandardInput;
+	};
+
+	struct ProcessSpawnOptions
+	{
+		std::filesystem::path WorkingDirectory; // empty: this process's working directory
+		// stdout and stderr go to this file (created or truncated); empty: the null device.
+		std::filesystem::path OutputFile;
 	};
 
 	class Process
@@ -91,10 +121,14 @@ namespace Melaphyre {
 		// processes it started) is terminated and TimedOut is set. A non-zero exit code is not an
 		// error; failing to start the process is.
 		static Result<ProcessResult> Run(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory = {}, std::optional<std::chrono::milliseconds> timeout = std::nullopt);
+		// Run() with input for the child's stdin.
+		static Result<ProcessResult> Run(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const ProcessRunOptions& options);
 
 		// Starts `executable` detached from this process (own session or process group, stdio
 		// redirected to the null device) and returns its process ID without waiting.
 		static Result<ProcessID> Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory = {});
+		// Spawn() with stdout and stderr redirected to a file (for example a server's log).
+		static Result<ProcessID> Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const ProcessSpawnOptions& options);
 
 		static bool IsProcessAlive(ProcessID processID);
 		static ProcessID GetCurrentProcessID();
@@ -104,8 +138,38 @@ namespace Melaphyre {
 		static Result<std::filesystem::path> FindExecutable(const std::filesystem::path& name);
 	};
 
+	// An exclusive, advisory lock on a file (LockFileEx on Windows, flock elsewhere), for example
+	// "only one editor per project". The operating system releases it when the process ends, also
+	// after a crash. Move-only; released on destruction.
+	class FileLock
+	{
+	public:
+		using NativeHandle = uint64_t;
+		static constexpr NativeHandle InvalidHandle = ~0ull;
+
+		FileLock() = default;
+		FileLock(FileLock&& other) noexcept;
+		FileLock& operator=(FileLock&& other) noexcept;
+		FileLock(const FileLock&) = delete;
+		FileLock& operator=(const FileLock&) = delete;
+		~FileLock();
+
+		// Opens (creating it when missing) and locks `path` without waiting. Fails when another
+		// process, or another FileLock of this process, holds the lock.
+		static Result<FileLock> TryAcquire(const std::filesystem::path& path);
+
+		bool IsHeld() const { return m_Handle != InvalidHandle; }
+		void Release();
+	private:
+		NativeHandle m_Handle = InvalidHandle;
+	};
+
 	// A connected TCP socket on the loopback interface. Move-only; the socket closes on
 	// destruction. Every operation takes a timeout; a zero timeout polls without waiting.
+	//
+	// Full duplex: one thread may send while another receives (a server's writer and reader
+	// threads), and Close() may be called from any thread to end both. Other concurrent use of one
+	// stream (two senders, two receivers) is not allowed.
 	//
 	// Line helpers implement the newline-delimited message framing used by the editor's remote
 	// protocol: SendLine() appends '\n', ReceiveLine() returns the next line without it.
@@ -127,15 +191,21 @@ namespace Melaphyre {
 		// Connects to 127.0.0.1:port.
 		static Result<TcpStream> Connect(uint16_t port, std::chrono::milliseconds timeout);
 
-		bool IsOpen() const { return m_Socket != InvalidHandle; }
+		bool IsOpen() const { return m_Socket.load() != InvalidHandle && !m_Shutdown.load(); }
+		// Ends the connection in both directions and wakes a thread blocked in Send/Receive, but
+		// keeps the socket allocated: with one thread sending and another receiving, only Close()
+		// (after both stopped) releases it, so the number cannot be reused for a new connection
+		// while a thread still uses it.
+		void Shutdown();
+		// Releases the socket. Not safe while another thread uses the stream: Shutdown() first.
 		void Close();
 
-		// Sends all of `data`. Failure or a timeout closes the stream, since an unknown part of the
-		// data may have been sent.
+		// Sends all of `data`. Failure or a timeout shuts the stream down, since an unknown part of
+		// the data may have been sent.
 		Result<void> Send(std::string_view data, std::chrono::milliseconds timeout);
 		// Receives the bytes that are available, waiting up to `timeout` for the first one. Returns
 		// std::nullopt on timeout and an error once the peer closed the connection (the stream is
-		// then closed).
+		// then shut down).
 		Result<std::optional<std::string>> Receive(std::chrono::milliseconds timeout);
 
 		// Sends `line` followed by '\n'. `line` must not contain '\n'.
@@ -150,7 +220,9 @@ namespace Melaphyre {
 		Result<std::optional<std::string>> ReceiveAvailable(std::chrono::milliseconds timeout);
 		std::optional<std::string> ExtractLine();
 	private:
-		NativeHandle m_Socket = InvalidHandle;
+		// Atomic so one thread can shut the stream down while another sends or receives.
+		std::atomic<NativeHandle> m_Socket = InvalidHandle;
+		std::atomic<bool> m_Shutdown = false;
 		std::string m_ReceiveBuffer;
 		size_t m_ScannedLength = 0; // prefix of m_ReceiveBuffer known to contain no '\n'
 		size_t m_MaxLineLength = DefaultMaxLineLength;

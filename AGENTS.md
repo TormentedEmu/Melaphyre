@@ -400,3 +400,16 @@ changes.
 - **Lua C functions start with only `LUA_MINSTACK` (20) stack slots**: converting deeply nested tables
   with `LuaValue::ToValue`/`Push` overflowed it (an api_check abort in Debug, memory corruption in
   Release). Call `luaL_checkstack` before converting arbitrary values (`Plugins.Call` reserves 256).
+- **A range-for over a member of a temporary dangles (C++20)**: `for (auto& [k, v] :
+  MakeJson().items())` destroys the JSON before the loop runs; it crashed every Lua error path of
+  `lua.exec`. Bind the temporary to a named local first.
+- **A crashed doctest case hides every later case**: after a SIGSEGV doctest stops (and the process
+  may hang on exit with worker threads alive), so "24 passed" can mean "the rest never ran". Run the
+  case alone with `--test-case="..." -s` and look at the last passing assertion.
+- **Line protocols on pipes**: `fread` blocks until its buffer is full, so read stdin (MCP) with
+  `fgets`/`std::getline`; every message written must end with a newline (a missing one left
+  clients waiting forever).
+- **`cmake --build` from Git Bash fails with "Cannot open include file: 'filesystem'"**: the VS
+  developer environment is missing; use `python Scripts/build.py` (it imports it).
+- **Parallel agents share the session scratchpad**: keep temporary files in a subfolder named after
+  your worktree, never at the scratchpad root.

@@ -72,8 +72,9 @@ if(MP_DOTNET_ENABLED)
 endif()
 
 if(WIN32)
-	# Winsock (TcpListener/TcpStream) and the shell (RevealInFileBrowser, OpenURL).
-	target_link_libraries(Melaphyre PRIVATE ws2_32 shell32 ole32)
+	# Winsock (TcpListener/TcpStream), the shell (RevealInFileBrowser, OpenURL), the system random
+	# generator (GetSecureRandomBytes) and security descriptors (WriteTextAtomicPrivate).
+	target_link_libraries(Melaphyre PRIVATE ws2_32 shell32 ole32 bcrypt advapi32)
 else()
 	# The Vulkan loader is opened at run time (vulkan.hpp's DynamicLoader uses dlopen).
 	target_link_libraries(Melaphyre PRIVATE ${CMAKE_DL_LIBS})

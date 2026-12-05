@@ -197,4 +197,41 @@ namespace Melaphyre {
 		std::abort();
 	}
 
+	Result<Platform::SharedLibraryHandle> Platform::LoadSharedLibrary(const std::filesystem::path& path)
+	{
+		if (path.empty())
+			return Error("Cannot load a shared library: no path was given");
+
+		HMODULE library = nullptr;
+		if (path.has_parent_path())
+		{
+			// LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR needs an absolute path.
+			std::error_code error;
+			const std::filesystem::path absolutePath = std::filesystem::absolute(path, error);
+			if (error)
+				return Error("Cannot load '{}': {}", path, error.message());
+			library = LoadLibraryExW(absolutePath.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+		}
+		else
+		{
+			library = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+		}
+		if (!library)
+			return Error("Cannot load '{}': {}", path, Windows::FormatLastError());
+		return static_cast<SharedLibraryHandle>(library);
+	}
+
+	void* Platform::GetSymbol(SharedLibraryHandle library, const char* name)
+	{
+		if (!library || !name)
+			return nullptr;
+		return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(library), name));
+	}
+
+	void Platform::FreeSharedLibrary(SharedLibraryHandle library)
+	{
+		if (library)
+			FreeLibrary(static_cast<HMODULE>(library));
+	}
+
 }

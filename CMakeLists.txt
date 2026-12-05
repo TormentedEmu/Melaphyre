@@ -77,6 +77,9 @@ endif()
 
 # --- Targets --------------------------------------------------------------------------------------
 add_subdirectory(Melaphyre/vendor)
+if(MP_DOTNET_ENABLED)
+	add_subdirectory(Melaphyre-ScriptCore)
+endif()
 add_subdirectory(Melaphyre)
 if(MP_BUILD_EDITOR)
 	add_subdirectory(Melaphyre-Editor)
@@ -85,6 +88,15 @@ add_subdirectory(Melaphyre-Runtime)
 add_subdirectory(Melaphyre-Cli)
 if(MP_BUILD_TESTS)
 	add_subdirectory(Melaphyre-Tests)
+endif()
+
+# Executables that host C# plugins need Melaphyre.ScriptCore next to them.
+if(MP_DOTNET_ENABLED)
+	foreach(mp_dotnet_host IN ITEMS Melaphyre-Editor Melaphyre-Runtime Melaphyre-Tests)
+		if(TARGET ${mp_dotnet_host})
+			add_dependencies(${mp_dotnet_host} Melaphyre-ScriptCore)
+		endif()
+	endforeach()
 endif()
 
 message(STATUS "Melaphyre ${PROJECT_VERSION}: editor=${MP_BUILD_EDITOR} tests=${MP_BUILD_TESTS} profiling=${MP_ENABLE_PROFILING} warnings-as-errors=${MP_WARNINGS_AS_ERRORS} dotnet=${MP_DOTNET_ENABLED}")

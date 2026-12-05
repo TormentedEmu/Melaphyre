@@ -37,6 +37,9 @@ namespace Melaphyre {
 		// Jolt worker threads: -1 picks a count for the machine, 0 runs physics on the main thread only.
 		int32_t PhysicsWorkerThreads = -1;
 		bool Scripting = true;
+		// C# plugins of the active project: built (editor asset mode) or prebuilt (runtime asset mode)
+		// and loaded at Initialize(). The .NET runtime starts only when the project has plugins.
+		bool Plugins = true;
 		// Used when a project is active at Initialize() (built-in assets are always available).
 		AssetDatabaseMode Assets = AssetDatabaseMode::Auto;
 	};
@@ -68,7 +71,8 @@ namespace Melaphyre {
 		explicit EngineLayer(const EngineSpecification& specification = {});
 
 		void OnAttach() override;
-		// Per-frame engine services: the offline audio pump and asset file changes (hot reload).
+		// Per-frame engine services: the offline audio pump, asset file changes (hot reload) and changed
+		// C# plugin sources (rebuilt and reloaded while no scene plays).
 		void OnUpdate(Timestep timestep) override;
 		void OnDetach() override;
 	private:

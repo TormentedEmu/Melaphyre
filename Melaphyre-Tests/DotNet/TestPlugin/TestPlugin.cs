@@ -1,0 +1,209 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text.Json;
+using Melaphyre;
+
+namespace TestPlugin
+{
+	/// <summary>
+	/// The plugin of the C# plugin tests (Melaphyre-Tests/src/Plugins): records its lifecycle and exposes
+	/// the engine API through script functions and editor commands the tests call. Each test loads its
+	/// own copy (statics are per load context).
+	/// </summary>
+	public sealed class MainPlugin : Plugin
+	{
+		private const string SpawnSchema = """
+			{
+				"type": "object",
+				"properties": {
+					"name": { "type": "string" },
+					"position": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+				},
+				"required": ["name"]
+			}
+			""";
+
+		private static readonly List<string> s_Events = new();
+		private static string s_ThrowIn = string.Empty;
+
+		public override void OnLoad()
+		{
+			s_Events.Add("OnLoad");
+			// The failed-load test puts this entity in the edit scene.
+			if (Scene.FindEntityByName("TestPlugin.FailOnLoad") is not null)
+			{
+				ScriptBridge.Register("TestPlugin.Doomed", _ => null);
+				throw new InvalidOperationException("OnLoad failed on purpose");
+			}
+
+			ScriptBridge.Register("TestPlugin.Events", "The lifecycle calls so far.", _ => s_Events.ToArray());
+			ScriptBridge.Register("TestPlugin.Add", "Adds two numbers.", arguments => arguments[0].GetDouble() + arguments[1].GetDouble());
+			ScriptBridge.Register("TestPlugin.Echo", "Returns its arguments as an array.", arguments => arguments);
+			ScriptBridge.Register("TestPlugin.Fail", "Throws.", _ => throw new InvalidOperationException("TestPlugin.Fail was called"));
+			ScriptBridge.Register("TestPlugin.ThrowIn", "Makes a lifecycle method throw from now on.", SetThrowIn);
+			ScriptBridge.Register("TestPlugin.FindId", "The ID of an entity of the active scene, or null.", FindId);
+			ScriptBridge.Register("TestPlugin.Exercise", "Calls every engine function.", _ => Exercise());
+			ScriptBridge.Register("TestPlugin.KeyCodes", "The Key enum by name.", _ => Enum.GetValues<Key>().ToDictionary(key => key.ToString(), key => (int)key));
+			ScriptBridge.Register("TestPlugin.Keys", "The state of a key.", Keys);
+			ScriptBridge.Register("TestPlugin.Time", "The clock of the active scene.", _ => new { Time.Elapsed, Time.DeltaTime, Time.FixedDeltaTime });
+			ScriptBridge.Register("TestPlugin.Raycast", "Physics.Raycast(origin, direction, maxDistance).", Raycast);
+			ScriptBridge.Register("TestPlugin.Anonymous", "Returns an object of a type defined by this plugin.", _ => new { Plugin = Name, Answer = 42, Position = new Vector3(1, 2, 3) });
+			// Plugins often serialize their own types with the default options; that must not pin them.
+			ScriptBridge.Register("TestPlugin.SerializeOwn", "Serializes a plugin type with the default options.", _ => JsonSerializer.Serialize(new { Plugin = Name, Count = s_Events.Count }));
+			ScriptBridge.Register("TestPlugin.RegisterLate", "Registers TestPlugin.Late from a handler.", _ => RegisterLate());
+			ScriptBridge.Register("TestPlugin.BackgroundThread", "Uses the API from a worker thread.", _ => UseFromWorkerThread());
+			ScriptBridge.Register("TestPlugin.BadResult", "Returns a value JSON cannot represent.", _ => float.NaN);
+			EditorCommands.Register("spawn", "Creates an entity, optionally at a position.", SpawnSchema, Spawn);
+			EditorCommands.Register("describe", "Describes the plugin.", _ => new { Name, Events = s_Events.Count });
+		}
+
+		public override void OnUnload()
+		{
+			s_Events.Add("OnUnload");
+			Log.Info("OnUnload");
+		}
+
+		public override void OnSceneStart() => Record("OnSceneStart");
+
+		public override void OnSceneStop() => Record("OnSceneStop");
+
+		public override void OnUpdate(float deltaTime) => Record("OnUpdate");
+
+		public override void OnFixedUpdate(float fixedDeltaTime) => Record("OnFixedUpdate");
+
+		private static void Record(string callback)
+		{
+			s_Events.Add(callback);
+			if (s_ThrowIn == callback)
+				throw new InvalidOperationException($"TestPlugin failed in {callback} on purpose");
+		}
+
+		private static object? SetThrowIn(JsonElement[] arguments)
+		{
+			s_ThrowIn = arguments[0].GetString() ?? string.Empty;
+			return null;
+		}
+
+		private static object? FindId(JsonElement[] arguments) => Scene.FindEntityByName(arguments[0].GetString() ?? string.Empty)?.ID.ToString(CultureInfo.InvariantCulture);
+
+		private static object Keys(JsonElement[] arguments)
+		{
+			Key key = Enum.Parse<Key>(arguments[0].GetString() ?? string.Empty);
+			return new { Down = Input.GetKey(key), Pressed = Input.GetKeyDown(key), Released = Input.GetKeyUp(key) };
+		}
+
+		private static object? Raycast(JsonElement[] arguments)
+		{
+			Vector3 origin = PluginJson.Deserialize<Vector3>(arguments[0]);
+			Vector3 direction = PluginJson.Deserialize<Vector3>(arguments[1]);
+			if (!Physics.Raycast(origin, direction, arguments[2].GetSingle(), out RaycastHit hit))
+				return null;
+			return new { hit.Entity, hit.Point, hit.Normal, hit.Distance };
+		}
+
+		private static object? RegisterLate()
+		{
+			ScriptBridge.Register("TestPlugin.Late", "Registered by a handler.", _ => "late");
+			return null;
+		}
+
+		private static object UseFromWorkerThread()
+		{
+			string? error = null;
+			var worker = new Thread(() =>
+			{
+				Log.Info("logged from a worker thread");
+				try
+				{
+					Scene.FindEntityByName("TestPlugin.Anything");
+				}
+				catch (InvalidOperationException exception)
+				{
+					error = exception.Message;
+				}
+			});
+			worker.Start();
+			worker.Join();
+			return new { Error = error };
+		}
+
+		private static object Spawn(JsonElement parameters)
+		{
+			Entity entity = Scene.CreateEntity(parameters.GetProperty("name").GetString() ?? "Spawned");
+			if (parameters.TryGetProperty("position", out JsonElement position))
+				entity.Position = PluginJson.Deserialize<Vector3>(position);
+			return new { Id = entity };
+		}
+
+		// Every NativeApi function at least once; the test checks the results and the call counts.
+		private static Dictionary<string, object?> Exercise()
+		{
+			var report = new Dictionary<string, object?>();
+			Log.Trace("Exercise: trace");
+			Log.Debug("Exercise: debug");
+			Log.Info("Exercise: info");
+			Log.Warning("Exercise: warning");
+			Log.Error("Exercise: error");
+			Log.Critical("Exercise: critical");
+
+			Entity root = Scene.CreateEntity("Exercise.Root");
+			Entity child = Scene.CreateEntity("Exercise.Child", root);
+			report["root"] = root;
+			report["child"] = child;
+			report["found"] = Scene.FindEntityByName("Exercise.Root");
+			report["valid"] = root.IsValid;
+			report["name"] = child.Name;
+
+			root.Position = new Vector3(1, 2, 3);
+			report["position"] = root.Position;
+			report["childPosition"] = child.Position;
+			root.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+			report["rotation"] = root.Rotation;
+
+			ComponentProxy light = root.AddComponent("Light");
+			report["hasLight"] = root.HasComponent("Light");
+			light.Set("Intensity", 2.5f);
+			light.SetFields(new { Range = 7.5f, Type = "Spot", Color = new Vector3(1, 0, 0) });
+			report["intensity"] = light.Get<float>("Intensity");
+			report["range"] = light.Get<float>("Range");
+			report["type"] = light.Get<string>("Type");
+			report["color"] = light.Get<Vector3>("Color");
+			// The test registers Light.ScaleIntensity(Factor) for this call.
+			report["scaled"] = light.Invoke<float>("ScaleIntensity", 2.0f);
+			report["missingComponent"] = root.GetComponent("Rigidbody") is null;
+			try
+			{
+				light.Set("Intensity", "bright");
+			}
+			catch (ArgumentException exception)
+			{
+				report["badField"] = exception.Message;
+			}
+			root.RemoveComponent("Light");
+			report["hasLightAfterRemove"] = root.HasComponent("Light");
+
+			report["spaceDown"] = Input.GetKey(Key.Space);
+			report["fixedDeltaTime"] = Time.FixedDeltaTime;
+			try
+			{
+				report["raycast"] = Physics.Raycast(Vector3.Zero, -Vector3.UnitY, 10.0f);
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["raycast"] = exception.Message;
+			}
+
+			child.Destroy();
+			report["childValidAfterDestroy"] = child.IsValid;
+			try
+			{
+				_ = child.Name;
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["destroyedName"] = exception.Message;
+			}
+			return report;
+		}
+	}
+}

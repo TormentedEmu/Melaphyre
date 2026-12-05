@@ -22,6 +22,18 @@ target_compile_definitions(Melaphyre-Tests PRIVATE
 	MP_SOURCE_DIR="${MP_ROOT_DIR}")
 add_dependencies(Melaphyre-Tests Melaphyre-EngineResources)
 
+# C# plugin tests (src/Plugins): the test plugin is built against Melaphyre.ScriptCore into
+# <bin>/<Config>/TestPlugins/TestPlugin/; the reload test builds a plugin made from Templates/Plugin.
+if(MP_DOTNET_ENABLED)
+	mp_add_dotnet_project(Melaphyre-TestPlugin
+		PROJECT "${CMAKE_CURRENT_SOURCE_DIR}/DotNet/TestPlugin/TestPlugin.csproj"
+		OUTPUT_DIRECTORY "${MP_OUTPUT_DIR}/TestPlugins/TestPlugin"
+		DEPENDS Melaphyre-ScriptCore
+		PROPERTIES "MelaphyreDotNetDirectory=${MP_OUTPUT_DIR}/DotNet"
+		FOLDER "Tests")
+	add_dependencies(Melaphyre-Tests Melaphyre-TestPlugin)
+endif()
+
 # Test-only shaders (Renderer/Shaders), embedded like the engine's.
 mp_add_shader_library(
 	TARGET Melaphyre-Tests
@@ -31,13 +43,16 @@ mp_add_shader_library(
 # One CTest entry per doctest test case. The GPU suite's cases share one GPU device per process, so
 # they run in the single "GPU tests" entry, which reports "skipped" on machines without a Vulkan
 # device; their per-case entries exclude the suite and, like opt-in (doctest::skip) cases, run no
-# test case, which CTest reports as skipped rather than passed.
+# test case, which CTest reports as skipped rather than passed. The C# plugin suite (DotNet) shares
+# one .NET runtime per process the same way ("C# plugin tests", skipped without .NET support).
 include(doctest)
 doctest_discover_tests(Melaphyre-Tests
-	EXTRA_ARGS "--test-suite-exclude=GPU*"
+	EXTRA_ARGS "--test-suite-exclude=GPU*,DotNet*"
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}"
 	ADD_LABELS 1
 	# No shell metacharacters: the discovery step passes the properties through cmd.exe on Windows.
 	PROPERTIES SKIP_REGULAR_EXPRESSION "test cases: +0 ")
 add_test(NAME "GPU tests" COMMAND Melaphyre-Tests "--test-suite=GPU*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("GPU tests" PROPERTIES SKIP_REGULAR_EXPRESSION "\\[GPU\\] SKIPPED" LABELS "GPU")
+add_test(NAME "C# plugin tests" COMMAND Melaphyre-Tests "--test-suite=DotNet*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("C# plugin tests" PROPERTIES SKIP_REGULAR_EXPRESSION "\\[DotNet\\] SKIPPED" LABELS "DotNet")

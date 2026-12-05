@@ -10,8 +10,9 @@
     python Scripts/test.py --list                   # list the suites and test cases
 
 Suites run in order and the script exits non-zero when any of them fails. A suite that cannot run on
-this machine (the GPU suite without a Vulkan device) is reported as SKIP, not as PASS. Later phases
-add suites (Lua API tests, the FeatureTest project) to SUITES.
+this machine (the GPU suite without a Vulkan device, the C# plugin suite without .NET support) is
+reported as SKIP, not as PASS. Later phases add suites (Lua API tests, the FeatureTest project) to
+SUITES.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ import mpbuild
 
 # Printed by Melaphyre-Tests when the GPU suite cannot run here (see Melaphyre-Tests/src/TestMain.cpp).
 GPU_SKIPPED_MARKER = "[GPU] SKIPPED"
+# Printed by Melaphyre-Tests when the engine was built without C# plugin support.
+DOTNET_SKIPPED_MARKER = "[DotNet] SKIPPED"
 # Logged when a graphics device with validation is destroyed (Platform/Vulkan/VulkanGraphicsDevice.cpp).
 VALIDATION_SUMMARY = re.compile(r"Graphics validation: (\d+) message")
 
@@ -97,12 +100,28 @@ def run_unit_tests(context: Context) -> Optional[bool]:
     executable = test_executable(context)
     if not executable:
         return False
-    command = [str(executable), "--test-suite-exclude=GPU*"]
+    command = [str(executable), "--test-suite-exclude=GPU*,DotNet*"]
     if context.list_only:
         command.append("--list-test-cases")
     if context.filter:
         command.append(f"--test-case={context.filter}")
     return mpbuild.run(command, cwd=context.bin_dir) == 0
+
+
+def run_dotnet_tests(context: Context) -> Optional[bool]:
+    """The C# plugin tests: one .NET runtime per process, skipped when the build has no .NET support."""
+    executable = test_executable(context)
+    if not executable:
+        return False
+    command = [str(executable), "--test-suite=DotNet*"]
+    if context.list_only:
+        command.append("--list-test-cases")
+    if context.filter:
+        command.append(f"--test-case={context.filter}")
+    code, output = run_captured(command, context.bin_dir, timeout=900)
+    if code == 0 and DOTNET_SKIPPED_MARKER in output:
+        return None
+    return code == 0
 
 
 def run_gpu_tests(context: Context) -> Optional[bool]:
@@ -168,6 +187,7 @@ class Suite:
 
 SUITES = [
     Suite("unit tests", run_unit_tests),
+    Suite("C# plugin tests", run_dotnet_tests),
     Suite("GPU tests", run_gpu_tests),
     Suite("executable smoke tests", run_smoke_tests),
     Suite("format check", run_format_check, needs_build=False),

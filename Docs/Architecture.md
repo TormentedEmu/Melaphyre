@@ -73,9 +73,9 @@ run from anywhere.
 - Sources are collected with `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)` per module so
   parallel work never conflicts on source lists.
 - Options: `MP_BUILD_EDITOR` (ON), `MP_BUILD_TESTS` (ON), `MP_ENABLE_DOTNET` (AUTO: ON when a
-  .NET 8+ SDK is found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON).
+  .NET 10+ SDK and its host pack are found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON).
 - Prerequisites: a C++20 compiler, CMake, Python 3.10+, the Vulkan SDK (for `dxc`, validation
-  layers and MoltenVK on macOS). Optional: .NET SDK 8+ for C# plugins.
+  layers and MoltenVK on macOS). Optional: .NET SDK 10+ for C# plugins.
 - No Vulkan library is linked: the loader is opened at run time (`Platform/Vulkan/VulkanLoader`),
   so every executable starts on machines without Vulkan. `Vulkan-Headers` carries
   `VK_NO_PROTOTYPES` and `VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1` for NVRHI and the engine alike.
@@ -200,8 +200,8 @@ systems unless the generic behavior is insufficient (custom inspector drawers, m
 - `ComponentRegistry`: registration at startup (`RegisterCoreComponents()`,
   `RegisterPhysicsComponents()`, ...), lookup by name or `entt::id_type`, iteration in a
   stable display order. Registration is explicit (no static-initialization tricks).
-- Field names convert mechanically per consumer: YAML and RPC use the PascalCase name;
-  Lua and C# use camelCase (`Intensity` → `intensity`).
+- Field names convert mechanically per consumer: YAML, RPC and C# (component JSON) use the
+  PascalCase name; Lua uses camelCase (`Intensity` → `intensity`).
 - `FieldInfo::Set` is lenient and safe for untrusted input: numbers convert between Int and Float
   and are clamped to the field's range; non-finite numbers and out-of-range integers are errors;
   enums accept names or indices; vectors accept arrays of finite numbers; Quat values accept Euler
@@ -655,22 +655,43 @@ Lua numbers exactly). Built-in binding files also cover the modules Scripting de
 
 ### 4.12 Plugins — C# (`Melaphyre/Plugins`, `Melaphyre-ScriptCore`)
 
-.NET (8+, built against .NET 10 LTS) hosted through `nethost`/`hostfxr`
-(`load_assembly_and_get_function_pointer` with `[UnmanagedCallersOnly]` entry points).
+.NET hosted through `nethost` (linked statically) → `hostfxr` → `load_assembly_and_get_function_pointer`
+with `[UnmanagedCallersOnly]` entry points (Docs/Design/CSharpPlugins.md). `Melaphyre.ScriptCore.dll`
+targets `net10.0` with `RollForward=LatestMajor` (runs on .NET 10 or any newer runtime) and is built by
+CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconfig.json`.
 
-- `Melaphyre.ScriptCore.dll` exposes `Melaphyre.Plugin` (lifecycle: `OnLoad`, `OnUnload`,
-  `OnSceneStart`, `OnSceneStop`, `OnUpdate(float)`, `OnFixedUpdate(float)`) and an API that
-  mirrors the Lua one where it makes sense: `Log`, `Scene`, `Entity`, generic component field
-  access, `Transform`, `Input`, `Time`, `Physics.Raycast`, plus extension points:
-  `EditorCommands.Register(name, description, handler)` (appears in the editor's command
-  registry, hence in RPC/CLI/MCP) and `ScriptBridge.Register(name, func)` (callable from Lua
-  with `Plugins.Call`).
-- Native ↔ managed interop through one function-pointer table (blittable structs only).
-- Plugins are class libraries in the project's `Plugins/<Name>/` folder, built with
-  `dotnet build` (the editor can trigger it), loaded into a collectible
-  `AssemblyLoadContext` (hot reload in the editor). Exceptions are caught at the boundary
-  and logged.
-- When .NET is unavailable the engine runs without plugins and says so once.
+- `DotNetHost`: one runtime per process, started on demand (only when something loads a plugin), never
+  unloaded. It checks both interop tables' `Version`/`Size` (`InteropVersion`), routes hostfxr's error
+  writer into the log, and fails with a clear error (missing runtime, files, framework) instead of
+  crashing.
+- Interop: two blittable C function tables, `NativeApi` (engine functions plugins call: log, entities,
+  world transforms, reflection-driven component JSON and methods, input, time, raycasts, registration)
+  and `ManagedApi` (load/unload plugins, scene lifecycle, handler invocation). UTF-8 strings with
+  lengths; results through `WriteStringFn` callbacks; status codes, never exceptions. Every native
+  function validates its input; every managed entry point catches every exception. The NativeApi is
+  main-thread only (logging excepted; ScriptCore throws on other threads).
+- Managed API: `Melaphyre.Plugin` (`OnLoad`, `OnUnload`, `OnSceneStart`, `OnSceneStop`,
+  `OnUpdate(float)`, `OnFixedUpdate(float)`), `Log`, `Scene`, `Entity` (UUID handle, world position and
+  rotation), `ComponentProxy` (fields by serialized name through System.Text.Json, methods), `Input` +
+  `Key` (mirrors `KeyCodes.h`, test-enforced), `Time`, `Physics.Raycast`, `PluginJson`, and the
+  extension points `EditorCommands.Register(action, description, schemaJson, handler)` (registered as
+  `plugin.<plugin>.<action>` in the `PluginRegistry`, which the command layer exposes to RPC/CLI/MCP)
+  and `ScriptBridge.Register(name, func)` (Lua: `Plugins.Call(name, ...)`, `Plugins.Has(name)`).
+- Plugins act on the **context scene**: the scene whose callback runs, else the playing scene, else the
+  editor's edit scene (`PluginManager::SetEditScene`); `Plugins.Call` uses the calling script's scene.
+- Each plugin assembly loads from memory into its own collectible `AssemblyLoadContext` (ScriptCore
+  always resolves to the engine's copy). Unloading calls `OnUnload`, drops the plugin's handlers and
+  registrations, clears framework reflection caches (the `MetadataUpdateHandler`s) and verifies the
+  collection with a bounded `WeakReference` loop (a warning names a leaking plugin). Exceptions in scene
+  callbacks are logged with the plugin's name and disable that instance's callbacks until reload.
+- `PluginManager`: edit mode builds `Plugins/<Folder>/<Name>.csproj` with `dotnet build` into
+  `Library/Plugins/<Name>/` (intermediates in `Library/PluginBuild/`), loads them, and while no scene
+  plays rebuilds changed plugins (fingerprints checked once a second) before swapping them in; a failed
+  build keeps the old version. Runtime mode loads the prebuilt `Library/Plugins/*`. `PluginSystem`
+  (`ISceneSystem`, order −50: after Lua, before physics; not in Simulate) forwards the scene lifecycle.
+- The Lua `Plugins` namespace and the scene system exist in every build, so the scripting API does not
+  depend on .NET. When .NET is unavailable (no SDK at build time, no runtime at run time) the engine runs
+  without plugins and says so once.
 
 ### 4.13 Project (`Melaphyre/Project`)
 

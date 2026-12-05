@@ -1,5 +1,7 @@
 #pragma once
 
+#include "TestUtils.h"
+
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/ShaderTable.h"
 
@@ -35,8 +37,6 @@ namespace Melaphyre::Tests {
 	// suite: false when a --test-suite-exclude filter matches it, when --test-suite filters exist and
 	// none matches it, or for listing/help runs. Lets runs without GPU tests skip creating a device.
 	bool MayRunGpuSuite(std::span<const std::string_view> arguments);
-	// doctest's filter syntax: '*' and '?' wildcards, case-insensitive.
-	bool MatchesWildcard(std::string_view text, std::string_view pattern);
 	// Errors that mean "this machine has no usable GPU" (the GPU suite is skipped), as opposed to a
 	// misconfiguration (it fails). MP_GPU_TESTS=require turns skipping into failure.
 	bool IsGpuUnavailableError(GraphicsDeviceError error);

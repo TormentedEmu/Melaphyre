@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Melaphyre.ScriptCore: the managed API of C# plugins (Docs/Architecture.md §4.12). CMake builds it
+    with `dotnet build` into <bin>/<Config>/DotNet/ (cmake/MelaphyreDotNet.cmake); the engine hosts the
+    runtime through nethost/hostfxr with the generated Melaphyre.ScriptCore.runtimeconfig.json and
+    calls Melaphyre.Interop.Host.Initialize.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- A machine with only a newer runtime (11, 12, ...) still runs the engine's plugins. -->
+    <RollForward>LatestMajor</RollForward>
+    <AssemblyName>Melaphyre.ScriptCore</AssemblyName>
+    <RootNamespace>Melaphyre</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- A component hosted by a native application: generates the runtimeconfig.json. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- IntelliSense for plugin authors; every public member is documented (CS1591 is an error). -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Version Condition="'$(Version)' == ''">0.1.0</Version>
+    <Product>Melaphyre</Product>
+    <Description>The C# plugin API of the Melaphyre engine.</Description>
+  </PropertyGroup>
+
+</Project>

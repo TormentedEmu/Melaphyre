@@ -6,6 +6,7 @@
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Plugins/DotNetTestEnvironment.h"
 #include "Renderer/GpuTestEnvironment.h"
 
 #include <chrono>
@@ -89,6 +90,33 @@ namespace {
 		std::fflush(stdout);
 	}
 
+	// Starts the .NET runtime when the run may include the DotNet suite (one runtime per process, shared
+	// by its tests). A build without .NET support excludes the suite and reports it as skipped; a host
+	// that fails to start keeps the suite, whose tests then fail.
+	void PrepareDotNetTests(doctest::Context& context, int argc, char** argv)
+	{
+		using namespace Melaphyre::Tests;
+
+		const std::vector<std::string_view> arguments(argv + 1, argv + argc);
+		if (!MayRunSuite(arguments, DotNetSuiteName))
+			return;
+
+		switch (DotNetTestEnvironment::Initialize())
+		{
+			case DotNetAvailability::Available:
+				std::printf("[DotNet] runtime: %s\n", DotNetTestEnvironment::GetStatus().c_str());
+				break;
+			case DotNetAvailability::Skipped:
+				std::printf("[DotNet] SKIPPED: %s\n", DotNetTestEnvironment::GetStatus().c_str());
+				context.addFilter("test-suite-exclude", "DotNet*");
+				break;
+			case DotNetAvailability::Failed:
+				std::printf("[DotNet] FAILED: %s\n", DotNetTestEnvironment::GetStatus().c_str());
+				break;
+		}
+		std::fflush(stdout);
+	}
+
 }
 
 int main(int argc, char** argv)
@@ -120,6 +148,7 @@ int main(int argc, char** argv)
 	doctest::Context context;
 	context.applyCommandLine(argc, argv);
 	PrepareGpuTests(context, argc, argv);
+	PrepareDotNetTests(context, argc, argv);
 	int result = context.run();
 
 	// Objects a GPU test leaked are reported when the device is destroyed.

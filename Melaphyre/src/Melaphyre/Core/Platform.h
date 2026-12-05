@@ -56,6 +56,20 @@ namespace Melaphyre {
 		// dialog. Used after fatal errors (failed assertions, std::terminate) have been logged.
 		[[noreturn]] void Abort();
 
+		// A loaded shared library (DLL, .so, .dylib); null is no library.
+		using SharedLibraryHandle = void*;
+
+		// Loads a shared library. A path with a directory is made absolute; a bare file name is searched
+		// for where the system looks for libraries (Windows: the application's directory and the system
+		// directories, never the current directory or PATH). Windows resolves the library's own
+		// dependencies in its directory and the system directories; POSIX binds every symbol at load
+		// time (RTLD_NOW) and keeps them private (RTLD_LOCAL).
+		Result<SharedLibraryHandle> LoadSharedLibrary(const std::filesystem::path& path);
+		// The address of an exported function or variable; null when the library has no such symbol.
+		void* GetSymbol(SharedLibraryHandle library, const char* name);
+		// Releases a library loaded with LoadSharedLibrary (the system unloads it with the last reference).
+		void FreeSharedLibrary(SharedLibraryHandle library);
+
 	}
 
 	struct ProcessResult

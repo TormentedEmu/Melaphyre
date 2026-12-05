@@ -1,0 +1,370 @@
+#include "Plugins/DotNetTestEnvironment.h"
+#include "Scripting/ScriptingTestUtils.h"
+
+#include "Melaphyre/Core/KeyCodes.h"
+#include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Plugins/NativeApi.h"
+#include "Melaphyre/Plugins/PluginManager.h"
+#include "Melaphyre/Plugins/PluginRegistry.h"
+#include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// The test plugin (Melaphyre-Tests/DotNet/TestPlugin) driven through its script functions and editor
+// commands: the native API, the lifecycle, exceptions, and the registry seen from C++ and from Lua.
+
+namespace Melaphyre::Tests {
+
+	namespace {
+
+		PluginCallResult Call(std::string_view function, nlohmann::json arguments = nlohmann::json::array())
+		{
+			return PluginManager::GetRegistry().InvokeScriptFunction(function, arguments);
+		}
+
+		nlohmann::json CallValue(std::string_view function, nlohmann::json arguments = nlohmann::json::array())
+		{
+			PluginCallResult result = Call(function, std::move(arguments));
+			INFO("Plugin function: " << function);
+			REQUIRE_MESSAGE(result.Succeeded, result.ExceptionType << ": " << result.Error);
+			return std::move(result.Value);
+		}
+
+		std::vector<std::string> Events()
+		{
+			return CallValue("TestPlugin.Events").get<std::vector<std::string>>();
+		}
+
+		// The edit scene for plugin calls outside a running scene, for one test.
+		class ScopedEditScene
+		{
+		public:
+			ScopedEditScene()
+				: m_Scene(CreateRef<Scene>("PluginTest"))
+			{
+				PluginManager::SetEditScene(m_Scene);
+			}
+
+			~ScopedEditScene() { PluginManager::SetEditScene(nullptr); }
+
+			ScopedEditScene(const ScopedEditScene&) = delete;
+			ScopedEditScene& operator=(const ScopedEditScene&) = delete;
+
+			Scene& Get() { return *m_Scene; }
+		private:
+			Ref<Scene> m_Scene;
+		};
+
+		// Light.ScaleIntensity(Factor), a component method for the test.
+		Result<Value> ScaleIntensity(Scene& scene, entt::entity entity, std::span<const Value> arguments)
+		{
+			LightComponent& light = scene.GetRegistry().get<LightComponent>(entity);
+			Result<double> factor = arguments[0].ToFloat();
+			if (factor.IsError())
+				return Error("Factor: {}", factor.GetError());
+			light.Intensity *= static_cast<float>(*factor);
+			return Value::Float(light.Intensity);
+		}
+
+		class ScopedScaleIntensity
+		{
+		public:
+			ScopedScaleIntensity()
+				: m_Light(const_cast<ComponentInfo*>(ComponentRegistry::Find("Light")))
+			{
+				REQUIRE(m_Light);
+				MethodInfo method;
+				method.Name = "ScaleIntensity";
+				method.Description = "Multiplies the intensity.";
+				method.Parameters = { { "Factor", ValueType::Float } };
+				method.ReturnType = ValueType::Float;
+				method.Invoke = &ScaleIntensity;
+				m_Light->Methods.push_back(std::move(method));
+			}
+
+			~ScopedScaleIntensity() { m_Light->Methods.pop_back(); }
+
+			ScopedScaleIntensity(const ScopedScaleIntensity&) = delete;
+			ScopedScaleIntensity& operator=(const ScopedScaleIntensity&) = delete;
+		private:
+			ComponentInfo* m_Light;
+		};
+
+		void StepFrames(Scene& scene, uint32_t frames)
+		{
+			for (uint32_t i = 0; i < frames; i++)
+				scene.OnUpdateRuntime(scene.GetFixedTimestep());
+		}
+
+		// Whether a message containing `fragment` was logged at `level` after the sequence number `after`.
+		bool WasLogged(uint64_t after, LogLevel level, std::string_view fragment)
+		{
+			for (const LogEntry& entry : Log::GetBuffer()->GetEntriesAfter(after))
+			{
+				if (entry.Level == level && entry.Message.find(fragment) != std::string::npos)
+					return true;
+			}
+			return false;
+		}
+
+	}
+
+	TEST_SUITE("DotNet")
+	{
+		TEST_CASE("DotNet: the test plugin exercises every native API function")
+		{
+			ScopedEditScene scene;
+			ScopedScaleIntensity method;
+			std::array<uint64_t, Interop::NativeApiEntryCount> before{};
+			for (size_t i = 0; i < Interop::NativeApiEntryCount; i++)
+				before[i] = Interop::GetNativeApiCallCount(static_cast<Interop::NativeApiEntry>(i));
+
+			const uint64_t logStart = Log::GetBuffer()->GetLatestSequence();
+			{
+				ScopedTestPlugin plugin;
+				const nlohmann::json report = CallValue("TestPlugin.Exercise");
+				INFO("Report: " << report.dump());
+
+				Entity root = scene.Get().FindEntityByName("Exercise.Root");
+				REQUIRE(root);
+				CHECK(report["root"] == std::to_string(static_cast<uint64_t>(root.GetUUID())));
+				CHECK(report["found"] == report["root"]);
+				CHECK(report["valid"] == true);
+				CHECK(report["name"] == "Exercise.Child");
+				CHECK(report["position"] == nlohmann::json::parse("[1.0, 2.0, 3.0]"));
+				CHECK(report["childPosition"] == nlohmann::json::parse("[1.0, 2.0, 3.0]"));
+				CHECK(report["rotation"][1].get<double>() == doctest::Approx(0.70710678).epsilon(1e-5));
+				CHECK(report["rotation"][3].get<double>() == doctest::Approx(0.70710678).epsilon(1e-5));
+				CHECK(report["hasLight"] == true);
+				CHECK(report["intensity"].get<double>() == doctest::Approx(2.5));
+				CHECK(report["range"].get<double>() == doctest::Approx(7.5));
+				CHECK(report["type"] == "Spot");
+				CHECK(report["color"] == nlohmann::json::parse("[1.0, 0.0, 0.0]"));
+				CHECK(report["scaled"].get<double>() == doctest::Approx(5.0));
+				CHECK(report["missingComponent"] == true);
+				CHECK(report["badField"].get<std::string>().find("Light.Intensity") != std::string::npos);
+				CHECK(report["hasLightAfterRemove"] == false);
+				CHECK(report["spaceDown"] == false);
+				CHECK(report["fixedDeltaTime"].get<double>() == doctest::Approx(scene.Get().GetFixedTimestep()));
+				CHECK(report["raycast"].get<std::string>().find("running scene with physics") != std::string::npos);
+				CHECK(report["childValidAfterDestroy"] == false);
+				CHECK(report["destroyedName"].get<std::string>().find("does not exist") != std::string::npos);
+
+				// The plugin's changes are in the scene.
+				CHECK(glm::vec3(scene.Get().GetWorldTransform(root)[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
+				CHECK_FALSE(root.HasComponent<LightComponent>());
+				CHECK_FALSE(scene.Get().FindEntityByName("Exercise.Child"));
+			}
+
+			const std::pair<LogLevel, std::string_view> levels[] = {
+				{ LogLevel::Trace, "[TestPlugin] Exercise: trace" },
+				{ LogLevel::Debug, "[TestPlugin] Exercise: debug" },
+				{ LogLevel::Info, "[TestPlugin] Exercise: info" },
+				{ LogLevel::Warning, "[TestPlugin] Exercise: warning" },
+				{ LogLevel::Error, "[TestPlugin] Exercise: error" },
+				{ LogLevel::Critical, "[TestPlugin] Exercise: critical" },
+			};
+			for (const auto& [level, message] : levels)
+			{
+				INFO("Expected log message: " << message);
+				CHECK(WasLogged(logStart, level, message));
+			}
+			for (size_t i = 0; i < Interop::NativeApiEntryCount; i++)
+			{
+				const Interop::NativeApiEntry entry = static_cast<Interop::NativeApiEntry>(i);
+				INFO("NativeApi::" << Interop::GetNativeApiEntryName(entry) << " was not called by the test plugin");
+				CHECK(Interop::GetNativeApiCallCount(entry) > before[i]);
+			}
+		}
+
+		TEST_CASE("DotNet: lifecycle callbacks run in order with deterministic fixed steps")
+		{
+			ScriptLogCapture log;
+			ScopedTestPlugin plugin;
+			CHECK(Events() == std::vector<std::string>{ "OnLoad" });
+
+			Scene scene("Lifecycle");
+			scene.OnRuntimeStart();
+			StepFrames(scene, 3);
+			// A frame of two fixed steps runs two fixed updates before the update.
+			scene.OnUpdateRuntime(2.0f * scene.GetFixedTimestep());
+			const nlohmann::json time = CallValue("TestPlugin.Time");
+			CHECK(time["FixedDeltaTime"].get<double>() == doctest::Approx(scene.GetFixedTimestep()));
+			scene.OnRuntimeStop();
+
+			const std::vector<std::string> expected = { "OnLoad", "OnSceneStart", "OnFixedUpdate", "OnUpdate", "OnFixedUpdate", "OnUpdate", "OnFixedUpdate", "OnUpdate", "OnFixedUpdate", "OnFixedUpdate", "OnUpdate", "OnSceneStop" };
+			CHECK(Events() == expected);
+
+			// A plugin unloaded while its scene plays gets OnSceneStop first.
+			Scene playing("Playing");
+			playing.OnRuntimeStart();
+			StepFrames(playing, 1);
+			CHECK(plugin.Unload());
+			playing.OnRuntimeStop();
+			CHECK(log.Contains({ "[TestPlugin] OnUnload" }));
+		}
+
+		TEST_CASE("DotNet: a plugin loaded while a scene plays joins it")
+		{
+			Scene scene("AlreadyPlaying");
+			scene.OnRuntimeStart();
+			StepFrames(scene, 1);
+			ScopedTestPlugin plugin;
+			StepFrames(scene, 1);
+			scene.OnRuntimeStop();
+			CHECK(Events() == std::vector<std::string>{ "OnLoad", "OnSceneStart", "OnFixedUpdate", "OnUpdate", "OnSceneStop" });
+		}
+
+		TEST_CASE("DotNet: plugin exceptions are contained and logged with the plugin's name")
+		{
+			ScriptLogCapture log;
+			{
+				ScopedTestPlugin plugin;
+				CallValue("TestPlugin.ThrowIn", nlohmann::json::array({ "OnUpdate" }));
+				Scene scene("Faulty");
+				scene.OnRuntimeStart();
+				StepFrames(scene, 3);
+				scene.OnRuntimeStop();
+				CHECK(log.Contains({ "Plugin 'TestPlugin' (TestPlugin.MainPlugin): OnUpdate threw System.InvalidOperationException: TestPlugin failed in OnUpdate on purpose", "disabled until the plugin is reloaded" }));
+				// The instance is disabled after the first failure: no further scene callbacks.
+				CHECK(Events() == std::vector<std::string>{ "OnLoad", "OnSceneStart", "OnFixedUpdate", "OnUpdate" });
+
+				const PluginCallResult failed = Call("TestPlugin.Fail");
+				CHECK_FALSE(failed.Succeeded);
+				CHECK(failed.ExceptionType == "InvalidOperationException");
+				CHECK(failed.Error == "TestPlugin.Fail was called");
+				CHECK(log.Contains({ "Plugin 'TestPlugin': 'TestPlugin.Fail' threw System.InvalidOperationException: TestPlugin.Fail was called" }));
+
+				const PluginCallResult unrepresentable = Call("TestPlugin.BadResult");
+				CHECK_FALSE(unrepresentable.Succeeded);
+				CHECK(unrepresentable.Error.find("cannot be converted to JSON") != std::string::npos);
+
+				const PluginCallResult missingArgument = Call("TestPlugin.Add", nlohmann::json::array({ 1 }));
+				CHECK_FALSE(missingArgument.Succeeded);
+				CHECK(missingArgument.ExceptionType == "IndexOutOfRangeException");
+
+				const nlohmann::json worker = CallValue("TestPlugin.BackgroundThread");
+				CHECK(worker["Error"].get<std::string>().find("must be used on the main thread") != std::string::npos);
+				CHECK(log.Contains({ "logged from a worker thread" }));
+
+				// Everything still works.
+				CHECK(CallValue("TestPlugin.Add", nlohmann::json::array({ 2, 3 })).get<double>() == doctest::Approx(5.0));
+			}
+
+			// A failing OnLoad fails the load and drops what the plugin registered.
+			ScopedEditScene scene;
+			scene.Get().CreateEntity("TestPlugin.FailOnLoad");
+			Result<int32_t> loaded = PluginManager::LoadAssembly(DotNetTestEnvironment::GetTestPluginPath(), "TestPlugin");
+			REQUIRE(loaded.IsError());
+			CHECK(loaded.GetError().find("Plugin 'TestPlugin': TestPlugin.MainPlugin.OnLoad threw System.InvalidOperationException: OnLoad failed on purpose") != std::string::npos);
+			CHECK_FALSE(PluginManager::GetRegistry().FindScriptFunction("TestPlugin.Doomed"));
+			CHECK_FALSE(PluginManager::HasLoadedPlugins());
+			CHECK(log.Count("still referenced") == 0);
+		}
+
+		TEST_CASE("DotNet: editor commands and script functions round-trip JSON")
+		{
+			ScopedEditScene scene;
+			ScopedTestPlugin plugin;
+			const PluginRegistry& registry = PluginManager::GetRegistry();
+
+			const PluginRegistryEntry* spawn = registry.FindEditorCommand("plugin.testPlugin.spawn");
+			REQUIRE(spawn);
+			CHECK(spawn->LocalName == "spawn");
+			CHECK(spawn->PluginName == "TestPlugin");
+			CHECK(spawn->Description == "Creates an entity, optionally at a position.");
+			CHECK(spawn->ParameterSchema["required"] == nlohmann::json::array({ "name" }));
+			const PluginRegistryEntry* describe = registry.FindEditorCommand("plugin.testPlugin.describe");
+			REQUIRE(describe);
+			CHECK(describe->ParameterSchema["type"] == "object");
+
+			const PluginCallResult spawned = registry.InvokeEditorCommand("plugin.testPlugin.spawn", nlohmann::json::parse(R"({"name": "Spawned", "position": [1, 2, 3]})"));
+			REQUIRE_MESSAGE(spawned.Succeeded, spawned.Error);
+			Entity entity = scene.Get().FindEntityByName("Spawned");
+			REQUIRE(entity);
+			CHECK(spawned.Value["Id"] == std::to_string(static_cast<uint64_t>(entity.GetUUID())));
+			CHECK(entity.GetTransform().Translation == glm::vec3(1.0f, 2.0f, 3.0f));
+
+			const PluginCallResult invalid = registry.InvokeEditorCommand("plugin.testPlugin.spawn", nlohmann::json::object());
+			CHECK_FALSE(invalid.Succeeded);
+			CHECK(invalid.ExceptionType == "KeyNotFoundException");
+			CHECK(registry.InvokeEditorCommand("plugin.testPlugin.describe", nullptr).Value["Name"] == "TestPlugin");
+
+			const nlohmann::json arguments = nlohmann::json::parse(R"([1, 2.5, "text", true, null, {"a": [1, {"b": false}]}])");
+			CHECK(CallValue("TestPlugin.Echo", arguments) == arguments);
+
+			// Key mirrors KeyCodes.h.
+			const nlohmann::json keys = CallValue("TestPlugin.KeyCodes");
+			CHECK(keys.size() == std::size(AllKeyCodes));
+			for (const KeyCode key : AllKeyCodes)
+			{
+				const std::string name(KeyCodeToString(key));
+				INFO("Key " << name);
+				REQUIRE(keys.contains(name));
+				CHECK(keys[name].get<int>() == static_cast<int>(key));
+			}
+
+			// Registering from a handler; names are unique.
+			CallValue("TestPlugin.RegisterLate");
+			CHECK(registry.FindScriptFunction("TestPlugin.Late"));
+			const PluginCallResult twice = Call("TestPlugin.RegisterLate");
+			CHECK_FALSE(twice.Succeeded);
+			CHECK(twice.Error.find("already registered by plugin 'TestPlugin'") != std::string::npos);
+		}
+
+		TEST_CASE("DotNet: Lua scripts call plugin functions with Plugins.Call")
+		{
+			ScopedTestPlugin plugin;
+			ScriptingFixture fixture;
+			fixture.Start();
+			CHECK(fixture.Run("return Plugins.Call('TestPlugin.Add', 2, 3)") == "5");
+			CHECK(fixture.Run("return Plugins.Call('TestPlugin.Add', 0.25, 0.5)") == "0.75");
+			CHECK(fixture.Run("return Plugins.Has('TestPlugin.Echo')") == "true");
+			CHECK(fixture.Run("local r = Plugins.Call('TestPlugin.Echo', {a = 1, b = {2, 3}}, 'x', Vec3(1, 2, 3)) return r[1].b[2] + r[3][3]") == "6.0");
+			// The plugin acts on the calling script's scene.
+			CHECK(fixture.Run("local e = Scene.CreateEntity('Target') return Plugins.Call('TestPlugin.FindId', 'Target') == e.id") == "true");
+			CHECK(fixture.Run("return Plugins.Call('TestPlugin.FindId', 'Nobody')") == "nil");
+			CHECK(fixture.RunExpectingError("Plugins.Call('TestPlugin.Fail')").find("Plugins.Call('TestPlugin.Fail'): InvalidOperationException: TestPlugin.Fail was called") != std::string::npos);
+
+			// Keys injected into the application's input state.
+			fixture.GetInput().InjectKey(KeyCode::Space, true);
+			fixture.Step(1);
+			CHECK(fixture.Run("return Plugins.Call('TestPlugin.Keys', 'Space').Down") == "true");
+
+			REQUIRE(plugin.Unload());
+			CHECK(fixture.Run("return Plugins.Has('TestPlugin.Echo')") == "false");
+			CHECK(fixture.RunExpectingError("Plugins.Call('TestPlugin.Add', 1, 2)").find("no plugin function is named 'TestPlugin.Add'") != std::string::npos);
+		}
+
+		TEST_CASE("DotNet: Physics.Raycast hits colliders of the playing scene")
+		{
+			ScopedTestPlugin plugin;
+			Scene scene("Raycast");
+			Entity box = scene.CreateEntity("Box");
+			box.AddComponent<BoxColliderComponent>();
+			scene.OnRuntimeStart();
+			StepFrames(scene, 1);
+
+			// Outside a callback the context scene is the most recently started one.
+			const nlohmann::json hit = CallValue("TestPlugin.Raycast", nlohmann::json::parse("[[0, 5, 0], [0, -1, 0], 10]"));
+			const nlohmann::json miss = CallValue("TestPlugin.Raycast", nlohmann::json::parse("[[3, 5, 0], [0, -1, 0], 10]"));
+			scene.OnRuntimeStop();
+			CHECK(miss.is_null());
+			REQUIRE(hit.is_object());
+			CHECK(hit["Entity"] == std::to_string(static_cast<uint64_t>(box.GetUUID())));
+			CHECK(hit["Point"][1].get<double>() == doctest::Approx(0.5).epsilon(1e-4));
+			CHECK(hit["Normal"] == nlohmann::json::parse("[0.0, 1.0, 0.0]"));
+			CHECK(hit["Distance"].get<double>() == doctest::Approx(4.5).epsilon(1e-4));
+		}
+	}
+
+}

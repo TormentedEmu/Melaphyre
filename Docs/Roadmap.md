@@ -8,9 +8,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 0. Bootstrap | Repository + local remote, vendored dependencies, fonts, HDRIs, architecture, AGENTS.md | ✅ |
 | 1. Foundation | CMake build (presets, Dist config, warnings), `Scripts/*.py`, Core (Application, Window, Events, Input with injection, Log + ring buffer, Assert, UUID, FileSystem, Platform services), Reflection (`Value`, registry), all component structs + registration, Scene/Entity (hierarchy, world transforms, systems, copy), YAML scene + prefab serialization, test infrastructure | ✅ |
 | 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | ✅ |
-| 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ⏳ |
-| 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ⏳ |
-| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | 🔄 |
+| 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ✅ |
+| 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | 🔄 FeatureTest, runtime and export done; editor UI in progress on `feature/editor` |
+| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | 🔄 engine hardening, ASan and Linux done; macOS unverified |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ⏳ |
 
 ## Log
@@ -82,6 +82,18 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   found by the new AddressSanitizer build (`MP_ENABLE_ASAN`, `build.py`/`test.py --asan`: every suite
   passes under it on Windows); `test.py` green in Debug, Release and ASan (539 unit, 12 C#, 41 GPU test
   cases, smoke, FeatureTest and its export).
+
+- 2026-12-06 — Linux with the native shader compiler: a clean clone of `main` (4917ee4) on the Linux
+  file system, built with Microsoft's Linux dxc 1.10.2611 (`-DMP_DXC_EXECUTABLE=...`) and GCC 15,
+  passes every `test.py` suite (unit, C#, GPU on lavapipe, smoke, FeatureTest, FeatureTest export,
+  format).
+- 2026-12-06 — Paused with the editor UI (Phase 4) unfinished. `feature/editor` holds the integration
+  commit (component writes through `Scene::SetComponentField`, play-mode script host services, C# plugin
+  commands in the registry, `IViewportService` for `view.*`, `editor.screenshot`) and a merge of `main`;
+  the uncommitted UI work in `.worktrees/editor` (panels, inspector, thumbnails, viewport, tests: not yet
+  reviewed or tested) is copied to the `wip/editor-snapshot` branch. To resume: finish and test it in that
+  worktree, register `build.export`/`build.run` (glue in `Melaphyre-Editor/src/Export/ExportJson.h`),
+  review, merge, re-run Linux, then Phase 6.
 
 ## Known gaps
 

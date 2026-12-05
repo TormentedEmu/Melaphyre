@@ -97,6 +97,9 @@ namespace Melaphyre {
 	{
 		uint64_t VulkanMessages = 0; // validation layer errors, validation/performance warnings
 		uint64_t NvrhiMessages = 0;  // NVRHI warnings and errors (including its validation wrapper)
+		// Vulkan loader warnings and errors: reports on the machine's Vulkan installation (drivers,
+		// implicit layers of other software), not on the engine. Never part of GetTotal().
+		uint64_t LoaderMessages = 0;
 
 		uint64_t GetTotal() const { return VulkanMessages + NvrhiMessages; }
 	};

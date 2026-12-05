@@ -10,7 +10,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | ✅ |
 | 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ⏳ |
 | 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ⏳ |
-| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ⏳ |
+| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | 🔄 |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ⏳ |
 
 ## Log
@@ -82,9 +82,6 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Renderer (RHI), not yet verified: Linux/macOS (MoltenVK portability paths), present modes other
   than FIFO/IMMEDIATE, surface-lost recreation, minimize/restore (the automated window test
   resizes and toggles VSync but cannot minimize), mixed-DPI monitors.
-- Physics integration: the asset system must connect `PhysicsSystem::SetMeshColliderProvider`
-  (mesh colliders report "no mesh data provider" until then) and call
-  `PhysicsSystem::InvalidateMeshCollider` when a mesh is reloaded.
 - Physics: `EngineSpecification::PhysicsWorkerThreads` has no `--physics-threads` command-line
   option yet (needs `ParseApplicationCommandLine` / the apps).
 - Physics: there is no `Time::IsInFixedUpdate()`; `CharacterController.Move` without a `deltaTime`
@@ -103,13 +100,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets: model instances are plain entities (no prefab-like link to their model for apply/revert);
   "Extract Material" (writing `MaterialRemaps`) waits for the editor command layer.
 - Assets: plugin assemblies are a placeholder type (memory assets created by code): C# plugins live in
-  the project's `Plugins/` folder, outside the asset database; the `AudioClip` importer belongs to the
-  Audio module.
+  the project's `Plugins/` folder, outside the asset database.
 - Assets: moves made outside the editor without the `.meta` are matched by content hash only for files
   the asset database has hashed (all registered files after a scan).
-- Scripting: `Plugins.Call` (C# bridge), the edit-mode `lua.exec` context, `LogEntry` source
-  locations for click-to-open, and the project settings feeding `ScriptSettings` are Phase 3
-  integration work.
+- Scripting: `LogEntry` records no source location (script file and line) for click-to-open in a
+  console; the project settings do not feed `ScriptSettings` (memory and instruction budgets are
+  the engine defaults).
 - Scripting hosts: the editor's Play mode must implement `ScriptEngine`'s host services (the runtime
   player does): `SetQuitHandler` (stop Play), `SetScreenSize` (Game-view pixels, with
   `Input.mousePosition` in the same view pixels), `SetCursorHandler`, `SetSceneLoadHandler` (switch
@@ -125,14 +121,6 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Scene: `Scene::SetComponentField` notifies systems (`ISceneSystem::OnComponentChanged`), but the
   editor and remote control still need to use it, and code that writes component structs directly
   does not notify; physics keeps polling fields (see above).
-- Scripting: `Time.unscaledTime`/`unscaledDeltaTime` are derived from the scaled step, so they stop
-  while `Time.timeScale` is 0; `Scene` should report the raw frame time to systems.
-- Scripting: component field writes from Lua go through `FieldInfo::Set` but raise no scene change
-  notification (the scene has no shared "set field" path yet); systems must re-read fields.
-- Scripting: `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`, `Scene.Load`
-  bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
-  the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
-  settings feeding `ScriptSettings` are Phase 3 integration work.
 - C# plugins: the command layer must mirror `PluginManager::GetRegistry()` editor commands into its
   `CommandRegistry` (watch `GetRevision()`, wrap them in a scene-snapshot undo transaction, validate
   params against `ParameterSchema`, which the registry only checks to be an object schema).

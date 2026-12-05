@@ -8,6 +8,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
 #include <fstream>
 #include <time.h>
 #include <unistd.h>
@@ -146,6 +147,43 @@ namespace Melaphyre {
 	{
 		std::signal(SIGABRT, SIG_DFL);
 		std::abort();
+	}
+
+	Result<Platform::SharedLibraryHandle> Platform::LoadSharedLibrary(const std::filesystem::path& path)
+	{
+		if (path.empty())
+			return Error("Cannot load a shared library: no path was given");
+
+		std::filesystem::path resolved = path;
+		if (path.has_parent_path())
+		{
+			std::error_code error;
+			resolved = std::filesystem::absolute(path, error);
+			if (error)
+				return Error("Cannot load '{}': {}", path, error.message());
+		}
+		// dlerror() reports the last failure of this thread; clear any older one first.
+		dlerror();
+		void* library = dlopen(resolved.c_str(), RTLD_NOW | RTLD_LOCAL);
+		if (!library)
+		{
+			const char* reason = dlerror();
+			return Error("Cannot load '{}': {}", path, reason ? reason : "unknown error");
+		}
+		return library;
+	}
+
+	void* Platform::GetSymbol(SharedLibraryHandle library, const char* name)
+	{
+		if (!library || !name)
+			return nullptr;
+		return dlsym(library, name);
+	}
+
+	void Platform::FreeSharedLibrary(SharedLibraryHandle library)
+	{
+		if (library)
+			dlclose(library);
 	}
 
 }

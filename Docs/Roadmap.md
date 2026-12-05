@@ -32,6 +32,14 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 - 2026-12-05 — Phase 2: Vulkan device + ImGui, asset database and importers, Jolt physics, miniaudio audio and the Lua core merged and wired together (asset-backed clips, mesh colliders and scripts; physics contacts reach Lua callbacks); 386 unit and 21 GPU test cases green in Debug and Release.
 
+- 2026-12-05 — Phase 3 C# plugins (`feature/csharp`): .NET host (static nethost → hostfxr, versioned
+  blittable interop tables), `Melaphyre.ScriptCore` (Plugin lifecycle, Log, Scene/Entity/ComponentProxy
+  over reflection JSON, Input + Key, Time, Physics.Raycast, editor commands, script functions),
+  collectible per-plugin load contexts with verified unload, `PluginManager` (discover, `dotnet build`,
+  load, hot reload keeping the last good build), `PluginSystem`, the `PluginRegistry` for the command
+  layer, Lua `Plugins.Call`/`Plugins.Has`, the plugin template, and the `Plugins` + `DotNet` test suites
+  (the latter skipped without .NET).
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -48,8 +56,6 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Renderer (RHI), not yet verified: Linux/macOS (MoltenVK portability paths), present modes other
   than FIFO/IMMEDIATE, surface-lost recreation, minimize/restore (the automated window test
   resizes and toggles VSync but cannot minimize), mixed-DPI monitors.
-- `Docs/Design/CSharpPlugins.md` is missing (the research run was cut short); write it before the C#
-  plugin work starts.
 - Physics integration: the asset system must connect `PhysicsSystem::SetMeshColliderProvider`
   (mesh colliders report "no mesh data provider" until then) and call
   `PhysicsSystem::InvalidateMeshCollider` when a mesh is reloaded.
@@ -70,15 +76,30 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   glTF are not supported (ignored or reported).
 - Assets: model instances are plain entities (no prefab-like link to their model for apply/revert);
   "Extract Material" (writing `MaterialRemaps`) waits for the editor command layer.
-- Assets: plugin assemblies are a placeholder type (memory assets created by code) until the C# plugin
-  system defines how it registers them; the `AudioClip` importer belongs to the Audio module.
+- Assets: plugin assemblies are a placeholder type (memory assets created by code): C# plugins live in
+  the project's `Plugins/` folder, outside the asset database; the `AudioClip` importer belongs to the
+  Audio module.
 - Assets: moves made outside the editor without the `.meta` are matched by content hash only for files
   the asset database has hashed (all registered files after a scan).
 - Scripting: `Time.unscaledTime`/`unscaledDeltaTime` are derived from the scaled step, so they stop
   while `Time.timeScale` is 0; `Scene` should report the raw frame time to systems.
 - Scripting: component field writes from Lua go through `FieldInfo::Set` but raise no scene change
   notification (the scene has no shared "set field" path yet); systems must re-read fields.
-- Scripting: `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`, `Scene.Load`,
-  `Plugins.Call` bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
+- Scripting: `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`, `Scene.Load`
+  bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
   the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
   settings feeding `ScriptSettings` are Phase 3 integration work.
+- C# plugins: the command layer must mirror `PluginManager::GetRegistry()` editor commands into its
+  `CommandRegistry` (watch `GetRevision()`, wrap them in a scene-snapshot undo transaction, validate
+  params against `ParameterSchema`, which the registry only checks to be an object schema).
+- C# plugins: export must copy `DotNet/` and `Library/Plugins/*` into the game (framework-dependent);
+  self-contained deployment (bundling the runtime, app-local hostfxr) is not supported.
+- C# plugins: `dotnet build` runs synchronously on the main thread (the editor stalls while a changed
+  plugin builds); builds need the .NET SDK 10+ (net10.0), so .NET 8/9 runtimes cannot run plugins.
+- C# plugins: Linux/macOS host-pack detection and static `libnethost.a` are compiled only on Windows so
+  far; macOS with Homebrew may need `DOTNET_ROOT` [unverified]; Windows host packs before 11 use
+  `nethost.dll` (that path is not exercised on this machine, which has pack 11).
+- C# plugins: the managed API has no mouse/gamepad input, audio, camera, assets, `Scene.Load`, local
+  transforms, scale, hierarchy queries or messages to Lua behaviours yet; with several scenes playing at
+  once, plugins get every scene's callbacks without knowing which (the context scene tells native
+  calls); a plugin's native dependencies load from their path and stay locked during a rebuild.

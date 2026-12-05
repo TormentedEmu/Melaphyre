@@ -38,7 +38,9 @@ python Scripts/test.py --windowed               # also open windows (windowed ap
 python Scripts/test.py --list                   # list test cases
 ```
 
-Suites: doctest unit tests (`Melaphyre-Tests`, without the GPU suite), GPU tests
+Suites: doctest unit tests (`Melaphyre-Tests`, without the GPU and DotNet suites), C# plugin tests
+(`--test-suite=DotNet*`: one .NET runtime per process; SKIP when the build has no .NET support, see the
+`csharp-plugins` skill), GPU tests
 (`--test-suite=GPU*`: one headless Vulkan device with validation and synchronization validation;
 reported as SKIP when the machine has no Vulkan device, FAIL when the validation layer is missing
 or `MP_GPU_TESTS=require` is set), executable smoke tests (`--headless --frames 5` for the runtime

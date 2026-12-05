@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The plugin the C# plugin tests (Melaphyre-Tests/src/Plugins) load. CMake builds it into
+    <bin>/<Config>/TestPlugins/TestPlugin/ with MelaphyreDotNetDirectory set to <bin>/<Config>/DotNet.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The engine provides Melaphyre.ScriptCore at run time: never copy it next to the plugin. -->
+    <Reference Include="Melaphyre.ScriptCore">
+      <HintPath>$(MelaphyreDotNetDirectory)/Melaphyre.ScriptCore.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

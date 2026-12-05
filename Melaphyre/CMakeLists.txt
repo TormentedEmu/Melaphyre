@@ -62,6 +62,13 @@ target_link_libraries(Melaphyre
 		miniaudio
 		mikktspace)
 
+# C# plugins (Plugins/DotNetHost.cpp): nethost finds the .NET runtime. MP_HAS_DOTNET is public so the
+# tests and applications know whether plugins can run.
+if(MP_DOTNET_ENABLED)
+	target_compile_definitions(Melaphyre PUBLIC MP_HAS_DOTNET=1)
+	target_link_libraries(Melaphyre PRIVATE Melaphyre::NetHost)
+endif()
+
 if(WIN32)
 	# Winsock (TcpListener/TcpStream) and the shell (RevealInFileBrowser, OpenURL).
 	target_link_libraries(Melaphyre PRIVATE ws2_32 shell32 ole32)

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A Melaphyre C# plugin (see the csharp-plugins skill). Keep it in the project's Plugins/MyPlugin/
+    folder: the editor builds it with `dotnet build` and loads MyPlugin.dll; the plugin is named after
+    this file, so keep the assembly name.
+
+    Melaphyre.ScriptCore.dll comes from the engine: the editor passes its folder as
+    MelaphyreDotNetDirectory. For IDE builds, set the MELAPHYRE_DOTNET_DIR environment variable to the
+    engine's DotNet folder (next to Melaphyre-Editor).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- A library the engine loads at run time: copies NuGet dependencies and writes the .deps.json. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <MelaphyreDotNetDirectory Condition="'$(MelaphyreDotNetDirectory)' == ''">$(MELAPHYRE_DOTNET_DIR)</MelaphyreDotNetDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The engine provides Melaphyre.ScriptCore at run time: never copy it next to the plugin. -->
+    <Reference Include="Melaphyre.ScriptCore">
+      <HintPath>$(MelaphyreDotNetDirectory)/Melaphyre.ScriptCore.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="MelaphyreCheckScriptCore" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(MelaphyreDotNetDirectory)/Melaphyre.ScriptCore.dll')">
+    <Error Text="Melaphyre.ScriptCore.dll was not found in '$(MelaphyreDotNetDirectory)'. Build the plugin from the editor, or set MELAPHYRE_DOTNET_DIR to the engine's DotNet folder." />
+  </Target>
+
+</Project>

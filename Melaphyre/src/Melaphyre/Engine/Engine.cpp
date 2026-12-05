@@ -14,6 +14,7 @@
 #include "Melaphyre/Physics/PhysicsAssets.h"
 #include "Melaphyre/Physics/PhysicsMethods.h"
 #include "Melaphyre/Physics/PhysicsSystem.h"
+#include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Scene/ComponentRegistration.h"
@@ -76,6 +77,13 @@ namespace Melaphyre {
 			if (!s_GraphicsDevice)
 				return "off";
 			return s_GraphicsDevice->IsHeadless() ? "headless" : "windowed";
+		}
+
+		AssetDatabaseMode ResolveAssetMode(const std::filesystem::path& projectDirectory)
+		{
+			if (s_Specification.Assets != AssetDatabaseMode::Auto)
+				return s_Specification.Assets;
+			return FileSystem::Exists(projectDirectory / RuntimeAssetManager::RegistryFileName) ? AssetDatabaseMode::Runtime : AssetDatabaseMode::Editor;
 		}
 
 		// Every layer that owned GPU resources has been detached (the engine layer detaches last).
@@ -146,9 +154,18 @@ namespace Melaphyre {
 		if (Result<void> assets = OpenProjectAssets(); assets.IsError())
 			return Error("the project's assets could not be opened: {}", assets.GetError());
 
+		// C# plugins after everything they may use. The Plugins Lua module and scene system exist in
+		// every run (the API does not depend on .NET); plugin failures are logged, never fatal.
+		PluginManagerSpecification plugins;
+		const Ref<Project>& project = Project::GetActive();
+		plugins.ProjectPlugins = specification.Plugins;
+		plugins.BuildFromSource = !project || ResolveAssetMode(project->GetProjectDirectory()) == AssetDatabaseMode::Editor;
+		PluginManager::Initialize(plugins);
+		PluginManager::LoadProjectPlugins();
+
 		s_Initialized = true;
 		const std::string_view graphics = GetGraphicsMode();
-		MP_CORE_INFO("Engine initialized (headless: {}, graphics: {}, audio: {}, physics: {}, scripting: {})", specification.Headless, graphics, specification.Audio, specification.Physics, specification.Scripting);
+		MP_CORE_INFO("Engine initialized (headless: {}, graphics: {}, audio: {}, physics: {}, scripting: {}, plugins: {})", specification.Headless, graphics, specification.Audio, specification.Physics, specification.Scripting, specification.Plugins);
 		return {};
 	}
 
@@ -158,6 +175,7 @@ namespace Melaphyre {
 			return;
 
 		// Modules shut down here, in reverse order of initialization.
+		PluginManager::Shutdown();
 		AssetManager::SetActive(nullptr);
 		ScriptEngine::SetAssetProvider(nullptr);
 		s_ScriptAssets.reset();
@@ -201,11 +219,7 @@ namespace Melaphyre {
 		}
 
 		const std::filesystem::path directory = project->GetProjectDirectory();
-		AssetDatabaseMode mode = s_Specification.Assets;
-		if (mode == AssetDatabaseMode::Auto)
-			mode = FileSystem::Exists(directory / RuntimeAssetManager::RegistryFileName) ? AssetDatabaseMode::Runtime : AssetDatabaseMode::Editor;
-
-		if (mode == AssetDatabaseMode::Runtime)
+		if (ResolveAssetMode(directory) == AssetDatabaseMode::Runtime)
 		{
 			Result<Ref<RuntimeAssetManager>> manager = RuntimeAssetManager::Open(directory);
 			if (manager.IsError())
@@ -248,6 +262,7 @@ namespace Melaphyre {
 			return;
 		AudioEngine::Update(timestep);
 		AssetManager::Update();
+		PluginManager::Update();
 	}
 
 	void EngineLayer::OnDetach()

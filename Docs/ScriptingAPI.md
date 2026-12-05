@@ -832,4 +832,13 @@ Strings, numbers and booleans that persist between runs, per project (Unity's Pl
 | `DeleteAll` | function | `Prefs.DeleteAll()` | Removes every stored value. |
 | `Save` | function | `Prefs.Save()` | Writes the values to disk now. |
 
+### Plugins (namespace)
+
+Functions of C# plugins (registered with ScriptBridge.Register in a plugin's OnLoad).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `Call` | function | `Plugins.Call(name: string, ...: any): any` | Calls the plugin function name with the arguments (numbers, strings, booleans, tables, vectors, entities) and returns its result; raises when no plugin registered name or the function fails. |
+| `Has` | function | `Plugins.Has(name: string): boolean` | True when a loaded plugin registered a function called name. |
+
 <!-- END GENERATED API -->

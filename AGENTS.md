@@ -26,7 +26,7 @@ every human and AI developer. Read it fully before changing anything.
 ## Build and test
 
 Prerequisites: CMake ≥ 3.28, Python ≥ 3.10, a C++20 compiler (MSVC 2022+/GCC 13+/Clang 17+),
-the Vulkan SDK (dxc, validation layers). Optional: .NET SDK 8+ (C# plugins).
+the Vulkan SDK (dxc, validation layers). Optional: .NET SDK 10+ (C# plugins).
 
 ```sh
 python Scripts/build.py                          # configure (first time) + build Debug
@@ -227,7 +227,7 @@ changes.
 | `physics` | change the Jolt physics module; deterministic physics tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
-| `csharp-plugins` | write, build and debug C# plugins |
+| `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |
 | `export-game` | produce and verify a distributable build |
 
 ## Known gotchas
@@ -351,3 +351,19 @@ changes.
   bound separately.
 - **Euler angles have a singularity at ±90° about Y** (`Quat.Euler(0, 90, 0).eulerAngles` is
   `(-180, 90, 180)`, the same rotation): compare rotations (`Quat.Angle`), not Euler triples.
+- **Collectible plugin contexts are pinned by framework caches**: System.Text.Json keeps reflection
+  accessors of every type it serialized (also with default options), so an unloaded plugin stayed in
+  memory. `PluginLoader` calls the framework's `MetadataUpdateHandler` `ClearCache` methods before
+  waiting, and each plugin owns its `JsonSerializerOptions`.
+- **An exception keeps its plugin alive while it is reachable**: its stack trace references the
+  plugin's methods. Waiting for a failed load's context inside the `catch` never succeeded; capture the
+  message in a `NoInlining` method and wait after it returned.
+- **`libnethost.lib` before .NET 11 cannot link into /MD builds** (C++ with
+  `/FAILIFMISMATCH:RuntimeLibrary=MT_StaticRelease`); 11+ is C but names `LIBCMT` and exports
+  `get_hostfxr_path` (every executable got a `.lib`/`.exp`). `cmake/MelaphyreDotNet.cmake` links 11+
+  statically with `/NODEFAULTLIB:LIBCMT /NOIMPLIB /NOEXP` and older packs through `nethost.dll`.
+- **`dotnet build` under Ninja**: build servers outlive the build and keep the output pipe open; pass
+  `--disable-build-servers`. `--artifacts-path` keeps `obj/` out of the source tree.
+- **Lua C functions start with only `LUA_MINSTACK` (20) stack slots**: converting deeply nested tables
+  with `LuaValue::ToValue`/`Push` overflowed it (an api_check abort in Debug, memory corruption in
+  Release). Call `luaL_checkstack` before converting arbitrary values (`Plugins.Call` reserves 256).

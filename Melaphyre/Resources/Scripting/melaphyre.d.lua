@@ -1369,3 +1369,18 @@ function Prefs.DeleteAll() end
 
 ---Writes the values to disk now.
 function Prefs.Save() end
+
+---Functions of C# plugins (registered with ScriptBridge.Register in a plugin's OnLoad).
+---@class PluginsNamespace
+Plugins = {}
+
+---Calls the plugin function name with the arguments (numbers, strings, booleans, tables, vectors, entities) and returns its result; raises when no plugin registered name or the function fails.
+---@param name string
+---@param ... any
+---@return any
+function Plugins.Call(name, ...) end
+
+---True when a loaded plugin registered a function called name.
+---@param name string
+---@return boolean
+function Plugins.Has(name) end

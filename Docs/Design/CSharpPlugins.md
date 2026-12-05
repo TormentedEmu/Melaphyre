@@ -187,3 +187,37 @@ When `MP_DOTNET_ENABLED` (otherwise reported as skipped, never passed):
   tables: all handler tables must be cleared before `Unload()`.
 - `UnmanagedCallersOnly` methods cannot be called from managed code: keep thin wrappers.
 - The runtime cannot be restarted in-process: tests share one host for the whole test run.
+
+## 9. As implemented (2026-12-05, `feature/csharp`)
+
+Verified on Windows (SDK 11.0.100, host pack 11.0.0, runtime 11.0.0 through `LatestMajor`). Changes
+against the sections above, with the reason:
+
+- **SDK 10+** (not 8+): ScriptCore targets `net10.0`. Host packs: newest release first; on Windows packs
+  before 11 ship a static-CRT C++ `libnethost.lib` that cannot link into `/MD` builds, so they use
+  `nethost.lib` + `nethost.dll` (copied next to the binaries); 11+ link statically with
+  `/NODEFAULTLIB:LIBCMT /NOIMPLIB /NOEXP` (AGENTS.md gotchas).
+- **The runtime starts on demand** (the first plugin load), not in `Engine::Initialize`: projects without
+  plugins pay nothing. The Lua `Plugins` module, the `PluginSystem` and the `PluginRegistry` always exist,
+  so the scripting API is the same with and without .NET.
+- **ABI** (`InteropVersion` 1): `CreateEntity`, `Add/RemoveComponent` and the registration functions take
+  an error writer; `RegisterEditorCommand`/`RegisterScriptFunction` take the plugin ID and
+  `RegisterScriptFunction` a description; `UnregisterPlugin` was added. `ManagedApi::LoadPlugin` receives
+  the ID chosen by the engine (registrations made during `OnLoad` need it) and returns 1/0;
+  `UnloadPlugin(id)` reports whether the context was collected; `InvokeHandler` writes
+  `{"exception", "message"}` on failure so the command layer can fill `PluginError`.
+- **Editor command names**: plugins register an action (`bake`); the registry names the command
+  `plugin.<plugin>.<action>` (RemoteControl.md §2.3) with a sanitized, lower-camel plugin segment.
+- **Context scene** (`PluginManager::GetContextScene`): the scene of the running callback, else the most
+  recently started playing scene, else the edit scene; `Plugins.Call` scopes it to the script's scene.
+- **Faults**: an exception in `OnSceneStart`/`OnUpdate`/`OnFixedUpdate` disables the instance's scene
+  callbacks until reload (like faulted Lua behaviours) instead of repeating every frame.
+- **Unload**: assemblies load from memory (rebuilds can overwrite them); before the `WeakReference` loop
+  the loader calls the framework's `MetadataUpdateHandler` `ClearCache` methods, because
+  System.Text.Json's accessor cache otherwise pinned every plugin whose types it had serialized.
+- **Builds** use `--artifacts-path Library/PluginBuild/<Name>` and `--disable-build-servers`; a changed
+  plugin is rebuilt before the old one unloads, so a failed build keeps the old version running.
+- **Tests**: suite `Plugins` (registry, Lua marshalling with native handlers, NativeApi input validation,
+  discovery, template, shared libraries; no runtime) runs with the unit tests; suite `DotNet` (one runtime
+  per process, started by `TestMain`) runs as "C# plugin tests" in `Scripts/test.py` and CTest and is
+  reported as skipped in builds without .NET support.

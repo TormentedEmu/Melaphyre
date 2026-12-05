@@ -57,10 +57,12 @@ namespace Melaphyre {
 		glm::quat m_RotationHintSource = glm::quat(1.0f, 0.0f, 0.0f, 0.0f); // Rotation the hint describes
 	};
 
-	// The cached world matrix (runtime only, recomputed by Scene::UpdateWorldTransforms()).
+	// The cached world matrix (runtime only, recomputed by Scene::UpdateWorldTransforms()) and the
+	// active-in-hierarchy state the scene last reported (ISceneSystem::OnEntityActiveChanged).
 	struct WorldTransformComponent
 	{
 		glm::mat4 Matrix = glm::mat4(1.0f);
+		bool ActiveInHierarchy = true;
 	};
 
 	// --- Rendering ------------------------------------------------------------------------------

@@ -50,6 +50,18 @@ namespace Melaphyre {
 			return { entity1, entity2 };
 		}
 
+		// Removes `value` from the set stored under `key`, and the set once it is empty.
+		template<typename Index, typename Key, typename Value>
+		void EraseFromIndex(Index& index, const Key& key, const Value& value)
+		{
+			auto it = index.find(key);
+			if (it == index.end())
+				return;
+			it->second.erase(value);
+			if (it->second.empty())
+				index.erase(it);
+		}
+
 	}
 
 	ContactEventMask JoltScene::GetEventMask(UUID entity) const
@@ -146,7 +158,10 @@ namespace Melaphyre {
 				if (lost)
 				{
 					QueueEvent(key, pair, ContactPhase::Exit, 0.0f, Events);
-					it = Pairs.erase(it);
+					// Erasing another element keeps `it` valid.
+					const PairKey erased = key;
+					++it;
+					ErasePair(erased);
 					continue;
 				}
 			}
@@ -200,15 +215,14 @@ namespace Melaphyre {
 		pairKey.A = swapped ? entity2 : entity1;
 		pairKey.B = swapped ? entity1 : entity2;
 		pairKey.Trigger = contact.IsTrigger;
-		SubShapeContacts.emplace(key, pairKey);
+		AddSubShapeContact(key, pairKey);
 
-		PairState& pair = Pairs[pairKey];
+		PairState& pair = FindOrAddPair(pairKey);
 		pair.Count++;
 		pair.Touched = true;
 		pair.TriggerA = swapped ? contact.Trigger2 : contact.Trigger1;
 		pair.TriggerB = swapped ? contact.Trigger1 : contact.Trigger2;
-		pair.BodyA = swapped ? contact.Body2 : contact.Body1;
-		pair.BodyB = swapped ? contact.Body1 : contact.Body2;
+		SetPairBodies(pairKey, pair, swapped ? contact.Body2 : contact.Body1, swapped ? contact.Body1 : contact.Body2);
 		pair.BodyEntityA = swapped ? contact.Record2->Record->Owner : contact.Record1->Record->Owner;
 		pair.BodyEntityB = swapped ? contact.Record1->Record->Owner : contact.Record2->Record->Owner;
 		pair.Point = contact.Point;
@@ -235,7 +249,7 @@ namespace Melaphyre {
 		if (known == SubShapeContacts.end())
 			return;
 		const PairKey pairKey = known->second;
-		SubShapeContacts.erase(known);
+		EraseSubShapeContact(key);
 		auto pairIt = Pairs.find(pairKey);
 		if (pairIt == Pairs.end())
 			return;
@@ -252,30 +266,37 @@ namespace Melaphyre {
 			return;
 		}
 		QueueEvent(pairKey, pair, ContactPhase::Exit, 0.0f, Events);
-		Pairs.erase(pairIt);
+		ErasePair(pairKey);
 	}
 
 	std::vector<PairKey> JoltScene::DetachContactsOfBody(uint32_t bodyKey)
 	{
 		std::vector<PairKey> affected;
-		for (auto it = SubShapeContacts.begin(); it != SubShapeContacts.end();)
+		if (auto contacts = ContactsOfBody.find(bodyKey); contacts != ContactsOfBody.end())
 		{
-			if (it->first.Body1 != bodyKey && it->first.Body2 != bodyKey)
+			// Erasing edits the index: take the body's contacts out first.
+			const std::vector<SubShapeKey> keys(contacts->second.begin(), contacts->second.end());
+			for (const SubShapeKey& key : keys)
 			{
-				++it;
-				continue;
+				auto known = SubShapeContacts.find(key);
+				if (known == SubShapeContacts.end())
+					continue;
+				const PairKey pairKey = known->second;
+				// A pair can also touch through another body of the same entities (a static entity's
+				// solid and trigger bodies): only this body's contacts are taken away.
+				if (auto pair = Pairs.find(pairKey); pair != Pairs.end() && pair->second.Count > 0)
+					pair->second.Count--;
+				affected.push_back(pairKey);
+				EraseSubShapeContact(key);
 			}
-			// A pair can also touch through another body of the same entities (a static entity's
-			// solid and trigger bodies): only this body's contacts are taken away.
-			if (auto pair = Pairs.find(it->second); pair != Pairs.end() && pair->second.Count > 0)
-				pair->second.Count--;
-			affected.push_back(it->second);
-			it = SubShapeContacts.erase(it);
 		}
-		for (const auto& [key, pair] : Pairs)
+		if (auto pairs = PairsOfBody.find(bodyKey); pairs != PairsOfBody.end())
 		{
-			if (pair.Count == 0 && (pair.BodyA == bodyKey || pair.BodyB == bodyKey))
-				affected.push_back(key);
+			for (const PairKey& key : pairs->second)
+			{
+				if (auto pair = Pairs.find(key); pair != Pairs.end() && pair->second.Count == 0)
+					affected.push_back(key);
+			}
 		}
 		std::sort(affected.begin(), affected.end(), PairKeyLess);
 		affected.erase(std::unique(affected.begin(), affected.end()), affected.end());
@@ -293,27 +314,32 @@ namespace Melaphyre {
 				continue;
 			// Deviation from Unity (which stays silent): the surviving side hears that the contact ended.
 			QueueEvent(key, it->second, ContactPhase::Exit, 0.0f, out);
-			Pairs.erase(it);
+			ErasePair(key);
 		}
 	}
 
 	void JoltScene::RemovePairsOfEntity(UUID entity, std::vector<QueuedContactEvent>& out)
 	{
-		std::vector<PairKey> removed;
-		for (const auto& [key, pair] : Pairs)
-		{
-			if (key.A == entity || key.B == entity)
-				removed.push_back(key);
-		}
-		if (removed.empty())
+		auto pairs = PairsOfEntity.find(entity);
+		if (pairs == PairsOfEntity.end())
 			return;
+		std::vector<PairKey> removed(pairs->second.begin(), pairs->second.end());
 		std::sort(removed.begin(), removed.end(), PairKeyLess);
 		for (const PairKey& key : removed)
 		{
-			QueueEvent(key, Pairs.at(key), ContactPhase::Exit, 0.0f, out);
-			Pairs.erase(key);
+			auto pair = Pairs.find(key);
+			if (pair == Pairs.end())
+				continue;
+			QueueEvent(key, pair->second, ContactPhase::Exit, 0.0f, out);
+			// The pair's sub-shape contacts go with it.
+			if (auto contacts = ContactsOfPair.find(key); contacts != ContactsOfPair.end())
+			{
+				const std::vector<SubShapeKey> keys(contacts->second.begin(), contacts->second.end());
+				for (const SubShapeKey& contact : keys)
+					EraseSubShapeContact(contact);
+			}
+			ErasePair(key);
 		}
-		std::erase_if(SubShapeContacts, [entity](const auto& entry) { return entry.second.A == entity || entry.second.B == entity; });
 	}
 
 	void JoltScene::SuspendPairsOfBody(const JoltBody& body)
@@ -332,6 +358,66 @@ namespace Melaphyre {
 	{
 		SubShapeContacts.clear();
 		Pairs.clear();
+		ContactsOfBody.clear();
+		ContactsOfPair.clear();
+		PairsOfEntity.clear();
+		PairsOfBody.clear();
+	}
+
+	void JoltScene::AddSubShapeContact(const SubShapeKey& key, const PairKey& pair)
+	{
+		if (!SubShapeContacts.emplace(key, pair).second)
+			return;
+		ContactsOfBody[key.Body1].insert(key);
+		ContactsOfBody[key.Body2].insert(key);
+		ContactsOfPair[pair].insert(key);
+	}
+
+	void JoltScene::EraseSubShapeContact(const SubShapeKey& key)
+	{
+		auto it = SubShapeContacts.find(key);
+		if (it == SubShapeContacts.end())
+			return;
+		EraseFromIndex(ContactsOfPair, it->second, key);
+		EraseFromIndex(ContactsOfBody, key.Body1, key);
+		EraseFromIndex(ContactsOfBody, key.Body2, key);
+		SubShapeContacts.erase(it);
+	}
+
+	PairState& JoltScene::FindOrAddPair(const PairKey& key)
+	{
+		auto [it, inserted] = Pairs.try_emplace(key);
+		if (inserted)
+		{
+			PairsOfEntity[key.A].insert(key);
+			PairsOfEntity[key.B].insert(key);
+		}
+		return it->second;
+	}
+
+	void JoltScene::SetPairBodies(const PairKey& key, PairState& pair, uint32_t bodyA, uint32_t bodyB)
+	{
+		// Only this pair's entries go (a new pair's default bodies hold no entry of it).
+		EraseFromIndex(PairsOfBody, pair.BodyA, key);
+		EraseFromIndex(PairsOfBody, pair.BodyB, key);
+		pair.BodyA = bodyA;
+		pair.BodyB = bodyB;
+		PairsOfBody[bodyA].insert(key);
+		PairsOfBody[bodyB].insert(key);
+	}
+
+	void JoltScene::ErasePair(const PairKey& key)
+	{
+		auto it = Pairs.find(key);
+		if (it == Pairs.end())
+			return;
+		// `key` may live in an index set erased below: work on a copy.
+		const PairKey erased = key;
+		EraseFromIndex(PairsOfBody, it->second.BodyA, erased);
+		EraseFromIndex(PairsOfBody, it->second.BodyB, erased);
+		EraseFromIndex(PairsOfEntity, erased.A, erased);
+		EraseFromIndex(PairsOfEntity, erased.B, erased);
+		Pairs.erase(it);
 	}
 
 	void JoltScene::Dispatch(std::vector<QueuedContactEvent>& events)

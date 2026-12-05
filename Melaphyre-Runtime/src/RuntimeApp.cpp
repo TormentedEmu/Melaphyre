@@ -128,8 +128,13 @@ namespace Melaphyre {
 		commandLine.AddFlag("no-plugins", "Run without the game's C# plugins (machines without .NET)");
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("demo-scene", "Show the renderer's built-in demo scene instead of a game");
+		DeclareEngineCommandLineOptions(commandLine);
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
 			return { nullptr, *exitCode };
+
+		EngineSpecification engine;
+		if (Result<void> engineOptions = ReadEngineCommandLineOptions(commandLine, engine); engineOptions.IsError())
+			return { nullptr, ReportUsageError(commandLine, engineOptions.GetError()) };
 
 		RuntimeSpecification runtime;
 		runtime.DemoScene = commandLine.Has("demo-scene");
@@ -151,7 +156,6 @@ namespace Melaphyre {
 		else if (runtime.Test)
 			runtime.TimeoutFrames = DefaultTimeoutFrames;
 
-		EngineSpecification engine;
 		engine.Headless = specification.Headless;
 		// A window needs the GPU; headless runs (servers, tests, export verification) also work without one.
 		engine.GraphicsRequired = !specification.Headless;

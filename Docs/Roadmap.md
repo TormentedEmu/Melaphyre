@@ -10,7 +10,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | ✅ |
 | 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ⏳ |
 | 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ⏳ |
-| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ⏳ |
+| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | 🔄 |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ⏳ |
 
 ## Log
@@ -66,6 +66,17 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   scripting API (606 members with `--api-coverage`), a C# test plugin, scene switching; run by
   `Scripts/test.py` and CTest directly and after an export.
 
+- 2026-12-05 — Phase 5 engine hardening (`feature/hardening`): Known gaps audited against the code;
+  `Project.Version` (`Application.version`, engine version as `Application.engineVersion`) and project
+  `Scripting` limits feeding `ScriptSettings`; `Scene::IsInFixedUpdate` (`Time.inFixedTimeStep`, fixed-step
+  `CharacterController.Move`); `--physics-threads`; scene notifications for activation and reparenting
+  (`OnEntityActiveChanged`, `OnEntityParentChanged`, `Entity::SetActive`) so physics no longer polls the
+  hierarchy, and indexed contact pairs; fixes for omitted optional component-method arguments, C# and Lua
+  EntityInfo writes without change notifications, and an inverted-glyph-box allocation in font import
+  found by the new AddressSanitizer build (`MP_ENABLE_ASAN`, `build.py`/`test.py --asan`: every suite
+  passes under it on Windows); `test.py` green in Debug, Release and ASan (539 unit, 12 C#, 41 GPU test
+  cases, smoke, FeatureTest and its export).
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -82,17 +93,14 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Renderer (RHI), not yet verified: Linux/macOS (MoltenVK portability paths), present modes other
   than FIFO/IMMEDIATE, surface-lost recreation, minimize/restore (the automated window test
   resizes and toggles VSync but cannot minimize), mixed-DPI monitors.
-- Physics integration: the asset system must connect `PhysicsSystem::SetMeshColliderProvider`
-  (mesh colliders report "no mesh data provider" until then) and call
-  `PhysicsSystem::InvalidateMeshCollider` when a mesh is reloaded.
-- Physics: `EngineSpecification::PhysicsWorkerThreads` has no `--physics-threads` command-line
-  option yet (needs `ParseApplicationCommandLine` / the apps).
-- Physics: there is no `Time::IsInFixedUpdate()`; `CharacterController.Move` without a `deltaTime`
-  argument uses the scene's last frame time, so scripting should pass the fixed step when called
-  from `OnFixedUpdate`.
-- Physics: activation and parent changes are found by polling every fixed step
-  (O(physics entities × depth)); a scene notification would make it O(changes) (Phase 5
-  performance pass). Removing a body scans all tracked contact pairs.
+- Editor: `Melaphyre-Editor` does not declare the engine's command-line options yet; its
+  `CreateApplication` should call `DeclareEngineCommandLineOptions` before parsing and
+  `ReadEngineCommandLineOptions` into its `EngineSpecification` (`--physics-threads`, as the runtime does).
+- Physics: collider and rigidbody fields, scale and transforms are still compared per body every
+  step (bitwise; each body's world matrix is recomputed from its ancestors, O(bodies × depth)),
+  because component structs and transforms may be written directly without a notification.
+- Build: the GCC/Clang AddressSanitizer flags (`MP_ENABLE_ASAN`) are written but have only run with
+  MSVC; there LeakSanitizer is on by default and may need suppressions for vendored libraries.
 - Physics: collision Stay events carry no impulse (Jolt exposes no solved impulses); joints, soft
   bodies, vehicles and ragdolls are out of scope for 1.0 (`Docs/Design/Physics.md` §1).
 - Assets: imports are synchronous on the main thread (no async queue) and there is no import-artifact
@@ -103,13 +111,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets: model instances are plain entities (no prefab-like link to their model for apply/revert);
   "Extract Material" (writing `MaterialRemaps`) waits for the editor command layer.
 - Assets: plugin assemblies are a placeholder type (memory assets created by code): C# plugins live in
-  the project's `Plugins/` folder, outside the asset database; the `AudioClip` importer belongs to the
-  Audio module.
+  the project's `Plugins/` folder, outside the asset database.
 - Assets: moves made outside the editor without the `.meta` are matched by content hash only for files
   the asset database has hashed (all registered files after a scan).
-- Scripting: `Plugins.Call` (C# bridge), the edit-mode `lua.exec` context, `LogEntry` source
-  locations for click-to-open, and the project settings feeding `ScriptSettings` are Phase 3
-  integration work.
+- Scripting: `LogEntry` records no source location (script file and line) for click-to-open in a
+  console.
 - Scripting hosts: the editor's Play mode must implement `ScriptEngine`'s host services (the runtime
   player does): `SetQuitHandler` (stop Play), `SetScreenSize` (Game-view pixels, with
   `Input.mousePosition` in the same view pixels), `SetCursorHandler`, `SetSceneLoadHandler` (switch
@@ -118,21 +124,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   are only recorded.
 - Runtime: a confined cursor stays visible (GLFW has no hidden-and-confined mode); `Screen` sizes are
   window screen coordinates (equal to pixels on Windows and X11, points on macOS).
-- Scripting: `Application.version` is the engine version: projects have no version setting yet.
 - Scripting: camera conversions use the whole view (cameras have no viewport rectangles) and ignore
   the camera's scale; material copies made by scripts live until Play stops (also when their entity
   is destroyed, as in Unity).
 - Scene: `Scene::SetComponentField` notifies systems (`ISceneSystem::OnComponentChanged`), but the
-  editor and remote control still need to use it, and code that writes component structs directly
-  does not notify; physics keeps polling fields (see above).
-- Scripting: `Time.unscaledTime`/`unscaledDeltaTime` are derived from the scaled step, so they stop
-  while `Time.timeScale` is 0; `Scene` should report the raw frame time to systems.
-- Scripting: component field writes from Lua go through `FieldInfo::Set` but raise no scene change
-  notification (the scene has no shared "set field" path yet); systems must re-read fields.
-- Scripting: `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`, `Scene.Load`
-  bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
-  the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
-  settings feeding `ScriptSettings` are Phase 3 integration work.
+  editor and remote control still need to use it (and `Entity::SetActive` for the active flag, which
+  otherwise reaches the systems one transform update later); code that writes component structs
+  directly does not notify `OnComponentChanged`.
 - C# plugins: the command layer must mirror `PluginManager::GetRegistry()` editor commands into its
   `CommandRegistry` (watch `GetRevision()`, wrap them in a scene-snapshot undo transaction, validate
   params against `ParameterSchema`, which the registry only checks to be an object schema).

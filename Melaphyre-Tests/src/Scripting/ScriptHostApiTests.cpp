@@ -6,8 +6,10 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Asset/Material.h"
+#include "Melaphyre/Engine/Engine.h"
 #include "Melaphyre/Math/Projection.h"
 #include "Melaphyre/Physics/PhysicsSystem.h"
+#include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -37,6 +39,20 @@ namespace {
 
 		ScopedActiveAssetManager(const ScopedActiveAssetManager&) = delete;
 		ScopedActiveAssetManager& operator=(const ScopedActiveAssetManager&) = delete;
+	};
+
+	// Restores the project-less engine state however the test ends.
+	struct ScopedActiveProject
+	{
+		ScopedActiveProject() = default;
+		~ScopedActiveProject()
+		{
+			Project::SetActive(nullptr);
+			static_cast<void>(Engine::OpenProjectAssets());
+		}
+
+		ScopedActiveProject(const ScopedActiveProject&) = delete;
+		ScopedActiveProject& operator=(const ScopedActiveProject&) = delete;
 	};
 
 	// Counts ISceneSystem::OnComponentChanged calls while registered.
@@ -418,6 +434,52 @@ TEST_SUITE("Scripting")
 		CHECK(fixture.GetScene().SetComponentField(bare, *light, *range, Value::Float(1.0)).IsError());
 		CHECK(fixture.GetScene().SetComponentField(Entity(), *light, *range, Value::Float(1.0)).IsError());
 		CHECK(GetChangeLog().Changes.size() == 3);
+	}
+
+	TEST_CASE("Scripting: entity name, tag, layer and active writes notify the running systems (regression)")
+	{
+		ScopedChangeRecorder recorder;
+		ScriptingFixture fixture;
+		fixture.GetScene().CreateEntity("Lamp");
+		fixture.Start();
+
+		fixture.Run("local e = Scene.FindEntityByName('Lamp') e.layer = 3 e.tag = 'Player' e.active = false e.active = true e.name = 'Lantern'");
+		const std::vector<std::string> expected = { "Lamp.EntityInfo", "Lamp.EntityInfo", "Lamp.EntityInfo", "Lamp.EntityInfo", "Lantern.EntityInfo" };
+		CHECK(GetChangeLog().Changes == expected);
+		// Setting the active state it already has changes nothing.
+		fixture.Run("Scene.FindEntityByName('Lantern').active = true");
+		CHECK(GetChangeLog().Changes.size() == expected.size());
+	}
+
+	TEST_CASE("Scripting: the active project sets Application.version and the Lua limits")
+	{
+		TemporaryDirectory directory("MelaphyreProjectScripting");
+		Result<Ref<Project>> project = Project::Create(directory.GetPath(), "Versioned");
+		REQUIRE(project.IsOk());
+		(*project)->GetSettings().Version = "3.1.4-rc1";
+		(*project)->GetSettings().Scripting.MemoryLimitMB = 96;
+		(*project)->GetSettings().Scripting.InstructionBudget = 7'000'000;
+		(*project)->GetSettings().Scripting.DefinitionBudget = 0;
+
+		ScriptingFixture fixture;
+		const ScriptSettings before = ScriptEngine::GetSettings();
+		ScopedActiveProject restore;
+		Project::SetActive(*project);
+		REQUIRE(Engine::OpenProjectAssets().IsOk());
+		const ScriptSettings applied = ScriptEngine::GetSettings();
+		CHECK(applied.MemoryLimit == 96ull * 1024 * 1024);
+		CHECK(applied.InstructionBudget == 7'000'000);
+		CHECK(applied.DefinitionBudget == 0);
+		// The host's choices stay.
+		CHECK(applied.RandomSeed == before.RandomSeed);
+		CHECK(applied.RecordApiCoverage == before.RecordApiCoverage);
+
+		fixture.Start();
+		CHECK(fixture.Run("return Application.version") == "3.1.4-rc1");
+
+		Project::SetActive(nullptr);
+		REQUIRE(Engine::OpenProjectAssets().IsOk());
+		CHECK(fixture.Run("return Application.version") == std::string(DefaultProjectVersion));
 	}
 
 	TEST_CASE("Scene: unscaled time keeps running while the time scale is 0")

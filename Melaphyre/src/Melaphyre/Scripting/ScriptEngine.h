@@ -19,6 +19,7 @@ namespace Melaphyre {
 	class LuaApiBinder;
 	class ScriptDefinitionCache;
 	class ScriptPrefs;
+	struct ScriptingSettings;
 
 	// Limits and seeding of every Lua state the engine creates (project settings; tests use small
 	// budgets).
@@ -96,6 +97,10 @@ namespace Melaphyre {
 
 		static const ScriptSettings& GetSettings();
 		static void SetSettings(const ScriptSettings& settings);
+		// Takes the memory limit and the instruction budgets from a project's settings, keeping the
+		// random seed and coverage recording. Engine::OpenProjectAssets applies the active project's;
+		// Lua states created afterwards use them.
+		static void ApplyProjectSettings(const ScriptingSettings& settings);
 
 		// Extension point for other modules; a module with the same name is replaced.
 		static void AddBindingModule(ScriptBindingModule module);

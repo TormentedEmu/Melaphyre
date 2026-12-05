@@ -8,8 +8,11 @@ describe("Application", function()
 		local platform = Application.platform
 		expect(platform == "Windows" or platform == "Linux" or platform == "macOS"):toBe(true)
 		expect(Application.isPlaying):toBe(true)
-		expect(string.match(Application.version, "^%d+%.%d+%.%d+$")):toBeTruthy()
+		-- Project.Version in FeatureTest.mproj; the engine's own version separately.
+		expect(Application.version):toBe("1.2.3")
+		expect(string.match(Application.engineVersion, "^%d+%.%d+%.%d+$")):toBeTruthy()
 		expect(function() Application.version = "9.9.9" end):toFail("read-only")
+		expect(function() Application.engineVersion = "9.9.9" end):toFail("read-only")
 	end)
 
 	it("records the target frame rate for the player", function()

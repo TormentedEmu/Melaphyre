@@ -9,6 +9,7 @@
 #include "Melaphyre/Audio/AudioEngine.h"
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/Application.h"
+#include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Physics/ColliderWireframes.h"
@@ -260,6 +261,10 @@ namespace Melaphyre {
 			return {};
 		}
 
+		// The project's limits for every Lua state created from now on (scripting runs without a
+		// project with the engine's or the host's settings).
+		ScriptEngine::ApplyProjectSettings(project->GetSettings().Scripting);
+
 		const std::filesystem::path directory = project->GetProjectDirectory();
 		if (ResolveAssetMode(directory) == AssetDatabaseMode::Runtime)
 		{
@@ -278,6 +283,25 @@ namespace Melaphyre {
 		manager->Scan();
 		AssetManager::SetActive(manager);
 		ConnectAssetEvents();
+		return {};
+	}
+
+	void DeclareEngineCommandLineOptions(CommandLine& commandLine)
+	{
+		commandLine.AddOption("physics-threads", "N", fmt::format("Jolt worker threads (0 runs physics on the main thread only, at most {}; default: from the machine)", EngineSpecification::MaxPhysicsWorkerThreads));
+	}
+
+	Result<void> ReadEngineCommandLineOptions(const CommandLine& commandLine, EngineSpecification& specification)
+	{
+		if (std::optional<std::string> threads = commandLine.GetValue("physics-threads"))
+		{
+			Result<int32_t> count = CommandLine::ParseInteger<int32_t>(*threads);
+			if (count.IsError())
+				return Error("Invalid value for --physics-threads: {}", count.GetError());
+			if (*count < 0 || *count > EngineSpecification::MaxPhysicsWorkerThreads)
+				return Error("Invalid value for --physics-threads: must be between 0 and {} (got {})", EngineSpecification::MaxPhysicsWorkerThreads, *count);
+			specification.PhysicsWorkerThreads = *count;
+		}
 		return {};
 	}
 

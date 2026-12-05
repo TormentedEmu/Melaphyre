@@ -20,6 +20,23 @@ namespace Melaphyre {
 			return text;
 		}
 
+		// 1 TiB: larger limits are typos (the value is in MiB); 0 means unlimited.
+		constexpr uint32_t MaxScriptMemoryLimitMB = 1024 * 1024;
+
+		bool IsControlCharacter(char character)
+		{
+			const auto byte = static_cast<unsigned char>(character);
+			return byte < 0x20 || byte == 0x7F;
+		}
+
+		// Printable ASCII and UTF-8 text: no control characters (newlines, tabs, NUL).
+		bool IsValidVersion(std::string_view version)
+		{
+			if (version.empty() || version.size() > ProjectSettings::MaxVersionLength)
+				return false;
+			return std::none_of(version.begin(), version.end(), IsControlCharacter);
+		}
+
 		void Warn(std::vector<std::string>* warnings, std::string message)
 		{
 			if (warnings)
@@ -168,6 +185,7 @@ namespace Melaphyre {
 		out << YAML::Key << "FileVersion" << YAML::Value << CurrentFileVersion;
 		out << YAML::Key << "Project" << YAML::Value << YAML::BeginMap;
 		out << YAML::Key << "Name" << YAML::Value << settings.Name;
+		out << YAML::Key << "Version" << YAML::Value << settings.Version;
 		out << YAML::Key << "StartScene" << YAML::Value << ToGenericUTF8(settings.StartScene);
 		out << YAML::Key << "AssetDirectory" << YAML::Value << ToGenericUTF8(settings.AssetDirectory);
 		out << YAML::EndMap;
@@ -206,6 +224,13 @@ namespace Melaphyre {
 		out << YAML::EndSeq;
 		out << YAML::EndMap;
 
+		const ScriptingSettings& scripting = settings.Scripting;
+		out << YAML::Key << "Scripting" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << "MemoryLimitMB" << YAML::Value << scripting.MemoryLimitMB;
+		out << YAML::Key << "InstructionBudget" << YAML::Value << scripting.InstructionBudget;
+		out << YAML::Key << "DefinitionBudget" << YAML::Value << scripting.DefinitionBudget;
+		out << YAML::EndMap;
+
 		out << YAML::Key << "Tags" << YAML::Value << YAML::Flow << settings.Tags;
 		out << YAML::EndMap;
 
@@ -241,6 +266,10 @@ namespace Melaphyre {
 			const YAML::Node project = root["Project"];
 			if (Result<void> read = ReadScalar(project, "Name", settings.Name, "Project"); read.IsError())
 				return Error(read.GetError());
+			if (Result<void> read = ReadScalar(project, "Version", settings.Version, "Project"); read.IsError())
+				return Error(read.GetError());
+			if (!IsValidVersion(settings.Version))
+				return Error("Project.Version must be 1 to {} printable characters (got '{}')", ProjectSettings::MaxVersionLength, settings.Version);
 			if (project["StartScene"] && project["StartScene"].IsScalar())
 				settings.StartScene = FileSystem::FromUTF8(project["StartScene"].Scalar());
 			if (project["AssetDirectory"] && project["AssetDirectory"].IsScalar())
@@ -310,6 +339,19 @@ namespace Melaphyre {
 						target.SetLayersCollide(a, b, false);
 					}
 				}
+			}
+
+			if (const YAML::Node scripting = root["Scripting"]; scripting && scripting.IsMap())
+			{
+				for (Result<void> read : { ReadScalar(scripting, "MemoryLimitMB", settings.Scripting.MemoryLimitMB, "Scripting"),
+						 ReadScalar(scripting, "InstructionBudget", settings.Scripting.InstructionBudget, "Scripting"),
+						 ReadScalar(scripting, "DefinitionBudget", settings.Scripting.DefinitionBudget, "Scripting") })
+				{
+					if (read.IsError())
+						return Error(read.GetError());
+				}
+				if (settings.Scripting.MemoryLimitMB > MaxScriptMemoryLimitMB)
+					return Error("Scripting.MemoryLimitMB must be at most {} (got {})", MaxScriptMemoryLimitMB, settings.Scripting.MemoryLimitMB);
 			}
 
 			if (const YAML::Node tags = root["Tags"]; tags && tags.IsSequence())

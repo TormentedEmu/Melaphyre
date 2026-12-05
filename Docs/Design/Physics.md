@@ -1388,9 +1388,12 @@ and why. Architecture §4.9 describes the result.
   `ComponentRegistry::AddMethod` (new, Reflection) from `RegisterPhysicsMethods()`, called by
   `Engine::Initialize`; methods exist even when physics is disabled and then fail with "requires a
   running scene with physics".
-- **No new scene hooks** (§22.2): structural changes (component set, activation, parent/owner) are
-  polled at the start of every fixed step (`JoltScene::PollStructure`, O(physics entities ×
-  depth)); destruction uses `OnEntityDestroyed`. Render interpolation runs in `OnLateUpdate`; the
+- **Scene hooks** (§22.2, Phase 5): structural changes arrive as notifications instead of being
+  polled every step: `ISceneSystem::OnEntityActiveChanged`, `OnEntityParentChanged` and EnTT
+  construct/destroy signals of the physics components queue entities (or subtrees) that
+  `JoltScene::ProcessStructureChanges` re-resolves at the next step (O(changes)); destruction uses
+  `OnEntityDestroyed`. Contact pairs are indexed by body and by entity, so removing a body visits
+  only its own contacts. (Phase 2 polled every physics entity's hierarchy each step.) Render interpolation runs in `OnLateUpdate`; the
   physics system's `Order` (500) puts it after scripting, which gives the §4.5 order (scripts'
   fixed update → physics step; scripts' late update → interpolation → transform propagation).
 - **Change detection**: user transform edits are detected by comparing the owner's freshly computed

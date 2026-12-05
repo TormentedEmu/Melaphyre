@@ -5,6 +5,7 @@
     python Scripts/build.py --config Release
     python Scripts/build.py --target Melaphyre-Tests --config Dist
     python Scripts/build.py --reconfigure       # re-run CMake configuration first
+    python Scripts/build.py --asan              # AddressSanitizer build in build/<preset>-asan
 
 On Windows the Visual Studio developer environment (cl, link, Ninja) is imported automatically,
 so the script works from any shell.
@@ -29,16 +30,18 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=None, help="parallel build jobs")
     parser.add_argument("--verbose", action="store_true", help="print every compiler command")
     parser.add_argument("--cmake-arg", action="append", default=[], help="extra -D argument for configuration (repeatable)")
+    parser.add_argument("--asan", action="store_true", help="AddressSanitizer build (MP_ENABLE_ASAN) in build/<preset>-asan")
     args = parser.parse_args()
 
     preset = args.preset or mpbuild.host_preset()
-    if args.clean and mpbuild.build_directory(preset).exists():
-        print(f"Removing {mpbuild.build_directory(preset)}")
-        shutil.rmtree(mpbuild.build_directory(preset))
+    directory = mpbuild.build_directory(preset, args.asan)
+    if args.clean and directory.exists():
+        print(f"Removing {directory}")
+        shutil.rmtree(directory)
 
-    mpbuild.configure(preset, reconfigure=args.reconfigure or bool(args.cmake_arg), extra=args.cmake_arg)
-    mpbuild.build(preset, args.config, args.target, args.jobs, args.verbose)
-    print(f"\nBuild succeeded: {mpbuild.binary_directory(preset, args.config)}")
+    mpbuild.configure(preset, reconfigure=args.reconfigure or bool(args.cmake_arg), extra=args.cmake_arg, asan=args.asan)
+    mpbuild.build(preset, args.config, args.target, args.jobs, args.verbose, asan=args.asan)
+    print(f"\nBuild succeeded: {mpbuild.binary_directory(preset, args.config, args.asan)}")
     return 0
 
 

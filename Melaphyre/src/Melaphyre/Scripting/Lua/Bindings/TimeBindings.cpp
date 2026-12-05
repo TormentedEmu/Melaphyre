@@ -47,6 +47,11 @@ namespace Melaphyre {
 			return RequireTime(state, "Time.unscaledDeltaTime").UnscaledDeltaTime;
 		}
 
+		bool InFixedTimeStep(sol::this_state state)
+		{
+			return LuaContext::RequireScene(state, "Time.inFixedTimeStep").IsInFixedUpdate();
+		}
+
 		int64_t FrameCount(sol::this_state state)
 		{
 			return static_cast<int64_t>(RequireTime(state, "Time.frameCount").FrameCount);
@@ -72,6 +77,7 @@ namespace Melaphyre {
 		binder.Namespace("Time", "Frame timing of the running scene (seconds).")
 			.Property("deltaTime", "number", "Scaled seconds since the last frame; the fixed step inside OnFixedUpdate.", &DeltaTime)
 			.Property("fixedDeltaTime", "number", "The fixed timestep of OnFixedUpdate and physics.", &FixedDeltaTime)
+			.Property("inFixedTimeStep", "boolean", "True while OnFixedUpdate callbacks run (CharacterController:Move without deltaTime then covers one fixed step).", &InFixedTimeStep)
 			.Property("time", "number", "Scaled seconds since the scene started playing.", &CurrentTime)
 			.Property("unscaledTime", "number", "Seconds since the scene started, ignoring timeScale (keeps running while timeScale is 0, for pause menus).", &UnscaledTime)
 			.Property("unscaledDeltaTime", "number", "This frame's seconds ignoring timeScale (also while timeScale is 0).", &UnscaledDeltaTime)

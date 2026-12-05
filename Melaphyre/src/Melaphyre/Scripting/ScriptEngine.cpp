@@ -127,6 +127,15 @@ namespace Melaphyre {
 			GetData().Definitions->Clear();
 	}
 
+	void ScriptEngine::ApplyProjectSettings(const ScriptingSettings& settings)
+	{
+		ScriptSettings applied = GetSettings();
+		applied.MemoryLimit = static_cast<size_t>(static_cast<uint64_t>(settings.MemoryLimitMB) * 1024 * 1024);
+		applied.InstructionBudget = settings.InstructionBudget;
+		applied.DefinitionBudget = settings.DefinitionBudget;
+		SetSettings(applied);
+	}
+
 	void ScriptEngine::AddBindingModule(ScriptBindingModule module)
 	{
 		MP_CORE_ASSERT(module.Register, "Lua binding module '{}' has no Register function", module.Name);

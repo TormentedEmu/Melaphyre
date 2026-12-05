@@ -419,6 +419,10 @@ namespace Melaphyre {
 				return Error("{}.{}", component.Name, set.GetError());
 			}
 		}
+		// Plugins patch components through here while the scene plays: physics and the other systems
+		// must hear about it like about Scene::SetComponentField.
+		if (!values.empty())
+			entity.GetScene()->NotifyComponentChanged(entity, component);
 		return {};
 	}
 

@@ -77,3 +77,10 @@ add_test(NAME "FeatureTest"
 set_tests_properties("FeatureTest" PROPERTIES LABELS "FeatureTest" TIMEOUT 900)
 add_test(NAME "FeatureTest export" COMMAND Melaphyre-Tests "--test-suite=FeatureTest*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("FeatureTest export" PROPERTIES SKIP_REGULAR_EXPRESSION "test cases: +0 " LABELS "FeatureTest" TIMEOUT 900)
+
+# Sample games made with the editor's tools run their in-game self-tests (the exit code is the number of
+# failures), so they double as engine regression tests. Scripts/test.py's "Sample games" suite runs the same.
+add_test(NAME "Sample games: Prismfall"
+	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/Prismfall/Prismfall.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
+	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("Sample games: Prismfall" PROPERTIES LABELS "SampleGames" TIMEOUT 900)

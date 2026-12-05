@@ -218,6 +218,9 @@ uses PascalCase for engine namespaces/functions and camelCase for locals and pro
 - Components: every user-facing component appears in `Projects/FeatureTest`; a test enforces it.
 - The FeatureTest's in-game Lua suites use every Lua API member (`--api-coverage`): a new binding
   needs a FeatureTest check too (the `runtime-and-export` skill).
+- Sample games built with the editor's tools (`Projects/Prismfall`) keep an in-game self-test scene;
+  `Scripts/test.py` ("Sample games") and CTest run it, so an engine change that breaks a real game fails.
+  Never change a sample game's content to make it pass: fix the engine.
 - Editor: commands are tested through the `CommandRegistry`, including undo/redo.
 - Run `python Scripts/test.py` before every commit and paste the summary in the commit body.
 

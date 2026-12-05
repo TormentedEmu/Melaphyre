@@ -47,6 +47,13 @@ live. The same commands are reachable four ways:
 
 ## 3. References and values
 
+- Parameter names follow one rule: `path` is where something **new** is made or written
+  (`material.create {path}`, `asset.write {path}`, `scene.save {path}`, `prefab.create {path}`); something
+  that **exists** is named after its kind: `asset` (`asset.info`, `asset.read`, `asset.duplicate`),
+  `material` (`material.set`, `material.assign`), `prefab`, `script`, `entity`/`entities`, `component`.
+  Where a command aims at an entity or a place, `target` is an entity and `point` a world position
+  (`entity.lookAt {"entity": "Turret", "target": "Player"}` or `{"point": [0, 1, 0]}`).
+  `editor.describe {"name": ...}` shows the exact names.
 - Entities: the id string from results (`"1795385630925148461"`, always works), an absolute path
   (`"/Level/Player"`) or a unique name (`"Player"`). Ambiguous names fail with `AmbiguousReference`
   and list candidates; names cannot contain `/`, and names made of digits need the id.
@@ -119,7 +126,9 @@ every step succeeded).
 ## 5. Play-test deterministically
 
 ```jsonc
-play.start {"paused": true}                     // a copy of the scene; edits now are transient
+play.start {"paused": true}                     // a copy of the scene; edits now are transient; no frame ran yet
+play.step {"frames": 1}                         // OnStart runs in the first frame: now its fields exist
+lua.exec {"code": "return Scene.FindEntityByName('Player'):GetScript('Player').score"}   // 0, not nil
 input.sequence {"events": [{"frame": 0, "type": "key", "key": "D", "action": "press"},
                            {"frame": 30, "type": "key", "key": "D", "action": "release"},
                            {"frame": 30, "type": "key", "key": "Space"}], "step": true}
@@ -130,6 +139,12 @@ lua.exec {"code": "return Scene.FindEntityByName('Player'):GetScript('Player').s
 log.read {"since": <latestSeq before the run>, "levels": ["warn", "error"]}
 play.stop                                       // the edit scene is exactly as before play.start
 ```
+
+- The order matters: `play.start` runs `OnCreate` and `OnEnable`; `OnStart` runs at the start of the
+  first frame. A paused session has run no frame, so fields a behaviour sets in `OnStart` are nil
+  until a `play.step` (or `play.wait`, `input.sequence` with `step`) ran one: reading them first gives
+  nil, and comparing that fails with "attempt to compare number with nil". `play.wait`'s `until` is
+  evaluated after each frame, so it never sees the state before `OnStart`.
 
 - `input.key {key, action: press|release|tap, frames, delay}`; also `input.mouseButton`,
   `input.mouseMove {x, y}` (Game-view pixels from the top left), `input.scroll`,

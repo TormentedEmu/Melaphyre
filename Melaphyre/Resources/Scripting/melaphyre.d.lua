@@ -1287,9 +1287,9 @@ local Script = {}
 ---@field fontSize number Font Size (FontSize). Range [1, 1000].
 ---@field color Color Color (Color).
 ---@field space "Screen"|"World" Space (Space).
----@field anchor "TopLeft"|"TopCenter"|"TopRight"|"MiddleLeft"|"Center"|"MiddleRight"|"BottomLeft"|"BottomCenter"|"BottomRight" Anchor (Anchor).
----@field offset Vec2 Pixels from the anchor (Screen space).
----@field alignment "Left"|"Center"|"Right" Alignment (Alignment).
+---@field anchor "TopLeft"|"TopCenter"|"TopRight"|"MiddleLeft"|"Center"|"MiddleRight"|"BottomLeft"|"BottomCenter"|"BottomRight" Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity.
+---@field offset Vec2 Screen pixels added after anchoring, whatever the anchor: +x right, +y down (from BottomRight, (-20, -20) moves the text 20 px inward). Screen space only.
+---@field alignment "Left"|"Center"|"Right" Aligns each line inside the text block, which is as wide as its longest line; it never moves the block (Anchor does).
 local TextRenderer = {}
 
 ---A script instance (self in the lifecycle callbacks): the class table returned by the script, with its Properties copied into fields.

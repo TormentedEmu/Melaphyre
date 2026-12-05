@@ -201,6 +201,42 @@ local world = Camera.ScreenToWorldPoint(Vec3(Screen.width / 2, Screen.height / 2
   in tests. `Screen.cursorVisible` and `Screen.cursorLockMode` (`"None"`, `"Locked"` for mouse
   look, `"Confined"`) are requests to the host; they last across scene switches.
 
+## Screen text (TextRenderer)
+
+A `TextRenderer` with `space = "Screen"` lays its text out as one **block** (as wide as its longest
+line, one line height per line) and places that block with three fields:
+
+- `anchor` picks a point of the screen **and the same point of the block**, and puts the two on top of
+  each other: `"BottomRight"` puts the block's bottom-right corner on the screen's bottom-right corner.
+  The anchor is the block's pivot; there is no separate pivot.
+- `offset` then moves the block by screen pixels, **+x right and +y down, whatever the anchor**. From
+  a right or bottom anchor, positive values push the text off the screen; move inward with negative
+  values. Offsets are multiplied by the window's content scale (1 headless).
+- `alignment` (`"Left"`, `"Center"`, `"Right"`) only aligns the lines inside the block, against the
+  longest line. It never moves the block: a single line looks the same with every alignment.
+
+| Corner | anchor | offset for a 20 px margin | alignment that reads well |
+|--------|--------|---------------------------|---------------------------|
+| top left | `"TopLeft"` | `Vec2(20, 20)` | `"Left"` |
+| top right | `"TopRight"` | `Vec2(-20, 20)` | `"Right"` |
+| bottom left | `"BottomLeft"` | `Vec2(20, -20)` | `"Left"` |
+| bottom right | `"BottomRight"` | `Vec2(-20, -20)` | `"Right"` |
+| centered title | `"TopCenter"` | `Vec2(0, 40)` | `"Center"` |
+
+```lua
+-- A two-line score panel 20 px from the bottom-right corner, its lines aligned on the right.
+local text = self.entity:GetComponent("TextRenderer")
+text.space = "Screen"
+text.anchor = "BottomRight"
+text.offset = Vec2(-20, -20)   -- inward: up and to the left
+text.alignment = "Right"
+text.text = "Score 1200\nLines 8"
+```
+
+With `space = "World"` the block hangs at the entity's position with the anchor as its pivot
+(`"Center"` centers it on the entity), `fontSize` is in hundredths of a world unit and `offset` is not
+used.
+
 ## Materials
 
 Every material reference reaches Lua as a `Material` with all PBR properties (`baseColor`,
@@ -867,9 +903,9 @@ Draws text on screen or in the world.
 | `fontSize` | property | `number` | Font Size (FontSize). Range [1, 1000]. |
 | `color` | property | `Color` | Color (Color). |
 | `space` | property | `"Screen"\|"World"` | Space (Space). |
-| `anchor` | property | `"TopLeft"\|"TopCenter"\|"TopRight"\|"MiddleLeft"\|"Center"\|"MiddleRight"\|"BottomLeft"\|"BottomCenter"\|"BottomRight"` | Anchor (Anchor). |
-| `offset` | property | `Vec2` | Pixels from the anchor (Screen space). |
-| `alignment` | property | `"Left"\|"Center"\|"Right"` | Alignment (Alignment). |
+| `anchor` | property | `"TopLeft"\|"TopCenter"\|"TopRight"\|"MiddleLeft"\|"Center"\|"MiddleRight"\|"BottomLeft"\|"BottomCenter"\|"BottomRight"` | Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity. |
+| `offset` | property | `Vec2` | Screen pixels added after anchoring, whatever the anchor: +x right, +y down (from BottomRight, (-20, -20) moves the text 20 px inward). Screen space only. |
+| `alignment` | property | `"Left"\|"Center"\|"Right"` | Aligns each line inside the text block, which is as wide as its longest line; it never moves the block (Anchor does). |
 
 ### Behaviour (class)
 

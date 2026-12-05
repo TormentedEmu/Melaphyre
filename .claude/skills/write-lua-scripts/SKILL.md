@@ -163,6 +163,11 @@ end
   `renderer:GetMaterialInstance()` or a material from `Assets.CreateMaterial(...)` instead.
 - Screen coordinates are pixels from the **top-left** (like `Input.mousePosition`), not Unity's
   bottom-left. `Camera.main` is the camera's Entity; its settings are `:GetComponent("Camera")`.
+- Screen text (`TextRenderer`, `Docs/ScriptingAPI.md` "Screen text"): `anchor` is the screen point and
+  the block's own point that meet (also the pivot); `offset` is screen pixels, +x right and +y down
+  for every anchor (from `"BottomRight"`, `Vec2(-20, -20)` is 20 px inward; `Vec2(20, 20)` is off the
+  screen); `alignment` only aligns lines inside the block. Corners with a 20 px margin: TopLeft
+  `(20, 20)`, TopRight `(-20, 20)`, BottomLeft `(20, -20)`, BottomRight `(-20, -20)`.
 - Colliders created or moved this frame are invisible to `Physics.*` queries until the next fixed
   step.
 - `Time.unscaledDeltaTime` keeps running while `Time.timeScale` is 0: use it for pause menus.

@@ -497,5 +497,11 @@ changes.
 - **Mesa prints `TU: error: ... failed to open device /dev/dri/renderD128` in WSL**: its Turnip driver
   probing a device it cannot use; harmless noise on stderr, not an engine error.
 - **Machines without a GPU log loader errors** ("Found no drivers!"): they counted as engine errors and
-  failed headless test runs that correctly started without graphics. General-type Vulkan errors (the
-  loader) are logged as warnings and still counted as validation messages.
+  failed headless test runs that correctly started without graphics. Messages of the Vulkan loader
+  (`pMessageIdName` "Loader Message") are logged as warnings and never counted as validation messages.
+- **Other programs' Vulkan layers break the loader, not the engine**: an uninstalled overlay (Epic Online
+  Services) left its implicit-layer registry entry behind, and the loader's "Failed to open JSON file"
+  error failed every GPU test, smoke run and export verification on that machine. Loader messages are
+  tallied apart (`ValidationMessageStats::LoaderMessages`, noted after the "Graphics validation" line);
+  fix the machine (remove the stale entry under `HKLM\SOFTWARE\Khronos\Vulkan\ImplicitLayers`, or
+  repair the program) only when its layer actually loads and misbehaves.

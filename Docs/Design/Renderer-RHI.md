@@ -22,7 +22,7 @@ Every API named here was checked against the vendored sources (paths below are r
 | Required device features | `timelineSemaphore` (1.2), `synchronization2` + `dynamicRendering` (1.3). Everything else optional, enabled when reported. |
 | Queues | One graphics+compute+present queue family, one queue. No async compute/copy in 1.0 (NVRHI does no queue-family ownership transfers). |
 | NVRHI | `nvrhi::vulkan::createDevice`, wrapped with `nvrhi::validation::createValidationLayer` when validation is on. `DeviceDesc::errorCB` is **mandatory**. |
-| Validation | Khronos layer + NVRHI validation in Debug and in all GPU tests (plus syncval in tests). One sink counts Vulkan VALIDATION/PERFORMANCE warnings+errors, any Vulkan error, and NVRHI warnings+errors. Loader GENERAL warnings are logged, not counted. |
+| Validation | Khronos layer + NVRHI validation in Debug and in all GPU tests (plus syncval in tests). One sink counts Vulkan VALIDATION/PERFORMANCE warnings+errors, any Vulkan error, and NVRHI warnings+errors. Messages of the Vulkan loader (`pMessageIdName` "Loader Message": missing drivers, other programs' broken implicit layers) are logged as warnings and tallied apart, never counted. |
 | Swapchain | `B8G8R8A8_UNORM`/`R8G8B8A8_UNORM` + `SRGB_NONLINEAR` (UNORM, display-encoded); VSync on = FIFO, off = IMMEDIATE → MAILBOX → FIFO; images wrapped with `createHandleForNativeTexture` (`initialState = Present`, `keepInitialState = true`). Acquire semaphores per frame-in-flight, present semaphores **per swapchain image**. [run] |
 | Frames in flight | 2, throttled with NVRHI event queries; `runGarbageCollection()` once per frame. |
 | Readback | Staging texture + a raw `vkCmdPipelineBarrier2` transfer→host barrier (NVRHI emits none). [run] |

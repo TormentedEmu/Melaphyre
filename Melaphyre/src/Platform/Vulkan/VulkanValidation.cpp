@@ -23,13 +23,22 @@ namespace Melaphyre {
 
 	}
 
-	ValidationMessagePolicy ClassifyVulkanMessage(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types)
+	ValidationMessagePolicy ClassifyVulkanMessage(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types, std::string_view messageIdName)
 	{
 		constexpr VkDebugUtilsMessageTypeFlagsEXT bugTypes = static_cast<VkDebugUtilsMessageTypeFlagsEXT>(VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) | static_cast<VkDebugUtilsMessageTypeFlagsEXT>(VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
+		constexpr VkDebugUtilsMessageSeverityFlagsEXT reportedSeverities = static_cast<VkDebugUtilsMessageSeverityFlagsEXT>(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) | static_cast<VkDebugUtilsMessageSeverityFlagsEXT>(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT);
 
-		// Errors of the general type only come from the loader and describe the machine's Vulkan setup
-		// ("Found no drivers!" without a GPU): they count, but are logged as warnings, because the engine
-		// reports the outcome itself (no device, or starting without graphics).
+		// The loader reports on the machine's Vulkan installation ("Found no drivers!" without a GPU, an
+		// implicit layer whose manifest another program left behind): logged, tallied apart, never a
+		// failure. The engine reports the outcome itself (no device, or starting without graphics).
+		if (messageIdName == VulkanLoaderMessageId)
+		{
+			if ((severity & reportedSeverities) != 0)
+				return { LogLevel::Warning, false, true };
+			return { (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT) != 0 ? LogLevel::Info : LogLevel::Trace, false, false };
+		}
+
+		// General-type errors of other senders are logged as warnings but still count.
 		if ((severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0)
 			return { (types & bugTypes) != 0 ? LogLevel::Error : LogLevel::Warning, true };
 		if ((severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) != 0)
@@ -76,7 +85,7 @@ namespace Melaphyre {
 		if (!objects.empty())
 			text += fmt::format(" [objects: {}]", objects);
 
-		sink->Record(ClassifyVulkanMessage(severity, types), true, std::move(text));
+		sink->Record(ClassifyVulkanMessage(severity, types, data->pMessageIdName ? std::string_view(data->pMessageIdName) : std::string_view()), true, std::move(text));
 		// VK_FALSE: the call that triggered the message proceeds (the spec requires it).
 		return VK_FALSE;
 	}
@@ -86,6 +95,7 @@ namespace Melaphyre {
 		ValidationMessageStats stats;
 		stats.VulkanMessages = m_VulkanMessages.load();
 		stats.NvrhiMessages = m_NvrhiMessages.load();
+		stats.LoaderMessages = m_LoaderMessages.load();
 		return stats;
 	}
 
@@ -100,6 +110,8 @@ namespace Melaphyre {
 	void ValidationMessageSink::Record(const ValidationMessagePolicy& policy, bool fromVulkan, std::string text)
 	{
 		LogValidationMessage(policy.Level, text);
+		if (policy.Loader)
+			m_LoaderMessages++;
 		if (!policy.Counted)
 			return;
 

@@ -102,10 +102,12 @@ namespace Melaphyre {
 		if (m_ValidationSink && validationEnabled)
 		{
 			const ValidationMessageStats stats = m_ValidationSink->GetStats();
+			// Loader warnings describe the machine, not the engine: mentioned, never a failure.
+			const std::string loaderNote = stats.LoaderMessages == 0 ? std::string() : fmt::format(" (and {} Vulkan loader warning(s) about this machine's Vulkan setup, logged above)", stats.LoaderMessages);
 			if (stats.GetTotal() == 0)
-				MP_CORE_INFO("Graphics validation: 0 messages");
+				MP_CORE_INFO("Graphics validation: 0 messages{}", loaderNote);
 			else
-				MP_CORE_ERROR("Graphics validation: {} message(s) ({} Vulkan, {} NVRHI)", stats.GetTotal(), stats.VulkanMessages, stats.NvrhiMessages);
+				MP_CORE_ERROR("Graphics validation: {} message(s) ({} Vulkan, {} NVRHI){}", stats.GetTotal(), stats.VulkanMessages, stats.NvrhiMessages, loaderNote);
 		}
 		m_ValidationSink.reset();
 

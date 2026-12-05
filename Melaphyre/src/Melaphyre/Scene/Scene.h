@@ -75,6 +75,9 @@ namespace Melaphyre {
 		const std::vector<UUID>& GetRootEntities() const { return m_RootEntities; }
 		// Every entity, parents before children, siblings in order.
 		std::vector<Entity> GetEntitiesInHierarchyOrder() const;
+		// Where an entity sits in that order: its sibling indices from the root down. Positions compare
+		// lexicographically (std::vector's operator<) in hierarchy order.
+		std::vector<size_t> GetHierarchyPosition(Entity entity) const;
 		// Moves `entity` under `parent` (an invalid parent makes it a root), as the last child. With
 		// `keepWorldTransform` the local transform is recomputed so the entity does not move.
 		Result<void> SetParent(Entity entity, Entity parent, bool keepWorldTransform = true);

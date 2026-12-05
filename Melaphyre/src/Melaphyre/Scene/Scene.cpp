@@ -406,20 +406,41 @@ namespace Melaphyre {
 
 	Entity Scene::GetPrimaryCameraEntity() const
 	{
+		// Only the cameras, not every entity: scripts ask once per call (Camera.main,
+		// Camera.WorldToScreenPoint, every frame for HUDs that follow the world), and so do the renderer
+		// and the audio listener. Walking the whole hierarchy each time made a 230-entity HUD game spend
+		// most of its frame here.
 		Entity best;
 		int32_t bestDepth = 0;
-		for (Entity entity : GetEntitiesInHierarchyOrder())
+		for (const entt::entity handle : m_Registry.view<const CameraComponent>())
 		{
-			const CameraComponent* camera = entity.TryGetComponent<CameraComponent>();
-			if (!camera || !camera->Primary || !IsActiveInHierarchy(entity))
+			const CameraComponent& camera = m_Registry.get<const CameraComponent>(handle);
+			Entity entity(handle, const_cast<Scene*>(this));
+			if (!camera.Primary || !IsActiveInHierarchy(entity))
 				continue;
-			if (!best || camera->Depth > bestDepth)
+			if (!best || camera.Depth > bestDepth || (camera.Depth == bestDepth && GetHierarchyPosition(entity) < GetHierarchyPosition(best)))
 			{
 				best = entity;
-				bestDepth = camera->Depth;
+				bestDepth = camera.Depth;
 			}
 		}
 		return best;
+	}
+
+	std::vector<size_t> Scene::GetHierarchyPosition(Entity entity) const
+	{
+		// Sibling indices from the root down: compared lexicographically, they give hierarchy order
+		// (a parent's position is a prefix of its children's).
+		std::vector<size_t> position;
+		for (size_t depth = 0; entity && depth <= m_EntityMap.size(); depth++)
+		{
+			Entity parent = entity.GetParent();
+			const std::vector<UUID>& siblings = parent ? parent.GetComponent<RelationshipComponent>().Children : m_RootEntities;
+			position.push_back(static_cast<size_t>(std::find(siblings.begin(), siblings.end(), entity.GetUUID()) - siblings.begin()));
+			entity = parent;
+		}
+		std::reverse(position.begin(), position.end());
+		return position;
 	}
 
 	std::vector<Entity> Scene::GetEntitiesInHierarchyOrder() const

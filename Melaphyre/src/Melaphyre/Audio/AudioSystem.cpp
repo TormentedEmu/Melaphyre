@@ -673,26 +673,7 @@ namespace Melaphyre {
 		else
 		{
 			// Without a listener the primary camera hears the scene.
-			Entity camera;
-			int32_t bestDepth = 0;
-			bool tie = false;
-			for (entt::entity handle : registry.view<CameraComponent>())
-			{
-				Entity candidate(handle, &m_Scene);
-				const CameraComponent& component = candidate.GetComponent<CameraComponent>();
-				if (!component.Primary || !candidate.IsActiveInHierarchy())
-					continue;
-				if (!camera || component.Depth > bestDepth)
-				{
-					camera = candidate;
-					bestDepth = component.Depth;
-					tie = false;
-				}
-				else if (component.Depth == bestDepth)
-					tie = true;
-			}
-			// Equal depths: the scene's own rule (first in hierarchy order) decides.
-			listener = tie ? m_Scene.GetPrimaryCameraEntity() : camera;
+			listener = m_Scene.GetPrimaryCameraEntity();
 		}
 
 		if (!listener && !m_WarnedNoListener)

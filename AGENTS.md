@@ -543,5 +543,9 @@ changes.
   frames inside one application frame, so anything advanced per application frame falls behind game time
   (the offline audio pump did: one-shots never ended and 256 of them hit the voice limit). Advance such
   state per play frame (`EditorContext::RunPlayFrame`; audio through `AudioGameClock`).
+- **Engine lookups behind script APIs run per call, per script, per frame**: `Scene::GetPrimaryCameraEntity`
+  walked (and copied) the whole hierarchy for every `Camera.WorldToScreenPoint`/`Camera.main`, which made a
+  230-entity HUD game spend two thirds of its frame there. Answer such questions from a view over the
+  few entities that matter (components), not from `GetEntitiesInHierarchyOrder()`.
 - **Windows text-mode stdout writes `\r\n`**: a child's `"...\n"` arrives as `"...\r\n"`; trim line ends
   before comparing process output.

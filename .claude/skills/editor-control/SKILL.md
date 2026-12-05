@@ -139,6 +139,9 @@ play.stop                                       // the edit scene is exactly as 
   physics without scripts.
 - Script errors do not stop the game: they are logged with file:line and a traceback; read them with
   `log.read {"levels": ["error"]}` after each run.
+- `play.step`/`play.wait` run frames back to back (fixed steps, nothing rendered) as fast as the game
+  simulates; long waits on big games are much faster with a Release editor
+  (`python Scripts/build.py --config Release`; the CLI uses the newest build, or `MELAPHYRE_CLI`).
 
 ## 6. Screenshots and the views
 

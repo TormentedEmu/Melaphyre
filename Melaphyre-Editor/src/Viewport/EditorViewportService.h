@@ -56,6 +56,9 @@ namespace Melaphyre {
 		nvrhi::ITexture* RenderCameraPreview(UUID cameraEntity, glm::uvec2 size, const ViewportFrame& frame);
 		SceneRenderer* GetSceneViewRenderer() const { return m_SceneView.get(); }
 		SceneRenderer* GetGameViewRenderer() const { return m_GameView.get(); }
+		// Scene renders so far (views, previews and captures): the views render only when the GUI draws
+		// them or a command captures one, never for frames that play.step or play.wait run.
+		uint64_t GetRenderCount() const { return m_RenderCount; }
 
 		EditorCamera& GetCamera() { return m_Camera; }
 		const EditorCamera& GetCamera() const { return m_Camera; }
@@ -101,6 +104,7 @@ namespace Melaphyre {
 		Scope<SceneRenderer> m_GameCapture;
 		glm::uvec2 m_SceneViewSize = glm::uvec2(1280, 720);
 		ViewportFrame m_LastFrame;
+		uint64_t m_RenderCount = 0;
 	};
 
 }

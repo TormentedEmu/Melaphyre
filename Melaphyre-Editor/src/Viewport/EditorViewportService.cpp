@@ -202,6 +202,7 @@ namespace Melaphyre {
 		if (overlays)
 			AddSelectionGizmos(scene, renderer);
 		const SceneRendererOptions options = MakeSceneOptions(overlays, frame);
+		m_RenderCount++;
 		renderer.Render(scene, m_Camera.GetRenderCamera(), options);
 		return renderer.GetOutputTexture() != nullptr;
 	}
@@ -212,6 +213,7 @@ namespace Melaphyre {
 			return false;
 		Scene& scene = PrepareScene();
 		renderer.SetViewportSize(size.x, size.y);
+		m_RenderCount++;
 		return renderer.Render(scene, MakeGameOptions(frame));
 	}
 
@@ -250,6 +252,7 @@ namespace Melaphyre {
 			return nullptr;
 		renderer->SetViewportSize(size.x, size.y);
 		const RenderCamera view = RenderCamera::FromComponent(*camera, scene.GetWorldTransform(entity), static_cast<float>(size.x) / static_cast<float>(size.y));
+		m_RenderCount++;
 		renderer->Render(scene, view, MakeGameOptions(frame));
 		return renderer->GetOutputTexture();
 	}
@@ -327,6 +330,7 @@ namespace Melaphyre {
 		options.ResetExposure = true;
 		Scene& scene = PrepareScene();
 		renderer->SetViewportSize(size.x, size.y);
+		m_RenderCount++;
 		if (sceneView)
 		{
 			// The capture may differ in size from the Scene view: use a copy of the camera with its aspect.

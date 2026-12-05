@@ -953,6 +953,13 @@ void HeadlessEditorLayer::OnUpdate(Timestep ts)
 
 The wake-up primitive (`Application::WaitForWork`) is a Core requirement (Editor.md §26).
 
+`play.step` and `play.wait` run their frames back to back inside the command (fixed 1/60 s steps, no
+real-time pacing, no rendering: the views render only for the GUI's panels and for captures,
+`EditorViewportService::GetRenderCount`), so they run as fast as the game simulates. Phase 6 measured
+Prismfall at 31.5 frames/s in a Debug editor: two thirds of each frame went to `Scene::GetPrimaryCameraEntity`
+walking the whole hierarchy for each of its 14 HUD scripts' `Camera.WorldToScreenPoint` calls. It now
+visits only the cameras (about 90 frames/s in Debug; Release builds run several times faster still).
+
 ---
 
 ## 8. CLI (`melaphyre`)

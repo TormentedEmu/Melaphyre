@@ -222,6 +222,25 @@ TEST_SUITE("GPU")
 		CHECK(fixture.Call("view.screenshot", Json{ { "view", "scene" }, { "width", 64 }, { "height", 64 }, { "returnData", false } })["width"] == 64);
 	}
 
+	TEST_CASE("GPU editor viewport: play.wait and play.step render nothing; captures render once")
+	{
+		// Waiting runs play frames back to back with fixed steps: the views render only when something
+		// looks at them (the GUI's panels, a capture).
+		Tests::GpuTestScope scope;
+		Tests::EditorFixture fixture(true, "3DStarter");
+		ScopedViewport viewport(fixture);
+		AddRedCube(fixture);
+		fixture.Call("play.start", Json{ { "paused", true } });
+		const uint64_t before = viewport.Get().GetRenderCount();
+		CHECK(fixture.Call("play.wait", Json{ { "frames", 120 } })["frames"] == 120);
+		fixture.Call("play.step", Json{ { "frames", 30 } });
+		CHECK(viewport.Get().GetRenderCount() == before);
+		CHECK(fixture.Call("play.state")["frame"] == 150);
+		fixture.Call("view.screenshot", Json{ { "width", 64 }, { "height", 64 }, { "returnData", false } });
+		CHECK(viewport.Get().GetRenderCount() == before + 1);
+		fixture.Call("play.stop");
+	}
+
 	TEST_CASE("GPU editor viewport: view.pick finds the entity under a pixel and selection draws an outline")
 	{
 		Tests::GpuTestScope scope;

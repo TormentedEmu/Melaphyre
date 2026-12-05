@@ -1,0 +1,18 @@
+FileVersion: 1
+Prefab: Crate
+Entities:
+  - Entity: 9001
+    EntityInfo: { Name: Crate, Tag: Pickup, Layer: 8, Active: true }
+    Relationship: { Parent: 0, Children: [9002] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Cube, Materials: [Assets/Materials/Red.mat] }
+    BoxCollider: { Size: [1, 1, 1] }
+    Rigidbody: { Mass: 2, UseGravity: false, Interpolate: false }
+    Script:
+      Scripts:
+        - { Script: !asset Assets/Scripts/FeatureTest/Behaviours/Props.lua, Enabled: true, Properties: { lives: 7, label: Crate } }
+  - Entity: 9002
+    EntityInfo: { Name: Label, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 9001, Children: [] }
+    Transform: { Translation: [0, 1, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    TextRenderer: { Text: Crate, Space: World, FontSize: 24, Alignment: Center }

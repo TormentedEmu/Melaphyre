@@ -125,6 +125,7 @@ namespace Melaphyre {
 		commandLine.AddFlag("test", "Test run: a fixed frame time; the exit code is the number of failures (Application.Quit(failures), script faults, engine errors)");
 		commandLine.AddOption("timeout-frames", "N", fmt::format("With --test: frames after which a run that has not quit counts one failure and ends (default {})", DefaultTimeoutFrames));
 		commandLine.AddFlag("api-coverage", "Count Lua API use: every function or property no script used is a failure");
+		commandLine.AddFlag("no-plugins", "Run without the game's C# plugins (machines without .NET)");
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("demo-scene", "Show the renderer's built-in demo scene instead of a game");
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
@@ -156,6 +157,7 @@ namespace Melaphyre {
 		engine.GraphicsRequired = !specification.Headless;
 		if (commandLine.Has("vk-validation"))
 			engine.GraphicsValidation = true;
+		engine.Plugins = !commandLine.Has("no-plugins");
 
 		if (!runtime.DemoScene)
 		{

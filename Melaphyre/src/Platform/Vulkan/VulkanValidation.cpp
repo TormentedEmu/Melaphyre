@@ -27,8 +27,11 @@ namespace Melaphyre {
 	{
 		constexpr VkDebugUtilsMessageTypeFlagsEXT bugTypes = static_cast<VkDebugUtilsMessageTypeFlagsEXT>(VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) | static_cast<VkDebugUtilsMessageTypeFlagsEXT>(VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
 
+		// Errors of the general type only come from the loader and describe the machine's Vulkan setup
+		// ("Found no drivers!" without a GPU): they count, but are logged as warnings, because the engine
+		// reports the outcome itself (no device, or starting without graphics).
 		if ((severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0)
-			return { LogLevel::Error, true };
+			return { (types & bugTypes) != 0 ? LogLevel::Error : LogLevel::Warning, true };
 		if ((severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) != 0)
 			return { LogLevel::Warning, (types & bugTypes) != 0 };
 		if ((severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT) != 0)

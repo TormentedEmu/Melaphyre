@@ -1,0 +1,25 @@
+FileVersion: 1
+Project:
+  Name: FeatureTest
+  StartScene: Assets/Scenes/FeatureTest.scene
+  AssetDirectory: Assets
+Player:
+  WindowTitle: Melaphyre FeatureTest
+  Width: 1280
+  Height: 720
+  Fullscreen: false
+  VSync: true
+  Resizable: true
+Physics:
+  Gravity: [0, -9.81, 0]
+  FixedTimestep: 0.016666668
+  Layers:
+    0: Default
+    1: TransparentFX
+    2: Ignore Raycast
+    4: Water
+    5: UI
+    8: Pickups
+  IgnoredCollisions:
+    - [5, 8]
+Tags: [Untagged, MainCamera, Player, EditorOnly, Respawn, Finish, GameController, Enemy, Pickup]

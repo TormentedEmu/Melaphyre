@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The FeatureTest project's C# plugin: Lua tests call its functions with Plugins.Call. The engine
+    builds it with `dotnet build` (MelaphyreDotNetDirectory points at the engine's DotNet folder); for
+    IDE builds set MELAPHYRE_DOTNET_DIR to that folder.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <MelaphyreDotNetDirectory Condition="'$(MelaphyreDotNetDirectory)' == ''">$(MELAPHYRE_DOTNET_DIR)</MelaphyreDotNetDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The engine provides Melaphyre.ScriptCore at run time: never copy it next to the plugin. -->
+    <Reference Include="Melaphyre.ScriptCore">
+      <HintPath>$(MelaphyreDotNetDirectory)/Melaphyre.ScriptCore.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="MelaphyreCheckScriptCore" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(MelaphyreDotNetDirectory)/Melaphyre.ScriptCore.dll')">
+    <Error Text="Melaphyre.ScriptCore.dll was not found in '$(MelaphyreDotNetDirectory)'. Run the project through the editor or Melaphyre-Runtime, or set MELAPHYRE_DOTNET_DIR to the engine's DotNet folder." />
+  </Target>
+
+</Project>

@@ -25,7 +25,9 @@ namespace Melaphyre {
 
 	// Vulkan debug-utils messages: every error, and warnings of the validation and performance types,
 	// count. Warnings of the general type only (the loader; implicit layers of other software warn on
-	// some machines) are logged without counting. Info and verbose messages are traces.
+	// some machines) are logged without counting; general-type errors (the loader finding no driver)
+	// count but are logged as warnings, so a machine without a GPU logs no engine error when headless
+	// runs start without graphics. Info and verbose messages are traces.
 	ValidationMessagePolicy ClassifyVulkanMessage(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types);
 	// NVRHI messages: warnings, errors and fatal errors count; info messages are traces.
 	ValidationMessagePolicy ClassifyNvrhiMessage(nvrhi::MessageSeverity severity);

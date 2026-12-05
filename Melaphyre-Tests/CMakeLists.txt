@@ -46,10 +46,11 @@ mp_add_shader_library(
 # they run in the single "GPU tests" entry, which reports "skipped" on machines without a Vulkan
 # device; their per-case entries exclude the suite and, like opt-in (doctest::skip) cases, run no
 # test case, which CTest reports as skipped rather than passed. The C# plugin suite (DotNet) shares
-# one .NET runtime per process the same way ("C# plugin tests", skipped without .NET support).
+# one .NET runtime per process the same way ("C# plugin tests", skipped without .NET support). The
+# FeatureTest suite (exporting and running Projects/FeatureTest) has its own entry, "FeatureTest export".
 include(doctest)
 doctest_discover_tests(Melaphyre-Tests
-	EXTRA_ARGS "--test-suite-exclude=GPU*,DotNet*"
+	EXTRA_ARGS "--test-suite-exclude=GPU*,DotNet*,FeatureTest*"
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}"
 	ADD_LABELS 1
 	# No shell metacharacters: the discovery step passes the properties through cmd.exe on Windows.
@@ -58,3 +59,19 @@ add_test(NAME "GPU tests" COMMAND Melaphyre-Tests "--test-suite=GPU*" WORKING_DI
 set_tests_properties("GPU tests" PROPERTIES SKIP_REGULAR_EXPRESSION "\\[GPU\\] SKIPPED" LABELS "GPU")
 add_test(NAME "C# plugin tests" COMMAND Melaphyre-Tests "--test-suite=DotNet*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("C# plugin tests" PROPERTIES SKIP_REGULAR_EXPRESSION "\\[DotNet\\] SKIPPED" LABELS "DotNet")
+
+# The FeatureTest project run by the game player (its Lua suites cover the whole scripting API; the exit
+# code is the number of failures), and exported then run from the export. Builds without .NET support run
+# the project without its C# plugin and skip the export (it builds the plugin).
+set(MP_FEATURETEST_PROJECT "${MP_ROOT_DIR}/Projects/FeatureTest/FeatureTest.mproj")
+if(MP_DOTNET_ENABLED)
+	set(MP_FEATURETEST_PLUGIN_ARGS "")
+else()
+	set(MP_FEATURETEST_PLUGIN_ARGS "--no-plugins")
+endif()
+add_test(NAME "FeatureTest"
+	COMMAND Melaphyre-Runtime --project "${MP_FEATURETEST_PROJECT}" --test --headless --api-coverage ${MP_FEATURETEST_PLUGIN_ARGS}
+	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("FeatureTest" PROPERTIES LABELS "FeatureTest" TIMEOUT 900)
+add_test(NAME "FeatureTest export" COMMAND Melaphyre-Tests "--test-suite=FeatureTest*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("FeatureTest export" PROPERTIES SKIP_REGULAR_EXPRESSION "test cases: +0 " LABELS "FeatureTest" TIMEOUT 900)

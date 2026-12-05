@@ -435,7 +435,8 @@ device and the instance (owned by `GraphicsDevice`, destroyed last).
 
 | Source | Severity / type | Log | Counted |
 |--------|-----------------|-----|---------|
-| Vulkan | ERROR, any type | `MP_CORE_ERROR` | yes |
+| Vulkan | ERROR + VALIDATION or PERFORMANCE | `MP_CORE_ERROR` | yes |
+| Vulkan | ERROR + GENERAL (loader, e.g. "Found no drivers!") | `MP_CORE_WARN` | yes: the engine reports the outcome itself (no device, or a headless run without graphics), and engine errors fail runtime test runs |
 | Vulkan | WARNING + VALIDATION or PERFORMANCE | `MP_CORE_WARN` | yes |
 | Vulkan | WARNING + GENERAL (loader) | `MP_CORE_WARN` | **no**: this machine's loader warns about a duplicate OBS implicit layer on every instance [run] |
 | NVRHI | Warning, Error, Fatal | WARN / ERROR / CRITICAL | yes (e.g. "Unknown prior state of texture X", "maxVersions ... insufficient") |

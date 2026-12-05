@@ -1,0 +1,25 @@
+FileVersion: 1
+Scene: FeatureTestLoaded
+Entities:
+  - Entity: 2000
+    EntityInfo: { Name: Main Camera, Tag: MainCamera, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 2, 6], Rotation: [-10, 0, 0], Scale: [1, 1, 1] }
+    Camera: { Primary: true, ClearMode: SolidColor, BackgroundColor: [0.05, 0.08, 0.12, 1] }
+  - Entity: 2001
+    EntityInfo: { Name: Loaded Sign, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    TextRenderer: { Text: Scene loaded, Space: Screen, Anchor: Center, FontSize: 40 }
+  - Entity: 2002
+    EntityInfo: { Name: Test Runner, Tag: GameController, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    Script:
+      Scripts:
+        - Script: !asset Assets/Scripts/FeatureTest/Runner.lua
+          Enabled: true
+          Properties:
+            nextScene: ""
+            suites:
+              - Scripts.FeatureTest.Suites.SceneLoad

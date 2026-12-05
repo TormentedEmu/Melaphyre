@@ -243,6 +243,20 @@ return Capped
 		}
 	}
 
+	TEST_CASE("Runtime: --no-plugins runs a project without its C# plugins")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Quitter.lua", QuitScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Quitter.lua", "{ frames: 2, code: 0 }");
+		// A plugin that could never build: with --no-plugins it is not even looked at.
+		project.Write("Plugins/Broken/Broken.csproj", "this is not a project file\n");
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless", "--no-plugins" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 0);
+		CHECK(Contains(result, "plugins: false"));
+		CHECK_FALSE(Contains(result, "Broken"));
+	}
+
 	TEST_CASE("Runtime: the demo scene runs without a game")
 	{
 		const ProcessResult result = RunRuntime({ "--demo-scene", "--headless", "--frames", "3" });

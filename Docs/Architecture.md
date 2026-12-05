@@ -834,9 +834,21 @@ Unity 6–style dark editor built with ImGui docking:
   without `Quit` (`--timeout-frames N`, default 36000, or a closed window), capped at 255.
   `--api-coverage` turns on `ScriptSettings::RecordApiCoverage` in every scene and adds one failure
   per Lua API member no script used.
-- `build.export { outputDir, configuration }`: copies the runtime (renamed to the game name),
-  engine resources, project assets (+ registry), built plugins with the managed runtime
-  config, and verifies the result by launching it headless for a few frames.
+- Export is the library `GameExporter::Export(project, ExportOptions) → Result<ExportReport>`
+  (`Melaphyre-Editor/src/Export`, in `Melaphyre-EditorLib`); the `build.export` command
+  (RemoteControl.md §5.14) maps its parameters onto `ExportOptions` and its `ExportFailure`
+  (`NotAllowed`, `IoError`, `BuildFailed`, `Cancelled`, with the step) and a failed
+  `ExportReport::Verification` (`BuildVerificationFailed`) onto error codes. Steps: validate (the
+  output folder must not be inside the project nor contain it or the engine build; it must be
+  missing, empty or a previous export), prepare (write the `.melaphyre-export` marker first; `Clean`
+  empties only marked folders), copy the runtime of the chosen configuration's build
+  (`FindRuntimeDirectory`: `bin/<Configuration>/`) renamed to the game name (a safe file name) plus
+  its shared libraries, `Resources/` without `Resources/Editor`, the project file and every file of
+  the asset folder except `.meta` files into `Game/`, write `Game/AssetRegistry.yaml` atomically
+  (from the editor's open `EditorAssetManager`, else a scan of its own), build every C# plugin
+  (Release, intermediates in a temporary folder) into `Game/Library/Plugins/<Name>/` and copy
+  `DotNet/` (ScriptCore, runtime config, deps) when there are plugins, then verify by running the
+  game headless for `VerifyFrames` frames (`RunGame`: exit code and output lines).
 
 ## 5. File formats
 

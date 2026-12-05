@@ -221,3 +221,8 @@ against the sections above, with the reason:
   discovery, template, shared libraries; no runtime) runs with the unit tests; suite `DotNet` (one runtime
   per process, started by `TestMain`) runs as "C# plugin tests" in `Scripts/test.py` and CTest and is
   reported as skipped in builds without .NET support.
+- **Export** (`GameExporter`, `feature/runtime`): plugins are built from source for the game (Release,
+  intermediates in a temporary folder, so an editor building the same project is not disturbed) into
+  `Game/Library/Plugins/<Name>/` instead of copying the editor's `Library/Plugins`, which may be stale or
+  a Debug build; `DotNet/` gets only `Melaphyre.ScriptCore.dll`, its `runtimeconfig.json` and `deps.json`
+  (no `.pdb`, XML docs or `runtimeconfig.dev.json`). The runtime loads them in runtime asset mode.

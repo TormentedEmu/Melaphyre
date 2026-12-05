@@ -53,6 +53,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   start scene or `--scene`, every scripting host service (quit with an exit code, screen size, cursor,
   deferred `Scene.Load`, frame limiter), headless `--frames` verification and `--test` runs (fixed frame
   time, failures as the exit code, `--timeout-frames`, `--api-coverage`); `Application.Quit(exitCode)`.
+  Game export library (`GameExporter`: marker-guarded output folders, runtime + resources + project +
+  assets + registry + plugins, headless verification).
 
 ## Known gaps
 
@@ -124,8 +126,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - C# plugins: the command layer must mirror `PluginManager::GetRegistry()` editor commands into its
   `CommandRegistry` (watch `GetRevision()`, wrap them in a scene-snapshot undo transaction, validate
   params against `ParameterSchema`, which the registry only checks to be an object schema).
-- C# plugins: export must copy `DotNet/` and `Library/Plugins/*` into the game (framework-dependent);
-  self-contained deployment (bundling the runtime, app-local hostfxr) is not supported.
+- C# plugins: exported games are framework-dependent (the export ships `DotNet/` and the built
+  plugins); self-contained deployment (bundling the runtime, app-local hostfxr) is not supported.
+- Export: `GameExporter` is a library; the `build.export`/`build.run` editor commands that call it
+  belong to the command layer. Exports run synchronously (the RPC layer runs them as async commands);
+  macOS `.app` bundles and an icon/version resource for the executable are not made.
 - C# plugins: `dotnet build` runs synchronously on the main thread (the editor stalls while a changed
   plugin builds); builds need the .NET SDK 10+ (net10.0), so .NET 8/9 runtimes cannot run plugins.
 - C# plugins: Linux/macOS host-pack detection and static `libnethost.a` are compiled only on Windows so

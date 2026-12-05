@@ -6,6 +6,7 @@
 
 #include "Melaphyre/Core/Platform.h"
 
+#include <deque>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -50,6 +51,18 @@ namespace Melaphyre {
 		const std::string& GetToken() const { return m_Token; }
 		const std::filesystem::path& GetSessionFile() const { return m_SessionFile; }
 
+		// How many recent commands the status bar lists, and the longest method name kept for it.
+		static constexpr size_t MaxRecentCommands = 5;
+		static constexpr size_t MaxRecentCommandLength = 64;
+
+		// Paused by the person at the editor (status bar): new requests answer Busy, except editor.info.
+		void SetPaused(bool paused) { m_Paused = paused; }
+		bool IsPaused() const { return m_Paused; }
+		// The last remote commands (newest last, at most MaxRecentCommands, names cut to
+		// MaxRecentCommandLength bytes) and how many ran, for the status bar.
+		const std::deque<std::string>& GetRecentCommands() const { return m_RecentCommands; }
+		uint64_t GetCommandCount() const { return m_CommandCount; }
+
 		// Tries to lock a project for this process; the error names the editor holding it.
 		static Expected<FileLock> LockProject(const std::filesystem::path& projectDirectory);
 	private:
@@ -66,6 +79,9 @@ namespace Melaphyre {
 		std::filesystem::path m_BoundProject;
 		std::filesystem::path m_SessionFile;
 		std::string m_StartedAt;
+		bool m_Paused = false;
+		std::deque<std::string> m_RecentCommands;
+		uint64_t m_CommandCount = 0;
 	};
 
 }

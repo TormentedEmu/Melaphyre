@@ -264,6 +264,7 @@ changes.
 | `audio` | audio engine, clips, AudioSource playback and spatialization; deterministic audio tests |
 | `physics` | change the Jolt physics module; deterministic physics tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
+| `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
 | `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |
 | `runtime-and-export` | run games with `Melaphyre-Runtime` (test runs, exit codes), export and verify them, maintain the FeatureTest |
@@ -505,3 +506,31 @@ changes.
   tallied apart (`ValidationMessageStats::LoaderMessages`, noted after the "Graphics validation" line);
   fix the machine (remove the stale entry under `HKLM\SOFTWARE\Khronos\Vulkan\ImplicitLayers`, or
   repair the program) only when its layer actually loads and misbehaves.
+- **ImGui shortcuts called from a child window miss the focus route**: `ImGui::Shortcut(..., RouteFocused)`
+  inside `BeginChild` never fired while the panel's root window had focus (the Hierarchy's W/E/R). Call
+  `ShortcutRegistry::ProcessScope` from the panel's own window, after `EndChild`.
+- **ImGui combo strings with `\0` before a digit are octal escapes**: `"1k\02k\04k\08k\0"` silently
+  turns `\02` and `\04` into other characters and `\08` is C4125 under `/WX`. Write adjacent literals,
+  `"1k\0" "2k\0"`.
+- **Layout maths on the first frames sees zero-size regions**: `std::clamp(x, min, available * 0.5f)`
+  asserted (lo > hi) while a docked panel was still 0 px wide. Clamp with `std::min(std::max(...))` when a
+  bound comes from the current layout.
+- **ImGuizmo only activates when no ImGui item is hovered**: draw viewports with `ImGui::Image` (no item
+  ID), not `InvisibleButton`/`ImageButton`, and give it `EditorCamera::GetGizmoProjection()`, never the
+  reversed-Z projection (objects behind the camera were drawn mirrored).
+- **ImGui reports ID conflicts only for the hovered item**: a harness test that never moves the mouse
+  checks nothing. Sweep the mouse over the panels (`EditorUiHarness::SweepMouse`).
+- **ImGui applies a text field's typed buffer to whichever item has its ID in the next frame**: a name
+  typed for one entity renamed the next one selected. Put widgets that show a changing target under
+  `PushID` of the target.
+- **Replacing the data an `ImGuiListClipper` loop indexes, inside the loop, reads past its end**
+  (opening a folder from the Project browser's list): record the request and apply it after the loop.
+- **Focusing a window (`SetNextWindowFocus`, `SetWindowFocus`) closes open modal popups**: a remote
+  `editor.openWindow` made the unsaved-changes prompt vanish. Keep focus requests pending while
+  `ImGui::GetTopMostPopupModal()` is set.
+- **`ImGuiConfigFlags_NoMouse` does not stop mouse buttons**: a click still unfocused every window at
+  the end of the frame (ending the game's input ownership). Claim the mouse keys with
+  `ImGui::SetKeyOwner(..., ImGuiInputFlags_LockThisFrame)` before the windows draw.
+- **Harness clicks are timed**: two presses at the same point within 0.30 s (18 frames at 60 Hz) are a
+  double-click (a drag field turns into text input), and a new auto-sized window moves after its first
+  frame; wait between presses and read rectangles a frame after a window appears.

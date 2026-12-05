@@ -9,7 +9,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 1. Foundation | CMake build (presets, Dist config, warnings), `Scripts/*.py`, Core (Application, Window, Events, Input with injection, Log + ring buffer, Assert, UUID, FileSystem, Platform services), Reflection (`Value`, registry), all component structs + registration, Scene/Entity (hierarchy, world transforms, systems, copy), YAML scene + prefab serialization, test infrastructure | ✅ |
 | 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | ✅ |
 | 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ✅ |
-| 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | 🔄 FeatureTest, runtime and export done; editor UI in progress on `feature/editor` |
+| 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | 🔄 FeatureTest, runtime and export done; editor UI built, reviewed and tested on `feature/editor` (to merge) |
 | 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | 🔄 engine hardening, ASan and Linux done; macOS unverified |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ⏳ |
 
@@ -87,13 +87,20 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   file system, built with Microsoft's Linux dxc 1.10.2611 (`-DMP_DXC_EXECUTABLE=...`) and GCC 15,
   passes every `test.py` suite (unit, C#, GPU on lavapipe, smoke, FeatureTest, FeatureTest export,
   format).
-- 2026-12-06 — Paused with the editor UI (Phase 4) unfinished. `feature/editor` holds the integration
-  commit (component writes through `Scene::SetComponentField`, play-mode script host services, C# plugin
-  commands in the registry, `IViewportService` for `view.*`, `editor.screenshot`) and a merge of `main`;
-  the uncommitted UI work in `.worktrees/editor` (panels, inspector, thumbnails, viewport, tests: not yet
-  reviewed or tested) is copied to the `wip/editor-snapshot` branch. To resume: finish and test it in that
-  worktree, register `build.export`/`build.run` (glue in `Melaphyre-Editor/src/Export/ExportJson.h`),
-  review, merge, re-run Linux, then Phase 6.
+- 2026-12-06 — Phase 4 editor UI (`feature/editor`): the command layer wired into play mode (screen
+  size, cursor, `Scene.Load`), C# plugin commands mirrored into the registry, field writes notifying scene
+  systems, `EditorViewportService` (Game/Scene screenshots, the Unity-style `EditorCamera`, framing,
+  options, picking) in the windowed and the headless editor, `build.export`/`build.run`, and the
+  windowed editor UI (`EditorUI`): Melaphyre Dark theme, fonts and DPI scale, per-project dock layout
+  with presets, main menu, toolbar, status bar with remote activity, Hierarchy, Inspector (reflection
+  field drawers, multi-edit, scripts, materials, import settings), Project browser with thumbnails,
+  Console, Scene view (ImGuizmo gizmo, orientation gizmo, picking, marquee, asset drops, camera
+  preview), Game view (aspects, input routing, cursor lock), Lighting, Project Settings, Preferences
+  (shortcut rebinding), Undo History, Project Launcher, Poly Haven browser, Build window, ImGui file
+  dialogs, notifications, `editor.screenshot`/`openWindow`/`setLayout`, and a headless UI test harness.
+  Reviewed twice (four reviewers on the UI, three on the fixes); main's `Entity::SetActive`,
+  `Project.Version`, `Scripting` limits and engine command-line options adopted; every `test.py` suite
+  passes on Windows and the tree builds warning-free with GCC 15 and Clang 21.
 
 ## Known gaps
 
@@ -119,9 +126,6 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   native X11/Wayland sessions (lavapipe headless and one WSLg window only), present modes other
   than FIFO/IMMEDIATE, surface-lost recreation, minimize/restore (the automated window test
   resizes and toggles VSync but cannot minimize), mixed-DPI monitors.
-- Editor: `Melaphyre-Editor` does not declare the engine's command-line options yet; its
-  `CreateApplication` should call `DeclareEngineCommandLineOptions` before parsing and
-  `ReadEngineCommandLineOptions` into its `EngineSpecification` (`--physics-threads`, as the runtime does).
 - Physics: collider and rigidbody fields, scale and transforms are still compared per body every
   step (bitwise; each body's world matrix is recomputed from its ancestors, O(bodies × depth)),
   because component structs and transforms may be written directly without a notification.
@@ -151,9 +155,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   is destroyed, as in Unity).
 - Scene: `Scene::SetComponentField` notifies systems (`ISceneSystem::OnComponentChanged`) and the
   command layer writes fields through it (undo restores notify too); code that writes component
-  structs directly does not notify `OnComponentChanged`, and the editor's `entity.setActive` still
-  writes the active flag directly instead of through `Entity::SetActive` (systems hear of it one
-  transform update later).
+  structs directly does not notify `OnComponentChanged`.
 - C# plugins: mirrored plugin commands validate parameters with the command layer's JSON Schema subset;
   keywords outside it are logged once and not checked.
 - C# plugins: exported games are framework-dependent (the export ships `DotNet/` and the built
@@ -189,13 +191,40 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Renderer (SceneRenderer), out of scope for 1.0 (Design/SceneRenderer.md §1): clustered lighting
   (more than 256 lights per view), order-independent transparency, MSAA/TAA, SSR, volumetrics, BCn
   texture compression, GPU-driven culling.
+- Editor UI: named user layouts (Save Layout / Delete Layout) are not built, only the four presets and
+  the per-project ini; "Maximize on Play" is stored but does not maximize the Game view; Help has no links
+  to the generated docs.
+- Editor UI: thumbnails exist for textures, environment maps and materials only (models, meshes and
+  prefabs show type icons); texture thumbnails decode on the main thread (two per frame) and have no disk
+  cache (`Library/Thumbnails`); images over 64 megapixels and HDR images over 16 megapixels (8K
+  HDRIs) get no thumbnail; the Poly Haven browser lists results without thumbnails and its network
+  commands block the main thread.
+- Editor UI: picking selects the clicked entity (not a prefab instance's root first); marquee selection
+  intersects projected bounds on the CPU instead of reading the ID target region; asset drops land on the
+  y = 0 plane within reach of the view, else under the cursor at the pivot's depth (no depth readback,
+  no ghost marker), and a drop of several assets selects only the last object made; multi-selection uses
+  click/Ctrl/Shift logic (no box selection in the Hierarchy or the Project grid).
+- Editor UI: Preferences have no "load the last project on start" (the windowed editor opens the Project
+  Launcher; automated windowed runs must not open the user's project), gizmo axis colours, camera
+  acceleration, grid opacity, .NET SDK path, Poly Haven offline mode or Remote Control section (the RPC
+  server follows the command line: `--serve`, `--port`, `--no-rpc`). Closing a minimized window with
+  unsaved changes waits for a prompt that only shows once the window is restored (a second close quits
+  with a recovery file).
+- Editor UI: Hierarchy expansion, component collapse states (kept per component type for the session)
+  and the inspector lock are not persisted;
+  script properties are edited for one selected entity at a time; quaternion fields show the transform's
+  own Euler hint (no `QuatToEulerDegreesNear` continuity for edits from gizmos or scripts).
+- Editor UI: the Console has no source filter control and shows file:line only for `.lua`/`.cs` paths
+  without spaces; asset inspectors for textures (channel preview, mips), audio clips (preview playback),
+  fonts and plugin assemblies show import settings only; the file dialog lists folders synchronously.
+- Editor UI: there is no background task manager: exports, imports and downloads run synchronously in
+  the frame that starts them.
 - Remote control: view screenshots and picks read back synchronously (the design's one-or-two-frame
   asynchronous readback and PNG encoding on a worker are not built); headless editors without a GPU
   have no viewport service (`view.*` answers `ViewUnavailable`).
 - Remote control: no asynchronous commands, `session.cancel`, progress notifications or MCP
   `notifications/cancelled` (`Docs/Design/RemoteControl.md` §6.7, §9.8): long commands
-  (`play.wait`, `hdri.download`) hold the main thread up to their limits. The GUI's "remote control
-  paused" toggle (§6.8) arrives with the editor UI.
+  (`play.wait`, `hdri.download`) hold the main thread up to their limits.
 - Remote control: `lua.exec` in edit mode snapshots every entity for its undo step (O(scene));
   `prefab.revert` recreates the instance (entity ids change).
 - Remote control, needs a `Scene` API: in play mode a destroy is deferred to the end of the frame, so

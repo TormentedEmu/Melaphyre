@@ -1,0 +1,99 @@
+---
+name: editor-ui
+description: Change the Melaphyre editor's windowed UI (Melaphyre-Editor/src/UI, Panels, Inspector, Viewport) - add a panel, an inspector field widget, a shortcut, a menu item or a UI-only command, keep every edit on the command layer, test with the headless UI harness, and check the look with editor.screenshot. Use whenever the editor's ImGui UI changes.
+---
+
+# Editor UI
+
+Design: `Docs/Design/Editor.md` (layout, theme, panels, shortcuts, test plan). Contract:
+`Docs/Architecture.md` §4.14 ("As built"). Commands: the `editor-control` skill.
+
+## Rules
+
+1. **Every change to project, scene, asset or settings state is a command.** Panels never write to the
+   `Scene`, components, asset files or project settings. They call `EditorUI::Enqueue(name, params,
+   mergeKey)` (runs after every panel drew, in order) or `Execute`/`Run` (selection, view state; at once).
+   A missing operation means a missing command: add it (`Commands/Builtin/*Commands.cpp`, schema, docs,
+   tests) instead of writing state from the UI.
+2. Continuous widgets (drags, colour pickers, gizmo drags) use one merge session per activation:
+   `key = ui.BeginMergeSession()` on activation, pass `key` with every enqueued edit, `ui.EndMergeSession(key)`
+   on deactivation (or send one command when the gesture ends, as Project Settings does, and only when
+   the value really changed). One drag = one undo entry. `FieldDrawer` does this, and its ImGui drag
+   widgets also revert on Escape, which then leaves no entry; ImGuizmo drags have no Escape revert.
+   Call `FieldDrawer::EndFrame()` after drawing so sessions of widgets that went away end.
+3. Pure view state (tools, snapping, camera, open windows, filters) lives in `EditorState` (per project,
+   `Library/EditorState.yaml`) or `EditorPreferences` (per user); never undoable.
+4. Logic goes into a model with unit tests (`Panels/Models/*`, `Viewport/GizmoMath`, `EditorCamera`);
+   the panel only draws it.
+5. Style: tokens from `UI/Theme.h` (no literal colours), icons from `UI/Icons.h` (never the ASCII-mapped
+   `ICON_FA_PLUS`), widgets from `UI/Widgets.h`, sizes multiplied by `ImGui::GetStyle().FontScaleDpi`.
+6. Windows get a fixed ID: `EditorPanel(ui, "MyPanel", "My Panel", Icons::...)` builds `"<icon>  My
+   Panel###MyPanel"`; layouts and the ini only see the ID.
+7. Widgets that show a changing target (the inspected entity or asset) live under `PushID` of the target:
+   ImGui applies a text field's typed buffer to whichever item has its ID in the next frame.
+8. `OnNotDrawn()` runs on every frame the panel is not drawn (closed, collapsed, a hidden tab): end
+   drags, merge sessions, held (throttled) commands, input ownership and cursor captures there.
+9. Cursor capture goes through `EditorUI::SetCursorCapture(client, captured)` (Scene camera, game lock),
+   never `IEditorUiHost::SetCursorCaptured` directly; the viewport service owns the Scene view options and
+   the Game resolution (panels read them from it and write only what the user changed).
+
+## Add a panel
+
+1. `Panels/MyPanel.h/.cpp`: `class MyPanel final : public EditorPanel` with `OnDraw()`; override
+   `GetWindowFlags()`/`HasPadding()` for viewports. Read state through `GetUI().GetEditor()`; submit edits
+   with `GetUI().Enqueue(...)`.
+2. Register it in `EditorUI::EditorUI` (`m_Panels.push_back(CreateScope<MyPanel>(*this))`), add a Window
+   menu item, and add its ID to `GetEditorWindowIds()` (`Editor/EditorUiService.cpp`) so
+   `editor.openWindow` reaches it; regenerate `Docs/EditorCommands.md`.
+3. Shortcuts that only apply inside it: a `ShortcutScope` value and `GetUI().GetShortcuts().ProcessScope(...)`
+   called from the panel's own window (not a child window: focus routing would miss it).
+4. Test it with the harness (`Editor/EditorUiHarness.h`; cases in `EditorUiTests.cpp`, `EditorShellTests.cpp`,
+   `EditorPanelTests.cpp`, `EditorViewportUiTests.cpp`): open it, `SweepMouse()` over it (ImGui only
+   reports ID conflicts for the item under the mouse) and add interaction cases.
+
+## Add an inspector field widget
+
+`Inspector/FieldDrawer` draws every `ValueType` from reflection metadata (`FieldInfo`: type, range,
+step, enum names, asset filter, flags) and returns a `FieldEdit { Pointer, Value, MergeKey }` (wire JSON,
+`ValueJson` conventions). Callers turn it into `component.setField` (pointer `Field/1` for one axis),
+`lua.setProperty` or `material.set`. For a new value type: add a `Draw<Type>` branch in `DrawValue`, use
+`MixedScope` for multi-selection, `TrackSession()` after continuous widgets, and test it through the
+harness (see the float drag case). Prefer reflection metadata over per-component code.
+
+## Add a shortcut or menu item
+
+`EditorUI::RegisterShortcuts`: `add("Family/Action", "Display Name", scopes, { ImGuiMod_Ctrl | ImGuiKey_X },
+[this] { ... })`. Global actions route with `RouteGlobal` (Play, Pause and Step add `OverFocused` so they
+work over the Game view); panel scopes with `RouteFocused`. Menus show `m_Shortcuts.GetLabel(id)`. Users
+rebind in Preferences > Keys (saved as text: "Ctrl+Shift+Z"; only keys `ShortcutRegistry::IsBindableKey`
+names). A harness case checks that the editor's own table has no conflicting chords. Global shortcuts do
+not run while a modal popup is open or a chord is being captured.
+
+## Test
+
+- Pure models: `EditorModelTests.cpp`, `EditorCameraTests.cpp` (no ImGui, no GPU).
+- UI harness (`Editor/EditorUiHarness.h`): an ImGui context of 1600 x 900 without a window, the real
+  fonts, a null texture backend, optionally a GPU-less `EditorViewportService`; inject input with `Click`,
+  `RightClick`, `DoubleClick`, `Drag`, `PressKey`, `TypeText` over frames. Each frame fails on an ImGui ID
+  conflict, which ImGui only detects for the hovered item: `SweepMouse()` moves the mouse over the
+  display. Panels expose small test hooks (for example `HierarchyPanel::GetRowRect`).
+- Harness timing: two presses at the same point within 0.30 s (18 frames) are a double-click; a new
+  auto-sized window (a toast) moves after its first frame, so read its rectangles a frame later; tabs that
+  share a dock node with another panel may be hidden: `Focus()` them first.
+- Commands the UI uses: through the registry (`EditorFixture`), with undo/redo.
+- GPU: `ViewportCommandTests.cpp` (`TEST_SUITE("GPU")`, `--test-suite=GPU`) renders through
+  `EditorViewportService`.
+- After adding or changing a command: `Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md`.
+
+## Look at it
+
+```sh
+build/windows-msvc/bin/Debug/Melaphyre-Editor --new-project build/ui-sample/Demo   # windowed
+python Scripts/melaphyre.py call editor.screenshot path=Screenshots/ui.png returnData=false --project build/ui-sample/Demo --no-start
+```
+
+Then open the PNG (agents: the Read tool). `editor.screenshot` re-renders the last frame offscreen
+(`ImGuiLayer::CaptureLastFrame`), so it shows exactly what the window showed, popups included. Drive the
+UI state with commands (`editor.select`, `editor.openWindow`, `editor.setLayout`, `view.setOptions`,
+`play.start`) between captures. Compare against Unity 6's dark skin: muted greys, one accent colour,
+compact rows, no debug-looking widgets.

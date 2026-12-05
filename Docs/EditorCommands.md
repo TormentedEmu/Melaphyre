@@ -1250,7 +1250,7 @@ Example — Raise only Y:
 | `editor.screenshot` | Captures the whole editor window (menus, toolbar, panels, popups) as drawn in the last frame, as a PNG. | readOnly | any |
 | `editor.select` | Selects entities or assets (replace, add, remove or toggle); with neither, clears the selection. | idempotent | any |
 | `editor.selection` | Returns the selected entities or assets. | readOnly, idempotent | any |
-| `editor.setLayout` | Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3) or a saved layout. Windowed editor only. | idempotent | any |
+| `editor.setLayout` | Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3). Windowed editor only. | idempotent | any |
 | `editor.undo` | Undoes the last changes (scene, assets, settings); in play mode, the play-mode changes. | nonTransactional | any |
 
 ### editor.batch
@@ -1870,7 +1870,7 @@ Result:
 
 ### editor.setLayout
 
-**Set the window layout.** Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3) or a saved layout. Windowed editor only.
+**Set the window layout.** Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3). Windowed editor only.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -2523,7 +2523,7 @@ Errors: `EntityNotFound` (and `InvalidParams`).
 |---|---|---|---|---|
 | `entities` | EntityRef[] [1..10000] | yes |  |  |
 | `parent` | EntityRef \| null | yes |  | The new parent, or null for the scene root. |
-| `siblingIndex` | integer [0..] |  |  | Position among the new siblings (default: last). |
+| `siblingIndex` | integer [0..] |  |  | Where the moved entities go among the new parent's children that are not moved (0 = before the first; clamped to after the last); they stay together in the given order. Default: after the last child. |
 | `keepWorldTransform` | boolean |  | `true` |  |
 
 Result:
@@ -3594,6 +3594,7 @@ Errors: `AssetNotFound` (and `InvalidParams`).
 |---|---|---|---|---|
 | `entities` | EntityRef[] [1..10000] | yes |  |  |
 | `script` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `index` | integer [0..] |  |  | The entry's position in the Script component's Scripts list (as component.get shows it), for a script attached more than once: only that entry changes. Default: every entry running the script. |
 
 Result:
 
@@ -3676,6 +3677,7 @@ Example — Count the entities:
 | `script` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
 | `property` | string [1..] | yes |  |  |
 | `value` | any | yes |  |  |
+| `index` | integer [0..] |  |  | The entry's position in the Script component's Scripts list (as component.get shows it), for a script attached more than once: only that entry changes. Default: every entry running the script. |
 
 Result:
 
@@ -4481,7 +4483,7 @@ Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `project.create` | Creates a project folder from a template and opens it. | nonTransactional | editOnly |
-| `project.getSettings` | Returns the project settings (Project, Player, Physics, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
+| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
 | `project.info` | Returns the open project's name, folder, start scene, open scene, asset count and recovery files. | readOnly, idempotent, requiresProject | any |
 | `project.open` | Opens a project (its folder or .mproj file) and its start scene. | nonTransactional | editOnly |
 | `project.recover` | Lists, restores or discards the recovery files a forced quit left in Library/Recovery. | requiresProject, nonTransactional | editOnly |
@@ -4583,13 +4585,13 @@ Example — A new 3D project:
 
 ### project.getSettings
 
-**Get project settings.** Returns the project settings (Project, Player, Physics, Tags) as stored in the .mproj file.
+**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Tags) as stored in the .mproj file.
 
-Keys are PascalCase like the file. `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide.
+Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `section` | "Project" \| "Player" \| "Physics" \| "Tags" |  |  | Only this section. |
+| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Tags" |  |  | Only this section. |
 
 Result:
 
@@ -4903,7 +4905,7 @@ Errors: `IoError`, `InvalidValue` (and `InvalidParams`).
 
 **Change project settings.** Changes project settings with a JSON merge patch and saves the .mproj file.
 
-RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only.
+RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Project": {"Version": "1.2.0"}, "Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|

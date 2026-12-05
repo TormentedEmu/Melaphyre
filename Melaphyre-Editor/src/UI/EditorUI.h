@@ -1,0 +1,324 @@
+#pragma once
+
+#include "Editor/CommandQueue.h"
+#include "Editor/EditorPreferences.h"
+#include "Editor/EditorState.h"
+#include "Editor/EditorUiService.h"
+#include "UI/ShortcutRegistry.h"
+
+#include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Core/Result.h"
+#include "Melaphyre/Core/UUID.h"
+
+#include <imgui.h>
+#include <nvrhi/nvrhi.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace Melaphyre {
+
+	class BuildPanel;
+	class CommandRegistry;
+	class ConsolePanel;
+	class EditorContext;
+	class EditorPanel;
+	class EditorViewportService;
+	class Event;
+	class FileDialog;
+	class GameViewPanel;
+	class LayoutManager;
+	class ProjectBrowserPanel;
+	class ProjectLauncherPanel;
+	class ThumbnailCache;
+
+	// What the window system gives the editor UI; the windowed editor implements it on the ImGui layer
+	// and the window, the headless UI harness with null textures.
+	class IEditorUiHost
+	{
+	public:
+		virtual ~IEditorUiHost() = default;
+
+		// An ImTextureID for a texture drawn this frame (0 without a renderer: images are skipped).
+		virtual ImTextureID RegisterTexture(nvrhi::ITexture* texture) = 0;
+		// The last frame as drawn, read back (editor.screenshot).
+		virtual Result<ViewportImage> CaptureFrame() = 0;
+		// The style provider's inputs changed (UI scale, play-mode tint).
+		virtual void RefreshStyle() = 0;
+		// Hides and captures the cursor (camera fly, game cursor lock) or restores it.
+		virtual void SetCursorCaptured(bool captured) = 0;
+		virtual void RequestClose() = 0;
+	};
+
+	// The roles of the editor's fonts (Docs/Design/Editor.md §9.4); null entries fall back to the
+	// default font.
+	struct EditorFonts
+	{
+		ImFont* Regular = nullptr;
+		ImFont* SemiBold = nullptr;
+		ImFont* Bold = nullptr;
+		ImFont* Mono = nullptr;
+	};
+
+	// Remote control activity for the status bar (RemoteControl.md §6.8).
+	struct RemoteActivity
+	{
+		uint32_t Connections = 0;
+		std::vector<std::string> RecentCommands; // newest last, at most 5
+		uint64_t CommandCount = 0;               // remote commands run so far: a change starts the pulse
+	};
+
+	// The windowed editor's UI (Docs/Design/Editor.md): the main menu, toolbar and status bar, the dock
+	// layout, every panel, shortcuts, file dialogs, prompts and notifications. Panels read EditorContext
+	// and submit every change through the command registry: scene and asset edits are queued and run
+	// after all panels drew (Flush at the end of Draw), selection changes run at once. Implements
+	// IEditorUiService (editor.screenshot, editor.openWindow, editor.setLayout). Main thread only.
+	class EditorUI final : public IEditorUiService
+	{
+	public:
+		// `preferencesFile`: the user's Preferences.yaml (EditorPreferences::GetDefaultFile(); tests pass
+		// a temporary file, empty keeps the preferences in memory).
+		EditorUI(EditorContext& editor, CommandRegistry& commands, EditorViewportService* viewports, IEditorUiHost& host, EditorFonts fonts, std::filesystem::path preferencesFile);
+		~EditorUI() override;
+
+		EditorUI(const EditorUI&) = delete;
+		EditorUI& operator=(const EditorUI&) = delete;
+
+		// Per frame before drawing: console polling, notifications, autosave of view state and layout.
+		void OnUpdate(float deltaTime);
+		// The whole UI, inside an ImGui frame.
+		void Draw();
+		// Window events: game input routing while the Game view owns input, file drops.
+		void OnEvent(Event& event);
+		// The project changed (open, create, close): saves the previous project's layout and view state,
+		// loads the new one's.
+		void OnProjectChanged();
+		// Saves the project's layout and view state now (shutdown, project switch); preferences are saved
+		// when they change.
+		void SaveAll();
+		// Quits like File > Exit (Docs/Design/Editor.md §4.2): play mode stops, unsaved changes are saved
+		// or discarded through the prompt, then the host closes (IEditorUiHost::RequestClose).
+		// Cancelling the prompt (or the Save As dialog of an untitled scene) keeps the editor open.
+		void RequestQuit();
+		// Whether a quit waits for the person: its prompt or Save As dialog is open, or its save is queued.
+		bool IsQuitPending() const { return m_QuitPending; }
+
+		// --- For panels -------------------------------------------------------------------------------
+		EditorContext& GetEditor() { return m_Editor; }
+		CommandRegistry& GetCommands() { return m_Commands; }
+		EditorViewportService* GetViewports() { return m_Viewports; }
+		IEditorUiHost& GetHost() { return m_Host; }
+		const EditorFonts& GetFonts() const { return m_Fonts; }
+		EditorState& GetState() { return m_State; }
+		EditorPreferences& GetPreferences() { return m_Preferences; }
+		void SavePreferences();
+		// Applies what changed in GetPreferences() since `previous` (the style, the Scene camera's fly
+		// speed); the Preferences window calls it while an edit is in progress and saves when it ends.
+		void ApplyPreferences(const EditorPreferences& previous);
+		ShortcutRegistry& GetShortcuts() { return m_Shortcuts; }
+		FileDialog& GetFileDialog() { return *m_FileDialog; }
+		ThumbnailCache* GetThumbnails() { return m_Thumbnails.get(); }
+		CommandQueue& GetQueue() { return m_Queue; }
+		double GetTime() const { return m_Time; }
+		float GetDeltaTime() const { return m_DeltaTime; }
+
+		// Runs a command now (selection, view state) and returns its result.
+		CommandResult Execute(std::string_view name, const Json& params);
+		// Runs a command now; failures are logged and notified.
+		void Run(std::string_view name, const Json& params);
+		// Queues a scene or asset edit for the end of the frame; `mergeKey` joins a merge session.
+		void Enqueue(std::string name, Json params, std::string mergeKey = {}, CommandQueue::Completion completion = {});
+		// A merge session for one continuous edit (a drag); End closes it after the queue flushed.
+		std::string BeginMergeSession();
+		void EndMergeSession(const std::string& key);
+		// Selects entities (replacing the selection), or clears it.
+		void SelectEntities(const std::vector<UUID>& entities, std::string_view mode = "replace");
+		void SelectAssets(const std::vector<UUID>& assets);
+
+		// Changes when the active scene object changes (Play/Stop, scene open): drag payloads from another
+		// scene are refused.
+		uint64_t GetSceneGeneration() const { return m_SceneGeneration; }
+		// Flashes and scrolls to an entity in the Hierarchy (selection from the Scene view, object fields).
+		void PingEntity(UUID entity);
+		UUID GetPingedEntity() const { return m_PingEntity; }
+		void PingAsset(UUID asset);
+		UUID GetPingedAsset() const { return m_PingAsset; }
+		bool IsPingActive() const;
+
+		EditorPanel* FindPanel(std::string_view id);
+		// Opens and focuses a panel by its ID (known IDs only).
+		void ShowWindow(std::string_view id);
+		GameViewPanel* GetGameView() { return m_GameView; }
+		void RequestAddComponentPopup() { m_AddComponentRequested = true; }
+		bool ConsumeAddComponentRequest();
+		// Edit > Rename and its shortcut (F2 by default): the focused Hierarchy or Project panel consumes
+		// the request. It lasts this frame and the next (a menu click gives the panel its focus back a
+		// frame later), then it is dropped: a panel focused later must not start renaming.
+		void RequestRename();
+		bool ConsumeRenameRequest();
+		// Opens a script in the external editor (Preferences > External Tools) at a line. Without a
+		// configured editor, or when it is not found (a hint names the fix), the script opens with the
+		// system's default program.
+		void OpenScriptEditor(const std::filesystem::path& file, uint32_t line);
+		// The external editor's arguments from the template: split at spaces (double quotes group), then
+		// {file} and {line} are replaced in one pass, so a path with spaces stays one argument and a
+		// placeholder inside the substituted path stays as it is. Without {file} the file comes last.
+		static std::vector<std::string> BuildScriptEditorArguments(std::string_view argumentTemplate, const std::filesystem::path& file, uint32_t line);
+		void OpenProjectDialog();
+		void NewProjectDialog();
+		// Opens a project at the end of the frame, after the unsaved-changes prompt. Success moves it to
+		// the front of the recent projects; a failure is notified, for entries of that list with an
+		// action that removes them.
+		void OpenProject(std::string path, bool fromRecentList = false);
+		// Save As; `then` runs once the scene was saved (not when the dialog is cancelled or saving fails).
+		void SaveSceneAs(std::function<void()> then = {});
+		// "Save changes?" before replacing the scene; runs `then` with the decision (not when cancelled).
+		void PromptUnsavedChanges(std::function<void(std::string_view policy)> then);
+		// The remote state for the status bar; a new command count starts the activity pulse.
+		void SetRemoteActivity(RemoteActivity activity);
+		// Whether a remote command ran within the last second of UI time (and activity is shown).
+		bool HasRecentRemoteActivity() const;
+		bool IsRemotePaused() const { return m_RemotePaused; }
+		// Global shortcuts skip the next frame: the Preferences window calls it every frame while it
+		// captures keys for a shortcut.
+		void SuspendGlobalShortcuts() { m_ShortcutsSuspended = true; }
+		// The style's inputs: the play-mode tint while playing (white otherwise) and the UI scale
+		// preference (multiplied by the monitor's content scale).
+		ImVec4 GetStyleTint() const;
+		float GetUiScalePreference() const { return m_Preferences.UiScale; }
+
+		// Screen rectangles of buttons drawn in the last frame (tests click them): a decision of the
+		// unsaved-changes prompt ("save", "discard", "cancel") and a notification's action.
+		std::optional<std::pair<ImVec2, ImVec2>> GetPromptButtonRect(std::string_view decision) const;
+		std::optional<std::pair<ImVec2, ImVec2>> GetNotificationActionRect(uint64_t notification, size_t action) const;
+
+		// --- Cursor capture ---------------------------------------------------------------------------
+		// What hides and captures the cursor: the Scene view's right-button look and the game's cursor lock.
+		enum class CursorClient : uint8_t
+		{
+			SceneCamera = 0,
+			Game
+		};
+		// The cursor stays captured while any client holds it; the host hears only when that changes, so
+		// one client never frees another's capture. During the game's lock ImGui also ignores the mouse
+		// (ImGuiConfigFlags_NoMouse, Docs/Design/Editor.md §16.2), and during any capture the mouse
+		// buttons and wheel are claimed each frame (ClaimCapturedMouse): the hidden, unbounded cursor must
+		// not click, focus or scroll other windows.
+		void SetCursorCapture(CursorClient client, bool captured);
+		bool IsCursorCapturedBy(CursorClient client) const;
+		bool IsCursorCaptured() const { return m_CursorClients != 0; }
+
+		// --- IEditorUiService -------------------------------------------------------------------------
+		Result<ViewportImage> CaptureWindow() override;
+		Result<void> OpenWindow(std::string_view window, bool focus) override;
+		Result<void> SetLayout(std::string_view name) override;
+		std::vector<std::string> GetLayoutNames() const override;
+	private:
+		void RegisterShortcuts();
+		void DrawMainMenu();
+		void DrawToolbar();
+		void DrawStatusBar();
+		void DrawNotifications();
+		void DrawPrompts();
+		void DrawAbout();
+		void DrawCreateEntityMenu(UUID parent);
+		void OnPlayStateChanged();
+		void LoadProjectState();
+		void SaveProjectState();
+		void TrackSceneGeneration();
+		// Called before anything draws: see SetCursorCapture.
+		void ClaimCapturedMouse();
+		// The dock layout of the loaded project (`force`: also when ImGui saw no change).
+		void SaveLayout(bool force);
+		// A modal is up (a prompt, the file dialog, About, a panel's modal popup): global shortcuts wait.
+		bool IsModalOpen() const;
+		// project.open / project.create at the end of the frame; the completion updates the recent
+		// projects or reports the failure.
+		void EnqueueProjectCommand(std::string command, Json params, std::string path, bool fromRecentList);
+		// Commands for menus and shortcuts.
+		void NewScene();
+		void OpenSceneDialog();
+		void SaveScene();
+		void TogglePlay();
+		void TogglePause();
+		void Step();
+		void DuplicateSelection();
+		void DeleteSelection();
+		void CopySelection();
+		void PasteClipboard();
+		void FrameSelection();
+		void CreateEntity(std::string_view preset, UUID parent);
+		void MoveSelectionToView();
+		void AlignSelectionWithView();
+		void ToggleActiveState();
+	private:
+		EditorContext& m_Editor;
+		CommandRegistry& m_Commands;
+		EditorViewportService* m_Viewports = nullptr;
+		IEditorUiHost& m_Host;
+		EditorFonts m_Fonts;
+
+		EditorPreferences m_Preferences;
+		std::filesystem::path m_PreferencesFile;
+		EditorState m_State;
+		ShortcutRegistry m_Shortcuts;
+		CommandQueue m_Queue;
+		std::vector<std::string> m_MergeKeysToClose;
+		uint64_t m_NextMergeKey = 1;
+		Scope<FileDialog> m_FileDialog;
+		Scope<LayoutManager> m_Layout;
+		Scope<ThumbnailCache> m_Thumbnails;
+
+		std::vector<Scope<EditorPanel>> m_Panels;
+		GameViewPanel* m_GameView = nullptr;
+		ConsolePanel* m_Console = nullptr;
+		ProjectBrowserPanel* m_Browser = nullptr;
+		BuildPanel* m_Build = nullptr;
+		Scope<ProjectLauncherPanel> m_Launcher;
+
+		// Seconds since the UI started (double: a float stops advancing after days).
+		double m_Time = 0.0;
+		// The "script editor not found" hint is shown once per session.
+		bool m_ScriptEditorHintShown = false;
+		float m_DeltaTime = 1.0f / 60.0f;
+		uint64_t m_SceneGeneration = 1;
+		const void* m_LastActiveScene = nullptr;
+		bool m_WasPlaying = false;
+		std::filesystem::path m_LoadedProject;
+		float m_StateSaveTimer = 0.0f;
+
+		UUID m_PingEntity = 0;
+		UUID m_PingAsset = 0;
+		double m_PingTime = -10.0;
+		bool m_AddComponentRequested = false;
+		int m_RenameRequestFrame = -1; // ImGui frame of the rename request; -1: none
+		std::string m_Clipboard; // entity.copy YAML
+
+		struct UnsavedPrompt
+		{
+			std::function<void(std::string_view policy)> Then;
+		};
+		std::optional<UnsavedPrompt> m_UnsavedPrompt;
+		bool m_UnsavedPromptOpen = false;
+		bool m_ShowAbout = false;
+		bool m_QuitPending = false;
+		bool m_ShortcutsSuspended = false;
+		using ButtonRect = std::pair<ImVec2, ImVec2>;
+		std::map<std::string, ButtonRect, std::less<>> m_PromptButtons;
+		std::map<std::pair<uint64_t, size_t>, ButtonRect> m_NotificationButtons;
+
+		RemoteActivity m_Remote;
+		double m_RemoteCommandTime = -1000.0; // m_Time of the last remote command seen
+		bool m_RemotePaused = false;
+		uint32_t m_CursorClients = 0; // a bit per CursorClient holding the capture
+	};
+
+}

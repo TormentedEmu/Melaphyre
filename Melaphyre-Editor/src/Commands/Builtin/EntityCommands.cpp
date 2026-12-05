@@ -13,6 +13,7 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <cmath>
+#include <limits>
 #include <unordered_set>
 
 namespace Melaphyre::BuiltinCommands {
@@ -400,7 +401,8 @@ namespace Melaphyre::BuiltinCommands {
 				entityInfo.Tag = context.GetString("tag");
 			if (params.contains("layer"))
 				entityInfo.Layer = static_cast<uint32_t>(context.GetInteger("layer"));
-			entityInfo.Active = context.GetBool("active");
+			// Through the scene so that running systems hear about an entity created inactive at once.
+			entity.SetActive(context.GetBool("active"));
 			if (params.contains("siblingIndex"))
 				static_cast<void>(scene.SetSiblingIndex(entity, static_cast<size_t>(context.GetInteger("siblingIndex"))));
 			if (context.GetBool("select"))
@@ -496,7 +498,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Params(Schema::Object()
 					.Required("entities", EntityList())
 					.Required("parent", Schema::Ref("EntityRef").Nullable().Description("The new parent, or null for the scene root."))
-					.Property("siblingIndex", Schema::Integer().Minimum(0).Description("Position among the new siblings (default: last)."))
+					.Property("siblingIndex", Schema::Integer().Minimum(0).Description("Where the moved entities go among the new parent's children that are not moved (0 = before the first; clamped to after the last); they stay together in the given order. Default: after the last child."))
 					.Property("keepWorldTransform", Schema::Boolean().Default(true)))
 			.Result(EntitiesResult())
 			.Flags(CommandFlags::Undoable)
@@ -522,13 +524,32 @@ namespace Melaphyre::BuiltinCommands {
 						.WithData("parent", CommandContext::EntityInfo(parent));
 			}
 			const bool keepWorld = context.GetBool("keepWorldTransform");
-			size_t index = context.Has("siblingIndex") ? static_cast<size_t>(context.GetInteger("siblingIndex")) : 0;
+			// Every entity's place is recorded before any of them moves: each move shifts the sibling
+			// indices of the others, and undo puts them back at the recorded indices.
+			for (Entity entity : *entities)
+				context.Touch(entity);
+			const UUID parentID = parent.IsValid() ? parent.GetUUID() : UUID(0);
 			for (Entity entity : *entities)
 			{
-				context.Touch(entity);
+				// Already under the new parent (a reorder): only its place changes, to the end like a
+				// reparent. Going through SetParent would recompute its local transform from the world
+				// matrix, which rounds it and replaces the rotation's Euler angles.
+				if (entity.GetComponent<RelationshipComponent>().Parent == parentID)
+				{
+					static_cast<void>(scene.SetSiblingIndex(entity, std::numeric_limits<size_t>::max()));
+					continue;
+				}
 				if (Result<void> moved = scene.SetParent(entity, parent, keepWorld); moved.IsError())
 					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("'{}' cannot be moved: {}", entity.GetName(), moved.GetError()));
-				if (context.Has("siblingIndex"))
+			}
+			if (context.Has("siblingIndex"))
+			{
+				// Every moved entity is now among the last children, in the given order, and the others
+				// kept their order: the block moves to its index among those others.
+				const size_t siblings = parent.IsValid() ? parent.GetComponent<RelationshipComponent>().Children.size() : scene.GetRootEntities().size();
+				const size_t staying = siblings > entities->size() ? siblings - entities->size() : 0;
+				size_t index = std::min(static_cast<size_t>(context.GetInteger("siblingIndex")), staying);
+				for (Entity entity : *entities)
 					static_cast<void>(scene.SetSiblingIndex(entity, index++));
 			}
 			return context.Finish(Json{ { "entities", EntitiesJson(*entities) } });
@@ -565,7 +586,7 @@ namespace Melaphyre::BuiltinCommands {
 			for (Entity entity : *entities)
 			{
 				context.Touch(entity);
-				entity.GetComponent<EntityInfoComponent>().Active = context.GetBool("active");
+				entity.SetActive(context.GetBool("active"));
 			}
 			return context.Finish(Json{ { "entities", EntitiesJson(*entities) } });
 		});

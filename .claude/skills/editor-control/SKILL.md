@@ -66,6 +66,7 @@ entity.create {"name": "Crate", "preset": "Cube", "position": [0, 5, 0], "compon
 component.set {"entities": ["Crate"], "component": "BoxCollider", "values": {"Restitution": 0.6}}
 component.setField {"entities": ["Crate"], "component": "Transform", "field": "Translation/1", "value": 3}
 entity.setParent {"entities": ["Crate"], "parent": "/Level"}
+entity.setParent {"entities": ["A", "B"], "parent": null, "siblingIndex": 0}   // a block, in this order, before the first root that stays
 material.create {"path": "Assets/Materials/Wood.mat", "values": {"BaseColor": "#8B5A2B", "Roughness": 0.8}}
 material.assign {"entities": ["Crate"], "material": "Assets/Materials/Wood.mat"}
 prefab.create {"entity": "Crate", "path": "Assets/Prefabs/Crate.prefab"}
@@ -81,6 +82,7 @@ asset.write {"path": "Assets/Scripts/Spinner.lua", "content": "local Spinner = {
 lua.check {"script": "Assets/Scripts/Spinner.lua"}          // syntax, load errors, declared properties
 lua.attach {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "properties": {"speed": 45}}
 lua.setProperty {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "property": "speed", "value": 180}
+// a script attached twice: "index" picks the entry (0-based, among the entity's Scripts) for lua.setProperty and lua.detach
 lua.exec {"code": "return #Scene.GetRootEntities()"}       // edit-mode Lua (undoable); results come back as JSON
 ```
 
@@ -153,6 +155,13 @@ editor.screenshot {"path": "Screenshots/editor.png"}               // the whole 
   (`editor.info.viewport.available`); otherwise these commands fail with `ViewUnavailable`.
 - `editor.screenshot` captures the windowed editor's UI as drawn in the last frame (menus, panels,
   popups): use it to check the UI itself. Headless editors answer `ViewUnavailable`.
+- The windowed editor also takes `editor.openWindow {"window": "Inspector"}` (Scene, Game, Hierarchy,
+  Inspector, Project, Console, Lighting, ProjectSettings, Build, PolyHaven, Preferences, UndoHistory,
+  Shortcuts) and `editor.setLayout {"name": "Default"}` (Default, Tall, Wide, 2 by 3); `editor.notify`
+  shows a toast there. Everything the person at the editor does is a command too, so `editor.history`
+  shows their edits next to yours (each entry's `source` says `ui` or `remote`; the Undo History window
+  marks remote ones with a robot icon). The status bar's robot toggle pauses remote control: every
+  request except `editor.info` then fails with `Busy` (`data.reason` says why); wait and retry.
 
 ## 7. Errors and fixes
 

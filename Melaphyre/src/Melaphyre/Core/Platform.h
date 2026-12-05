@@ -45,6 +45,24 @@ namespace Melaphyre {
 		Result<void> OpenURL(std::string_view url);
 		// Shows a file or directory in the system file browser (selected where the system supports it).
 		Result<void> RevealInFileBrowser(const std::filesystem::path& path);
+		// Opens an existing file for editing, never with the shell's "open" verb (which runs a file whose
+		// type is associated with an interpreter): the "edit" verb on Windows, else Notepad; the default
+		// text editor on macOS (open -t). xdg-open(1) elsewhere has no edit action: desktops open text in
+		// an editor, but an interpreter associated with the type would run it, so pass text files the
+		// caller knows (the editor opens scripts). Programs start directly, no shell parses the path.
+		Result<void> OpenForEditing(const std::filesystem::path& file);
+
+		// The user's home folder: the profile folder on Windows; $HOME, else the user's password
+		// entry, elsewhere.
+		Result<std::filesystem::path> GetHomeDirectory();
+		// The user's desktop folder: the Desktop known folder on Windows (it may be redirected, to
+		// OneDrive for example); XDG_DESKTOP_DIR from user-dirs.dirs (localized or moved), else
+		// ~/Desktop, on Linux; ~/Desktop on macOS. It may not exist.
+		Result<std::filesystem::path> GetDesktopDirectory();
+		// The roots of the file systems: the drive letters in use on Windows ("C:\"), "/" elsewhere
+		// (mounted volumes are folders below it). Answered without touching the drives, so an offline
+		// network drive cannot block the caller.
+		std::vector<std::filesystem::path> GetFileSystemRoots();
 
 		bool IsDebuggerAttached();
 		// Unless a debugger is attached, routes C runtime assertion and error reports (the assert()

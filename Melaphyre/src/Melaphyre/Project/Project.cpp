@@ -20,21 +20,10 @@ namespace Melaphyre {
 			return text;
 		}
 
-		// 1 TiB: larger limits are typos (the value is in MiB); 0 means unlimited.
-		constexpr uint32_t MaxScriptMemoryLimitMB = 1024 * 1024;
-
 		bool IsControlCharacter(char character)
 		{
 			const auto byte = static_cast<unsigned char>(character);
 			return byte < 0x20 || byte == 0x7F;
-		}
-
-		// Printable ASCII and UTF-8 text: no control characters (newlines, tabs, NUL).
-		bool IsValidVersion(std::string_view version)
-		{
-			if (version.empty() || version.size() > ProjectSettings::MaxVersionLength)
-				return false;
-			return std::none_of(version.begin(), version.end(), IsControlCharacter);
 		}
 
 		void Warn(std::vector<std::string>* warnings, std::string message)
@@ -54,6 +43,13 @@ namespace Melaphyre {
 			return {};
 		}
 
+	}
+
+	bool ProjectSettings::IsValidVersion(std::string_view version)
+	{
+		if (version.empty() || version.size() > MaxVersionLength)
+			return false;
+		return std::none_of(version.begin(), version.end(), IsControlCharacter);
 	}
 
 	PhysicsSettings::PhysicsSettings()
@@ -268,7 +264,7 @@ namespace Melaphyre {
 				return Error(read.GetError());
 			if (Result<void> read = ReadScalar(project, "Version", settings.Version, "Project"); read.IsError())
 				return Error(read.GetError());
-			if (!IsValidVersion(settings.Version))
+			if (!ProjectSettings::IsValidVersion(settings.Version))
 				return Error("Project.Version must be 1 to {} printable characters (got '{}')", ProjectSettings::MaxVersionLength, settings.Version);
 			if (project["StartScene"] && project["StartScene"].IsScalar())
 				settings.StartScene = FileSystem::FromUTF8(project["StartScene"].Scalar());

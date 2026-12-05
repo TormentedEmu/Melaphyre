@@ -233,6 +233,22 @@ namespace Melaphyre {
 			after = std::move(keptAfter);
 		}
 
+		bool ChangesHierarchy(const EntitySnapshot& before, const EntitySnapshot& after)
+		{
+			return before.Exists != after.Exists || (before.Exists && (before.Parent != after.Parent || before.SiblingIndex != after.SiblingIndex));
+		}
+
+		// Unchanged entities are dropped, except existing ones in an entry that changed the hierarchy:
+		// an entity can keep its parent and index while the order around it changes (moving C and B
+		// before A leaves B at index 1), and Restore only puts back the order of the entities it holds.
+		void DropUnchangedEntities(std::vector<EntitySnapshot>& before, std::vector<EntitySnapshot>& after)
+		{
+			bool hierarchyChanged = false;
+			for (size_t i = 0; i < before.size() && !hierarchyChanged; i++)
+				hierarchyChanged = ChangesHierarchy(before[i], after[i]);
+			DropUnchanged(before, after, [hierarchyChanged](const EntitySnapshot& left, const EntitySnapshot& right) { return left.IsSameState(right) && !(hierarchyChanged && left.Exists); });
+		}
+
 		size_t EstimateEntryMemory(const UndoEntry& entry)
 		{
 			size_t bytes = sizeof(UndoEntry) + entry.Name.size();
@@ -374,12 +390,20 @@ namespace Melaphyre {
 		}
 
 		// 4. Hierarchy (everything was detached in step 0, so no intermediate step forms a cycle):
-		//    attach to the recorded parents and restore sibling positions in ascending order.
+		//    attach to the recorded parents, which puts every restored entity after the siblings that
+		//    keep their places (those are in their recorded order), then restore the recorded sibling
+		//    positions in ascending order.
 		for (const EntitySnapshot* snapshot : existing)
 		{
 			Entity entity = scene.GetEntityByUUID(snapshot->ID);
-			if (!entity.IsValid() || snapshot->Parent == 0)
+			if (!entity.IsValid())
 				continue;
+			if (snapshot->Parent == 0)
+			{
+				// A root stays a root: this only moves it after the other roots.
+				static_cast<void>(scene.SetParent(entity, Entity(), false));
+				continue;
+			}
 			Entity parent = scene.GetEntityByUUID(snapshot->Parent);
 			if (!parent.IsValid())
 			{
@@ -536,7 +560,7 @@ namespace Melaphyre {
 		entry.EntitiesBefore = std::move(transaction.m_EntitiesBefore);
 		for (const EntitySnapshot& before : entry.EntitiesBefore)
 			entry.EntitiesAfter.push_back(EntitySnapshot::Capture(scene, before.ID));
-		DropUnchanged(entry.EntitiesBefore, entry.EntitiesAfter, [](const EntitySnapshot& left, const EntitySnapshot& right) { return left.IsSameState(right); });
+		DropUnchangedEntities(entry.EntitiesBefore, entry.EntitiesAfter);
 
 		entry.FilesBefore = std::move(transaction.m_FilesBefore);
 		for (const UndoFileState& before : entry.FilesBefore)
@@ -802,7 +826,7 @@ namespace Melaphyre {
 
 		// A session whose edits cancelled out (a drag returned to its start) leaves no entry.
 		UndoEntry& top = m_Entries.back();
-		DropUnchanged(top.EntitiesBefore, top.EntitiesAfter, [](const EntitySnapshot& left, const EntitySnapshot& right) { return left.IsSameState(right); });
+		DropUnchangedEntities(top.EntitiesBefore, top.EntitiesAfter);
 		DropUnchanged(top.FilesBefore, top.FilesAfter, [](const UndoFileState& left, const UndoFileState& right) { return left.IsSameState(right); });
 		DropUnchanged(top.ImportSettingsBefore, top.ImportSettingsAfter, [](const ImportSettingsSnapshot& left, const ImportSettingsSnapshot& right) { return left.Settings == right.Settings; });
 		if (top.SettingsBefore && top.SettingsAfter && SerializeSettings(*top.SettingsBefore) == SerializeSettings(*top.SettingsAfter))

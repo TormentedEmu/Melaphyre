@@ -19,6 +19,9 @@ namespace Melaphyre {
 	inline constexpr uint32_t PhysicsLayerCount = 32;
 	// The version of a project that never set one (Application.version without a project, too).
 	inline constexpr std::string_view DefaultProjectVersion = "1.0";
+	// The largest Scripting.MemoryLimitMB a project accepts (1 TiB): larger limits are typos, the value
+	// is in MiB. 0 means unlimited.
+	inline constexpr uint32_t MaxScriptMemoryLimitMB = 1024 * 1024;
 
 	struct PlayerSettings
 	{
@@ -58,6 +61,9 @@ namespace Melaphyre {
 	struct ProjectSettings
 	{
 		static constexpr size_t MaxVersionLength = 64;
+		// Project.Version's rule: 1 to MaxVersionLength characters, none of them a control character
+		// (newlines, tabs, NUL); other UTF-8 text is fine. The loader and the editor both check it.
+		static bool IsValidVersion(std::string_view version);
 
 		std::string Name = "Untitled";
 		// The game's own version (Application.version): free text such as "1.2.0", 1 to MaxVersionLength

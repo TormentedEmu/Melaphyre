@@ -10,8 +10,10 @@
 #include <cstring>
 #include <dlfcn.h>
 #include <fstream>
+#include <pwd.h>
 #include <time.h>
 #include <unistd.h>
+#include <vector>
 
 #if defined(MP_PLATFORM_MACOS)
 	#include <sys/sysctl.h>
@@ -50,6 +52,50 @@ namespace Melaphyre {
 				return Error(spawned.GetError());
 			return {};
 		}
+
+#if !defined(MP_PLATFORM_MACOS)
+		// A folder named in xdg-user-dirs' user-dirs.dirs ($XDG_CONFIG_HOME, else ~/.config), whose lines
+		// read XDG_DESKTOP_DIR="$HOME/Schreibtisch". Values are "$HOME/..." or absolute paths.
+		std::optional<std::filesystem::path> ReadXdgUserDirectory(const std::filesystem::path& home, std::string_view key)
+		{
+			std::filesystem::path config = home / ".config";
+			if (const std::optional<std::string> variable = Platform::GetEnv("XDG_CONFIG_HOME"); variable && !variable->empty() && FileSystem::FromUTF8(*variable).is_absolute())
+				config = FileSystem::FromUTF8(*variable);
+			const Result<std::string> text = FileSystem::ReadText(config / "user-dirs.dirs");
+			if (text.IsError())
+				return std::nullopt;
+			std::string_view rest = *text;
+			while (!rest.empty())
+			{
+				const size_t end = rest.find('\n');
+				std::string_view line = rest.substr(0, end);
+				rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
+				while (!line.empty() && (line.front() == ' ' || line.front() == '\t'))
+					line.remove_prefix(1);
+				while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t'))
+					line.remove_suffix(1);
+				if (!line.starts_with(key) || line.size() <= key.size() || line[key.size()] != '=')
+					continue;
+				std::string_view value = line.substr(key.size() + 1);
+				if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+					value = value.substr(1, value.size() - 2);
+				constexpr std::string_view HomeVariable = "$HOME";
+				if (value.starts_with(HomeVariable) && (value.size() == HomeVariable.size() || value[HomeVariable.size()] == '/'))
+				{
+					std::string_view relative = value.substr(HomeVariable.size());
+					while (!relative.empty() && relative.front() == '/')
+						relative.remove_prefix(1);
+					if (relative.empty())
+						return home;
+					return home / FileSystem::FromUTF8(relative);
+				}
+				if (value.starts_with('/'))
+					return FileSystem::FromUTF8(value);
+				return std::nullopt;
+			}
+			return std::nullopt;
+		}
+#endif
 
 	}
 
@@ -138,6 +184,63 @@ namespace Melaphyre {
 		const std::filesystem::path directory = std::filesystem::is_directory(absolute, error) ? absolute : absolute.parent_path();
 		return OpenWithDesktop({ FileSystem::ToUTF8(directory) });
 #endif
+	}
+
+	Result<void> Platform::OpenForEditing(const std::filesystem::path& file)
+	{
+		std::error_code error;
+		if (!std::filesystem::is_regular_file(file, error))
+			return Error("Cannot open '{}': it is not a file", file);
+		// An absolute path: a leading '-' would be taken for an option by open(1) and xdg-open(1).
+		const std::filesystem::path absolute = std::filesystem::absolute(file, error);
+		if (error)
+			return Error("Cannot open '{}': {}", file, error.message());
+#if defined(MP_PLATFORM_MACOS)
+		// -t: the default text editor, whatever program the file's type is associated with.
+		return OpenWithDesktop({ "-t", FileSystem::ToUTF8(absolute) });
+#else
+		// xdg-open has no edit action. Desktops open text files in an editor, but a type associated
+		// with an interpreter would run: callers only pass text files they know (scripts).
+		return OpenWithDesktop({ FileSystem::ToUTF8(absolute) });
+#endif
+	}
+
+	Result<std::filesystem::path> Platform::GetHomeDirectory()
+	{
+		if (const std::optional<std::string> home = Platform::GetEnv("HOME"); home && !home->empty())
+			return std::filesystem::path(*home);
+
+		// getpwuid_r: getpwuid() answers in a static buffer that another thread may overwrite.
+		const long suggested = sysconf(_SC_GETPW_R_SIZE_MAX);
+		std::vector<char> buffer(suggested > 0 ? static_cast<size_t>(suggested) : 16384);
+		passwd entry = {};
+		passwd* found = nullptr;
+		int result = getpwuid_r(getuid(), &entry, buffer.data(), buffer.size(), &found);
+		while (result == ERANGE && buffer.size() < (size_t(1) << 20))
+		{
+			buffer.resize(buffer.size() * 2);
+			result = getpwuid_r(getuid(), &entry, buffer.data(), buffer.size(), &found);
+		}
+		if (result == 0 && found && found->pw_dir && found->pw_dir[0] != '\0')
+			return std::filesystem::path(found->pw_dir);
+		return Error("Cannot determine the home directory: HOME is not set and the user has no password entry");
+	}
+
+	Result<std::filesystem::path> Platform::GetDesktopDirectory()
+	{
+		Result<std::filesystem::path> home = Platform::GetHomeDirectory();
+		if (home.IsError())
+			return home;
+#if !defined(MP_PLATFORM_MACOS)
+		if (std::optional<std::filesystem::path> desktop = ReadXdgUserDirectory(*home, "XDG_DESKTOP_DIR"))
+			return *desktop;
+#endif
+		return *home / "Desktop";
+	}
+
+	std::vector<std::filesystem::path> Platform::GetFileSystemRoots()
+	{
+		return { std::filesystem::path("/") };
 	}
 
 	bool Platform::IsDebuggerAttached()

@@ -1,0 +1,125 @@
+#pragma once
+
+#include "Inspector/FieldDrawer.h"
+#include "Panels/EditorPanel.h"
+
+#include "Commands/Json.h"
+
+#include "Melaphyre/Asset/AssetTypes.h"
+#include "Melaphyre/Core/UUID.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace Melaphyre {
+
+	class Entity;
+	struct ComponentInfo;
+	struct FieldInfo;
+
+	// The Inspector (Docs/Design/Editor.md §13.2): the selected entities' header (active, name, tag,
+	// layer, prefab row), one card per common component drawn from reflection (multi-edit with mixed
+	// values), script entries with their declared properties, Add Component, and asset inspectors
+	// (materials, import settings, scripts, scenes). Every edit is a command. Widget IDs include the
+	// inspected target, so text typed for one target is never applied to another.
+	class InspectorPanel final : public EditorPanel
+	{
+	public:
+		// material.set writes the file and re-imports: a drag sends at most every this many seconds,
+		// and its last value when it ends.
+		static constexpr float MaterialSendInterval = 0.1f;
+
+		explicit InspectorPanel(EditorUI& ui);
+
+		// The screen rectangle of a row or button drawn in the last frame (tests): "Name",
+		// "AddComponent", "Transform/Translation", "Scripts/0/speed", "Material/Roughness",
+		// "Import/MaxSize", "Import/Apply", "Import/Revert"; nullopt when it was not drawn.
+		std::optional<std::pair<ImVec2, ImVec2>> GetRowRect(std::string_view path) const;
+	protected:
+		void OnDraw() override;
+		// Hidden or closed: a held-back material edit is sent and the drags' merge sessions end.
+		void OnNotDrawn() override;
+	private:
+		void DrawContents();
+		void DrawEntities(const std::vector<UUID>& ids);
+		void DrawHeader(std::span<const Entity> entities);
+		void DrawComponent(const ComponentInfo& info, std::span<const Entity> entities);
+		void DrawScripts(const Entity& entity);
+		void DrawAddComponent(std::span<const Entity> entities);
+		void DrawAsset(AssetHandle handle);
+		void DrawMaterial(AssetHandle handle);
+		void DrawImportSettings(AssetHandle handle);
+		void DrawScriptAsset(AssetHandle handle);
+		// Reads the import settings; `keepPending` rebases the user's pending changes onto them.
+		void LoadImportSettings(AssetHandle handle, bool keepPending);
+		void SubmitMaterialEdit(AssetHandle material, const FieldInfo& field, Json value, const std::string& mergeKey);
+		// Sends the held-back material edit; unless `force`, only once its gesture ended, its field is no
+		// longer drawn or MaterialSendInterval passed since the last send.
+		void FlushMaterialEdit(bool force);
+		Json EntityIds(std::span<const Entity> entities) const;
+		void SubmitFieldEdit(const ComponentInfo& info, std::string_view field, std::span<const Entity> entities, const FieldEdit& edit);
+		bool ComponentHeader(const ComponentInfo& info, std::span<const Entity> entities, const char* icon);
+		void RecordRect(uint64_t key, const std::pair<ImVec2, ImVec2>& rect);
+		void RecordItemRect(uint64_t key);
+	private:
+		struct MaterialEdit
+		{
+			AssetHandle Material = 0;
+			std::string Field;
+			Json Value;
+			std::string MergeKey;
+			bool Pending = false;
+		};
+
+		struct RowRect
+		{
+			ImVec2 Min;
+			ImVec2 Max;
+			int Frame = -1;
+		};
+	private:
+		FieldDrawer m_Fields;
+		bool m_Locked = false;
+		std::vector<UUID> m_LockedEntities;
+		bool m_DebugMode = false;
+		std::string m_AddComponentSearch;
+		int m_AddComponentCursor = 0;
+		std::string m_NameBuffer;
+		// The clipboard's component values ({"component": ..., "values": ...}), read when a component
+		// menu opens.
+		std::optional<Json> m_ComponentClipboard;
+
+		// Import settings edited on a pending copy (Apply/Revert), read again after undo, redo, remote
+		// edits and re-imports (undo and asset versions).
+		AssetHandle m_SettingsAsset = 0;
+		uint64_t m_SettingsUndoVersion = 0;
+		uint64_t m_SettingsAssetVersion = 0;
+		bool m_SettingsReload = false;
+		bool m_SettingsApplied = false; // an apply succeeded: show what the importer stored
+		Json m_SettingsSchema;
+		Json m_SettingsOriginal;
+		Json m_SettingsPending;
+		std::string m_SettingsError;
+
+		// The script asset preview, read again when the file is written.
+		AssetHandle m_ScriptPreviewAsset = 0;
+		std::filesystem::file_time_type m_ScriptPreviewTime;
+		float m_ScriptPreviewCheck = 0.0f;
+		std::string m_ScriptPreview;
+
+		MaterialEdit m_MaterialEdit;
+		double m_MaterialSentTime = -1.0;
+		AssetHandle m_MaterialDrawn = 0; // the material drawn this frame
+
+		std::unordered_map<uint64_t, RowRect> m_RowRects;
+		int m_RectFrame = -1;
+	};
+
+}

@@ -243,8 +243,14 @@ namespace Melaphyre {
 
 	void EditorContext::OnProjectSettingsChanged()
 	{
-		if (m_RuntimeScene && m_Project)
-			m_RuntimeScene->SetFixedTimestep(m_Project->GetSettings().Physics.FixedTimestep);
+		if (m_Project)
+		{
+			if (m_RuntimeScene)
+				m_RuntimeScene->SetFixedTimestep(m_Project->GetSettings().Physics.FixedTimestep);
+			// Lua states created from now on (the next Play, edit-mode script previews) use the limits;
+			// running ones keep theirs.
+			ScriptEngine::ApplyProjectSettings(m_Project->GetSettings().Scripting);
+		}
 		m_StateVersion++;
 	}
 

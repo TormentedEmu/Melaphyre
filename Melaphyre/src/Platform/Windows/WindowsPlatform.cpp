@@ -215,6 +215,90 @@ namespace Melaphyre {
 		return {};
 	}
 
+	Result<void> Platform::OpenForEditing(const std::filesystem::path& file)
+	{
+		std::error_code error;
+		const std::filesystem::path absolutePath = std::filesystem::absolute(file, error);
+		if (error || !std::filesystem::is_regular_file(absolutePath, error))
+			return Error("Cannot open '{}': it is not a file", file);
+
+		// The "edit" verb only: "open" runs a file whose type is associated with an interpreter. No
+		// "Open with" dialog, and the call returns once the shell has handled it.
+		ScopedComInitialization com;
+		const std::filesystem::path directory = absolutePath.parent_path();
+		SHELLEXECUTEINFOW execute = {};
+		execute.cbSize = sizeof(execute);
+		execute.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+		execute.lpVerb = L"edit";
+		execute.lpFile = absolutePath.c_str();
+		execute.lpDirectory = directory.c_str();
+		execute.nShow = SW_SHOWNORMAL;
+		if (ShellExecuteExW(&execute))
+			return {};
+		const std::string editFailure = Windows::FormatLastError();
+
+		// Most types have no "edit" verb: Notepad shows any file as text and never runs it.
+		wchar_t systemDirectory[MAX_PATH] = {};
+		const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
+		if (length == 0 || length >= MAX_PATH)
+			return Error("Cannot open '{}' for editing: {}", file, editFailure);
+		const std::filesystem::path notepad = std::filesystem::path(systemDirectory) / L"notepad.exe";
+		if (Result<ProcessID> started = Process::Spawn(notepad, { Unicode::ToUTF8(absolutePath.native()) }); started.IsError())
+			return Error("Cannot open '{}' for editing: {} (and the edit verb: {})", file, started.GetError(), editFailure);
+		return {};
+	}
+
+	namespace {
+
+		// A known folder's path (SHGetKnownFolderPath); `what` names it in the error.
+		Result<std::filesystem::path> GetKnownFolder(REFKNOWNFOLDERID id, std::string_view what)
+		{
+			PWSTR folder = nullptr;
+			const HRESULT result = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &folder);
+			if (FAILED(result) || !folder)
+			{
+				if (folder)
+					CoTaskMemFree(folder);
+				return Error("Cannot locate the {} folder: {}", what, Windows::FormatError(static_cast<DWORD>(result)));
+			}
+			std::filesystem::path directory(folder);
+			CoTaskMemFree(folder);
+			return directory;
+		}
+
+	}
+
+	Result<std::filesystem::path> Platform::GetHomeDirectory()
+	{
+		Result<std::filesystem::path> profile = GetKnownFolder(FOLDERID_Profile, "user's home");
+		if (profile.IsOk())
+			return profile;
+		// The shell cannot answer (a service account without a loaded profile): the environment may.
+		if (const std::optional<std::string> variable = Platform::GetEnv("USERPROFILE"); variable && !variable->empty())
+			return std::filesystem::path(Unicode::ToWide(*variable));
+		return profile;
+	}
+
+	Result<std::filesystem::path> Platform::GetDesktopDirectory()
+	{
+		return GetKnownFolder(FOLDERID_Desktop, "desktop");
+	}
+
+	std::vector<std::filesystem::path> Platform::GetFileSystemRoots()
+	{
+		// The drive bitmask comes from the system's drive table: no drive is accessed.
+		const DWORD drives = GetLogicalDrives();
+		std::vector<std::filesystem::path> roots;
+		for (DWORD index = 0; index < 26; index++)
+		{
+			if ((drives & (DWORD(1) << index)) == 0)
+				continue;
+			const wchar_t root[] = { static_cast<wchar_t>(L'A' + index), L':', L'\\', L'\0' };
+			roots.emplace_back(root);
+		}
+		return roots;
+	}
+
 	bool Platform::IsDebuggerAttached()
 	{
 		return IsDebuggerPresent() != FALSE;

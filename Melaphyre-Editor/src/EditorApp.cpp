@@ -23,8 +23,9 @@ namespace Melaphyre {
 		ImGuiLayerSpecification CreateImGuiSpecification()
 		{
 			ImGuiLayerSpecification specification;
-			if (Result<std::filesystem::path> userData = FileSystem::GetUserDataDirectory(); userData)
-				specification.IniFile = *userData / "Editor" / "imgui.ini";
+			// The dock layout is saved per project (Library/EditorLayout.ini) by the editor UI.
+			specification.FontSize = 14.0f;
+			specification.ClearColor = glm::vec4(0.098f, 0.098f, 0.098f, 1.0f);
 			if (Result<std::filesystem::path> resources = FileSystem::GetResourcesDirectory(); resources)
 				specification.IconFont = *resources / "Editor" / "Fonts" / "FontAwesome" / "fa-solid-900.ttf";
 			specification.IconRangeFirst = ICON_MIN_FA;
@@ -78,6 +79,7 @@ namespace Melaphyre {
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("no-gpu", "Headless: start without a GPU device");
 		EditorOptions::Declare(commandLine);
+		DeclareEngineCommandLineOptions(commandLine);
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
 			return { nullptr, *exitCode };
 
@@ -91,6 +93,11 @@ namespace Melaphyre {
 			return { nullptr, DumpCatalog(*options) };
 
 		EngineSpecification engine;
+		if (Result<void> engineOptions = ReadEngineCommandLineOptions(commandLine, engine); engineOptions.IsError())
+		{
+			std::fprintf(stderr, "Melaphyre-Editor: %s\nRun 'Melaphyre-Editor --help' for the list of options.\n", engineOptions.GetError().c_str());
+			return { nullptr, EditorExitCode::InvalidArguments };
+		}
 		engine.Headless = specification.Headless;
 		// A window needs the GPU; headless runs (batch jobs, servers, smoke tests) also work without one.
 		engine.GraphicsRequired = !specification.Headless;

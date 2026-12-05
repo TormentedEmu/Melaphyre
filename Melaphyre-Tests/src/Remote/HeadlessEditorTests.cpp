@@ -246,4 +246,23 @@ TEST_SUITE("Remote")
 		REQUIRE(catalog.IsOk());
 		CHECK((*catalog)["commands"].size() > 90);
 	}
+
+	TEST_CASE("Remote: the editor reads the engine's command-line options")
+	{
+		Tests::TemporaryDirectory directory("MelaphyreEditorOptions");
+		for (const char* threads : { "many", "-1", "65" })
+		{
+			Result<ProcessResult> result = Process::Run(Tests::GetEditorExecutable(), { "--headless", "--no-gpu", "--frames", "1", "--physics-threads", threads }, {}, RunTimeout);
+			REQUIRE(result.IsOk());
+			INFO(threads << ": " << result->StdOut << result->StdErr);
+			CHECK(result->ExitCode == 2);
+			CHECK(result->StdErr.find("--physics-threads") != std::string::npos);
+		}
+		const std::filesystem::path project = directory / "Game";
+		Result<ProcessResult> result = Process::Run(Tests::GetEditorExecutable(), { "--new-project", project.generic_string(), "--template", "Empty", "--headless", "--no-gpu", "--frames", "1", "--physics-threads", "3" }, {}, RunTimeout);
+		REQUIRE(result.IsOk());
+		INFO(result->StdOut << result->StdErr);
+		CHECK(result->ExitCode == 0);
+		CHECK(result->StdOut.find(", 3 worker threads)") != std::string::npos);
+	}
 }

@@ -8,3 +8,6 @@
 // ImDrawIdx keeps 16 bits: the renderer supports ImGuiBackendFlags_RendererHasVtxOffset.
 
 #define IMGUI_DISABLE_OBSOLETE_FUNCTIONS
+// ImVec2/ImVec4 arithmetic for every user of imgui.h (imgui_internal.h requires it to be defined before
+// imgui.h is first included, so it lives here).
+#define IMGUI_DEFINE_MATH_OPERATORS

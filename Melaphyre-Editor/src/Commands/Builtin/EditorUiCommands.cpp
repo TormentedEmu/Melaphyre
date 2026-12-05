@@ -80,7 +80,7 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "editor.setLayout", "Set the window layout")
-			.Summary("Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3) or a saved layout. Windowed editor only.")
+			.Summary("Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3). Windowed editor only.")
 			.Params(Schema::Object().Required("name", Schema::String().MinLength(1).MaxLength(64)))
 			.Result(Schema::Object().Required("name", Schema::String()))
 			.Flags(CommandFlags::Idempotent)

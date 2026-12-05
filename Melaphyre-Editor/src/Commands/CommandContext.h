@@ -7,6 +7,8 @@
 #include "Melaphyre/Core/UUID.h"
 #include "Melaphyre/Scene/Entity.h"
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,6 +18,13 @@ namespace Melaphyre {
 	class CommandRegistry;
 	class EditorContext;
 	class UndoTransaction;
+
+	// Where a project path may point (CommandContext::ResolveProjectPath).
+	enum class ProjectPathScope : uint8_t
+	{
+		Assets = 0, // inside the asset folder: commands that make or move assets
+		Project     // anywhere in the project folder except the files the editor manages
+	};
 
 	// What a command handler sees: the editor, its parameters (with schema defaults), the undo
 	// transaction to record changes in, and the reference resolvers of the wire protocol
@@ -63,9 +72,14 @@ namespace Melaphyre {
 		// A handle string, "Builtin/<Name>" or a project path (with an optional "#SubAsset").
 		// `expected` (not None) is checked (TypeMismatch).
 		Expected<AssetHandle> ResolveAsset(const Json& reference, AssetType expected = AssetType::None);
-		// A normalized project-relative path; `underAssets` requires it inside the Assets folder.
-		// Library/ and paths that leave the project are refused (PathOutsideProject).
-		Expected<std::string> ResolveProjectPath(const std::string& path, bool underAssets = true);
+		// A normalized project-relative path. Refused: paths that leave the project
+		// (PathOutsideProject), unusable names (InvalidValue), `.meta` files (ReadOnly), the files the
+		// editor manages, Library/ and the project file (ProtectedPath), and with
+		// ProjectPathScope::Assets anything outside the asset folder (PathOutsideAssets).
+		Expected<std::string> ResolveProjectPath(const std::string& path, ProjectPathScope scope = ProjectPathScope::Assets);
+		// ProtectedPath for a normalized project path the editor manages (Library/ and anything in it,
+		// the project file); nullopt otherwise.
+		std::optional<CommandError> CheckProtectedPath(const std::string& relativePath) const;
 
 		// --- Results ----------------------------------------------------------------------------
 		// { id, name, path } of an entity.

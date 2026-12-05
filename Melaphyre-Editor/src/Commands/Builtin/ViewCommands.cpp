@@ -99,7 +99,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("overlays", Schema::Boolean().Default(true).Description("Scene view: grid, gizmos and icons.")))
 			.Result(Definition("Image"))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::RequiresViewport)
-			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::GpuUnavailable, ErrorCode::IoError })
+			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::GpuUnavailable, ErrorCode::IoError, ErrorCode::ProtectedPath })
 			.Example("The game at 960x540", Json{ { "width", 960 }, { "height", 540 } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			const std::string view = context.GetString("view");
@@ -125,7 +125,7 @@ namespace Melaphyre::BuiltinCommands {
 				std::filesystem::path file = FileSystem::FromUTF8(context.GetString("path"));
 				if (!file.is_absolute())
 				{
-					Expected<std::string> relative = context.ResolveProjectPath(context.GetString("path"), false);
+					Expected<std::string> relative = context.ResolveProjectPath(context.GetString("path"), ProjectPathScope::Project);
 					if (!relative)
 						return relative.GetError();
 					file = AssetPath::ToAbsolute(context.GetEditor().GetProjectDirectory(), *relative);

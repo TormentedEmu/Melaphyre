@@ -4,6 +4,7 @@
 #include "Commands/Builtin/BuiltinCommands.h"
 #include "Commands/CommandCatalog.h"
 #include "Commands/CommandRegistry.h"
+#include "Editor/EditorContext.h"
 #include "Remote/BatchFile.h"
 #include "Remote/CliParams.h"
 #include "Remote/LineFramer.h"
@@ -33,6 +34,8 @@ namespace Melaphyre::Cli {
 		constexpr std::string_view Usage = R"(Usage: melaphyre <command> [arguments] [options]
 
 Commands:
+  new <dir> [--template 3DStarter|Empty] [--name NAME] [--gui]
+                           Create a project and start its editor (same as call project.create)
   call <method> [params]   Run an editor command. params: one JSON object, key=value pairs
                            (values parsed as JSON when they parse; dotted keys nest),
                            @file.json, or - (stdin). Example:
@@ -41,7 +44,7 @@ Commands:
   start [--gui]            Start an editor for the project and wait until it serves
   stop [--save all|none] [--force]
                            Quit the project's editor
-  status                   Show the running editor (editor.info)
+  status                   Show the running editor (editor.info); never starts one
   log [--since N] [--limit N] [--level LEVEL]
                            Print log entries (log.read)
   screenshot [--view game|scene] [--out FILE] [--width N --height N]
@@ -53,9 +56,12 @@ Commands:
   version                  Print the version
 
 The project is --project DIR, else $MELAPHYRE_PROJECT, else the nearest folder (here or above)
-with exactly one .mproj file. A headless editor is started when none runs (unless --no-start);
-it exits after 15 minutes without requests. Exit codes: 0 success, 1 the editor reported an
-error, 2 usage error, 3 no editor reachable, 4 timeout, 5 authentication failed, 6 protocol error.
+with exactly one .mproj file. Commands that name their project need none of these: new,
+call project.create and call project.open {path} start (or find) the editor of the project they
+name; commands, describe and version run offline. call, batch, log, screenshot and start start a
+headless editor when none runs (unless --no-start); it exits after 15 minutes without requests.
+status and stop never start one. Exit codes: 0 success, 1 the editor reported an error, 2 usage
+error, 3 no editor reachable, 4 timeout, 5 authentication failed, 6 protocol error.
 On Windows PowerShell 5, pass parameters as key=value, @file.json or stdin (it strips quotes).
 )";
 
@@ -129,7 +135,7 @@ On Windows PowerShell 5, pass parameters as key=value, @file.json or stdin (it s
 			{
 				std::optional<std::filesystem::path> project = options.Project ? options.Project : FindProject(std::filesystem::current_path());
 				if (!project)
-					return CliFailure{ ExitCode::Usage, "No project: pass --project DIR, set MELAPHYRE_PROJECT, or run inside a project folder" };
+					return CliFailure{ ExitCode::Usage, "No project: pass --project DIR, set MELAPHYRE_PROJECT, or run inside a project folder (create one with: melaphyre new DIR)" };
 				std::variant<std::filesystem::path, CliFailure> resolved = ResolveProject(*project);
 				if (const CliFailure* failure = std::get_if<CliFailure>(&resolved))
 					return *failure;
@@ -171,6 +177,86 @@ On Windows PowerShell 5, pass parameters as key=value, @file.json or stdin (it s
 			if (const CliFailure* failure = std::get_if<CliFailure>(&connection))
 				return Fail(*failure);
 			return Call(options, std::get<Connection>(connection).Client, method, params);
+		}
+
+		// An error the CLI found itself, printed like the editor's.
+		int ReportError(const Options& options, const CommandError& error)
+		{
+			if (options.Json)
+				PrintResult(options, Json{ { "error", error.ToJson() } });
+			else
+				PrintError(error);
+			return ExitCode::EditorError;
+		}
+
+		// The parameters checked against the command's own schema, as the editor would check them.
+		std::optional<CommandError> ValidateParams(std::string_view method, const Json& params)
+		{
+			CommandRegistry catalog;
+			RegisterBuiltinCommands(catalog);
+			const CommandSpec* specification = catalog.Find(method);
+			if (!specification)
+				return CommandError::Make(ErrorCode::InternalError, fmt::format("the catalogue has no command '{}'", method));
+			return CommandRegistry::ValidateParams(*specification, params);
+		}
+
+		// A command's "path" parameter made absolute from the working directory (as the editor resolves
+		// it from its own); "Games/Tetris/" is the folder itself.
+		std::filesystem::path ResolvePathParam(const Json& params)
+		{
+			std::filesystem::path path = FileSystem::FromUTF8(JsonUtils::GetString(params, "path").value_or(std::string()));
+			std::error_code error;
+			const std::filesystem::path absolute = std::filesystem::absolute(path, error);
+			if (!error)
+				path = absolute.lexically_normal();
+			if (!path.has_filename() && path.has_parent_path())
+				path = path.parent_path();
+			return path;
+		}
+
+		// project.create names its own project, so it needs no --project: a new editor creates the project
+		// (--new-project) and keeps serving it, and the result is project.info, as for the command run in
+		// an editor (RemoteControl.md §8.3). With --port the connected editor creates it.
+		int CreateProject(Options& options, const Json& params)
+		{
+			if (options.Connect.Port)
+				return RunCommand(options, "project.create", params);
+			if (std::optional<CommandError> invalid = ValidateParams("project.create", params))
+				return ReportError(options, *invalid);
+			const std::filesystem::path directory = ResolvePathParam(params);
+			const std::string name = JsonUtils::GetString(params, "name").value_or(FileSystem::ToUTF8(directory.filename()));
+			// The editor's own checks, so a refusal reads like the command's instead of a failed start.
+			if (std::optional<CommandError> refused = EditorContext::CheckNewProject(directory, name))
+				return ReportError(options, *refused);
+
+			std::vector<std::string> arguments = { "--new-project", FileSystem::ToUTF8(directory), "--template", JsonUtils::GetString(params, "template").value_or("3DStarter"), "--name", name };
+			std::variant<Connection, CliFailure> connection = LaunchEditor(options.Connect, directory, std::move(arguments));
+			if (const CliFailure* failure = std::get_if<CliFailure>(&connection))
+				return Fail(*failure);
+			Connection& connected = std::get<Connection>(connection);
+			if (connected.Started && !options.Quiet)
+				std::fprintf(stderr, "Created the project and started a headless editor (pid %u); it exits after 15 minutes without requests. Stop it with: melaphyre stop --project \"%s\"\n", connected.Session.Pid, FileSystem::ToUTF8(directory).c_str());
+			return Call(options, connected.Client, "project.info", Json::object());
+		}
+
+		// project.open names its own project: the CLI connects to that project's editor (starting one when
+		// none runs) and returns project.info. With --port the connected editor switches projects.
+		int OpenProject(Options& options, const Json& params)
+		{
+			if (options.Connect.Port)
+				return RunCommand(options, "project.open", params);
+			if (std::optional<CommandError> invalid = ValidateParams("project.open", params))
+				return ReportError(options, *invalid);
+			const std::filesystem::path path = ResolvePathParam(params);
+			std::variant<std::filesystem::path, CliFailure> project = ResolveProject(path);
+			if (const CliFailure* failure = std::get_if<CliFailure>(&project))
+			{
+				CommandError notFound = CommandError::Make(ErrorCode::NotFound, failure->Message, "Create a project with: melaphyre new <dir>");
+				notFound.WithData("kind", "project").WithData("name", FileSystem::ToUTF8(path));
+				return ReportError(options, notFound);
+			}
+			options.Project = std::get<std::filesystem::path>(project);
+			return RunCommand(options, "project.info", Json::object());
 		}
 
 		Result<std::string> ReadStdin()
@@ -253,6 +339,8 @@ On Windows PowerShell 5, pass parameters as key=value, @file.json or stdin (it s
 			commandLine.AddOption("editor", "PATH", "The editor executable (default: next to melaphyre, or $MELAPHYRE_EDITOR)");
 			commandLine.AddOption("startup-timeout", "SECONDS", "Seconds to wait for a started editor (default 300)");
 			commandLine.AddOption("root", "DIR", "mcp: folder that relative project paths start from (default: the working directory)");
+			commandLine.AddOption("template", "NAME", "new: 3DStarter (default: camera, light, sky, post-processing) or Empty");
+			commandLine.AddOption("name", "NAME", "new: the project's name (default: the folder name)");
 			commandLine.AddOption("save", "all|none", "stop: save the open scene first");
 			commandLine.AddFlag("force", "stop: quit even with unsaved changes (they go to Library/Recovery)");
 			commandLine.AddOption("since", "SEQ", "log: entries after this sequence number");
@@ -323,7 +411,23 @@ On Windows PowerShell 5, pass parameters as key=value, @file.json or stdin (it s
 				Expected<Json> params = CliParams::Parse(std::vector<std::string>(rest.begin() + 1, rest.end()), readFile, readStdin);
 				if (!params)
 					return UsageError(params.GetError().Message + (JsonUtils::GetString(params.GetError().Data, "hint") ? "\n" + *JsonUtils::GetString(params.GetError().Data, "hint") : std::string()));
+				// These two name their project themselves: no --project is needed (or used).
+				if (rest.front() == "project.create")
+					return CreateProject(options, *params);
+				if (rest.front() == "project.open")
+					return OpenProject(options, *params);
 				return RunCommand(options, rest.front(), *params);
+			}
+			if (command == "new")
+			{
+				if (rest.size() != 1)
+					return UsageError("new needs the project folder, e.g. melaphyre new Games/Dodger");
+				Json params = Json{ { "path", rest.front() } };
+				if (std::optional<std::string> projectTemplate = commandLine.GetValue("template"))
+					params["template"] = *projectTemplate;
+				if (std::optional<std::string> name = commandLine.GetValue("name"))
+					params["name"] = *name;
+				return CreateProject(options, params);
 			}
 			if (command == "batch")
 			{

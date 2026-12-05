@@ -60,6 +60,24 @@ namespace Melaphyre {
 			return std::nullopt;
 		}
 
+		// An absolute path or one with a ".." segment: it names something outside the project.
+		bool LeavesProject(std::string_view path)
+		{
+			if (path.empty())
+				return false;
+			if (path.front() == '/' || path.front() == '\\' || (path.size() >= 2 && path[1] == ':'))
+				return true;
+			size_t start = 0;
+			while (start <= path.size())
+			{
+				const size_t end = std::min(path.find_first_of("/\\", start), path.size());
+				if (path.substr(start, end - start) == "..")
+					return true;
+				start = end + 1;
+			}
+			return false;
+		}
+
 		bool IsDigits(std::string_view text)
 		{
 			return !text.empty() && std::all_of(text.begin(), text.end(), [](char character) { return character >= '0' && character <= '9'; });
@@ -443,29 +461,52 @@ namespace Melaphyre {
 		return handle;
 	}
 
-	Expected<std::string> CommandContext::ResolveProjectPath(const std::string& path, bool underAssets)
+	Expected<std::string> CommandContext::ResolveProjectPath(const std::string& path, ProjectPathScope scope)
 	{
 		if (!m_Editor.HasProject())
 			return CommandError::Make(ErrorCode::NoProject, "No project is open");
 		Result<std::string> normalized = AssetPath::Normalize(path);
 		if (normalized.IsError())
-			return CommandError::Make(ErrorCode::PathOutsideProject, fmt::format("'{}' is not a project-relative path: {}", path, normalized.GetError()), "Paths are relative to the project folder with '/' separators, for example \"Assets/Scripts/Player.lua\".").WithData("path", path);
+		{
+			// Leaving the project (absolute, "..") is one thing; naming no file at all ("", ".") another.
+			const ErrorCode code = LeavesProject(path) ? ErrorCode::PathOutsideProject : ErrorCode::InvalidValue;
+			return CommandError::Make(code, fmt::format("'{}' is not a project-relative path: {}", path, normalized.GetError()), "Paths are relative to the project folder with '/' separators, for example \"Assets/Scripts/Player.lua\".").WithData("path", path);
+		}
 		const std::string& result = *normalized;
 		if (std::optional<std::string> invalid = FindInvalidPathSegment(result))
-			return CommandError::Make(ErrorCode::PathOutsideProject, fmt::format("'{}' is not a usable project path: {}", path, *invalid), "Use plain names: no control characters, no ':*?\"<>|', no trailing dot or space, no device names such as CON or NUL.").WithData("path", path);
-		// Case-insensitive: Windows and macOS file systems are.
-		const std::string lower = ToLowerASCII(result);
-		if (lower == "library" || lower.starts_with("library/"))
-			return CommandError::Make(ErrorCode::PathOutsideProject, fmt::format("'{}' is inside Library/, the editor's private cache", result)).WithData("path", result);
-		if (lower.ends_with(".meta"))
+			return CommandError::Make(ErrorCode::InvalidValue, fmt::format("'{}' is not a usable project path: {}", path, *invalid), "Use plain names: no control characters, no ':*?\"<>|', no trailing dot or space, no device names such as CON or NUL.").WithData("path", path);
+		if (std::optional<CommandError> protectedPath = CheckProtectedPath(result))
+			return *protectedPath;
+		if (ToLowerASCII(result).ends_with(".meta"))
 			return CommandError::Make(ErrorCode::ReadOnly, fmt::format("'{}' is a .meta file, which the editor maintains", result), "Change import settings with asset.setImportSettings.").WithData("target", result);
-		if (underAssets)
+		if (scope == ProjectPathScope::Assets)
 		{
 			const std::string prefix = AssetPath::ToGenericUTF8(m_Editor.GetProject()->GetSettings().AssetDirectory);
 			if (result != prefix && !result.starts_with(prefix + "/"))
-				return CommandError::Make(ErrorCode::PathOutsideProject, fmt::format("'{}' is not inside the {} folder", result, prefix), fmt::format("Use a path such as \"{}/...\".", prefix)).WithData("path", result);
+				return CommandError::Make(ErrorCode::PathOutsideAssets, fmt::format("'{}' is not inside the {} folder, where assets live", result, prefix), fmt::format("Use a path such as \"{}/...\".", prefix)).WithData("path", result);
 		}
 		return result;
+	}
+
+	std::optional<CommandError> CommandContext::CheckProtectedPath(const std::string& relativePath) const
+	{
+		if (!m_Editor.HasProject())
+			return std::nullopt;
+		// Case-insensitive: Windows and macOS file systems are.
+		const std::string lower = ToLowerASCII(relativePath);
+		if (lower == "library" || lower.starts_with("library/"))
+		{
+			return CommandError::Make(ErrorCode::ProtectedPath, fmt::format("'{}' is inside Library/, the editor's private caches, session and lock", relativePath))
+				.WithData("path", relativePath)
+				.WithData("reason", "library");
+		}
+		if (lower == ToLowerASCII(FileSystem::ToUTF8(m_Editor.GetProject()->GetProjectFile().filename())))
+		{
+			return CommandError::Make(ErrorCode::ProtectedPath, fmt::format("'{}' is the project file", relativePath), "Read and change it with project.getSettings and project.setSettings.")
+				.WithData("path", relativePath)
+				.WithData("reason", "projectFile");
+		}
+		return std::nullopt;
 	}
 
 	std::string CommandContext::EntityPath(Entity entity)

@@ -41,6 +41,10 @@ namespace Melaphyre {
 		std::optional<int64_t> RandomSeed;
 		// Prefs file for the run (test runs use a temporary one, deleted at the end); empty: the default.
 		std::optional<std::filesystem::path> PrefsFile;
+		// --verify-report: where the run's VerificationReport goes when it ends (written atomically; a
+		// report that cannot be written fails the run). Empty: no report.
+		std::optional<std::filesystem::path> VerifyReportFile;
+		uint64_t RequestedFrames = 0; // --frames, for the report (0: no limit)
 	};
 
 	// The game player (Melaphyre-Runtime): loads and starts the start scene of the active project,
@@ -88,6 +92,8 @@ namespace Melaphyre {
 		// A failure the player found itself: logged and counted.
 		void ReportFailure(std::string_view message);
 		void Finish();
+		// Writes the --verify-report file; false (logged) when it cannot be written.
+		bool WriteReportFile(int exitCode) const;
 	private:
 		RuntimeSpecification m_Specification;
 		nvrhi::CommandListHandle m_CommandList;
@@ -98,12 +104,16 @@ namespace Melaphyre {
 		Scope<SceneRenderer> m_Renderer;
 		FrameLimiter m_FrameLimiter;
 		std::map<std::string, uint64_t> m_ApiCoverage; // coverage label -> uses, over every scene
+		std::string m_StartSceneReference; // what the run started with (verification report)
+		std::string m_StartSceneName;      // set once the start scene runs
+		uint64_t m_SceneFrames = 0;        // frames that updated a running scene
 		uint64_t m_LogSequence = 0; // the newest log entry already counted
 		uint64_t m_EngineErrors = 0;
 		uint64_t m_Failures = 0;
 		int32_t m_QuitExitCode = 0;
 		float m_Time = 0.0f;
 		bool m_Started = false; // the engine runs and the host services are installed
+		bool m_StartSceneLoaded = false;
 		bool m_QuitRequested = false;
 		bool m_TimedOut = false;
 	};

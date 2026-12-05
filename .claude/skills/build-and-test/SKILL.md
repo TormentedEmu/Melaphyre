@@ -74,7 +74,10 @@ them; `--windowed` adds windowed `--frames 120` runs), `melaphyre --version`, **
 (`Melaphyre-Runtime --project Projects/FeatureTest/FeatureTest.mproj --test --headless --api-coverage`;
 the exit code is the number of failures; `--no-plugins` in builds without .NET), **FeatureTest export**
 (`Melaphyre-Tests --test-suite=FeatureTest*`: exports the project and runs the export; SKIP without
-.NET support), and the format check. CTest has the same entries (`FeatureTest`, `FeatureTest export`).
+.NET support), **Sample games** (`Melaphyre-Runtime --project Projects/Prismfall/Prismfall.mproj --test
+--headless --scene Assets/Scenes/SelfTest.scene`: the in-game self-test of Prismfall, the game an agent
+built with the editor's tools; exit code = failures), and the format check. CTest has the same entries
+(`FeatureTest`, `FeatureTest export`, `Sample games: Prismfall`).
 The unit tests include the `Runtime` and `Export` suites, which start `Melaphyre-Runtime` as a process
 (Melaphyre-Tests depends on it, so building the tests builds the runtime).
 The `renderer` skill covers writing GPU tests and reading validation messages; the
@@ -150,9 +153,14 @@ python Scripts/format.py --changed    # only files changed versus main (plus unt
   `.cpp(line)` of our own file in the "see reference to" notes.
 - doctest prints `file(line): ERROR: CHECK(...) is NOT correct!` plus `values:`. Re-run one case
   with `--test-case="exact name"`.
-- Logs: tests log only into the in-memory buffer; the editor and runtime log to the console and to
-  `%LOCALAPPDATA%/Melaphyre/Logs/<App>.log` (Windows), `~/.local/state/Melaphyre/Logs` (Linux),
-  `~/Library/Logs/Melaphyre` (macOS).
+- Logs: tests log only into the in-memory buffer; the editor and runtime log to the console (not
+  Dist) and to `%LOCALAPPDATA%/Melaphyre/Logs/<App>.log` (Windows), `$XDG_STATE_HOME/Melaphyre/Logs`
+  or `~/.local/state/Melaphyre/Logs` (Linux), `~/Library/Logs/Melaphyre` (macOS); `--log-file <path>`
+  picks the file.
+- Build identity: every build refreshes `build/<preset>/generated/<Config>/Melaphyre/Core/BuildIdentity.h`
+  (version + git commit + digest of uncommitted engine changes); `Melaphyre-Runtime --version` prints
+  it. An export refuses a runtime whose identity differs from the editor's: rebuild the stale one
+  (`python Scripts/build.py --config Dist --target Melaphyre-Runtime`, or the editor).
 
 ## Common problems
 

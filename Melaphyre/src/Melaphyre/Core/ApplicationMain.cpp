@@ -1,12 +1,17 @@
 #include "mppch.h"
 #include "Application.h"
 
+#include "Melaphyre/Core/BuildInfo.h"
+#include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Debug/Instrumentor.h"
 
 #include <cstdio>
 #include <exception>
+#include <optional>
+#include <string>
+#include <system_error>
 
 // This translation unit refers to CreateApplication(), which only executables define, so nothing
 // else in the engine may live here (tests link the engine without defining it).
@@ -58,9 +63,23 @@ namespace Melaphyre {
 		Result<std::filesystem::path> executable = FileSystem::GetExecutablePath();
 		if (executable)
 			logSpecification.ApplicationName = FileSystem::ToUTF8(executable->stem());
+		// Logging starts before CreateApplication() declares the options, so the two that shape it are
+		// looked up early (ParseApplicationCommandLine validates them with the rest). --help and
+		// --version only print: they leave the console clean and the log files of real runs alone.
+		if (IsInformationalCommandLine(argc, argv))
+		{
+			logSpecification.ConsoleOutput = false;
+			logSpecification.FileOutput = false;
+		}
+		else if (std::optional<std::string> logFile = CommandLine::FindValueEarly(argc, argv, LogFileOptionName); logFile && !logFile->empty())
+		{
+			std::error_code error;
+			logSpecification.FilePath = std::filesystem::absolute(FileSystem::FromUTF8(*logFile), error).lexically_normal();
+		}
 		Log::Init(logSpecification);
 		if (!executable)
 			MP_CORE_WARN("Cannot determine the executable path: {}", executable.GetError());
+		MP_CORE_INFO("Melaphyre {} ({})", GetBuildInfo().Identity, GetBuildInfo().Configuration);
 
 		// Profiling sessions (MP_ENABLE_PROFILING builds) are written next to the log file.
 		[[maybe_unused]] const std::filesystem::path profileDirectory = Log::GetLogFilePath().parent_path();

@@ -7,6 +7,7 @@
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Project/Project.h"
 
 #include <algorithm>
@@ -128,9 +129,18 @@ namespace Melaphyre {
 		commandLine.AddFlag("no-plugins", "Run without the game's C# plugins (machines without .NET)");
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("demo-scene", "Show the renderer's built-in demo scene instead of a game");
+		commandLine.AddOption("verify-report", "PATH", "When the run ends, write what it proved to PATH as JSON: build identity, game, start scene, frames, script faults, engine errors, validation messages");
+		commandLine.AddFlag("version", "Print the build identity as one line of JSON and exit");
 		DeclareEngineCommandLineOptions(commandLine);
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
 			return { nullptr, *exitCode };
+		if (commandLine.Has("version"))
+		{
+			// The executable's own output (the exporter compares it with the editor's identity).
+			fmt::print("{}\n", FormatVersionLine("Melaphyre-Runtime"));
+			std::fflush(stdout);
+			return { nullptr, 0 };
+		}
 
 		EngineSpecification engine;
 		if (Result<void> engineOptions = ReadEngineCommandLineOptions(commandLine, engine); engineOptions.IsError())
@@ -155,6 +165,16 @@ namespace Melaphyre {
 		}
 		else if (runtime.Test)
 			runtime.TimeoutFrames = DefaultTimeoutFrames;
+		if (std::optional<std::string> report = commandLine.GetValue("verify-report"))
+		{
+			if (runtime.DemoScene)
+				return { nullptr, ReportUsageError(commandLine, "--verify-report reports on a game: it cannot be combined with --demo-scene") };
+			if (report->empty())
+				return { nullptr, ReportUsageError(commandLine, "Invalid value for --verify-report: the path is empty") };
+			std::error_code error;
+			runtime.VerifyReportFile = std::filesystem::absolute(FileSystem::FromUTF8(*report), error).lexically_normal();
+			runtime.RequestedFrames = specification.FrameLimit.value_or(0);
+		}
 
 		engine.Headless = specification.Headless;
 		// A window needs the GPU; headless runs (servers, tests, export verification) also work without one.

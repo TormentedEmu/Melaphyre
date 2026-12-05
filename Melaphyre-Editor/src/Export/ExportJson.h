@@ -31,13 +31,15 @@ namespace Melaphyre {
 		// schema, the checks here keep the function safe on its own). Errors name the parameter.
 		static Result<ExportOptions> ParseOptions(const Json& params);
 
-		// The result: { executable, outputDir, sizeBytes, durationSeconds, configuration, fileCount,
-		// plugins, verification: { passed, exitCode, frames, timedOut, log } | null }. Paths are absolute
-		// with '/' separators.
+		// The result: { executable, outputDir, sizeBytes, durationSeconds, configuration, identity,
+		// fileCount, plugins, verification: Verification | null }. Paths are absolute with '/' separators.
+		// Verification: { passed, exitCode, frames (requested), framesRun (from the report; null without
+		// one), timedOut, problems: string[], report: the game's VerificationReport | null, log: the game's
+		// log lines, output: what it printed (stdout, stderr) }.
 		static Json Report(const ExportReport& report);
 		// Error data of a failed export: { step, detail, path?, log? } (BuildFailed's fields, RemoteControl.md §4).
 		static Json FailureData(const ExportFailure& failure, std::string_view message);
-		// Error data of a failed verification: { exitCode, timedOut, frames, log } (BuildVerificationFailed).
+		// Error data of a failed verification: the Verification object (BuildVerificationFailed).
 		static Json VerificationData(const ExportVerification& verification);
 	};
 

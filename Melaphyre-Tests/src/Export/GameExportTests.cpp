@@ -8,15 +8,20 @@
 #include "Export/GameExporter.h"
 #include "Melaphyre/Asset/AssetRegistry.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
+#include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Project/Project.h"
 
 #include <algorithm>
+#include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 // Game export (Melaphyre-Editor/src/Export, Docs/Design/RemoteControl.md §5.14): the structure with a
-// stand-in engine build, the safety rules for output folders, and end to end with the real runtime.
+// stand-in engine build, the safety rules for output folders, the runtime's build identity, and end to
+// end with the real runtime (verification has to prove the game ran).
 
 using namespace Melaphyre;
 using namespace Melaphyre::Tests;
@@ -38,19 +43,23 @@ Entities:
         - { Script: !asset Assets/Scripts/Check.lua, Properties: { } }
 )";
 
-	// Checks what the exported game can load, then quits with the number of problems.
+	// The frame on which the check script quits: after the verification runs in these tests (30 frames).
+	constexpr uint32_t CheckQuitFrame = 40;
+
+	// Checks what the exported game can load on its third frame, then quits with the number of problems
+	// on frame CheckQuitFrame.
 	constexpr std::string_view CheckScript = R"(local Check = {}
-function Check:OnStart() self.frames = 0 end
+function Check:OnStart() self.frames = 0; self.failures = 0 end
 function Check:OnUpdate(dt)
 	self.frames = self.frames + 1
-	if self.frames < 3 then return end
-	local failures = 0
-	local material = Assets.Load("Assets/Materials/Red.mat")
-	if not material or math.abs(material.baseColor.r - 1) > 1e-4 or math.abs(material.baseColor.g) > 1e-4 then failures = failures + 1 end
-	local helper = require("Scripts.Helper")
-	if helper.Answer() ~= 42 then failures = failures + 1 end
-	if Scene.name ~= "Main" then failures = failures + 1 end
-	Application.Quit(failures)
+	if self.frames == 3 then
+		local material = Assets.Load("Assets/Materials/Red.mat")
+		if not material or math.abs(material.baseColor.r - 1) > 1e-4 or math.abs(material.baseColor.g) > 1e-4 then self.failures = self.failures + 1 end
+		local helper = require("Scripts.Helper")
+		if helper.Answer() ~= 42 then self.failures = self.failures + 1 end
+		if Scene.name ~= "Main" then self.failures = self.failures + 1 end
+	end
+	if self.frames == 40 then Application.Quit(self.failures) end
 end
 return Check
 )";
@@ -77,14 +86,33 @@ return Helper
 		return *loaded;
 	}
 
-	// A stand-in engine build: a fake runtime, resources (with editor resources) and a shared library.
+	bool IsSharedLibrary(const std::filesystem::path& path)
+	{
+		const std::string name = FileSystem::ToUTF8(path.filename());
+		return name.ends_with(".dll") || name.ends_with(".dylib") || name.ends_with(".so") || name.find(".so.") != std::string::npos;
+	}
+
+	// A stand-in engine build: a runtime (by default the real one, which reports this build's identity;
+	// this test executable for the fake runtime modes of TestUtils.h) with the shared libraries next to
+	// it, resources (with editor resources), a shared library of its own and a file that is not shipped.
 	struct FakeEngineBuild
 	{
 		TemporaryDirectory Directory{ "MelaphyreFakeBuild" };
 
-		FakeEngineBuild()
+		explicit FakeEngineBuild(const std::filesystem::path& runtime = GetRuntimeExecutable())
 		{
-			Write(GameExporter::GetRuntimeFileName(), "runtime");
+			std::error_code error;
+			std::filesystem::copy_file(runtime, Directory / GameExporter::GetRuntimeFileName(), error);
+			REQUIRE_MESSAGE(!error, error.message());
+			// The AddressSanitizer runtime in ASan builds: the copy must start like the original.
+			for (const auto& entry : std::filesystem::directory_iterator(runtime.parent_path()))
+			{
+				if (entry.is_regular_file() && IsSharedLibrary(entry.path()))
+				{
+					std::filesystem::copy_file(entry.path(), Directory / entry.path().filename(), error);
+					REQUIRE_MESSAGE(!error, error.message());
+				}
+			}
 			Write("Resources/Fonts/Inter/Inter.ttf", "font");
 			Write("Resources/Editor/Fonts/Icons.ttf", "editor font");
 #if defined(MP_PLATFORM_WINDOWS)
@@ -225,12 +253,18 @@ TEST_SUITE("Export")
 		verification.Passed = false;
 		verification.Frames = 30;
 		verification.Run.ExitCode = 3;
-		verification.Run.Log = { "line one", "line two" };
+		verification.Run.Output = { "line one", "line two" };
+		verification.Run.Log = std::vector<std::string>{ "[info] [App] Starting scene 'Main'" };
+		verification.Problems = { "the game exited with code 3" };
 		report.Verification = verification;
 		const Json verified = ExportJson::Report(report);
 		CHECK(verified["verification"]["passed"] == false);
 		CHECK(verified["verification"]["exitCode"] == 3);
-		CHECK(verified["verification"]["log"].size() == 2);
+		CHECK(verified["verification"]["output"].size() == 2);
+		CHECK(verified["verification"]["log"].size() == 1);
+		CHECK(verified["verification"]["problems"] == Json::array({ "the game exited with code 3" }));
+		CHECK(verified["verification"]["report"].is_null());
+		CHECK(verified["verification"]["framesRun"].is_null());
 		CHECK(ExportJson::VerificationData(verification)["exitCode"] == 3);
 
 		ExportFailure failure;
@@ -268,7 +302,8 @@ TEST_SUITE("Export")
 		CHECK(steps == std::vector<std::string>{ "validate", "prepare", "runtime", "resources", "project", "assets", "registry", "plugins", "verify" });
 
 		CHECK(report->Executable == target / GameExporter::GetExecutableName("Space Rocks"));
-		CHECK(FileSystem::ReadText(report->Executable).ValueOr(std::string()) == "runtime");
+		CHECK(std::filesystem::file_size(report->Executable) == std::filesystem::file_size(GetRuntimeExecutable()));
+		CHECK(report->Identity == GetBuildInfo().Identity);
 		CHECK_FALSE(report->Verification.has_value());
 		CHECK(report->Plugins.empty());
 		CHECK(report->Configuration == ExportConfiguration::Dist);
@@ -308,8 +343,11 @@ TEST_SUITE("Export")
 			INFO(path);
 			CHECK(registry->FindByExactPath(path) != nullptr);
 		}
-		const std::string marker = FileSystem::ReadText(target / GameExporter::MarkerFileName).ValueOr(std::string());
-		CHECK(marker.find("Game: Space Rocks") != std::string::npos);
+		Result<ExportMarker> marker = GameExporter::ReadMarker(target);
+		REQUIRE(marker.IsOk());
+		CHECK(marker->Game == "Space Rocks");
+		CHECK(marker->Identity == GetBuildInfo().Identity);
+		CHECK(marker->Configuration == "Dist");
 	}
 
 	TEST_CASE("Export: the open asset database provides the registry and the build is found by configuration")
@@ -454,7 +492,88 @@ TEST_SUITE("Export")
 		CHECK(report.GetError() == "the export was cancelled");
 	}
 
-	TEST_CASE("Export: an exported game runs headless from its own folder")
+	TEST_CASE("Export: a runtime built from other sources, or without a build identity, is refused")
+	{
+		TestGameProject project;
+		WriteSmallGame(project);
+		const Ref<Project> loaded = LoadProject(project);
+		// This test executable as the runtime: its fake runtime modes answer --version (TestUtils.h).
+		FakeEngineBuild build(GetExecutablePath());
+		TemporaryDirectory output("MelaphyreExport");
+		const std::string rebuild = "python Scripts/build.py --config Dist --target Melaphyre-Runtime";
+
+		{
+			ScopedEnvironmentVariable fake(std::string(FakeRuntimeVariable), FakeRuntimeOther);
+			ExportFailure failure;
+			Result<ExportReport> report = GameExporter::Export(*loaded, FakeBuildOptions(build, output / "Other"), &failure);
+			REQUIRE(report.IsError());
+			INFO(report.GetError());
+			CHECK(failure.Kind == ExportErrorKind::BuildFailed);
+			CHECK(failure.Step == "validate");
+			// Both identities and the exact rebuild command.
+			CHECK(report.GetError().find("0.0.1+0123456789ab") != std::string::npos);
+			CHECK(report.GetError().find(std::string(GetBuildInfo().Identity)) != std::string::npos);
+			CHECK(report.GetError().find(rebuild) != std::string::npos);
+			CHECK(failure.Hint.find(rebuild) != std::string::npos);
+			// Refused before anything was written.
+			CHECK_FALSE(FileSystem::Exists(output / "Other"));
+		}
+		{
+			ScopedEnvironmentVariable fake(std::string(FakeRuntimeVariable), FakeRuntimeOld);
+			ExportOptions options = FakeBuildOptions(build, output / "Old");
+			options.Configuration = ExportConfiguration::Release;
+			ExportFailure failure;
+			Result<ExportReport> report = GameExporter::Export(*loaded, options, &failure);
+			REQUIRE(report.IsError());
+			INFO(report.GetError());
+			CHECK(failure.Kind == ExportErrorKind::BuildFailed);
+			CHECK(report.GetError().find("no usable build identity") != std::string::npos);
+			CHECK(report.GetError().find("python Scripts/build.py --config Release --target Melaphyre-Runtime") != std::string::npos);
+			CHECK_FALSE(FileSystem::Exists(output / "Old"));
+		}
+		{
+			// The same identity is accepted.
+			ScopedEnvironmentVariable fake(std::string(FakeRuntimeVariable), FakeRuntimeCurrent);
+			Result<ExportReport> report = GameExporter::Export(*loaded, FakeBuildOptions(build, output / "Current"));
+			REQUIRE_MESSAGE(report.IsOk(), (report.IsOk() ? std::string() : report.GetError()));
+			CHECK(report->Identity == GetBuildInfo().Identity);
+		}
+		Result<ReportedBuild> runtime = GameExporter::QueryRuntimeBuild(GetRuntimeExecutable());
+		REQUIRE_MESSAGE(runtime.IsOk(), (runtime.IsOk() ? std::string() : runtime.GetError()));
+		CHECK(runtime->Identity == GetBuildInfo().Identity);
+		CHECK(GameExporter::QueryRuntimeBuild(output / "Missing.exe").IsError());
+	}
+
+	TEST_CASE("Export: verification fails for a runtime that exits 0 without a report")
+	{
+		TestGameProject project;
+		WriteSmallGame(project);
+		FakeEngineBuild build(GetExecutablePath());
+		TemporaryDirectory output("MelaphyreExport");
+		ScopedEnvironmentVariable fake(std::string(FakeRuntimeVariable), FakeRuntimeCurrent);
+
+		ExportOptions options = FakeBuildOptions(build, output / "Build");
+		options.Verify = true;
+		options.VerifyFrames = 30;
+		Result<ExportReport> report = GameExporter::Export(*LoadProject(project), options);
+		REQUIRE_MESSAGE(report.IsOk(), (report.IsOk() ? std::string() : report.GetError()));
+		REQUIRE(report->Verification.has_value());
+		const ExportVerification& verification = *report->Verification;
+		// Exit code 0, yet nothing proves the game ran.
+		CHECK(verification.Run.ExitCode == 0);
+		CHECK_FALSE(verification.Passed);
+		CHECK_FALSE(verification.Report.has_value());
+		INFO(JoinLines(verification.Problems));
+		REQUIRE(verification.Problems.size() == 1);
+		CHECK(verification.Problems[0].find("wrote no verification report") != std::string::npos);
+		const Json json = ExportJson::Report(*report);
+		CHECK(json["verification"]["passed"] == false);
+		CHECK(json["verification"]["report"].is_null());
+		CHECK(json["verification"]["framesRun"].is_null());
+		CHECK(json["verification"]["problems"].size() == 1);
+	}
+
+	TEST_CASE("Export: an exported game runs headless from its own folder and proves it with its report")
 	{
 		TestGameProject project("Small Game");
 		WriteSmallGame(project);
@@ -470,27 +589,67 @@ TEST_SUITE("Export")
 		REQUIRE_MESSAGE(report.IsOk(), (report.IsOk() ? std::string() : report.GetError()));
 		REQUIRE(report->Verification.has_value());
 		const ExportVerification& verification = *report->Verification;
-		INFO(JoinLines(verification.Run.Log));
+		INFO(JoinLines(verification.Run.Output));
+		INFO(JoinLines(verification.Problems));
 		CHECK(verification.Passed);
+		CHECK(verification.Problems.empty());
 		CHECK(verification.Run.ExitCode == 0);
 		CHECK(verification.Frames == 30);
-		// The game quits itself after its checks (frame 3): the verification run ends there.
-		CHECK(LogContains(verification.Run.Log, "Application.Quit(0) was called"));
-		CHECK(LogContains(verification.Run.Log, "Starting scene 'Main'"));
+
+		// The game's own report proves the run: this build, this game, its start scene, every frame.
+		REQUIRE(verification.Report.has_value());
+		const VerificationReport& proof = *verification.Report;
+		CHECK(proof.Build.Identity == GetBuildInfo().Identity);
+		CHECK(proof.Game == "Small Game");
+		CHECK(proof.StartScene == "Assets/Scenes/Main.scene");
+		CHECK(proof.StartSceneLoaded);
+		CHECK(proof.StartSceneName == "Main");
+		CHECK(proof.Frames == 30);
+		CHECK(proof.RequestedFrames == 30);
+		CHECK(proof.ScriptFaults == 0);
+		CHECK(proof.EngineErrors == 0);
+		CHECK_FALSE(proof.QuitRequested);
+
+		// The game's log comes back too (Dist games print nothing, so it is the only evidence).
+		REQUIRE(verification.Run.Log.has_value());
+		CHECK(LogContains(*verification.Run.Log, "Starting scene 'Main'"));
+		CHECK(LogContains(*verification.Run.Log, "Verification report written"));
+		const Json json = ExportJson::Report(*report);
+		CHECK(json["identity"] == std::string(GetBuildInfo().Identity));
+		CHECK(json["verification"]["framesRun"] == 30);
+		CHECK(json["verification"]["report"]["startScene"]["loaded"] == true);
+		CHECK(json["verification"]["report"]["build"]["identity"] == std::string(GetBuildInfo().Identity));
+		CHECK(json["verification"]["log"].size() == verification.Run.Log->size());
 		CHECK(FileSystem::Exists(target / "Resources" / "Fonts"));
 		CHECK_FALSE(FileSystem::Exists(target / "Resources" / "Editor"));
 
 		// A test run of the exported game reports through its exit code; the runtime never writes .meta files.
-		Result<GameRunResult> run = GameExporter::RunGame(report->Executable, { "--test", "--headless" }, std::chrono::seconds(300));
+		GameRunOptions runOptions;
+		runOptions.Timeout = std::chrono::seconds(300);
+		Result<GameRunResult> run = GameExporter::RunGame(report->Executable, { "--test", "--headless" }, runOptions);
 		REQUIRE(run.IsOk());
-		INFO(JoinLines(run->Log));
+		REQUIRE(run->Log.has_value());
+		INFO(JoinLines(*run->Log));
 		CHECK(run->ExitCode == 0);
-		CHECK(LogContains(run->Log, "Test run finished: 0 failure(s)"));
+		CHECK(LogContains(*run->Log, "Application.Quit(0) was called"));
+		CHECK(LogContains(*run->Log, "Test run finished: 0 failure(s)"));
 		for (const std::filesystem::path& file : ListFiles(target))
 		{
 			INFO(file.string());
 			CHECK(file.extension() != ".meta");
 		}
+
+		// A game that quits before the requested frames did not prove that it runs them.
+		ExportOptions longer = options;
+		longer.VerifyFrames = CheckQuitFrame + 20;
+		Result<ExportReport> quitEarly = GameExporter::Export(*LoadProject(project), longer);
+		REQUIRE(quitEarly.IsOk());
+		REQUIRE(quitEarly->Verification.has_value());
+		CHECK_FALSE(quitEarly->Verification->Passed);
+		CHECK(quitEarly->Verification->Run.ExitCode == 0);
+		INFO(JoinLines(quitEarly->Verification->Problems));
+		REQUIRE(quitEarly->Verification->Problems.size() == 1);
+		CHECK(quitEarly->Verification->Problems[0].find(fmt::format("of {} frames: it called Application.Quit(0)", CheckQuitFrame + 20)) != std::string::npos);
 	}
 
 	TEST_CASE("Export: verification reports a game that fails")
@@ -508,10 +667,43 @@ TEST_SUITE("Export")
 		Result<ExportReport> report = GameExporter::Export(*LoadProject(project), options);
 		REQUIRE(report.IsOk());
 		REQUIRE(report->Verification.has_value());
-		CHECK_FALSE(report->Verification->Passed);
-		CHECK(report->Verification->Run.ExitCode == 1);
-		CHECK(LogContains(report->Verification->Run.Log, "deliberate fault"));
+		const ExportVerification& verification = *report->Verification;
+		CHECK_FALSE(verification.Passed);
+		CHECK(verification.Run.ExitCode == 1);
+		REQUIRE(verification.Run.Log.has_value());
+		CHECK(LogContains(*verification.Run.Log, "deliberate fault"));
+		REQUIRE(verification.Report.has_value());
+		CHECK(verification.Report->ScriptFaults == 1);
+		CHECK(verification.Report->EngineErrors == 1);
+		INFO(JoinLines(verification.Problems));
+		CHECK(LogContains(verification.Problems, "exited with code 1"));
+		CHECK(LogContains(verification.Problems, "1 script fault(s)"));
 
-		CHECK(GameExporter::RunGame(output / "Missing.exe", {}, std::chrono::seconds(10)).IsError());
+		// A start scene that does not exist: the report says it never loaded.
+		project.Write("Game.mproj", "FileVersion: 1\nProject:\n  Name: No Scene\n  StartScene: Assets/Scenes/Missing.scene\n  AssetDirectory: Assets\n");
+		Result<ExportReport> missing = GameExporter::Export(*LoadProject(project), options);
+		REQUIRE(missing.IsOk());
+		REQUIRE(missing->Verification.has_value());
+		CHECK_FALSE(missing->Verification->Passed);
+		REQUIRE(missing->Verification->Report.has_value());
+		CHECK_FALSE(missing->Verification->Report->StartSceneLoaded);
+		CHECK(LogContains(missing->Verification->Problems, "the start scene 'Assets/Scenes/Missing.scene' did not load"));
+
+		CHECK(GameExporter::RunGame(output / "Missing.exe", {}).IsError());
+	}
+
+	TEST_CASE("Export: a run's log file is the one its arguments name, else the user log file")
+	{
+		TemporaryDirectory output("MelaphyreExport");
+		const std::filesystem::path executable = output / GameExporter::GetExecutableName("Space Rocks");
+		const std::optional<std::filesystem::path> given = GameExporter::GetLogFile(executable, { "--headless", "--log-file", "Logs/run.log" });
+		REQUIRE(given.has_value());
+		CHECK(*given == output / "Logs/run.log");
+		const std::filesystem::path absolute = output / "Elsewhere" / "a.log";
+		CHECK(GameExporter::GetLogFile(executable, { "--log-file=" + FileSystem::ToUTF8(absolute) }) == absolute);
+		const std::optional<std::filesystem::path> fallback = GameExporter::GetLogFile(executable, { "--headless" });
+		REQUIRE(fallback.has_value());
+		CHECK(fallback->filename() == "Space Rocks.log");
+		CHECK(*fallback == Log::GetDefaultFilePath("Space Rocks"));
 	}
 }

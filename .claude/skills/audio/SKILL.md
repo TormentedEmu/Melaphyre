@@ -12,7 +12,7 @@ Contract: `Docs/Architecture.md` §4.10. Design, miniaudio facts and measured nu
 
 | File | What |
 |------|------|
-| `Audio/AudioEngine.h/.cpp` | Static facade: init/shutdown, Device or Offline mode, `Render`, `Update` (auto pump), master volume, voice limit, clip provider |
+| `Audio/AudioEngine.h/.cpp` | Static facade: init/shutdown, Device or Offline mode, `Render`, `Update` (auto pump), `AudioGameClock` + `AdvanceGameClock` (hosts whose game frames are not application frames: the editor), master volume, voice limit, clip provider |
 | `Audio/AudioClip.h/.cpp` | Immutable clip: decoded f32 samples or a streamed file + `AudioClipInfo` |
 | `Audio/AudioClipLoader.h/.cpp` | The importer: `ReadInfo`, `Decode`, `Load` (Auto / DecompressOnLoad / Streaming) |
 | `Audio/AudioClipProvider.h/.cpp` | `IAudioClipProvider` (handle → clip) and `AudioClipLibrary` |
@@ -76,6 +76,11 @@ provider and restores the process engine afterwards. Drive time with `RunFrame(s
 - Check warnings with `LogWatcher` (`Contains`, `CountContaining`): "once per source" rules are
   part of the contract.
 - The device test is opt-in: `Melaphyre-Tests --test-case="AudioEngine: a device*" --no-skip`.
+- Time follows the game frames that ran: the runtime pumps an offline engine per application frame
+  (= game frame); the editor holds an `AudioGameClock` and pumps per play frame (`RunPlayFrame`), so
+  `play.step`/`play.wait` advance sounds exactly. Editor tests (`EditorFixture`) therefore hear sounds
+  advance with play frames on the test process's offline engine; `ScopedAudioEngine(maxVoices, true)`
+  gives an auto-pumped test engine for clock tests.
 
 ## Pitfalls (details in Design/Audio.md §14)
 

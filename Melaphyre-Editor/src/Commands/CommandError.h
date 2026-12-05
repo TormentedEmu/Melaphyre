@@ -54,6 +54,8 @@ namespace Melaphyre {
 		ImportFailed = 1302,
 		InvalidFile = 1303,
 		PathOutsideProject = 1304,
+		ProtectedPath = 1305,
+		PathOutsideAssets = 1306,
 
 		LuaError = 1401,
 		LuaTimeout = 1402,

@@ -24,10 +24,13 @@ live. The same commands are reachable four ways:
 - MCP: call `project_create {path, template}` (template `3DStarter`: camera, light, sky,
   post-processing; `Empty`) or `project_open {path}`. Relative paths start at the repository root. The
   server starts a headless editor that lives as long as the MCP session.
-- CLI: any `melaphyre ... --project <dir>` starts a headless editor when none runs (it exits after
-  15 minutes without requests); `melaphyre start` starts one explicitly, `melaphyre status` shows it,
-  `melaphyre stop [--save all] [--force]` ends it. A new project:
-  `Melaphyre-Editor --new-project <dir> --headless --serve` (or `project.create` on a running editor).
+- CLI: a new project needs no `--project`: `python Scripts/melaphyre.py new Games/Dodger [--template
+  Empty] [--name "Dodger"]` (or `call project.create path=Games/Dodger`; paths relative to the working
+  directory) creates it and starts its headless editor; `call project.open path=<dir>` attaches to an
+  existing one. Then `melaphyre call ... --project <dir>` (or run inside the project folder) starts a
+  headless editor when none runs (it exits after 15 minutes without requests); `melaphyre start`
+  starts one explicitly, `melaphyre status` shows it (it never starts one: exit 3 when none runs),
+  `melaphyre stop [--save all] [--force]` ends it.
 - One editor per project (`Library/EditorLock`). A windowed editor serves the same commands, so the
   CLI and MCP work against it too. Its session is `Library/EditorSession.json`; its output (headless,
   started by the CLI) is `Library/Logs/EditorHeadless.log`.
@@ -44,9 +47,19 @@ live. The same commands are reachable four ways:
 
 ## 3. References and values
 
+- Parameter names follow one rule: `path` is where something **new** is made or written
+  (`material.create {path}`, `asset.write {path}`, `scene.save {path}`, `prefab.create {path}`); something
+  that **exists** is named after its kind: `asset` (`asset.info`, `asset.read`, `asset.duplicate`),
+  `material` (`material.set`, `material.assign`), `prefab`, `script`, `entity`/`entities`, `component`.
+  Where a command aims at an entity or a place, `target` is an entity and `point` a world position
+  (`entity.lookAt {"entity": "Turret", "target": "Player"}` or `{"point": [0, 1, 0]}`).
+  `editor.describe {"name": ...}` shows the exact names.
 - Entities: the id string from results (`"1795385630925148461"`, always works), an absolute path
   (`"/Level/Player"`) or a unique name (`"Player"`). Ambiguous names fail with `AmbiguousReference`
   and list candidates; names cannot contain `/`, and names made of digits need the id.
+- Project files outside `Assets/` (README.md, `Screenshots/` from `view.screenshot`) are files too:
+  `asset.list {"folder": "."}` (the project folder) or `{"folder": "Screenshots"}`, `asset.read`, `asset.write`,
+  `asset.delete`. Never reachable: `Library/` and the project file (`ProtectedPath`).
 - Assets: `"Assets/Materials/Red.mat"` (case-sensitive), `"Builtin/Cube"` (also Sphere, Plane, Quad,
   Cylinder, Capsule, Cone, Torus, DefaultMaterial, DefaultSky, ...), a sub-asset
   `"Assets/Models/Ship.glb#Mesh0"`, or a handle string.
@@ -79,7 +92,9 @@ Scripts (see the `write-lua-scripts` skill for the language side):
 
 ```jsonc
 asset.write {"path": "Assets/Scripts/Spinner.lua", "content": "local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt)\n\tself.transform:Rotate(Vec3(0, self.speed * dt, 0))\nend\nreturn Spinner\n"}
-lua.check {"script": "Assets/Scripts/Spinner.lua"}          // syntax, load errors, declared properties
+lua.check {"script": "Assets/Scripts/Spinner.lua"}          // syntax, load errors, kind (behaviour|module), properties
+// modules for require may return anything (a table of functions, a function, a value): ok, kind "module";
+// lua.attach needs a behaviour (a table; `attachable` says whether lua.attach accepts the script)
 lua.attach {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "properties": {"speed": 45}}
 lua.setProperty {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "property": "speed", "value": 180}
 // a script attached twice: "index" picks the entry (0-based, among the entity's Scripts) for lua.setProperty and lua.detach
@@ -111,7 +126,9 @@ every step succeeded).
 ## 5. Play-test deterministically
 
 ```jsonc
-play.start {"paused": true}                     // a copy of the scene; edits now are transient
+play.start {"paused": true}                     // a copy of the scene; edits now are transient; no frame ran yet
+play.step {"frames": 1}                         // OnStart runs in the first frame: now its fields exist
+lua.exec {"code": "return Scene.FindEntityByName('Player'):GetScript('Player').score"}   // 0, not nil
 input.sequence {"events": [{"frame": 0, "type": "key", "key": "D", "action": "press"},
                            {"frame": 30, "type": "key", "key": "D", "action": "release"},
                            {"frame": 30, "type": "key", "key": "Space"}], "step": true}
@@ -123,6 +140,12 @@ log.read {"since": <latestSeq before the run>, "levels": ["warn", "error"]}
 play.stop                                       // the edit scene is exactly as before play.start
 ```
 
+- The order matters: `play.start` runs `OnCreate` and `OnEnable`; `OnStart` runs at the start of the
+  first frame. A paused session has run no frame, so fields a behaviour sets in `OnStart` are nil
+  until a `play.step` (or `play.wait`, `input.sequence` with `step`) ran one: reading them first gives
+  nil, and comparing that fails with "attempt to compare number with nil". `play.wait`'s `until` is
+  evaluated after each frame, so it never sees the state before `OnStart`.
+
 - `input.key {key, action: press|release|tap, frames, delay}`; also `input.mouseButton`,
   `input.mouseMove {x, y}` (Game-view pixels from the top left), `input.scroll`,
   `input.gamepad {button|axis}`, `input.state`, `input.clear`. Events apply at the next frame (+
@@ -131,6 +154,9 @@ play.stop                                       // the edit scene is exactly as 
   physics without scripts.
 - Script errors do not stop the game: they are logged with file:line and a traceback; read them with
   `log.read {"levels": ["error"]}` after each run.
+- `play.step`/`play.wait` run frames back to back (fixed steps, nothing rendered) as fast as the game
+  simulates; long waits on big games are much faster with a Release editor
+  (`python Scripts/build.py --config Release`; the CLI uses the newest build, or `MELAPHYRE_CLI`).
 
 ## 6. Screenshots and the views
 
@@ -173,6 +199,9 @@ Errors carry `data.name` and usually `data.hint` (MCP: `isError` with the text).
 | `EntityNotFound` / `AmbiguousReference` | use `data.suggestions` / `data.candidates` ids; `entity.find` |
 | `ComponentTypeNotFound`, `FieldNotFound` | `component.list` (names are PascalCase) |
 | `AssetNotFound` | `asset.list` / `asset.find`; paths are case-sensitive and start with `Assets/` |
+| `PathOutsideAssets` | assets (materials, scenes, prefabs, scripts made with asset.create) live under `Assets/`; other files (README.md, Screenshots/) are written with `asset.write` |
+| `ProtectedPath` | `Library/` (caches, session, lock) and the project file are the editor's; settings go through `project.setSettings` |
+| `PathOutsideProject` | the path leaves the project (absolute or `..`): use a project-relative path |
 | `ComponentMissing` | `component.add` first (or `ifMissing` / `ifPresent` flags) |
 | `WrongPlayMode` | `play.stop` (edit-only: saving, settings, prefab apply, asset/material/script file edits) or `play.start` (input) |
 | `UnsavedChanges` | `scene.save`, or pass `"unsavedChanges": "save"` / `"discard"` |
@@ -182,9 +211,17 @@ Errors carry `data.name` and usually `data.hint` (MCP: `isError` with the text).
 
 Export: `build.export {"outputDir": "D:/Builds/MyGame"}` (absolute, outside the project; missing,
 empty or an earlier export) copies the runtime, resources, assets and plugins and runs the game headless
-(`verify`, `verifyFrames`); a failing run is `BuildVerificationFailed` with the game's log in
-`data.log`. `build.run {"wait": true, "args": ["--test", "--headless"]}` runs the last export (only
-exported games run). Save the scene before exporting.
+(`verify`, `verifyFrames`). The runtime must be built from the editor's sources: otherwise
+`BuildFailed` names both build identities and the rebuild command (`data.hint`, e.g. `python
+Scripts/build.py --config Dist --target Melaphyre-Runtime`; `editor.info.buildIdentity` is the
+editor's). Verification passes only when the game proves it ran: `verification.report` (start scene
+loaded, `framesRun` = `frames`, no script faults or engine errors) and `verification.log` (the game's
+log; Dist games print nothing else). Otherwise `BuildVerificationFailed` lists `data.problems` with the
+report and log. `build.run {"wait": true, "args": ["--test", "--headless"]}` runs the last export (only
+exported games run) and returns `log` and `output`; detached runs return `logFile`, the game's log
+(`<user log directory>/<game>.log`: `%LOCALAPPDATA%\Melaphyre\Logs` on Windows,
+`~/.local/state/Melaphyre/Logs` on Linux, `~/Library/Logs/Melaphyre` on macOS). Save the scene before
+exporting.
 
 C# plugin commands appear as `plugin.<plugin>.<action>` (`editor.commands`; MCP `editor_call`), with
 their own parameter schema and one undo step each.

@@ -112,8 +112,14 @@ namespace Melaphyre {
 		{
 			m_Classes.erase(handle);
 			const ScriptClassInfo* info = GetClass(handle);
-			if (info && info->LoadError && !(handle == script && syntaxReported))
+			if (!info || !info->LoadError || (handle == script && syntaxReported))
+				continue;
+			// A module that returns a function or a value is fine (only attaching it would fail); one that
+			// returns nothing is more likely a behaviour that lost its return statement.
+			if (!info->IsValueModule())
 				MP_CORE_ERROR("{}", info->LoadError->ToString());
+			else if (info->ReturnedType == "nil")
+				MP_CORE_WARN("{} returns nothing: a behaviour ends with 'return <its class table>' (as a module, require gives true)", info->Path);
 		}
 
 		if (ScriptEngine::GetRunningSystemCount() == 0)
@@ -173,9 +179,10 @@ namespace Melaphyre {
 
 		ScriptError error;
 		Scope<ScriptClass> scriptClass;
+		std::string returnedType;
 		try
 		{
-			scriptClass = ScriptClass::Load(*m_Context, *source, error);
+			scriptClass = ScriptClass::Load(*m_Context, *source, error, &returnedType);
 		}
 		catch (const LuaPanic& panic)
 		{
@@ -185,13 +192,21 @@ namespace Melaphyre {
 		}
 		if (!scriptClass)
 		{
+			// A module that returns a function or a value loads fine for require; it is no behaviour.
+			if (!returnedType.empty())
+			{
+				info.Kind = ScriptKind::Module;
+				info.ReturnedType = returnedType;
+			}
 			info.LoadError = std::move(error);
 			return info;
 		}
+		info.ReturnedType = "table";
 		info.Schema = scriptClass->GetSchema();
 		info.Methods = scriptClass->GetImplementedMethods();
 		info.Warnings = scriptClass->GetWarnings();
 		info.Dependencies = scriptClass->GetDependencies();
+		info.Kind = info.Methods.empty() && info.Schema.Properties.empty() ? ScriptKind::Module : ScriptKind::Behaviour;
 		return info;
 	}
 

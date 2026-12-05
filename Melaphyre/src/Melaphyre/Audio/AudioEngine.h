@@ -60,8 +60,16 @@ namespace Melaphyre {
 		static float GetMasterVolume();
 
 		// Once per frame on the main thread (EngineLayer). Offline with AutoPump: advances the mixer
-		// by the frame's duration.
+		// by the frame's duration, unless a host holds the game clock (AudioGameClock).
 		static void Update(Timestep timestep);
+		// Offline with AutoPump, while an AudioGameClock exists: advances the mixer by one game frame's
+		// duration. Hosts whose game frames do not follow their application frames (the editor runs many
+		// play frames in one application frame for play.step and play.wait) call it after every game
+		// frame instead, so sounds advance exactly with game time. Does nothing otherwise.
+		static void AdvanceGameClock(Timestep timestep);
+		// An Offline, AutoPump engine whose time passes only with game frames (an AudioGameClock
+		// exists): a paused scene is frozen without stopping its voices, and its stepped frames are heard.
+		static bool IsDrivenByGameClock();
 		// Offline only: mixes `interleavedOut.size() / GetChannels()` frames into the buffer (32-bit
 		// float, interleaved) and returns the number of frames written. Tests drive the mixer with it.
 		static uint64_t Render(std::span<float> interleavedOut);
@@ -73,6 +81,25 @@ namespace Melaphyre {
 		// provider survives Init()/Shutdown(); set nullptr to disconnect it.
 		static void SetClipProvider(Ref<IAudioClipProvider> provider);
 		static const Ref<IAudioClipProvider>& GetClipProvider();
+	private:
+		friend class AudioGameClock;
+		static void AddGameClockHolder();
+		static void RemoveGameClockHolder();
+		// Offline with AutoPump: renders `timestep` of audio and discards it (at most one second a call).
+		static void Pump(Timestep timestep);
+	};
+
+	// Gives the audio clock to the host while it exists (AudioEngine::AdvanceGameClock): the
+	// application's frames no longer advance an offline engine, the host's game frames do. Counted, so
+	// overlapping holders keep it until the last one is gone; survives Init()/Shutdown(). Main thread.
+	class AudioGameClock
+	{
+	public:
+		AudioGameClock();
+		~AudioGameClock();
+
+		AudioGameClock(const AudioGameClock&) = delete;
+		AudioGameClock& operator=(const AudioGameClock&) = delete;
 	};
 
 }

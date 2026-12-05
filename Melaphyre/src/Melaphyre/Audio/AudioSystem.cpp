@@ -147,6 +147,11 @@ namespace Melaphyre {
 	{
 		if (!m_Bus)
 			return;
+		// With the game clock, audio time passes only with game frames: a paused scene is frozen
+		// already, and its stepped frames (the editor's play.step and play.wait) must be heard, so the
+		// bus keeps running.
+		if (paused && AudioEngine::IsDrivenByGameClock())
+			return;
 		// A stopped bus does not pull its voices: they freeze where they are and keep their state.
 		if (paused)
 			m_Bus->Stop();
@@ -668,26 +673,7 @@ namespace Melaphyre {
 		else
 		{
 			// Without a listener the primary camera hears the scene.
-			Entity camera;
-			int32_t bestDepth = 0;
-			bool tie = false;
-			for (entt::entity handle : registry.view<CameraComponent>())
-			{
-				Entity candidate(handle, &m_Scene);
-				const CameraComponent& component = candidate.GetComponent<CameraComponent>();
-				if (!component.Primary || !candidate.IsActiveInHierarchy())
-					continue;
-				if (!camera || component.Depth > bestDepth)
-				{
-					camera = candidate;
-					bestDepth = component.Depth;
-					tie = false;
-				}
-				else if (component.Depth == bestDepth)
-					tie = true;
-			}
-			// Equal depths: the scene's own rule (first in hierarchy order) decides.
-			listener = tie ? m_Scene.GetPrimaryCameraEntity() : camera;
+			listener = m_Scene.GetPrimaryCameraEntity();
 		}
 
 		if (!listener && !m_WarnedNoListener)

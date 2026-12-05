@@ -26,10 +26,11 @@ namespace Melaphyre::Tests {
 
 	// Replaces the process's audio engine by a deterministic test engine for the scope, with an
 	// AudioClipLibrary as the clip provider, and restores the previous engine and provider afterwards.
+	// With `autoPump` the engine advances with Update()/AdvanceGameClock() like an application's.
 	class ScopedAudioEngine
 	{
 	public:
-		explicit ScopedAudioEngine(uint32_t maxVoices = 256);
+		explicit ScopedAudioEngine(uint32_t maxVoices = 256, bool autoPump = false);
 		~ScopedAudioEngine();
 
 		ScopedAudioEngine(const ScopedAudioEngine&) = delete;

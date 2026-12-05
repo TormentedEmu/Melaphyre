@@ -280,6 +280,15 @@ uint64_t AudioEngine::Render(std::span<float> out)
 - `AudioEngine::Update(ts)` with `AutoPump`: `frames = floor(remainder + ts · rate)`, render into
   `PumpBuffer` (resized only when it grows), keep the fractional remainder. This keeps headless runs in
   step with game time (fixed `ts` in `--frames N` runs gives deterministic audio state).
+- The game clock: application frames are game frames in the runtime, not in the editor, whose
+  `play.step`/`play.wait` run hundreds of paused, stepped play frames inside one application frame.
+  Pumped per application frame (wall clock, at most 1 s) and with the paused scene's bus stopped, the
+  editor never let one-shots finish: 256 short sounds in one session hit the voice limit (Phase 6
+  acceptance). Now `EditorContext` holds an `AudioGameClock` (counted, survives `Init`/`Shutdown`):
+  `Update` leaves the mixer alone, `RunPlayFrame` calls `AdvanceGameClock(dt)` after every play frame,
+  and `AudioSystem::OnPauseChanged` keeps the bus running while paused when
+  `IsDrivenByGameClock()` (no frames run, so nothing advances; stepped frames are heard). Devices are
+  unaffected: real time drives them and a paused scene's bus stops.
 - `ma_engine_get_time_in_pcm_frames` is the endpoint's local clock and did not advance while nothing
   was attached **[verified]**; nothing in this design depends on engine time.
 

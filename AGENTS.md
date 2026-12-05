@@ -218,6 +218,9 @@ uses PascalCase for engine namespaces/functions and camelCase for locals and pro
 - Components: every user-facing component appears in `Projects/FeatureTest`; a test enforces it.
 - The FeatureTest's in-game Lua suites use every Lua API member (`--api-coverage`): a new binding
   needs a FeatureTest check too (the `runtime-and-export` skill).
+- Sample games built with the editor's tools (`Projects/Prismfall`) keep an in-game self-test scene;
+  `Scripts/test.py` ("Sample games") and CTest run it, so an engine change that breaks a real game fails.
+  Never change a sample game's content to make it pass: fix the engine.
 - Editor: commands are tested through the `CommandRegistry`, including undo/redo.
 - Run `python Scripts/test.py` before every commit and paste the summary in the commit body.
 
@@ -534,3 +537,18 @@ changes.
 - **Harness clicks are timed**: two presses at the same point within 0.30 s (18 frames at 60 Hz) are a
   double-click (a drag field turns into text input), and a new auto-sized window moves after its first
   frame; wait between presses and read rectangles a frame after a window appears.
+- **An exit code of 0 proves nothing**: `build.export` once "verified" a stale Dist runtime that predated
+  the game player (300 empty frames, no game loaded, `passed: true`). Exports now refuse a runtime whose
+  build identity (`--version`) is not the editor's, and verification needs the game's own report
+  (`--verify-report`: start scene loaded, every frame run). Never accept a child process's exit code as
+  the only evidence that it did its job.
+- **The editor's game frames are not application frames**: `play.step`/`play.wait` run hundreds of play
+  frames inside one application frame, so anything advanced per application frame falls behind game time
+  (the offline audio pump did: one-shots never ended and 256 of them hit the voice limit). Advance such
+  state per play frame (`EditorContext::RunPlayFrame`; audio through `AudioGameClock`).
+- **Engine lookups behind script APIs run per call, per script, per frame**: `Scene::GetPrimaryCameraEntity`
+  walked (and copied) the whole hierarchy for every `Camera.WorldToScreenPoint`/`Camera.main`, which made a
+  230-entity HUD game spend two thirds of its frame there. Answer such questions from a view over the
+  few entities that matter (components), not from `GetEntitiesInHierarchyOrder()`.
+- **Windows text-mode stdout writes `\r\n`**: a child's `"...\n"` arrives as `"...\r\n"`; trim line ends
+  before comparing process output.

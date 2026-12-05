@@ -47,6 +47,9 @@ return Player
 - Reserved: `entity`, `transform`, `Properties`, lifecycle names, `StartCoroutine`,
   `StopCoroutine`, `StopAllCoroutines`, `IsEnabled`, `SetEnabled`.
 - Top-level locals are shared by every instance of the script: keep per-instance state in `self`.
+- Modules for `require` (`Assets/Scripts/Utils.lua` → `require("Scripts.Utils")`) may return anything:
+  a table of functions, one function, a value. `lua.check` reports them as `kind: "module"` (`ok`);
+  only behaviours (a returned table, normally with `Properties` or lifecycle methods) can be attached.
 
 ## Lifecycle
 
@@ -160,6 +163,11 @@ end
   `renderer:GetMaterialInstance()` or a material from `Assets.CreateMaterial(...)` instead.
 - Screen coordinates are pixels from the **top-left** (like `Input.mousePosition`), not Unity's
   bottom-left. `Camera.main` is the camera's Entity; its settings are `:GetComponent("Camera")`.
+- Screen text (`TextRenderer`, `Docs/ScriptingAPI.md` "Screen text"): `anchor` is the screen point and
+  the block's own point that meet (also the pivot); `offset` is screen pixels, +x right and +y down
+  for every anchor (from `"BottomRight"`, `Vec2(-20, -20)` is 20 px inward; `Vec2(20, 20)` is off the
+  screen); `alignment` only aligns lines inside the block. Corners with a 20 px margin: TopLeft
+  `(20, 20)`, TopRight `(-20, 20)`, BottomLeft `(20, -20)`, BottomRight `(-20, -20)`.
 - Colliders created or moved this frame are invisible to `Physics.*` queries until the next fixed
   step.
 - `Time.unscaledDeltaTime` keeps running while `Time.timeScale` is 0: use it for pause menus.

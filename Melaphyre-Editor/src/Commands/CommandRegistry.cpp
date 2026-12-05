@@ -182,6 +182,18 @@ namespace Melaphyre {
 		return result;
 	}
 
+	std::optional<CommandError> CommandRegistry::ValidateParams(const CommandSpec& specification, const Json& params)
+	{
+		const std::vector<SchemaViolation> violations = SchemaValidator::Validate(specification.Params.ToJson(), params);
+		if (violations.empty())
+			return std::nullopt;
+		Json errors = Json::array();
+		for (const SchemaViolation& violation : violations)
+			errors.push_back(Json{ { "pointer", violation.Pointer }, { "message", violation.Message } });
+		return CommandError::Make(ErrorCode::InvalidParams, fmt::format("{}: invalid parameters: {}", specification.Name, SummarizeViolations(violations)), fmt::format("Call editor.describe {{\"name\": \"{}\"}} for the parameter schema.", specification.Name))
+			.WithData("errors", std::move(errors));
+	}
+
 	CommandResult CommandRegistry::Run(const Entry& entry, const Json& params, const CommandOptions& options)
 	{
 		const CommandSpec& specification = entry.Specification;
@@ -190,15 +202,8 @@ namespace Melaphyre {
 		if (!arguments.is_object())
 			return CommandError::Make(ErrorCode::InvalidParams, fmt::format("{}: the parameters must be a JSON object, got {}", specification.Name, arguments.type_name()), "Pass named parameters, for example {\"entity\": \"Player\"}.");
 
-		const std::vector<SchemaViolation> violations = SchemaValidator::Validate(specification.Params.ToJson(), arguments);
-		if (!violations.empty())
-		{
-			Json errors = Json::array();
-			for (const SchemaViolation& violation : violations)
-				errors.push_back(Json{ { "pointer", violation.Pointer }, { "message", violation.Message } });
-			return CommandError::Make(ErrorCode::InvalidParams, fmt::format("{}: invalid parameters: {}", specification.Name, SummarizeViolations(violations)), fmt::format("Call editor.describe {{\"name\": \"{}\"}} for the parameter schema.", specification.Name))
-				.WithData("errors", std::move(errors));
-		}
+		if (std::optional<CommandError> invalid = ValidateParams(specification, arguments))
+			return *invalid;
 
 		EditorContext& editor = *m_Editor;
 		if (specification.HasFlag(CommandFlags::RequiresProject) && !editor.HasProject())

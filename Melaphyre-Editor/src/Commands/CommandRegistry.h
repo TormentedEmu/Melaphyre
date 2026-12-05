@@ -40,6 +40,10 @@ namespace Melaphyre {
 		std::vector<std::string> SuggestNames(std::string_view name) const;
 		// Valid command names: family.action (lowerCamelCase segments), or plugin.<plugin>.<action>.
 		static bool IsValidName(std::string_view name);
+		// The InvalidParams error Execute() gives for parameters that do not match the command's schema
+		// (data.errors lists each violation); nullopt when they match. For tools that act on a command
+		// without an editor (the CLI's project.create).
+		static std::optional<CommandError> ValidateParams(const CommandSpec& specification, const Json& params);
 	private:
 		struct Entry
 		{

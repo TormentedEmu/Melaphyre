@@ -10,6 +10,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
 
+#include <chrono>
+#include <vector>
+
 using namespace Melaphyre;
 
 namespace {
@@ -229,6 +232,41 @@ TEST_SUITE("Scene")
 		CHECK(scene.GetPrimaryCameraEntity() == b);
 		b.GetComponent<EntityInfoComponent>().Active = false;
 		CHECK(scene.GetPrimaryCameraEntity() == a);
+
+		// Equal depths: the first in hierarchy order, whatever order the cameras were made in.
+		Scene tie;
+		Entity first = tie.CreateEntity("First");
+		Entity second = tie.CreateEntity("Second");
+		Entity nested = tie.CreateEntity("Nested", second);
+		nested.AddComponent<CameraComponent>();
+		Entity late = tie.CreateEntity("Late", first);
+		late.AddComponent<CameraComponent>();
+		CHECK(tie.GetPrimaryCameraEntity() == late);
+		REQUIRE(tie.SetParent(late, second).IsOk());
+		CHECK(tie.GetPrimaryCameraEntity() == nested);
+		CHECK(tie.GetHierarchyPosition(first) == std::vector<size_t>{ 0 });
+		CHECK(tie.GetHierarchyPosition(late) == std::vector<size_t>{ 1, 1 });
+		CHECK(tie.GetHierarchyPosition(nested) < tie.GetHierarchyPosition(late));
+		// An inactive parent hides its camera.
+		second.SetActive(false);
+		CHECK_FALSE(tie.GetPrimaryCameraEntity());
+	}
+
+	TEST_CASE("Scene: finding the primary camera does not walk every entity")
+	{
+		// HUD scripts ask for it every frame (Camera.WorldToScreenPoint, Camera.main): a scene of many
+		// entities must not make each question cost a walk over all of them. Generous bound: a thousand
+		// questions take about a millisecond; walking 10000 entities each time took seconds.
+		Scene scene;
+		Entity camera = scene.CreateEntity("Camera");
+		camera.AddComponent<CameraComponent>();
+		for (int i = 0; i < 10000; i++)
+			scene.CreateEntity("Prop");
+		const auto start = std::chrono::steady_clock::now();
+		for (int i = 0; i < 1000; i++)
+			REQUIRE(scene.GetPrimaryCameraEntity() == camera);
+		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		CHECK(seconds < 0.5);
 	}
 
 	TEST_CASE("Scene: destroying an entity destroys its subtree and unlinks it")

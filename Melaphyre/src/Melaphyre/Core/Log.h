@@ -12,7 +12,9 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace Melaphyre {
 
@@ -27,6 +29,9 @@ namespace Melaphyre {
 		// <ApplicationName>.1.log, <ApplicationName>.2.log, ...
 		bool FileOutput = true;
 		std::filesystem::path LogDirectory; // empty: FileSystem::GetUserLogDirectory()
+		// With FileOutput: this exact file instead (the --log-file option), emptied at the start and
+		// never rotated; its folder is created. Empty: <LogDirectory>/<ApplicationName>.log.
+		std::filesystem::path FilePath;
 		size_t MaxFileSize = 16 * 1024 * 1024;
 		size_t MaxFiles = 4;
 		// Capacity of the in-memory LogBuffer (entries).
@@ -50,6 +55,10 @@ namespace Melaphyre {
 		static const Ref<LogBuffer>& GetBuffer() { return s_Buffer; }
 		// The current log file; empty when file logging is disabled or failed.
 		static const std::filesystem::path& GetLogFilePath() { return s_LogFilePath; }
+		// Where an application of this name logs by default: <user log directory>/<name>.log, the name
+		// made safe as a file name (FileSystem::GetUserLogDirectory per operating system); nullopt when
+		// the system has no user log directory.
+		static std::optional<std::filesystem::path> GetDefaultFilePath(std::string_view applicationName);
 
 		template<typename... Args>
 		static void Write(spdlog::logger* logger, spdlog::level::level_enum level, spdlog::format_string_t<Args...> format, Args&&... args)

@@ -353,6 +353,60 @@ TEST_SUITE("Audio")
 		scene->OnRuntimeStop();
 	}
 
+	TEST_CASE("AudioSystem: with the game clock, sounds advance with game frames, stepped frames included")
+	{
+		// The editor runs many paused, stepped play frames in one application frame (play.step,
+		// play.wait): each must advance the sounds by its own duration, or one-shots pile up to the
+		// voice limit.
+		ScopedAudioEngine audio(256, true);
+		AddStandardClips(audio);
+		Ref<Scene> scene = CreateRef<Scene>("GameClock");
+		AddListener(*scene);
+		Entity source = AddSource(*scene, LongClip, glm::vec3(0.0f), false, false);
+		source.GetComponent<AudioSourceComponent>().PlayOnAwake = false;
+		scene->OnRuntimeStart();
+		AudioSystem& system = GetAudioSystem(*scene);
+		const float frame = 1.0f / 60.0f;
+		auto stepFrame = [&scene, frame] {
+			scene->Step(1);
+			scene->OnUpdateRuntime(frame);
+		};
+
+		// Without the clock the application's frames advance the mixer.
+		CHECK_FALSE(AudioEngine::IsDrivenByGameClock());
+		system.PlayOneShot(source, ShortClip); // 1000 frames: about 1.25 game frames
+		AudioEngine::AdvanceGameClock(Timestep(1.0f)); // nobody holds the clock: no effect
+		scene->OnUpdateRuntime(frame);
+		CHECK(system.GetVoiceCount() == 1);
+		AudioEngine::Update(Timestep(0.1f));
+		scene->OnUpdateRuntime(frame);
+		CHECK(system.GetVoiceCount() == 0);
+
+		{
+			AudioGameClock clock;
+			CHECK(AudioEngine::IsDrivenByGameClock());
+			scene->SetPaused(true);
+			system.PlayOneShot(source, ShortClip);
+			// The application's frames no longer move the mixer...
+			AudioEngine::Update(Timestep(1.0f));
+			stepFrame();
+			CHECK(system.GetVoiceCount() == 1);
+			// ...the game's do, also while the scene is paused and stepped.
+			AudioEngine::AdvanceGameClock(Timestep(frame));
+			stepFrame();
+			CHECK(system.GetVoiceCount() == 1);
+			AudioEngine::AdvanceGameClock(Timestep(frame));
+			stepFrame();
+			CHECK(system.GetVoiceCount() == 0);
+			// Paused without steps, no game time passes and nothing advances.
+			system.PlayOneShot(source, ShortClip);
+			scene->OnUpdateRuntime(frame);
+			CHECK(system.GetVoiceCount() == 1);
+		}
+		CHECK_FALSE(AudioEngine::IsDrivenByGameClock());
+		scene->OnRuntimeStop();
+	}
+
 	TEST_CASE("AudioSystem: runtime stop releases every voice")
 	{
 		ScopedAudioEngine audio;

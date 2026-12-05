@@ -9,6 +9,7 @@
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/ImGui/ImGuiLayer.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 
@@ -78,10 +79,17 @@ namespace Melaphyre {
 		CommandLine commandLine("Melaphyre-Editor", "The Melaphyre editor. Remote control: Docs/Design/RemoteControl.md, the editor-control skill.");
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("no-gpu", "Headless: start without a GPU device");
+		commandLine.AddFlag("version", "Print the build identity as one line of JSON and exit (exports need a runtime with the same identity)");
 		EditorOptions::Declare(commandLine);
 		DeclareEngineCommandLineOptions(commandLine);
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
 			return { nullptr, *exitCode };
+		if (commandLine.Has("version"))
+		{
+			std::fputs((FormatVersionLine("Melaphyre-Editor") + "\n").c_str(), stdout);
+			std::fflush(stdout);
+			return { nullptr, EditorExitCode::Success };
+		}
 
 		Result<EditorOptions> options = EditorOptions::Read(commandLine);
 		if (options.IsError())

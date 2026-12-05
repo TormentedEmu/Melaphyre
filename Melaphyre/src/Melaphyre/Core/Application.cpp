@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "Application.h"
 
+#include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Debug/Instrumentor.h"
@@ -310,10 +311,16 @@ namespace Melaphyre {
 		}
 	}
 
+	bool IsInformationalCommandLine(int argc, const char* const* argv)
+	{
+		return CommandLine::FindFlagEarly(argc, argv, "help") || CommandLine::FindFlagEarly(argc, argv, "version");
+	}
+
 	std::optional<int> ParseApplicationCommandLine(CommandLine& commandLine, const ApplicationCommandLineArgs& args, ApplicationSpecification& specification)
 	{
 		commandLine.AddFlag("headless", "Run without a window");
 		commandLine.AddOption("frames", "N", "Exit after N frames");
+		commandLine.AddOption(std::string(LogFileOptionName), "PATH", "Write the log to PATH (emptied first) instead of <user log directory>/<executable name>.log");
 
 		Result<void> parsed = commandLine.Parse(args.Count, args.Args);
 		std::optional<uint64_t> frameLimit;
@@ -326,6 +333,18 @@ namespace Melaphyre {
 				parsed = Error("Invalid value for --frames: must be at least 1");
 			else
 				frameLimit = *frames;
+		}
+		// ApplicationMain() opened the file before the options were declared; a run that asked for a log
+		// file it cannot write must not go on without it (verification runs read it afterwards).
+		if (parsed && !IsInformationalCommandLine(args.Count, args.Args) && commandLine.Has(LogFileOptionName))
+		{
+			const std::string value = *commandLine.GetValue(LogFileOptionName);
+			std::error_code error;
+			const std::filesystem::path requested = std::filesystem::absolute(FileSystem::FromUTF8(value), error).lexically_normal();
+			if (value.empty())
+				parsed = Error("Invalid value for --{}: the path is empty", LogFileOptionName);
+			else if (Log::GetLogFilePath() != requested)
+				parsed = Error("Invalid value for --{}: '{}' cannot be written", LogFileOptionName, value);
 		}
 		if (parsed && !commandLine.GetPositionalArguments().empty())
 			parsed = Error("Unexpected argument '{}'", commandLine.GetPositionalArguments().front());

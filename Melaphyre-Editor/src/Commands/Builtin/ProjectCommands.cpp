@@ -280,8 +280,6 @@ namespace Melaphyre::BuiltinCommands {
 			std::string name = context.GetString("name");
 			if (name.empty())
 				name = FileSystem::ToUTF8(directory.filename());
-			if (name.empty() || name.find_first_of("/:*?<>|") != std::string::npos || name.find('"') != std::string::npos || name.find(char(92)) != std::string::npos)
-				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("'{}' is not a valid project name", name), "Pass \"name\", or a path that ends in the project folder's name.").WithData("field", "name");
 			const ProjectTemplate projectTemplate = context.GetString("template") == "Empty" ? ProjectTemplate::Empty : ProjectTemplate::Starter3D;
 			if (std::optional<CommandError> created = editor.CreateProject(directory, name, projectTemplate))
 				return *created;

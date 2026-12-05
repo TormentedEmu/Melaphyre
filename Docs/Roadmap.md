@@ -11,7 +11,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ✅ |
 | 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | 🔄 FeatureTest, runtime and export done; editor UI built, reviewed and tested on `feature/editor` (to merge) |
 | 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | 🔄 engine hardening, ASan and Linux done; macOS unverified |
-| 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ⏳ |
+| 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | 🔄 Prismfall built through the AI-control tools alone; its ten gaps fixed on `feature/gaps` (to merge) |
 
 ## Log
 
@@ -101,6 +101,21 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   Reviewed twice (four reviewers on the UI, three on the fixes); main's `Entity::SetActive`,
   `Project.Version`, `Scripting` limits and engine command-line options adopted; every `test.py` suite
   passes on Windows and the tree builds warning-free with GCC 15 and Clang 21.
+
+- 2026-12-06 — Phase 6 acceptance: an agent built Prismfall (`Projects/Prismfall`, a falling-blocks
+  game with HUD, sounds, self-test and a Dist export) using only the command layer and the user-facing
+  docs, and reported ten gaps, fixed on `feature/gaps`: exports prove that they ran (a build identity of
+  version, commit and changes digest that the runtime's `--version` must match, the game's
+  `--verify-report` checked for start scene, frames, faults and errors, its `--log-file` log in
+  `build.export`/`build.run`); the CLI creates and opens projects without `--project` (`melaphyre new`;
+  `status` never starts an editor, as the help now says); offline audio follows the editor's play
+  frames (`AudioGameClock`), so `play.wait` no longer piles up 256 unfinished one-shots; `lua.check`
+  accepts `require` modules and reports behaviour or module; project files outside `Assets/` are listed,
+  read and deleted, with `ProtectedPath`/`PathOutsideAssets` errors; the primary-camera lookup visits
+  only cameras (Prismfall's `play.wait` 31 → 90 frames/s in a Debug editor); parameter names, screen-text
+  anchoring and the `OnStart` play-test rule are documented. Prismfall's self-test runs in
+  `Scripts/test.py` ("Sample games") and CTest; its export was verified end to end with the fixed
+  `build.export` (and a stale runtime refused).
 
 ## Known gaps
 
@@ -240,3 +255,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   project's lock; two CLIs auto-starting the same project at once share the winner's editor but the
   loser truncates `Library/Logs/EditorHeadless.log`; on POSIX, `Process::Run` with stdin input can
   block if a daemonized grandchild keeps the pipe open without reading.
+- Audio (editor with an audio device): sounds started by stepped frames (`play.step`/`play.wait` while
+  paused) wait until play resumes, and very long stepped sessions can still reach the voice limit there;
+  offline engines (headless editors, machines without a device) follow play frames exactly.
+- Build identity: without git (or outside a git checkout) every build is `<version>+unknown` and an
+  export can only match the runtime by version (it warns); files ignored by `.gitignore` inside the engine
+  folders do not count towards the changes digest.
+- Remote control: project files outside `Assets/` are listed, read, written and deleted, but `asset.info`,
+  `asset.rename`, `asset.move` and `asset.duplicate` stay asset-only.

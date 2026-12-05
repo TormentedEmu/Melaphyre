@@ -14,7 +14,8 @@ Suites run in order and the script exits non-zero when any of them fails. A suit
 this machine (the GPU suite without a Vulkan device, the C# plugin suites without .NET support) is
 reported as SKIP, not as PASS. The FeatureTest suites run Projects/FeatureTest with the game player
 (`--test --headless --api-coverage`: the exit code is the number of failures) and export it and run
-the exported game.
+the exported game. The sample games suite runs the in-game self-tests of the games in Projects/ that
+were made with the editor's tools (Prismfall), so they double as engine regression tests.
 """
 
 from __future__ import annotations
@@ -40,6 +41,11 @@ VALIDATION_SUMMARY = re.compile(r"Graphics validation: (\d+) message")
 # doctest's summary when a filter left no test case to run (a skipped test).
 NO_TEST_CASES = re.compile(r"test cases: +0 ")
 FEATURE_TEST_PROJECT = mpbuild.ROOT / "Projects" / "FeatureTest" / "FeatureTest.mproj"
+# Sample games with an in-game self-test: (name, project file, game player arguments after --project).
+# The exit code of a `--test` run is the number of failures.
+SAMPLE_GAMES = [
+    ("Prismfall", mpbuild.ROOT / "Projects" / "Prismfall" / "Prismfall.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
+]
 
 
 @dataclass
@@ -219,6 +225,25 @@ def run_feature_test_export(context: Context) -> Optional[bool]:
     return code == 0
 
 
+def run_sample_games(context: Context) -> Optional[bool]:
+    """The sample games' self-tests in the game player (a scene of their own that quits with the number
+    of failures); validation messages fail them like the FeatureTest."""
+    if context.list_only or context.filter:
+        return True
+    runtime = context.executable("Melaphyre-Runtime")
+    if not runtime.is_file():
+        print(f"missing {runtime}: build first", file=sys.stderr)
+        return False
+    ok = True
+    for name, project, arguments in SAMPLE_GAMES:
+        code, output = run_captured([str(runtime), "--project", str(project), *arguments, "--vk-validation"], context.bin_dir, timeout=900)
+        failures = validation_failures(output)
+        if code != 0 or failures:
+            print(f"{name} self-test failed: {'exit code ' + str(code) if code != 0 else str(failures[0]) + ' validation message(s)'}", file=sys.stderr)
+            ok = False
+    return ok
+
+
 def run_format_check(context: Context) -> Optional[bool]:
     if context.list_only:
         return True
@@ -240,6 +265,7 @@ SUITES = [
     Suite("executable smoke tests", run_smoke_tests),
     Suite("FeatureTest", run_feature_test),
     Suite("FeatureTest export", run_feature_test_export),
+    Suite("Sample games", run_sample_games),
     Suite("format check", run_format_check, needs_build=False),
 ]
 

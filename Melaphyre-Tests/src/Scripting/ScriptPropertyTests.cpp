@@ -5,6 +5,8 @@
 #include "Melaphyre/Scripting/ScriptDefinitionCache.h"
 #include "Melaphyre/Scripting/ScriptPropertySchema.h"
 
+#include <tuple>
+
 using namespace Melaphyre;
 using namespace Melaphyre::Tests;
 
@@ -107,6 +109,51 @@ TEST_SUITE("Scripting")
 		CHECK(field.Max == 20.0);
 		CHECK(label->ToFieldInfo().HasFlag(FieldFlags::Hidden));
 		CHECK(label->ToFieldInfo().HasFlag(FieldFlags::ReadOnly));
+	}
+
+	TEST_CASE("Scripting: definitions tell behaviours from modules")
+	{
+		ScriptingFixture fixture;
+		const ScriptClassInfo& behaviour = Define(fixture, "Spinner", "local S = {}\nfunction S:OnUpdate(dt) end\nreturn S");
+		CHECK(behaviour.Kind == ScriptKind::Behaviour);
+		CHECK(behaviour.ReturnedType == "table");
+		CHECK_FALSE(behaviour.LoadError.has_value());
+		CHECK(Define(fixture, "Tuned", "return { Properties = { speed = 2 } }").Kind == ScriptKind::Behaviour);
+
+		// A table of functions is a module (attaching it would make a behaviour that does nothing).
+		const ScriptClassInfo& utilities = Define(fixture, "Utils", "local U = {}\nfunction U.Add(a, b) return a + b end\nreturn U");
+		CHECK(utilities.Kind == ScriptKind::Module);
+		CHECK(utilities.ReturnedType == "table");
+		CHECK_FALSE(utilities.LoadError.has_value());
+		CHECK_FALSE(utilities.IsValueModule());
+
+		// Modules that return a function or another value load for require; they are no behaviours.
+		for (const auto& [name, source, type] : { std::tuple{ "Lerp", "return function(a, b, t) return a + (b - a) * t end", "function" }, std::tuple{ "Answer", "return 42", "number" },
+				 std::tuple{ "Nothing", "local unused = 1", "nil" } })
+		{
+			INFO(name);
+			const ScriptClassInfo& module = Define(fixture, name, source);
+			CHECK(module.Kind == ScriptKind::Module);
+			CHECK(module.ReturnedType == type);
+			CHECK(module.IsValueModule());
+			REQUIRE(module.LoadError.has_value());
+			CHECK(module.LoadError->Message.find("modules for require") != std::string::npos);
+		}
+
+		// An error at the top level is neither: the script does not load.
+		const ScriptClassInfo& broken = Define(fixture, "Broken", "error('boom')");
+		CHECK(broken.LoadError.has_value());
+		CHECK(broken.ReturnedType.empty());
+		CHECK_FALSE(broken.IsValueModule());
+
+		// Changing a module that returns a function logs no error; one that returns nothing warns.
+		ScriptLogCapture log;
+		const AssetHandle lerp = fixture.AddScript("Mix", "return function(a, b, t) return a end");
+		REQUIRE(ScriptEngine::GetDefinitions().GetClass(lerp));
+		fixture.GetAssets().SetScript(lerp, "Assets/Scripts/Mix.lua", "return function(a, b, t) return b end");
+		CHECK(log.Count("must return a behaviour table") == 0);
+		fixture.GetAssets().SetScript(lerp, "Assets/Scripts/Mix.lua", "local Mix = {}");
+		CHECK(log.Contains({ "Mix.lua returns nothing" }));
 	}
 
 	TEST_CASE("Scripting: invalid Properties and classes fail with clear messages")

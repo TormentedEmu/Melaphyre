@@ -5,6 +5,7 @@
 
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/AssetPath.h"
+#include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Core/Version.h"
@@ -156,10 +157,12 @@ namespace Melaphyre::BuiltinCommands {
 	void RegisterEditorCommands(CommandRegistry& registry)
 	{
 		CommandBuilder(registry, "editor.info", "Editor information")
-			.Summary("Returns the editor's version, mode, process id, open project and play state.")
+			.Summary("Returns the editor's version and build identity, mode, process id, open project and play state.")
 			.Description("The first call of a session: it tells whether a project is open (`project` is null otherwise), which scene is open and whether the scene renderer is available for `view.*` commands.")
 			.Result(Schema::Object()
 					.Required("editorVersion", Schema::String())
+					.Required("buildIdentity", Schema::String().Description("version+commit[.dirty.digest] of the sources this editor was built from; exports need a runtime with the same identity."))
+					.Required("buildConfiguration", Schema::Enum({ "Debug", "Release", "Dist" }))
 					.Required("protocolVersion", Schema::Integer())
 					.Required("mode", Schema::Enum({ "gui", "headless" }))
 					.Required("pid", Schema::Integer())
@@ -173,6 +176,8 @@ namespace Melaphyre::BuiltinCommands {
 			EditorContext& editor = context.GetEditor();
 			Json result = Json::object();
 			result["editorVersion"] = std::string(VersionString);
+			result["buildIdentity"] = std::string(GetBuildInfo().Identity);
+			result["buildConfiguration"] = std::string(GetBuildInfo().Configuration);
 			result["protocolVersion"] = RemoteProtocolVersion;
 			result["mode"] = editor.GetMode() == EditorMode::Gui ? "gui" : "headless";
 			result["pid"] = Process::GetCurrentProcessID();

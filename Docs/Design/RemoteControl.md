@@ -211,7 +211,7 @@ agents reach them with `editor.commands` and the MCP `editor_call` tool.
 |------|----------------|------------|
 | `EntityRef` (string) | digits only → UUID; leading `/` → absolute hierarchy path (`/Level/Player`); anything else → unique entity name | path segments match names exactly; a name or path segment matching several siblings/entities → `AmbiguousReference` with candidates; nothing → `EntityNotFound` with up to 5 close names. Names that are all digits or contain `/` must be addressed by id |
 | `AssetRef` (string) | digits only → handle; `Builtin/<Name>` → built-in asset; otherwise a project-relative path, optionally `#<SubAsset>` (`Assets/Models/Crate.glb#Mesh0`) | case-exact on every OS (Linux is case-sensitive; Editor.md §24); `..` segments and absolute paths → `PathOutsideProject` |
-| `ProjectPath` (string) | project-relative path | normalized, must stay inside the project (canonical path prefix check), never inside `Library/` |
+| `ProjectPath` (string) | project-relative path | normalized, must stay inside the project (canonical path prefix check; else `PathOutsideProject`); never `Library/` or the project file (`ProtectedPath`); usable on every OS (else `InvalidValue`); commands that make assets need it inside `Assets/` (`PathOutsideAssets`) |
 
 Results always return `EntityInfo { id, name, path }` and `AssetInfo { handle, path, type }` so
 clients can switch to ids.
@@ -312,11 +312,13 @@ Messages name the failing thing; hints say what to do next (agents use them to s
 | 1301 | IoError | file-system failure | `path`, `detail` |
 | 1302 | ImportFailed | importer error | `path`, `detail` |
 | 1303 | InvalidFile | malformed content (YAML, JSON, not UTF-8) | `path`, `line`, `detail` |
-| 1304 | PathOutsideProject | path escapes the project or targets `Library/` | `path` |
+| 1304 | PathOutsideProject | path leaves the project (absolute, `..`) | `path` |
+| 1305 | ProtectedPath | a file the editor manages: `Library/` (caches, session, lock) or the project file | `path`, `reason` (`library`, `projectFile`) |
+| 1306 | PathOutsideAssets | an asset-making command got a path outside the asset folder | `path` |
 | 1401 | LuaError | Lua syntax/runtime error | `message`, `chunk`, `line`, `traceback` |
 | 1402 | LuaTimeout | Lua exceeded `timeoutMs` | `timeoutMs` |
-| 1501 | BuildFailed | export step failed | `step`, `detail`, `log` |
-| 1502 | BuildVerificationFailed | exported game failed its headless run | `exitCode`, `log` |
+| 1501 | BuildFailed | export step failed; runtime not built from the editor's sources (both build identities and the rebuild command in the message, the command in `hint`) | `step`, `detail`, `log`, `hint` |
+| 1502 | BuildVerificationFailed | exported game failed its headless run or did not prove it ran | `problems`, `report`, `log`, `output`, `exitCode`, `framesRun` |
 | 1601 | NetworkError | DNS/TLS/connection failure or offline | `url`, `detail` |
 | 1602 | HttpError | non-2xx HTTP status | `url`, `status` |
 | 1603 | IntegrityError | download size or MD5 mismatch | `expected`, `actual` |
@@ -467,16 +469,16 @@ changes nothing.
 
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
-| `asset.list` | `folder?: ProjectPath = "Assets"`, `recursive?: boolean = true`, `type?: AssetType`, `search?: string`, `includeSubAssets?: boolean = false`, `limit?: integer[1..100000] = 1000` | `{ assets: AssetInfo[], folders: string[], total, truncated }` | R I \* | NotFound (folder) |
+| `asset.list` | `folder?: ProjectPath = "Assets"` (any project folder, `"."` for the project folder; never `Library/`, the project file or hidden folders), `recursive?: boolean = true`, `type?: AssetType`, `search?: string`, `includeSubAssets?: boolean = false`, `limit?: integer[1..100000] = 1000` | `{ assets: AssetInfo[], folders: string[], total, truncated }` | R I \* | NotFound (folder), ProtectedPath |
 | `asset.info` | `asset: AssetRef` | `AssetInfo & { size, modified, importSettings: Json, subAssets: AssetInfo[], readOnly }` | R I \* | AssetNotFound |
 | `asset.create` | `type: "Folder"\|"Scene"\|"Material"\|"LuaScript"`, `path: ProjectPath`, `template?: string` (Scene `Basic`/`Empty`; LuaScript `Behaviour`/`Empty`), `content?: string` (LuaScript), `values?: Json` (Material), `overwrite?: boolean = false` | `AssetInfo` | U \* | AlreadyExists, PathOutsideProject, IoError |
 | `asset.import` | `source: string` (absolute file or folder outside the project), `folder?: ProjectPath = "Assets"`, `overwrite?: boolean = false` | `{ assets: AssetInfo[] }` | A \* | NotFound, AlreadyExists, ImportFailed, IoError |
 | `asset.write` | `path: ProjectPath`, `content: string`, `encoding?: "utf8"\|"base64" = "utf8"`, `overwrite?: boolean = true` | `AssetInfo & { bytes }` | U \* | AlreadyExists, PathOutsideProject, InvalidValue (bad base64), ReadOnly (`.meta` files), IoError |
-| `asset.read` | `asset: AssetRef`, `encoding?: "utf8"\|"base64" = "utf8"`, `maxBytes?: integer[1..33554432] = 1048576` | `{ content, encoding, size, truncated }` | R I \* | AssetNotFound, InvalidFile (not UTF-8; use base64) |
+| `asset.read` | `asset: AssetRef` (or the project path of any file outside `Library/`, the project file excepted), `encoding?: "utf8"\|"base64" = "utf8"`, `maxBytes?: integer[1..33554432] = 1048576` | `{ content, encoding, size, truncated }` | R I \* | AssetNotFound, InvalidFile (not UTF-8; use base64), ProtectedPath |
 | `asset.rename` | `asset: AssetRef` (or a folder path), `name: string` (extension kept when omitted) | `AssetInfo` | U \* | AlreadyExists, InvalidValue (characters, reserved names) |
 | `asset.move` | `assets: AssetRef[1..]` (files or folders), `folder: ProjectPath` | `{ assets: AssetInfo[] }` | U \* | AlreadyExists, PathOutsideProject |
 | `asset.duplicate` | `asset: AssetRef` | `AssetInfo` (new handle, name `X 1.ext`) | U \* | AssetNotFound |
-| `asset.delete` | `assets: AssetRef[1..]` (files or folders) | `{ deleted: string[] }` | U D \* | ReadOnly (built-in), NotAllowed (the open scene) |
+| `asset.delete` | `assets: AssetRef[1..]` (files or folders, inside `Assets/` or not) | `{ deleted: string[] }` | U D \* | ReadOnly (built-in), NotAllowed (the asset folder, the open scene), ProtectedPath (`Library/`, the project file) |
 | `asset.reimport` | `assets: AssetRef[1..]` | `{ reimported: AssetInfo[] }` | A \* | ImportFailed |
 | `asset.setImportSettings` | `asset: AssetRef`, `settings: Json` (merge patch, PascalCase) | `{ importSettings: Json }` | U \* | FieldNotFound, InvalidValue, ImportFailed |
 | `asset.dependencies` | `asset: AssetRef`, `direction?: "dependencies"\|"dependents" = "dependents"`, `scope?: "project"\|"openScene" = "project"` | `{ assets: AssetInfo[], entities: EntityInfo[] }` | R I \* | AssetNotFound |
@@ -511,7 +513,7 @@ an instance differs from its prefab.
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
 | `lua.exec` | `code: string[1..1 MiB]`, `context?: "auto"\|"edit"\|"play" = "auto"`, `chunkName?: string = "rpc"`, `timeoutMs?: integer[1..60000] = 5000` | `{ returns: Value[], output: string[] }` (`print` output captured and also logged) | U (edit context, whole-scene snapshot) \* | LuaError, LuaTimeout, WrongPlayMode (`play` while editing) |
-| `lua.check` | `script?: AssetRef`, `code?: string` (exactly one) | `{ ok, errors: [{ line, message }] }` | R I \* | AssetNotFound |
+| `lua.check` | `script?: AssetRef`, `code?: string` (exactly one) | `{ ok, errors: [{ line, message }], className?, kind?: "behaviour"\|"module", returns?, attachable?, hint?, properties?, methods? }` (modules that return a function or a value are `ok`, not attachable) | R I \* | AssetNotFound |
 | `lua.attach` | `entities: EntityRef[1..]`, `script: AssetRef`, `properties?: Json`, `enabled?: boolean = true` | `{ updated }` | U \* | AssetNotFound, TypeMismatch, FieldNotFound (undeclared property) |
 | `lua.detach` | `entities: EntityRef[1..]`, `script: AssetRef`, `index?: integer[0..]` (one entry of the `Scripts` list, for a script attached twice) | `{ updated }` | U \* | NotFound |
 | `lua.setProperty` | `entities: EntityRef[1..]`, `script: AssetRef`, `property: string`, `value: Value`, `index?: integer[0..]` | `{ updated }` | U I \* | NotFound, FieldNotFound, InvalidValue |
@@ -583,13 +585,23 @@ task worker; the image is flipped in our code, never with the global
 
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
-| `build.export` | `outputDir: string`, `configuration?: "Dist"\|"Release" = "Dist"`, `clean?: boolean = false`, `verify?: boolean = true`, `verifyFrames?: integer[1..10000] = 120` | `{ executable, outputDir, sizeBytes, durationSeconds, verification: { passed, exitCode, frames, log: string[] } \| null }` | A X E | BuildFailed, BuildVerificationFailed, IoError, NotAllowed, Cancelled |
-| `build.run` | `executable?: string` (default: last export), `args?: string[]`, `wait?: boolean = false`, `timeoutSeconds?: number[1..3600] = 300` | `{ pid, exitCode?, output?: string[] }` | A \* | NotFound, IoError, Timeout |
+| `build.export` | `outputDir: string`, `configuration?: "Dist"\|"Release" = "Dist"`, `clean?: boolean = false`, `verify?: boolean = true`, `verifyFrames?: integer[1..10000] = 120` | `{ executable, outputDir, sizeBytes, durationSeconds, configuration, identity, verification: { passed, exitCode, frames, framesRun, timedOut, problems: string[], report, log: string[], output: string[] } \| null }` | A X E | BuildFailed, BuildVerificationFailed, IoError, NotAllowed, Cancelled |
+| `build.run` | `executable?: string` (default: last export), `args?: string[]`, `wait?: boolean = false`, `timeoutSeconds?: number[1..3600] = 300` | `{ pid, logFile }` detached; `{ exitCode, timedOut, log: string[] \| null, output: string[] }` with `wait` | A \* | NotFound, IoError, Timeout |
 
 Safety: `outputDir` must not be inside the project; `clean: true` only deletes a folder that
 contains the marker file `.melaphyre-export` written by a previous export (never an arbitrary
 folder); a non-empty folder without the marker is `NotAllowed`. Implementation follows
 Architecture §4.16.
+
+Proof, not exit codes: the runtime must report the editor's own build identity
+(`Melaphyre-Runtime --version`) or the export fails with `BuildFailed` before writing anything (the
+message names both identities and `python Scripts/build.py --config <Config> --target
+Melaphyre-Runtime`). Verification runs `<game> --headless --frames N --verify-report <file>
+--log-file <file>`; it passes only with exit code 0 and a complete report showing the same identity
+and game, the start scene loaded, N frames run and no script faults, engine errors, runtime failures
+or validation messages. A missing report (a crash, a runtime from before the option) fails it.
+`verification.log` is the game's log (Dist games log only to a file); `build.run` with `wait`
+captures it the same way, detached runs name the file in `logFile`.
 
 ### 5.15 `hdri` (Poly Haven)
 
@@ -941,6 +953,13 @@ void HeadlessEditorLayer::OnUpdate(Timestep ts)
 
 The wake-up primitive (`Application::WaitForWork`) is a Core requirement (Editor.md §26).
 
+`play.step` and `play.wait` run their frames back to back inside the command (fixed 1/60 s steps, no
+real-time pacing, no rendering: the views render only for the GUI's panels and for captures,
+`EditorViewportService::GetRenderCount`), so they run as fast as the game simulates. Phase 6 measured
+Prismfall at 31.5 frames/s in a Debug editor: two thirds of each frame went to `Scene::GetPrimaryCameraEntity`
+walking the whole hierarchy for each of its 14 HUD scripts' `Camera.WorldToScreenPoint` calls. It now
+visits only the cameras (about 90 frames/s in Debug; Release builds run several times faster still).
+
 ---
 
 ## 8. CLI (`melaphyre`)
@@ -950,11 +969,13 @@ The wake-up primitive (`Application::WaitForWork`) is a Core requirement (Editor
 ```text
 melaphyre <command> [options]
 
+  new <dir> [--template 3DStarter|Empty] [--name N] [--gui]
+                              Create a project and start its editor (= call project.create)
   call <method> [params]      Call a command. params: JSON object, key=value pairs, @file.json or - (stdin)
   batch <file.json>           Run a batch file (editor.batch)
   start [--gui]               Start an editor for the project (headless by default) and wait until it serves
   stop [--save all|none] [--force]
-  status                      Show the running editor (session + editor.info)
+  status                      Show the running editor (session + editor.info); never starts one
   screenshot [--view game|scene|editor] [--out file.png] [--width N --height N] [--format png|jpeg]
   log [--follow] [--level warn] [--limit N] [--since SEQ]
   commands [family] [--json]  List commands (offline, from the catalogue)
@@ -985,6 +1006,16 @@ Global options:
   `key=value`, `@file` or stdin there.
 
 ### 8.3 Connecting and auto-start
+
+Commands that name their project need no `--project`: `new <dir>` and `call project.create {path}`
+check the parameters against the command's schema and the folder and name like the command
+(`EditorContext::CheckNewProject`: `InvalidParams`, `InvalidValue`, `AlreadyExists`, exit 1), then
+start `Melaphyre-Editor --new-project <dir> --headless --serve --idle-timeout 900`, which creates the
+project and keeps serving it, and print `project.info` (the command's own result). `call project.open
+{path}` connects to (or starts) the editor of that project and prints `project.info`; a folder
+without a `.mproj` is `NotFound`. With `--port`/`--token` both go to that editor unchanged. `commands`,
+`describe` and `version` are offline; `status` and `stop` never start an editor; every other command
+needs a project:
 
 1. Locate the project; read `Library/EditorSession.json`; connect; authenticate.
 2. Stale or missing session: if the lock is held by a live editor that does not answer → exit 3

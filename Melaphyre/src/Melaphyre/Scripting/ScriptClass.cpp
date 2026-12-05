@@ -336,7 +336,7 @@ namespace Melaphyre {
 		luaL_unref(L, LUA_REGISTRYINDEX, m_InstanceMetatableRef);
 	}
 
-	Scope<ScriptClass> ScriptClass::Load(LuaContext& context, const ScriptSource& source, ScriptError& error)
+	Scope<ScriptClass> ScriptClass::Load(LuaContext& context, const ScriptSource& source, ScriptError& error, std::string* returnedType)
 	{
 		MP_PROFILE_FUNCTION();
 
@@ -349,7 +349,11 @@ namespace Melaphyre {
 				lua_call(L, 0, 1);
 			}
 			if (!lua_istable(L, -1))
-				ScriptRaise(L, "{} must return a behaviour table (got {})", source.Path, LuaTypeName(L, -1));
+			{
+				if (returnedType)
+					*returnedType = LuaTypeName(L, -1);
+				ScriptRaise(L, "{} must return a behaviour table (got {}); scripts that return something else are modules for require", source.Path, LuaTypeName(L, -1));
+			}
 			scriptClass->Initialize(lua_gettop(L));
 			return 0;
 		}, error, 0, context.GetSpecification().Settings.DefinitionBudget);

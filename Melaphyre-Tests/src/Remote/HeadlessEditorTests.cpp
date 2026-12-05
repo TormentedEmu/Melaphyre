@@ -4,8 +4,10 @@
 
 #include "Remote/SessionFile.h"
 
+#include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 
 #include <thread>
 
@@ -81,6 +83,36 @@ namespace {
 		CHECK_FALSE(result->TimedOut);
 		return *result;
 	}
+
+	ProcessResult RunCliIn(const std::filesystem::path& workingDirectory, const std::vector<std::string>& arguments)
+	{
+		ProcessRunOptions options;
+		options.Timeout = RunTimeout;
+		options.WorkingDirectory = workingDirectory;
+		Result<ProcessResult> result = Process::Run(Tests::GetCliExecutable(), arguments, options);
+		REQUIRE_MESSAGE(result.IsOk(), (result.IsOk() ? std::string() : result.GetError()));
+		CHECK_FALSE(result->TimedOut);
+		return *result;
+	}
+
+	// Stops the editor a CLI call started for a project, whatever the test's outcome.
+	class StopEditorOnExit
+	{
+	public:
+		explicit StopEditorOnExit(std::filesystem::path project)
+			: m_Project(std::move(project))
+		{
+		}
+		~StopEditorOnExit()
+		{
+			static_cast<void>(Process::Run(Tests::GetCliExecutable(), { "stop", "--force", "--project", m_Project.generic_string(), "--no-start" }, {}, RunTimeout));
+		}
+
+		StopEditorOnExit(const StopEditorOnExit&) = delete;
+		StopEditorOnExit& operator=(const StopEditorOnExit&) = delete;
+	private:
+		std::filesystem::path m_Project;
+	};
 
 	std::vector<std::string> WithProject(std::vector<std::string> arguments, const std::filesystem::path& project)
 	{
@@ -203,6 +235,69 @@ TEST_SUITE("Remote")
 		CHECK(RunCli(WithProject({ "status" }, project)).ExitCode == 3);
 	}
 
+	TEST_CASE("Remote: the CLI creates and opens projects without --project")
+	{
+		Tests::TemporaryDirectory directory("MelaphyreCliProjects");
+		// No project around the working directory, and none named by the environment.
+		Tests::ScopedEnvironmentVariable noProject("MELAPHYRE_PROJECT", "");
+		const std::filesystem::path project = directory / "Fresh";
+
+		// The editors these calls start keep serving their project (here they end with the CLI process:
+		// Process::Run ends what its child started; the guards stop any that remain).
+		{
+			StopEditorOnExit stop(project);
+			// call project.create starts an editor that creates the project and serves it.
+			ProcessResult created = RunCliIn(directory.GetPath(), { "call", "project.create", "path=Fresh", "template=Empty", "--json" });
+			INFO(created.StdOut << created.StdErr);
+			REQUIRE(created.ExitCode == 0);
+			const Json info = ParseOutput(created);
+			CHECK(info["name"] == "Fresh");
+			CHECK(info["openScene"]["entityCount"] == 0);
+			CHECK(FileSystem::Exists(project / "Fresh.mproj"));
+			CHECK(created.StdErr.find("Created the project and started a headless editor") != std::string::npos);
+
+			// Creating it again is refused like the command refuses it; project.open serves the project.
+			ProcessResult again = RunCliIn(directory.GetPath(), { "call", "project.create", "path=Fresh" });
+			CHECK(again.ExitCode == 1);
+			CHECK(again.StdErr.find("AlreadyExists") != std::string::npos);
+			CHECK(ParseOutput(RunCliIn(directory.GetPath(), { "call", "project.open", "path=Fresh", "--json" }))["name"] == "Fresh");
+		}
+
+		{
+			// `new` with a name and the default template.
+			const std::filesystem::path second = directory / "Second";
+			StopEditorOnExit stop(second);
+			ProcessResult made = RunCliIn(directory.GetPath(), { "new", "Second", "--name", "Space Game", "--json" });
+			INFO(made.StdOut << made.StdErr);
+			REQUIRE(made.ExitCode == 0);
+			const Json info = ParseOutput(made);
+			CHECK(info["name"] == "Space Game");
+			CHECK(info["openScene"]["entityCount"].get<int64_t>() > 0); // the 3D starter scene
+		}
+
+		// Parameters are checked against the command's schema before any editor starts.
+		CHECK(RunCliIn(directory.GetPath(), { "call", "project.create", "path=Third", "template=Nope" }).StdErr.find("InvalidParams") != std::string::npos);
+		CHECK(RunCliIn(directory.GetPath(), { "call", "project.create" }).ExitCode == 1);
+		CHECK(RunCliIn(directory.GetPath(), { "call", "project.create", "path=Third", "name=a/b" }).StdErr.find("is not a valid project name") != std::string::npos);
+		CHECK_FALSE(FileSystem::Exists(directory / "Third"));
+		CHECK(RunCliIn(directory.GetPath(), { "new" }).ExitCode == 2);
+		ProcessResult missing = RunCliIn(directory.GetPath(), { "call", "project.open", "path=Nowhere" });
+		CHECK(missing.ExitCode == 1);
+		CHECK(missing.StdErr.find("is not a Melaphyre project") != std::string::npos);
+		CHECK(missing.StdErr.find("melaphyre new") != std::string::npos);
+
+		// Other commands still need a project, and say how to make one.
+		ProcessResult none = RunCliIn(directory.GetPath(), { "call", "editor.info" });
+		CHECK(none.ExitCode == 2);
+		CHECK(none.StdErr.find("melaphyre new") != std::string::npos);
+
+		// The help says what the commands do: status never starts an editor (exit 3 without one).
+		const std::string help = RunCli({ "help" }).StdOut;
+		CHECK(help.find("new <dir>") != std::string::npos);
+		CHECK(help.find("status and stop never start one") != std::string::npos);
+		CHECK(RunCli({ "status", "--project", project.generic_string() }).ExitCode == 3);
+	}
+
 	TEST_CASE("Remote: --exec runs a batch file and exits with its outcome; the project lock holds")
 	{
 		Tests::TemporaryDirectory directory("MelaphyreExec");
@@ -264,5 +359,26 @@ TEST_SUITE("Remote")
 		INFO(result->StdOut << result->StdErr);
 		CHECK(result->ExitCode == 0);
 		CHECK(result->StdOut.find(", 3 worker threads)") != std::string::npos);
+	}
+
+	TEST_CASE("Remote: the editor prints its build identity and logs to --log-file")
+	{
+		Result<ProcessResult> version = Process::Run(Tests::GetEditorExecutable(), { "--version" }, {}, RunTimeout);
+		REQUIRE(version.IsOk());
+		CHECK(version->ExitCode == 0);
+		Result<ReportedBuild> build = ParseVersionOutput(version->StdOut);
+		REQUIRE_MESSAGE(build.IsOk(), version->StdOut);
+		CHECK(build->Identity == GetBuildInfo().Identity);
+		CHECK(version->StdOut.find("\"product\":\"Melaphyre-Editor\"") != std::string::npos);
+
+		Tests::TemporaryDirectory directory("MelaphyreEditorLog");
+		const std::filesystem::path log = directory / "editor.log";
+		Result<ProcessResult> run = Process::Run(Tests::GetEditorExecutable(), { "--new-project", (directory / "Game").generic_string(), "--template", "Empty", "--headless", "--no-gpu", "--frames", "1", "--log-file", log.generic_string() }, {}, RunTimeout);
+		REQUIRE(run.IsOk());
+		INFO(run->StdOut << run->StdErr);
+		CHECK(run->ExitCode == 0);
+		const std::string text = FileSystem::ReadText(log).ValueOr(std::string());
+		CHECK(text.find(fmt::format("Melaphyre {}", GetBuildInfo().Identity)) != std::string::npos);
+		CHECK(text.find("Editor started (headless)") != std::string::npos);
 	}
 }

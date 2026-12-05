@@ -1,13 +1,16 @@
 #include "TestUtils.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Core/UUID.h"
 
+#include <doctest/doctest.h>
 #include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace Melaphyre::Tests {
@@ -112,6 +115,22 @@ namespace Melaphyre::Tests {
 	const std::filesystem::path& GetExecutablePath()
 	{
 		return s_ExecutablePath;
+	}
+
+	ScopedEnvironmentVariable::ScopedEnvironmentVariable(std::string name, std::string_view value)
+		: m_Name(std::move(name)), m_Previous(Platform::GetEnv(m_Name))
+	{
+		const Result<void> set = Platform::SetEnv(m_Name, value);
+		REQUIRE_MESSAGE(set.IsOk(), (set.IsOk() ? std::string() : set.GetError()));
+	}
+
+	ScopedEnvironmentVariable::~ScopedEnvironmentVariable()
+	{
+		// Restoring is best effort: a destructor must not fail the test (or throw).
+		if (m_Previous)
+			static_cast<void>(Platform::SetEnv(m_Name, *m_Previous));
+		else
+			static_cast<void>(Platform::UnsetEnv(m_Name));
 	}
 
 	TemporaryDirectory::TemporaryDirectory(std::string_view name)

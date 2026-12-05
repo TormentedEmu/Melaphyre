@@ -48,17 +48,22 @@ namespace Melaphyre::BuiltinCommands {
 		Schema ExportResult()
 		{
 			Schema verification = Schema::Object()
-									  .Required("passed", Schema::Boolean())
+									  .Required("passed", Schema::Boolean().Description("Exit code 0 and a complete report: same build identity and game, start scene loaded, every frame run, no script faults, engine errors, runtime failures or validation messages."))
 									  .Required("exitCode", Schema::Integer())
-									  .Required("frames", Schema::Integer())
+									  .Required("frames", Schema::Integer().Description("Frames requested (verifyFrames)."))
+									  .Required("framesRun", Schema::Integer().Nullable().Description("Frames the game ran with its scene, from its report."))
 									  .Required("timedOut", Schema::Boolean())
-									  .Required("log", Schema::Array(Schema::String()));
+									  .Required("problems", Schema::Array(Schema::String()).Description("Why the verification failed; empty when it passed."))
+									  .Required("report", Schema::Object().AnyProperties().Nullable().Description("The game's verification report (Melaphyre-Runtime --verify-report): build, game, startScene {reference, loaded, name}, frames, requestedFrames, scriptFaults, engineErrors, runtimeFailures, validation {enabled, messages}, quit {requested, exitCode}, exitCode."))
+									  .Required("log", Schema::Array(Schema::String()).Description("The game's log (every configuration logs, Dist only to its file), the last 1000 lines."))
+									  .Required("output", Schema::Array(Schema::String()).Description("What the game printed (stdout, then stderr); Dist games print nothing."));
 			return Schema::Object()
 				.Required("executable", Schema::String())
 				.Required("outputDir", Schema::String())
 				.Required("sizeBytes", Schema::Integer())
 				.Required("durationSeconds", Schema::Number())
 				.Required("configuration", Schema::Enum({ "Dist", "Release", "Debug" }))
+				.Required("identity", Schema::String().Description("The build identity of the shipped runtime: the editor's own (version+commit[.dirty.digest])."))
 				.Required("fileCount", Schema::Integer())
 				.Required("plugins", Schema::Array(Schema::String()))
 				.Required("verification", verification.Nullable());
@@ -84,9 +89,12 @@ namespace Melaphyre::BuiltinCommands {
 		CommandBuilder(registry, "build.export", "Export the game")
 			.Summary("Exports the open project as a standalone game (runtime, resources, assets, plugins) and verifies it with a headless run.")
 			.Description("`outputDir` must be absolute and outside the project: a missing or empty folder, or an earlier export (it holds `.melaphyre-export`). "
-						 "`clean` empties only such an earlier export. With `verify` the exported game runs headless for `verifyFrames` frames; a non-zero exit "
-						 "code fails with BuildVerificationFailed and the game's log. Save the scene first: the export reads the project's files. "
-						 "Runs synchronously (the editor waits).")
+						 "`clean` empties only such an earlier export. The runtime must be built from the editor's sources: a runtime whose build identity "
+						 "(`Melaphyre-Runtime --version`) differs, or that has none, fails with BuildFailed naming both identities and the rebuild command. "
+						 "With `verify` the exported game runs headless for `verifyFrames` frames and writes a verification report; the run passes only with "
+						 "exit code 0 and a complete report (same build and game, start scene loaded, every frame run, no script faults, engine errors or "
+						 "validation messages). Otherwise BuildVerificationFailed carries `problems`, the report and the game's log. Save the scene first: "
+						 "the export reads the project's files. Runs synchronously (the editor waits).")
 			.Params(ExportParams())
 			.Result(ExportResult())
 			.Flags(CommandFlags::RequiresProject | CommandFlags::Destructive)
@@ -117,7 +125,7 @@ namespace Melaphyre::BuiltinCommands {
 			Result<ExportReport> report = GameExporter::Export(*project, *options, &failure);
 			if (report.IsError())
 			{
-				CommandError error = CommandError::Make(ToErrorCode(failure.Kind), fmt::format("The export failed: {}", report.GetError()));
+				CommandError error = CommandError::Make(ToErrorCode(failure.Kind), fmt::format("The export failed: {}", report.GetError()), failure.Hint);
 				// A named local: a range-for over .items() of a temporary would dangle (AGENTS.md).
 				const Json data = ExportJson::FailureData(failure, report.GetError());
 				for (const auto& [key, value] : data.items())
@@ -129,8 +137,8 @@ namespace Melaphyre::BuiltinCommands {
 			{
 				const ExportVerification& verification = *report->Verification;
 				CommandError error = CommandError::Make(ErrorCode::BuildVerificationFailed,
-					fmt::format("The exported game failed its headless run ({})", verification.Run.TimedOut ? std::string("timed out") : fmt::format("exit code {}", verification.Run.ExitCode)),
-					"Read data.log for the game's errors, fix them, and export again.");
+					fmt::format("The exported game failed its verification: {}", fmt::join(verification.Problems, "; ")),
+					"Read data.problems and data.log (the game's log), fix the cause, and export again.");
 				const Json data = ExportJson::VerificationData(verification);
 				for (const auto& [key, value] : data.items())
 					error.WithData(key, value);
@@ -142,10 +150,13 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "build.run", "Run the exported game")
-			.Summary("Starts an exported game (default: the last build.export of this session), detached or waiting for it with its output.")
+			.Summary("Starts an exported game (default: the last build.export of this session), detached or waiting for it with its log and output.")
 			.Description("Only games made by build.export run (their folder holds `.melaphyre-export`). Without `wait` the game starts detached and the result has its "
-						 "`pid`; with `wait` the editor waits up to `timeoutSeconds` and returns the exit code and the output (pass `[\"--headless\", \"--frames\", \"120\"]` "
-						 "or `[\"--test\", \"--headless\"]` for automated checks).")
+						 "`pid` and `logFile`, where its log goes: `<user log directory>/<executable name>.log` (Windows `%LOCALAPPDATA%\\Melaphyre\\Logs`, "
+						 "Linux `$XDG_STATE_HOME/Melaphyre/Logs` or `~/.local/state/Melaphyre/Logs`, macOS `~/Library/Logs/Melaphyre`) unless `args` pass "
+						 "`--log-file`. With `wait` the editor waits up to `timeoutSeconds` and returns the exit code, `log` (the game's log, captured with "
+						 "`--log-file`; the only output of a Dist game) and `output` (what it printed). Pass `[\"--headless\", \"--frames\", \"120\"]` or "
+						 "`[\"--test\", \"--headless\"]` for automated checks.")
 			.Params(Schema::Object()
 					.Property("executable", Schema::String().MinLength(1).MaxLength(4096).Description("Absolute path of the exported game's executable."))
 					.Property("args", Schema::Array(Schema::String().MaxLength(4096)).MaxItems(64).Description("Command-line arguments for the game."))
@@ -154,9 +165,11 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object()
 					.Required("executable", Schema::String())
 					.Property("pid", Schema::Integer().Description("Without wait."))
+					.Property("logFile", Schema::String().Nullable().Description("Without wait: the file the game logs to (null when the system has no user log directory)."))
 					.Property("exitCode", Schema::Integer().Description("With wait."))
 					.Property("timedOut", Schema::Boolean())
-					.Property("output", Schema::Array(Schema::String())))
+					.Property("log", Schema::Array(Schema::String()).Nullable().Description("With wait: the game's log, the last 1000 lines (null for games exported before log capture)."))
+					.Property("output", Schema::Array(Schema::String()).Description("With wait: what the game printed (stdout, then stderr); Dist games print nothing.")))
 			.Errors({ ErrorCode::NotFound, ErrorCode::NotAllowed, ErrorCode::IoError, ErrorCode::Timeout })
 			.Example("Verify the last export", Json{ { "args", Json::array({ "--headless", "--frames", "120" }) }, { "wait", true } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
@@ -178,17 +191,24 @@ namespace Melaphyre::BuiltinCommands {
 				if (process.IsError())
 					return CommandError::Make(ErrorCode::IoError, fmt::format("'{}' could not be started: {}", PathText(executable), process.GetError()));
 				result["pid"] = static_cast<uint64_t>(*process);
+				const std::optional<std::filesystem::path> logFile = GameExporter::GetLogFile(executable, arguments);
+				result["logFile"] = logFile ? Json(PathText(*logFile)) : Json(nullptr);
 				MP_INFO("Started '{}' (process {})", PathText(executable), static_cast<uint64_t>(*process));
 				return result;
 			}
 
-			const auto timeout = std::chrono::seconds(static_cast<int64_t>(std::ceil(context.GetNumber("timeoutSeconds"))));
-			Result<GameRunResult> run = GameExporter::RunGame(executable, arguments, timeout);
+			GameRunOptions options;
+			options.Timeout = std::chrono::seconds(static_cast<int64_t>(std::ceil(context.GetNumber("timeoutSeconds"))));
+			// Exports from before build identities have a runtime that rejects --log-file.
+			const Result<ExportMarker> marker = GameExporter::ReadMarker(executable.parent_path());
+			options.CaptureLog = marker.IsOk() && !marker->Identity.empty();
+			Result<GameRunResult> run = GameExporter::RunGame(executable, arguments, options);
 			if (run.IsError())
 				return CommandError::Make(ErrorCode::IoError, fmt::format("'{}' could not be started: {}", PathText(executable), run.GetError()));
 			result["exitCode"] = run->ExitCode;
 			result["timedOut"] = run->TimedOut;
-			result["output"] = run->Log;
+			result["log"] = run->Log ? Json(*run->Log) : Json(nullptr);
+			result["output"] = run->Output;
 			return result;
 		});
 	}

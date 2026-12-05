@@ -21,6 +21,7 @@ the plan in the project's `README.md` (`asset.write {"path": "README.md", ...}`)
 
 ```jsonc
 project.create {"path": "Games/Dodger", "template": "3DStarter"}   // camera, light, sky, post-processing
+// CLI: python Scripts/melaphyre.py new Games/Dodger   (no --project needed; later calls add --project Games/Dodger)
 project.setSettings {"settings": {"Player": {"WindowTitle": "Dodger", "Width": 1280, "Height": 720},
                                   "Physics": {"Gravity": [0, -9.81, 0]},
                                   "Tags": ["Untagged", "MainCamera", "Player", "Hazard"]}}
@@ -119,7 +120,7 @@ return GameManager
 
 ```jsonc
 asset.write {"path": "Assets/Scripts/PlayerController.lua", "content": "..."}
-lua.check {"script": "Assets/Scripts/PlayerController.lua"}       // ok, errors (line), properties
+lua.check {"script": "Assets/Scripts/PlayerController.lua"}       // ok, errors (line), kind: "behaviour", properties
 lua.attach {"entities": ["Player"], "script": "Assets/Scripts/PlayerController.lua", "properties": {"speed": 9}}
 entity.create {"name": "Game"}
 lua.attach {"entities": ["Game"], "script": "Assets/Scripts/GameManager.lua", "properties": {"hazard": "Assets/Prefabs/Hazard.prefab"}}
@@ -137,8 +138,8 @@ Test every rule with injected input, deterministically:
 
 ```jsonc
 log.read {"limit": 1}                               // remember latestSeq (where the log is now)
-play.start {"paused": true}
-play.step {"frames": 2}                             // Start ran
+play.start {"paused": true}                         // OnCreate/OnEnable ran; no frame yet
+play.step {"frames": 2}                             // OnStart ran (first frame): fields it sets now exist
 input.sequence {"events": [{"frame": 0, "type": "key", "key": "Right", "action": "press"},
                            {"frame": 30, "type": "key", "key": "Right", "action": "release"}], "step": true}
 entity.get {"entity": "Player"}                     // world.position.x = 4.5 (30 frames of 1/60 s at speed 9)
@@ -148,6 +149,9 @@ log.read {"since": <latestSeq>, "levels": ["warn", "error"]} // must be empty
 play.stop
 ```
 
+- Read game state only after a frame ran: `play.start` runs `OnCreate`/`OnEnable`, `OnStart` runs in
+  the first frame. Straight after `play.start {"paused": true}` fields set in `OnStart` are still nil
+  (`lua.exec` comparing them fails: "attempt to compare number with nil"); `play.step` first.
 - Fix every script error the log reports (file:line, traceback) after `play.stop` (files are edited
   in edit mode only: `asset.write` answers `WrongPlayMode` while playing), then run the same
   sequence again.
@@ -166,12 +170,43 @@ audio (`asset.import` a sound, `entity.create {"preset": "AudioSource", "compone
 UI text (`TextRenderer`: `Anchor`, `Offset`, `FontSize`, `Color`), juice in scripts (scale pulses,
 coroutines). Keep `log.read {"levels": ["warn", "error"]}` empty.
 
+Screen text placement (`Docs/ScriptingAPI.md`, "Screen text"): the text is one block. `Anchor` puts
+the same point of the screen and of the block together (it is also the block's pivot), then `Offset`
+moves it by screen pixels, **+x right, +y down, whatever the anchor**; `Alignment` only aligns lines
+inside the block. A 20 px margin in each corner:
+
+```jsonc
+component.set {"entities": ["Score"], "component": "TextRenderer", "values": {"Anchor": "TopLeft", "Offset": [20, 20], "Alignment": "Left"}}
+component.set {"entities": ["Lives"], "component": "TextRenderer", "values": {"Anchor": "TopRight", "Offset": [-20, 20], "Alignment": "Right"}}
+component.set {"entities": ["Help"], "component": "TextRenderer", "values": {"Anchor": "BottomLeft", "Offset": [20, -20], "Alignment": "Left"}}
+component.set {"entities": ["Level"], "component": "TextRenderer", "values": {"Anchor": "BottomRight", "Offset": [-20, -20], "Alignment": "Right"}}
+```
+
+`BottomRight` with `[20, 20]` puts the text off the screen: inward from a right or bottom anchor is
+negative.
+
 ## 6. Ship
 
 Save everything (`scene.save`, `project.save`), make sure the start scene is set
-(`project.getSettings {"section": "Project"}`), and write how to play into README.md. Exporting a
-standalone build (`build.export`) arrives with the runtime/export phase; until then the game runs in
-the editor (`play.start`) or in a windowed editor (`melaphyre start --gui`).
+(`project.getSettings {"section": "Project"}`), and write how to play into README.md. Then export the
+standalone game and check that it runs:
+
+```jsonc
+build.export {"outputDir": "D:/Builds/Dodger", "verifyFrames": 300}  // Dist; absolute, outside the project
+build.run {"wait": true, "args": ["--headless", "--frames", "600"]}   // the last export again; its log in "log"
+build.run {"wait": true, "args": ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]}  // exit code = failures
+```
+
+- Read the evidence, not only `passed`: `verification.report.startScene.loaded`, `framesRun` equal to
+  `frames`, `scriptFaults` and `engineErrors` 0, and your game's own lines (`Debug.Log` at start) in
+  `verification.log`. A Dist game prints nothing: its log is the only output.
+- `BuildFailed` about the build identity: the runtime was built from other sources than the editor.
+  Run the command in `data.hint` (`python Scripts/build.py --config Dist --target Melaphyre-Runtime`)
+  and export again; if the editor is the stale build, rebuild it and restart it (`melaphyre stop`).
+- `BuildVerificationFailed`: `data.problems` says why (a start scene that did not load, script faults,
+  "ran 40 of 300 frames: it called Application.Quit(0)"); `data.log` has the details.
+- Players find their log in `%LOCALAPPDATA%\Melaphyre\Logs\<Game>.log` (Windows),
+  `~/.local/state/Melaphyre/Logs/<Game>.log` (Linux) or `~/Library/Logs/Melaphyre/<Game>.log` (macOS).
 
 ## Checklist
 
@@ -180,3 +215,5 @@ the editor (`play.start`) or in a windowed editor (`melaphyre start --gui`).
 - [ ] Controls, scoring, win and lose verified with `input.sequence` + `entity.get` / `lua.exec`.
 - [ ] Repeated things are prefabs; materials are assets, not per-entity tweaks.
 - [ ] Scenes saved; start scene set; README explains the controls.
+- [ ] `build.export` passed with evidence: the report's start scene loaded, `framesRun` = `frames`, the
+      game's own log lines in `verification.log`.

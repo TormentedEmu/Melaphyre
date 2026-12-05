@@ -101,13 +101,15 @@ namespace Melaphyre::BuiltinCommands {
 			AssetHandle Handle = 0;
 		};
 
-		Expected<FileTarget> ResolveFileTarget(CommandContext& context, const Json& reference)
+		// `scope` Project also takes the project's other files (README.md, Screenshots/...): reading and
+		// deleting them works like for assets; the files the editor manages stay refused.
+		Expected<FileTarget> ResolveFileTarget(CommandContext& context, const Json& reference, ProjectPathScope scope = ProjectPathScope::Assets)
 		{
 			const std::string text = reference.is_string() ? reference.get<std::string>() : std::string();
 			const bool looksLikePath = !text.empty() && !text.starts_with(BuiltinAssets::ReferencePrefix) && !std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; });
 			if (looksLikePath && text.find('#') == std::string::npos)
 			{
-				Expected<std::string> path = context.ResolveProjectPath(text);
+				Expected<std::string> path = context.ResolveProjectPath(text, scope);
 				if (!path)
 					return path.GetError();
 				const std::filesystem::path file = Absolute(context, *path);
@@ -135,10 +137,13 @@ namespace Melaphyre::BuiltinCommands {
 
 		// Every file and folder below a folder (project-relative), folders first. A listing that
 		// fails part-way is an error: a partial list would make move and delete skip files.
-		Expected<std::vector<FileTarget>> ListTree(CommandContext& context, const std::string& folder)
+		// Every file and folder below `folder` (the project root for ""), except .meta files and what the
+		// editor manages (Library/, the project file). With `skipHidden`, folders whose name starts with
+		// '.' (.git, .vs) are left out too: listings of the project root stay small.
+		Expected<std::vector<FileTarget>> ListTree(CommandContext& context, const std::string& folder, bool skipHidden = false)
 		{
 			std::vector<FileTarget> entries;
-			const std::filesystem::path root = Absolute(context, folder);
+			const std::filesystem::path root = folder.empty() ? context.GetEditor().GetProjectDirectory() : Absolute(context, folder);
 			std::error_code error;
 			std::filesystem::recursive_directory_iterator it(root, error);
 			for (const std::filesystem::recursive_directory_iterator end; !error && it != end; it.increment(error))
@@ -148,6 +153,13 @@ namespace Melaphyre::BuiltinCommands {
 					continue;
 				std::error_code typeError;
 				const bool isFolder = it->is_directory(typeError);
+				const bool hidden = skipHidden && isFolder && AssetPath::GetFileName(*relative).starts_with('.');
+				if (hidden || context.CheckProtectedPath(*relative))
+				{
+					if (isFolder)
+						it.disable_recursion_pending();
+					continue;
+				}
 				if (!isFolder && AssetPath::IsMetaFile(*relative))
 					continue;
 				const AssetRecord* record = isFolder ? nullptr : AssetManager::GetActive().GetRegistry().FindByExactPath(*relative);
@@ -212,7 +224,7 @@ namespace Melaphyre::BuiltinCommands {
 		{
 			if (name.find_first_of("/\\") != std::string::npos || name == "." || name == "..")
 				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("'{}' is not a file name (no folders, '.' or '..')", name)).WithData("field", "name");
-			Expected<std::string> destination = context.ResolveProjectPath(AssetPath::GetDirectory(path) + name, false);
+			Expected<std::string> destination = context.ResolveProjectPath(AssetPath::GetDirectory(path) + name, ProjectPathScope::Project);
 			if (!destination)
 			{
 				CommandError failure = destination.GetError();
@@ -431,8 +443,10 @@ namespace Melaphyre::BuiltinCommands {
 	{
 		CommandBuilder(registry, "asset.list", "List assets")
 			.Summary("Lists the files and folders under a project folder (default Assets) with their asset handles and types.")
+			.Description("Any project folder works: files outside the asset folder (README.md, Screenshots/) are listed with type `File`. \".\" lists the project "
+						 "folder itself. The files the editor manages are never listed (Library/, the project file), nor hidden folders such as .git.")
 			.Params(Schema::Object()
-					.Property("folder", Schema::Ref("ProjectPath").Default("Assets"))
+					.Property("folder", Schema::Ref("ProjectPath").Default("Assets").Description("A project folder, \".\" for the project folder itself."))
 					.Property("recursive", Schema::Boolean().Default(true))
 					.Property("type", Schema::Ref("AssetType").Description("Only assets of this type."))
 					.Property("search", Schema::String().Description("Case-insensitive part of the path."))
@@ -444,13 +458,20 @@ namespace Melaphyre::BuiltinCommands {
 					.Required("total", Schema::Integer())
 					.Required("truncated", Schema::Boolean()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent | CommandFlags::RequiresProject)
-			.Errors({ ErrorCode::NotFound, ErrorCode::PathOutsideProject })
+			.Errors({ ErrorCode::NotFound, ErrorCode::PathOutsideProject, ErrorCode::ProtectedPath })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
-			Expected<std::string> folder = context.ResolveProjectPath(context.GetString("folder"));
-			if (!folder)
-				return folder.GetError();
-			if (!FileSystem::IsDirectory(Absolute(context, *folder)))
-				return CommandError::Make(ErrorCode::NotFound, fmt::format("There is no folder '{}'", *folder)).WithData("kind", "folder").WithData("name", *folder);
+			// "" is the project folder itself.
+			const std::string folderText = context.GetString("folder");
+			std::string folder;
+			if (folderText != "." && folderText != "./")
+			{
+				Expected<std::string> resolved = context.ResolveProjectPath(folderText, ProjectPathScope::Project);
+				if (!resolved)
+					return resolved.GetError();
+				folder = *resolved;
+			}
+			if (!folder.empty() && !FileSystem::IsDirectory(Absolute(context, folder)))
+				return CommandError::Make(ErrorCode::NotFound, fmt::format("There is no folder '{}'", folder)).WithData("kind", "folder").WithData("name", folder);
 			const bool recursive = context.GetBool("recursive");
 			const std::string type = context.GetString("type");
 			std::string search = context.GetString("search");
@@ -475,12 +496,13 @@ namespace Melaphyre::BuiltinCommands {
 				if (assets.size() < limit)
 					assets.push_back(std::move(info));
 			};
-			Expected<std::vector<FileTarget>> listed = ListTree(context, *folder);
+			Expected<std::vector<FileTarget>> listed = ListTree(context, folder, true);
 			if (!listed)
 				return listed.GetError();
+			const std::string directPrefix = folder.empty() ? std::string() : folder + "/";
 			for (const FileTarget& entry : *listed)
 			{
-				const bool direct = AssetPath::GetDirectory(entry.Path) == *folder + "/";
+				const bool direct = AssetPath::GetDirectory(entry.Path) == directPrefix;
 				if (!recursive && !direct)
 					continue;
 				if (entry.IsFolder)
@@ -629,7 +651,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(AssetInfoWith({}))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::IoError, ErrorCode::InvalidValue, ErrorCode::InvalidFile })
+			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::InvalidValue, ErrorCode::InvalidFile })
 			.Example("A behaviour script", Json{ { "type", "LuaScript" }, { "path", "Assets/Scripts/Player.lua" } })
 			.Example("A red material", Json::parse(R"({"type":"Material","path":"Assets/Materials/Red.mat","values":{"BaseColor":"#FF2020","Roughness":0.4}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
@@ -719,10 +741,10 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(AssetInfoWith({ { "bytes", Schema::Integer() } }))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::InvalidValue, ErrorCode::ReadOnly, ErrorCode::IoError, ErrorCode::ImportFailed })
+			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::ProtectedPath, ErrorCode::InvalidValue, ErrorCode::ReadOnly, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Example("A Lua behaviour", Json{ { "path", "Assets/Scripts/Spinner.lua" }, { "content", "local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt)\n\tself.transform:Rotate(Vec3(0, self.speed * dt, 0))\nend\nreturn Spinner\n" } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
-			Expected<std::string> path = context.ResolveProjectPath(context.GetString("path"), false);
+			Expected<std::string> path = context.ResolveProjectPath(context.GetString("path"), ProjectPathScope::Project);
 			if (!path)
 				return path.GetError();
 			if (*path == context.GetEditor().GetScenePath())
@@ -750,6 +772,7 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "asset.read", "Read a file")
 			.Summary("Reads a project file (a script, scene, material, data file) as UTF-8 text or base64.")
+			.Description("Any file of the project, inside the asset folder or not (README.md, Screenshots/shot.png), except the files the editor manages: Library/ and the project file (ProtectedPath).")
 			.Params(Schema::Object()
 					.Required("asset", Schema::Ref("AssetRef").Description("An asset reference or the project path of any file."))
 					.Property("encoding", Schema::Enum({ "utf8", "base64" }).Default("utf8"))
@@ -761,9 +784,9 @@ namespace Melaphyre::BuiltinCommands {
 					.Required("size", Schema::Integer())
 					.Required("truncated", Schema::Boolean()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent | CommandFlags::RequiresProject)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::InvalidFile, ErrorCode::ReadOnly })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::InvalidFile, ErrorCode::ReadOnly, ErrorCode::ProtectedPath, ErrorCode::PathOutsideProject })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
-			Expected<FileTarget> target = ResolveFileTarget(context, params["asset"]);
+			Expected<FileTarget> target = ResolveFileTarget(context, params["asset"], ProjectPathScope::Project);
 			if (!target)
 				return target.GetError();
 			if (target->IsFolder)
@@ -847,7 +870,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("assets", Schema::Array(Schema::Ref("AssetInfo"))))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::ReadOnly, ErrorCode::InvalidValue })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::ReadOnly, ErrorCode::InvalidValue })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Expected<std::string> folder = context.ResolveProjectPath(context.GetString("folder"));
 			if (!folder)
@@ -937,16 +960,17 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "asset.delete", "Delete assets")
 			.Summary("Deletes files or folders (with their .meta files); undo brings them back with the same handles.")
+			.Description("Any project file or folder, inside the asset folder or not (Screenshots/), except the asset folder itself, folders holding the open scene, and the files the editor manages: Library/ and the project file (ProtectedPath).")
 			.Params(Schema::Object().Required("assets", Schema::Array(Schema::Ref("AssetRef")).MinItems(1).MaxItems(1000)))
 			.Result(Schema::Object().Required("deleted", Schema::Array(Schema::String())))
 			.Flags(CommandFlags::Undoable | CommandFlags::Destructive | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::ReadOnly, ErrorCode::NotAllowed, ErrorCode::IoError })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::ReadOnly, ErrorCode::NotAllowed, ErrorCode::IoError, ErrorCode::ProtectedPath, ErrorCode::PathOutsideProject })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			std::vector<FileTarget> targets;
 			for (const Json& reference : params["assets"])
 			{
-				Expected<FileTarget> target = ResolveFileTarget(context, reference);
+				Expected<FileTarget> target = ResolveFileTarget(context, reference, ProjectPathScope::Project);
 				if (!target)
 					return target.GetError();
 				targets.push_back(*target);
@@ -973,7 +997,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("assets", Schema::Array(Schema::Ref("AssetInfo"))))
 			.Flags(CommandFlags::RequiresProject | CommandFlags::NonTransactional)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::NotFound, ErrorCode::AlreadyExists, ErrorCode::ImportFailed, ErrorCode::IoError })
+			.Errors({ ErrorCode::NotFound, ErrorCode::AlreadyExists, ErrorCode::ImportFailed, ErrorCode::IoError, ErrorCode::PathOutsideAssets })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			const std::filesystem::path source = FileSystem::FromUTF8(context.GetString("source"));
 			std::error_code error;

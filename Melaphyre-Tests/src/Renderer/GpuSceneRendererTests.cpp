@@ -414,6 +414,12 @@ TEST_SUITE("GPU")
 		REQUIRE(image);
 		CHECK(image->MeanLuma(0, 0, 100, 40) < 0.005f);
 		CHECK(image->MeanLuma(100, 80, 200, 120) > 0.1f);
+		// Offsets are screen pixels, +x right and +y down, whatever the anchor (Docs/ScriptingAPI.md,
+		// "Screen text"): positive ones push bottom-right text off the screen.
+		text.Offset = glm::vec2(100.0f, 60.0f);
+		image = RenderImage(renderer, scene, {}, "TextBottomRightOutside");
+		REQUIRE(image);
+		CHECK(image->CountBrighterThan(0.2f) == 0);
 
 		// The Scene view hides screen-space text; world-space text stays.
 		SceneRendererOptions options;

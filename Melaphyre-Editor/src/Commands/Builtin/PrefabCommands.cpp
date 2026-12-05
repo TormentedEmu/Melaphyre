@@ -147,7 +147,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("prefab", Schema::Ref("AssetInfo")).Required("instance", Schema::Ref("EntityInfo").Nullable()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::EntityNotFound, ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::IoError })
+			.Errors({ ErrorCode::EntityNotFound, ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError })
 			.Example("Turn the enemy into a prefab", Json{ { "entity", "Enemy" }, { "path", "Assets/Prefabs/Enemy.prefab" } })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Expected<Entity> entity = context.ResolveEntity(params["entity"]);

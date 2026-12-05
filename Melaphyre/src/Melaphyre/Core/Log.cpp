@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Core/FileSystem.h"
 
+#include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
@@ -22,6 +23,9 @@ namespace Melaphyre {
 	static_assert(std::is_same_v<spdlog::filename_t, std::filesystem::path::string_type>, "spdlog must use native file names (SPDLOG_WCHAR_FILENAMES on Windows)");
 
 	namespace {
+
+		// Log files: date, time, level and logger on every line.
+		constexpr std::string_view FilePattern = "[%Y-%m-%d %T.%e] [%l] [%n] %v";
 
 		spdlog::level::level_enum ToSpdlogLevel(LogLevel level)
 		{
@@ -78,7 +82,32 @@ namespace Melaphyre {
 #endif
 
 		std::string fileError;
-		if (specification.FileOutput)
+		if (specification.FileOutput && !specification.FilePath.empty())
+		{
+			const std::filesystem::path& path = specification.FilePath;
+			Result<void> created;
+			if (path.has_parent_path())
+				created = FileSystem::CreateDirectories(path.parent_path());
+			if (!created)
+			{
+				fileError = created.GetError();
+			}
+			else
+			{
+				try
+				{
+					auto fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path.native(), true);
+					fileSink->set_pattern(std::string(FilePattern));
+					sinks.push_back(fileSink);
+					s_LogFilePath = path;
+				}
+				catch (const spdlog::spdlog_ex& error)
+				{
+					fileError = fmt::format("cannot open '{}': {}", path, error.what());
+				}
+			}
+		}
+		else if (specification.FileOutput)
 		{
 			std::filesystem::path directory = specification.LogDirectory;
 			if (directory.empty())
@@ -102,7 +131,7 @@ namespace Melaphyre {
 					try
 					{
 						auto fileSink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(path.native(), specification.MaxFileSize, specification.MaxFiles, true);
-						fileSink->set_pattern("[%Y-%m-%d %T.%e] [%l] [%n] %v");
+						fileSink->set_pattern(std::string(FilePattern));
 						sinks.push_back(fileSink);
 						s_LogFilePath = path;
 					}
@@ -129,6 +158,14 @@ namespace Melaphyre {
 			MP_CORE_WARN("Logging to a file is disabled: {}", fileError);
 		else if (!s_LogFilePath.empty())
 			MP_CORE_TRACE("Logging to '{}'", s_LogFilePath);
+	}
+
+	std::optional<std::filesystem::path> Log::GetDefaultFilePath(std::string_view applicationName)
+	{
+		Result<std::filesystem::path> directory = FileSystem::GetUserLogDirectory();
+		if (directory.IsError())
+			return std::nullopt;
+		return *directory / FileSystem::FromUTF8(SanitizeFileStem(applicationName) + ".log");
 	}
 
 	void Log::Shutdown()

@@ -84,6 +84,7 @@ namespace Melaphyre {
 		bool SamplerFilterMinmax = false;
 		bool SamplerMirrorClampToEdge = false;
 		bool DescriptorIndexing = false; // the bindless feature set (not used by 1.0)
+		bool ShaderDemoteToHelperInvocation = false; // HLSL discard (core in Vulkan 1.3)
 
 		bool HostMemoryCoherent = false;
 		bool ValidationEnabled = false;

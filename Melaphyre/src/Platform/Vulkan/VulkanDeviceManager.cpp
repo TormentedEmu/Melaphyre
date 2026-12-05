@@ -446,6 +446,9 @@ namespace Melaphyre {
 		enabled.Vulkan13.synchronization2 = VK_TRUE;
 		enabled.Vulkan13.dynamicRendering = VK_TRUE;
 		enabled.Vulkan13.maintenance4 = supported.Vulkan13.maintenance4;
+		// DXC compiles HLSL `discard` for Vulkan 1.3 to OpDemoteToHelperInvocation (alpha-tested
+		// materials, text); the feature is required by every Vulkan 1.3 implementation.
+		enabled.Vulkan13.shaderDemoteToHelperInvocation = supported.Vulkan13.shaderDemoteToHelperInvocation;
 		for (const auto feature : OptionalCoreFeatures)
 			enabled.Core.features.*feature = supported.Core.features.*feature;
 		for (const auto feature : OptionalVulkan12Features)
@@ -468,6 +471,7 @@ namespace Melaphyre {
 		m_Info.SamplerFilterMinmax = enabled.Vulkan12.samplerFilterMinmax == VK_TRUE;
 		m_Info.SamplerMirrorClampToEdge = enabled.Vulkan12.samplerMirrorClampToEdge == VK_TRUE;
 		m_Info.DescriptorIndexing = descriptorIndexing;
+		m_Info.ShaderDemoteToHelperInvocation = enabled.Vulkan13.shaderDemoteToHelperInvocation == VK_TRUE;
 
 		VkPhysicalDeviceProperties properties = {};
 		vkd.vkGetPhysicalDeviceProperties(m_PhysicalDevice, &properties);

@@ -4,6 +4,7 @@
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Renderer/GraphicsResources.h"
+#include "Melaphyre/Renderer/Renderer.h"
 
 #include <doctest/doctest.h>
 #include <spdlog/fmt/fmt.h>
@@ -54,6 +55,13 @@ namespace Melaphyre::Tests {
 			}
 
 			s_Device = std::move(*device);
+			// The scene renderer's shared context lives as long as the device, like in the engine.
+			if (Result<void> renderer = Renderer::Init(*s_Device); !renderer)
+			{
+				s_Availability = GpuAvailability::Failed;
+				s_Status = renderer.GetError();
+				return false;
+			}
 			const GraphicsDeviceInfo& info = s_Device->GetInfo();
 			s_Availability = GpuAvailability::Available;
 			s_Status = fmt::format("{} (Vulkan {}, validation {}, synchronization validation {})", info.DeviceName, info.ApiVersionText, info.ValidationEnabled ? "on" : "off", info.SyncValidationEnabled ? "on" : "off");
@@ -64,6 +72,7 @@ namespace Melaphyre::Tests {
 		{
 			if (!s_Device)
 				return true;
+			Renderer::Shutdown();
 			const Ref<LogBuffer>& log = Log::GetBuffer();
 			const uint64_t logSequence = log ? log->GetLatestSequence() : 0;
 			const uint64_t before = s_Device->GetValidationStats().GetTotal();

@@ -32,6 +32,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 - 2026-12-05 — Phase 2: Vulkan device + ImGui, asset database and importers, Jolt physics, miniaudio audio and the Lua core merged and wired together (asset-backed clips, mesh colliders and scripts; physics contacts reach Lua callbacks); 386 unit and 21 GPU test cases green in Debug and Release.
 
+- 2026-12-05 — Phase 3 SceneRenderer (`feature/renderer`): forward PBR with IBL, PCSS shadows (CSM,
+  spot atlas, point cubes), GTAO, bloom, auto exposure, five tonemappers, FXAA, SDF text, debug lines,
+  editor overlays, non-stalling picking and screenshots; GPU asset cache; the runtime and the editor's
+  Scene window render through it.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -82,3 +87,21 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `Plugins.Call` bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
   the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
   settings feeding `ScriptSettings` are Phase 3 integration work.
+- Renderer (SceneRenderer): render targets belong to each SceneRenderer (the design's transient pool
+  shared between viewports and memory aliasing are not built); GPU timer queries per pass are not
+  recorded (`SceneRendererStats` holds CPU counts); no golden-image tests and no GPU round-trip test of
+  the interop structures (the C++ side is checked by static_asserts); quality settings
+  (`SceneRendererSettings`) are per renderer until the project settings own them.
+- Renderer (SceneRenderer) picking: only opaque and alpha-masked meshes and editor icons write entity IDs;
+  blended meshes and text are not pickable yet (the design's `Text.hlsl` pick permutation). Picks report
+  the UUID of the frame they were taken from; callers check that the entity still exists.
+- Renderer (SceneRenderer) simplifications: GTAO denoises with a depth-aware 3x3 blur instead of
+  XeGTAO's packed-edge denoiser; world-space text is sorted among itself and drawn after transparent
+  meshes; blended materials cast alpha-tested shadows; editor icons are procedural shapes (not Font
+  Awesome glyphs); selection colours are fixed.
+- Renderer (SceneRenderer): texture pixels are released after upload unless `ReadWrite` is set, so a
+  texture whose GPU copy is dropped while the same asset object stays loaded (an asset manager made
+  active again) falls back to a default texture with a warning until the asset reloads.
+- Renderer (SceneRenderer), out of scope for 1.0 (Design/SceneRenderer.md §1): clustered lighting
+  (more than 256 lights per view), order-independent transparency, MSAA/TAA, SSR, volumetrics, BCn
+  texture compression, GPU-driven culling.

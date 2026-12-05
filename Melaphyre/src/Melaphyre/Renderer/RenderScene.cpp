@@ -1,0 +1,458 @@
+#include "mppch.h"
+#include "RenderScene.h"
+
+#include "Melaphyre/Asset/ColorSpace.h"
+#include "Melaphyre/Renderer/RenderResourceCache.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
+
+#include <glm/gtc/constants.hpp>
+
+namespace Melaphyre {
+
+	namespace {
+
+		bool IsFiniteMatrix(const glm::mat4& matrix)
+		{
+			for (int column = 0; column < 4; column++)
+			{
+				for (int row = 0; row < 4; row++)
+				{
+					if (!std::isfinite(matrix[column][row]))
+						return false;
+				}
+			}
+			return true;
+		}
+
+		bool IsFiniteVector(const glm::vec3& value)
+		{
+			return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+		}
+
+		glm::vec3 LinearColor(const glm::vec3& color)
+		{
+			return glm::vec3(ColorSpace::SrgbToLinear(std::max(color.r, 0.0f)), ColorSpace::SrgbToLinear(std::max(color.g, 0.0f)), ColorSpace::SrgbToLinear(std::max(color.b, 0.0f)));
+		}
+
+		float Luminance(const glm::vec3& color)
+		{
+			return glm::dot(color, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+		}
+
+		glm::vec3 ForwardOf(const glm::mat4& world)
+		{
+			const glm::vec3 forward = -glm::vec3(world[2]);
+			const float length = glm::length(forward);
+			return length > 1e-8f && std::isfinite(length) ? forward / length : glm::vec3(0.0f, 0.0f, -1.0f);
+		}
+
+		float SanitizeAngle(float degrees, float fallback)
+		{
+			return std::isfinite(degrees) ? degrees : fallback;
+		}
+
+	}
+
+	Interop::LightData PackLight(const LightComponent& light, const glm::mat4& world)
+	{
+		Interop::LightData data = {};
+		data.Position = glm::vec3(world[3]);
+		data.Direction = ForwardOf(world);
+		const float intensity = std::isfinite(light.Intensity) ? std::max(light.Intensity, 0.0f) : 0.0f;
+		data.Color = glm::pi<float>() * LinearColor(light.Color) * intensity;
+		data.Range = std::isfinite(light.Range) ? std::max(light.Range, 1e-3f) : 10.0f;
+
+		uint32_t type = Interop::LightTypeDirectional;
+		if (light.Type == LightType::Point)
+			type = Interop::LightTypePoint;
+		else if (light.Type == LightType::Spot)
+			type = Interop::LightTypeSpot;
+		data.TypeAndShadow = type;
+
+		if (light.Type == LightType::Spot)
+		{
+			const float outer = std::clamp(SanitizeAngle(light.OuterConeAngle, 35.0f), 0.2f, 89.0f);
+			const float inner = std::clamp(SanitizeAngle(light.InnerConeAngle, 25.0f), 0.0f, outer - 0.1f);
+			const float cosOuter = std::cos(glm::radians(outer));
+			const float cosInner = std::cos(glm::radians(inner));
+			data.SpotScale = 1.0f / std::max(1e-3f, cosInner - cosOuter);
+			data.SpotOffset = -cosOuter * data.SpotScale;
+		}
+		data.ShadowSoftness = std::isfinite(light.ShadowSoftness) ? std::max(light.ShadowSoftness, 0.0f) : 1.0f;
+		data.ShadowBias = std::isfinite(light.ShadowBias) ? std::max(light.ShadowBias, 0.0f) : 0.002f;
+		data.ShadowNormalBias = std::isfinite(light.ShadowNormalBias) ? std::max(light.ShadowNormalBias, 0.0f) : 0.02f;
+		return data;
+	}
+
+	float ComputeLightScore(const LightComponent& light, const glm::mat4& world, const glm::vec3& cameraPosition)
+	{
+		const float intensity = std::isfinite(light.Intensity) ? std::max(light.Intensity, 0.0f) : 0.0f;
+		const float brightness = Luminance(LinearColor(light.Color)) * intensity;
+		if (light.Type == LightType::Directional)
+			return std::numeric_limits<float>::max();
+		const glm::vec3 offset = glm::vec3(world[3]) - cameraPosition;
+		return brightness / std::max(glm::dot(offset, offset), 1.0f);
+	}
+
+	void RenderScene::Clear()
+	{
+		m_DrawItems.clear();
+		m_OpaqueFrontToBack.clear();
+		m_OpaqueByState.clear();
+		m_Transparent.clear();
+		m_ShadowCasters.clear();
+		m_ShadowCasterBounds = AABB();
+		m_LightCandidates.clear();
+		m_Lights.clear();
+		m_ShadowedDirectionalLight = Interop::NoShadowedLight;
+		m_LocalShadows.clear();
+		m_ShadowData.clear();
+		m_TextItems.clear();
+		m_IconItems.clear();
+		m_CameraItems.clear();
+		m_PickTable.clear();
+		m_HasSkyLight = false;
+		m_HasPostProcess = false;
+		m_Stats = {};
+	}
+
+	uint32_t RenderScene::AddPickEntry(UUID uuid)
+	{
+		m_PickTable.push_back(uuid);
+		return static_cast<uint32_t>(m_PickTable.size());
+	}
+
+	void RenderScene::Extract(Scene& scene, const RenderCamera& camera, IRenderResourceProvider& resources, const RenderSceneSettings& settings)
+	{
+		MP_PROFILE_FUNCTION();
+
+		Clear();
+		m_Frustum = camera.GetCullingFrustum();
+		entt::registry& registry = scene.GetRegistry();
+
+		// Hierarchy order (parents first, siblings in order); an inactive entity hides its subtree.
+		m_Stack.assign(scene.GetRootEntities().rbegin(), scene.GetRootEntities().rend());
+		const size_t entityCount = scene.GetEntityCount();
+		uint32_t order = 0;
+		size_t visits = 0;
+		while (!m_Stack.empty())
+		{
+			if (++visits > entityCount)
+				break; // a cycle; Scene reports it
+			const UUID uuid = m_Stack.back();
+			m_Stack.pop_back();
+			const Entity entity = scene.GetEntityByUUID(uuid);
+			if (!entity)
+				continue;
+			const entt::entity handle = entity.GetHandle();
+			const EntityInfoComponent& info = registry.get<EntityInfoComponent>(handle);
+			if (!info.Active)
+				continue;
+			if (const RelationshipComponent* relationship = registry.try_get<RelationshipComponent>(handle))
+				m_Stack.insert(m_Stack.end(), relationship->Children.rbegin(), relationship->Children.rend());
+
+			if (const SkyLightComponent* skyLight = registry.try_get<SkyLightComponent>(handle); skyLight && !m_HasSkyLight)
+			{
+				m_SkyLight = *skyLight;
+				m_HasSkyLight = true;
+			}
+			if (const PostProcessComponent* postProcess = registry.try_get<PostProcessComponent>(handle); postProcess && !m_HasPostProcess)
+			{
+				m_PostProcess = *postProcess;
+				m_HasPostProcess = true;
+			}
+
+			const WorldTransformComponent* transform = registry.try_get<WorldTransformComponent>(handle);
+			if (!transform)
+				continue;
+			const glm::mat4& world = transform->Matrix;
+			const uint32_t entityOrder = order++;
+			const MeshRendererComponent* meshRenderer = registry.try_get<MeshRendererComponent>(handle);
+			const LightComponent* light = registry.try_get<LightComponent>(handle);
+			const TextRendererComponent* text = registry.try_get<TextRendererComponent>(handle);
+			const bool editorItems = settings.CollectEditorItems;
+			const bool hasIcon = editorItems && (light || registry.all_of<CameraComponent>(handle) || registry.all_of<AudioSourceComponent>(handle));
+			if (!meshRenderer && !light && !text && !hasIcon)
+				continue;
+
+			if (!IsFiniteMatrix(world))
+			{
+				m_Stats.SkippedRenderers++;
+				if (m_WarnedEntities.insert(uuid).second)
+					MP_CORE_WARN("Entity '{}' ({}) has a non-finite world transform and is not rendered", info.Name, uuid);
+				continue;
+			}
+
+			uint32_t pickID = 0;
+			if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
+			{
+				const size_t before = m_DrawItems.size();
+				AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources);
+				if (m_DrawItems.size() > before)
+				{
+					pickID = AddPickEntry(uuid);
+					for (size_t i = before; i < m_DrawItems.size(); i++)
+						m_DrawItems[i].PickID = pickID;
+				}
+			}
+
+			if (light)
+			{
+				LightCandidate candidate;
+				candidate.Data = PackLight(*light, world);
+				candidate.Type = light->Type;
+				candidate.Order = entityOrder;
+				candidate.Score = ComputeLightScore(*light, world, camera.Position);
+				candidate.Brightness = Luminance(candidate.Data.Color);
+				candidate.CastShadows = light->CastShadows;
+				candidate.OuterCone = std::clamp(SanitizeAngle(light->OuterConeAngle, 35.0f), 0.2f, 89.0f);
+				const bool local = light->Type != LightType::Directional;
+				if (candidate.Brightness > 0.0f && (!local || m_Frustum.IntersectsSphere(candidate.Data.Position, candidate.Data.Range)))
+					m_LightCandidates.push_back(candidate);
+			}
+
+			if (text && !text->Text.empty())
+			{
+				TextItem item;
+				item.Entity = handle;
+				item.World = world;
+				item.EntityOrder = entityOrder;
+				item.ViewDepth = glm::dot(glm::vec3(world[3]) - camera.Position, camera.Forward);
+				m_TextItems.push_back(item);
+			}
+
+			if (hasIcon)
+			{
+				if (pickID == 0)
+					pickID = AddPickEntry(uuid);
+				IconItem icon;
+				icon.Position = glm::vec3(world[3]);
+				icon.PickID = pickID;
+				icon.Entity = handle;
+				if (light)
+				{
+					icon.Icon = EditorIcon::Light;
+					icon.Color = glm::vec4(glm::clamp(light->Color, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f);
+				}
+				else if (registry.all_of<CameraComponent>(handle))
+				{
+					icon.Icon = EditorIcon::Camera;
+					icon.Color = glm::vec4(0.9f, 0.9f, 0.9f, 1.0f);
+				}
+				else
+				{
+					icon.Icon = EditorIcon::Audio;
+					icon.Color = glm::vec4(0.55f, 0.8f, 1.0f, 1.0f);
+				}
+				m_IconItems.push_back(icon);
+				if (registry.all_of<CameraComponent>(handle))
+					m_CameraItems.push_back({ world, handle });
+			}
+		}
+
+		BuildDrawOrders(camera);
+		SelectLights(settings);
+	}
+
+	void RenderScene::AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources)
+	{
+		const GpuMesh* mesh = resources.GetMesh(renderer.Mesh);
+		if (!mesh)
+		{
+			m_Stats.SkippedRenderers++;
+			return;
+		}
+		const bool mirrored = glm::determinant(glm::mat3(world)) < 0.0f;
+		for (uint32_t index = 0; index < mesh->Submeshes.size(); index++)
+		{
+			const GpuSubmesh& submesh = mesh->Submeshes[index];
+			if (submesh.IndexCount == 0)
+				continue;
+			const AssetHandle materialHandle = index < renderer.Materials.size() ? renderer.Materials[index] : AssetHandle(0);
+			const GpuMaterial* material = resources.GetMaterial(materialHandle);
+			if (!material)
+				continue;
+
+			DrawItem item;
+			item.Mesh = mesh;
+			item.Material = material;
+			item.Submesh = index;
+			item.World = world;
+			item.WorldBounds = submesh.Bounds.IsValid() ? submesh.Bounds.Transformed(world) : mesh->Bounds.Transformed(world);
+			// Finite but enormous transforms overflow the bounds; NaN sort keys would break the sorts.
+			if (!IsFiniteVector(item.WorldBounds.Min) || !IsFiniteVector(item.WorldBounds.Max))
+			{
+				m_Stats.SkippedRenderers++;
+				continue;
+			}
+			item.EntityOrder = order;
+			item.Entity = entity;
+			item.Mirrored = mirrored;
+			item.CastShadows = renderer.CastShadows;
+			item.ReceiveShadows = renderer.ReceiveShadows;
+			m_DrawItems.push_back(item);
+			m_Stats.Renderables++;
+		}
+	}
+
+	void RenderScene::SelectLights(const RenderSceneSettings& settings)
+	{
+		const uint32_t maxLights = std::max(settings.MaxLights, 1u);
+		m_LightOrder.clear();
+		for (uint32_t i = 0; i < m_LightCandidates.size(); i++)
+			m_LightOrder.push_back(i);
+
+		if (m_LightOrder.size() > maxLights)
+		{
+			// Keep the highest scores (ties: hierarchy order), then restore the hierarchy order.
+			std::sort(m_LightOrder.begin(), m_LightOrder.end(), [this](uint32_t a, uint32_t b) {
+				if (m_LightCandidates[a].Score != m_LightCandidates[b].Score)
+					return m_LightCandidates[a].Score > m_LightCandidates[b].Score;
+				return a < b;
+			});
+			m_Stats.DroppedLights = static_cast<uint32_t>(m_LightOrder.size() - maxLights);
+			if (!m_WarnedLightLimit)
+				MP_CORE_WARN("{} lights are visible, more than the limit of {}; the weakest are not rendered", m_LightOrder.size(), maxLights);
+			m_WarnedLightLimit = true;
+			m_LightOrder.resize(maxLights);
+			std::sort(m_LightOrder.begin(), m_LightOrder.end());
+		}
+
+		for (uint32_t candidate : m_LightOrder)
+			m_Lights.push_back(m_LightCandidates[candidate].Data);
+		m_Stats.Lights = static_cast<uint32_t>(m_Lights.size());
+		// Without casters there is nothing to shadow; the shared shadow maps would still hold old casters.
+		if (!settings.Shadows || m_ShadowCasters.empty())
+			return;
+
+		// Cascaded shadows: the brightest shadow-casting directional light (first on ties).
+		float bestBrightness = -1.0f;
+		for (uint32_t index = 0; index < m_LightOrder.size(); index++)
+		{
+			const LightCandidate& candidate = m_LightCandidates[m_LightOrder[index]];
+			if (candidate.Type == LightType::Directional && candidate.CastShadows && candidate.Brightness > bestBrightness)
+			{
+				bestBrightness = candidate.Brightness;
+				m_ShadowedDirectionalLight = index;
+			}
+		}
+
+		// Local shadows: the highest scores get the slots (ties: hierarchy order).
+		m_SortKeys.clear();
+		for (uint32_t index = 0; index < m_LightOrder.size(); index++)
+		{
+			const LightCandidate& candidate = m_LightCandidates[m_LightOrder[index]];
+			if (candidate.Type != LightType::Directional && candidate.CastShadows)
+				m_SortKeys.emplace_back(0, index);
+		}
+		std::sort(m_SortKeys.begin(), m_SortKeys.end(), [this](const auto& a, const auto& b) {
+			const float scoreA = m_LightCandidates[m_LightOrder[a.second]].Score;
+			const float scoreB = m_LightCandidates[m_LightOrder[b.second]].Score;
+			if (scoreA != scoreB)
+				return scoreA > scoreB;
+			return a.second < b.second;
+		});
+
+		uint32_t spotSlots = 0;
+		uint32_t pointSlots = 0;
+		const float spotResolution = static_cast<float>(std::max(settings.SpotShadowResolution, 1u));
+		const float pointResolution = static_cast<float>(std::max(settings.PointShadowResolution, 1u));
+		for (const auto& [unused, index] : m_SortKeys)
+		{
+			const LightCandidate& candidate = m_LightCandidates[m_LightOrder[index]];
+			Interop::LightData& light = m_Lights[index];
+			LocalShadow shadow;
+			shadow.LightIndex = index;
+			shadow.Type = candidate.Type;
+			shadow.Position = light.Position;
+			shadow.Range = light.Range;
+
+			Interop::ShadowData data = {};
+			data.FarPlane = std::max(light.Range, 0.1f);
+			data.NearPlane = std::min(ShadowMath::GetLocalShadowNearPlane(data.FarPlane), data.FarPlane * 0.5f);
+			if (candidate.Type == LightType::Spot)
+			{
+				if (spotSlots >= settings.MaxSpotShadows)
+					continue;
+				shadow.Slot = spotSlots++;
+				float fov = 0.0f;
+				data.ViewProjection = ShadowMath::MakeSpotShadowMatrix(light.Position, light.Direction, candidate.OuterCone, light.Range, &fov);
+				const float column = static_cast<float>(shadow.Slot % 4);
+				const float row = static_cast<float>(shadow.Slot / 4);
+				data.AtlasScaleOffset = glm::vec4(0.25f, 0.25f, column * 0.25f, row * 0.25f);
+				data.TexelSizeAtUnitDepth = 2.0f * std::tan(fov * 0.5f) / spotResolution;
+			}
+			else
+			{
+				if (pointSlots >= settings.MaxPointShadows)
+					continue;
+				shadow.Slot = pointSlots++;
+				data.TexelSizeAtUnitDepth = 2.0f / pointResolution;
+			}
+			data.Layer = shadow.Slot;
+			shadow.ShadowIndex = static_cast<uint32_t>(m_ShadowData.size());
+			m_ShadowData.push_back(data);
+			light.TypeAndShadow = (light.TypeAndShadow & 0xFFu) | ((shadow.ShadowIndex + 1) << 8);
+			m_LocalShadows.push_back(shadow);
+		}
+	}
+
+	void RenderScene::BuildDrawOrders(const RenderCamera& camera)
+	{
+		for (uint32_t index = 0; index < m_DrawItems.size(); index++)
+		{
+			DrawItem& item = m_DrawItems[index];
+			item.ViewDepth = glm::dot(item.WorldBounds.GetCenter() - camera.Position, camera.Forward);
+			item.Visible = m_Frustum.Intersects(item.WorldBounds);
+			if (item.CastShadows)
+			{
+				m_ShadowCasters.push_back(index);
+				m_ShadowCasterBounds.Expand(item.WorldBounds);
+			}
+			if (!item.Visible)
+				continue;
+			m_Stats.Visible++;
+			if (item.Material->AlphaMode == MaterialAlphaMode::Blend)
+				m_Transparent.push_back(index);
+			else
+				m_OpaqueFrontToBack.push_back(index);
+		}
+		m_Stats.Transparent = static_cast<uint32_t>(m_Transparent.size());
+
+		// Prepass: front to back (early depth rejection).
+		m_DepthKeys.clear();
+		for (uint32_t index : m_OpaqueFrontToBack)
+			m_DepthKeys.emplace_back(m_DrawItems[index].ViewDepth, index);
+		std::sort(m_DepthKeys.begin(), m_DepthKeys.end());
+		for (size_t i = 0; i < m_DepthKeys.size(); i++)
+			m_OpaqueFrontToBack[i] = m_DepthKeys[i].second;
+
+		// Forward: by pipeline state, then material, then mesh (no overdraw after the prepass).
+		m_SortKeys.clear();
+		for (uint32_t index : m_OpaqueFrontToBack)
+		{
+			const DrawItem& item = m_DrawItems[index];
+			const uint64_t state = (item.Material->AlphaMode == MaterialAlphaMode::Mask ? 4u : 0u) | (item.Material->DoubleSided ? 2u : 0u) | (item.Mirrored ? 1u : 0u);
+			const uint64_t material = item.Material->Generation & 0xFFFFFFFFFull;
+			const uint64_t mesh = std::hash<const void*>()(item.Mesh) & 0xFFFFFFull;
+			m_SortKeys.emplace_back((state << 60) | (material << 24) | mesh, index);
+		}
+		std::sort(m_SortKeys.begin(), m_SortKeys.end());
+		m_OpaqueByState.clear();
+		for (const auto& [key, index] : m_SortKeys)
+			m_OpaqueByState.push_back(index);
+
+		// Transparent: back to front; ties keep the hierarchy order.
+		std::sort(m_Transparent.begin(), m_Transparent.end(), [this](uint32_t a, uint32_t b) {
+			const DrawItem& first = m_DrawItems[a];
+			const DrawItem& second = m_DrawItems[b];
+			if (first.ViewDepth != second.ViewDepth)
+				return first.ViewDepth > second.ViewDepth;
+			if (first.EntityOrder != second.EntityOrder)
+				return first.EntityOrder < second.EntityOrder;
+			return a < b;
+		});
+	}
+
+}

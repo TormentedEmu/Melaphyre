@@ -418,6 +418,45 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   8. Overlays: screen-space text (SDF font atlas), debug lines (`Debug.DrawLine`), and in the
      editor: infinite grid, selection outline, light/camera/audio icons, collider wireframes,
      camera frustums.
+
+  As built (design: [`Design/SceneRenderer.md`](Design/SceneRenderer.md)):
+  - `Renderer::Init(device)` (called by `Engine::Initialize` after the device, and by the GPU test
+    environment) creates the `RendererContext` every SceneRenderer shares: binding layouts, samplers,
+    default textures, the BRDF LUT, the shadow maps (cascade array, spot atlas, point cube array),
+    the `PipelineCache`, the `MipGenerator`, the `IBLProcessor` and the `RenderResourceCache`. It
+    requires `imageCubeArray` and `shaderDemoteToHelperInvocation` and checks every format it uses
+    (a start-up error names the missing capability). `Renderer::Shutdown()` runs before the device goes.
+  - `RenderResourceCache`: GPU meshes (positions + a 52-byte attribute stream, 16/32-bit indices),
+    textures (GPU mips, sRGB formats; CPU pixels released unless `ReadWrite`; oversized images halved
+    on the CPU), materials (a constant buffer and a binding set, rebuilt when the material or one of
+    its textures changes), environments (IBL, per asset version) and font atlases, keyed by handle and
+    asset version. `AssetEvent`s invalidate entries, another active asset manager clears the cache, and
+    entries stay alive until the frame ends. Missing assets fall back (default material,
+    white/flat-normal textures, Inter, no IBL) and are reported once.
+  - `SceneRenderer` API: `SceneRenderer(spec)` (size, `EditorView` for picking and outlines, quality
+    `SceneRendererSettings`), `SetViewportSize`, `Render(scene, options)` (the primary camera) or
+    `Render(scene, RenderCamera, options)` (the editor camera), `GetOutputTexture()` (RGBA8 UNORM with
+    display-encoded colour, for ImGui), `BlitOutput(commandList, framebuffer)` (runtime present),
+    `ReadPixels()`, `SaveScreenshot(path)` (PNG, atomic, works headless), `RequestPick(x, y, callback)`
+    with `PollPicks()` (non-stalling readback through event queries) and the blocking `PickEntity(x, y)`,
+    `GetDebugDrawList()`, `GetStats()`. `SceneRendererOptions` selects overlays (grid, icons, colliders,
+    camera frustums, light gizmos, wireframe, selection outline, screen text, debug lines), the debug
+    view, the content scale and time. Each `Render()` records and submits its own command list, so
+    several viewports render in one frame.
+  - Scene data: `RenderScene` extracts in hierarchy order (inactive subtrees skipped) from the cached
+    world transforms; the first active `SkyLight` and `PostProcess` apply. Colours are sRGB in
+    components and converted on the CPU; a light's GPU colour is `pi * linear(Color) * Intensity`. Spot
+    cone angles are half angles. `ShadowSoftness` scales the light size (sun 0.5 degrees, local lights
+    5 cm; 0 = hard 1.5-texel PCF); `ShadowBias` and `ShadowNormalBias` are metres at a 1 cm shadow
+    texel and scale with the actual texel size.
+  - Debug lines: `DebugDraw::Line/Ray/Box/Sphere` (process-wide, with durations; `EngineLayer` ages
+    them), `SceneRenderer::GetDebugDrawList()` (one frame), and providers the engine installs for
+    modules the renderer does not depend on: scripts' `Debug.Draw*` (`Renderer::SetScriptLineProvider`)
+    and collider outlines (`Renderer::SetColliderLineProvider`).
+  - Applications: the runtime renders its scene through a SceneRenderer and blits it to the
+    swapchain (`--demo-scene` shows `CreateRendererDemoScene()`; there is no scene by default); the
+    editor's "Scene" window shows the demo scene with an orbit camera, the grid, icons and
+    click-to-select.
 - **IBL preprocessing** on GPU when an environment map loads: equirect → cubemap, GGX
   prefilter (mip chain), SH9 irradiance, BRDF LUT (once). Cached per asset.
 - **Picking**: `R32_UINT` entity-ID target in the editor; readback without stalls.

@@ -9,11 +9,11 @@ namespace Melaphyre {
 	class RuntimeApplication : public Application
 	{
 	public:
-		RuntimeApplication(const ApplicationSpecification& specification, const EngineSpecification& engine)
+		RuntimeApplication(const ApplicationSpecification& specification, const EngineSpecification& engine, bool demoScene)
 			: Application(specification)
 		{
 			PushLayer<EngineLayer>(engine);
-			PushLayer<RuntimeLayer>();
+			PushLayer<RuntimeLayer>(demoScene);
 		}
 	};
 
@@ -24,6 +24,7 @@ namespace Melaphyre {
 
 		CommandLine commandLine("Melaphyre-Runtime", "Runs a Melaphyre game.");
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
+		commandLine.AddFlag("demo-scene", "Show the renderer's built-in demo scene");
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
 			return { nullptr, *exitCode };
 
@@ -34,7 +35,7 @@ namespace Melaphyre {
 		if (commandLine.Has("vk-validation"))
 			engine.GraphicsValidation = true;
 
-		return { CreateScope<RuntimeApplication>(specification, engine), 0 };
+		return { CreateScope<RuntimeApplication>(specification, engine, commandLine.Has("demo-scene")), 0 };
 	}
 
 }

@@ -575,6 +575,16 @@ namespace Melaphyre {
 		return readback;
 	}
 
+	void GraphicsDevice::RecordTransferToHostBarrier(nvrhi::ICommandList* commandList)
+	{
+		MP_CORE_ASSERT(commandList, "RecordTransferToHostBarrier() needs an open command list");
+		RunGpuWork(*this, "GraphicsDevice::RecordTransferToHostBarrier", [&]() {
+			// NVRHI has no host barrier; flush its pending barriers so the copy is recorded first.
+			commandList->commitBarriers();
+			m_DeviceManager->RecordTransferToHostBarrier(commandList);
+		});
+	}
+
 	const GraphicsDeviceInfo& GraphicsDevice::GetInfo() const
 	{
 		return m_DeviceManager->GetInfo();

@@ -67,13 +67,21 @@ TEST_SUITE("Renderer")
 	TEST_CASE("Shaders: every manifest entry is embedded")
 	{
 		const std::span<const ShaderTableEntry> engine = GetEngineShaderTable();
-		CHECK(engine.size() == 6);
+		// ImGui and mips (6) plus the scene renderer's 55 permutations.
+		CHECK(engine.size() == 61);
 		CHECK(Contains(engine, "ImGui", nvrhi::ShaderType::Vertex, ""));
 		CHECK(Contains(engine, "ImGui", nvrhi::ShaderType::Pixel, ""));
 		CHECK(Contains(engine, "ImGui", nvrhi::ShaderType::Pixel, "MP_IMGUI_SRGB_TARGET=1"));
 		CHECK(Contains(engine, "MipDownsample", nvrhi::ShaderType::Vertex, ""));
 		CHECK(Contains(engine, "MipDownsample", nvrhi::ShaderType::Pixel, ""));
 		CHECK(Contains(engine, "MipDownsample", nvrhi::ShaderType::Pixel, "MP_MIP_ARRAY=1"));
+		CHECK(Contains(engine, "ForwardPBR", nvrhi::ShaderType::Pixel, "MP_ALPHA_MODE=2,MP_DIFFUSE_BURLEY=1"));
+		CHECK(Contains(engine, "Prepass", nvrhi::ShaderType::Pixel, "MP_ALPHA_MASK=1,MP_WRITE_PICK_ID=1"));
+		CHECK(Contains(engine, "ShadowDepth", nvrhi::ShaderType::Vertex, "MP_ALPHA_MASK=1"));
+		CHECK(Contains(engine, "Composite", nvrhi::ShaderType::Pixel, "MP_TONEMAPPER=4"));
+		CHECK(Contains(engine, "SHReduce", nvrhi::ShaderType::Compute, ""));
+		CHECK(Contains(engine, "Text", nvrhi::ShaderType::Vertex, "MP_WORLD_SPACE=1"));
+		CHECK(Contains(engine, "Icon", nvrhi::ShaderType::Pixel, "MP_WRITE_PICK_ID=1"));
 
 		const std::span<const ShaderTableEntry> tests = GetTestShaderTable();
 		CHECK(Contains(tests, "TestFill", nvrhi::ShaderType::Compute, ""));

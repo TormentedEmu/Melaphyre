@@ -1,0 +1,484 @@
+#include "mppch.h"
+#include "SceneRenderer.h"
+
+#include "Melaphyre/Asset/ColorSpace.h"
+#include "Melaphyre/Renderer/GraphicsDevice.h"
+#include "Melaphyre/Renderer/RenderResourceCache.h"
+#include "Melaphyre/Renderer/RendererContext.h"
+#include "Melaphyre/Renderer/SceneRendererInternal.h"
+
+#include "ShaderInterop/DrawConstants.h"
+#include "ShaderInterop/FrameConstants.h"
+#include "ShaderInterop/PassConstants.h"
+
+#include <nvrhi/utils.h>
+
+// The scene passes of SceneRenderer (Docs/Design/SceneRenderer.md §11, passes 0-7).
+
+namespace Melaphyre {
+
+	namespace {
+
+		nvrhi::RasterCullMode CullModeFor(const GpuMaterial& material)
+		{
+			return material.DoubleSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
+		}
+
+		void SetMeshBuffers(nvrhi::GraphicsState& state, const GpuMesh& mesh, bool positionsOnly)
+		{
+			state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(mesh.Positions).setSlot(0).setOffset(0));
+			if (!positionsOnly)
+				state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(mesh.Attributes).setSlot(1).setOffset(0));
+			state.setIndexBuffer(nvrhi::IndexBufferBinding().setBuffer(mesh.Indices).setFormat(mesh.IndexFormat).setOffset(0));
+		}
+
+		nvrhi::DrawArguments SubmeshArguments(const GpuSubmesh& submesh)
+		{
+			return nvrhi::DrawArguments().setVertexCount(submesh.IndexCount).setStartIndexLocation(submesh.IndexOffset).setStartVertexLocation(submesh.BaseVertex);
+		}
+
+		bool SphereIntersectsBox(const glm::vec3& center, float radius, const AABB& box)
+		{
+			const glm::vec3 closest = glm::clamp(center, box.Min, box.Max);
+			const glm::vec3 offset = closest - center;
+			return glm::dot(offset, offset) <= radius * radius;
+		}
+
+		glm::vec3 LinearColor(const glm::vec4& color)
+		{
+			return glm::vec3(ColorSpace::SrgbToLinear(std::clamp(color.r, 0.0f, 1.0f)), ColorSpace::SrgbToLinear(std::clamp(color.g, 0.0f, 1.0f)), ColorSpace::SrgbToLinear(std::clamp(color.b, 0.0f, 1.0f)));
+		}
+
+	}
+
+	void SceneRenderer::PrepareViewConstants(const RenderCamera& camera, const SceneRendererOptions& options, const GpuEnvironment* environment)
+	{
+		const SceneRendererSettings& settings = m_Specification.Settings;
+		const RendererSpecification& shared = m_Context->GetSpecification();
+		Interop::ViewConstants& view = m_ViewConstants;
+		view = {};
+		view.View = camera.View;
+		view.Projection = camera.Projection;
+		view.ViewProjection = camera.GetViewProjection();
+		view.InverseView = glm::inverse(camera.View);
+		view.InverseProjection = glm::inverse(camera.Projection);
+		view.InverseViewProjection = glm::inverse(view.ViewProjection);
+		view.CameraPosition = camera.Position;
+		view.NearClip = camera.NearClip;
+		view.ViewportSize = glm::vec2(static_cast<float>(m_Specification.Width), static_cast<float>(m_Specification.Height));
+		view.InvViewportSize = 1.0f / view.ViewportSize;
+		view.DepthUnpack = camera.GetDepthUnpack();
+		view.LightCount = static_cast<uint32_t>(m_RenderScene.GetLights().size());
+		view.ShadowedDirectionalLight = m_RenderScene.GetShadowedDirectionalLight();
+		view.DebugView = static_cast<uint32_t>(options.DebugView);
+
+		const SkyLightComponent* skyLight = m_RenderScene.GetSkyLight();
+		m_AOEnabled = m_PostProcess.SSAOEnabled && m_PostProcess.SSAOIntensity > 0.0f && m_PostProcess.SSAORadius > 0.0f;
+		m_SkyboxVisible = environment && skyLight && skyLight->ShowSkybox && camera.ClearMode == CameraClearMode::Skybox;
+
+		uint32_t flags = 0;
+		if (camera.Orthographic)
+			flags |= Interop::ViewFlagOrthographic;
+		if (settings.Shadows)
+			flags |= Interop::ViewFlagShadows;
+		if (environment)
+			flags |= Interop::ViewFlagEnvironment;
+		if (m_AOEnabled)
+			flags |= Interop::ViewFlagAmbientOcclusion;
+		if (m_Specification.EditorView)
+			flags |= Interop::ViewFlagEditor;
+		view.ViewFlags = flags;
+
+		view.EnvironmentIntensity = skyLight && std::isfinite(skyLight->Intensity) ? std::max(skyLight->Intensity, 0.0f) : 0.0f;
+		view.EnvironmentRotation = skyLight && std::isfinite(skyLight->Rotation) ? glm::radians(skyLight->Rotation) : 0.0f;
+		view.PrefilteredMipCount = environment ? static_cast<float>(environment->Lighting.PrefilteredMipCount) : 1.0f;
+		view.SkyboxBlur = skyLight && std::isfinite(skyLight->SkyboxBlur) ? std::clamp(skyLight->SkyboxBlur, 0.0f, 1.0f) : 0.0f;
+		view.AOIntensity = std::isfinite(m_PostProcess.SSAOIntensity) ? std::max(m_PostProcess.SSAOIntensity, 0.0f) : 1.0f;
+
+		// max, then min: the camera's far clip may be closer than twice its near clip.
+		const float requestedDistance = std::isfinite(settings.ShadowDistance) ? settings.ShadowDistance : 100.0f;
+		const float shadowDistance = std::min(std::max(requestedDistance, camera.NearClip * 2.0f), camera.FarClip);
+		view.ShadowDistance = shadowDistance;
+		view.CascadeBlendFraction = std::clamp(settings.CascadeBlendFraction, 0.0f, 0.5f);
+		view.MaxShadowFilterTexels = std::clamp(settings.MaxShadowFilterTexels, 1.0f, 64.0f);
+		const float cascadeResolution = static_cast<float>(m_Context->GetCascadeShadowMap()->getDesc().width);
+		const float spotTileResolution = static_cast<float>(shared.SpotAtlasResolution / RendererContext::SpotAtlasTilesPerRow);
+		view.ShadowMapParams = glm::vec4(cascadeResolution, 1.0f / cascadeResolution, spotTileResolution, static_cast<float>(shared.PointShadowResolution));
+
+		m_HasCascades = false;
+		if (settings.Shadows && view.ShadowedDirectionalLight != Interop::NoShadowedLight)
+		{
+			const Interop::LightData& light = m_RenderScene.GetLights()[view.ShadowedDirectionalLight];
+			m_Cascades = ShadowMath::ComputeCascades(camera, light.Direction, m_RenderScene.GetShadowCasterBounds(), shadowDistance, settings.CascadeSplitLambda, static_cast<uint32_t>(cascadeResolution));
+			for (uint32_t cascade = 0; cascade < ShadowMath::CascadeCount; cascade++)
+			{
+				view.CascadeViewProjection[cascade] = m_Cascades.Cascades[cascade].ViewProjection;
+				view.CascadeSplits[cascade] = m_Cascades.Splits[cascade];
+				view.CascadeTexelWorldSize[cascade] = m_Cascades.Cascades[cascade].TexelWorldSize;
+				view.CascadeDepthRange[cascade] = m_Cascades.Cascades[cascade].DepthRange;
+			}
+			// The last split is the shadow distance itself.
+			view.CascadeSplits[ShadowMath::CascadeCount - 1] = shadowDistance;
+			m_HasCascades = true;
+		}
+		else
+		{
+			view.ShadowedDirectionalLight = Interop::NoShadowedLight;
+		}
+		m_Stats.ShadowedLights = (m_HasCascades ? 1u : 0u) + static_cast<uint32_t>(m_RenderScene.GetLocalShadows().size());
+	}
+
+	void SceneRenderer::UploadFrameData(const SceneRendererOptions& options)
+	{
+		nvrhi::utils::ScopedMarker marker(m_CommandList, "Uploads");
+		Interop::FrameConstants frame = {};
+		frame.Time = std::isfinite(options.Time) ? options.Time : 0.0f;
+		frame.DeltaTime = std::isfinite(options.DeltaTime) ? std::max(options.DeltaTime, 0.0f) : 0.0f;
+		frame.FrameIndex = static_cast<uint32_t>(m_FrameIndex);
+		m_CommandList->writeBuffer(m_FrameBuffer, &frame, sizeof(frame));
+		m_CommandList->writeBuffer(m_ViewBuffer, &m_ViewConstants, sizeof(m_ViewConstants));
+
+		const std::span<const Interop::LightData> lights = m_RenderScene.GetLights();
+		if (!lights.empty())
+			m_CommandList->writeBuffer(m_LightBuffer, lights.data(), lights.size_bytes());
+		const std::span<const Interop::ShadowData> shadows = m_RenderScene.GetShadowData();
+		if (!shadows.empty())
+			m_CommandList->writeBuffer(m_ShadowBuffer, shadows.data(), std::min<size_t>(shadows.size_bytes(), m_ShadowBuffer->getDesc().byteSize));
+		if (!m_LineSegments.empty())
+			m_CommandList->writeBuffer(m_LineBuffer, m_LineSegments.data(), m_LineSegments.size() * sizeof(Interop::LineSegment));
+		if (!m_Glyphs.empty())
+			m_CommandList->writeBuffer(m_GlyphBuffer, m_Glyphs.data(), m_Glyphs.size() * sizeof(Interop::TextGlyph));
+		if (!m_ExposureInitialized)
+		{
+			const glm::vec4 exposure(0.0f, 1.0f, 0.0f, 0.0f);
+			m_CommandList->writeBuffer(m_ExposureBuffer, &exposure, sizeof(exposure));
+			m_ExposureInitialized = true;
+		}
+	}
+
+	// --- Shadows ---------------------------------------------------------------------------------------
+
+	void SceneRenderer::ShadowPass()
+	{
+		if (!m_Specification.Settings.Shadows || m_RenderScene.GetShadowCasters().empty())
+			return;
+		nvrhi::utils::ScopedMarker marker(m_CommandList, "Shadows");
+		nvrhi::IDevice* device = m_Context->GetNvrhiDevice();
+
+		if (m_HasCascades)
+		{
+			nvrhi::ITexture* cascades = m_Context->GetCascadeShadowMap();
+			const float resolution = static_cast<float>(cascades->getDesc().width);
+			for (uint32_t cascade = 0; cascade < ShadowMath::CascadeCount; cascade++)
+			{
+				if (!m_CascadeFramebuffers[cascade])
+					m_CascadeFramebuffers[cascade] = device->createFramebuffer(nvrhi::FramebufferDesc().setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(cascades).setArraySlice(cascade)));
+				m_CommandList->clearDepthStencilTexture(cascades, nvrhi::TextureSubresourceSet(0, 1, cascade, 1), true, 0.0f, false, 0);
+				DrawShadowCasters(m_CascadeFramebuffers[cascade], nvrhi::Viewport(resolution, resolution), m_Cascades.Cascades[cascade].ViewProjection, false, nullptr, 0.0f);
+			}
+		}
+
+		const std::span<const LocalShadow> localShadows = m_RenderScene.GetLocalShadows();
+		const std::span<const Interop::ShadowData> shadowData = m_RenderScene.GetShadowData();
+		const bool anySpot = std::any_of(localShadows.begin(), localShadows.end(), [](const LocalShadow& shadow) { return shadow.Type == LightType::Spot; });
+		if (anySpot)
+		{
+			nvrhi::ITexture* atlas = m_Context->GetSpotShadowAtlas();
+			if (!m_SpotFramebuffer)
+				m_SpotFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().setDepthAttachment(atlas));
+			m_CommandList->clearDepthStencilTexture(atlas, nvrhi::AllSubresources, true, 0.0f, false, 0);
+			const float tile = static_cast<float>(atlas->getDesc().width / RendererContext::SpotAtlasTilesPerRow);
+			for (const LocalShadow& shadow : localShadows)
+			{
+				if (shadow.Type != LightType::Spot)
+					continue;
+				const float x = static_cast<float>(shadow.Slot % RendererContext::SpotAtlasTilesPerRow) * tile;
+				const float y = static_cast<float>(shadow.Slot / RendererContext::SpotAtlasTilesPerRow) * tile;
+				DrawShadowCasters(m_SpotFramebuffer, nvrhi::Viewport(x, x + tile, y, y + tile, 0.0f, 1.0f), shadowData[shadow.ShadowIndex].ViewProjection, false, &shadow.Position, shadow.Range);
+			}
+		}
+
+		nvrhi::ITexture* cubes = m_Context->GetPointShadowCubes();
+		const float pointResolution = static_cast<float>(cubes->getDesc().width);
+		m_PointFramebuffers.resize(cubes->getDesc().arraySize);
+		for (const LocalShadow& shadow : localShadows)
+		{
+			if (shadow.Type != LightType::Point)
+				continue;
+			for (uint32_t face = 0; face < 6; face++)
+			{
+				const uint32_t slice = shadow.Slot * 6 + face;
+				if (slice >= m_PointFramebuffers.size())
+					break;
+				if (!m_PointFramebuffers[slice])
+					m_PointFramebuffers[slice] = device->createFramebuffer(nvrhi::FramebufferDesc().setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(cubes).setArraySlice(slice)));
+				m_CommandList->clearDepthStencilTexture(cubes, nvrhi::TextureSubresourceSet(0, 1, slice, 1), true, 0.0f, false, 0);
+				// Cube faces are mirrored views (they match cube lookups): flipped winding.
+				DrawShadowCasters(m_PointFramebuffers[slice], nvrhi::Viewport(pointResolution, pointResolution), ShadowMath::MakePointShadowFaceMatrix(shadow.Position, face, shadow.Range), true, &shadow.Position, shadow.Range);
+			}
+		}
+	}
+
+	void SceneRenderer::DrawShadowCasters(nvrhi::IFramebuffer* framebuffer, const nvrhi::Viewport& viewport, const glm::mat4& viewProjection, bool mirrored, const glm::vec3* sphereCenter, float sphereRadius)
+	{
+		if (!framebuffer)
+			return;
+		const Frustum frustum = Frustum::FromMatrix(viewProjection);
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		PipelineCache& pipelines = m_Context->GetPipelines();
+		const Pipelines& p = *m_Pipelines;
+
+		for (uint32_t index : m_RenderScene.GetShadowCasters())
+		{
+			const DrawItem& item = items[index];
+			if (sphereCenter && !SphereIntersectsBox(*sphereCenter, sphereRadius, item.WorldBounds))
+				continue;
+			if (!frustum.Intersects(item.WorldBounds))
+				continue;
+
+			// Blended materials cast shadows where their alpha passes the cutoff, like masked ones.
+			const bool masked = item.Material->AlphaMode != MaterialAlphaMode::Opaque;
+			PipelineKey key;
+			key.VertexShader = masked ? p.ShadowMaskedVS : p.ShadowVS;
+			key.PixelShader = masked ? p.ShadowMaskedPS.Get() : nullptr;
+			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::PositionUV : VertexLayout::PositionOnly);
+			key.BindingLayouts = { m_Context->GetShadowLayout(), masked ? m_Context->GetMaterialLayout() : nullptr, nullptr };
+			key.Cull = CullModeFor(*item.Material);
+			key.FrontCounterClockwise = mirrored == item.Mirrored;
+			key.Depth = DepthMode::TestWrite;
+			key.DepthFormat = DepthFormat;
+			nvrhi::IGraphicsPipeline* pipeline = pipelines.Get(key);
+			if (!pipeline)
+				continue;
+
+			nvrhi::GraphicsState state;
+			state.setPipeline(pipeline).setFramebuffer(framebuffer);
+			state.viewport.addViewportAndScissorRect(viewport);
+			SetMeshBuffers(state, *item.Mesh, !masked);
+			state.addBindingSet(m_ShadowSet);
+			if (masked)
+				state.addBindingSet(item.Material->BindingSet);
+			m_CommandList->setGraphicsState(state);
+			Interop::ShadowDrawConstants constants;
+			constants.WorldShadowViewProjection = viewProjection * item.World;
+			m_CommandList->setPushConstants(&constants, sizeof(constants));
+			const GpuSubmesh& submesh = item.Mesh->Submeshes[item.Submesh];
+			m_CommandList->drawIndexed(SubmeshArguments(submesh));
+			m_Stats.ShadowDrawCalls++;
+			m_Stats.Triangles += submesh.IndexCount / 3;
+		}
+	}
+
+	// --- Depth/normal prepass --------------------------------------------------------------------------
+
+	void SceneRenderer::PrepassPass()
+	{
+		nvrhi::utils::ScopedMarker marker(m_CommandList, "Prepass");
+		const Targets& t = *m_Targets;
+		m_CommandList->clearDepthStencilTexture(t.Depth, nvrhi::AllSubresources, true, 0.0f, false, 0);
+		m_CommandList->clearTextureFloat(t.Normals, nvrhi::AllSubresources, nvrhi::Color(0.0f));
+		if (t.EntityID)
+			m_CommandList->clearTextureUInt(t.EntityID, nvrhi::AllSubresources, 0);
+
+		const Pipelines& p = *m_Pipelines;
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		const bool pick = t.EntityID != nullptr;
+		const nvrhi::Viewport viewport = GetFramebufferViewport(t.PrepassFramebuffer);
+		for (uint32_t index : m_RenderScene.GetOpaqueFrontToBack())
+		{
+			const DrawItem& item = items[index];
+			const bool masked = item.Material->AlphaMode == MaterialAlphaMode::Mask;
+			PipelineKey key;
+			key.VertexShader = p.PrepassVS[masked ? 1 : 0];
+			key.PixelShader = p.PrepassPS[(masked ? 1 : 0) + (pick ? 2 : 0)];
+			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::PositionNormalUVColor : VertexLayout::PositionNormal);
+			key.BindingLayouts = { m_Context->GetViewLiteLayout(), masked ? m_Context->GetMaterialLayout() : nullptr, nullptr };
+			key.Cull = CullModeFor(*item.Material);
+			key.FrontCounterClockwise = !item.Mirrored;
+			key.Depth = DepthMode::TestWrite;
+			key.ColorFormats = { NormalFormat, pick ? EntityIDFormat : nvrhi::Format::UNKNOWN };
+			key.DepthFormat = DepthFormat;
+			nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
+			if (!pipeline)
+				continue;
+
+			nvrhi::GraphicsState state;
+			state.setPipeline(pipeline).setFramebuffer(t.PrepassFramebuffer).addBindingSet(m_ViewLiteSet);
+			if (masked)
+				state.addBindingSet(item.Material->BindingSet);
+			state.viewport.addViewportAndScissorRect(viewport);
+			SetMeshBuffers(state, *item.Mesh, false);
+			m_CommandList->setGraphicsState(state);
+			DrawMesh(item, 0);
+		}
+	}
+
+	void SceneRenderer::DrawMesh(const DrawItem& item, uint32_t drawFlags)
+	{
+		Interop::DrawConstants constants;
+		constants.World = item.World;
+		constants.PickID = item.PickID;
+		constants.DrawFlags = drawFlags | (item.Mirrored ? Interop::DrawFlagMirrored : 0u) | (item.ReceiveShadows ? Interop::DrawFlagReceiveShadows : 0u);
+		m_CommandList->setPushConstants(&constants, sizeof(constants));
+		const GpuSubmesh& submesh = item.Mesh->Submeshes[item.Submesh];
+		m_CommandList->drawIndexed(SubmeshArguments(submesh));
+		m_Stats.DrawCalls++;
+		m_Stats.Triangles += submesh.IndexCount / 3;
+	}
+
+	void SceneRenderer::IconPickPass(const SceneRendererOptions& options)
+	{
+		const Targets& t = *m_Targets;
+		if (!options.Icons || !t.EntityIDFramebuffer || m_RenderScene.GetIconItems().empty())
+			return;
+		nvrhi::utils::ScopedMarker marker(m_CommandList, "Icon Picking");
+		const Pipelines& p = *m_Pipelines;
+		PipelineKey key;
+		key.VertexShader = p.IconVS;
+		key.PixelShader = p.IconPickPS;
+		key.BindingLayouts[0] = p.IconLayout;
+		key.Cull = nvrhi::RasterCullMode::None;
+		key.ColorFormats[0] = EntityIDFormat;
+		nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
+		if (!pipeline)
+			return;
+		nvrhi::GraphicsState state;
+		state.setPipeline(pipeline).setFramebuffer(t.EntityIDFramebuffer).addBindingSet(m_IconViewSet);
+		state.viewport.addViewportAndScissorRect(GetFramebufferViewport(t.EntityIDFramebuffer));
+		m_CommandList->setGraphicsState(state);
+		for (const IconItem& icon : m_RenderScene.GetIconItems())
+		{
+			Interop::IconDrawConstants constants = {};
+			constants.Position = icon.Position;
+			constants.Size = 16.0f * std::max(options.ContentScale, 0.25f);
+			constants.Color = icon.Color;
+			constants.Icon = static_cast<uint32_t>(icon.Icon);
+			constants.PickID = icon.PickID;
+			m_CommandList->setPushConstants(&constants, sizeof(constants));
+			m_CommandList->draw(nvrhi::DrawArguments().setVertexCount(6));
+		}
+	}
+
+	// --- Forward ---------------------------------------------------------------------------------------
+
+	void SceneRenderer::ForwardPass()
+	{
+		nvrhi::utils::ScopedMarker marker(m_CommandList, "Forward");
+		const Targets& t = *m_Targets;
+		const RenderCamera& camera = m_Camera;
+		if (camera.ClearMode == CameraClearMode::SolidColor)
+		{
+			const glm::vec3 background = LinearColor(camera.BackgroundColor);
+			m_CommandList->clearTextureFloat(t.HDR, nvrhi::AllSubresources, nvrhi::Color(background.r, background.g, background.b, 1.0f));
+		}
+		else
+		{
+			m_CommandList->clearTextureFloat(t.HDR, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
+		}
+
+		const Pipelines& p = *m_Pipelines;
+		const uint32_t burley = m_Specification.Settings.Diffuse == DiffuseModel::Burley ? 3 : 0;
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		const nvrhi::Viewport viewport = GetFramebufferViewport(t.ForwardFramebuffer);
+		for (uint32_t index : m_RenderScene.GetOpaqueByState())
+		{
+			const DrawItem& item = items[index];
+			const bool masked = item.Material->AlphaMode == MaterialAlphaMode::Mask;
+			PipelineKey key;
+			key.VertexShader = p.ForwardVS;
+			key.PixelShader = p.ForwardPS[(masked ? 1 : 0) + burley];
+			key.InputLayout = m_Context->GetInputLayout(VertexLayout::Full);
+			key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), m_Context->GetMaterialLayout() };
+			key.Cull = CullModeFor(*item.Material);
+			key.FrontCounterClockwise = !item.Mirrored;
+			key.Depth = DepthMode::TestOnly;
+			key.ColorFormats[0] = HDRFormat;
+			key.DepthFormat = DepthFormat;
+			nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
+			if (!pipeline)
+				continue;
+
+			nvrhi::GraphicsState state;
+			state.setPipeline(pipeline).setFramebuffer(t.ForwardFramebuffer).addBindingSet(m_FrameSet).addBindingSet(m_ViewSet).addBindingSet(item.Material->BindingSet);
+			state.viewport.addViewportAndScissorRect(viewport);
+			SetMeshBuffers(state, *item.Mesh, false);
+			m_CommandList->setGraphicsState(state);
+			DrawMesh(item, 0);
+		}
+	}
+
+	void SceneRenderer::SkyboxPass()
+	{
+		if (!m_SkyboxVisible)
+			return;
+		nvrhi::utils::ScopedMarker marker(m_CommandList, "Skybox");
+		const Targets& t = *m_Targets;
+		const Pipelines& p = *m_Pipelines;
+		PipelineKey key;
+		key.VertexShader = p.SkyboxVS;
+		key.PixelShader = p.SkyboxPS;
+		key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), nullptr };
+		key.Cull = nvrhi::RasterCullMode::None;
+		key.Depth = DepthMode::TestOnly;
+		key.ColorFormats[0] = HDRFormat;
+		key.DepthFormat = DepthFormat;
+		nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
+		if (!pipeline)
+			return;
+		nvrhi::GraphicsState state;
+		state.setPipeline(pipeline).setFramebuffer(t.ForwardFramebuffer).addBindingSet(m_FrameSet).addBindingSet(m_ViewSet);
+		state.viewport.addViewportAndScissorRect(GetFramebufferViewport(t.ForwardFramebuffer));
+		m_CommandList->setGraphicsState(state);
+		// The view set carries push constants (DrawConstants); unused here but declared by the layout.
+		const Interop::DrawConstants unused = {};
+		m_CommandList->setPushConstants(&unused, sizeof(unused));
+		m_CommandList->draw(nvrhi::DrawArguments().setVertexCount(3));
+	}
+
+	void SceneRenderer::TransparentPass()
+	{
+		const std::span<const uint32_t> transparent = m_RenderScene.GetTransparentBackToFront();
+		const bool worldText = std::any_of(m_TextDraws.begin(), m_TextDraws.end(), [](const TextDraw& draw) { return draw.WorldSpace; });
+		if (transparent.empty() && !worldText)
+			return;
+		nvrhi::utils::ScopedMarker marker(m_CommandList, "Transparent");
+		const Targets& t = *m_Targets;
+		const Pipelines& p = *m_Pipelines;
+		const uint32_t burley = m_Specification.Settings.Diffuse == DiffuseModel::Burley ? 3 : 0;
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		const nvrhi::Viewport viewport = GetFramebufferViewport(t.ForwardFramebuffer);
+		for (uint32_t index : transparent)
+		{
+			const DrawItem& item = items[index];
+			// Double-sided surfaces draw their back faces first, so their front faces composite on top.
+			const nvrhi::RasterCullMode passes[2] = { nvrhi::RasterCullMode::Front, nvrhi::RasterCullMode::Back };
+			const uint32_t passCount = item.Material->DoubleSided ? 2 : 1;
+			for (uint32_t pass = 0; pass < passCount; pass++)
+			{
+				PipelineKey key;
+				key.VertexShader = p.ForwardVS;
+				key.PixelShader = p.ForwardPS[2 + burley];
+				key.InputLayout = m_Context->GetInputLayout(VertexLayout::Full);
+				key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), m_Context->GetMaterialLayout() };
+				key.Cull = item.Material->DoubleSided ? passes[pass] : nvrhi::RasterCullMode::Back;
+				key.FrontCounterClockwise = !item.Mirrored;
+				key.Depth = DepthMode::TestOnly;
+				key.Blend[0] = BlendPreset::AlphaBlend;
+				key.ColorFormats[0] = HDRFormat;
+				key.DepthFormat = DepthFormat;
+				nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
+				if (!pipeline)
+					continue;
+				nvrhi::GraphicsState state;
+				state.setPipeline(pipeline).setFramebuffer(t.ForwardFramebuffer).addBindingSet(m_FrameSet).addBindingSet(m_ViewSet).addBindingSet(item.Material->BindingSet);
+				state.viewport.addViewportAndScissorRect(viewport);
+				SetMeshBuffers(state, *item.Mesh, false);
+				m_CommandList->setGraphicsState(state);
+				DrawMesh(item, 0);
+			}
+		}
+		if (worldText)
+			TextPass(true);
+	}
+
+}

@@ -23,9 +23,11 @@ add_library(Melaphyre STATIC
 mp_configure_target(Melaphyre FOLDER "Engine" SOURCE_ROOT "${MP_ENGINE_SOURCE_DIR}")
 target_precompile_headers(Melaphyre PRIVATE "${MP_ENGINE_SOURCE_DIR}/mppch.h")
 
+# shaders/Include: the ShaderInterop structures shared by C++ and HLSL (Renderer/ShaderInterop.cpp).
 target_include_directories(Melaphyre PUBLIC
 	"${MP_ENGINE_SOURCE_DIR}"
-	"${PROJECT_BINARY_DIR}/generated")
+	"${PROJECT_BINARY_DIR}/generated"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Include")
 
 target_compile_definitions(Melaphyre
 	PUBLIC

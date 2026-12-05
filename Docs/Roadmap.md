@@ -9,9 +9,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 1. Foundation | CMake build (presets, Dist config, warnings), `Scripts/*.py`, Core (Application, Window, Events, Input with injection, Log + ring buffer, Assert, UUID, FileSystem, Platform services), Reflection (`Value`, registry), all component structs + registration, Scene/Entity (hierarchy, world transforms, systems, copy), YAML scene + prefab serialization, test infrastructure | ✅ |
 | 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | ✅ |
 | 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ✅ |
-| 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | 🔄 FeatureTest, runtime and export done; editor UI built, reviewed and tested on `feature/editor` (to merge) |
-| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | 🔄 engine hardening, ASan and Linux done; macOS unverified |
-| 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | 🔄 Prismfall built through the AI-control tools alone; its ten gaps fixed on `feature/gaps` (to merge) |
+| 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ✅ |
+| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows and Linux verified; macOS written but unverified (no Mac available) |
+| 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ✅ Prismfall built through the AI-control tools alone; all ten gaps fixed |
 
 ## Log
 
@@ -116,6 +116,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   anchoring and the `OnStart` play-test rule are documented. Prismfall's self-test runs in
   `Scripts/test.py` ("Sample games") and CTest; its export was verified end to end with the fixed
   `build.export` (and a stale runtime refused).
+
+- 2026-12-06 — State of `main` (05f3ab9): every phase merged. `Scripts/test.py` passes all eight suites
+  (unit, C# plugin, GPU, smoke, FeatureTest, FeatureTest export, Sample games, format) on Windows
+  (MSVC, Debug: 666 unit, 13 C#, 45 GPU test cases) and on Linux (Ubuntu 26.04 in WSL, GCC 15, native
+  dxc, GPU suites on lavapipe: 665 unit, the batch-file case being Windows-only). macOS remains
+  unverified.
 
 ## Known gaps
 

@@ -4,7 +4,10 @@
 
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
 
 // project.* and scene.*: creating, opening and saving, settings with undo, unsaved-change policies and
 // recovery files.
@@ -173,5 +176,70 @@ TEST_SUITE("Editor")
 		fixture.Call("scene.save");
 		fixture.GetEditor().WriteRecoveryFile();
 		CHECK(fixture.Call("project.recover", Json{ { "action", "list" } })["recovery"].empty());
+	}
+
+	TEST_CASE("Editor: project settings carry the game version and the Lua limits, applied to new Lua states")
+	{
+		Tests::EditorFixture fixture;
+		// Lua states made after this test use the settings they had before it.
+		struct RestoreScriptSettings
+		{
+			ScriptSettings Settings = ScriptEngine::GetSettings();
+			~RestoreScriptSettings() { ScriptEngine::SetSettings(Settings); }
+		} restore;
+
+		const Json settings = fixture.Call("project.getSettings")["settings"];
+		CHECK(settings["Project"]["Version"] == "1.0");
+		CHECK(settings["Scripting"]["MemoryLimitMB"] == 512);
+		CHECK(settings["Scripting"]["InstructionBudget"] == 250000000);
+		CHECK(fixture.Call("project.getSettings", Json{ { "section", "Scripting" } })["settings"]["Scripting"]["DefinitionBudget"] == 10000000);
+
+		const Json changed = fixture.Call("project.setSettings", Json::parse(R"({"settings":{"Project":{"Version":"2.1.0-beta"},"Scripting":{"MemoryLimitMB":64,"InstructionBudget":5000000,"DefinitionBudget":0}}})"))["settings"];
+		CHECK(changed["Project"]["Version"] == "2.1.0-beta");
+		CHECK(changed["Scripting"]["MemoryLimitMB"] == 64);
+		CHECK(ScriptEngine::GetSettings().MemoryLimit == 64ull * 1024 * 1024);
+		CHECK(ScriptEngine::GetSettings().InstructionBudget == 5000000);
+		CHECK(ScriptEngine::GetSettings().DefinitionBudget == 0);
+		Result<Ref<Project>> reloaded = Project::Load(fixture.GetProjectDirectory());
+		REQUIRE(reloaded.IsOk());
+		CHECK((*reloaded)->GetSettings().Version == "2.1.0-beta");
+		CHECK((*reloaded)->GetSettings().Scripting.MemoryLimitMB == 64);
+		CHECK((*reloaded)->GetSettings().Scripting.InstructionBudget == 5000000);
+		CHECK((*reloaded)->GetSettings().Scripting.DefinitionBudget == 0);
+
+		// The loader's rules: 1 to 64 characters without control characters; at most 1 TiB of memory;
+		// whole, non-negative numbers.
+		for (const char* patch : { R"({"Project":{"Version":""}})", R"({"Project":{"Version":"1.0\n"}})", R"({"Project":{"Version":3}})", R"({"Scripting":{"MemoryLimitMB":-1}})",
+				 R"({"Scripting":{"MemoryLimitMB":1048577}})", R"({"Scripting":{"InstructionBudget":1.5}})", R"({"Scripting":{"DefinitionBudget":-5}})" })
+		{
+			INFO(patch);
+			CHECK(fixture.Fail("project.setSettings", Json{ { "settings", Json::parse(patch) } }, ErrorCode::InvalidValue).Data.contains("field"));
+		}
+		fixture.Fail("project.setSettings", Json{ { "settings", Json{ { "Project", Json{ { "Version", std::string(65, 'v') } } } } } }, ErrorCode::InvalidValue);
+		CHECK(fixture.Call("project.setSettings", Json{ { "settings", Json{ { "Project", Json{ { "Version", std::string(64, 'v') } } } } } })["settings"]["Project"]["Version"] == std::string(64, 'v'));
+		CHECK(fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Scripting":{"MemoryLimit":1}}})"), ErrorCode::FieldNotFound).Data["suggestions"][0] == "MemoryLimitMB");
+
+		// null restores the default; undo restores the limits of new Lua states too.
+		CHECK(fixture.Call("project.setSettings", Json::parse(R"({"settings":{"Project":{"Version":null}}})"))["settings"]["Project"]["Version"] == "1.0");
+		fixture.Call("editor.undo", Json{ { "steps", 3 } });
+		CHECK(fixture.GetEditor().GetProject()->GetSettings().Version == "1.0");
+		CHECK(fixture.GetEditor().GetProject()->GetSettings().Scripting.InstructionBudget == 250000000);
+		CHECK(ScriptEngine::GetSettings().InstructionBudget == 250000000);
+		CHECK(ScriptEngine::GetSettings().MemoryLimit == 512ull * 1024 * 1024);
+	}
+
+	TEST_CASE("Editor: entity.setActive and inactive entity.create reach running systems at once")
+	{
+		Tests::EditorFixture fixture;
+		fixture.CreateEntity(Json{ { "name", "Parent" } });
+		fixture.CreateEntity(Json{ { "name", "Child" }, { "parent", "Parent" } });
+		Scene& scene = fixture.GetEditor().GetEditScene();
+		// The cached active-in-hierarchy state follows at once, without an UpdateWorldTransforms().
+		fixture.Call("entity.setActive", Json{ { "entities", Json::array({ "Parent" }) }, { "active", false } });
+		CHECK_FALSE(scene.FindEntityByName("Child").GetComponent<WorldTransformComponent>().ActiveInHierarchy);
+		fixture.Call("editor.undo");
+		CHECK(scene.FindEntityByName("Child").GetComponent<WorldTransformComponent>().ActiveInHierarchy);
+		fixture.CreateEntity(Json{ { "name", "Off" }, { "active", false } });
+		CHECK_FALSE(scene.FindEntityByName("Off").GetComponent<WorldTransformComponent>().ActiveInHierarchy);
 	}
 }

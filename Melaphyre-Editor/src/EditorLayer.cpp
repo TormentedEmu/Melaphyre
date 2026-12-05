@@ -2,22 +2,25 @@
 
 #include "Commands/Builtin/BuiltinCommands.h"
 #include "Commands/CommandRegistry.h"
+#include "Commands/PluginCommandMirror.h"
 #include "Editor/EditorContext.h"
 #include "Remote/BatchFile.h"
 #include "Remote/EditorRemote.h"
+#include "UI/Theme.h"
+#include "Viewport/EditorViewportService.h"
 
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Core/Window.h"
 #include "Melaphyre/Debug/Instrumentor.h"
 #include "Melaphyre/ImGui/ImGuiLayer.h"
+#include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 
-#include <IconsFontAwesome6.h>
-#include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 
 #include <algorithm>
@@ -62,13 +65,15 @@ namespace Melaphyre {
 		m_Editor = CreateScope<EditorContext>(headless ? EditorMode::Headless : EditorMode::Gui);
 		m_Registry = CreateScope<CommandRegistry>(m_Editor.get());
 		RegisterBuiltinCommands(*m_Registry);
+		if (PluginManager::IsInitialized())
+			m_PluginCommands = CreateScope<PluginCommandMirror>(*m_Registry, PluginManager::GetRegistry());
 		m_Remote = CreateScope<EditorRemote>(*m_Registry, *m_Editor);
-		if (!headless && Renderer::IsInitialized())
+		// The view.* commands work wherever a GPU renders: the windowed editor and headless editors
+		// with a device.
+		if (Renderer::IsInitialized())
 		{
-			SceneRendererSpecification specification;
-			specification.EditorView = true;
-			specification.DebugName = "Editor Scene View";
-			m_SceneRenderer = CreateScope<SceneRenderer>(specification);
+			m_Viewports = CreateScope<EditorViewportService>(*m_Editor);
+			m_Editor->SetViewportService(m_Viewports.get());
 		}
 		m_LastLifetimeCheck = std::chrono::steady_clock::now();
 		m_NextFrame = m_LastLifetimeCheck;
@@ -81,6 +86,8 @@ namespace Melaphyre {
 		if (!OpenStartupProject())
 			return;
 		m_ExecPending = !m_Options.Exec.empty();
+		if (!headless)
+			CreateUI();
 	}
 
 	bool EditorLayer::OpenStartupProject()
@@ -139,10 +146,22 @@ namespace Melaphyre {
 
 	void EditorLayer::OnDetach()
 	{
-		m_SceneRenderer.reset();
+		// The ImGui overlay detaches (and is destroyed) before this layer: touch it only while it is
+		// still the application's UI host.
+		const bool imguiAlive = m_ImGui && Application::Get().GetUIFrameHost() == m_ImGui;
+		if (m_UI && imguiAlive)
+			SetCursorCaptured(false);
+		m_UI.reset();
+		if (imguiAlive)
+			m_ImGui->SetStyleProvider(nullptr);
+		m_ImGui = nullptr;
+		if (m_Editor)
+			m_Editor->SetViewportService(nullptr);
+		m_Viewports.reset();
 		if (m_Remote)
 			m_Remote->Stop();
 		m_Remote.reset();
+		m_PluginCommands.reset();
 		m_Registry.reset();
 		m_Editor.reset();
 		if (!Application::Get().HasWindow())
@@ -156,6 +175,8 @@ namespace Melaphyre {
 	void EditorLayer::RunExec()
 	{
 		m_ExecPending = false;
+		if (m_PluginCommands)
+			m_PluginCommands->Sync();
 		const BatchFile::Outcome outcome = BatchFile::Run(*m_Registry, m_Options.Exec);
 		const std::string text = JsonUtils::DumpPretty(outcome.Document) + "\n";
 		if (m_Options.ExecOutput.empty())
@@ -183,6 +204,9 @@ namespace Melaphyre {
 		m_ShuttingDown = true;
 		if (recovery && m_Editor)
 			m_Editor->WriteRecoveryFile();
+		// The layout is saved while the ImGui context still exists.
+		if (m_UI)
+			m_UI->SaveAll();
 		MP_INFO("Editor exiting: {}", reason);
 		Application::Get().SetExitCode(exitCode);
 		Application::Get().Close();
@@ -218,16 +242,36 @@ namespace Melaphyre {
 
 		if (!m_Editor || m_ShuttingDown)
 			return;
-		m_Time += timestep;
-		m_DeltaTime = timestep;
 		const bool headless = !Application::Get().HasWindow();
 		if (m_ExecPending)
 			RunExec();
 		if (m_ShuttingDown)
 			return;
 
+		// Plugin commands follow plugin loads and hot reloads before remote calls can name them.
+		if (m_PluginCommands)
+			m_PluginCommands->Sync();
+		if (m_UI)
+			m_Remote->SetPaused(m_UI->IsRemotePaused());
 		m_Remote->Pump(headless ? std::chrono::milliseconds::max() : GuiPumpBudget);
 		m_Editor->Update(timestep);
+		if (m_UI)
+		{
+			// The status bar's copy changes only with the remote state (the UI times the pulse itself).
+			const uint64_t commands = m_Remote->GetCommandCount();
+			const uint32_t connections = static_cast<uint32_t>(m_Remote->GetServer().GetConnectionCount());
+			if (commands != m_LastRemoteCommandCount || connections != m_LastRemoteConnections)
+			{
+				m_LastRemoteCommandCount = commands;
+				m_LastRemoteConnections = connections;
+				RemoteActivity activity;
+				activity.Connections = connections;
+				activity.CommandCount = commands;
+				activity.RecentCommands.assign(m_Remote->GetRecentCommands().begin(), m_Remote->GetRecentCommands().end());
+				m_UI->SetRemoteActivity(std::move(activity));
+			}
+			m_UI->OnUpdate(timestep);
+		}
 
 		if (const std::optional<QuitRequest>& quit = m_Editor->GetQuitRequest())
 		{
@@ -259,123 +303,104 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		DrawMenuBar();
-		ImGui::DockSpaceOverViewport();
-		if (m_ShowDemoWindow)
-			ImGui::ShowDemoWindow(&m_ShowDemoWindow);
-		if (m_ShowSceneWindow)
-			DrawSceneWindow();
+		if (m_UI && !m_ShuttingDown)
+			m_UI->Draw();
 	}
 
-	void EditorLayer::OnEvent([[maybe_unused]] Event& event)
+	void EditorLayer::OnEvent(Event& event)
 	{
-	}
-
-	glm::mat4 EditorLayer::GetOrbitViewMatrix() const
-	{
-		const float yaw = glm::radians(m_OrbitYaw);
-		const float pitch = glm::radians(m_OrbitPitch);
-		const glm::vec3 offset(std::sin(yaw) * std::cos(pitch), -std::sin(pitch), std::cos(yaw) * std::cos(pitch));
-		return glm::lookAtRH(m_OrbitTarget + offset * m_OrbitDistance, m_OrbitTarget, glm::vec3(0.0f, 1.0f, 0.0f));
-	}
-
-	void EditorLayer::DrawSceneWindow()
-	{
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-		const bool open = ImGui::Begin(ICON_FA_CUBES "  Scene", &m_ShowSceneWindow);
-		ImGui::PopStyleVar();
-		auto* imguiLayer = dynamic_cast<ImGuiLayer*>(Application::Get().GetUIFrameHost());
-		if (!open || !m_Editor || !m_SceneRenderer || !m_SceneRenderer->IsReady() || !imguiLayer)
+		if (!m_UI)
+			return;
+		if (event.GetEventType() == EventType::WindowClose)
 		{
-			if (open && (!m_SceneRenderer || !m_SceneRenderer->IsReady()))
-				ImGui::TextUnformatted("The scene renderer is unavailable (see the log).");
-			ImGui::End();
+			// The editor answers the close request (Docs/Design/Editor.md §4.2): the unsaved-changes
+			// prompt first, then RequestClose(). Handling the event keeps the application open until
+			// then. Closing again while that prompt waits quits at once and keeps the unsaved scene in
+			// Library/Recovery, so a stuck prompt never traps the person.
+			event.Handled = true;
+			if (m_ShuttingDown)
+				return;
+			if (m_UI->IsQuitPending())
+				Shutdown(EditorExitCode::Success, true, "the window was closed again");
+			else
+				m_UI->RequestQuit();
 			return;
 		}
-
-		Scene& scene = m_Editor->GetActiveScene();
-		const ImGuiIO& io = ImGui::GetIO();
-		const ImVec2 size = ImGui::GetContentRegionAvail();
-		const ImVec2 origin = ImGui::GetCursorScreenPos();
-		const uint32_t width = static_cast<uint32_t>(std::max(size.x * io.DisplayFramebufferScale.x, 0.0f));
-		const uint32_t height = static_cast<uint32_t>(std::max(size.y * io.DisplayFramebufferScale.y, 0.0f));
-
-		if (ImGui::IsWindowHovered())
-		{
-			if (ImGui::IsMouseDragging(ImGuiMouseButton_Right))
-			{
-				m_OrbitYaw -= io.MouseDelta.x * 0.3f;
-				m_OrbitPitch = std::clamp(m_OrbitPitch - io.MouseDelta.y * 0.3f, -89.0f, 89.0f);
-			}
-			if (io.MouseWheel != 0.0f)
-				m_OrbitDistance = std::clamp(m_OrbitDistance * std::pow(0.9f, io.MouseWheel), 1.0f, 200.0f);
-			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-			{
-				const uint32_t x = static_cast<uint32_t>(std::max(io.MousePos.x - origin.x, 0.0f) * io.DisplayFramebufferScale.x);
-				const uint32_t y = static_cast<uint32_t>(std::max(io.MousePos.y - origin.y, 0.0f) * io.DisplayFramebufferScale.y);
-				// The selection changes only through editor.select (one undo entry, like every edit).
-				m_SceneRenderer->RequestPick(x, y, [this](std::optional<UUID> entity) {
-					if (!m_Registry)
-						return;
-					// No entity under the cursor clears the selection (neither entities nor assets).
-					Json params = Json::object();
-					if (entity)
-						params["entities"] = Json::array({ std::to_string(static_cast<uint64_t>(*entity)) });
-					const CommandResult result = m_Registry->Execute("editor.select", params);
-					if (!result.IsOk())
-						MP_WARN("Cannot select the picked entity: {}", result.GetError().Message);
-				});
-			}
-		}
-
-		if (width > 0 && height > 0)
-		{
-			m_SceneRenderer->SetViewportSize(width, height);
-			const float aspect = static_cast<float>(width) / static_cast<float>(height);
-			const RenderCamera camera = RenderCamera::Perspective(GetOrbitViewMatrix(), glm::radians(55.0f), aspect, 0.05f, 1000.0f);
-			SceneRendererOptions options;
-			options.ScreenText = false;
-			options.Grid = true;
-			options.Icons = true;
-			options.Selection = m_Editor->GetSelection().Get().Entities;
-			options.ContentScale = imguiLayer->GetContentScale();
-			options.Time = m_Time;
-			options.DeltaTime = m_DeltaTime;
-			m_SceneRenderer->Render(scene, camera, options);
-			if (nvrhi::ITexture* output = m_SceneRenderer->GetOutputTexture())
-				ImGui::Image(imguiLayer->GetRenderer().RegisterTexture(output), size);
-		}
-
-		const std::vector<UUID>& selection = m_Editor->GetSelection().Get().Entities;
-		if (!selection.empty())
-		{
-			if (const Entity selected = scene.GetEntityByUUID(selection.back()))
-			{
-				ImGui::SetCursorScreenPos(ImVec2(origin.x + 8.0f, origin.y + 8.0f));
-				ImGui::Text("Selected: %s", selected.GetName().c_str());
-			}
-		}
-		ImGui::End();
+		m_UI->OnEvent(event);
 	}
 
-	void EditorLayer::DrawMenuBar()
+	void EditorLayer::CreateUI()
 	{
-		if (!ImGui::BeginMainMenuBar())
+		m_ImGui = dynamic_cast<ImGuiLayer*>(Application::Get().GetUIFrameHost());
+		if (!m_ImGui || !m_ImGui->IsActive())
 			return;
+		// The editor routes window input itself (to the game while the Game view owns it).
+		m_ImGui->SetBlockEvents(false);
+		EditorFonts fonts;
+		fonts.Regular = m_ImGui->GetUIFont();
+		fonts.Mono = m_ImGui->GetMonospaceFont();
+		if (Result<std::filesystem::path> resources = FileSystem::GetResourcesDirectory(); resources)
+		{
+			fonts.SemiBold = m_ImGui->AddFontWithIcons(*resources / "Fonts" / "Inter" / "Inter-SemiBold.ttf");
+			fonts.Bold = m_ImGui->AddFontWithIcons(*resources / "Fonts" / "Inter" / "Inter-Bold.ttf");
+		}
+		fonts.SemiBold = fonts.SemiBold ? fonts.SemiBold : fonts.Regular;
+		fonts.Bold = fonts.Bold ? fonts.Bold : fonts.SemiBold;
+		ImGuiIO& io = ImGui::GetIO();
+		io.ConfigWindowsMoveFromTitleBarOnly = true;
+		m_UI = CreateScope<EditorUI>(*m_Editor, *m_Registry, m_Viewports.get(), *this, fonts, EditorPreferences::GetDefaultFile());
+		EditorUI* ui = m_UI.get();
+		const float baseFontSize = ImGui::GetStyle().FontSizeBase;
+		auto provider = [ui, baseFontSize](float contentScale) { return Theme::BuildScaledStyle(contentScale * ui->GetUiScalePreference(), baseFontSize, ui->GetStyleTint()); };
+		m_ImGui->SetStyleProvider(provider);
+	}
 
-		if (ImGui::BeginMenu("File"))
-		{
-			if (ImGui::MenuItem(ICON_FA_RIGHT_FROM_BRACKET "  Exit"))
-				Application::Get().Close();
-			ImGui::EndMenu();
-		}
-		if (ImGui::BeginMenu("View"))
-		{
-			ImGui::MenuItem(ICON_FA_CUBES "  Scene", nullptr, &m_ShowSceneWindow);
-			ImGui::MenuItem(ICON_FA_BOOK "  ImGui Demo", nullptr, &m_ShowDemoWindow);
-			ImGui::EndMenu();
-		}
-		ImGui::EndMainMenuBar();
+	ImTextureID EditorLayer::RegisterTexture(nvrhi::ITexture* texture)
+	{
+		return m_ImGui && texture ? m_ImGui->GetRenderer().RegisterTexture(texture) : ImTextureID(0);
+	}
+
+	Result<ViewportImage> EditorLayer::CaptureFrame()
+	{
+		if (!m_ImGui)
+			return Error("the editor has no UI");
+		Result<ImGuiFrameCapture> capture = m_ImGui->CaptureLastFrame();
+		if (capture.IsError())
+			return Error(capture.GetError());
+		Result<std::vector<uint8_t>> png = SceneRenderer::EncodePNG(capture->Pixels, capture->Width, capture->Height);
+		if (png.IsError())
+			return Error(png.GetError());
+		ViewportImage image;
+		image.Width = capture->Width;
+		image.Height = capture->Height;
+		image.Png = std::move(*png);
+		return image;
+	}
+
+	void EditorLayer::RefreshStyle()
+	{
+		if (m_ImGui)
+			m_ImGui->RefreshStyle();
+	}
+
+	void EditorLayer::SetCursorCaptured(bool captured)
+	{
+		if (captured == m_CursorCaptured || !Application::Get().HasWindow() || !ImGui::GetCurrentContext())
+			return;
+		m_CursorCaptured = captured;
+		Application::Get().GetWindow().SetCursorMode(captured ? CursorMode::Locked : CursorMode::Normal);
+		// ImGui must not move its own cursor while the camera or the game has it.
+		ImGuiIO& io = ImGui::GetIO();
+		if (captured)
+			io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+		else
+			io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+	}
+
+	void EditorLayer::RequestClose()
+	{
+		// The UI asks after the unsaved changes were saved or deliberately discarded: no recovery file.
+		Shutdown(EditorExitCode::Success, false, "closed from the editor");
 	}
 
 }

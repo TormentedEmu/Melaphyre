@@ -286,19 +286,22 @@ namespace Melaphyre {
 		return parsed;
 	}
 
-	std::optional<CommandError> ValueJson::ApplyComponentValues(Entity entity, const ComponentInfo& component, const FieldValues& values)
+	std::optional<CommandError> ValueJson::ApplyComponentValues(Entity entity, const ComponentInfo& component, const FieldValues& values, bool notifyChanges)
 	{
-		entt::registry& registry = entity.GetScene()->GetRegistry();
-		void* data = component.Get(registry, entity.GetHandle());
+		Scene& scene = *entity.GetScene();
+		void* data = component.Get(scene.GetRegistry(), entity.GetHandle());
 		if (!data)
 		{
 			if (values.empty())
 				return std::nullopt;
 			return CommandError::Make(ErrorCode::ComponentMissing, fmt::format("Entity '{}' has no {} component", entity.GetName(), component.Name));
 		}
+		// The scene's shared write path: running systems (physics, audio, scripts) see each change
+		// through ISceneSystem::OnComponentChanged.
 		for (const auto& [field, value] : values)
 		{
-			if (Result<void> set = field->Set(data, value); set.IsError())
+			Result<void> set = notifyChanges ? scene.SetComponentField(entity, component, *field, value) : field->Set(data, value);
+			if (set.IsError())
 				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{}.{}", component.Name, set.GetError())).WithData("field", fmt::format("{}.{}", component.Name, field->Name));
 		}
 		return std::nullopt;

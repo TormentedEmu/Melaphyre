@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Remote/EditorOptions.h"
+#include "UI/EditorUI.h"
 
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Layer.h"
@@ -14,15 +15,15 @@ namespace Melaphyre {
 	class CommandRegistry;
 	class EditorContext;
 	class EditorRemote;
-	class SceneRenderer;
+	class EditorViewportService;
+	class ImGuiLayer;
+	class PluginCommandMirror;
 
 	// The editor's main layer: owns the editor state (EditorContext), the command registry and remote
-	// control, runs --exec batch files, play mode and, in headless mode, the paced serve loop. The
-	// windowed editor shows a dock space with a "Scene" window that renders the active scene through a
-	// SceneRenderer (orbit with the right mouse button, zoom with the wheel, click to select through
-	// editor.select). The full panels arrive with the editor UI phase (Docs/Roadmap.md) and submit
-	// every edit through the command registry.
-	class EditorLayer : public Layer
+	// control, the viewport service (view.* commands, also headless when a GPU exists), runs --exec
+	// batch files, play mode and, in headless mode, the paced serve loop. The windowed editor adds the
+	// editor UI (EditorUI) and hosts it on the ImGui layer and the window (IEditorUiHost).
+	class EditorLayer : public Layer, public IEditorUiHost
 	{
 	public:
 		explicit EditorLayer(EditorOptions options = {});
@@ -36,6 +37,13 @@ namespace Melaphyre {
 
 		EditorContext* GetEditor() { return m_Editor.get(); }
 		CommandRegistry* GetCommands() { return m_Registry.get(); }
+
+		// IEditorUiHost
+		ImTextureID RegisterTexture(nvrhi::ITexture* texture) override;
+		Result<ViewportImage> CaptureFrame() override;
+		void RefreshStyle() override;
+		void SetCursorCaptured(bool captured) override;
+		void RequestClose() override;
 	private:
 		bool OpenStartupProject();
 		void RunExec();
@@ -43,29 +51,24 @@ namespace Melaphyre {
 		void Shutdown(int exitCode, bool recovery, std::string_view reason);
 		void CheckLifetime();
 		void WaitForNextFrame();
-		void DrawMenuBar();
-		void DrawSceneWindow();
-		glm::mat4 GetOrbitViewMatrix() const;
+		void CreateUI();
 	private:
 		EditorOptions m_Options;
 		Scope<EditorContext> m_Editor;
 		Scope<CommandRegistry> m_Registry;
 		Scope<EditorRemote> m_Remote;
-		Scope<SceneRenderer> m_SceneRenderer;
+		Scope<PluginCommandMirror> m_PluginCommands;
+		Scope<EditorViewportService> m_Viewports;
+		Scope<EditorUI> m_UI;
+		ImGuiLayer* m_ImGui = nullptr;
 		bool m_ExecPending = false;
 		bool m_ShuttingDown = false;
-		bool m_ShowDemoWindow = false;
-		bool m_ShowSceneWindow = true;
+		bool m_CursorCaptured = false;
+		// The remote state the UI last got (it is copied only when it changes).
+		uint64_t m_LastRemoteCommandCount = 0;
+		uint32_t m_LastRemoteConnections = 0;
 		std::chrono::steady_clock::time_point m_LastLifetimeCheck;
 		std::chrono::steady_clock::time_point m_NextFrame;
-
-		float m_Time = 0.0f;
-		float m_DeltaTime = 0.0f;
-		// Orbit camera around a target.
-		glm::vec3 m_OrbitTarget = glm::vec3(0.0f, 0.8f, 0.0f);
-		float m_OrbitYaw = 0.0f;     // degrees about +Y
-		float m_OrbitPitch = -18.0f; // degrees
-		float m_OrbitDistance = 10.0f;
 	};
 
 }

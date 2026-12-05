@@ -415,7 +415,7 @@ Light` (rotation (−50, −30, 0)), `Sky Light` (`Builtin/DefaultSky`) and `Pos
 | `entity.destroy` | `entities: EntityRef[1..10000]` | `{ destroyed: EntityInfo[], count }` (`count` includes descendants) | U D \* | EntityNotFound |
 | `entity.duplicate` | `entities: EntityRef[1..1000]` | `{ entities: EntityInfo[] }` (siblings after the originals, names `X (1)`) | U \* | EntityNotFound |
 | `entity.rename` | `entity: EntityRef`, `name: string[1..256]` | `EntityInfo` | U I \* | EntityNotFound |
-| `entity.setParent` | `entities: EntityRef[1..]`, `parent: EntityRef \| null`, `siblingIndex?: integer[0..]`, `keepWorldTransform?: boolean = true` | `{ entities: EntityInfo[] }` | U \* | EntityNotFound, InvalidHierarchy |
+| `entity.setParent` | `entities: EntityRef[1..]`, `parent: EntityRef \| null`, `siblingIndex?: integer[0..]` (where the moved entities go, together and in the given order, among the parent's children that are not moved), `keepWorldTransform?: boolean = true` | `{ entities: EntityInfo[] }` | U \* | EntityNotFound, InvalidHierarchy |
 | `entity.setActive` | `entities: EntityRef[1..]`, `active: boolean` | `{ entities: EntityInfo[] }` | U I \* | EntityNotFound |
 | `entity.setTag` | `entities: EntityRef[1..]`, `tag: string` | `{ entities: EntityInfo[] }` | U I \* | NotFound (tag not defined in project settings) |
 | `entity.setLayer` | `entities: EntityRef[1..]`, `layer: integer[0..31]` | `{ entities: EntityInfo[] }` | U I \* | EntityNotFound |
@@ -513,8 +513,8 @@ an instance differs from its prefab.
 | `lua.exec` | `code: string[1..1 MiB]`, `context?: "auto"\|"edit"\|"play" = "auto"`, `chunkName?: string = "rpc"`, `timeoutMs?: integer[1..60000] = 5000` | `{ returns: Value[], output: string[] }` (`print` output captured and also logged) | U (edit context, whole-scene snapshot) \* | LuaError, LuaTimeout, WrongPlayMode (`play` while editing) |
 | `lua.check` | `script?: AssetRef`, `code?: string` (exactly one) | `{ ok, errors: [{ line, message }] }` | R I \* | AssetNotFound |
 | `lua.attach` | `entities: EntityRef[1..]`, `script: AssetRef`, `properties?: Json`, `enabled?: boolean = true` | `{ updated }` | U \* | AssetNotFound, TypeMismatch, FieldNotFound (undeclared property) |
-| `lua.detach` | `entities: EntityRef[1..]`, `script: AssetRef` | `{ updated }` | U \* | NotFound |
-| `lua.setProperty` | `entities: EntityRef[1..]`, `script: AssetRef`, `property: string`, `value: Value` | `{ updated }` | U I \* | NotFound, FieldNotFound, InvalidValue |
+| `lua.detach` | `entities: EntityRef[1..]`, `script: AssetRef`, `index?: integer[0..]` (one entry of the `Scripts` list, for a script attached twice) | `{ updated }` | U \* | NotFound |
+| `lua.setProperty` | `entities: EntityRef[1..]`, `script: AssetRef`, `property: string`, `value: Value`, `index?: integer[0..]` | `{ updated }` | U I \* | NotFound, FieldNotFound, InvalidValue |
 | `lua.api` | `namespace?: string` (e.g. `Physics`), `format?: "luals"\|"markdown" = "luals"` | `{ text }` (from `melaphyre.d.lua` / `Docs/ScriptingAPI.md`) | R I \* | NotFound |
 
 The edit context runs in a sandboxed state bound to the edit scene with the same API as scripts;

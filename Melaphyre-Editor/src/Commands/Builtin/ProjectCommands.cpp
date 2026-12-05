@@ -56,7 +56,7 @@ namespace Melaphyre::BuiltinCommands {
 		Json SettingsToJson(const ProjectSettings& settings)
 		{
 			Json json = Json::object();
-			json["Project"] = Json{ { "Name", settings.Name }, { "StartScene", AssetPath::ToGenericUTF8(settings.StartScene) }, { "AssetDirectory", AssetPath::ToGenericUTF8(settings.AssetDirectory) } };
+			json["Project"] = Json{ { "Name", settings.Name }, { "Version", settings.Version }, { "StartScene", AssetPath::ToGenericUTF8(settings.StartScene) }, { "AssetDirectory", AssetPath::ToGenericUTF8(settings.AssetDirectory) } };
 			json["Player"] = Json{ { "WindowTitle", settings.Player.WindowTitle },
 				{ "Width", settings.Player.Width },
 				{ "Height", settings.Player.Height },
@@ -78,6 +78,9 @@ namespace Melaphyre::BuiltinCommands {
 			}
 			physics["IgnoredCollisions"] = std::move(ignored);
 			json["Physics"] = std::move(physics);
+			json["Scripting"] = Json{ { "MemoryLimitMB", settings.Scripting.MemoryLimitMB },
+				{ "InstructionBudget", settings.Scripting.InstructionBudget },
+				{ "DefinitionBudget", settings.Scripting.DefinitionBudget } };
 			json["Tags"] = settings.Tags;
 			return json;
 		}
@@ -119,16 +122,19 @@ namespace Melaphyre::BuiltinCommands {
 		// Reads the whole settings document (current settings with the patch merged in).
 		Expected<ProjectSettings> SettingsFromJson(CommandContext& context, const Json& json, const ProjectSettings& current)
 		{
-			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Tags" }))
+			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Tags" }))
 				return *keys;
 			ProjectSettings settings = current;
 
 			const Json& project = Member(json, "Project");
-			if (std::optional<CommandError> keys = CheckKeys(project, "Project", { "Name", "StartScene", "AssetDirectory" }))
+			if (std::optional<CommandError> keys = CheckKeys(project, "Project", { "Name", "Version", "StartScene", "AssetDirectory" }))
 				return *keys;
 			if (!Member(project, "Name").is_string() || Member(project, "Name").get<std::string>().empty() || Member(project, "Name").get<std::string>().find_first_of("/\\:*?\"<>|") != std::string::npos)
 				return BadValue("Project.Name", "expected a non-empty name without / \\ : * ? \" < > |");
 			settings.Name = Member(project, "Name").get<std::string>();
+			if (!Member(project, "Version").is_string() || !ProjectSettings::IsValidVersion(Member(project, "Version").get<std::string>()))
+				return BadValue("Project.Version", fmt::format("expected 1 to {} characters without control characters, for example \"1.2.0\"", ProjectSettings::MaxVersionLength));
+			settings.Version = Member(project, "Version").get<std::string>();
 			if (!Member(project, "AssetDirectory").is_string() || Member(project, "AssetDirectory").get<std::string>() != AssetPath::ToGenericUTF8(current.AssetDirectory))
 				return CommandError::Make(ErrorCode::ReadOnly, "Project.AssetDirectory cannot be changed by the editor").WithData("target", "Project.AssetDirectory");
 			if (!Member(project, "StartScene").is_string())
@@ -191,6 +197,21 @@ namespace Melaphyre::BuiltinCommands {
 				if (!valid)
 					return BadValue("Physics.IgnoredCollisions", fmt::format("{} is not a pair of layer indices (0-{})", JsonUtils::Dump(pair), PhysicsLayerCount - 1));
 				settings.Physics.SetLayersCollide(pair[0].get<uint32_t>(), pair[1].get<uint32_t>(), false);
+			}
+
+			const Json& scripting = Member(json, "Scripting");
+			if (std::optional<CommandError> keys = CheckKeys(scripting, "Scripting", { "MemoryLimitMB", "InstructionBudget", "DefinitionBudget" }))
+				return *keys;
+			const std::optional<int64_t> memoryLimit = JsonUtils::GetInteger(scripting, "MemoryLimitMB");
+			if (!memoryLimit || *memoryLimit < 0 || *memoryLimit > static_cast<int64_t>(MaxScriptMemoryLimitMB))
+				return BadValue("Scripting.MemoryLimitMB", fmt::format("expected a whole number of MiB from 0 (unlimited) to {}", MaxScriptMemoryLimitMB));
+			settings.Scripting.MemoryLimitMB = static_cast<uint32_t>(*memoryLimit);
+			for (const char* key : { "InstructionBudget", "DefinitionBudget" })
+			{
+				const std::optional<int64_t> budget = JsonUtils::GetInteger(scripting, key);
+				if (!budget || *budget < 0)
+					return BadValue(fmt::format("Scripting.{}", key), "expected a whole number of Lua instructions (0 = unlimited)");
+				(std::string_view(key) == "InstructionBudget" ? settings.Scripting.InstructionBudget : settings.Scripting.DefinitionBudget) = static_cast<uint64_t>(*budget);
 			}
 
 			const Json& tags = Member(json, "Tags");
@@ -308,9 +329,9 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "project.getSettings", "Get project settings")
-			.Summary("Returns the project settings (Project, Player, Physics, Tags) as stored in the .mproj file.")
-			.Description("Keys are PascalCase like the file. `Physics.Layers` holds the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide.")
-			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Tags" }).Description("Only this section.")))
+			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Tags) as stored in the .mproj file.")
+			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Physics.Layers` holds the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget).")
+			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Tags" }).Description("Only this section.")))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
@@ -319,7 +340,7 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "project.setSettings", "Change project settings")
 			.Summary("Changes project settings with a JSON merge patch and saves the .mproj file.")
-			.Description("RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{\"Player\": {\"Width\": 800, \"Height\": 600}, \"Physics\": {\"Gravity\": [0, -20, 0]}, \"Tags\": [\"Untagged\", \"Player\", \"Enemy\"]}`. `Project.AssetDirectory` is read-only.")
+			.Description("RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{\"Project\": {\"Version\": \"1.2.0\"}, \"Player\": {\"Width\": 800, \"Height\": 600}, \"Physics\": {\"Gravity\": [0, -20, 0]}, \"Tags\": [\"Untagged\", \"Player\", \"Enemy\"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play).")
 			.Params(Schema::Object().Required("settings", Schema::Object().AnyProperties().MinProperties(1)))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent | CommandFlags::RequiresProject)

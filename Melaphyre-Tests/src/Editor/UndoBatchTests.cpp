@@ -40,8 +40,28 @@ namespace {
 			return {};
 		}
 
+		Result<void> FrameEntities(std::span<const UUID> entities, bool animate) override
+		{
+			Framed.assign(entities.begin(), entities.end());
+			FramedAnimated = animate;
+			return {};
+		}
+
+		const SceneViewOptions& GetSceneViewOptions() const override { return Options; }
+		void SetSceneViewOptions(const SceneViewOptions& options) override { Options = options; }
+		const GameViewResolution& GetGameResolution() const override { return Resolution; }
+		void SetGameResolution(const GameViewResolution& resolution) override { Resolution = resolution; }
+
+		Result<std::optional<UUID>> Pick([[maybe_unused]] ViewportKind view, [[maybe_unused]] const glm::vec2& pixel) override { return Picked; }
+		glm::uvec2 GetViewSize([[maybe_unused]] ViewportKind view) const override { return glm::uvec2(1280, 720); }
+
 		ViewportCaptureRequest LastRequest;
 		SceneCameraState Camera;
+		std::vector<UUID> Framed;
+		bool FramedAnimated = false;
+		SceneViewOptions Options;
+		GameViewResolution Resolution;
+		std::optional<UUID> Picked;
 	};
 
 	class FakeHttp : public IHttpClient

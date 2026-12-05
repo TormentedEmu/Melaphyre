@@ -9,7 +9,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
-#include <pwd.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -22,17 +21,6 @@ namespace Melaphyre {
 
 	namespace {
 
-		Result<std::filesystem::path> GetHomeDirectory()
-		{
-			if (std::optional<std::string> home = Platform::GetEnv("HOME"); home && !home->empty())
-				return std::filesystem::path(*home);
-
-			const passwd* entry = getpwuid(getuid());
-			if (entry && entry->pw_dir && entry->pw_dir[0] != '\0')
-				return std::filesystem::path(entry->pw_dir);
-			return Error("Cannot determine the home directory: HOME is not set and the user has no password entry");
-		}
-
 		// An XDG base directory: $variable when it is an absolute path, else $HOME/fallback.
 		Result<std::filesystem::path> GetXdgDirectory(std::string_view variable, const std::filesystem::path& fallback)
 		{
@@ -43,7 +31,7 @@ namespace Melaphyre {
 					return directory;
 			}
 
-			Result<std::filesystem::path> home = GetHomeDirectory();
+			Result<std::filesystem::path> home = Platform::GetHomeDirectory();
 			if (home.IsError())
 				return home;
 			return *home / fallback;
@@ -78,7 +66,7 @@ namespace Melaphyre {
 	Result<std::filesystem::path> FileSystem::GetUserDataDirectory()
 	{
 #if defined(MP_PLATFORM_MACOS)
-		Result<std::filesystem::path> home = GetHomeDirectory();
+		Result<std::filesystem::path> home = Platform::GetHomeDirectory();
 		if (home.IsError())
 			return home;
 		return *home / "Library" / "Application Support" / "Melaphyre";
@@ -93,7 +81,7 @@ namespace Melaphyre {
 	Result<std::filesystem::path> FileSystem::GetUserLogDirectory()
 	{
 #if defined(MP_PLATFORM_MACOS)
-		Result<std::filesystem::path> home = GetHomeDirectory();
+		Result<std::filesystem::path> home = Platform::GetHomeDirectory();
 		if (home.IsError())
 			return home;
 		return *home / "Library" / "Logs" / "Melaphyre";

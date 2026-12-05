@@ -2,8 +2,12 @@
 
 #include "Editor/EditorTestUtils.h"
 
+#include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+
+#include <map>
+#include <string>
 
 // entity.* and component.* through the registry, including undo and redo of every change.
 
@@ -163,6 +167,168 @@ TEST_SUITE("Editor")
 		CHECK(fixture.Call("entity.reorder", Json{ { "entity", other }, { "siblingIndex", 99 } })["siblingIndex"] == 1);
 		Undo(fixture, 2);
 		CHECK(fixture.SerializeScene() == start);
+	}
+
+	TEST_CASE("Editor: entity.setParent places moved entities together at their index among the staying siblings")
+	{
+		Tests::EditorFixture fixture;
+		const std::string group = fixture.CreateEntity(Json{ { "name", "Group" } });
+		const std::string a = fixture.CreateEntity(Json{ { "name", "A" }, { "parent", group } });
+		const std::string b = fixture.CreateEntity(Json{ { "name", "B" }, { "parent", group } });
+		const std::string c = fixture.CreateEntity(Json{ { "name", "C" }, { "parent", group } });
+		const std::string d = fixture.CreateEntity(Json{ { "name", "D" }, { "parent", group } });
+		auto children = [&fixture, &group]() {
+			// A named result: a range-for over a member of the temporary would dangle.
+			const Json detail = fixture.Call("entity.get", Json{ { "entity", group } });
+			std::string names;
+			for (const Json& child : detail["children"])
+				names += child["name"].get<std::string>();
+			return names;
+		};
+		auto reparent = [&fixture, &group](std::initializer_list<std::string> entities, int index) {
+			fixture.Call("entity.setParent", Json{ { "entities", Ids(entities) }, { "parent", group }, { "siblingIndex", index } });
+		};
+		REQUIRE(children() == "ABCD");
+
+		// A and B after D: index 2 among C and D (the Hierarchy's drop).
+		reparent({ a, b }, 2);
+		CHECK(children() == "CDAB");
+		Undo(fixture);
+		CHECK(children() == "ABCD");
+		// The reverse: C and D before A.
+		reparent({ c, d }, 0);
+		CHECK(children() == "CDAB");
+		Undo(fixture);
+		// Between A and C, in the given order (D before B), from both sides of the gap.
+		reparent({ d, b }, 1);
+		CHECK(children() == "ADBC");
+		Undo(fixture);
+		CHECK(children() == "ABCD");
+		// A moved entity that keeps its index while the order around it changes (B stays at 1) is put
+		// back too, by undo and by redo.
+		reparent({ c, b }, 0);
+		CHECK(children() == "CBAD");
+		Undo(fixture);
+		CHECK(children() == "ABCD");
+		fixture.Call("editor.redo");
+		CHECK(children() == "CBAD");
+		Undo(fixture);
+		CHECK(children() == "ABCD");
+		// From two parents: C keeps its index while Q arrives before it.
+		const std::string holder = fixture.CreateEntity(Json{ { "name", "R" } });
+		const std::string q = fixture.CreateEntity(Json{ { "name", "Q" }, { "parent", holder } });
+		reparent({ q, c }, 1);
+		CHECK(children() == "AQCBD");
+		Undo(fixture);
+		CHECK(children() == "ABCD");
+		CHECK(fixture.Call("entity.get", Json{ { "entity", holder } })["children"].size() == 1);
+		// Past the end: last. From another parent: among the new siblings.
+		reparent({ a }, 99);
+		CHECK(children() == "BCDA");
+		Undo(fixture);
+		const std::string other = fixture.CreateEntity(Json{ { "name", "X" } });
+		reparent({ other }, 1);
+		CHECK(children() == "AXBCD");
+		Undo(fixture);
+		CHECK(children() == "ABCD");
+		CHECK(fixture.Call("entity.get", Json{ { "entity", other } })["parent"].is_null());
+	}
+
+	TEST_CASE("Editor: undo puts roots moved by entity.setParent back in their places")
+	{
+		Tests::EditorFixture fixture;
+		std::map<std::string, std::string> ids;
+		for (const char* name : { "A", "B", "C", "D" })
+			ids[name] = fixture.CreateEntity(Json{ { "name", name } });
+		auto roots = [&fixture]() {
+			Scene& scene = fixture.GetEditor().GetEditScene();
+			std::string names;
+			for (const UUID id : scene.GetRootEntities())
+			{
+				const std::string name = scene.GetEntityByUUID(id).GetName();
+				if (name.size() == 1)
+					names += name;
+			}
+			return names;
+		};
+		REQUIRE(roots() == "ABCD");
+
+		// Later roots before earlier ones, and earlier ones after later ones.
+		fixture.Call("entity.setParent", Json{ { "entities", Ids({ ids["C"], ids["D"] }) }, { "parent", nullptr }, { "siblingIndex", 0 } });
+		CHECK(roots() == "CDAB");
+		Undo(fixture);
+		CHECK(roots() == "ABCD");
+		fixture.Call("editor.redo");
+		CHECK(roots() == "CDAB");
+		Undo(fixture);
+		fixture.Call("entity.setParent", Json{ { "entities", Ids({ ids["A"], ids["B"] }) }, { "parent", nullptr } });
+		CHECK(roots() == "CDAB");
+		Undo(fixture);
+		CHECK(roots() == "ABCD");
+
+		// A reorder leaves the transform exactly as it was (no round trip through the world matrix,
+		// which would also replace these Euler angles by an equivalent triple).
+		fixture.Call("entity.setTransform", Json{ { "entity", ids["A"] }, { "position", Json::array({ 1.1, 2.2, 3.3 }) }, { "rotation", Json::array({ 30, 90, 0 }) } });
+		const Json transform = fixture.Component("A", "Transform");
+		fixture.Call("entity.setParent", Json{ { "entities", Ids({ ids["A"] }) }, { "parent", nullptr }, { "siblingIndex", 2 } });
+		CHECK(roots() == "BCAD");
+		CHECK(fixture.Component("A", "Transform") == transform);
+	}
+
+	TEST_CASE("Editor: lua.detach and lua.setProperty change one entry of a script attached twice by index")
+	{
+		Tests::EditorFixture fixture;
+		fixture.WriteAsset("Assets/Scripts/Spinner.lua", "local Spinner = {}\nSpinner.Properties = { speed = 1.0 }\nreturn Spinner\n");
+		fixture.WriteAsset("Assets/Scripts/Other.lua", "local Other = {}\nreturn Other\n");
+		const std::string id = fixture.CreateEntity(Json{ { "name", "Twice" } });
+		const Json attach = Json{ { "entities", Ids({ id }) }, { "script", "Assets/Scripts/Spinner.lua" } };
+		fixture.Call("lua.attach", attach);
+		fixture.Call("lua.attach", attach);
+		REQUIRE(fixture.Component(id, "Script")["Scripts"].size() == 2);
+		auto setSpeed = [&fixture, &id](std::optional<int> index, int speed) {
+			Json params = Json{ { "entities", Ids({ id }) }, { "script", "Assets/Scripts/Spinner.lua" }, { "property", "speed" }, { "value", speed } };
+			if (index)
+				params["index"] = *index;
+			fixture.Call("lua.setProperty", params);
+		};
+
+		// By index: that entry only.
+		setSpeed(1, 5);
+		Json scripts = fixture.Component(id, "Script")["Scripts"];
+		CHECK_FALSE(scripts[0]["Properties"].contains("speed"));
+		CHECK(scripts[1]["Properties"]["speed"] == 5);
+		// Without an index: every entry running the script.
+		setSpeed(std::nullopt, 7);
+		scripts = fixture.Component(id, "Script")["Scripts"];
+		CHECK(scripts[0]["Properties"]["speed"] == 7);
+		CHECK(scripts[1]["Properties"]["speed"] == 7);
+		setSpeed(0, 3);
+
+		// An index past the end, or of an entry running another script, is refused.
+		fixture.Fail("lua.setProperty", Json{ { "entities", Ids({ id }) }, { "script", "Assets/Scripts/Spinner.lua" }, { "index", 2 }, { "property", "speed" }, { "value", 1 } }, ErrorCode::NotFound);
+		fixture.Call("lua.attach", Json{ { "entities", Ids({ id }) }, { "script", "Assets/Scripts/Other.lua" } });
+		fixture.Fail("lua.detach", Json{ { "entities", Ids({ id }) }, { "script", "Assets/Scripts/Spinner.lua" }, { "index", 2 } }, ErrorCode::NotFound);
+		fixture.Fail("lua.detach", Json{ { "entities", Ids({ id }) }, { "script", "Assets/Scripts/Spinner.lua" }, { "index", 9 } }, ErrorCode::NotFound);
+
+		// Detaching by index removes that entry only, and undo brings it back.
+		fixture.Call("lua.detach", Json{ { "entities", Ids({ id }) }, { "script", "Assets/Scripts/Spinner.lua" }, { "index", 0 } });
+		scripts = fixture.Component(id, "Script")["Scripts"];
+		REQUIRE(scripts.size() == 2);
+		CHECK(scripts[0]["Properties"]["speed"] == 7);
+		CHECK(scripts[1]["Script"] == "Assets/Scripts/Other.lua");
+		Undo(fixture);
+		scripts = fixture.Component(id, "Script")["Scripts"];
+		REQUIRE(scripts.size() == 3);
+		CHECK(scripts[0]["Properties"]["speed"] == 3);
+
+		// An entry whose script asset is gone is removed by its index and stored handle (the Inspector's
+		// Remove Script on a missing script); without an index the handle must still resolve.
+		const AssetHandle other = fixture.GetEditor().GetEditScene().FindEntityByName("Twice").GetComponent<ScriptComponent>().Scripts[2].Script;
+		fixture.Call("asset.delete", Json{ { "assets", Json::array({ "Assets/Scripts/Other.lua" }) } });
+		const std::string handle = std::to_string(static_cast<uint64_t>(other));
+		fixture.Fail("lua.detach", Json{ { "entities", Ids({ id }) }, { "script", handle } }, ErrorCode::AssetNotFound);
+		fixture.Call("lua.detach", Json{ { "entities", Ids({ id }) }, { "script", handle }, { "index", 2 } });
+		CHECK(fixture.Component(id, "Script")["Scripts"].size() == 2);
 	}
 
 	TEST_CASE("Editor: active state, tags, layers, transforms and lookAt")

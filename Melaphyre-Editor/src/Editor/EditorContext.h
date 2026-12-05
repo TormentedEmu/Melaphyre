@@ -2,12 +2,16 @@
 
 #include "Commands/CommandError.h"
 #include "Editor/EditorSelection.h"
+#include "Editor/NotificationCenter.h"
 #include "Editor/PlayInput.h"
 #include "Editor/UndoSystem.h"
 
 #include "Melaphyre/Asset/AssetTypes.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Timestep.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
+
+#include <glm/glm.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -20,6 +24,7 @@
 namespace Melaphyre {
 
 	class EditorAssetManager;
+	class IEditorUiService;
 	class IHttpClient;
 	class IViewportService;
 	class Project;
@@ -155,11 +160,28 @@ namespace Melaphyre {
 		PlayInput& GetPlayInput() { return m_PlayInput; }
 		// Schedules injected input `frameOffset` frames after the next frame; returns that frame.
 		uint64_t ScheduleInput(const InjectedInput& input, uint64_t frameOffset = 0);
-		// Stops play mode if a script called Application.Quit() outside a frame (lua.exec, a
-		// play.wait condition); returns whether it did. The registry calls it after each top-level
-		// command.
+		// Handles what game scripts asked for outside a frame (lua.exec, a play.wait condition):
+		// Application.Quit() stops play mode, Scene.Load switches the play scene. Returns whether play
+		// mode stopped. The registry calls it after each top-level command.
 		bool HandleScriptStopRequest();
 		bool IsScriptStopRequested() const { return m_StopRequestedByScript && IsPlaying(); }
+		// The scene a Scene.Load call asked for, switched to after the current frame (0: none).
+		AssetHandle GetPendingSceneLoad() const { return m_PendingSceneLoad ? m_PendingSceneLoad->Scene : AssetHandle(0); }
+
+		// --- Play host: what the game sees of the editor (Docs/Design/Editor.md §16) ------------
+		// The Game view's size in pixels: what scripts see as Screen.width/height (and the pixels of
+		// Input.mousePosition) while playing, and the default size of Game view screenshots. 0 x 0:
+		// the project's player resolution.
+		void SetGameViewSize(uint32_t width, uint32_t height);
+		// The size in effect (never 0).
+		glm::uvec2 GetGameViewSize() const;
+		// The size without one set: the project's player resolution, else 1280 x 720.
+		glm::uvec2 GetDefaultGameViewSize() const;
+		// Receives the cursor state game scripts ask for (Screen.cursorVisible, cursorLockMode) while
+		// playing, and the default state when play stops. The GUI's Game view applies it to the window.
+		using CursorListener = std::function<void(const CursorState&)>;
+		void SetCursorListener(CursorListener listener) { m_CursorListener = std::move(listener); }
+		const CursorState& GetGameCursor() const { return m_GameCursor; }
 
 		// While alive in play mode, scripts read the game's injected input (as during frames) —
 		// commands that run game code between frames use it. Outside play mode it does nothing.
@@ -182,14 +204,23 @@ namespace Melaphyre {
 		void SetProjectGuard(ProjectGuard guard) { m_ProjectGuard = std::move(guard); }
 
 		// --- Services -------------------------------------------------------------------------
+		// Toasts for the person at the editor (logged too; the headless editor only logs).
+		NotificationCenter& GetNotifications() { return m_Notifications; }
 		void SetViewportService(IViewportService* service) { m_Viewport = service; }
 		IViewportService* GetViewportService() const { return m_Viewport; }
+		// The windowed editor's UI (GUI-only commands); null in the headless editor.
+		void SetUiService(IEditorUiService* service) { m_Ui = service; }
+		IEditorUiService* GetUiService() const { return m_Ui; }
 		// The HTTP client of the Poly Haven commands (tests install a fake one).
 		void SetHttpClient(Ref<IHttpClient> client);
 		IHttpClient& GetHttpClient();
 		// Where downloaded catalogues are cached (default: <user data>/Cache/PolyHaven).
 		void SetCacheDirectory(std::filesystem::path directory) { m_CacheDirectory = std::move(directory); }
 		std::filesystem::path GetCacheDirectory() const;
+
+		// The executable of the last successful build.export of this session (build.run's default).
+		const std::filesystem::path& GetLastExportExecutable() const { return m_LastExportExecutable; }
+		void SetLastExportExecutable(std::filesystem::path executable) { m_LastExportExecutable = std::move(executable); }
 
 		// --- Quit and recovery ------------------------------------------------------------------
 		void RequestQuit(QuitRequest request) { m_QuitRequest = request; }
@@ -209,6 +240,14 @@ namespace Melaphyre {
 		void ReplaceEditScene(Ref<Scene> scene, std::string path, AssetHandle handle);
 		void RunPlayFrame(float deltaTime);
 		void ConnectScriptQuitHandler();
+		void LoadProjectPlugins();
+		// The ScriptEngine host services of play mode, installed by StartPlay and removed by StopPlay.
+		void InstallPlayHost();
+		void RemovePlayHost();
+		void ApplyScreenSize();
+		Result<void> RequestPlaySceneLoad(const SceneLoadRequest& request);
+		// Switches the play scene to a pending Scene.Load request (between frames only).
+		void ApplyPendingSceneLoad();
 	private:
 		EditorMode m_Mode;
 		Ref<Project> m_Project;
@@ -228,12 +267,19 @@ namespace Melaphyre {
 		uint64_t m_PlayFrame = 0;
 		PlayInput m_PlayInput;
 		bool m_StopRequestedByScript = false;
+		std::optional<SceneLoadRequest> m_PendingSceneLoad;
+		glm::uvec2 m_GameViewSize = glm::uvec2(0);
+		CursorState m_GameCursor;
+		CursorListener m_CursorListener;
 
+		NotificationCenter m_Notifications;
 		ProjectGuard m_ProjectGuard;
 		IViewportService* m_Viewport = nullptr;
+		IEditorUiService* m_Ui = nullptr;
 		Ref<IHttpClient> m_HttpClient;
 		std::filesystem::path m_CacheDirectory;
 		std::optional<QuitRequest> m_QuitRequest;
+		std::filesystem::path m_LastExportExecutable;
 		uint64_t m_StateVersion = 0;
 	};
 

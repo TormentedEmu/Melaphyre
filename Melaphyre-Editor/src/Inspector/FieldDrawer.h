@@ -1,0 +1,99 @@
+#pragma once
+
+#include "Commands/Json.h"
+
+#include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Reflection/Value.h"
+
+#include <imgui.h>
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace Melaphyre {
+
+	class EditorUI;
+
+	// One edit made by a field widget: the new value on the wire (ValueJson conventions) for the whole
+	// field, or for one element (Pointer "1" = the Y axis, an array index).
+	struct FieldEdit
+	{
+		std::string Pointer;
+		Json Value;
+		// The edit belongs to a continuous gesture (drag, colour picker): it joins this merge session.
+		std::string MergeKey;
+	};
+
+	// Reflection-driven widgets for every ValueType (Docs/Design/Editor.md §13.2): checkboxes, drags with
+	// the field's step and range, per-axis vector drags with coloured X/Y/Z labels, Euler angles for
+	// quaternions, colour editors, enum combos, single-validation text fields, entity and asset object
+	// fields (drop targets, pickers, pings) and arrays. Several targets with different values show
+	// ImGui's mixed state and write only the edited axis. Widgets never write: they return an edit for
+	// the caller to submit through the command layer, with a merge key per widget activation. Callers
+	// scope the widget IDs to the edited target (ImGui::PushID), so widget state never moves between
+	// targets.
+	class FieldDrawer
+	{
+	public:
+		explicit FieldDrawer(EditorUI& ui);
+
+		// Draws a labelled row in the current property table. `values` holds the field's value of every
+		// target (at least one).
+		std::optional<FieldEdit> DrawRow(const FieldInfo& field, std::span<const Value> values, bool readOnly);
+		// The widget only (full width).
+		std::optional<FieldEdit> DrawValue(const char* id, const FieldInfo& field, std::span<const Value> values, bool readOnly);
+		// The screen rectangle of the value cell of the last row DrawRow drew (tests).
+		const std::pair<ImVec2, ImVec2>& GetLastRowRect() const { return m_LastRowRect; }
+		// Whether a merge session a widget started is still open (callers that hold back edits of a
+		// gesture send the last one when it closes).
+		bool IsSessionOpen(const std::string& key) const;
+		// Ends the merge sessions of widgets that were not drawn this frame (the inspected target changed
+		// during a drag, so the widget never reports its deactivation). Call once per frame after drawing.
+		void EndFrame();
+
+		// The label of a field without a display name: PascalCase split into words.
+		static std::string MakeLabel(std::string_view name);
+	private:
+		struct Session
+		{
+			std::string Key;
+			int LastFrame = 0;
+		};
+
+		struct PickerItem
+		{
+			uint64_t ID = 0; // entity UUID or asset handle
+			std::string Label;
+		};
+	private:
+		std::optional<FieldEdit> DrawScalar(const FieldInfo& field, std::span<const Value> values);
+		std::optional<FieldEdit> DrawVector(const FieldInfo& field, std::span<const Value> values, int components);
+		std::optional<FieldEdit> DrawColor(const FieldInfo& field, std::span<const Value> values);
+		std::optional<FieldEdit> DrawEnum(const FieldInfo& field, std::span<const Value> values);
+		std::optional<FieldEdit> DrawString(std::span<const Value> values);
+		std::optional<FieldEdit> DrawEntity(std::span<const Value> values);
+		std::optional<FieldEdit> DrawAsset(const FieldInfo& field, std::span<const Value> values);
+		std::optional<FieldEdit> DrawArray(const FieldInfo& field, std::span<const Value> values, bool readOnly);
+		// Merge keys for the item just drawn: one session from activation to deactivation.
+		std::string TrackSession();
+		// Draws the cached picker rows (clipped); returns the chosen item.
+		const PickerItem* DrawPickerItems(uint64_t current);
+	private:
+		EditorUI& m_UI;
+		std::unordered_map<ImGuiID, Session> m_Sessions;
+		std::pair<ImVec2, ImVec2> m_LastRowRect;
+		// The open picker's filtered rows, rebuilt when it opens or when its filter or inputs change
+		// (formatting every candidate each frame is slow in large scenes and projects).
+		std::string m_PickerFilter;
+		std::vector<PickerItem> m_PickerItems;
+		uint64_t m_PickerSignature = 0;
+		bool m_PickerStale = true;
+	};
+
+}

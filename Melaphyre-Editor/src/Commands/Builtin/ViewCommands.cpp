@@ -43,6 +43,31 @@ namespace Melaphyre::BuiltinCommands {
 				.Required("orthographicSize", Schema::Number());
 		}
 
+		Json OptionsJson(const SceneViewOptions& options)
+		{
+			return Json{ { "shading", std::string(SceneShadingName(options.Shading)) },
+				{ "grid", options.Grid },
+				{ "icons", options.Icons },
+				{ "colliders", options.Colliders },
+				{ "cameraFrustums", options.CameraFrustums },
+				{ "lightGizmos", options.LightGizmos },
+				{ "gizmos", options.Gizmos },
+				{ "cameraPreview", options.CameraPreview } };
+		}
+
+		Schema OptionsSchema()
+		{
+			return Schema::Object()
+				.Required("shading", Schema::Enum(GetSceneShadingNames()))
+				.Required("grid", Schema::Boolean())
+				.Required("icons", Schema::Boolean())
+				.Required("colliders", Schema::Boolean())
+				.Required("cameraFrustums", Schema::Boolean())
+				.Required("lightGizmos", Schema::Boolean())
+				.Required("gizmos", Schema::Boolean())
+				.Required("cameraPreview", Schema::Boolean());
+		}
+
 		std::optional<CommandError> ReadVector(const Json& params, std::string_view key, glm::vec3& target)
 		{
 			const Json* value = JsonUtils::Find(params, key);
@@ -179,6 +204,138 @@ namespace Melaphyre::BuiltinCommands {
 			if (Result<void> set = viewport->SetSceneCamera(camera); set.IsError())
 				return CommandError::Make(ErrorCode::InvalidValue, set.GetError());
 			return CameraJson(viewport->GetSceneCamera());
+		});
+
+		CommandBuilder(registry, "view.frame", "Frame entities")
+			.Summary("Moves the Scene view's camera so the entities (default: the selection) and their children fill the view, like F in the Scene view.")
+			.Params(Schema::Object()
+					.Property("entities", Schema::Array(Schema::Ref("EntityRef")).MinItems(1).MaxItems(10000).Description("Default: the selected entities."))
+					.Property("animate", Schema::Boolean().Default(false).Description("Ease the camera over 0.25 s (GUI) instead of jumping.")))
+			.Result(CameraSchema())
+			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport)
+			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::EntityNotFound, ErrorCode::InvalidValue })
+			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
+			IViewportService* viewport = context.GetEditor().GetViewportService();
+			if (!viewport)
+				return Unavailable("scene");
+			std::vector<UUID> ids;
+			if (params.contains("entities"))
+			{
+				Expected<std::vector<Entity>> entities = context.ResolveEntities(params["entities"]);
+				if (!entities)
+					return entities.GetError();
+				for (const Entity& entity : *entities)
+					ids.push_back(entity.GetUUID());
+			}
+			else
+			{
+				ids = context.GetEditor().GetSelection().Get().Entities;
+				if (ids.empty())
+					return CommandError::Make(ErrorCode::InvalidValue, "Nothing is selected and no entities were given", "Pass entities, or select some with editor.select.");
+			}
+			if (Result<void> framed = viewport->FrameEntities(ids, context.GetBool("animate")); framed.IsError())
+				return CommandError::Make(ErrorCode::EntityNotFound, framed.GetError());
+			return CameraJson(viewport->GetSceneCamera());
+		});
+
+		CommandBuilder(registry, "view.setOptions", "Set Scene view options")
+			.Summary("Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview); returns them all.")
+			.Description("Call it without parameters to read the options. They also apply to Scene view screenshots with `overlays: true`. Camera frustums and light gizmos are drawn for the selected entities, like in Unity.")
+			.Params(Schema::Object()
+					.Property("shading", Schema::Enum(GetSceneShadingNames()))
+					.Property("grid", Schema::Boolean())
+					.Property("icons", Schema::Boolean())
+					.Property("colliders", Schema::Boolean())
+					.Property("cameraFrustums", Schema::Boolean())
+					.Property("lightGizmos", Schema::Boolean())
+					.Property("gizmos", Schema::Boolean())
+					.Property("cameraPreview", Schema::Boolean()))
+			.Result(Schema::Object().Required("options", OptionsSchema()))
+			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport)
+			.Errors({ ErrorCode::ViewUnavailable })
+			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
+			IViewportService* viewport = context.GetEditor().GetViewportService();
+			if (!viewport)
+				return Unavailable("scene");
+			SceneViewOptions options = viewport->GetSceneViewOptions();
+			if (params.contains("shading"))
+				options.Shading = SceneShadingFromName(context.GetString("shading")).value_or(options.Shading);
+			const std::pair<std::string_view, bool*> toggles[] = { { "grid", &options.Grid }, { "icons", &options.Icons }, { "colliders", &options.Colliders }, { "cameraFrustums", &options.CameraFrustums },
+				{ "lightGizmos", &options.LightGizmos }, { "gizmos", &options.Gizmos }, { "cameraPreview", &options.CameraPreview } };
+			for (const auto& [key, target] : toggles)
+			{
+				if (params.contains(key))
+					*target = context.GetBool(key);
+			}
+			viewport->SetSceneViewOptions(options);
+			return Json{ { "options", OptionsJson(viewport->GetSceneViewOptions()) } };
+		});
+
+		CommandBuilder(registry, "view.setGameResolution", "Set the Game view resolution")
+			.Summary("Sets the Game view's aspect (free, 16:9, 16:10, 21:9, 4:3, 5:4, 9:16) or a fixed resolution; returns the size the game renders at and Screen.width/height report.")
+			.Description("`width` and `height` together select a fixed resolution. Without a window (headless) aspects fit into the project's player resolution. Call it without parameters to read the setting.")
+			.Params(Schema::Object()
+					.Property("aspect", Schema::Enum(GetGameAspectNames()))
+					.Property("width", Schema::Integer().Range(16, 8192))
+					.Property("height", Schema::Integer().Range(16, 8192)))
+			.Result(Schema::Object().Required("aspect", Schema::Enum(GetGameAspectNames())).Required("width", Schema::Integer()).Required("height", Schema::Integer()))
+			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport)
+			.Errors({ ErrorCode::ViewUnavailable })
+			.Example("Full HD", Json{ { "width", 1920 }, { "height", 1080 } })
+			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
+			IViewportService* viewport = context.GetEditor().GetViewportService();
+			if (!viewport)
+				return Unavailable("game");
+			if (context.Has("width") != context.Has("height"))
+				return CommandError::Make(ErrorCode::InvalidParams, "Pass both width and height, or neither");
+			if (!params.empty())
+			{
+				GameViewResolution resolution = viewport->GetGameResolution();
+				if (params.contains("aspect"))
+					resolution.Aspect = GameAspectFromName(context.GetString("aspect")).value_or(GameAspect::Free);
+				if (context.Has("width"))
+				{
+					if (params.contains("aspect") && resolution.Aspect != GameAspect::Fixed)
+						return CommandError::Make(ErrorCode::InvalidParams, "width and height select a fixed resolution: pass them without aspect, or with aspect \"fixed\"");
+					resolution.Aspect = GameAspect::Fixed;
+					resolution.Width = static_cast<uint32_t>(context.GetInteger("width"));
+					resolution.Height = static_cast<uint32_t>(context.GetInteger("height"));
+				}
+				else if (resolution.Aspect == GameAspect::Fixed && (resolution.Width == 0 || resolution.Height == 0))
+				{
+					return CommandError::Make(ErrorCode::InvalidParams, "aspect \"fixed\" needs width and height");
+				}
+				viewport->SetGameResolution(resolution);
+			}
+			const glm::uvec2 size = viewport->GetViewSize(ViewportKind::Game);
+			return Json{ { "aspect", std::string(GameAspectName(viewport->GetGameResolution().Aspect)) }, { "width", size.x }, { "height", size.y } };
+		});
+
+		CommandBuilder(registry, "view.pick", "Pick an entity")
+			.Summary("Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none.")
+			.Description("Lights, cameras and audio sources are pickable by their icons in the Scene view. Use view.screenshot to see the view first.")
+			.Params(Schema::Object()
+					.Property("view", Schema::Enum({ "scene", "game" }).Default("scene"))
+					.Required("x", Schema::Number().Minimum(0))
+					.Required("y", Schema::Number().Minimum(0)))
+			.Result(Schema::Object().Required("entity", Definition("EntityInfo").Nullable()))
+			.Flags(CommandFlags::ReadOnly | CommandFlags::RequiresViewport)
+			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::GpuUnavailable, ErrorCode::InvalidValue })
+			.Handler([](CommandContext& context, const Json&) -> CommandResult {
+			const std::string view = context.GetString("view");
+			IViewportService* viewport = context.GetEditor().GetViewportService();
+			if (!viewport)
+				return Unavailable(view);
+			const ViewportKind kind = view == "game" ? ViewportKind::Game : ViewportKind::Scene;
+			const glm::vec2 pixel(static_cast<float>(context.GetNumber("x")), static_cast<float>(context.GetNumber("y")));
+			const glm::uvec2 size = viewport->GetViewSize(kind);
+			if (pixel.x >= static_cast<float>(size.x) || pixel.y >= static_cast<float>(size.y))
+				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("({}, {}) is outside the {} view ({} x {} pixels)", pixel.x, pixel.y, view, size.x, size.y)).WithData("width", size.x).WithData("height", size.y);
+			Result<std::optional<UUID>> picked = viewport->Pick(kind, pixel);
+			if (picked.IsError())
+				return CommandError::Make(ErrorCode::GpuUnavailable, fmt::format("view.pick: {}", picked.GetError()));
+			Entity entity = *picked ? context.GetScene().GetEntityByUUID(**picked) : Entity();
+			return Json{ { "entity", entity ? CommandContext::EntityInfo(entity) : Json(nullptr) } };
 		});
 	}
 

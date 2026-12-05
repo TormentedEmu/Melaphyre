@@ -16,6 +16,10 @@
 
 #include <spdlog/fmt/fmt.h>
 
+#include <charconv>
+#include <optional>
+#include <system_error>
+
 namespace Melaphyre::BuiltinCommands {
 
 	namespace {
@@ -79,6 +83,44 @@ namespace Melaphyre::BuiltinCommands {
 					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{}.{}: {}", info.ClassName, name, applied.GetError())).WithData("field", name);
 			}
 			return std::nullopt;
+		}
+
+		// The "index" parameter of lua.detach and lua.setProperty.
+		Schema ScriptIndexParam()
+		{
+			return Schema::Integer().Minimum(0).Description("The entry's position in the Script component's Scripts list (as component.get shows it), for a script attached more than once: only that entry changes. Default: every entry running the script.");
+		}
+
+		// A script reference that is a bare asset handle (a number, or its decimal text), for entries whose
+		// asset no longer resolves.
+		std::optional<AssetHandle> ParseStoredHandle(const Json& reference)
+		{
+			if (reference.is_number_unsigned())
+				return AssetHandle(reference.get<uint64_t>());
+			if (!reference.is_string())
+				return std::nullopt;
+			const std::string text = reference.get<std::string>();
+			uint64_t value = 0;
+			const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+			if (error != std::errc() || end != text.data() + text.size() || value == 0)
+				return std::nullopt;
+			return AssetHandle(value);
+		}
+
+		// NotFound unless `entity` runs `script` (as entry `index`, when given).
+		std::optional<CommandError> CheckScriptEntry(CommandContext& context, const Entity& entity, AssetHandle script, std::optional<size_t> index)
+		{
+			const ScriptComponent* scripts = entity.TryGetComponent<ScriptComponent>();
+			const std::string reference = context.GetString("script");
+			if (index)
+			{
+				if (scripts && *index < scripts->Scripts.size() && scripts->Scripts[*index].Script == script)
+					return std::nullopt;
+				return CommandError::Make(ErrorCode::NotFound, fmt::format("Script entry {} of '{}' does not run '{}'", *index, entity.GetName(), reference), "component.get shows the entries of the Script component.").WithData("kind", "script").WithData("name", reference);
+			}
+			if (scripts && std::any_of(scripts->Scripts.begin(), scripts->Scripts.end(), [script](const ScriptEntry& entry) { return entry.Script == script; }))
+				return std::nullopt;
+			return CommandError::Make(ErrorCode::NotFound, fmt::format("'{}' does not run '{}'", entity.GetName(), reference), "Attach it with lua.attach.").WithData("kind", "script").WithData("name", reference);
 		}
 
 		Json PropertySchemaJson(const ScriptClassInfo& info)
@@ -362,7 +404,8 @@ namespace Melaphyre::BuiltinCommands {
 			.Summary("Removes a Lua behaviour from entities.")
 			.Params(Schema::Object()
 					.Required("entities", Schema::Array(Schema::Ref("EntityRef")).MinItems(1).MaxItems(10000))
-					.Required("script", Schema::Ref("AssetRef")))
+					.Required("script", Schema::Ref("AssetRef"))
+					.Property("index", ScriptIndexParam()))
 			.Result(Schema::Object().Required("updated", Schema::Integer()).Property("transient", Schema::Boolean()))
 			.Flags(CommandFlags::Undoable | CommandFlags::Destructive)
 			.Errors({ ErrorCode::EntityNotFound, ErrorCode::AssetNotFound, ErrorCode::NotFound })
@@ -370,17 +413,18 @@ namespace Melaphyre::BuiltinCommands {
 			Expected<std::vector<Entity>> entities = context.ResolveEntities(params["entities"]);
 			if (!entities)
 				return entities.GetError();
-			Expected<AssetHandle> script = ResolveScript(context, params["script"]);
-			if (!script)
-				return script.GetError();
-			auto attached = [&](const Entity& entity) {
-				const ScriptComponent* scripts = entity.TryGetComponent<ScriptComponent>();
-				return scripts && std::any_of(scripts->Scripts.begin(), scripts->Scripts.end(), [&](const ScriptEntry& entry) { return entry.Script == *script; });
-			};
+			const std::optional<size_t> index = context.Has("index") ? std::optional<size_t>(static_cast<size_t>(context.GetInteger("index"))) : std::nullopt;
+			Expected<AssetHandle> resolved = ResolveScript(context, params["script"]);
+			// An entry whose script asset is gone (deleted, never imported) is still removed by its index and
+			// the handle it stores.
+			const std::optional<AssetHandle> stored = !resolved && index ? ParseStoredHandle(params["script"]) : std::nullopt;
+			if (!resolved && !stored)
+				return resolved.GetError();
+			const AssetHandle script = resolved ? *resolved : *stored;
 			for (const Entity& entity : *entities)
 			{
-				if (!attached(entity))
-					return CommandError::Make(ErrorCode::NotFound, fmt::format("'{}' does not run '{}'", entity.GetName(), context.GetString("script"))).WithData("kind", "script").WithData("name", context.GetString("script"));
+				if (std::optional<CommandError> missing = CheckScriptEntry(context, entity, script, index))
+					return *missing;
 			}
 			const ComponentInfo* component = ComponentRegistry::Find<ScriptComponent>();
 			for (Entity entity : *entities)
@@ -389,7 +433,11 @@ namespace Melaphyre::BuiltinCommands {
 				Scene& scene = *entity.GetScene();
 				if (scene.IsRunning())
 					scene.NotifyComponentRemoved(entity, component->TypeID);
-				std::erase_if(entity.GetComponent<ScriptComponent>().Scripts, [&](const ScriptEntry& entry) { return entry.Script == *script; });
+				std::vector<ScriptEntry>& scripts = entity.GetComponent<ScriptComponent>().Scripts;
+				if (index)
+					scripts.erase(scripts.begin() + static_cast<std::ptrdiff_t>(*index));
+				else
+					std::erase_if(scripts, [&](const ScriptEntry& entry) { return entry.Script == script; });
 				if (scene.IsRunning())
 					scene.NotifyComponentAdded(entity, component->TypeID);
 			}
@@ -402,7 +450,8 @@ namespace Melaphyre::BuiltinCommands {
 					.Required("entities", Schema::Array(Schema::Ref("EntityRef")).MinItems(1).MaxItems(10000))
 					.Required("script", Schema::Ref("AssetRef"))
 					.Required("property", Schema::String().MinLength(1))
-					.Required("value", Schema::Any()))
+					.Required("value", Schema::Any())
+					.Property("index", ScriptIndexParam()))
 			.Result(Schema::Object().Required("updated", Schema::Integer()).Property("transient", Schema::Boolean()))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent)
 			.Errors({ ErrorCode::EntityNotFound, ErrorCode::AssetNotFound, ErrorCode::NotFound, ErrorCode::FieldNotFound, ErrorCode::InvalidValue })
@@ -419,11 +468,11 @@ namespace Melaphyre::BuiltinCommands {
 			const std::string property = context.GetString("property");
 			Json values = Json::object();
 			values[property] = params["value"];
+			const std::optional<size_t> index = context.Has("index") ? std::optional<size_t>(static_cast<size_t>(context.GetInteger("index"))) : std::nullopt;
 			for (const Entity& entity : *entities)
 			{
-				const ScriptComponent* scripts = entity.TryGetComponent<ScriptComponent>();
-				if (!scripts || std::none_of(scripts->Scripts.begin(), scripts->Scripts.end(), [&](const ScriptEntry& entry) { return entry.Script == *script; }))
-					return CommandError::Make(ErrorCode::NotFound, fmt::format("'{}' does not run '{}'", entity.GetName(), context.GetString("script")), "Attach it with lua.attach.").WithData("kind", "script");
+				if (std::optional<CommandError> missing = CheckScriptEntry(context, entity, *script, index))
+					return *missing;
 			}
 			for (Entity entity : *entities)
 			{
@@ -431,7 +480,7 @@ namespace Melaphyre::BuiltinCommands {
 				std::vector<ScriptEntry>& scripts = entity.GetComponent<ScriptComponent>().Scripts;
 				for (size_t i = 0; i < scripts.size(); i++)
 				{
-					if (scripts[i].Script != *script)
+					if (scripts[i].Script != *script || (index && i != *index))
 						continue;
 					if (std::optional<CommandError> applied = ApplyProperties(context, **info, scripts[i].Properties, values))
 						return *applied;

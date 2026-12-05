@@ -3,6 +3,7 @@
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Buffer.h"
 #include "Melaphyre/Core/Layer.h"
+#include "Melaphyre/Core/Result.h"
 #include "Melaphyre/Core/UIFrameHost.h"
 #include "Melaphyre/ImGui/ImGuiRenderer.h"
 
@@ -13,12 +14,21 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace Melaphyre {
 
 	class GraphicsDevice;
+
+	// The UI as drawn in a frame, read back from the GPU (ImGuiLayer::CaptureLastFrame).
+	struct ImGuiFrameCapture
+	{
+		uint32_t Width = 0;
+		uint32_t Height = 0;
+		std::vector<uint8_t> Pixels; // RGBA8, rows top first, alpha 255
+	};
 
 	struct ImGuiLayerSpecification
 	{
@@ -60,6 +70,22 @@ namespace Melaphyre {
 		void SetBlockEvents(bool block) { m_BlockEvents = block; }
 		bool IsBlockingEvents() const { return m_BlockEvents; }
 
+		// Draws the last frame's UI again into an offscreen image of the window's framebuffer size and
+		// reads it back (blocking, waits for the GPU): what the window showed, without the swapchain.
+		// Call it between frames (editor.screenshot runs from a layer's OnUpdate).
+		Result<ImGuiFrameCapture> CaptureLastFrame();
+
+		// Adds a text font with the icon font merged into it (call between frames); null when the file
+		// cannot be loaded (logged).
+		ImFont* AddFontWithIcons(const std::filesystem::path& path);
+
+		// Builds the style for a content (DPI) scale; replaces the default dark style (the editor's
+		// theme with its UI scale preference and play-mode tint). Applied now and on every DPI change.
+		using StyleProvider = std::function<ImGuiStyle(float contentScale)>;
+		void SetStyleProvider(StyleProvider provider);
+		// Rebuilds the style at the next frame (the provider's inputs changed).
+		void RefreshStyle() { m_StyleDirty = true; }
+
 		bool IsActive() const { return m_Active; }
 		ImGuiRenderer& GetRenderer() { return *m_Renderer; }
 		ImFont* GetUIFont() const { return m_UIFont; }
@@ -89,7 +115,9 @@ namespace Melaphyre {
 		ImFont* m_MonospaceFont = nullptr;
 
 		ImGuiStyle m_BaseStyle;
+		StyleProvider m_StyleProvider;
 		float m_ContentScale = 0.0f;
+		bool m_StyleDirty = false;
 	};
 
 }

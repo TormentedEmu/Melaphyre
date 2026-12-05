@@ -1,0 +1,48 @@
+#pragma once
+
+#include "Panels/EditorPanel.h"
+
+#include "Commands/Json.h"
+
+#include <filesystem>
+#include <map>
+#include <string>
+
+namespace Melaphyre {
+
+	// Build (Docs/Design/Editor.md §13.9): a form for build.export and build.run — output folder (file
+	// dialog), configuration, clean, verification frames — with Build and Build And Run, and the last
+	// result (size, duration, the verification log). Everything goes through the command registry.
+	class BuildPanel final : public EditorPanel
+	{
+	public:
+		explicit BuildPanel(EditorUI& ui);
+
+		// Runs build.export with the form's values (and build.run afterwards when asked).
+		void Build(bool run);
+		// The output folder for the open project: the one chosen for it in this session, else
+		// "<project folder> Build" next to the project.
+		const std::string& GetOutputDirectory();
+		// Chooses the output folder of the open project (the field and the folder dialog).
+		void SetOutputDirectory(std::string directory);
+		static std::string GetDefaultOutputDirectory(const std::filesystem::path& projectDirectory);
+	protected:
+		void OnDraw() override;
+	private:
+		// Follows project switches: the folder and the last result belong to the project they were made
+		// for (Clean must never empty another project's export).
+		void SyncProject();
+	private:
+		std::filesystem::path m_Project;
+		std::map<std::filesystem::path, std::string> m_ChosenOutputs; // per project, this session
+		std::string m_OutputDirectory;
+		int m_Configuration = 0; // Dist, Release
+		bool m_Clean = false;
+		bool m_Verify = true;
+		int m_VerifyFrames = 120;
+		Json m_LastResult;
+		std::string m_LastError;
+		Json m_LastErrorData;
+	};
+
+}

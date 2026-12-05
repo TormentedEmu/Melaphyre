@@ -50,11 +50,14 @@ namespace Melaphyre {
 			ErrorCodeInfo{ ErrorCode::PathOutsideProject, "PathOutsideProject", "A path escapes the project or targets `Library/`." },
 			ErrorCodeInfo{ ErrorCode::LuaError, "LuaError", "A Lua syntax or runtime error." },
 			ErrorCodeInfo{ ErrorCode::LuaTimeout, "LuaTimeout", "Lua code exceeded its instruction budget." },
+			ErrorCodeInfo{ ErrorCode::BuildFailed, "BuildFailed", "An export step failed (`data.step`, `data.detail`, `data.log`)." },
+			ErrorCodeInfo{ ErrorCode::BuildVerificationFailed, "BuildVerificationFailed", "The exported game failed its headless run (`data.exitCode`, `data.log`)." },
 			ErrorCodeInfo{ ErrorCode::NetworkError, "NetworkError", "Connection failure, offline, or `curl` missing." },
 			ErrorCodeInfo{ ErrorCode::HttpError, "HttpError", "The server answered with an HTTP error status." },
 			ErrorCodeInfo{ ErrorCode::IntegrityError, "IntegrityError", "A download's size or MD5 does not match." },
 			ErrorCodeInfo{ ErrorCode::GpuUnavailable, "GpuUnavailable", "The command needs a GPU device." },
-			ErrorCodeInfo{ ErrorCode::ViewUnavailable, "ViewUnavailable", "No viewport service (scene renderer) is available." },
+			ErrorCodeInfo{ ErrorCode::ViewUnavailable, "ViewUnavailable", "No viewport service (scene renderer) is available, or the command needs the windowed editor." },
+			ErrorCodeInfo{ ErrorCode::PluginError, "PluginError", "A C# plugin command failed (`data.exception` names the managed exception)." },
 		};
 
 		const ErrorCodeInfo* FindInfo(ErrorCode code)

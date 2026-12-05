@@ -475,8 +475,8 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
     and collider outlines (`Renderer::SetColliderLineProvider`).
   - Applications: the runtime renders its scene through a SceneRenderer and blits it to the
     swapchain (`--demo-scene` shows `CreateRendererDemoScene()`; there is no scene by default); the
-    editor's "Scene" window shows the demo scene with an orbit camera, the grid, icons and
-    click-to-select.
+    editor's Scene and Game views (`SceneViewPanel`, `GameViewPanel`) render the active scene through
+    `EditorViewportService` (the Scene view with the `EditorCamera`, overlays and ID-buffer picking).
 - **IBL preprocessing** on GPU when an environment map loads: equirect → cubemap, GGX
   prefilter (mip chain), SH9 irradiance, BRDF LUT (once). Cached per asset.
 - **Picking**: `R32_UINT` entity-ID target in the editor; readback without stalls.
@@ -797,17 +797,72 @@ Unity 6–style dark editor built with ImGui docking:
   entities/assets), merged for continuous drags.
 - All edits go through the **command layer** (below); the UI never mutates the scene directly.
 
+As built (design: [`Design/Editor.md`](Design/Editor.md); recipe: the `editor-ui` skill):
+
+- `UI/EditorUI` (windowed editor only) owns the panels (`Panels/*Panel`, each an `EditorPanel` with a
+  fixed `###` window ID), the `ShortcutRegistry`, the `CommandQueue`, the `LayoutManager`, the
+  `FileDialog`, the `ThumbnailCache` and the prompts, and implements `IEditorUiService`
+  (`editor.screenshot`, `editor.openWindow`, `editor.setLayout`). `EditorLayer` hosts it through
+  `IEditorUiHost` (ImGui textures, frame capture, style refresh, cursor capture, closing and restoring
+  the window), so the headless UI test harness drives the same code with a null texture backend.
+- Panels: `OnDraw` runs while the window is visible; `OnNotDrawn` runs on every other frame (closed,
+  collapsed, a hidden tab), where a panel ends whatever only lasts while it is drawn: drags, merge
+  sessions, input ownership, cursor captures and held commands. Focus requests wait while a modal popup
+  is open (focusing a window would close it).
+- Edits: panels call `EditorUI::Enqueue` (scene and asset commands run in submission order after every
+  panel drew, `CommandQueue::Flush`, at most 10,000 per frame) or `Execute`/`Run` (selection and view
+  state, at once). Continuous widgets pass a merge key per activation (`BeginMergeSession`/
+  `EndMergeSession`) or send one command when the gesture ends (Project Settings), so a drag is one
+  undo entry and a cancelled drag none; material edits during a drag are sent at most every 0.1 s.
+  Failures become notifications (`EditorContext::GetNotifications`). Widget IDs include the inspected
+  target, so text typed for one entity never lands on the next one selected.
+- Pure models carry the logic and are unit-tested: `HierarchyModel`, `InspectorModel`,
+  `ProjectBrowserModel`, `ConsoleModel`, `GizmoMath`, `EditorCamera`, `FileDialogModel`,
+  `ShortcutRegistry`, `DragDropPayloads`, `Theme`, `EditorPreferences` and `EditorState` (YAML).
+- Look: `UI/Theme` ("Melaphyre Dark" tokens; every `ImGuiCol` assigned; play-mode tint; DPI x the UI
+  scale preference through `ImGuiLayer::SetStyleProvider`), Inter Regular/SemiBold/Bold and JetBrains
+  Mono with Font Awesome merged (text fonts exclude the icon range).
+- Persistence: `<project>/Library/EditorLayout.ini` (dock layout, `io.IniFilename` stays null),
+  `<project>/Library/EditorState.yaml` (open windows, tools, snapping, scene camera, view options, Game
+  resolution, browser and console state; the viewport service owns the view options and the Game
+  resolution, so `view.setOptions`/`view.setGameResolution` from a remote client stick and are saved),
+  `<user data>/Preferences.yaml` (UI scale, tint, camera fly speed, shortcuts, external script editor,
+  recent projects; written when an edit ends). Switching projects saves the old project's files first.
+- The transform gizmo is ImGuizmo with `EditorCamera::GetGizmoProjection()` (conventional, finite far),
+  never the renderer's reversed-Z projection; drags submit `entity.setTransform` per root entity from the
+  drag's start state (`GizmoMath::Apply`: mirrored scales keep their orientation, move and rotate keep
+  the scale exactly) in one merge session, which ends when the targets or the scene change or the view
+  stops drawing. The orientation gizmo is the editor's own widget.
+- Game view input: while playing, unpaused and the view visible and focused, window events go to the
+  play session's `InputState` (mouse positions in render-target pixels). Cursor capture is arbitrated by
+  `EditorUI::SetCursorCapture` (clients: the Scene camera's mouse look, the game's cursor lock): the
+  game's lock also sets `ImGuiConfigFlags_NoMouse` and claims the mouse keys, so clicks reach only the
+  game; Escape frees it, a click in the view locks again, and focus loss, a hidden view or Stop end it.
+- Shortcuts (`ShortcutRegistry`, rebindable in Preferences): Play, Pause and Step route over focused
+  widgets (`RouteOverFocused`), the other global ones `RouteGlobal`, panel ones from their own window
+  (`ProcessScope`); none run while a modal popup is open or a chord is being captured. Rename is the
+  "Edit/Rename" action (F2), consumed by the focused Hierarchy or Project browser.
+- Quitting (window close, File > Exit): Play stops first, then the unsaved-changes prompt; a second close
+  while it waits quits at once with a recovery file. Scripts open in the external editor command
+  (`{file}`/`{line}` placeholders); with none, `.lua`/`.cs` files open in the system's editor for them
+  (the "edit" verb, never a program that would run them).
+
 ### 4.15 Command layer and AI control (`Melaphyre-Editor/src/Commands`, `Editor`, `Remote`, `Melaphyre-Cli`)
 
-Design: `Docs/Design/RemoteControl.md`. The editor's state and every command live in
-`Melaphyre-EditorLib` (no UI code), so the GUI, the headless editor, the CLI and the tests share it.
+Design: `Docs/Design/RemoteControl.md`. The editor's state, every command and the editor UI live in
+`Melaphyre-EditorLib` (only `EditorApp.cpp` is outside), so the GUI, the headless editor, the CLI and
+the tests share it; the UI only runs in the windowed editor.
 
 - **EditorContext** (`Melaphyre-Editor/src/Editor`): the open project and scene, dirty state,
   selection, the play state machine (Edit, Playing, Paused, Simulating, SimulatingPaused; play runs
   a `Scene::Copy` and `play.stop` restores the edit scene byte for byte), injected game input
   (`PlayInput`, swapped in with `Input::SetActiveState`), the edit-mode Lua state, recovery files
-  (`Library/Recovery`) and the `IViewportService` seam for `view.*` (implemented by the scene
-  renderer; without it those commands answer `ViewUnavailable`).
+  (`Library/Recovery`) and the `IViewportService` seam for `view.*` (`Viewport/EditorViewportService`
+  on the SceneRenderer, installed in the windowed editor and in headless editors with a GPU; without it
+  those commands answer `ViewUnavailable`). Play mode hosts the game scripts: `ScriptEngine` screen size
+  (the Game view's pixels), cursor requests (forwarded to the Game view) and `Scene.Load` (the play copy
+  is replaced between frames; the edit scene never), reset when play stops. The project's C# plugins
+  load when it opens; their edit-mode context scene is the edited scene.
 - **UndoSystem**: snapshot-based. A command records what it is about to change
   (`CommandContext::Touch`, `TouchFile`, `TouchImportSettings`, `TouchProjectSettings`); the
   transaction keeps before/after snapshots of entities (reflection values plus the exact transform),
@@ -823,25 +878,31 @@ Design: `Docs/Design/RemoteControl.md`. The editor's state and every command liv
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (104 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (113 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
   `material.*`, `prefab.*`, `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
   mouse, scroll, gamepad, frame-scheduled sequences), `log.*`, `lua.*` (exec in the edit or play
-  context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera),
-  `hdri.*` (Poly Haven through `curl`). `build.export` is registered with the export phase.
+  context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera, frame, options, Game resolution, pick),
+  `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export) and the
+  windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
+  commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
+  validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.
 - **JSON-RPC 2.0 over loopback TCP** (`Remote/RpcServer`): newline-delimited messages, each
   connection authenticates first with `session.authenticate {token}` (constant-time compare, 10 s
   timeout, not extended by trickled bytes, 64 KiB messages until then); 32 MiB message limit
   (`--max-message-mb`), nesting depth 64, 10,000 members per object, batches of 1,000 requests,
   8 connections, 256 queued requests per connection; reader and writer threads per connection, commands run on the main
-  thread (`EditorRemote::Pump`). Every serving editor holds `Library/EditorLock` and writes
+  thread (`EditorRemote::Pump`). The windowed editor's status bar can pause remote control: every
+  request except `editor.info` then answers `Busy` (`data.reason`); `EditorRemote` keeps the last five
+  command names (cut to 64 bytes) and a count for the status bar. Every serving editor holds `Library/EditorLock` and writes
   `Library/EditorSession.json` (`fileVersion`, `protocolVersion`, `pid`, `host`, `port`, `token`,
   `mode`, `project`, `editorVersion`, `startedAt`; owner-only permissions).
 - **Editor command line**: `--project <dir>` or `--new-project <dir> [--template 3DStarter|Empty]
   [--name N]`, `--headless` (no window; `--no-gpu` skips the device), `--serve` (stay up and serve
   RPC; `--no-rpc` disables it), `--port N`, `--exec <batch.json> [--exec-output <file>]` (exit code
   0 when every step succeeded), `--idle-timeout S`, `--parent-pid P` (exit with the parent),
-  `--dump-commands <file>`, `--dump-commands-md <file>`. Exit codes: 0, 1 `--exec` failed, 2 usage, 3 project
+  `--dump-commands <file>`, `--dump-commands-md <file>`, and the engine's options (`--physics-threads N`).
+  Exit codes: 0, 1 `--exec` failed, 2 usage, 3 project
   locked or not opened, 4 RPC server could not start, 70 internal error. Unsaved scenes go to `Library/Recovery` on every exit path.
 - **CLI** `melaphyre` (`Melaphyre-Cli`, links `Melaphyre-EditorLib` for the protocol code):
   `call <method> [params]` (JSON, `key=value`, `@file`, `-`), `batch <file>`, `start`, `stop`,

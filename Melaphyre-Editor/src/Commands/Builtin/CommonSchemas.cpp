@@ -59,6 +59,8 @@ namespace Melaphyre {
 		RegisterLuaCommands(registry);
 		RegisterViewCommands(registry);
 		RegisterHdriCommands(registry);
+		RegisterBuildCommands(registry);
+		RegisterEditorUiCommands(registry);
 	}
 
 	namespace BuiltinCommands {
@@ -76,7 +78,7 @@ namespace Melaphyre {
 			entt::registry& registry = scene.GetRegistry();
 			const bool existed = info.Has(registry, entity.GetHandle());
 			info.Add(registry, entity.GetHandle());
-			std::optional<CommandError> applied = ValueJson::ApplyComponentValues(entity, info, values);
+			std::optional<CommandError> applied = ValueJson::ApplyComponentValues(entity, info, values, existed);
 			if (!existed)
 				scene.NotifyComponentAdded(entity, info.TypeID);
 			return applied;

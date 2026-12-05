@@ -58,12 +58,17 @@ namespace Melaphyre {
 		LuaError = 1401,
 		LuaTimeout = 1402,
 
+		BuildFailed = 1501,
+		BuildVerificationFailed = 1502,
+
 		NetworkError = 1601,
 		HttpError = 1602,
 		IntegrityError = 1603,
 
 		GpuUnavailable = 1701,
-		ViewUnavailable = 1702
+		ViewUnavailable = 1702,
+
+		PluginError = 1801
 	};
 
 	// "EntityNotFound"; "Unknown" for codes outside the table.

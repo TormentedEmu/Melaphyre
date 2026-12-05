@@ -5,6 +5,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
+#include "Melaphyre/Renderer/GraphicsResources.h"
 
 #include <imgui_impl_glfw.h>
 #include <nvrhi/utils.h>
@@ -141,7 +142,7 @@ namespace Melaphyre {
 		// DPI changes (the window moved to another monitor) restyle outside NewFrame()/Render().
 		auto* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
 		const float contentScale = ImGui_ImplGlfw_GetContentScaleForWindow(window);
-		if (contentScale > 0.0f && contentScale != m_ContentScale)
+		if (contentScale > 0.0f && (contentScale != m_ContentScale || m_StyleDirty))
 			ApplyStyle(contentScale);
 
 		ImGui_ImplGlfw_NewFrame();
@@ -176,6 +177,57 @@ namespace Melaphyre {
 		});
 		device.ExecuteCommandList(m_CommandList);
 		m_Renderer->EndFrame();
+	}
+
+	Result<ImGuiFrameCapture> ImGuiLayer::CaptureLastFrame()
+	{
+		MP_PROFILE_FUNCTION();
+
+		if (!m_Active || !m_Device || !m_Renderer)
+			return Error("the UI is not running");
+		ImGui::SetCurrentContext(m_Context);
+		ImDrawData* drawData = ImGui::GetDrawData();
+		if (!drawData || !drawData->Valid)
+			return Error("no frame was drawn yet");
+		const float width = drawData->DisplaySize.x * drawData->FramebufferScale.x;
+		const float height = drawData->DisplaySize.y * drawData->FramebufferScale.y;
+		if (!(width >= 1.0f && height >= 1.0f) || width > 16384.0f || height > 16384.0f)
+			return Error("the window has no drawable area (minimized?)");
+
+		GraphicsDevice& device = *m_Device;
+		const uint32_t pixelWidth = static_cast<uint32_t>(width);
+		const uint32_t pixelHeight = static_cast<uint32_t>(height);
+		nvrhi::TextureHandle target = device.CreateTexture(GraphicsResources::RenderTarget("ImGui Frame Capture", pixelWidth, pixelHeight, nvrhi::Format::RGBA8_UNORM));
+		if (!target)
+			return Error("the capture image could not be created");
+		// The previous frame may still be reading the UI's vertex buffers that RenderDrawData rewrites.
+		device.WaitIdle();
+		nvrhi::FramebufferHandle framebuffer;
+		RunGpuWork(device, "ImGuiLayer::CaptureLastFrame", [&]() {
+			framebuffer = device.GetDevice()->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(target));
+			m_CommandList->open();
+			const glm::vec4& color = m_Specification.ClearColor;
+			m_CommandList->clearTextureFloat(target, nvrhi::AllSubresources, nvrhi::Color(color.r, color.g, color.b, 1.0f));
+			m_Renderer->RenderDrawData(drawData, m_CommandList, framebuffer);
+			m_CommandList->close();
+		});
+		if (!framebuffer)
+			return Error("the GPU device is lost");
+		device.ExecuteCommandList(m_CommandList);
+
+		std::optional<TextureReadback> readback = device.ReadbackTexture(target);
+		if (!readback)
+			return Error("the GPU readback failed (see the log)");
+		Result<std::vector<uint8_t>> pixels = readback->ToRGBA8();
+		if (pixels.IsError())
+			return Error(pixels.GetError());
+		ImGuiFrameCapture capture;
+		capture.Width = pixelWidth;
+		capture.Height = pixelHeight;
+		capture.Pixels = std::move(*pixels);
+		for (size_t i = 3; i < capture.Pixels.size(); i += 4)
+			capture.Pixels[i] = 255; // the UI is opaque on screen
+		return capture;
 	}
 
 	void ImGuiLayer::LoadFonts()
@@ -225,6 +277,10 @@ namespace Melaphyre {
 
 		ImFontConfig config;
 		config.FontDataOwnedByAtlas = false;
+		// Text fonts may have glyphs in the icon range (Inter has 745 in the Private Use Area): icons
+		// always come from the icon font.
+		if (m_IconFontData)
+			config.GlyphExcludeRanges = m_IconRanges.data();
 		ImFont* font = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data->Data(), static_cast<int>(data->Size()), 0.0f, &config);
 		if (!font)
 		{
@@ -252,14 +308,41 @@ namespace Melaphyre {
 			MP_CORE_ERROR("'{}' is not a usable icon font", m_Specification.IconFont);
 	}
 
+	ImFont* ImGuiLayer::AddFontWithIcons(const std::filesystem::path& path)
+	{
+		if (!m_Context)
+			return nullptr;
+		ImGui::SetCurrentContext(m_Context);
+		ImFont* font = AddFont(path);
+		if (font)
+			MergeIconFont();
+		return font;
+	}
+
+	void ImGuiLayer::SetStyleProvider(StyleProvider provider)
+	{
+		m_StyleProvider = std::move(provider);
+		if (m_Context && m_ContentScale > 0.0f)
+		{
+			ImGui::SetCurrentContext(m_Context);
+			ApplyStyle(m_ContentScale);
+		}
+	}
+
 	void ImGuiLayer::ApplyStyle(float contentScale)
 	{
-		// ScaleAllSizes() is lossy, so every change starts again from the unscaled base style.
 		ImGuiStyle& style = ImGui::GetStyle();
+		m_ContentScale = contentScale;
+		m_StyleDirty = false;
+		if (m_StyleProvider)
+		{
+			style = m_StyleProvider(contentScale);
+			return;
+		}
+		// ScaleAllSizes() is lossy, so every change starts again from the unscaled base style.
 		style = m_BaseStyle;
 		style.ScaleAllSizes(contentScale);
 		style.FontScaleDpi = contentScale;
-		m_ContentScale = contentScale;
 	}
 
 }

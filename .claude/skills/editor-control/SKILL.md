@@ -66,6 +66,7 @@ entity.create {"name": "Crate", "preset": "Cube", "position": [0, 5, 0], "compon
 component.set {"entities": ["Crate"], "component": "BoxCollider", "values": {"Restitution": 0.6}}
 component.setField {"entities": ["Crate"], "component": "Transform", "field": "Translation/1", "value": 3}
 entity.setParent {"entities": ["Crate"], "parent": "/Level"}
+entity.setParent {"entities": ["A", "B"], "parent": null, "siblingIndex": 0}   // a block, in this order, before the first root that stays
 material.create {"path": "Assets/Materials/Wood.mat", "values": {"BaseColor": "#8B5A2B", "Roughness": 0.8}}
 material.assign {"entities": ["Crate"], "material": "Assets/Materials/Wood.mat"}
 prefab.create {"entity": "Crate", "path": "Assets/Prefabs/Crate.prefab"}
@@ -81,6 +82,7 @@ asset.write {"path": "Assets/Scripts/Spinner.lua", "content": "local Spinner = {
 lua.check {"script": "Assets/Scripts/Spinner.lua"}          // syntax, load errors, declared properties
 lua.attach {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "properties": {"speed": 45}}
 lua.setProperty {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "property": "speed", "value": 180}
+// a script attached twice: "index" picks the entry (0-based, among the entity's Scripts) for lua.setProperty and lua.detach
 lua.exec {"code": "return #Scene.GetRootEntities()"}       // edit-mode Lua (undoable); results come back as JSON
 ```
 
@@ -130,13 +132,36 @@ play.stop                                       // the edit scene is exactly as 
 - Script errors do not stop the game: they are logged with file:line and a traceback; read them with
   `log.read {"levels": ["error"]}` after each run.
 
-## 6. Screenshots
+## 6. Screenshots and the views
 
-`view.screenshot {"view": "game", "width": 960, "height": 540}` returns a PNG (an image for MCP
-clients); `{"path": "Screenshots/shot.png", "returnData": false}` writes a file;
-`view.setCamera {"position": [...], "lookAt": [...]}` moves the Scene-view camera. They need the scene
-renderer: until it is integrated, `editor.info.viewport.available` is false and they fail with
-`ViewUnavailable`. Verify with entity state and logs instead.
+```jsonc
+view.screenshot {"view": "game", "width": 960, "height": 540}      // the primary camera (edit mode too)
+view.screenshot {"view": "scene", "path": "Screenshots/scene.png", "returnData": false}
+view.setCamera {"position": [6, 4, 6], "lookAt": [0, 1, 0]}       // the Scene view's editor camera
+view.frame {"entities": ["Player"]}                                // fit entities (default: the selection)
+view.setOptions {"grid": false, "shading": "unlit"}                // Scene view overlays; {} reads them
+view.setGameResolution {"width": 1280, "height": 720}              // or {"aspect": "16:9"}; Screen.width/height
+view.pick {"view": "game", "x": 480, "y": 270}                     // the entity under a pixel
+editor.screenshot {"path": "Screenshots/editor.png"}               // the whole editor window (windowed only)
+```
+
+- `view.screenshot` returns a PNG (an image for MCP clients); `path` writes a file (project-relative or
+  absolute). Game captures default to the Game view size (`view.setGameResolution`); a scene without an
+  active primary camera fails with a hint. Scene captures use the editor camera and, with
+  `overlays: true`, the grid, icons, selection outline and the toggles of `view.setOptions` (camera
+  frustums and light ranges for the selection). Shading: `lit`, `unlit`, `litWireframe`, `normals`,
+  `ambientOcclusion`, `roughness`, `metallic`, `cascades`.
+- The views need the scene renderer: a headless editor has it when a GPU exists
+  (`editor.info.viewport.available`); otherwise these commands fail with `ViewUnavailable`.
+- `editor.screenshot` captures the windowed editor's UI as drawn in the last frame (menus, panels,
+  popups): use it to check the UI itself. Headless editors answer `ViewUnavailable`.
+- The windowed editor also takes `editor.openWindow {"window": "Inspector"}` (Scene, Game, Hierarchy,
+  Inspector, Project, Console, Lighting, ProjectSettings, Build, PolyHaven, Preferences, UndoHistory,
+  Shortcuts) and `editor.setLayout {"name": "Default"}` (Default, Tall, Wide, 2 by 3); `editor.notify`
+  shows a toast there. Everything the person at the editor does is a command too, so `editor.history`
+  shows their edits next to yours (each entry's `source` says `ui` or `remote`; the Undo History window
+  marks remote ones with a robot icon). The status bar's robot toggle pauses remote control: every
+  request except `editor.info` then fails with `Busy` (`data.reason` says why); wait and retry.
 
 ## 7. Errors and fixes
 
@@ -154,6 +179,15 @@ Errors carry `data.name` and usually `data.hint` (MCP: `isError` with the text).
 | `NoProject` | `project.open` / `project.create` |
 | `LuaError` | `data.line` and the message; fix the script, `lua.check` again |
 | `Locked` | another editor has the project: use it (the CLI connects automatically) or quit it |
+
+Export: `build.export {"outputDir": "D:/Builds/MyGame"}` (absolute, outside the project; missing,
+empty or an earlier export) copies the runtime, resources, assets and plugins and runs the game headless
+(`verify`, `verifyFrames`); a failing run is `BuildVerificationFailed` with the game's log in
+`data.log`. `build.run {"wait": true, "args": ["--test", "--headless"]}` runs the last export (only
+exported games run). Save the scene before exporting.
+
+C# plugin commands appear as `plugin.<plugin>.<action>` (`editor.commands`; MCP `editor_call`), with
+their own parameter schema and one undo step each.
 
 Undo: `editor.undo {steps}` / `editor.redo` (play mode has its own history, discarded at stop);
 `editor.history` lists entries.

@@ -22,6 +22,18 @@ namespace Melaphyre {
 			return error ? path.lexically_normal() : canonical;
 		}
 
+		// A method name as the status bar lists it: clients choose the names, so they are cut (at a
+		// UTF-8 character boundary) instead of being kept at any length.
+		std::string ShortenMethodName(const std::string& method)
+		{
+			if (method.size() <= EditorRemote::MaxRecentCommandLength)
+				return method;
+			size_t length = EditorRemote::MaxRecentCommandLength;
+			while (length > 0 && (static_cast<unsigned char>(method[length]) & 0xC0) == 0x80)
+				length--;
+			return method.substr(0, length);
+		}
+
 	}
 
 	EditorRemote::EditorRemote(CommandRegistry& registry, EditorContext& editor)
@@ -169,7 +181,16 @@ namespace Melaphyre {
 			return;
 		CommandOptions options;
 		options.Source = CommandSource::Remote;
-		m_Server.Pump([this, &options](const RpcRequest& request) { return m_Registry.Execute(request.Method, request.Params, options); }, budget);
+		auto execute = [this, &options](const RpcRequest& request) -> CommandResult {
+			if (m_Paused && request.Method != "editor.info")
+				return CommandError::Make(ErrorCode::Busy, "Remote control is paused by the user", "Ask the person at the editor to resume remote control (status bar).").WithData("reason", "Remote control paused by the user");
+			m_RecentCommands.push_back(ShortenMethodName(request.Method));
+			while (m_RecentCommands.size() > MaxRecentCommands)
+				m_RecentCommands.pop_front();
+			m_CommandCount++;
+			return m_Registry.Execute(request.Method, request.Params, options);
+		};
+		m_Server.Pump(execute, budget);
 	}
 
 }

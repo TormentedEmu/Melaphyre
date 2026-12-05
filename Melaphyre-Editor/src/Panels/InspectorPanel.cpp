@@ -1,0 +1,1054 @@
+#include "InspectorPanel.h"
+
+#include "Commands/CommandRegistry.h"
+#include "Commands/MaterialJson.h"
+#include "Commands/ValueJson.h"
+#include "Editor/EditorContext.h"
+#include "Panels/Models/InspectorModel.h"
+#include "Panels/Models/ProjectBrowserModel.h"
+#include "Thumbnails/ThumbnailCache.h"
+#include "UI/DragDropPayloads.h"
+#include "UI/EditorUI.h"
+#include "UI/Icons.h"
+#include "UI/Theme.h"
+#include "UI/Widgets.h"
+
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/AssetPath.h"
+#include "Melaphyre/Asset/Material.h"
+#include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/ScriptDefinitionCache.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
+
+#include <imgui_internal.h>
+#include <imgui_stdlib.h>
+#include <spdlog/fmt/fmt.h>
+
+#include <algorithm>
+#include <cfloat>
+#include <charconv>
+#include <initializer_list>
+#include <system_error>
+
+namespace Melaphyre {
+
+	namespace {
+
+		// Clipboard text longer than this is not parsed as component values.
+		constexpr size_t MaxClipboardBytes = 4 * 1024 * 1024;
+
+		// An ImGui ID for a 64-bit key (a target key, an asset handle).
+		int ToImGuiId(uint64_t key)
+		{
+			return static_cast<int>(static_cast<uint32_t>(key ^ (key >> 32)));
+		}
+
+		// The key of a test rectangle: FNV-1a over "a/b/c" without building the string.
+		uint64_t PathKey(std::initializer_list<std::string_view> parts)
+		{
+			uint64_t key = Hash::FNV1a64OffsetBasis;
+			bool first = true;
+			for (std::string_view part : parts)
+			{
+				if (!first)
+					key = Hash::FNV1a64("/", key);
+				key = Hash::FNV1a64(part, key);
+				first = false;
+			}
+			return key;
+		}
+
+		// The clipboard as copied component values, or nothing.
+		std::optional<Json> ReadComponentClipboard()
+		{
+			const char* text = ImGui::GetClipboardText();
+			if (!text)
+				return std::nullopt;
+			const std::string_view clipboard(text);
+			if (clipboard.empty() || clipboard.size() > MaxClipboardBytes)
+				return std::nullopt;
+			Result<Json> parsed = JsonUtils::Parse(clipboard);
+			if (!parsed.IsOk() || !parsed->is_object() || !JsonUtils::GetString(*parsed, "component") || !parsed->contains("values"))
+				return std::nullopt;
+			return std::move(parsed).GetValue();
+		}
+
+		const char* ComponentIcon(std::string_view name)
+		{
+			if (name == "Transform")
+				return Icons::Move;
+			if (name == "Camera")
+				return Icons::Camera;
+			if (name == "Light")
+				return Icons::Light;
+			if (name == "MeshRenderer")
+				return Icons::Mesh;
+			if (name == "SkyLight")
+				return Icons::Sky;
+			if (name == "PostProcess")
+				return Icons::PostProcess;
+			if (name == "AudioSource" || name == "AudioListener")
+				return Icons::Audio;
+			if (name == "Script")
+				return Icons::Script;
+			if (name == "TextRenderer")
+				return Icons::Text;
+			if (name == "Rigidbody" || name.ends_with("Collider") || name == "CharacterController")
+				return Icons::Physics;
+			return Icons::Component;
+		}
+
+		bool IsStructural(const ComponentInfo& info)
+		{
+			return info.Name == "ID" || info.Name == "Relationship" || info.Name == "EntityInfo";
+		}
+
+		std::string FieldPointer(std::string_view field, const FieldEdit& edit)
+		{
+			return edit.Pointer.empty() ? std::string(field) : fmt::format("{}/{}", field, edit.Pointer);
+		}
+
+		// A held-back material drag value as the field shows it until it is sent (drags edit numbers,
+		// vectors and colours); a drag must continue from its last value, not from the material's.
+		std::optional<Value> HeldValue(const FieldInfo& field, const Json& json)
+		{
+			if (field.Type == ValueType::Float && json.is_number())
+				return Value::Float(json.get<double>());
+			if (field.Type == ValueType::Int && json.is_number_integer())
+				return Value::Int(json.get<int64_t>());
+			size_t components = 0;
+			switch (field.Type)
+			{
+				case ValueType::Vec2: components = 2; break;
+				case ValueType::Vec3:
+				case ValueType::Color3: components = 3; break;
+				case ValueType::Vec4:
+				case ValueType::Color4: components = 4; break;
+				default: return std::nullopt;
+			}
+			if (!json.is_array() || json.size() != components)
+				return std::nullopt;
+			glm::vec4 vector(0.0f);
+			for (size_t i = 0; i < components; i++)
+			{
+				if (!json[i].is_number())
+					return std::nullopt;
+				vector[static_cast<glm::length_t>(i)] = json[i].get<float>();
+			}
+			switch (field.Type)
+			{
+				case ValueType::Vec2: return Value::Vec2(glm::vec2(vector));
+				case ValueType::Vec3: return Value::Vec3(glm::vec3(vector));
+				case ValueType::Color3: return Value::Color3(glm::vec3(vector));
+				case ValueType::Vec4: return Value::Vec4(vector);
+				default: return Value::Color4(vector);
+			}
+		}
+
+	}
+
+	InspectorPanel::InspectorPanel(EditorUI& ui)
+		: EditorPanel(ui, "Inspector", "Inspector", Icons::Inspector), m_Fields(ui)
+	{
+	}
+
+	Json InspectorPanel::EntityIds(std::span<const Entity> entities) const
+	{
+		Json ids = Json::array();
+		for (const Entity& entity : entities)
+			ids.push_back(std::to_string(static_cast<uint64_t>(entity.GetUUID())));
+		return ids;
+	}
+
+	std::optional<std::pair<ImVec2, ImVec2>> InspectorPanel::GetRowRect(std::string_view path) const
+	{
+		const auto it = m_RowRects.find(Hash::FNV1a64(path));
+		if (it == m_RowRects.end() || it->second.Frame != m_RectFrame)
+			return std::nullopt;
+		return std::pair<ImVec2, ImVec2>(it->second.Min, it->second.Max);
+	}
+
+	void InspectorPanel::RecordRect(uint64_t key, const std::pair<ImVec2, ImVec2>& rect)
+	{
+		m_RowRects[key] = RowRect{ rect.first, rect.second, m_RectFrame };
+	}
+
+	void InspectorPanel::RecordItemRect(uint64_t key)
+	{
+		RecordRect(key, { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() });
+	}
+
+	void InspectorPanel::OnDraw()
+	{
+		m_RectFrame = ImGui::GetFrameCount();
+		m_MaterialDrawn = 0;
+		DrawContents();
+		// Drags whose widget went away (the selection changed) end here; held-back material edits of
+		// finished gestures are sent.
+		m_Fields.EndFrame();
+		FlushMaterialEdit(false);
+	}
+
+	void InspectorPanel::OnNotDrawn()
+	{
+		FlushMaterialEdit(true);
+		m_Fields.EndFrame();
+	}
+
+	void InspectorPanel::DrawContents()
+	{
+		EditorContext& editor = GetUI().GetEditor();
+		const SelectionState& selection = editor.GetSelection().Get();
+		// The lock keeps the inspected entities while the selection changes.
+		if (m_Locked)
+		{
+			std::erase_if(m_LockedEntities, [&editor](UUID id) { return !editor.GetActiveScene().GetEntityByUUID(id); });
+			if (m_LockedEntities.empty())
+				m_Locked = false;
+		}
+
+		// Lock and mode buttons at the top right.
+		const float buttons = ImGui::GetFrameHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+		const ImVec2 start = ImGui::GetCursorPos();
+		ImGui::SetCursorPos(ImVec2(start.x + ImGui::GetContentRegionAvail().x - buttons, start.y));
+		if (Widgets::IconButton("lock", m_Locked ? Icons::Lock : Icons::Unlock, m_Locked, m_Locked ? "Unlock the Inspector" : "Lock the Inspector to this selection"))
+		{
+			m_Locked = !m_Locked && selection.Kind == SelectionKind::Entities;
+			m_LockedEntities = m_Locked ? selection.Entities : std::vector<UUID>();
+		}
+		ImGui::SameLine();
+		if (Widgets::IconButton("menu", Icons::More, false, "Inspector options"))
+			ImGui::OpenPopup("InspectorMenu");
+		if (ImGui::BeginPopup("InspectorMenu"))
+		{
+			if (ImGui::MenuItem("Normal", nullptr, !m_DebugMode))
+				m_DebugMode = false;
+			if (ImGui::MenuItem("Debug", nullptr, m_DebugMode))
+				m_DebugMode = true;
+			ImGui::EndPopup();
+		}
+		ImGui::SetCursorPos(start);
+
+		if (m_Locked)
+			DrawEntities(m_LockedEntities);
+		else if (selection.Kind == SelectionKind::Entities && !selection.Entities.empty())
+			DrawEntities(selection.Entities);
+		else if (selection.Kind == SelectionKind::Assets && !selection.Assets.empty())
+			DrawAsset(selection.Assets.back());
+		else
+		{
+			ImGui::Dummy(ImVec2(0.0f, ImGui::GetFrameHeight()));
+			Widgets::EmptyState(Icons::Inspector, "Nothing selected", "Select an entity or an asset to inspect it");
+		}
+	}
+
+	void InspectorPanel::DrawEntities(const std::vector<UUID>& ids)
+	{
+		Scene& scene = GetUI().GetEditor().GetActiveScene();
+		std::vector<Entity> entities;
+		for (UUID id : ids)
+		{
+			if (Entity entity = scene.GetEntityByUUID(id))
+				entities.push_back(entity);
+		}
+		if (entities.empty())
+		{
+			Widgets::EmptyState(Icons::Inspector, "Nothing selected");
+			return;
+		}
+		// Widget state belongs to the inspected entities: when the selection changes, text typed for the
+		// old ones is not applied to the new ones (ImGui applies a deactivated field's text to the next
+		// item with its ID) and a drag never joins another entity's merge session.
+		ImGui::PushID(ToImGuiId(InspectorModel::GetTargetKey(ids)));
+		DrawHeader(entities);
+
+		const entt::registry& registry = scene.GetRegistry();
+		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		{
+			if (IsStructural(*info) || info->Name == "WorldTransform")
+				continue;
+			if (info->HasFlag(ComponentFlags::Hidden) && !m_DebugMode)
+				continue;
+			const bool common = std::all_of(entities.begin(), entities.end(), [&](const Entity& entity) { return info->Has(registry, entity.GetHandle()); });
+			if (!common)
+				continue;
+			if (info->Name == "Script")
+			{
+				if (entities.size() == 1)
+					DrawScripts(entities.front());
+				continue;
+			}
+			DrawComponent(*info, entities);
+		}
+
+		ImGui::Spacing();
+		DrawAddComponent(entities);
+
+		// Dropping a script on the empty area attaches it.
+		const ImVec2 rest = ImGui::GetContentRegionAvail();
+		ImGui::Dummy(ImVec2(rest.x, std::max(rest.y, 40.0f)));
+		if (ImGui::BeginDragDropTarget())
+		{
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets))
+			{
+				if (std::optional<std::vector<UUID>> assets = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize)))
+				{
+					for (UUID asset : *assets)
+					{
+						if (AssetManager::GetAssetType(asset) == AssetType::LuaScript)
+							GetUI().Enqueue("lua.attach", Json{ { "entities", EntityIds(entities) }, { "script", std::to_string(static_cast<uint64_t>(asset)) } });
+						else if (AssetManager::GetAssetType(asset) == AssetType::Material)
+							GetUI().Enqueue("material.assign", Json{ { "entities", EntityIds(entities) }, { "material", std::to_string(static_cast<uint64_t>(asset)) } });
+					}
+				}
+			}
+			ImGui::EndDragDropTarget();
+		}
+		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawHeader(std::span<const Entity> entities)
+	{
+		EditorContext& editor = GetUI().GetEditor();
+		const Entity& first = entities.front();
+		const EntityInfoComponent& info = first.GetComponent<EntityInfoComponent>();
+		const bool multiple = entities.size() > 1;
+
+		// Active checkbox and name.
+		bool active = info.Active;
+		const bool mixedActive = std::any_of(entities.begin(), entities.end(), [&](const Entity& entity) { return entity.IsActive() != active; });
+		if (mixedActive)
+			ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
+		if (ImGui::Checkbox("##active", &active))
+			GetUI().Enqueue("entity.setActive", Json{ { "entities", EntityIds(entities) }, { "active", active } });
+		if (mixedActive)
+			ImGui::PopItemFlag();
+		ImGui::SetItemTooltip("Active");
+		ImGui::SameLine();
+		ImGui::PushStyleColor(ImGuiCol_Text, first.HasComponent<PrefabInstanceComponent>() ? Theme::PrefabText : Theme::Text);
+		ImGui::TextUnformatted(Icons::Entity);
+		ImGui::PopStyleColor();
+		ImGui::SameLine();
+		const float buttons = ImGui::GetFrameHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttons);
+		if (multiple)
+		{
+			ImGui::BeginDisabled();
+			std::string label = fmt::format("{} Entities", entities.size());
+			ImGui::InputText("##name", &label, ImGuiInputTextFlags_ReadOnly);
+			ImGui::EndDisabled();
+		}
+		else
+		{
+			m_NameBuffer = info.Name;
+			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+			ImGui::PushFont(GetUI().GetFonts().SemiBold, 0.0f);
+			if (ImGui::InputText("##name", &m_NameBuffer) && !m_NameBuffer.empty() && m_NameBuffer != info.Name)
+				GetUI().Enqueue("entity.rename", Json{ { "entity", std::to_string(static_cast<uint64_t>(first.GetUUID())) }, { "name", m_NameBuffer } });
+			RecordItemRect(PathKey({ "Name" }));
+			ImGui::PopFont();
+			ImGui::PopItemFlag();
+		}
+
+		// Tag and layer.
+		const Ref<Project>& project = editor.GetProject();
+		const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextDisabled("Tag");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(half - ImGui::CalcTextSize("Tag").x - ImGui::GetStyle().ItemSpacing.x);
+		const bool mixedTag = std::any_of(entities.begin(), entities.end(), [&](const Entity& entity) { return entity.GetComponent<EntityInfoComponent>().Tag != info.Tag; });
+		if (ImGui::BeginCombo("##tag", mixedTag ? "-" : info.Tag.c_str()))
+		{
+			std::vector<std::string> tags = project ? project->GetSettings().Tags : std::vector<std::string>();
+			if (std::find(tags.begin(), tags.end(), "Untagged") == tags.end())
+				tags.insert(tags.begin(), "Untagged");
+			for (const std::string& tag : tags)
+			{
+				if (ImGui::Selectable(tag.c_str(), !mixedTag && tag == info.Tag))
+					GetUI().Enqueue("entity.setTag", Json{ { "entities", EntityIds(entities) }, { "tag", tag } });
+			}
+			ImGui::Separator();
+			if (ImGui::Selectable("Add Tag..."))
+				GetUI().ShowWindow("ProjectSettings");
+			ImGui::EndCombo();
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled("Layer");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		const bool mixedLayer = std::any_of(entities.begin(), entities.end(), [&](const Entity& entity) { return entity.GetComponent<EntityInfoComponent>().Layer != info.Layer; });
+		auto layerName = [&project](uint32_t layer) {
+			const std::string name = project && layer < project->GetSettings().Physics.LayerNames.size() ? project->GetSettings().Physics.LayerNames[layer] : std::string();
+			if (layer == 0)
+				return std::string("0: Default");
+			return name.empty() ? fmt::format("{}:", layer) : fmt::format("{}: {}", layer, name);
+		};
+		if (ImGui::BeginCombo("##layer", mixedLayer ? "-" : layerName(info.Layer).c_str()))
+		{
+			for (uint32_t layer = 0; layer < 32; layer++)
+			{
+				const bool named = layer == 0 || (project && !project->GetSettings().Physics.LayerNames[layer].empty());
+				if (!named && layer != info.Layer)
+					continue;
+				if (ImGui::Selectable(layerName(layer).c_str(), !mixedLayer && layer == info.Layer))
+					GetUI().Enqueue("entity.setLayer", Json{ { "entities", EntityIds(entities) }, { "layer", layer } });
+			}
+			ImGui::Separator();
+			if (ImGui::Selectable("Add Layer..."))
+				GetUI().ShowWindow("ProjectSettings");
+			ImGui::EndCombo();
+		}
+
+		// Prefab instance row.
+		if (!multiple)
+		{
+			if (const PrefabInstanceComponent* prefab = first.TryGetComponent<PrefabInstanceComponent>())
+			{
+				const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(prefab->Prefab);
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextColored(Theme::PrefabText, "%s Prefab: %s", Icons::Prefab, metadata ? metadata->Name.c_str() : "(missing)");
+				const std::string instance = std::to_string(static_cast<uint64_t>(first.GetUUID()));
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Select") && metadata)
+					GetUI().SelectAssets({ prefab->Prefab });
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Revert"))
+					GetUI().Enqueue("prefab.revert", Json{ { "instance", instance } });
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Apply"))
+					GetUI().Enqueue("prefab.apply", Json{ { "instance", instance } });
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Unpack"))
+					GetUI().Enqueue("prefab.unpack", Json{ { "instance", instance } });
+			}
+		}
+		ImGui::Spacing();
+	}
+
+	bool InspectorPanel::ComponentHeader(const ComponentInfo& info, std::span<const Entity> entities, const char* icon)
+	{
+		ImGui::PushStyleColor(ImGuiCol_Header, Theme::HeaderBg);
+		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Theme::HeaderHoverBg);
+		ImGui::PushStyleColor(ImGuiCol_HeaderActive, Theme::HeaderHoverBg);
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 4.0f * ImGui::GetStyle().FontScaleDpi));
+		ImGui::PushFont(GetUI().GetFonts().SemiBold, 0.0f);
+		const std::string label = fmt::format("{}  {}###{}", icon, info.DisplayName.empty() ? info.Name : info.DisplayName, info.Name);
+		// Collapsed or open per component type, whatever entity is inspected (the widget IDs are scoped to
+		// the inspected entities, the open state is not).
+		ImGui::SetNextItemStorageID(ImHashStr(fmt::format("Inspector/Component/{}", info.Name).c_str()));
+		const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+		ImGui::PopFont();
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor(3);
+		const bool contextRequested = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+
+		// The menu button at the right of the header.
+		const ImVec2 headerMax = ImGui::GetItemRectMax();
+		const ImVec2 headerMin = ImGui::GetItemRectMin();
+		const float buttonSize = headerMax.y - headerMin.y;
+		ImGui::SetCursorScreenPos(ImVec2(headerMax.x - buttonSize, headerMin.y));
+		ImGui::PushID(info.Name.c_str());
+		if (Widgets::IconButton("menu", Icons::More, false, "Component options", ImVec2(buttonSize, buttonSize)) || contextRequested)
+			ImGui::OpenPopup("ComponentMenu");
+		if (ImGui::BeginPopup("ComponentMenu"))
+		{
+			// Read once per menu: parsing the clipboard every frame is slow for large clipboards.
+			if (ImGui::IsWindowAppearing())
+				m_ComponentClipboard = ReadComponentClipboard();
+			// Hidden components (debug mode) are shown read-only.
+			const bool readOnly = info.HasFlag(ComponentFlags::Hidden);
+			const Json ids = EntityIds(entities);
+			if (ImGui::MenuItem("Reset", nullptr, false, !readOnly))
+				GetUI().Enqueue("component.reset", Json{ { "entities", ids }, { "component", info.Name } });
+			const bool removable = !info.HasFlag(ComponentFlags::Required) && !readOnly;
+			if (ImGui::MenuItem("Remove Component", nullptr, false, removable))
+				GetUI().Enqueue("component.remove", Json{ { "entities", ids }, { "component", info.Name } });
+			if (!removable)
+				ImGui::SetItemTooltip("Every entity has a %s", info.DisplayName.c_str());
+			ImGui::Separator();
+			if (ImGui::MenuItem("Copy Component"))
+			{
+				const CommandResult values = GetUI().Execute("component.get", Json{ { "entity", ids[0] }, { "component", info.Name } });
+				if (values.IsOk())
+				{
+					Json copied = Json{ { "component", info.Name }, { "values", values.GetValue().value("values", Json::object()) } };
+					ImGui::SetClipboardText(JsonUtils::Dump(copied).c_str());
+					m_ComponentClipboard = std::move(copied);
+				}
+			}
+			const bool canPaste = !readOnly && m_ComponentClipboard && JsonUtils::GetString(*m_ComponentClipboard, "component") == info.Name;
+			if (ImGui::MenuItem("Paste Component Values", nullptr, false, canPaste) && canPaste)
+				GetUI().Enqueue("component.set", Json{ { "entities", ids }, { "component", info.Name }, { "values", (*m_ComponentClipboard)["values"] } });
+			ImGui::EndPopup();
+		}
+		ImGui::PopID();
+		ImGui::SetCursorScreenPos(ImVec2(headerMin.x, headerMax.y + ImGui::GetStyle().ItemSpacing.y));
+		return open;
+	}
+
+	void InspectorPanel::SubmitFieldEdit(const ComponentInfo& info, std::string_view field, std::span<const Entity> entities, const FieldEdit& edit)
+	{
+		GetUI().Enqueue("component.setField", Json{ { "entities", EntityIds(entities) }, { "component", info.Name }, { "field", FieldPointer(field, edit) }, { "value", edit.Value } }, edit.MergeKey);
+	}
+
+	void InspectorPanel::DrawComponent(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		if (!ComponentHeader(info, entities, ComponentIcon(info.Name)))
+			return;
+		const bool readOnly = info.HasFlag(ComponentFlags::Hidden);
+		const bool playing = GetUI().GetEditor().IsPlaying();
+		const entt::registry& registry = GetUI().GetEditor().GetActiveScene().GetRegistry();
+		ImGui::PushID(info.Name.c_str());
+		if (Widgets::BeginProperties("fields"))
+		{
+			for (const FieldInfo& field : info.Fields)
+			{
+				if (field.HasFlag(FieldFlags::Hidden) || (field.HasFlag(FieldFlags::RuntimeOnly) && !playing))
+					continue;
+				std::vector<Value> values;
+				values.reserve(entities.size());
+				for (const Entity& entity : entities)
+					values.push_back(field.Get(info.GetConst(registry, entity.GetHandle())));
+				const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, values, readOnly || field.HasFlag(FieldFlags::RuntimeOnly));
+				RecordRect(PathKey({ info.Name, field.Name }), m_Fields.GetLastRowRect());
+				if (edit)
+					SubmitFieldEdit(info, field.Name, entities, *edit);
+			}
+			Widgets::EndProperties();
+		}
+		ImGui::PopID();
+		ImGui::Spacing();
+	}
+
+	void InspectorPanel::DrawScripts(const Entity& entity)
+	{
+		const ScriptComponent& scripts = entity.GetComponent<ScriptComponent>();
+		const std::string id = std::to_string(static_cast<uint64_t>(entity.GetUUID()));
+		for (size_t index = 0; index < scripts.Scripts.size(); index++)
+		{
+			const ScriptEntry& entry = scripts.Scripts[index];
+			ImGui::PushID(static_cast<int>(index));
+			const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(entry.Script);
+			const std::string name = metadata ? AssetPath::GetStem(metadata->Path) : fmt::format("Missing script {}", static_cast<uint64_t>(entry.Script));
+			const std::string scriptRef = std::to_string(static_cast<uint64_t>(entry.Script));
+
+			ImGui::PushStyleColor(ImGuiCol_Header, Theme::HeaderBg);
+			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Theme::HeaderHoverBg);
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 4.0f * ImGui::GetStyle().FontScaleDpi));
+			ImGui::PushFont(GetUI().GetFonts().SemiBold, 0.0f);
+			ImGui::SetNextItemStorageID(ImHashStr(fmt::format("Inspector/Script/{}", scriptRef).c_str()));
+			const bool open = ImGui::TreeNodeEx(fmt::format("{}  {} (Script)###script", Icons::Script, name).c_str(), ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+			ImGui::PopFont();
+			ImGui::PopStyleVar();
+			ImGui::PopStyleColor(2);
+			const ImVec2 headerMin = ImGui::GetItemRectMin();
+			const ImVec2 headerMax = ImGui::GetItemRectMax();
+			const float buttonSize = headerMax.y - headerMin.y;
+			// Enabled toggle and menu on the header.
+			ImGui::SetCursorScreenPos(ImVec2(headerMax.x - buttonSize * 2.0f - 4.0f, headerMin.y + (buttonSize - ImGui::GetFrameHeight()) * 0.5f));
+			bool enabled = entry.Enabled;
+			if (ImGui::Checkbox("##enabled", &enabled))
+				GetUI().Enqueue("component.setField", Json{ { "entities", Json::array({ id }) }, { "component", "Script" }, { "field", fmt::format("Scripts/{}/Enabled", index) }, { "value", enabled } });
+			ImGui::SetItemTooltip("Enabled");
+			ImGui::SetCursorScreenPos(ImVec2(headerMax.x - buttonSize, headerMin.y));
+			if (Widgets::IconButton("menu", Icons::More, false, "Script options", ImVec2(buttonSize, buttonSize)))
+				ImGui::OpenPopup("ScriptMenu");
+			if (ImGui::BeginPopup("ScriptMenu"))
+			{
+				if (ImGui::MenuItem("Edit Script", nullptr, false, metadata.has_value()) && metadata && Project::GetActive())
+					GetUI().OpenScriptEditor(AssetPath::ToAbsolute(Project::GetActive()->GetProjectDirectory(), metadata->Path), 1);
+				// By index: the same script may be attached twice, and only this entry goes.
+				if (ImGui::MenuItem("Remove Script"))
+					GetUI().Enqueue("lua.detach", Json{ { "entities", Json::array({ id }) }, { "script", scriptRef }, { "index", index } });
+				ImGui::EndPopup();
+			}
+			ImGui::SetCursorScreenPos(ImVec2(headerMin.x, headerMax.y + ImGui::GetStyle().ItemSpacing.y));
+
+			if (open)
+			{
+				const ScriptClassInfo* script = metadata ? ScriptEngine::GetDefinitions().GetClass(entry.Script) : nullptr;
+				if (!metadata)
+				{
+					ImGui::TextColored(Theme::Warning, "%s The script asset is missing; its stored values are kept.", Icons::Warning);
+				}
+				else if (!script || script->LoadError)
+				{
+					ImGui::TextColored(Theme::Error, "%s %s", Icons::Error, script && script->LoadError ? script->LoadError->Message.c_str() : "The script could not be loaded (see the Console).");
+				}
+				else if (script->Schema.Properties.empty())
+				{
+					ImGui::TextDisabled("No properties");
+				}
+				else if (Widgets::BeginProperties("properties"))
+				{
+					char indexText[24] = {};
+					const std::to_chars_result printed = std::to_chars(indexText, indexText + sizeof(indexText), index);
+					const std::string_view indexKey(indexText, static_cast<size_t>(printed.ptr - indexText));
+					for (const ScriptPropertyInfo& property : script->Schema.Properties)
+					{
+						if (property.Hidden)
+							continue;
+						Value value = property.Default;
+						if (entry.Properties.GetType() == ValueType::Map)
+						{
+							for (const auto& [key, stored] : entry.Properties.GetMap())
+							{
+								if (key == property.Name)
+								{
+									if (Result<Value> coerced = ScriptPropertySchema::CoerceOverride(property, stored); coerced.IsOk())
+										value = *coerced;
+								}
+							}
+						}
+						const FieldInfo field = property.ToFieldInfo();
+						const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, std::span<const Value>(&value, 1), property.ReadOnly);
+						RecordRect(PathKey({ "Scripts", indexKey, property.Name }), m_Fields.GetLastRowRect());
+						if (!edit)
+							continue;
+						// Element edits (array properties) change the whole value, which lua.setProperty converts
+						// through the script's declaration.
+						Json current = ValueJson::ToWire(value, &field);
+						if (current.is_null() && field.Type == ValueType::Array)
+							current = Json::array();
+						if (std::optional<Json> whole = InspectorModel::ApplyPointerEdit(current, edit->Pointer, edit->Value))
+							GetUI().Enqueue("lua.setProperty", Json{ { "entities", Json::array({ id }) }, { "script", scriptRef }, { "index", index }, { "property", property.Name }, { "value", std::move(*whole) } }, edit->MergeKey);
+					}
+					Widgets::EndProperties();
+				}
+			}
+			ImGui::Spacing();
+			ImGui::PopID();
+		}
+	}
+
+	void InspectorPanel::DrawAddComponent(std::span<const Entity> entities)
+	{
+		const float width = std::min(ImGui::GetContentRegionAvail().x, 260.0f * ImGui::GetStyle().FontScaleDpi);
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - width) * 0.5f);
+		const bool requested = GetUI().ConsumeAddComponentRequest();
+		if (ImGui::Button(fmt::format("{}  Add Component", Icons::Add).c_str(), ImVec2(width, ImGui::GetFrameHeight() * 1.2f)) || requested)
+		{
+			m_AddComponentSearch.clear();
+			m_AddComponentCursor = 0;
+			ImGui::OpenPopup("AddComponent");
+		}
+		RecordItemRect(PathKey({ "AddComponent" }));
+		const ImVec2 buttonMin = ImGui::GetItemRectMin();
+		ImGui::SetNextWindowPos(ImVec2(buttonMin.x, ImGui::GetItemRectMax().y));
+		ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
+		if (!ImGui::BeginPopup("AddComponent"))
+			return;
+
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetKeyboardFocusHere();
+		if (Widgets::SearchField("search", m_AddComponentSearch, "Search components"))
+			m_AddComponentCursor = 0;
+
+		// Candidates: user-facing components some selected entity lacks. Scripts are assets (dropped on
+		// the Inspector or attached with lua.attach), not a component to add here.
+		const entt::registry& registry = GetUI().GetEditor().GetActiveScene().GetRegistry();
+		struct Candidate
+		{
+			const ComponentInfo* Info;
+			int Score;
+		};
+		std::vector<Candidate> candidates;
+		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		{
+			if (info->HasFlag(ComponentFlags::Hidden) || info->HasFlag(ComponentFlags::Required) || info->HasFlag(ComponentFlags::RuntimeOnly) || info->Name == "Script")
+				continue;
+			const bool someLack = std::any_of(entities.begin(), entities.end(), [&](const Entity& entity) { return !info->Has(registry, entity.GetHandle()); });
+			if (!someLack)
+				continue;
+			const int score = InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, m_AddComponentSearch);
+			if (score >= 0)
+				candidates.push_back({ info, score });
+		}
+		if (!m_AddComponentSearch.empty())
+			std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Score > b.Score; });
+
+		const int last = static_cast<int>(candidates.size()) - 1;
+		if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
+			m_AddComponentCursor++;
+		if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
+			m_AddComponentCursor--;
+		// The list shrinks while typing: keep the cursor on a candidate.
+		m_AddComponentCursor = std::max(std::min(m_AddComponentCursor, last), 0);
+		const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
+
+		const Json ids = EntityIds(entities);
+		auto add = [&](const ComponentInfo& info) {
+			GetUI().Enqueue("component.add", Json{ { "entities", ids }, { "component", info.Name }, { "ifMissing", true } });
+			ImGui::CloseCurrentPopup();
+		};
+		ImGui::BeginChild("list", ImVec2(0.0f, 300.0f * ImGui::GetStyle().FontScaleDpi));
+		std::string category;
+		for (int i = 0; i < static_cast<int>(candidates.size()); i++)
+		{
+			const ComponentInfo& info = *candidates[static_cast<size_t>(i)].Info;
+			if (m_AddComponentSearch.empty() && info.Category != category)
+			{
+				category = info.Category;
+				ImGui::SeparatorText(category.empty() ? "General" : category.c_str());
+			}
+			const bool highlighted = i == m_AddComponentCursor;
+			if (ImGui::Selectable(fmt::format("{}  {}", ComponentIcon(info.Name), info.DisplayName.empty() ? info.Name : info.DisplayName).c_str(), highlighted) || (enter && highlighted))
+				add(info);
+			if (highlighted && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
+				ImGui::SetScrollHereY();
+			if (!info.Description.empty())
+				ImGui::SetItemTooltip("%s", info.Description.c_str());
+		}
+		if (candidates.empty())
+			ImGui::TextDisabled("No matching component");
+		ImGui::EndChild();
+		ImGui::EndPopup();
+	}
+
+	void InspectorPanel::DrawAsset(AssetHandle handle)
+	{
+		AssetManagerBase& assets = AssetManager::GetActive();
+		const std::optional<AssetMetadata> metadata = assets.GetMetadata(handle);
+		if (!metadata)
+		{
+			Widgets::EmptyState(Icons::Warning, "The asset no longer exists");
+			return;
+		}
+		// Widget state belongs to this asset (see DrawEntities).
+		ImGui::PushID(ToImGuiId(static_cast<uint64_t>(handle)));
+		// Header: thumbnail or icon, name, type and path.
+		const float headerSize = ImGui::GetFontSize() * 3.0f;
+		ImTextureID thumbnail = 0;
+		if (GetUI().GetThumbnails() && ThumbnailCache::SupportsType(metadata->Type))
+		{
+			if (nvrhi::ITexture* texture = GetUI().GetThumbnails()->Get(handle))
+				thumbnail = GetUI().GetHost().RegisterTexture(texture);
+		}
+		if (thumbnail)
+		{
+			ImGui::Image(thumbnail, ImVec2(headerSize, headerSize));
+		}
+		else
+		{
+			ImGui::PushFont(nullptr, headerSize * 0.8f);
+			ImGui::TextDisabled("%s", Icons::File);
+			ImGui::PopFont();
+		}
+		ImGui::SameLine();
+		ImGui::BeginGroup();
+		ImGui::PushFont(GetUI().GetFonts().SemiBold, 0.0f);
+		ImGui::TextUnformatted(metadata->Name.c_str());
+		ImGui::PopFont();
+		ImGui::TextDisabled("%s", std::string(AssetTypeToString(metadata->Type)).c_str());
+		ImGui::TextDisabled("%s", metadata->Path.c_str());
+		ImGui::EndGroup();
+		Widgets::Divider();
+		ImGui::Spacing();
+
+		switch (metadata->Type)
+		{
+			case AssetType::Material: DrawMaterial(handle); break;
+			case AssetType::LuaScript: DrawScriptAsset(handle); break;
+			case AssetType::Scene:
+				if (ImGui::Button(fmt::format("{}  Open Scene", Icons::Scene).c_str()))
+				{
+					const std::string reference = std::to_string(static_cast<uint64_t>(handle));
+					GetUI().PromptUnsavedChanges([this, reference](std::string_view policy) { GetUI().Enqueue("scene.open", Json{ { "scene", reference }, { "unsavedChanges", std::string(policy) } }); });
+				}
+				break;
+			case AssetType::Prefab:
+			case AssetType::Model:
+				if (ImGui::Button(fmt::format("{}  Instantiate", Icons::Prefab).c_str()))
+					GetUI().Enqueue("prefab.instantiate", Json{ { "prefab", std::to_string(static_cast<uint64_t>(handle)) }, { "select", true } });
+				ImGui::Spacing();
+				DrawImportSettings(handle);
+				break;
+			default: DrawImportSettings(handle); break;
+		}
+		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawMaterial(AssetHandle handle)
+	{
+		Ref<Material> material = AssetManager::GetAsset<Material>(handle);
+		if (!material)
+		{
+			ImGui::TextColored(Theme::Error, "%s The material could not be loaded (see the Console).", Icons::Error);
+			return;
+		}
+		const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(handle);
+		const bool readOnly = metadata && metadata->IsSubAsset();
+		if (readOnly)
+		{
+			ImGui::TextColored(Theme::Warning, "%s Materials inside models are read-only.", Icons::Info);
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Create editable copy") && metadata)
+			{
+				const CommandResult values = GetUI().Execute("material.get", Json{ { "material", std::to_string(static_cast<uint64_t>(handle)) } });
+				if (values.IsOk())
+				{
+					// Next to what the Project browser shows; sub-asset names may hold any character.
+					const std::string& browserFolder = GetUI().GetState().BrowserFolder;
+					const std::string folder = ProjectBrowserModel::IsAssetFolderPath(browserFolder) ? browserFolder : std::string("Assets");
+					const std::string stem = ProjectBrowserModel::MakeFileStem(metadata->Name, "Material");
+					const std::string path = ProjectBrowserModel::MakeUniquePath(GetUI().GetEditor().GetProjectDirectory(), folder, stem, ".mat");
+					GetUI().Enqueue("material.create", Json{ { "path", path }, { "values", values.GetValue().value("values", Json::object()) } });
+				}
+			}
+		}
+		m_MaterialDrawn = handle;
+		const ComponentInfo& fields = MaterialJson::GetFields();
+		if (Widgets::BeginProperties("material"))
+		{
+			for (const FieldInfo& field : fields.Fields)
+			{
+				if (field.HasFlag(FieldFlags::Hidden))
+					continue;
+				Value value = field.Get(&material->GetProperties());
+				if (m_MaterialEdit.Pending && m_MaterialEdit.Material == handle && m_MaterialEdit.Field == field.Name)
+				{
+					if (std::optional<Value> held = HeldValue(field, m_MaterialEdit.Value))
+						value = std::move(*held);
+				}
+				const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, std::span<const Value>(&value, 1), readOnly || GetUI().GetEditor().IsPlaying());
+				RecordRect(PathKey({ "Material", field.Name }), m_Fields.GetLastRowRect());
+				if (!edit)
+					continue;
+				// Material values are written whole.
+				if (std::optional<Json> whole = InspectorModel::ApplyPointerEdit(ValueJson::ToWire(value, &field), edit->Pointer, edit->Value))
+					SubmitMaterialEdit(handle, field, std::move(*whole), edit->MergeKey);
+			}
+			Widgets::EndProperties();
+		}
+		if (GetUI().GetEditor().IsPlaying())
+			ImGui::TextDisabled("Materials are edited in edit mode.");
+	}
+
+	void InspectorPanel::SubmitMaterialEdit(AssetHandle material, const FieldInfo& field, Json value, const std::string& mergeKey)
+	{
+		// Another gesture (field or material) sends what the previous one held back first.
+		if (m_MaterialEdit.Pending && (m_MaterialEdit.MergeKey != mergeKey || m_MaterialEdit.Material != material || m_MaterialEdit.Field != field.Name))
+			FlushMaterialEdit(true);
+		m_MaterialEdit = MaterialEdit{ material, field.Name, std::move(value), mergeKey, true };
+		// Single edits (checkbox, combo, text) go at once; a drag at most every MaterialSendInterval.
+		FlushMaterialEdit(mergeKey.empty());
+	}
+
+	void InspectorPanel::FlushMaterialEdit(bool force)
+	{
+		if (!m_MaterialEdit.Pending)
+			return;
+		// Held back while its gesture goes on, its field is drawn and the last send is recent (a pause in
+		// a drag still shows the latest value within MaterialSendInterval).
+		const bool recent = GetUI().GetTime() - m_MaterialSentTime < MaterialSendInterval;
+		if (!force && recent && m_MaterialDrawn == m_MaterialEdit.Material && m_Fields.IsSessionOpen(m_MaterialEdit.MergeKey))
+			return;
+		// The merge key joins the gesture's undo entry; its session closes after this frame's queue ran.
+		Json values = Json::object();
+		values[m_MaterialEdit.Field] = std::move(m_MaterialEdit.Value);
+		GetUI().Enqueue("material.set", Json{ { "material", std::to_string(static_cast<uint64_t>(m_MaterialEdit.Material)) }, { "values", std::move(values) } }, m_MaterialEdit.MergeKey);
+		m_MaterialEdit.Pending = false;
+		m_MaterialEdit.Value = Json();
+		m_MaterialSentTime = GetUI().GetTime();
+	}
+
+	void InspectorPanel::LoadImportSettings(AssetHandle handle, bool keepPending)
+	{
+		const Json oldOriginal = std::move(m_SettingsOriginal);
+		m_SettingsAsset = handle;
+		m_SettingsUndoVersion = GetUI().GetEditor().GetUndo().GetVersion();
+		m_SettingsAssetVersion = AssetManager::GetActive().GetAssetVersion(handle);
+		m_SettingsReload = false;
+		m_SettingsError.clear();
+		const CommandResult result = GetUI().Execute("asset.getImportSettings", Json{ { "asset", std::to_string(static_cast<uint64_t>(handle)) } });
+		if (!result.IsOk())
+		{
+			m_SettingsSchema = Json::array();
+			m_SettingsOriginal = Json::object();
+			m_SettingsPending = Json::object();
+			m_SettingsError = result.GetError().Message;
+			return;
+		}
+		const Json* schema = JsonUtils::Find(result.GetValue(), "schema");
+		const Json* settings = JsonUtils::Find(result.GetValue(), "importSettings");
+		m_SettingsSchema = schema && schema->is_array() ? *schema : Json::array();
+		// Every setting present (missing ones at their defaults): the pending copy starts equal, so Apply
+		// and Revert stay disabled until something changes, and Apply sends only the changes.
+		m_SettingsOriginal = InspectorModel::WithImportDefaults(settings ? *settings : Json::object(), m_SettingsSchema);
+		m_SettingsPending = keepPending ? InspectorModel::RebaseImportSettings(oldOriginal, m_SettingsOriginal, m_SettingsPending) : m_SettingsOriginal;
+	}
+
+	void InspectorPanel::DrawImportSettings(AssetHandle handle)
+	{
+		// Undo, redo, a remote edit or a re-import may change the settings: read them again, keeping the
+		// user's pending changes on top.
+		if (m_SettingsAsset != handle || m_SettingsApplied)
+		{
+			m_SettingsApplied = false;
+			LoadImportSettings(handle, false);
+		}
+		else if (m_SettingsReload || GetUI().GetEditor().GetUndo().GetVersion() != m_SettingsUndoVersion || AssetManager::GetActive().GetAssetVersion(handle) != m_SettingsAssetVersion)
+			LoadImportSettings(handle, true);
+		if (!m_SettingsError.empty())
+		{
+			ImGui::TextDisabled("%s", m_SettingsError.c_str());
+			return;
+		}
+		if (m_SettingsSchema.empty())
+		{
+			ImGui::TextDisabled("No import settings");
+			return;
+		}
+		Widgets::SectionTitle("Import Settings");
+		if (Widgets::BeginProperties("import"))
+		{
+			for (const Json& setting : m_SettingsSchema)
+			{
+				const std::string name = JsonUtils::GetString(setting, "name").value_or(std::string());
+				const std::string kind = JsonUtils::GetString(setting, "kind").value_or(std::string());
+				if (name.empty())
+					continue;
+				Widgets::PropertyLabel(name, JsonUtils::GetString(setting, "description").value_or(std::string()));
+				ImGui::PushID(name.c_str());
+				Json& value = m_SettingsPending[name];
+				if (kind == "Bool")
+				{
+					bool checked = value.is_boolean() && value.get<bool>();
+					if (ImGui::Checkbox("##value", &checked))
+						value = checked;
+				}
+				else if (kind == "Int")
+				{
+					// The importer's range; values from the .meta file are read without overflowing.
+					const IntFieldRange range = InspectorModel::GetIntRange(JsonUtils::GetNumber(setting, "min"), JsonUtils::GetNumber(setting, "max"));
+					int64_t number = JsonUtils::GetInteger(m_SettingsPending, name).value_or(0);
+					bool edited = false;
+					if (range.UseSlider)
+						edited = ImGui::SliderScalar("##value", ImGuiDataType_S64, &number, &*range.Min, &*range.Max, "%lld", ImGuiSliderFlags_AlwaysClamp);
+					else
+						edited = ImGui::DragScalar("##value", ImGuiDataType_S64, &number, 1.0f, range.Min ? &*range.Min : nullptr, range.Max ? &*range.Max : nullptr, "%lld", (range.Min || range.Max) ? ImGuiSliderFlags_AlwaysClamp : 0);
+					if (edited)
+						value = number;
+				}
+				else if (kind == "Float")
+				{
+					const std::optional<float> minimum = InspectorModel::GetFloatBound(JsonUtils::GetNumber(setting, "min"));
+					const std::optional<float> maximum = InspectorModel::GetFloatBound(JsonUtils::GetNumber(setting, "max"));
+					float number = InspectorModel::GetFloatBound(JsonUtils::GetNumber(m_SettingsPending, name)).value_or(0.0f);
+					if (ImGui::DragFloat("##value", &number, 0.01f, minimum.value_or(-FLT_MAX), maximum.value_or(FLT_MAX), "%.3f", (minimum || maximum) ? ImGuiSliderFlags_AlwaysClamp : 0))
+						value = JsonUtils::Number(number);
+				}
+				else if (kind == "Choice")
+				{
+					const std::string current = value.is_string() ? value.get<std::string>() : std::string();
+					if (ImGui::BeginCombo("##value", current.c_str()))
+					{
+						if (const Json* choices = JsonUtils::Find(setting, "choices"); choices && choices->is_array())
+						{
+							for (const Json& choice : *choices)
+							{
+								const std::string text = choice.is_string() ? choice.get<std::string>() : std::string();
+								if (ImGui::Selectable(text.c_str(), text == current))
+									value = text;
+							}
+						}
+						ImGui::EndCombo();
+					}
+				}
+				else if (kind == "String")
+				{
+					std::string text = value.is_string() ? value.get<std::string>() : std::string();
+					if (ImGui::InputText("##value", &text))
+						value = text;
+				}
+				else
+				{
+					ImGui::TextDisabled("%s", JsonUtils::Dump(value).c_str());
+				}
+				RecordItemRect(PathKey({ "Import", name }));
+				ImGui::PopID();
+			}
+			Widgets::EndProperties();
+		}
+		// A merge patch of the changed settings only (a null would reset a setting).
+		Json changes = InspectorModel::ChangedImportSettings(m_SettingsOriginal, m_SettingsPending);
+		ImGui::BeginDisabled(changes.empty() || GetUI().GetEditor().IsPlaying());
+		const float buttonWidth = 90.0f * ImGui::GetStyle().FontScaleDpi;
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonWidth * 2.0f - ImGui::GetStyle().ItemSpacing.x);
+		if (ImGui::Button("Revert", ImVec2(buttonWidth, 0.0f)))
+			m_SettingsPending = m_SettingsOriginal;
+		RecordItemRect(PathKey({ "Import", "Revert" }));
+		ImGui::SameLine();
+		if (ImGui::Button("Apply", ImVec2(buttonWidth, 0.0f)))
+		{
+			// Read back after the import: an applied value is shown as the importer stored it (MaxSize rounds
+			// to a power of two, ranges clamp), a failed apply keeps the pending changes.
+			GetUI().Enqueue("asset.setImportSettings", Json{ { "asset", std::to_string(static_cast<uint64_t>(handle)) }, { "settings", std::move(changes) } }, {}, [this](const CommandResult& result) {
+				if (result.IsOk())
+					m_SettingsApplied = true;
+			});
+			m_SettingsReload = true;
+		}
+		RecordItemRect(PathKey({ "Import", "Apply" }));
+		ImGui::EndDisabled();
+	}
+
+	void InspectorPanel::DrawScriptAsset(AssetHandle handle)
+	{
+		const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(handle);
+		const Ref<Project>& project = Project::GetActive();
+		if (!metadata || !project)
+			return;
+		const std::filesystem::path file = AssetPath::ToAbsolute(project->GetProjectDirectory(), metadata->Path);
+		if (ImGui::Button(fmt::format("{}  Open in External Editor", Icons::External).c_str()))
+			GetUI().OpenScriptEditor(file, 1);
+		ImGui::SameLine();
+		if (ImGui::Button(fmt::format("{}  Check", Icons::Check).c_str()))
+		{
+			const CommandResult check = GetUI().Execute("lua.check", Json{ { "script", std::to_string(static_cast<uint64_t>(handle)) } });
+			if (check.IsOk())
+				GetUI().GetEditor().GetNotifications().Post({ check.GetValue().value("ok", false) ? NotificationSeverity::Success : NotificationSeverity::Warning, "Lua check", JsonUtils::Dump(check.GetValue()).substr(0, 300), 0.0f, {}, false });
+		}
+		// The preview follows the file: its modification time is checked twice a second.
+		bool reload = m_ScriptPreviewAsset != handle;
+		m_ScriptPreviewCheck -= GetUI().GetDeltaTime();
+		if (!reload && m_ScriptPreviewCheck <= 0.0f)
+		{
+			m_ScriptPreviewCheck = 0.5f;
+			std::error_code error;
+			const std::filesystem::file_time_type time = std::filesystem::last_write_time(file, error);
+			reload = !error && time != m_ScriptPreviewTime;
+		}
+		if (reload)
+		{
+			m_ScriptPreviewAsset = handle;
+			m_ScriptPreviewCheck = 0.5f;
+			std::error_code error;
+			m_ScriptPreviewTime = std::filesystem::last_write_time(file, error);
+			Result<std::string> text = FileSystem::ReadText(file);
+			m_ScriptPreview = text.IsOk() ? *text : fmt::format("(cannot read the file: {})", text.GetError());
+			// The first 500 lines.
+			size_t lines = 0;
+			for (size_t i = 0; i < m_ScriptPreview.size(); i++)
+			{
+				if (m_ScriptPreview[i] == '\n' && ++lines == 500)
+				{
+					m_ScriptPreview.resize(i + 1);
+					m_ScriptPreview += "...\n";
+					break;
+				}
+			}
+		}
+		ImGui::PushFont(GetUI().GetFonts().Mono, 0.0f);
+		ImGui::InputTextMultiline("##source", &m_ScriptPreview, ImVec2(-FLT_MIN, -FLT_MIN), ImGuiInputTextFlags_ReadOnly);
+		ImGui::PopFont();
+	}
+
+}

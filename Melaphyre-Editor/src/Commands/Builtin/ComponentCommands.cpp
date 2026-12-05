@@ -419,7 +419,10 @@ namespace Melaphyre::BuiltinCommands {
 			{
 				context.Touch(entity);
 				if (void* data = (*info)->Get(context.GetScene().GetRegistry(), entity.GetHandle()))
+				{
 					(*info)->Reset(data);
+					context.GetScene().NotifyComponentChanged(entity, **info);
+				}
 			}
 			return context.Finish(Json{ { "updated", entities->size() } });
 		});
@@ -472,6 +475,10 @@ namespace Melaphyre::BuiltinCommands {
 				{
 					context.GetScene().NotifyComponentAdded(target, (*info)->TypeID);
 					added++;
+				}
+				else
+				{
+					context.GetScene().NotifyComponentChanged(target, **info);
 				}
 				updated++;
 			}

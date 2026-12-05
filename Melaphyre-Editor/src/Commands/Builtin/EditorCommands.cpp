@@ -493,23 +493,28 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "editor.notify", "Notify")
-			.Summary("Shows a message to the person at the editor (headless: logs it).")
+			.Summary("Shows a message to the person at the editor as a toast and logs it (headless: logs it).")
 			.Params(Schema::Object()
 					.Required("message", Schema::String().MinLength(1).MaxLength(500))
 					.Property("title", Schema::String().MaxLength(100))
-					.Property("severity", Schema::Enum({ "info", "success", "warning", "error" }).Default("info")))
+					.Property("severity", Schema::Enum({ "info", "success", "warning", "error" }).Default("info"))
+					.Property("durationSeconds", Schema::Number().Range(0, 60).Description("0 or absent: 4 s for info and success, 8 s for warnings; errors stay until dismissed.")))
 			.Result(Schema::Object())
 			.Flags(CommandFlags::ReadOnly)
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
-			const std::string title = context.GetString("title");
-			const std::string text = title.empty() ? context.GetString("message") : fmt::format("{}: {}", title, context.GetString("message"));
+			NotificationSpecification notification;
+			notification.Title = context.GetString("title");
+			notification.Message = context.GetString("message");
 			const std::string severity = context.GetString("severity");
 			if (severity == "error")
-				MP_ERROR("{}", text);
+				notification.Severity = NotificationSeverity::Error;
 			else if (severity == "warning")
-				MP_WARN("{}", text);
-			else
-				MP_INFO("{}", text);
+				notification.Severity = NotificationSeverity::Warning;
+			else if (severity == "success")
+				notification.Severity = NotificationSeverity::Success;
+			if (context.Has("durationSeconds"))
+				notification.DurationSeconds = static_cast<float>(context.GetNumber("durationSeconds"));
+			context.GetEditor().GetNotifications().Post(std::move(notification));
 			return Json::object();
 		});
 

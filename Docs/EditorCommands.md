@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 104 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 113 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -14,8 +14,9 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | Family | Commands |
 |---|---|
 | [asset](#asset) | `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.write` |
+| [build](#build) | `build.export`, `build.run` |
 | [component](#component) | `component.add`, `component.call`, `component.copy`, `component.get`, `component.list`, `component.remove`, `component.reset`, `component.set`, `component.setField` |
-| [editor](#editor) | `editor.batch`, `editor.commands`, `editor.describe`, `editor.history`, `editor.info`, `editor.notify`, `editor.quit`, `editor.redo`, `editor.select`, `editor.selection`, `editor.undo` |
+| [editor](#editor) | `editor.batch`, `editor.commands`, `editor.describe`, `editor.history`, `editor.info`, `editor.notify`, `editor.openWindow`, `editor.quit`, `editor.redo`, `editor.screenshot`, `editor.select`, `editor.selection`, `editor.setLayout`, `editor.undo` |
 | [entity](#entity) | `entity.copy`, `entity.create`, `entity.destroy`, `entity.duplicate`, `entity.find`, `entity.get`, `entity.lookAt`, `entity.paste`, `entity.rename`, `entity.reorder`, `entity.setActive`, `entity.setLayer`, `entity.setParent`, `entity.setTag`, `entity.setTransform` |
 | [hdri](#hdri) | `hdri.apply`, `hdri.categories`, `hdri.download`, `hdri.info`, `hdri.search` |
 | [input](#input) | `input.clear`, `input.gamepad`, `input.key`, `input.mouseButton`, `input.mouseMove`, `input.scroll`, `input.sequence`, `input.state` |
@@ -26,7 +27,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [prefab](#prefab) | `prefab.apply`, `prefab.create`, `prefab.info`, `prefab.instantiate`, `prefab.revert`, `prefab.unpack` |
 | [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
 | [scene](#scene) | `scene.get`, `scene.info`, `scene.list`, `scene.new`, `scene.open`, `scene.save` |
-| [view](#view) | `view.getCamera`, `view.screenshot`, `view.setCamera` |
+| [view](#view) | `view.frame`, `view.getCamera`, `view.pick`, `view.screenshot`, `view.setCamera`, `view.setGameResolution`, `view.setOptions` |
 
 ## asset
 
@@ -692,6 +693,175 @@ Example — A Lua behaviour:
 {"path":"Assets/Scripts/Spinner.lua","content":"local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt)\n\tself.transform:Rotate(Vec3(0, self.speed * dt, 0))\nend\nreturn Spinner\n"}
 ```
 
+## build
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `build.export` | Exports the open project as a standalone game (runtime, resources, assets, plugins) and verifies it with a headless run. | destructive, requiresProject | editOnly |
+| `build.run` | Starts an exported game (default: the last build.export of this session), detached or waiting for it with its output. |  | any |
+
+### build.export
+
+**Export the game.** Exports the open project as a standalone game (runtime, resources, assets, plugins) and verifies it with a headless run.
+
+`outputDir` must be absolute and outside the project: a missing or empty folder, or an earlier export (it holds `.melaphyre-export`). `clean` empties only such an earlier export. With `verify` the exported game runs headless for `verifyFrames` frames; a non-zero exit code fails with BuildVerificationFailed and the game's log. Save the scene first: the export reads the project's files. Runs synchronously (the editor waits).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `outputDir` | string [1..4096] | yes |  | Absolute folder for the game, outside the project: missing, empty, or an earlier export (it holds .melaphyre-export). |
+| `configuration` | "Dist" \| "Release" |  | `"Dist"` | The engine build to ship: Dist (optimized, logs to file only) or Release. |
+| `clean` | boolean |  | `false` | Empty an earlier export's folder first (never a folder without .melaphyre-export). |
+| `verify` | boolean |  | `true` | Run the exported game headless afterwards. |
+| `verifyFrames` | integer [1..10000] |  | `120` | Frames of the verification run. |
+| `runtimeDirectory` | string [1..4096] |  |  | An engine build folder holding Melaphyre-Runtime to ship instead of the configuration's build next to the editor (custom engine builds); absolute. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "executable": {
+      "type": "string"
+    },
+    "outputDir": {
+      "type": "string"
+    },
+    "sizeBytes": {
+      "type": "integer"
+    },
+    "durationSeconds": {
+      "type": "number"
+    },
+    "configuration": {
+      "type": "string",
+      "enum": [
+        "Dist",
+        "Release",
+        "Debug"
+      ]
+    },
+    "fileCount": {
+      "type": "integer"
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "verification": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "boolean"
+        },
+        "log": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "passed",
+        "exitCode",
+        "frames",
+        "timedOut",
+        "log"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "executable",
+    "outputDir",
+    "sizeBytes",
+    "durationSeconds",
+    "configuration",
+    "fileCount",
+    "plugins",
+    "verification"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `BuildFailed`, `BuildVerificationFailed`, `IoError`, `NotAllowed`, `Cancelled`, `Unsupported` (and `InvalidParams`).
+
+Example — Export and verify:
+
+```json
+{"outputDir":"D:/Builds/MyGame"}
+```
+
+### build.run
+
+**Run the exported game.** Starts an exported game (default: the last build.export of this session), detached or waiting for it with its output.
+
+Only games made by build.export run (their folder holds `.melaphyre-export`). Without `wait` the game starts detached and the result has its `pid`; with `wait` the editor waits up to `timeoutSeconds` and returns the exit code and the output (pass `["--headless", "--frames", "120"]` or `["--test", "--headless"]` for automated checks).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `executable` | string [1..4096] |  |  | Absolute path of the exported game's executable. |
+| `args` | (string [..4096])[] [..64] |  |  | Command-line arguments for the game. |
+| `wait` | boolean |  | `false` |  |
+| `timeoutSeconds` | number [1..3600] |  | `300` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "executable": {
+      "type": "string"
+    },
+    "pid": {
+      "type": "integer",
+      "description": "Without wait."
+    },
+    "exitCode": {
+      "type": "integer",
+      "description": "With wait."
+    },
+    "timedOut": {
+      "type": "boolean"
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "executable"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `NotAllowed`, `IoError`, `Timeout` (and `InvalidParams`).
+
+Example — Verify the last export:
+
+```json
+{"args":["--headless","--frames","120"],"wait":true}
+```
+
 ## component
 
 | Command | Summary | Flags | Mode |
@@ -1073,11 +1243,14 @@ Example — Raise only Y:
 | `editor.describe` | Returns one command's description, parameter and result schemas, errors and examples. | readOnly, idempotent | any |
 | `editor.history` | Lists the undo history: entry names, the current position and whether the scene has unsaved changes. | readOnly | any |
 | `editor.info` | Returns the editor's version, mode, process id, open project and play state. | readOnly, idempotent | any |
-| `editor.notify` | Shows a message to the person at the editor (headless: logs it). | readOnly | any |
+| `editor.notify` | Shows a message to the person at the editor as a toast and logs it (headless: logs it). | readOnly | any |
+| `editor.openWindow` | Opens an editor panel (and focuses it unless focus is false). Windowed editor only. | idempotent | any |
 | `editor.quit` | Ends the editor process after answering; refuses unsaved changes unless saved or forced. | nonTransactional | any |
 | `editor.redo` | Redoes changes undone with editor.undo. | nonTransactional | any |
+| `editor.screenshot` | Captures the whole editor window (menus, toolbar, panels, popups) as drawn in the last frame, as a PNG. | readOnly | any |
 | `editor.select` | Selects entities or assets (replace, add, remove or toggle); with neither, clears the selection. | idempotent | any |
 | `editor.selection` | Returns the selected entities or assets. | readOnly, idempotent | any |
+| `editor.setLayout` | Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3). Windowed editor only. | idempotent | any |
 | `editor.undo` | Undoes the last changes (scene, assets, settings); in play mode, the play-mode changes. | nonTransactional | any |
 
 ### editor.batch
@@ -1396,13 +1569,14 @@ Result:
 
 ### editor.notify
 
-**Notify.** Shows a message to the person at the editor (headless: logs it).
+**Notify.** Shows a message to the person at the editor as a toast and logs it (headless: logs it).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `message` | string [1..500] | yes |  |  |
 | `title` | string [..100] |  |  |  |
 | `severity` | "info" \| "success" \| "warning" \| "error" |  | `"info"` |  |
+| `durationSeconds` | number [0..60] |  |  | 0 or absent: 4 s for info and success, 8 s for warnings; errors stay until dismissed. |
 
 Result:
 
@@ -1412,6 +1586,40 @@ Result:
   "properties": {},
   "additionalProperties": false
 }
+```
+
+### editor.openWindow
+
+**Open a window.** Opens an editor panel (and focuses it unless focus is false). Windowed editor only.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `window` | string (13 names) | yes |  |  |
+| `focus` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "window": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "window"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable` (and `InvalidParams`).
+
+Example — Show the console:
+
+```json
+{"window":"Console"}
 ```
 
 ### editor.quit
@@ -1488,6 +1696,63 @@ Result:
 ```
 
 Errors: `Busy` (and `InvalidParams`).
+
+### editor.screenshot
+
+**Screenshot of the editor.** Captures the whole editor window (menus, toolbar, panels, popups) as drawn in the last frame, as a PNG.
+
+Use it to check the editor's UI itself; view.screenshot renders the Game or Scene view alone. Windowed editor only (ViewUnavailable when headless). `path` is absolute or project-relative (folders are created).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | string [1..] |  |  | Also write the PNG here. |
+| `returnData` | boolean |  | `true` | Include the image bytes (base64) in the result. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mimeType": {
+      "type": "string",
+      "enum": [
+        "image/png",
+        "image/jpeg"
+      ]
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    },
+    "data": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "The image bytes, when returnData is true."
+    },
+    "path": {
+      "type": "string",
+      "description": "The written file, when a path was given."
+    }
+  },
+  "required": [
+    "mimeType",
+    "width",
+    "height"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable`, `GpuUnavailable`, `IoError` (and `InvalidParams`).
+
+Example — Save the editor's look:
+
+```json
+{"path":"Screenshots/editor.png","returnData":false}
+```
 
 ### editor.select
 
@@ -1601,6 +1866,39 @@ Result:
   ],
   "additionalProperties": false
 }
+```
+
+### editor.setLayout
+
+**Set the window layout.** Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3). Windowed editor only.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string [1..64] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable`, `NotFound` (and `InvalidParams`).
+
+Example — The default layout:
+
+```json
+{"name":"Default"}
 ```
 
 ### editor.undo
@@ -2225,7 +2523,7 @@ Errors: `EntityNotFound` (and `InvalidParams`).
 |---|---|---|---|---|
 | `entities` | EntityRef[] [1..10000] | yes |  |  |
 | `parent` | EntityRef \| null | yes |  | The new parent, or null for the scene root. |
-| `siblingIndex` | integer [0..] |  |  | Position among the new siblings (default: last). |
+| `siblingIndex` | integer [0..] |  |  | Where the moved entities go among the new parent's children that are not moved (0 = before the first; clamped to after the last); they stay together in the given order. Default: after the last child. |
 | `keepWorldTransform` | boolean |  | `true` |  |
 
 Result:
@@ -3296,6 +3594,7 @@ Errors: `AssetNotFound` (and `InvalidParams`).
 |---|---|---|---|---|
 | `entities` | EntityRef[] [1..10000] | yes |  |  |
 | `script` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `index` | integer [0..] |  |  | The entry's position in the Script component's Scripts list (as component.get shows it), for a script attached more than once: only that entry changes. Default: every entry running the script. |
 
 Result:
 
@@ -3378,6 +3677,7 @@ Example — Count the entities:
 | `script` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
 | `property` | string [1..] | yes |  |  |
 | `value` | any | yes |  |  |
+| `index` | integer [0..] |  |  | The entry's position in the Script component's Scripts list (as component.get shows it), for a script attached more than once: only that entry changes. Default: every entry running the script. |
 
 Result:
 
@@ -4183,7 +4483,7 @@ Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `project.create` | Creates a project folder from a template and opens it. | nonTransactional | editOnly |
-| `project.getSettings` | Returns the project settings (Project, Player, Physics, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
+| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
 | `project.info` | Returns the open project's name, folder, start scene, open scene, asset count and recovery files. | readOnly, idempotent, requiresProject | any |
 | `project.open` | Opens a project (its folder or .mproj file) and its start scene. | nonTransactional | editOnly |
 | `project.recover` | Lists, restores or discards the recovery files a forced quit left in Library/Recovery. | requiresProject, nonTransactional | editOnly |
@@ -4285,13 +4585,13 @@ Example — A new 3D project:
 
 ### project.getSettings
 
-**Get project settings.** Returns the project settings (Project, Player, Physics, Tags) as stored in the .mproj file.
+**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Tags) as stored in the .mproj file.
 
-Keys are PascalCase like the file. `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide.
+Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `section` | "Project" \| "Player" \| "Physics" \| "Tags" |  |  | Only this section. |
+| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Tags" |  |  | Only this section. |
 
 Result:
 
@@ -4605,7 +4905,7 @@ Errors: `IoError`, `InvalidValue` (and `InvalidParams`).
 
 **Change project settings.** Changes project settings with a JSON merge patch and saves the .mproj file.
 
-RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only.
+RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Project": {"Version": "1.2.0"}, "Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -5000,9 +5300,66 @@ Example — Save a new scene:
 
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
+| `view.frame` | Moves the Scene view's camera so the entities (default: the selection) and their children fill the view, like F in the Scene view. | idempotent, requiresViewport | any |
 | `view.getCamera` | Returns the Scene view's editor camera (position, rotation, pivot, distance, projection). | readOnly, idempotent, requiresViewport | any |
+| `view.pick` | Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none. | readOnly, requiresViewport | any |
 | `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
 | `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport | any |
+| `view.setGameResolution` | Sets the Game view's aspect (free, 16:9, 16:10, 21:9, 4:3, 5:4, 9:16) or a fixed resolution; returns the size the game renders at and Screen.width/height report. | idempotent, requiresViewport | any |
+| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview); returns them all. | idempotent, requiresViewport | any |
+
+### view.frame
+
+**Frame entities.** Moves the Scene view's camera so the entities (default: the selection) and their children fill the view, like F in the Scene view.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] |  |  | Default: the selected entities. |
+| `animate` | boolean |  | `false` | Ease the camera over 0.25 s (GUI) instead of jumping. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "position": {
+      "$ref": "#/$defs/Vec3"
+    },
+    "rotation": {
+      "$ref": "#/$defs/Vec3",
+      "description": "Euler degrees."
+    },
+    "pivot": {
+      "$ref": "#/$defs/Vec3"
+    },
+    "distance": {
+      "type": "number"
+    },
+    "fieldOfView": {
+      "type": "number"
+    },
+    "orthographic": {
+      "type": "boolean"
+    },
+    "orthographicSize": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "position",
+    "rotation",
+    "pivot",
+    "distance",
+    "fieldOfView",
+    "orthographic",
+    "orthographicSize"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable`, `EntityNotFound`, `InvalidValue` (and `InvalidParams`).
 
 ### view.getCamera
 
@@ -5053,6 +5410,59 @@ Result:
 ```
 
 Errors: `ViewUnavailable` (and `InvalidParams`).
+
+### view.pick
+
+**Pick an entity.** Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none.
+
+Lights, cameras and audio sources are pickable by their icons in the Scene view. Use view.screenshot to see the view first.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `view` | "scene" \| "game" |  | `"scene"` |  |
+| `x` | number [0..] | yes |  |  |
+| `y` | number [0..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UUID as a decimal string; use it in later calls."
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Absolute hierarchy path, \"/Parent/Child\"."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "entity"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable`, `GpuUnavailable`, `InvalidValue` (and `InvalidParams`).
 
 ### view.screenshot
 
@@ -5173,6 +5583,144 @@ Result:
 ```
 
 Errors: `ViewUnavailable`, `InvalidValue` (and `InvalidParams`).
+
+### view.setGameResolution
+
+**Set the Game view resolution.** Sets the Game view's aspect (free, 16:9, 16:10, 21:9, 4:3, 5:4, 9:16) or a fixed resolution; returns the size the game renders at and Screen.width/height report.
+
+`width` and `height` together select a fixed resolution. Without a window (headless) aspects fit into the project's player resolution. Call it without parameters to read the setting.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `aspect` | "free" \| "16:9" \| "16:10" \| "21:9" \| "4:3" \| "5:4" \| "9:16" \| "fixed" |  |  |  |
+| `width` | integer [16..8192] |  |  |  |
+| `height` | integer [16..8192] |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "aspect": {
+      "type": "string",
+      "enum": [
+        "free",
+        "16:9",
+        "16:10",
+        "21:9",
+        "4:3",
+        "5:4",
+        "9:16",
+        "fixed"
+      ]
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "aspect",
+    "width",
+    "height"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable` (and `InvalidParams`).
+
+Example — Full HD:
+
+```json
+{"width":1920,"height":1080}
+```
+
+### view.setOptions
+
+**Set Scene view options.** Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview); returns them all.
+
+Call it without parameters to read the options. They also apply to Scene view screenshots with `overlays: true`. Camera frustums and light gizmos are drawn for the selected entities, like in Unity.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `shading` | "lit" \| "unlit" \| "litWireframe" \| "normals" \| "ambientOcclusion" \| "roughness" \| "metallic" \| "cascades" |  |  |  |
+| `grid` | boolean |  |  |  |
+| `icons` | boolean |  |  |  |
+| `colliders` | boolean |  |  |  |
+| `cameraFrustums` | boolean |  |  |  |
+| `lightGizmos` | boolean |  |  |  |
+| `gizmos` | boolean |  |  |  |
+| `cameraPreview` | boolean |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "options": {
+      "type": "object",
+      "properties": {
+        "shading": {
+          "type": "string",
+          "enum": [
+            "lit",
+            "unlit",
+            "litWireframe",
+            "normals",
+            "ambientOcclusion",
+            "roughness",
+            "metallic",
+            "cascades"
+          ]
+        },
+        "grid": {
+          "type": "boolean"
+        },
+        "icons": {
+          "type": "boolean"
+        },
+        "colliders": {
+          "type": "boolean"
+        },
+        "cameraFrustums": {
+          "type": "boolean"
+        },
+        "lightGizmos": {
+          "type": "boolean"
+        },
+        "gizmos": {
+          "type": "boolean"
+        },
+        "cameraPreview": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "shading",
+        "grid",
+        "icons",
+        "colliders",
+        "cameraFrustums",
+        "lightGizmos",
+        "gizmos",
+        "cameraPreview"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "options"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable` (and `InvalidParams`).
 
 ## Shared definitions
 
@@ -5790,8 +6338,11 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
 | 1304 | `PathOutsideProject` | A path escapes the project or targets `Library/`. |
 | 1401 | `LuaError` | A Lua syntax or runtime error. |
 | 1402 | `LuaTimeout` | Lua code exceeded its instruction budget. |
+| 1501 | `BuildFailed` | An export step failed (`data.step`, `data.detail`, `data.log`). |
+| 1502 | `BuildVerificationFailed` | The exported game failed its headless run (`data.exitCode`, `data.log`). |
 | 1601 | `NetworkError` | Connection failure, offline, or `curl` missing. |
 | 1602 | `HttpError` | The server answered with an HTTP error status. |
 | 1603 | `IntegrityError` | A download's size or MD5 does not match. |
 | 1701 | `GpuUnavailable` | The command needs a GPU device. |
-| 1702 | `ViewUnavailable` | No viewport service (scene renderer) is available. |
+| 1702 | `ViewUnavailable` | No viewport service (scene renderer) is available, or the command needs the windowed editor. |
+| 1801 | `PluginError` | A C# plugin command failed (`data.exception` names the managed exception). |

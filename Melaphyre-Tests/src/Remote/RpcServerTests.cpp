@@ -100,7 +100,7 @@ namespace {
 
 TEST_SUITE("Remote")
 {
-	TEST_CASE("Remote: clients authenticate first; wrong tokens and other requests are refused")
+	TEST_CASE("Remote: clients authenticate first, wrong tokens and other requests are refused")
 	{
 		EchoServer server;
 		Result<RpcClient> client = RpcClient::Connect(server.GetPort(), Token, "test", Timeout);
@@ -231,7 +231,7 @@ TEST_SUITE("Remote")
 		CHECK(unguarded.Start(RpcServerSpecification{}).IsError());
 	}
 
-	TEST_CASE("Remote: concurrent clients get their own answers; the connection limit refuses extras")
+	TEST_CASE("Remote: concurrent clients get their own answers, the connection limit refuses extras")
 	{
 		RpcServerSpecification specification;
 		specification.MaxConnections = 4;
@@ -343,5 +343,110 @@ TEST_SUITE("Remote")
 		remote.Stop();
 		CHECK_FALSE(FileSystem::Exists(SessionFile::GetPath(otherProject)));
 		CHECK(EditorRemote::LockProject(otherProject).IsOk());
+	}
+
+	TEST_CASE("Remote: remote control paused by the user answers Busy and records recent commands")
+	{
+		Tests::EditorFixture fixture;
+		EditorRemote remote(fixture.GetRegistry(), fixture.GetEditor());
+		REQUIRE_FALSE(remote.Start(EditorRemoteSpecification{}).has_value());
+		remote.SetPaused(true);
+		CHECK(remote.IsPaused());
+
+		std::atomic<bool> done = false;
+		Json info;
+		Json refused;
+		std::thread client([&] {
+			Result<RpcClient> connection = RpcClient::Connect(remote.GetPort(), remote.GetToken(), "test", Timeout);
+			if (connection.IsOk())
+			{
+				info = connection->Call("editor.info", Json::object(), Timeout).Response.Result;
+				RpcCallResult failed = connection->Call("entity.create", Json{ { "name", "Refused" } }, Timeout);
+				refused = failed.Response.Error ? failed.Response.Error->ToJson() : Json(nullptr);
+			}
+			done = true;
+		});
+		const auto deadline = std::chrono::steady_clock::now() + Timeout;
+		while (!done && std::chrono::steady_clock::now() < deadline)
+		{
+			remote.GetServer().WaitForWork(std::chrono::milliseconds(20));
+			remote.Pump();
+		}
+		client.join();
+		CHECK(info.contains("editorVersion")); // editor.info still answers
+		CHECK(refused["data"]["name"] == "Busy");
+		CHECK(refused["data"]["reason"] == "Remote control paused by the user");
+		CHECK(fixture.Call("entity.find", Json{ { "name", "Refused" } })["total"] == 0);
+		REQUIRE(remote.GetRecentCommands().size() == 1);
+		CHECK(remote.GetRecentCommands().back() == "editor.info");
+		CHECK(remote.GetCommandCount() == 1);
+		remote.Stop();
+	}
+
+	TEST_CASE("Remote: the status bar keeps the last five remote commands, cut to 64 bytes, and resumes after a pause")
+	{
+		Tests::EditorFixture fixture;
+		EditorRemote remote(fixture.GetRegistry(), fixture.GetEditor());
+		REQUIRE_FALSE(remote.Start(EditorRemoteSpecification{}).has_value());
+
+		// Seven calls: the oldest two leave the list. A client chooses method names, so a long unknown
+		// one is kept cut (at a character boundary: "é" is two bytes and must not be split).
+		const std::string longName = std::string(63, 'x') + "\xC3\xA9" + std::string(40, 'y');
+		std::atomic<bool> done = false;
+		Json refused;
+		Json created;
+		std::atomic<int> phase = 0;
+		const auto deadline = std::chrono::steady_clock::now() + Timeout;
+		// The client waits for the main thread to pause (phase 2) and resume (phase 4) remote control.
+		auto waitFor = [&](int value) {
+			while (phase != value && std::chrono::steady_clock::now() < deadline)
+				std::this_thread::yield();
+		};
+		std::thread client([&] {
+			Result<RpcClient> connection = RpcClient::Connect(remote.GetPort(), remote.GetToken(), "test", Timeout);
+			if (connection.IsOk())
+			{
+				for (int i = 0; i < 6; i++)
+					connection->Call("editor.info", Json::object(), Timeout);
+				connection->Call(longName, Json::object(), Timeout);
+				phase = 1;
+				waitFor(2);
+				RpcCallResult failed = connection->Call("entity.create", Json{ { "name", "Refused" } }, Timeout);
+				refused = failed.Response.Error ? failed.Response.Error->ToJson() : Json(nullptr);
+				phase = 3;
+				waitFor(4);
+				created = connection->Call("entity.create", Json{ { "name", "Resumed" } }, Timeout).Response.Result;
+			}
+			done = true;
+		});
+		while (!done && std::chrono::steady_clock::now() < deadline)
+		{
+			remote.GetServer().WaitForWork(std::chrono::milliseconds(20));
+			remote.Pump();
+			if (phase == 1)
+			{
+				remote.SetPaused(true);
+				phase = 2;
+			}
+			else if (phase == 3)
+			{
+				remote.SetPaused(false);
+				phase = 4;
+			}
+		}
+		client.join();
+
+		REQUIRE(remote.GetRecentCommands().size() == EditorRemote::MaxRecentCommands);
+		CHECK(remote.GetCommandCount() == 8); // six editor.info, the long name, the resumed entity.create
+		const std::string& cut = remote.GetRecentCommands()[3];
+		CHECK(cut == std::string(63, 'x'));
+		CHECK(cut.size() <= EditorRemote::MaxRecentCommandLength);
+		CHECK(remote.GetRecentCommands().back() == "entity.create");
+		CHECK(remote.GetRecentCommands().front() == "editor.info");
+		CHECK(refused["data"]["name"] == "Busy");
+		CHECK(created["name"] == "Resumed");
+		CHECK(fixture.Call("entity.find", Json{ { "name", "Refused" } })["total"] == 0);
+		CHECK(fixture.Call("entity.find", Json{ { "name", "Resumed" } })["total"] == 1);
+		remote.Stop();
 	}
 }

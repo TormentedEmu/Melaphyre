@@ -789,8 +789,12 @@ Design: `Docs/Design/RemoteControl.md`. The editor's state and every command liv
   selection, the play state machine (Edit, Playing, Paused, Simulating, SimulatingPaused; play runs
   a `Scene::Copy` and `play.stop` restores the edit scene byte for byte), injected game input
   (`PlayInput`, swapped in with `Input::SetActiveState`), the edit-mode Lua state, recovery files
-  (`Library/Recovery`) and the `IViewportService` seam for `view.*` (implemented by the scene
-  renderer; without it those commands answer `ViewUnavailable`).
+  (`Library/Recovery`) and the `IViewportService` seam for `view.*` (`Viewport/EditorViewportService`
+  on the SceneRenderer, installed in the windowed editor and in headless editors with a GPU; without it
+  those commands answer `ViewUnavailable`). Play mode hosts the game scripts: `ScriptEngine` screen size
+  (the Game view's pixels), cursor requests (forwarded to the Game view) and `Scene.Load` (the play copy
+  is replaced between frames; the edit scene never), reset when play stops. The project's C# plugins
+  load when it opens; their edit-mode context scene is the edited scene.
 - **UndoSystem**: snapshot-based. A command records what it is about to change
   (`CommandContext::Touch`, `TouchFile`, `TouchImportSettings`, `TouchProjectSettings`); the
   transaction keeps before/after snapshots of entities (reflection values plus the exact transform),
@@ -806,12 +810,15 @@ Design: `Docs/Design/RemoteControl.md`. The editor's state and every command liv
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (104 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (113 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
   `material.*`, `prefab.*`, `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
   mouse, scroll, gamepad, frame-scheduled sequences), `log.*`, `lua.*` (exec in the edit or play
-  context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera),
-  `hdri.*` (Poly Haven through `curl`). `build.export` is registered with the export phase.
+  context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera, frame, options, Game resolution, pick),
+  `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export) and the
+  windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
+  commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
+  validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.
 - **JSON-RPC 2.0 over loopback TCP** (`Remote/RpcServer`): newline-delimited messages, each
   connection authenticates first with `session.authenticate {token}` (constant-time compare, 10 s
   timeout, not extended by trickled bytes, 64 KiB messages until then); 32 MiB message limit

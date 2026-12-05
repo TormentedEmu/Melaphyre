@@ -36,8 +36,10 @@ namespace Melaphyre {
 		// Validates a { Field: value } object for a component: unknown fields (with suggestions),
 		// read-only and hidden fields, and every value. Nothing is written.
 		static Expected<FieldValues> ParseComponentValues(CommandContext& context, const ComponentInfo& component, const Json& values);
-		// Writes validated values; errors (rare: setters may still refuse a value) name the field.
-		static std::optional<CommandError> ApplyComponentValues(Entity entity, const ComponentInfo& component, const FieldValues& values);
+		// Writes validated values through Scene::SetComponentField, so running systems see each change;
+		// errors (rare: setters may still refuse a value) name the field. A component added just now
+		// passes `notifyChanges = false`: its systems learn about it from the "added" notification.
+		static std::optional<CommandError> ApplyComponentValues(Entity entity, const ComponentInfo& component, const FieldValues& values, bool notifyChanges = true);
 
 		// A registered component type by name ("Light"; "LightComponent" also works), else
 		// ComponentTypeNotFound with suggestions. Hidden types (ID, Relationship, ...) are refused unless

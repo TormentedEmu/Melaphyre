@@ -14,14 +14,14 @@ namespace Melaphyre {
 	class CommandRegistry;
 	class EditorContext;
 	class EditorRemote;
-	class SceneRenderer;
+	class EditorViewportService;
+	class PluginCommandMirror;
 
 	// The editor's main layer: owns the editor state (EditorContext), the command registry and remote
-	// control, runs --exec batch files, play mode and, in headless mode, the paced serve loop. The
-	// windowed editor shows a dock space with a "Scene" window that renders the active scene through a
-	// SceneRenderer (orbit with the right mouse button, zoom with the wheel, click to select through
-	// editor.select). The full panels arrive with the editor UI phase (Docs/Roadmap.md) and submit
-	// every edit through the command registry.
+	// control, the viewport service (view.* commands, also headless when a GPU exists), runs --exec
+	// batch files, play mode and, in headless mode, the paced serve loop. The windowed editor shows a
+	// dock space with a "Scene" window that renders the active scene through the viewport service
+	// (editor camera controls, click to select through editor.select).
 	class EditorLayer : public Layer
 	{
 	public:
@@ -45,13 +45,13 @@ namespace Melaphyre {
 		void WaitForNextFrame();
 		void DrawMenuBar();
 		void DrawSceneWindow();
-		glm::mat4 GetOrbitViewMatrix() const;
 	private:
 		EditorOptions m_Options;
 		Scope<EditorContext> m_Editor;
 		Scope<CommandRegistry> m_Registry;
 		Scope<EditorRemote> m_Remote;
-		Scope<SceneRenderer> m_SceneRenderer;
+		Scope<PluginCommandMirror> m_PluginCommands;
+		Scope<EditorViewportService> m_Viewports;
 		bool m_ExecPending = false;
 		bool m_ShuttingDown = false;
 		bool m_ShowDemoWindow = false;
@@ -61,11 +61,6 @@ namespace Melaphyre {
 
 		float m_Time = 0.0f;
 		float m_DeltaTime = 0.0f;
-		// Orbit camera around a target.
-		glm::vec3 m_OrbitTarget = glm::vec3(0.0f, 0.8f, 0.0f);
-		float m_OrbitYaw = 0.0f;     // degrees about +Y
-		float m_OrbitPitch = -18.0f; // degrees
-		float m_OrbitDistance = 10.0f;
 	};
 
 }

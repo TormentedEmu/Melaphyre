@@ -11,6 +11,7 @@
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -71,6 +72,8 @@ namespace Melaphyre {
 		ScriptEngine::SetEditor(true);
 		s_LiveContexts++;
 		ConnectScriptQuitHandler();
+		if (PluginManager::IsInitialized())
+			PluginManager::SetEditScene(m_EditScene);
 	}
 
 	EditorContext::~EditorContext()
@@ -129,6 +132,7 @@ namespace Melaphyre {
 		}
 		if (Result<void> library = FileSystem::CreateDirectories(m_Project->GetLibraryDirectory()); library.IsError())
 			MP_WARN("{}", library.GetError());
+		LoadProjectPlugins();
 
 		// The start scene, else an empty one.
 		NewScene(SceneTemplate::Empty);
@@ -194,9 +198,26 @@ namespace Melaphyre {
 		ReplaceEditScene(CreateRef<Scene>("Untitled"), {}, 0);
 		m_Project.reset();
 		Project::SetActive(nullptr);
+		// Plugin commands and functions belong to the project that loaded them.
+		if (PluginManager::IsInitialized())
+			PluginManager::LoadProjectPlugins();
 		if (Result<void> assets = Engine::OpenProjectAssets(); assets.IsError())
 			MP_ERROR("Cannot reset the asset manager: {}", assets.GetError());
 		m_StateVersion++;
+	}
+
+	void EditorContext::LoadProjectPlugins()
+	{
+		// The engine initialized the plugin manager before the editor opened a project: build and
+		// load this project's plugins from source (the editor always edits source projects).
+		if (!PluginManager::IsInitialized())
+			return;
+		PluginManagerSpecification specification = PluginManager::GetSpecification();
+		if (!specification.ProjectPlugins)
+			return;
+		specification.BuildFromSource = true;
+		PluginManager::SetSpecification(specification);
+		PluginManager::LoadProjectPlugins();
 	}
 
 	std::filesystem::path EditorContext::GetProjectDirectory() const
@@ -249,6 +270,9 @@ namespace Melaphyre {
 		// The edit Lua state refers to the scene it was made for.
 		m_EditScripts.reset();
 		m_EditScene = std::move(scene);
+		// Plugin commands outside play mode act on the edited scene.
+		if (PluginManager::IsInitialized())
+			PluginManager::SetEditScene(m_EditScene);
 		m_ScenePath = std::move(path);
 		m_SceneHandle = handle;
 		m_EditUndo.Clear();
@@ -406,6 +430,9 @@ namespace Melaphyre {
 		m_PlayFrame = 0;
 		m_StopRequestedByScript = false;
 		m_PlayState = simulate ? PlayState::Simulating : PlayState::Playing;
+		m_PendingSceneLoad.reset();
+		// Scripts may read Screen.width or request the cursor from their first callbacks.
+		InstallPlayHost();
 		{
 			ScopedGameInput input(m_PlayInput.GetState());
 			if (simulate)
@@ -437,6 +464,8 @@ namespace Melaphyre {
 		m_PlayUndo.Clear();
 		m_PlayInput.Reset();
 		m_StopRequestedByScript = false;
+		m_PendingSceneLoad.reset();
+		RemovePlayHost();
 		m_Selection.Set(m_SelectionBeforePlay);
 		m_Selection.Prune(*m_EditScene);
 		m_StateVersion++;
@@ -461,6 +490,8 @@ namespace Melaphyre {
 		const float fixedTimestep = m_RuntimeScene->GetFixedTimestep();
 		for (uint32_t i = 0; i < frames && m_RuntimeScene; i++)
 		{
+			// A pending Scene.Load switches first, so the step runs in the new scene.
+			ApplyPendingSceneLoad();
 			m_RuntimeScene->Step(1);
 			RunPlayFrame(fixedTimestep);
 		}
@@ -480,6 +511,10 @@ namespace Melaphyre {
 
 	void EditorContext::RunPlayFrame(float deltaTime)
 	{
+		// A Scene.Load requested between frames (lua.exec, a play.wait condition) applies first.
+		ApplyPendingSceneLoad();
+		if (!m_RuntimeScene)
+			return;
 		m_PlayInput.BeginFrame(m_PlayFrame);
 		{
 			ScopedGameInput input(m_PlayInput.GetState());
@@ -496,11 +531,138 @@ namespace Melaphyre {
 
 	bool EditorContext::HandleScriptStopRequest()
 	{
-		if (!m_StopRequestedByScript || !IsPlaying())
+		if (!IsPlaying())
 			return false;
+		if (!m_StopRequestedByScript)
+		{
+			ApplyPendingSceneLoad();
+			return false;
+		}
 		MP_INFO("Application.Quit() was called: stopping play mode");
 		static_cast<void>(StopPlay());
 		return true;
+	}
+
+	void EditorContext::SetGameViewSize(uint32_t width, uint32_t height)
+	{
+		const glm::uvec2 size = width > 0 && height > 0 ? glm::uvec2(width, height) : glm::uvec2(0);
+		if (size == m_GameViewSize)
+			return;
+		m_GameViewSize = size;
+		if (IsPlaying())
+			ApplyScreenSize();
+	}
+
+	glm::uvec2 EditorContext::GetGameViewSize() const
+	{
+		if (m_GameViewSize.x > 0 && m_GameViewSize.y > 0)
+			return m_GameViewSize;
+		return GetDefaultGameViewSize();
+	}
+
+	glm::uvec2 EditorContext::GetDefaultGameViewSize() const
+	{
+		if (m_Project && m_Project->GetSettings().Player.Width > 0 && m_Project->GetSettings().Player.Height > 0)
+			return { m_Project->GetSettings().Player.Width, m_Project->GetSettings().Player.Height };
+		return { 1280u, 720u };
+	}
+
+	void EditorContext::ApplyScreenSize()
+	{
+		const glm::uvec2 size = GetGameViewSize();
+		ScriptEngine::SetScreenSize(ScriptScreenSize{ size.x, size.y });
+	}
+
+	void EditorContext::InstallPlayHost()
+	{
+		ApplyScreenSize();
+		m_GameCursor = ScriptEngine::GetCursorState();
+		auto onCursor = [this](const CursorState& state) {
+			m_GameCursor = state;
+			if (m_CursorListener)
+				m_CursorListener(state);
+		};
+		auto onSceneLoad = [this](const SceneLoadRequest& request) { return RequestPlaySceneLoad(request); };
+		ScriptEngine::SetCursorHandler(onCursor);
+		ScriptEngine::SetSceneLoadHandler(onSceneLoad);
+	}
+
+	void EditorContext::RemovePlayHost()
+	{
+		// Requests made during play (cursor lock, frame-rate cap) end with it; the handler still
+		// sees the reset, so the window gets its cursor back.
+		ScriptEngine::ResetHostRequests();
+		ScriptEngine::SetCursorHandler(nullptr);
+		ScriptEngine::SetSceneLoadHandler(nullptr);
+		ScriptEngine::SetScreenSize(std::nullopt);
+		m_GameCursor = CursorState();
+	}
+
+	Result<void> EditorContext::RequestPlaySceneLoad(const SceneLoadRequest& request)
+	{
+		if (!m_Project || !IsPlaying())
+			return Error("the editor is not in play mode");
+		const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(request.Scene);
+		if (!metadata || metadata->Type != AssetType::Scene || metadata->IsSubAsset())
+			return Error("asset {} is not a scene", request.Scene);
+		// The switch happens between frames: the requesting scene is still running.
+		m_PendingSceneLoad = request;
+		return {};
+	}
+
+	void EditorContext::ApplyPendingSceneLoad()
+	{
+		if (!m_PendingSceneLoad || !m_RuntimeScene)
+			return;
+		const SceneLoadRequest request = *m_PendingSceneLoad;
+		m_PendingSceneLoad.reset();
+
+		const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(request.Scene);
+		if (!metadata)
+		{
+			MP_ERROR("Scene.Load: the scene {} no longer exists", request.Scene);
+			return;
+		}
+		std::vector<std::string> warnings;
+		SceneLoadOptions options;
+		options.Resolver = &AssetManager::GetActive();
+		options.Warnings = &warnings;
+		Result<Ref<Scene>> loaded = SceneSerializer::LoadFromFile(ProjectFile(GetProjectDirectory(), metadata->Path), options);
+		if (loaded.IsError())
+		{
+			// The game keeps running in its current scene, like a failed load in a player.
+			MP_ERROR("Scene.Load('{}') failed: {}", metadata->Path, loaded.GetError());
+			return;
+		}
+		for (const std::string& warning : warnings)
+			MP_WARN("{}: {}", metadata->Path, warning);
+
+		// The edit scene is never touched: only the play copy is replaced.
+		const bool simulate = m_PlayState == PlayState::Simulating;
+		const bool paused = m_RuntimeScene->IsPaused();
+		{
+			ScopedGameInput input(m_PlayInput.GetState());
+			if (simulate)
+				m_RuntimeScene->OnSimulationStop();
+			else
+				m_RuntimeScene->OnRuntimeStop();
+		}
+		(*loaded)->SetName(AssetPath::GetStem(metadata->Path));
+		m_RuntimeScene = *loaded;
+		m_RuntimeScene->SetFixedTimestep(m_Project->GetSettings().Physics.FixedTimestep);
+		m_PlayUndo.Clear();
+		m_Selection.Clear();
+		{
+			ScopedGameInput input(m_PlayInput.GetState());
+			if (simulate)
+				m_RuntimeScene->OnSimulationStart();
+			else
+				m_RuntimeScene->OnRuntimeStart();
+		}
+		if (paused)
+			m_RuntimeScene->SetPaused(true);
+		m_StateVersion++;
+		MP_INFO("Scene.Load: switched the play scene to '{}'", metadata->Path);
 	}
 
 	EditorContext::GameInputScope::GameInputScope(EditorContext& editor)

@@ -35,6 +35,8 @@ namespace Melaphyre {
 		void RegisterLuaCommands(CommandRegistry& registry);
 		void RegisterViewCommands(CommandRegistry& registry);
 		void RegisterHdriCommands(CommandRegistry& registry);
+		void RegisterBuildCommands(CommandRegistry& registry);
+		void RegisterEditorUiCommands(CommandRegistry& registry);
 
 		// A copy of a shared definition as a schema (for result schemas, which must be objects).
 		Schema Definition(std::string_view name);

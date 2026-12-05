@@ -345,7 +345,11 @@ namespace Melaphyre {
 			if (!entity.IsValid())
 				continue;
 			if (snapshot->Transform)
+			{
 				entity.GetComponent<TransformComponent>() = *snapshot->Transform;
+				if (const ComponentInfo* transform = ComponentRegistry::Find<TransformComponent>())
+					scene.NotifyComponentChanged(entity, *transform);
+			}
 			for (const ComponentInfo* info : ComponentRegistry::GetAll())
 			{
 				if (IsStructuralComponent(*info))
@@ -364,6 +368,8 @@ namespace Melaphyre {
 					MP_ERROR("Undo could not restore {} on entity {}: {}", info->Name, snapshot->ID, applied.GetError());
 				if (!present)
 					scene.NotifyComponentAdded(entity, info->TypeID);
+				else
+					scene.NotifyComponentChanged(entity, *info);
 			}
 		}
 

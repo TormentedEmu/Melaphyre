@@ -110,21 +110,17 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Scripting: `Plugins.Call` (C# bridge), the edit-mode `lua.exec` context, `LogEntry` source
   locations for click-to-open, and the project settings feeding `ScriptSettings` are Phase 3
   integration work.
-- Scripting hosts: the editor's Play mode must implement `ScriptEngine`'s host services (the runtime
-  player does): `SetQuitHandler` (stop Play), `SetScreenSize` (Game-view pixels, with
-  `Input.mousePosition` in the same view pixels), `SetCursorHandler`, `SetSceneLoadHandler` (switch
-  after the frame), `GetTargetFrameRate`, and `ResetHostRequests` when Play stops. Until then
-  `Scene.Load` raises "no scene host is installed" in the editor and cursor and frame-rate requests
-  are only recorded.
+- Scripting hosts: the editor's Play mode records `Application.targetFrameRate` but does not cap its
+  own loop (like Unity's editor); the player honours it.
 - Runtime: a confined cursor stays visible (GLFW has no hidden-and-confined mode); `Screen` sizes are
   window screen coordinates (equal to pixels on Windows and X11, points on macOS).
 - Scripting: `Application.version` is the engine version: projects have no version setting yet.
 - Scripting: camera conversions use the whole view (cameras have no viewport rectangles) and ignore
   the camera's scale; material copies made by scripts live until Play stops (also when their entity
   is destroyed, as in Unity).
-- Scene: `Scene::SetComponentField` notifies systems (`ISceneSystem::OnComponentChanged`), but the
-  editor and remote control still need to use it, and code that writes component structs directly
-  does not notify; physics keeps polling fields (see above).
+- Scene: `Scene::SetComponentField` notifies systems (`ISceneSystem::OnComponentChanged`) and the
+  command layer writes fields through it (undo restores notify too), but code that writes component
+  structs directly does not notify; physics keeps polling fields (see above).
 - Scripting: `Time.unscaledTime`/`unscaledDeltaTime` are derived from the scaled step, so they stop
   while `Time.timeScale` is 0; `Scene` should report the raw frame time to systems.
 - Scripting: component field writes from Lua go through `FieldInfo::Set` but raise no scene change
@@ -133,15 +129,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
   the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
   settings feeding `ScriptSettings` are Phase 3 integration work.
-- C# plugins: the command layer must mirror `PluginManager::GetRegistry()` editor commands into its
-  `CommandRegistry` (watch `GetRevision()`, wrap them in a scene-snapshot undo transaction, validate
-  params against `ParameterSchema`, which the registry only checks to be an object schema).
+- C# plugins: mirrored plugin commands validate parameters with the command layer's JSON Schema subset;
+  keywords outside it are logged once and not checked.
 - C# plugins: exported games are framework-dependent (the export ships `DotNet/` and the built
   plugins); self-contained deployment (bundling the runtime, app-local hostfxr) is not supported.
-- Export: `GameExporter` is a library (with `ExportJson` for the command); the `build.export`/`build.run`
-  editor commands that call it belong to the command layer, and `ErrorCode` still lacks `BuildFailed`
-  (1501) and `BuildVerificationFailed` (1502). Exports run synchronously (async commands are a gap);
-  macOS `.app` bundles and an icon/version resource for the executable are not made.
+- Export: `build.export` runs synchronously (async commands are a gap: the editor waits, without
+  progress or cancel); macOS `.app` bundles and an icon/version resource for the executable are not
+  made.
 - C# plugins: `dotnet build` runs synchronously on the main thread (the editor stalls while a changed
   plugin builds); builds need the .NET SDK 10+ (net10.0), so .NET 8/9 runtimes cannot run plugins.
 - C# plugins: Linux/macOS host-pack detection and static `libnethost.a` are compiled only on Windows so
@@ -169,15 +163,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Renderer (SceneRenderer), out of scope for 1.0 (Design/SceneRenderer.md §1): clustered lighting
   (more than 256 lights per view), order-independent transparency, MSAA/TAA, SSR, volumetrics, BCn
   texture compression, GPU-driven culling.
-- Remote control after merging `main`: write component fields through `Scene::SetComponentField`
-  (today `ValueJson::ApplyComponentValues` calls `FieldInfo::Set`, so systems get no
-  `OnComponentChanged`); in `EditorContext` call `ScriptEngine::ResetHostRequests` when Play stops and
-  install `SetScreenSize`, `SetCursorHandler` and `SetSceneLoadHandler` for play mode (`Scene.Load`
-  switching the play scene); mirror C# plugin commands into the `CommandRegistry`.
-- Remote control: `view.screenshot`, `view.getCamera` and `view.setCamera` answer `ViewUnavailable`
-  until the scene renderer implements `IViewportService` (`EditorContext::SetViewportService`);
-  `build.export`/`build.run` are not registered yet: they wrap `GameExporter::Export` with
-  `ExportJson` (parameter schema, options, result and error data; `Melaphyre-Editor/src/Export`).
+- Remote control: view screenshots and picks read back synchronously (the design's one-or-two-frame
+  asynchronous readback and PNG encoding on a worker are not built); headless editors without a GPU
+  have no viewport service (`view.*` answers `ViewUnavailable`).
 - Remote control: no asynchronous commands, `session.cancel`, progress notifications or MCP
   `notifications/cancelled` (`Docs/Design/RemoteControl.md` §6.7, §9.8): long commands
   (`play.wait`, `hdri.download`) hold the main thread up to their limits. The GUI's "remote control

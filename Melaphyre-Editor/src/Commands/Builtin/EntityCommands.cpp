@@ -132,6 +132,13 @@ namespace Melaphyre::BuiltinCommands {
 			return Math::EulerDegreesToQuat(*euler);
 		}
 
+		// Running systems (physics bodies, audio emitters) follow the edited transform.
+		void NotifyTransformChanged(Entity entity)
+		{
+			if (const ComponentInfo* transform = ComponentRegistry::Find<TransformComponent>())
+				entity.GetScene()->NotifyComponentChanged(entity, *transform);
+		}
+
 		// Applies position/rotation/scale parameters to the local transform (Euler angles keep their
 		// hint so files show what was entered).
 		std::optional<CommandError> ApplyLocalTransform(Entity entity, const Json& params)
@@ -780,6 +787,7 @@ namespace Melaphyre::BuiltinCommands {
 				if (Result<void> set = scene.SetWorldTransform(*entity, Math::ComposeTransform(position, rotation, scale)); set.IsError())
 					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("'{}': {}", entity->GetName(), set.GetError()));
 			}
+			NotifyTransformChanged(*entity);
 			return context.Finish(TransformsJson(*entity));
 		});
 
@@ -830,6 +838,7 @@ namespace Melaphyre::BuiltinCommands {
 			context.Touch(*entity);
 			if (Result<void> set = scene.SetWorldTransform(*entity, Math::ComposeTransform(position, Math::LookRotation(glm::normalize(direction), *up), scale)); set.IsError())
 				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("'{}': {}", entity->GetName(), set.GetError()));
+			NotifyTransformChanged(*entity);
 			return context.Finish(TransformsJson(*entity));
 		});
 

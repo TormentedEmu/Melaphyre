@@ -44,8 +44,13 @@ namespace Melaphyre {
 		bool Headless = false;
 		uint32_t WindowWidth = 1600;
 		uint32_t WindowHeight = 900;
+		bool WindowResizable = true;
+		bool WindowFullscreen = false; // borderless fullscreen on the window's monitor
 		// Stop after this many frames (automated runs); run until closed when empty.
 		std::optional<uint64_t> FrameLimit;
+		// Every frame's timestep in seconds, whatever the wall clock (deterministic automated runs);
+		// the measured frame time when empty. Must be positive and finite.
+		std::optional<float> FixedFrameTime;
 	};
 
 	// The application: owns the window (unless headless), the input state and the layer stack, and
@@ -71,6 +76,10 @@ namespace Melaphyre {
 		void Run();
 		// Ends the main loop after the current frame. Thread-safe.
 		void Close();
+		// Detaches every layer (top first) once the GPU is idle; the destructor does it too.
+		// ApplicationMain() calls it before reading the exit code, so layers may still set the exit
+		// code in OnDetach() (results of work they finish while shutting down).
+		void DetachAllLayers();
 
 		void OnEvent(Event& event);
 
@@ -178,7 +187,8 @@ namespace Melaphyre {
 
 	// The body of main() (see EntryPoint.h): initializes logging (the log file is named after the
 	// executable), installs the fatal-error handler, runs the application returned by
-	// CreateApplication() and shuts everything down. Returns the process exit code.
+	// CreateApplication(), detaches its layers and shuts everything down. Returns the process exit
+	// code (read after the layers detached).
 	int ApplicationMain(int argc, char** argv);
 
 	// Parses the command line of a standard application. Declares --headless and --frames <N> in

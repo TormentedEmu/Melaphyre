@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and run every Melaphyre test suite.
 
-    python Scripts/test.py                          # Debug: build, unit tests, GPU tests, smoke tests, format check
+    python Scripts/test.py                          # Debug: build, unit, C#, GPU, smoke, FeatureTest, format
     python Scripts/test.py --config Release
     python Scripts/test.py --filter "Math*"         # doctest test-case filter
     python Scripts/test.py --no-build --no-format
@@ -10,9 +10,10 @@
     python Scripts/test.py --list                   # list the suites and test cases
 
 Suites run in order and the script exits non-zero when any of them fails. A suite that cannot run on
-this machine (the GPU suite without a Vulkan device, the C# plugin suite without .NET support) is
-reported as SKIP, not as PASS. Later phases add suites (Lua API tests, the FeatureTest project) to
-SUITES.
+this machine (the GPU suite without a Vulkan device, the C# plugin suites without .NET support) is
+reported as SKIP, not as PASS. The FeatureTest suites run Projects/FeatureTest with the game player
+(`--test --headless --api-coverage`: the exit code is the number of failures) and export it and run
+the exported game.
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ GPU_SKIPPED_MARKER = "[GPU] SKIPPED"
 DOTNET_SKIPPED_MARKER = "[DotNet] SKIPPED"
 # Logged when a graphics device with validation is destroyed (Platform/Vulkan/VulkanGraphicsDevice.cpp).
 VALIDATION_SUMMARY = re.compile(r"Graphics validation: (\d+) message")
+# doctest's summary when a filter left no test case to run (a skipped test).
+NO_TEST_CASES = re.compile(r"test cases: +0 ")
+FEATURE_TEST_PROJECT = mpbuild.ROOT / "Projects" / "FeatureTest" / "FeatureTest.mproj"
 
 
 @dataclass
@@ -100,7 +104,7 @@ def run_unit_tests(context: Context) -> Optional[bool]:
     executable = test_executable(context)
     if not executable:
         return False
-    command = [str(executable), "--test-suite-exclude=GPU*,DotNet*"]
+    command = [str(executable), "--test-suite-exclude=GPU*,DotNet*,FeatureTest*"]
     if context.list_only:
         command.append("--list-test-cases")
     if context.filter:
@@ -150,13 +154,16 @@ def run_smoke_tests(context: Context) -> Optional[bool]:
     runs = [["--headless", "--frames", "5"]]
     if context.windowed:
         runs.append(["--frames", "120"])
-    for name in ("Melaphyre-Runtime", "Melaphyre-Editor"):
+    # The runtime needs a game: without one it shows the renderer's demo scene (the FeatureTest suites run
+    # real projects).
+    executables = {"Melaphyre-Runtime": ["--demo-scene"], "Melaphyre-Editor": []}
+    for name, extra in executables.items():
         executable = context.executable(name)
         if not executable.is_file():
             continue
         for arguments in runs:
             # Validation in every configuration: a run that reports validation messages fails.
-            code, output = run_captured([str(executable), *arguments, "--vk-validation"], context.bin_dir, timeout=300)
+            code, output = run_captured([str(executable), *extra, *arguments, "--vk-validation"], context.bin_dir, timeout=300)
             failures = validation_failures(output)
             if code != 0 or failures:
                 reason = f"exit code {code}" if code != 0 else f"{failures[0]} validation message(s)"
@@ -169,6 +176,45 @@ def run_smoke_tests(context: Context) -> Optional[bool]:
             print(f"melaphyre --version failed: {result.stdout}{result.stderr}", file=sys.stderr)
             ok = False
     return ok
+
+
+def has_dotnet_support(context: Context) -> bool:
+    """Builds with C# plugin support stage Melaphyre.ScriptCore next to the executables."""
+    return (context.bin_dir / "DotNet" / "Melaphyre.ScriptCore.dll").is_file()
+
+
+def run_feature_test(context: Context) -> Optional[bool]:
+    """Projects/FeatureTest in the game player: the exit code is the number of failed tests (script
+    faults, engine errors and unused Lua API included). Without .NET support it runs without its plugin."""
+    if context.list_only or context.filter:
+        return True
+    runtime = context.executable("Melaphyre-Runtime")
+    if not runtime.is_file():
+        print(f"missing {runtime}: build first", file=sys.stderr)
+        return False
+    command = [str(runtime), "--project", str(FEATURE_TEST_PROJECT), "--test", "--headless", "--api-coverage", "--vk-validation"]
+    if not has_dotnet_support(context):
+        command.append("--no-plugins")
+    code, output = run_captured(command, context.bin_dir, timeout=900)
+    failures = validation_failures(output)
+    if code != 0 or failures:
+        print(f"FeatureTest failed: {'exit code ' + str(code) if code != 0 else str(failures[0]) + ' validation message(s)'}", file=sys.stderr)
+        return False
+    return True
+
+
+def run_feature_test_export(context: Context) -> Optional[bool]:
+    """Exports Projects/FeatureTest and runs the exported game (Melaphyre-Tests' FeatureTest suite);
+    skipped without .NET support (the export builds the project's C# plugin)."""
+    if context.list_only or context.filter:
+        return True
+    executable = test_executable(context)
+    if not executable:
+        return False
+    code, output = run_captured([str(executable), "--test-suite=FeatureTest*"], context.bin_dir, timeout=900)
+    if code == 0 and NO_TEST_CASES.search(output):
+        return None
+    return code == 0
 
 
 def run_format_check(context: Context) -> Optional[bool]:
@@ -190,6 +236,8 @@ SUITES = [
     Suite("C# plugin tests", run_dotnet_tests),
     Suite("GPU tests", run_gpu_tests),
     Suite("executable smoke tests", run_smoke_tests),
+    Suite("FeatureTest", run_feature_test),
+    Suite("FeatureTest export", run_feature_test_export),
     Suite("format check", run_format_check, needs_build=False),
 ]
 

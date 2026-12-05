@@ -148,6 +148,9 @@ namespace Melaphyre {
 
 		// The scene's Lua state, created on first use; null if it could not be created (logged).
 		LuaContext* GetLuaContext();
+		// The scene's Lua state if it exists (never creates one): hosts read its API coverage before
+		// the scene stops.
+		LuaContext* GetExistingLuaContext() { return m_Context.get(); }
 		Scene& GetScene() { return m_Scene; }
 		const ScriptTime& GetTime() const { return m_Time; }
 		const std::vector<ScriptDebugLine>& GetDebugLines() const { return m_DebugLines; }

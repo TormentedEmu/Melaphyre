@@ -167,6 +167,27 @@ TEST_SUITE("Reflection")
 		CHECK(*map->Find("target")->ToVec3() == glm::vec3(1, 2, 3));
 	}
 
+	TEST_CASE("ValueSerialization: tagged references in untyped YAML accept reference text")
+	{
+		std::vector<std::string> warnings;
+		FakeResolver resolver;
+		ValueReadContext context;
+		context.Resolver = &resolver;
+		context.Warnings = &warnings;
+		Result<Value> map = FromYaml("{ material: !asset Assets/Materials/Red.mat, id: !asset 77, missing: !asset Assets/Gone.mat, target: !entity 5 }", context);
+		REQUIRE(map.IsOk());
+		CHECK(map->Find("material")->GetAsset().Handle == UUID(4242));
+		CHECK(map->Find("id")->GetAsset().Handle == UUID(77));
+		CHECK(map->Find("missing")->GetAsset().Handle == UUID(0));
+		CHECK(map->Find("target")->GetEntity() == UUID(5));
+		CHECK(warnings.size() == 1);
+
+		// Without a resolver the text stays a string (the reader of the value reports it).
+		Result<Value> unresolved = FromYaml("{ material: !asset Assets/Materials/Red.mat }");
+		REQUIRE(unresolved.IsOk());
+		CHECK(unresolved->Find("material")->GetType() == ValueType::String);
+	}
+
 	TEST_CASE("ValueSerialization: JSON keeps 64-bit IDs exact as strings")
 	{
 		const UUID id(0xFEDCBA9876543210ull);

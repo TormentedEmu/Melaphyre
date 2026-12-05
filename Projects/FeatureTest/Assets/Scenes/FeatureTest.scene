@@ -1,0 +1,132 @@
+FileVersion: 1
+Scene: FeatureTest
+Entities:
+  - Entity: 1000
+    EntityInfo: { Name: Main Camera, Tag: MainCamera, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 4, 12], Rotation: [-15, 0, 0], Scale: [1, 1, 1] }
+    Camera: { Primary: true, Projection: Perspective, FieldOfView: 60, NearClip: 0.1, FarClip: 500, ClearMode: Skybox, Depth: 0 }
+    AudioListener: { Volume: 1 }
+  - Entity: 1001
+    EntityInfo: { Name: Overview Camera, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 30, 0], Rotation: [-90, 0, 0], Scale: [1, 1, 1] }
+    Camera: { Primary: false, Projection: Orthographic, OrthographicSize: 12, NearClip: 0.5, FarClip: 100, ClearMode: SolidColor, BackgroundColor: [0.1, 0.1, 0.15, 1], Depth: -1 }
+  - Entity: 1002
+    EntityInfo: { Name: Sun, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 10, 0], Rotation: [-50, 30, 0], Scale: [1, 1, 1] }
+    Light: { Type: Directional, Color: [1, 0.96, 0.9], Intensity: 3, CastShadows: true, ShadowSoftness: 1.5, ShadowBias: 0.002, ShadowNormalBias: 0.02 }
+  - Entity: 1003
+    EntityInfo: { Name: Lamp, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-4, 2.5, 2], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    Light: { Type: Point, Color: [1, 0.6, 0.3], Intensity: 40, Range: 9, CastShadows: true }
+  - Entity: 1004
+    EntityInfo: { Name: Spotlight, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [4, 5, 3], Rotation: [-60, 20, 0], Scale: [1, 1, 1] }
+    Light: { Type: Spot, Color: [0.6, 0.8, 1], Intensity: 120, Range: 15, InnerConeAngle: 20, OuterConeAngle: 32, CastShadows: true }
+  - Entity: 1005
+    EntityInfo: { Name: Sky, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    SkyLight: { Environment: Builtin/DefaultSky, Intensity: 1, Rotation: 30, ShowSkybox: true, SkyboxBlur: 0.1 }
+  - Entity: 1006
+    EntityInfo: { Name: Post Processing, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    PostProcess: { Exposure: 0.25, AutoExposure: false, Tonemapper: AgX, BloomEnabled: true, BloomIntensity: 0.05, BloomThreshold: 1, SSAOEnabled: true, SSAORadius: 0.5, SSAOIntensity: 1, FXAAEnabled: true, Gamma: 2.2 }
+  - Entity: 1010
+    EntityInfo: { Name: Ground, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [20, 1, 20] }
+    MeshRenderer: { Mesh: Builtin/Plane, Materials: [Assets/Materials/Checker.mat], CastShadows: false, ReceiveShadows: true }
+    BoxCollider: { Size: [1, 0.2, 1], Center: [0, -0.1, 0], IsTrigger: false, Friction: 0.8, Restitution: 0 }
+  - Entity: 1011
+    EntityInfo: { Name: Crate, Tag: Pickup, Layer: 8, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-2, 0.5, 0], Rotation: [0, 30, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Cube, Materials: [Assets/Materials/Red.mat] }
+    BoxCollider: { Size: [1, 1, 1], Center: [0, 0, 0], Friction: 0.6, Restitution: 0 }
+    Rigidbody: { Mass: 10, LinearDamping: 0.05, AngularDamping: 0.05, UseGravity: true, IsKinematic: false, Interpolate: true }
+  - Entity: 1012
+    EntityInfo: { Name: Ball, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0.5, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Sphere }
+    SphereCollider: { Radius: 0.5, Center: [0, 0, 0], Friction: 0.4, Restitution: 0.3 }
+    Rigidbody: { Mass: 1, UseGravity: true, ContinuousCollision: true }
+  - Entity: 1013
+    EntityInfo: { Name: Pill, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [2, 1, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Capsule }
+    CapsuleCollider: { Radius: 0.5, Height: 2, Center: [0, 0, 0] }
+    Rigidbody: { Mass: 3, UseGravity: true, FreezeRotation: [true, false, true] }
+  - Entity: 1014
+    EntityInfo: { Name: Ramp, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [6, 0.5, -3], Rotation: [0, 0, 15], Scale: [3, 1, 2] }
+    MeshRenderer: { Mesh: Builtin/Cube }
+    MeshCollider: { Mesh: Builtin/Cube, Convex: false, IsTrigger: false, Friction: 0.6, Restitution: 0 }
+  - Entity: 1015
+    EntityInfo: { Name: Model Box, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-6, 0.5, -3], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Assets/Models/Box.glb, Materials: [] }
+  - Entity: 1016
+    EntityInfo: { Name: Trigger Zone, Tag: Finish, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 1, -6], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    BoxCollider: { Size: [3, 2, 3], IsTrigger: true }
+  - Entity: 1017
+    EntityInfo: { Name: Player, Tag: Player, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-4, 1.2, -6], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    CharacterController: { Height: 2, Radius: 0.4, StepHeight: 0.3, SlopeLimit: 45, Center: [0, 0, 0] }
+  - Entity: 1018
+    EntityInfo: { Name: Speaker, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [3, 1, 3], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    AudioSource: { Clip: Assets/Audio/Tone.ogg, Volume: 0.5, Pitch: 1, Loop: true, PlayOnAwake: true, Spatial: true, MinDistance: 1, MaxDistance: 30, Rolloff: Linear, DopplerLevel: 0 }
+  - Entity: 1019
+    EntityInfo: { Name: Spinner, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [1020] }
+    Transform: { Translation: [0, 2, -2], Rotation: [0, 0, 0], Scale: [0.5, 0.5, 0.5] }
+    MeshRenderer: { Mesh: Builtin/Torus }
+    Script:
+      Scripts:
+        - { Script: !asset Assets/Scripts/FeatureTest/Behaviours/Spinner.lua, Enabled: true, Properties: { degreesPerSecond: 90, bobHeight: 0.2 } }
+  - Entity: 1020
+    EntityInfo: { Name: Spinner Sign, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1019, Children: [] }
+    Transform: { Translation: [0, 2, 0], Rotation: [0, 0, 0], Scale: [2, 2, 2] }
+    TextRenderer: { Text: Melaphyre, Font: Builtin/Inter, FontSize: 48, Color: [1, 1, 1, 1], Space: World, Anchor: Center, Offset: [0, 0], Alignment: Center }
+  - Entity: 1021
+    EntityInfo: { Name: Title, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    TextRenderer: { Text: FeatureTest, Font: Builtin/JetBrainsMono, FontSize: 32, Color: [1, 0.85, 0.3, 1], Space: Screen, Anchor: TopLeft, Offset: [16, 16], Alignment: Left }
+  - Entity: 1030
+    EntityInfo: { Name: Test Runner, Tag: GameController, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    Script:
+      Scripts:
+        - { Script: !asset Assets/Scripts/FeatureTest/Behaviours/SceneExit.lua, Enabled: true, Properties: { } }
+        - Script: !asset Assets/Scripts/FeatureTest/Runner.lua
+          Enabled: true
+          Properties:
+            nextScene: Assets/Scenes/FeatureTestLoaded.scene
+            suites:
+              - Scripts.FeatureTest.Suites.SceneObjects
+              - Scripts.FeatureTest.Suites.Math
+              - Scripts.FeatureTest.Suites.Core
+              - Scripts.FeatureTest.Suites.Entities
+              - Scripts.FeatureTest.Suites.Behaviours
+              - Scripts.FeatureTest.Suites.Physics
+              - Scripts.FeatureTest.Suites.Audio
+              - Scripts.FeatureTest.Suites.Rendering
+              - Scripts.FeatureTest.Suites.Assets
+              - Scripts.FeatureTest.Suites.Plugins

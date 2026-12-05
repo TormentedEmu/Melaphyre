@@ -74,6 +74,47 @@ namespace Melaphyre {
 		return (ticks / s_Frequency) * 1'000'000'000ull + (ticks % s_Frequency) * 1'000'000'000ull / s_Frequency;
 	}
 
+	void Platform::SleepUntil(uint64_t deadline)
+	{
+		// Waking from a timer takes up to a few hundred microseconds: the rest is spun.
+		constexpr uint64_t SpinNanoseconds = 500'000;
+		// Sleep() follows the system timer (15.6 ms unless a process raised its resolution).
+		constexpr uint64_t SystemTickNanoseconds = 16'000'000;
+		// A high-resolution waitable timer (Windows 10 1803+) wakes within about half a millisecond. One
+		// per thread, closed when the thread ends.
+		thread_local const Windows::ScopedHandle s_Timer(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
+
+		while (true)
+		{
+			const uint64_t now = GetTimeNanoseconds();
+			if (now >= deadline)
+				return;
+			const uint64_t remaining = deadline - now;
+			if (remaining <= SpinNanoseconds)
+			{
+				YieldProcessor();
+				continue;
+			}
+
+			const uint64_t wait = remaining - SpinNanoseconds;
+			if (s_Timer.IsValid())
+			{
+				LARGE_INTEGER dueTime;
+				dueTime.QuadPart = -static_cast<LONGLONG>(wait / 100); // relative, in 100 ns units
+				if (SetWaitableTimerEx(s_Timer.Get(), &dueTime, 0, nullptr, nullptr, nullptr, 0))
+				{
+					WaitForSingleObject(s_Timer.Get(), INFINITE);
+					continue;
+				}
+			}
+			// Without the timer: sleep while more than a system tick remains, then give the time slice away.
+			if (wait > SystemTickNanoseconds)
+				Sleep(static_cast<DWORD>((wait - SystemTickNanoseconds) / 1'000'000));
+			else
+				SwitchToThread();
+		}
+	}
+
 	std::optional<std::string> Platform::GetEnv(std::string_view name)
 	{
 		if (!IsValidEnvironmentName(name))

@@ -1,0 +1,174 @@
+-- Rendering: the main camera and screen conversions, and the fields of every rendering component
+-- (Camera, Light, SkyLight, PostProcess, MeshRenderer, TextRenderer). The renderer draws whatever these
+-- tests leave in the scene for a frame (headless runs render offscreen when a GPU exists).
+local T = require("Scripts.FeatureTest.Harness")
+local describe, it, expect, afterEach = T.describe, T.it, T.expect, T.afterEach
+
+local made = {}
+
+local function Make(name)
+	local entity = Scene.CreateEntity(name)
+	made[#made + 1] = entity
+	return entity
+end
+
+local function DestroyMade()
+	for _, entity in ipairs(made) do
+		if entity.isValid then
+			entity:Destroy()
+		end
+	end
+	made = {}
+	Coroutine.WaitForFrames(1)
+end
+
+describe("Camera", function()
+	it("converts between screen pixels and the world with the main camera", function()
+		local main = Camera.main
+		expect(main):toBe(Scene.FindEntityByName("Main Camera"))
+		local transform = main.transform
+		local centre = Vec2(Screen.width / 2, Screen.height / 2)
+		local ahead = transform.position + transform.forward * 10
+		expect(Camera.WorldToScreenPoint(ahead)):toBeNear(Vec3(centre.x, centre.y, 10), 1e-2)
+		local ray = Camera.ScreenToWorldRay(centre)
+		expect(ray.direction):toBeNear(transform.forward, 1e-4)
+		local world = Camera.ScreenToWorldPoint(Vec3(Screen.width * 0.25, Screen.height * 0.75, 7.5))
+		expect(Camera.WorldToScreenPoint(world)):toBeNear(Vec3(Screen.width * 0.25, Screen.height * 0.75, 7.5), 1e-2)
+		expect(function() Camera.main = main end):toFail("read-only")
+	end)
+
+	it("converts with another camera, here orthographic", function()
+		local overview = Scene.FindEntityByName("Overview Camera")
+		local centre = Vec2(Screen.width / 2, Screen.height / 2)
+		local ray = Camera.ScreenToWorldRay(centre, overview)
+		expect(ray.direction):toBeNear(Vec3(0, -1, 0), 1e-5)
+		expect(Camera.WorldToScreenPoint(Vec3(0, 0, 0), overview)):toBeNear(Vec3(centre.x, centre.y, 30), 1e-2)
+		expect(Camera.ScreenToWorldPoint(Vec3(centre.x, centre.y, 10), overview)):toBeNear(Vec3(0, 20, 0), 1e-3)
+	end)
+end)
+
+describe("Rendering components", function()
+	afterEach(DestroyMade)
+
+	it("Camera reads and writes every field", function()
+		local camera = Make("Spare Camera"):AddComponent("Camera")
+		camera.primary = false
+		camera.projection = "Orthographic"
+		camera.fieldOfView = 75
+		camera.orthographicSize = 8
+		camera.nearClip = 0.3
+		camera.farClip = 250
+		camera.clearMode = "SolidColor"
+		camera.backgroundColor = Color(0.2, 0.3, 0.4, 1)
+		camera.depth = -5
+		expect(camera.primary):toBe(false)
+		expect(camera.projection):toBe("Orthographic")
+		expect(camera.fieldOfView):toBe(75)
+		expect(camera.orthographicSize):toBe(8)
+		expect(camera.nearClip):toBeNear(0.3, 1e-6)
+		expect(camera.farClip):toBe(250)
+		expect(camera.clearMode):toBe("SolidColor")
+		expect(camera.backgroundColor):toBeNear(Color(0.2, 0.3, 0.4, 1), 1e-6)
+		expect(camera.depth):toBe(-5)
+		expect(Camera.main.name):toBe("Main Camera")
+	end)
+
+	it("Light reads and writes every field", function()
+		local light = Make("Spare Light"):AddComponent("Light")
+		light.type = "Spot"
+		light.color = Color(1, 0.5, 0.25)
+		light.intensity = 30
+		light.range = 12
+		light.innerConeAngle = 15
+		light.outerConeAngle = 30
+		light.castShadows = false
+		light.shadowSoftness = 2
+		light.shadowBias = 0.005
+		light.shadowNormalBias = 0.05
+		expect(light.type):toBe("Spot")
+		expect(light.color):toBeNear(Color(1, 0.5, 0.25, 1), 1e-6)
+		expect(light.intensity):toBe(30)
+		expect(light.range):toBe(12)
+		expect(light.innerConeAngle):toBe(15)
+		expect(light.outerConeAngle):toBe(30)
+		expect(light.castShadows):toBe(false)
+		expect(light.shadowSoftness):toBe(2)
+		expect(light.shadowBias):toBeNear(0.005, 1e-6)
+		expect(light.shadowNormalBias):toBeNear(0.05, 1e-6)
+		Coroutine.WaitForFrames(1)
+	end)
+
+	it("SkyLight and PostProcess read and write every field", function()
+		local entity = Make("Spare Environment")
+		local sky = entity:AddComponent("SkyLight")
+		sky.environment = Assets.Find("Builtin/StudioSmall")
+		sky.intensity = 0.5
+		sky.rotation = 90
+		sky.showSkybox = false
+		sky.skyboxBlur = 0.5
+		expect(sky.environment.path):toBe("Builtin/StudioSmall")
+		expect(sky.intensity):toBe(0.5)
+		expect(sky.rotation):toBe(90)
+		expect(sky.showSkybox):toBe(false)
+		expect(sky.skyboxBlur):toBe(0.5)
+
+		local post = entity:AddComponent("PostProcess")
+		post.exposure = 1
+		post.autoExposure = true
+		post.tonemapper = "PBRNeutral"
+		post.bloomEnabled = false
+		post.bloomIntensity = 0.1
+		post.bloomThreshold = 2
+		post.ssaoEnabled = false
+		post.ssaoRadius = 1
+		post.ssaoIntensity = 0.5
+		post.fxaaEnabled = false
+		post.gamma = 2.4
+		expect(post.exposure):toBe(1)
+		expect(post.autoExposure):toBe(true)
+		expect(post.tonemapper):toBe("PBRNeutral")
+		expect(post.bloomEnabled):toBe(false)
+		expect(post.bloomIntensity):toBeNear(0.1, 1e-6)
+		expect(post.bloomThreshold):toBe(2)
+		expect(post.ssaoEnabled):toBe(false)
+		expect(post.ssaoRadius):toBe(1)
+		expect(post.ssaoIntensity):toBe(0.5)
+		expect(post.fxaaEnabled):toBe(false)
+		expect(post.gamma):toBeNear(2.4, 1e-6)
+	end)
+
+	it("MeshRenderer reads and writes every field", function()
+		local renderer = Make("Spare Renderer"):AddComponent("MeshRenderer")
+		renderer.mesh = Assets.Find("Builtin/Cone")
+		renderer.materials = { Assets.Load("Assets/Materials/Red.mat") }
+		renderer.castShadows = false
+		renderer.receiveShadows = false
+		expect(renderer.mesh.path):toBe("Builtin/Cone")
+		expect(#renderer.materials):toBe(1)
+		expect(renderer.materials[1].path):toBe("Assets/Materials/Red.mat")
+		expect(renderer.castShadows):toBe(false)
+		expect(renderer.receiveShadows):toBe(false)
+		Coroutine.WaitForFrames(1)
+	end)
+
+	it("TextRenderer reads and writes every field", function()
+		local text = Make("Spare Text"):AddComponent("TextRenderer")
+		text.text = "Hello, Melaphyre"
+		text.font = Assets.Find("Builtin/JetBrainsMono")
+		text.fontSize = 20
+		text.color = Color(0, 1, 0.5, 1)
+		text.space = "Screen"
+		text.anchor = "BottomRight"
+		text.offset = Vec2(-10, -10)
+		text.alignment = "Right"
+		expect(text.text):toBe("Hello, Melaphyre")
+		expect(text.font.path):toBe("Builtin/JetBrainsMono")
+		expect(text.fontSize):toBe(20)
+		expect(text.color):toBeNear(Color(0, 1, 0.5, 1), 1e-6)
+		expect(text.space):toBe("Screen")
+		expect(text.anchor):toBe("BottomRight")
+		expect(text.offset):toEqual(Vec2(-10, -10))
+		expect(text.alignment):toBe("Right")
+		Coroutine.WaitForFrames(1)
+	end)
+end)

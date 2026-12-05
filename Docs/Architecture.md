@@ -125,8 +125,10 @@ Hazel's structure, adapted:
   and an in-memory ring buffer (`LogBuffer`) the editor console and the RPC `log.*` commands
   read. `fmt::formatter` specializations for glm vectors/quaternions/matrices and `UUID`.
 - `Application`: `ApplicationSpecification { Name, WorkingDirectory, CommandLineArgs,
-  Headless, WindowWidth/Height, VSync, ... }`, `LayerStack`, main loop, `SubmitToMainThread`,
-  `Close()`. `Headless = true` runs without a window or swapchain (tests, batch, servers).
+  Headless, WindowWidth/Height, WindowResizable, WindowFullscreen, FrameLimit, FixedFrameTime }`,
+  `LayerStack`, main loop, `SubmitToMainThread`, `Close()`, `DetachAllLayers()`. `Headless = true`
+  runs without a window or swapchain (tests, batch, servers); `FixedFrameTime` gives every frame the
+  same timestep (deterministic test runs). `FrameLimiter` caps a loop's frame rate.
 - Frame hooks without a Core → Renderer dependency: `GraphicsContext` (`BeginFrame`, `EndFrame`,
   `OnFramebufferResize`, `WaitIdle`, `IsLost`; implemented by `GraphicsDevice`) and
   `UIFrameHost` (`BeginUIFrame`, `EndUIFrame`; implemented by `ImGuiLayer`). The application
@@ -840,13 +842,50 @@ Design: `Docs/Design/RemoteControl.md`. The editor's state and every command liv
 
 ### 4.16 Runtime and export (`Melaphyre-Runtime`, `Melaphyre-Editor/src/Export`)
 
-- `Melaphyre-Runtime` loads `<exe dir>/Game/` (project file, `AssetRegistry.yaml`, assets,
-  plugins), opens the window from player settings and runs the start scene. No editor code is
-  linked. `--headless --frames N` and `--test` (exit code = failed test count) exist for
-  automated verification.
-- `build.export { outputDir, configuration }`: copies the runtime (renamed to the game name),
-  engine resources, project assets (+ registry), built plugins with the managed runtime
-  config, and verifies the result by launching it headless for a few frames.
+- `Melaphyre-Runtime` loads `<exe dir>/Game/` (the single `.mproj`, `AssetRegistry.yaml` →
+  `RuntimeAssetManager`, assets, prebuilt plugins in `Game/Library/Plugins`), or with
+  `--project <.mproj or folder>` a source project (editor asset mode, plugins built from source:
+  development runs and the FeatureTest). It opens the window from `PlayerSettings` (title, size,
+  fullscreen, resizable, VSync), loads `StartScene` (`--scene <path>` overrides it), starts it and
+  renders it with a `SceneRenderer` (offscreen when headless, with graphics when a GPU exists). No
+  editor code is linked; `--demo-scene` shows the renderer's demo scene without a game. The log goes
+  to the console and to `<user log directory>/<executable name>.log`.
+- `RuntimeLayer` implements every `ScriptEngine` host service: `Application.Quit(exitCode)` closes
+  after the frame with that exit code (0–255), `Screen` reports the window size (screen coordinates,
+  like `Input.mousePosition`; headless: the render size), cursor requests set the window's cursor
+  mode, `Scene.Load` parses the scene inside the call (errors are raised in the script) and swaps
+  scenes after the frame's update (old scene stopped, new one started), `Application.targetFrameRate`
+  drives a `FrameLimiter` (`Platform::SleepUntil`), and `ResetHostRequests` runs at shutdown.
+- Failures: errors logged by the engine (the `Core` logger: script faults, asset, physics, audio,
+  plugin and graphics failures) and the player's own failures (start scene missing, ...) are counted.
+  Messages games write themselves (`Debug.LogError`, C# `Log.Error`) are their own output. A run with
+  failures exits with at least 1 (`Application.Quit`'s code otherwise); a game that cannot start
+  exits 1, a bad command line 2. Layers may set the exit code in `OnDetach` (scenes stop there, so
+  faults in `OnDestroy` count): `ApplicationMain` reads it after `DetachAllLayers()`.
+- Automated runs: `--headless --frames N` runs N frames (export verification). `--test` gives every
+  frame the project's fixed timestep (`ApplicationSpecification::FixedFrameTime`), seeds
+  `math.random` with 1, isolates `Prefs` in a temporary file and runs until the game calls
+  `Application.Quit(failures)`: exit code = reported failures + counted failures + 1 if the run ended
+  without `Quit` (`--timeout-frames N`, default 36000, or a closed window), capped at 255.
+  `--api-coverage` turns on `ScriptSettings::RecordApiCoverage` in every scene and adds one failure
+  per Lua API member no script used. `--no-plugins` runs without the game's C# plugins (machines
+  without .NET).
+- Export is the library `GameExporter::Export(project, ExportOptions) → Result<ExportReport>`
+  (`Melaphyre-Editor/src/Export`, in `Melaphyre-EditorLib`); the `build.export` command
+  (RemoteControl.md §5.14) uses `ExportJson` (parameter schema, `ParseOptions`, `Report`,
+  `FailureData`, `VerificationData`) to map its parameters onto `ExportOptions` and its `ExportFailure`
+  (`NotAllowed`, `IoError`, `BuildFailed`, `Cancelled`, with the step) and a failed
+  `ExportReport::Verification` (`BuildVerificationFailed`) onto error codes. Steps: validate (the
+  output folder must not be inside the project nor contain it or the engine build; it must be
+  missing, empty or a previous export), prepare (write the `.melaphyre-export` marker first; `Clean`
+  empties only marked folders), copy the runtime of the chosen configuration's build
+  (`FindRuntimeDirectory`: `bin/<Configuration>/`) renamed to the game name (a safe file name) plus
+  its shared libraries, `Resources/` without `Resources/Editor`, the project file and every file of
+  the asset folder except `.meta` files into `Game/`, write `Game/AssetRegistry.yaml` atomically
+  (from the editor's open `EditorAssetManager`, else a scan of its own), build every C# plugin
+  (Release, intermediates in a temporary folder) into `Game/Library/Plugins/<Name>/` and copy
+  `DotNet/` (ScriptCore, runtime config, deps) when there are plugins, then verify by running the
+  game headless for `VerifyFrames` frames (`RunGame`: exit code and output lines).
 
 ## 5. File formats
 
@@ -872,8 +911,11 @@ Entities:
     Rigidbody: { Mass: 10 }
     Script:
       Scripts:
-        - { Script: Assets/Scripts/Spin.lua, Enabled: true, Properties: { speed: 90 } }
+        - { Script: !asset Assets/Scripts/Spin.lua, Enabled: true, Properties: { speed: 90 } }
 ```
+
+Values without a schema (script entries and their properties) mark references with tags: `!entity <id>`,
+`!asset <handle>`, or `!asset <reference text>` in hand-written files.
 
 ```yaml
 # Assets/Materials/Wood.mat
@@ -943,13 +985,23 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
   harness; an API-coverage test fails when a bound function/property is untested.
 - **Component coverage**: a test fails if a registered, non-hidden component does not appear in
   `Projects/FeatureTest/Assets/Scenes/FeatureTest.scene`.
-- **FeatureTest project**: every component and the whole scripting API in one scene, with Lua
-  test scripts and a C# test plugin; `Melaphyre-Runtime --test` exits non-zero on failure;
-  runs in CI and in `Scripts/test.py`.
+- **FeatureTest project** (`Projects/FeatureTest`): every component in one scene, Lua suites run
+  by an in-game harness (`Assets/Scripts/FeatureTest/Harness.lua`: describe/it/expect, tests run in
+  a behaviour's coroutine and wait frames) that cover the whole scripting API, including real
+  contacts and triggers, `Scene.Load` into a second scene and `Plugins.Call` into its C# plugin.
+  `Melaphyre-Runtime --project Projects/FeatureTest/FeatureTest.mproj --test --headless
+  --api-coverage` exits with the number of failures (suite "FeatureTest" of `Scripts/test.py` and
+  CTest; with `--no-plugins` in builds without .NET), with or without a GPU. Melaphyre-Tests'
+  `FeatureTest` suite exports it and runs the export the same way ("FeatureTest export").
+- **Runtime and export tests**: the `Runtime` suite runs `Melaphyre-Runtime` as a process on small
+  generated projects (exit codes, faults, test runs, `Scene.Load`, frame cap, start failures, usage
+  errors); the `Export` suite checks `GameExporter` with a stand-in engine build and end to end with
+  the real runtime. Melaphyre-Tests depends on Melaphyre-Runtime.
 - **Editor/command tests**: commands, undo/redo, prefabs, export, RPC server round trips,
   headless screenshot, CLI end-to-end.
-- `Scripts/test.py` = build + unit tests + GPU tests + executable smoke tests (with Vulkan
-  validation; a validation message fails them) + FeatureTest + format check.
+- `Scripts/test.py` = build + unit tests + C# plugin tests + GPU tests + executable smoke tests
+  (with Vulkan validation; a validation message fails them; the runtime runs `--demo-scene`) +
+  FeatureTest + FeatureTest export + format check.
 
 ## 7. Platform notes
 

@@ -78,9 +78,11 @@ namespace Melaphyre {
 				MP_PROFILE_BEGIN_SESSION("Runtime", profileDirectory / (applicationName + "-Runtime.json"));
 				launch.App->Run();
 				MP_PROFILE_END_SESSION();
-				exitCode = launch.App->GetExitCode();
 
 				MP_PROFILE_BEGIN_SESSION("Shutdown", profileDirectory / (applicationName + "-Shutdown.json"));
+				// Layers may still set the exit code while they detach.
+				launch.App->DetachAllLayers();
+				exitCode = launch.App->GetExitCode();
 				launch.App.reset();
 				MP_PROFILE_END_SESSION();
 			}

@@ -37,7 +37,11 @@ TEST_SUITE("Renderer")
 		ValidationMessagePolicy policy = ClassifyVulkanMessage(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, Validation);
 		CHECK(policy.Counted);
 		CHECK(policy.Level == LogLevel::Error);
-		CHECK(ClassifyVulkanMessage(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, General).Counted);
+		// Loader errors (no driver) count but are logged as warnings: the engine reports the outcome.
+		policy = ClassifyVulkanMessage(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, General);
+		CHECK(policy.Counted);
+		CHECK(policy.Level == LogLevel::Warning);
+		CHECK(ClassifyVulkanMessage(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, General | Validation).Level == LogLevel::Error);
 
 		policy = ClassifyVulkanMessage(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, Validation);
 		CHECK(policy.Counted);

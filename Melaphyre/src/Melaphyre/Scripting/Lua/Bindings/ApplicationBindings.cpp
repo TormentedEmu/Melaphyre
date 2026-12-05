@@ -37,10 +37,19 @@ namespace Melaphyre {
 			return scene && scene->IsRunning();
 		}
 
-		void Quit(sol::this_state state)
+		void Quit(sol::stack_object exitCode, sol::this_state state)
 		{
 			LuaContext::RequireScene(state, "Application.Quit");
-			ScriptEngine::RequestQuit();
+			int64_t code = 0;
+			if (exitCode.valid() && exitCode.get_type() != sol::type::lua_nil)
+			{
+				if (exitCode.get_type() != sol::type::number || !lua_isinteger(state, exitCode.stack_index()))
+					ScriptRaise(state, "Application.Quit: exitCode must be an integer (got {})", luaL_typename(state, exitCode.stack_index()));
+				code = lua_tointeger(state, exitCode.stack_index());
+				if (code < 0 || code > MaxQuitExitCode)
+					ScriptRaise(state, "Application.Quit: exitCode must be between 0 and {} (got {})", MaxQuitExitCode, code);
+			}
+			ScriptEngine::RequestQuit(static_cast<int32_t>(code));
 		}
 
 		std::string_view Version()
@@ -133,7 +142,7 @@ namespace Melaphyre {
 			.Property("isPlaying", "boolean", "True while the scene is playing.", &IsPlaying)
 			.Property("version", "string", "The version of the Melaphyre engine running the game (\"major.minor.patch\").", &Version)
 			.Property("targetFrameRate", "integer", "Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes.", &GetTargetFrameRate, &SetTargetFrameRate)
-			.Function("Quit", "()", "Asks the host to quit: an exported game closes, the editor leaves Play mode.", &Quit);
+			.Function("Quit", "(exitCode?: integer)", "Asks the host to quit after the current frame: an exported game closes and exits with exitCode (0 to 255, default 0; automated test runs report their failure count with it), the editor leaves Play mode.", &Quit);
 
 		binder.Namespace("Prefs", "Strings, numbers and booleans that persist between runs, per project (Unity's PlayerPrefs). Saved by Save(), when Play stops and when the application exits.")
 			.Function("GetString", "(key: string, default?: string): string|nil", "The stored string, else default (or nil).", &GetString)

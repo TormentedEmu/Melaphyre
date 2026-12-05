@@ -1,0 +1,18 @@
+FileVersion: 1
+Material:
+  BaseColor: [1, 1, 1, 1]
+  BaseColorMap: Assets/Textures/Checker.png
+  BaseColorMapUVSet: 0
+  Metallic: 0.2
+  Roughness: 0.7
+  NormalMap: Builtin/FlatNormal
+  NormalScale: 1
+  OcclusionStrength: 1
+  Emissive: [0, 0, 0]
+  EmissiveIntensity: 1
+  AlphaMode: Opaque
+  AlphaCutoff: 0.5
+  DoubleSided: false
+  Tiling: [4, 4]
+  Offset: [0, 0]
+  UVRotation: 0

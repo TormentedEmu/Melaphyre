@@ -196,8 +196,9 @@ local world = Camera.ScreenToWorldPoint(Vec3(Screen.width / 2, Screen.height / 2
   its settings are `Camera.main:GetComponent("Camera")` (documented as `CameraComponent`).
 - The conversions take an optional camera entity and return nil without a camera or while the view
   has no area (a minimized window). Cameras ignore their scale.
-- `Screen.width`/`Screen.height` come from the host (in tests and headless runs: the project's player
-  resolution). `Screen.cursorVisible` and `Screen.cursorLockMode` (`"None"`, `"Locked"` for mouse
+- `Screen.width`/`Screen.height` come from the host: the runtime player's window size (in the same
+  units as `Input.mousePosition`), the render size in headless runs, the project's player resolution
+  in tests. `Screen.cursorVisible` and `Screen.cursorLockMode` (`"None"`, `"Locked"` for mouse
   look, `"Confined"`) are requests to the host; they last across scene switches.
 
 ## Materials
@@ -229,8 +230,19 @@ renderer:SetMaterial(1, glow)                                  -- or a path: "As
 `Scene.Load("Assets/Scenes/Level2.scene")` (or a scene name such as `"Level2"`, an id or an Asset)
 asks the host to switch scenes at the end of the frame: the current scene stops (`OnDisable`,
 `OnDestroy`) and the new one starts. The runtime player and the editor's Play mode provide the host;
-elsewhere (tests, tools) the call raises "no scene host is installed". `Audio.masterVolume`, the
-cursor requests and `Application.targetFrameRate` survive scene switches.
+elsewhere (tests, tools) the call raises "no scene host is installed". The runtime player reads the
+scene file inside the call, so a broken scene raises an error in the calling script and the current
+scene keeps running. `Audio.masterVolume`, the cursor requests and `Application.targetFrameRate`
+survive scene switches.
+
+## Quitting and test runs
+
+`Application.Quit(exitCode)` ends an exported game after the current frame with that process exit
+code (0 to 255, default 0); the editor leaves Play mode. Automated runs use it to report:
+`Melaphyre-Runtime --test` gives every frame the fixed timestep, seeds `math.random` and returns the
+code the game passes plus every script fault and engine error (and one failure when the game never
+quits). Messages a script writes with `Debug.LogError` are the game's own output and fail nothing;
+count failures yourself and pass them to `Application.Quit`. `Projects/FeatureTest` is the example.
 
 ## API reference
 
@@ -919,7 +931,7 @@ The application running the scene.
 | `isPlaying` | property (read-only) | `boolean` | True while the scene is playing. |
 | `version` | property (read-only) | `string` | The version of the Melaphyre engine running the game ("major.minor.patch"). |
 | `targetFrameRate` | property | `integer` | Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes. |
-| `Quit` | function | `Application.Quit()` | Asks the host to quit: an exported game closes, the editor leaves Play mode. |
+| `Quit` | function | `Application.Quit(exitCode?: integer)` | Asks the host to quit after the current frame: an exported game closes and exits with exitCode (0 to 255, default 0; automated test runs report their failure count with it), the editor leaves Play mode. |
 
 ### Prefs (namespace)
 

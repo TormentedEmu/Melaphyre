@@ -180,6 +180,8 @@ uses PascalCase for engine namespaces/functions and camelCase for locals and pro
 - Scripting: every bound Lua function/property has a test in `Melaphyre-Tests/Lua/`; the
   coverage test enforces it.
 - Components: every user-facing component appears in `Projects/FeatureTest`; a test enforces it.
+- The FeatureTest's in-game Lua suites use every Lua API member (`--api-coverage`): a new binding
+  needs a FeatureTest check too (the `runtime-and-export` skill).
 - Editor: commands are tested through the `CommandRegistry`, including undo/redo.
 - Run `python Scripts/test.py` before every commit and paste the summary in the commit body.
 
@@ -228,7 +230,7 @@ changes.
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
 | `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |
-| `export-game` | produce and verify a distributable build |
+| `runtime-and-export` | run games with `Melaphyre-Runtime` (test runs, exit codes), export and verify them, maintain the FeatureTest |
 
 ## Known gotchas
 
@@ -413,3 +415,20 @@ changes.
   developer environment is missing; use `python Scripts/build.py` (it imports it).
 - **Parallel agents share the session scratchpad**: keep temporary files in a subfolder named after
   your worktree, never at the scratchpad root.
+- **Exit codes set while layers detach were lost**: `ApplicationMain` read `GetExitCode()` before the
+  application destroyed its layers, so faults in `OnDestroy` (the runtime stops its scene in
+  `OnDetach`) could not fail a run. It calls `Application::DetachAllLayers()` first.
+- **`Sleep()` on Windows waits a whole system tick (15.6 ms)**: a frame limiter built on it cannot hold
+  60 fps. `Platform::SleepUntil` uses a high-resolution waitable timer and spins the last 0.5 ms.
+- **Script entries in hand-written scenes need `!asset`**: `Script:` values inside `ScriptComponent`
+  entries are schema-less, so a plain path stays a string ("is not an ID"); write
+  `Script: !asset Assets/Scripts/Player.lua` (or the handle).
+- **Coroutines resume inside `OnUpdate`**, after the behaviours' `OnUpdate` calls and before
+  `OnLateUpdate`: a test that waits one frame sees that frame's `OnUpdate`, not its `OnLateUpdate`.
+- **Runtime test runs count engine errors, not script messages**: anything logged at error level by the
+  `Core` logger (script faults, failed imports, Vulkan validation) is a failure; `Debug.LogError` and C#
+  `Log.Error` are not. FeatureTest checks of error paths must use raised Lua errors (`toFail`), never
+  faults or broken assets that the engine logs.
+- **Machines without a GPU log loader errors** ("Found no drivers!"): they counted as engine errors and
+  failed headless test runs that correctly started without graphics. General-type Vulkan errors (the
+  loader) are logged as warnings and still counted as validation messages.

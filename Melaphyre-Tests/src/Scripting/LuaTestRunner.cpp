@@ -28,6 +28,7 @@ namespace Melaphyre::Tests {
 		{
 			ScriptingFixture& Fixture;
 			uint32_t QuitRequests = 0;
+			int32_t LastQuitExitCode = 0;
 			uint64_t LogStart = 0;
 			uint64_t NextHandle = 0x7E57000;
 			// Host services the tests drive (Screen, cursor, Scene.Load).
@@ -40,13 +41,17 @@ namespace Melaphyre::Tests {
 			std::vector<AssetHandle> MemoryAssets;
 		};
 
-		// Counts Application.Quit() requests while a file runs.
+		// Counts Application.Quit() requests (and keeps the last exit code) while a file runs.
 		class QuitHandlerScope
 		{
 		public:
 			explicit QuitHandlerScope(LuaTestDriver& driver)
 			{
-				ScriptEngine::SetQuitHandler([&driver] { driver.QuitRequests++; });
+				auto recordQuit = [&driver](int32_t exitCode) {
+					driver.QuitRequests++;
+					driver.LastQuitExitCode = exitCode;
+				};
+				ScriptEngine::SetQuitHandler(recordQuit);
 			}
 
 			~QuitHandlerScope()
@@ -203,10 +208,12 @@ namespace Melaphyre::Tests {
 			return 1;
 		}
 
+		// Test.QuitRequests(): the number of Application.Quit() requests and the last exit code.
 		int QuitRequests(lua_State* L)
 		{
 			lua_pushinteger(L, static_cast<lua_Integer>(Driver(L).QuitRequests));
-			return 1;
+			lua_pushinteger(L, static_cast<lua_Integer>(Driver(L).LastQuitExitCode));
+			return 2;
 		}
 
 		int SetEditor(lua_State* L)

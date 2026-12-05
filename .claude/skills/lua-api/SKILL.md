@@ -114,7 +114,7 @@ end)
   InjectMouseScroll/InjectGamepadButton/InjectGamepadAxis/ReleaseGamepad`, `LogContains(text)`,
   `MakePrefab(entity, path?)`, `MakeAudioClip(seconds)`, `MakeScene()`, `AddScript(path, source)`,
   `Collide(self, other, phase)`, `Trigger(self, other, phase)`, `Fault(entity, index)`,
-  `ComponentNames()`, `QuitRequests()`, `SetEditor(b)`, `DebugLineCount()`, `InstanceCount()`,
+  `ComponentNames()`, `QuitRequests()` (count, last exit code), `SetEditor(b)`, `DebugLineCount()`, `InstanceCount()`,
   `SetScreenSize(w, h)` (the host reports 800 x 600), `CursorRequests()` (count, visible, lock mode),
   `SetSceneHost(installed, fails?)`, `SceneLoads()` (count, last id), `VoiceCount()`,
   `AssetVersion(asset)`, `MaterialCount()` (see `LuaTestRunner.cpp`). Host state and `Make*` assets

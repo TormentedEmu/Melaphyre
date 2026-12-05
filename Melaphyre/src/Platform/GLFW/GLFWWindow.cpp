@@ -146,7 +146,10 @@ namespace Melaphyre {
 	{
 		glfwSetWindowUserPointer(m_Window, this);
 		InstallCallbacks();
-		MP_CORE_INFO("Created window '{}' ({}x{})", m_Title, GetWidth(), GetHeight());
+		// Created windowed first, so leaving fullscreen restores the requested size.
+		if (specification.Fullscreen)
+			SetFullscreen(true);
+		MP_CORE_INFO("Created window '{}' ({}x{}{})", m_Title, GetWidth(), GetHeight(), m_Fullscreen ? ", fullscreen" : "");
 	}
 
 	GLFWWindow::~GLFWWindow()

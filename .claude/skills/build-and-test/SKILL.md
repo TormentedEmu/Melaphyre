@@ -38,16 +38,22 @@ python Scripts/test.py --windowed               # also open windows (windowed ap
 python Scripts/test.py --list                   # list test cases
 ```
 
-Suites: doctest unit tests (`Melaphyre-Tests`, without the GPU and DotNet suites), C# plugin tests
+Suites: doctest unit tests (`Melaphyre-Tests`, without the GPU, DotNet and FeatureTest suites), C# plugin tests
 (`--test-suite=DotNet*`: one .NET runtime per process; SKIP when the build has no .NET support, see the
 `csharp-plugins` skill), GPU tests
 (`--test-suite=GPU*`: one headless Vulkan device with validation and synchronization validation;
 reported as SKIP when the machine has no Vulkan device, FAIL when the validation layer is missing
-or `MP_GPU_TESTS=require` is set), executable smoke tests (`--headless --frames 5` for the runtime
-and the editor with `--vk-validation`; a `Graphics validation: N message(s)` line with N > 0 fails
-them; `--windowed` adds windowed `--frames 120` runs), `melaphyre --version`, and the format check.
-Later phases add Lua API tests and the FeatureTest project to `SUITES` in `Scripts/test.py`.
-The `renderer` skill covers writing GPU tests and reading validation messages.
+or `MP_GPU_TESTS=require` is set), executable smoke tests (`--headless --frames 5` for the runtime's
+`--demo-scene` and the editor with `--vk-validation`; a `Graphics validation: N message(s)` line with N > 0 fails
+them; `--windowed` adds windowed `--frames 120` runs), `melaphyre --version`, **FeatureTest**
+(`Melaphyre-Runtime --project Projects/FeatureTest/FeatureTest.mproj --test --headless --api-coverage`;
+the exit code is the number of failures; `--no-plugins` in builds without .NET), **FeatureTest export**
+(`Melaphyre-Tests --test-suite=FeatureTest*`: exports the project and runs the export; SKIP without
+.NET support), and the format check. CTest has the same entries (`FeatureTest`, `FeatureTest export`).
+The unit tests include the `Runtime` and `Export` suites, which start `Melaphyre-Runtime` as a process
+(Melaphyre-Tests depends on it, so building the tests builds the runtime).
+The `renderer` skill covers writing GPU tests and reading validation messages; the
+`runtime-and-export` skill covers runtime runs, exports and the FeatureTest.
 
 Run the test executable directly for doctest's full options:
 
@@ -68,6 +74,16 @@ file, and report failures at the Lua file and line:
 ```sh
 build/windows-msvc/bin/Debug/Melaphyre-Tests --test-case="Scripting: Lua API tests" --subcase="Math/Vec3.test.lua"
 build/windows-msvc/bin/Debug/Melaphyre-Tests --no-skip --test-case="Scripting: write the generated Lua API files"
+```
+
+A failing FeatureTest prints `FAIL <suite> > <test>: <file>:<line>: <message>` lines and a summary
+`Test run finished: N failure(s) (reported by the game: ..., engine errors: ..., unused API: ...)`;
+engine errors are the `Core: ...` error lines above it, unused API members are listed after
+`API coverage:`.
+
+```sh
+build/windows-msvc/bin/Debug/Melaphyre-Runtime --project Projects/FeatureTest/FeatureTest.mproj --test --headless --api-coverage
+build/windows-msvc/bin/Debug/Melaphyre-Tests --test-suite=Runtime,Export      # the player and the exporter
 ```
 
 ## Formatting
@@ -98,6 +114,8 @@ python Scripts/format.py --changed    # only files changed versus main (plus unt
 | `cl` not found when running CMake by hand | no VS developer environment | use `Scripts/build.py`, or a "Developer PowerShell" |
 | Linker errors for platform functions | a declaration in `Core/Platform.h` or `Core/FileSystem.h` without an implementation for this OS | implement it in `src/Platform/Windows` and `src/Platform/Posix` |
 | Format check fails after a refactor | layout drift | `python Scripts/format.py --fix`, then review the diff |
+| FeatureTest: `unused API: N` after adding a binding | no FeatureTest suite uses the new member | add a check to `Projects/FeatureTest/Assets/Scripts/FeatureTest/Suites/*.lua` |
+| FeatureTest: `engine errors: N` but every test passed | something the engine logged at error level (a fault in `OnDestroy`, a failed import, a validation message) | read the `Core:` error lines; error-path checks must raise Lua errors, not log |
 | CMake: "dxc ... was not found" | no Vulkan SDK, or `VULKAN_SDK` not set | install the Vulkan SDK, or `--cmake-arg -DMP_DXC_EXECUTABLE=<path>` |
 | A run ends with "Assertion failed: ..." on stderr and exit code 3 | an `assert()` in ImGui or NVRHI (reported instead of a dialog) | the file/line names the broken precondition; fix the caller |
 | GPU tests fail with "validation messages: N (expected 0)" | a Vulkan or NVRHI validation message in that test | read the printed messages; the `renderer` skill lists the common ones |

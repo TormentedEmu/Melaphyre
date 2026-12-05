@@ -60,6 +60,30 @@ namespace Melaphyre {
 		return static_cast<uint64_t>(now.tv_sec) * 1'000'000'000ull + static_cast<uint64_t>(now.tv_nsec);
 	}
 
+	void Platform::SleepUntil(uint64_t deadline)
+	{
+		// GetTimeNanoseconds() is CLOCK_MONOTONIC; the kernel's timers are precise to microseconds.
+		while (true)
+		{
+			const uint64_t now = GetTimeNanoseconds();
+			if (now >= deadline)
+				return;
+#if defined(MP_PLATFORM_MACOS)
+			// No clock_nanosleep on macOS: sleep for the remaining time.
+			const uint64_t remaining = deadline - now;
+			timespec duration = {};
+			duration.tv_sec = static_cast<time_t>(remaining / 1'000'000'000ull);
+			duration.tv_nsec = static_cast<long>(remaining % 1'000'000'000ull);
+			nanosleep(&duration, nullptr); // interrupted by a signal: the loop sleeps again
+#else
+			timespec target = {};
+			target.tv_sec = static_cast<time_t>(deadline / 1'000'000'000ull);
+			target.tv_nsec = static_cast<long>(deadline % 1'000'000'000ull);
+			clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &target, nullptr); // EINTR: the loop sleeps again
+#endif
+		}
+	}
+
 	std::optional<std::string> Platform::GetEnv(std::string_view name)
 	{
 		if (!IsValidEnvironmentName(name))

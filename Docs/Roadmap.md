@@ -55,6 +55,17 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `--new-project`), the `melaphyre` CLI, the MCP stdio server (2026-07-28 and 2025/2024 revisions,
   `.mcp.json`), and the `editor-control` and `make-a-game` skills.
 
+- 2026-12-05 — Phase 3 runtime (`feature/runtime`): `Melaphyre-Runtime` plays the exported game in
+  `<exe dir>/Game` or a project given with `--project`: player settings (fullscreen, resizable, VSync),
+  start scene or `--scene`, every scripting host service (quit with an exit code, screen size, cursor,
+  deferred `Scene.Load`, frame limiter), headless `--frames` verification and `--test` runs (fixed frame
+  time, failures as the exit code, `--timeout-frames`, `--api-coverage`); `Application.Quit(exitCode)`.
+  Game export library (`GameExporter`: marker-guarded output folders, runtime + resources + project +
+  assets + registry + plugins, headless verification; `ExportJson` for `build.export`). The
+  `Projects/FeatureTest` project: every component in one scene, in-game Lua suites over the whole
+  scripting API (606 members with `--api-coverage`), a C# test plugin, scene switching; run by
+  `Scripts/test.py` and CTest directly and after an export.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -99,11 +110,14 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Scripting: `Plugins.Call` (C# bridge), the edit-mode `lua.exec` context, `LogEntry` source
   locations for click-to-open, and the project settings feeding `ScriptSettings` are Phase 3
   integration work.
-- Scripting hosts: the runtime player and the editor must implement `ScriptEngine`'s host services:
-  `SetScreenSize` (window / Game-view pixels, with `Input.mousePosition` in the same view pixels in
-  the editor), `SetCursorHandler`, `SetSceneLoadHandler` (switch after the frame),
-  `GetTargetFrameRate`, and `ResetHostRequests` when Play stops. Until then `Scene.Load` raises "no
-  scene host is installed" and cursor and frame-rate requests are only recorded.
+- Scripting hosts: the editor's Play mode must implement `ScriptEngine`'s host services (the runtime
+  player does): `SetQuitHandler` (stop Play), `SetScreenSize` (Game-view pixels, with
+  `Input.mousePosition` in the same view pixels), `SetCursorHandler`, `SetSceneLoadHandler` (switch
+  after the frame), `GetTargetFrameRate`, and `ResetHostRequests` when Play stops. Until then
+  `Scene.Load` raises "no scene host is installed" in the editor and cursor and frame-rate requests
+  are only recorded.
+- Runtime: a confined cursor stays visible (GLFW has no hidden-and-confined mode); `Screen` sizes are
+  window screen coordinates (equal to pixels on Windows and X11, points on macOS).
 - Scripting: `Application.version` is the engine version: projects have no version setting yet.
 - Scripting: camera conversions use the whole view (cameras have no viewport rectangles) and ignore
   the camera's scale; material copies made by scripts live until Play stops (also when their entity
@@ -122,8 +136,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - C# plugins: the command layer must mirror `PluginManager::GetRegistry()` editor commands into its
   `CommandRegistry` (watch `GetRevision()`, wrap them in a scene-snapshot undo transaction, validate
   params against `ParameterSchema`, which the registry only checks to be an object schema).
-- C# plugins: export must copy `DotNet/` and `Library/Plugins/*` into the game (framework-dependent);
-  self-contained deployment (bundling the runtime, app-local hostfxr) is not supported.
+- C# plugins: exported games are framework-dependent (the export ships `DotNet/` and the built
+  plugins); self-contained deployment (bundling the runtime, app-local hostfxr) is not supported.
+- Export: `GameExporter` is a library (with `ExportJson` for the command); the `build.export`/`build.run`
+  editor commands that call it belong to the command layer, and `ErrorCode` still lacks `BuildFailed`
+  (1501) and `BuildVerificationFailed` (1502). Exports run synchronously (async commands are a gap);
+  macOS `.app` bundles and an icon/version resource for the executable are not made.
 - C# plugins: `dotnet build` runs synchronously on the main thread (the editor stalls while a changed
   plugin builds); builds need the .NET SDK 10+ (net10.0), so .NET 8/9 runtimes cannot run plugins.
 - C# plugins: Linux/macOS host-pack detection and static `libnethost.a` are compiled only on Windows so
@@ -158,7 +176,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   switching the play scene); mirror C# plugin commands into the `CommandRegistry`.
 - Remote control: `view.screenshot`, `view.getCamera` and `view.setCamera` answer `ViewUnavailable`
   until the scene renderer implements `IViewportService` (`EditorContext::SetViewportService`);
-  `build.export` is registered with the runtime/export work.
+  `build.export`/`build.run` are not registered yet: they wrap `GameExporter::Export` with
+  `ExportJson` (parameter schema, options, result and error data; `Melaphyre-Editor/src/Export`).
 - Remote control: no asynchronous commands, `session.cancel`, progress notifications or MCP
   `notifications/cancelled` (`Docs/Design/RemoteControl.md` §6.7, §9.8): long commands
   (`play.wait`, `hdri.download`) hold the main thread up to their limits. The GUI's "remote control

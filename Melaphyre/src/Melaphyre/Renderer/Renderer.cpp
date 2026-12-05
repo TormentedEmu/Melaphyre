@@ -1,0 +1,75 @@
+#include "mppch.h"
+#include "Renderer.h"
+
+#include "Melaphyre/Renderer/GraphicsDevice.h"
+#include "Melaphyre/Renderer/RenderResourceCache.h"
+
+namespace Melaphyre {
+
+	namespace {
+
+		Scope<RendererContext> s_Context;
+		SceneLineProvider s_ScriptLines;
+		SceneLineProvider s_ColliderLines;
+
+	}
+
+	Result<void> Renderer::Init(GraphicsDevice& device, const RendererSpecification& specification)
+	{
+		MP_PROFILE_FUNCTION();
+
+		if (s_Context)
+			return Error("the renderer is already initialized");
+		Scope<RendererContext> context = CreateScope<RendererContext>(device, specification);
+		if (Result<void> initialized = context->Initialize(); !initialized)
+		{
+			// Whatever was created must go before the device does.
+			context.reset();
+			device.WaitIdle();
+			return Error("the renderer could not start: {}", initialized.GetError());
+		}
+		s_Context = std::move(context);
+		return {};
+	}
+
+	void Renderer::Shutdown()
+	{
+		if (!s_Context)
+			return;
+		s_Context->GetResources().Flush();
+		s_Context->GetDevice().WaitIdle();
+		s_Context.reset();
+	}
+
+	bool Renderer::IsInitialized()
+	{
+		return s_Context != nullptr;
+	}
+
+	RendererContext& Renderer::GetContext()
+	{
+		MP_CORE_ASSERT(s_Context, "Renderer::GetContext() called before Renderer::Init()");
+		return *s_Context;
+	}
+
+	void Renderer::SetScriptLineProvider(SceneLineProvider provider)
+	{
+		s_ScriptLines = std::move(provider);
+	}
+
+	const SceneLineProvider& Renderer::GetScriptLineProvider()
+	{
+		return s_ScriptLines;
+	}
+
+	void Renderer::SetColliderLineProvider(SceneLineProvider provider)
+	{
+		s_ColliderLines = std::move(provider);
+	}
+
+	const SceneLineProvider& Renderer::GetColliderLineProvider()
+	{
+		return s_ColliderLines;
+	}
+
+}

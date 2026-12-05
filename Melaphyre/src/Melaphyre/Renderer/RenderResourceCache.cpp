@@ -1,0 +1,671 @@
+#include "mppch.h"
+#include "RenderResourceCache.h"
+
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/ColorSpace.h"
+#include "Melaphyre/Asset/EnvironmentMap.h"
+#include "Melaphyre/Asset/Font.h"
+#include "Melaphyre/Asset/StaticMesh.h"
+#include "Melaphyre/Asset/Texture2D.h"
+#include "Melaphyre/Renderer/GpuGuard.h"
+#include "Melaphyre/Renderer/GraphicsDevice.h"
+#include "Melaphyre/Renderer/GraphicsResources.h"
+#include "Melaphyre/Renderer/MipGenerator.h"
+#include "Melaphyre/Renderer/RendererContext.h"
+
+#include "ShaderInterop/MaterialConstants.h"
+
+#include <glm/gtc/packing.hpp>
+
+namespace Melaphyre {
+
+	namespace {
+
+		constexpr size_t AttributeStride = 52;
+
+		nvrhi::Format ToGpuFormat(TextureFormat format)
+		{
+			switch (format)
+			{
+				case TextureFormat::RGBA8_SRGB: return nvrhi::Format::SRGBA8_UNORM;
+				case TextureFormat::RGBA8_UNORM: return nvrhi::Format::RGBA8_UNORM;
+				case TextureFormat::RGBA16_UNORM: return nvrhi::Format::RGBA16_UNORM;
+				case TextureFormat::RGBA16_FLOAT: return nvrhi::Format::RGBA16_FLOAT;
+				case TextureFormat::R8_UNORM: return nvrhi::Format::R8_UNORM;
+				case TextureFormat::None: break;
+			}
+			return nvrhi::Format::UNKNOWN;
+		}
+
+		glm::vec3 SrgbToLinear(const glm::vec3& color)
+		{
+			return glm::vec3(ColorSpace::SrgbToLinear(color.r), ColorSpace::SrgbToLinear(color.g), ColorSpace::SrgbToLinear(color.b));
+		}
+
+		// Reads channel `channel` of pixel `index` as a linear float (sRGB decoded, halfs expanded).
+		float ReadChannel(const uint8_t* pixels, TextureFormat format, size_t index, uint32_t channel)
+		{
+			switch (format)
+			{
+				case TextureFormat::RGBA8_SRGB:
+				{
+					const float value = pixels[index * 4 + channel] / 255.0f;
+					return channel == 3 ? value : ColorSpace::SrgbToLinear(value);
+				}
+				case TextureFormat::RGBA8_UNORM: return pixels[index * 4 + channel] / 255.0f;
+				case TextureFormat::R8_UNORM: return pixels[index] / 255.0f;
+				case TextureFormat::RGBA16_UNORM:
+				{
+					uint16_t value = 0;
+					std::memcpy(&value, pixels + (index * 4 + channel) * 2, sizeof(value));
+					return value / 65535.0f;
+				}
+				case TextureFormat::RGBA16_FLOAT:
+				{
+					uint16_t value = 0;
+					std::memcpy(&value, pixels + (index * 4 + channel) * 2, sizeof(value));
+					return glm::unpackHalf1x16(value);
+				}
+				case TextureFormat::None: break;
+			}
+			return 0.0f;
+		}
+
+		void WriteChannel(uint8_t* pixels, TextureFormat format, size_t index, uint32_t channel, float value)
+		{
+			switch (format)
+			{
+				case TextureFormat::RGBA8_SRGB:
+				{
+					const float encoded = channel == 3 ? value : ColorSpace::LinearToSrgb(value);
+					pixels[index * 4 + channel] = static_cast<uint8_t>(std::clamp(encoded, 0.0f, 1.0f) * 255.0f + 0.5f);
+					break;
+				}
+				case TextureFormat::RGBA8_UNORM:
+					pixels[index * 4 + channel] = static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
+					break;
+				case TextureFormat::R8_UNORM:
+					pixels[index] = static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
+					break;
+				case TextureFormat::RGBA16_UNORM:
+				{
+					const uint16_t encoded = static_cast<uint16_t>(std::clamp(value, 0.0f, 1.0f) * 65535.0f + 0.5f);
+					std::memcpy(pixels + (index * 4 + channel) * 2, &encoded, sizeof(encoded));
+					break;
+				}
+				case TextureFormat::RGBA16_FLOAT:
+				{
+					const uint16_t encoded = glm::packHalf1x16(value);
+					std::memcpy(pixels + (index * 4 + channel) * 2, &encoded, sizeof(encoded));
+					break;
+				}
+				case TextureFormat::None: break;
+			}
+		}
+
+		// Halves an image (2x2 box, the last row/column repeated for odd sizes) in linear space.
+		std::vector<uint8_t> DownsampleHalf(std::span<const uint8_t> source, uint32_t width, uint32_t height, TextureFormat format, uint32_t& outWidth, uint32_t& outHeight)
+		{
+			const uint32_t channels = format == TextureFormat::R8_UNORM ? 1 : 4;
+			outWidth = std::max(1u, width / 2);
+			outHeight = std::max(1u, height / 2);
+			std::vector<uint8_t> result(static_cast<size_t>(outWidth) * outHeight * GetTextureFormatPixelSize(format));
+			for (uint32_t y = 0; y < outHeight; y++)
+			{
+				for (uint32_t x = 0; x < outWidth; x++)
+				{
+					const uint32_t x0 = std::min(2 * x, width - 1);
+					const uint32_t x1 = std::min(2 * x + 1, width - 1);
+					const uint32_t y0 = std::min(2 * y, height - 1);
+					const uint32_t y1 = std::min(2 * y + 1, height - 1);
+					for (uint32_t channel = 0; channel < channels; channel++)
+					{
+						const float sum = ReadChannel(source.data(), format, static_cast<size_t>(y0) * width + x0, channel) + ReadChannel(source.data(), format, static_cast<size_t>(y0) * width + x1, channel) +
+							ReadChannel(source.data(), format, static_cast<size_t>(y1) * width + x0, channel) + ReadChannel(source.data(), format, static_cast<size_t>(y1) * width + x1, channel);
+						WriteChannel(result.data(), format, static_cast<size_t>(y) * outWidth + x, channel, sum * 0.25f);
+					}
+				}
+			}
+			return result;
+		}
+
+		uint32_t MipCountFor(uint32_t width, uint32_t height, bool generate)
+		{
+			return generate ? GraphicsResources::GetMipLevelCount(width, height) : 1;
+		}
+
+	}
+
+	RenderResourceCache::RenderResourceCache(RendererContext& context)
+		: m_Context(context)
+	{
+	}
+
+	RenderResourceCache::~RenderResourceCache()
+	{
+		if (const Ref<AssetManagerBase> manager = m_ManagerRef.lock(); manager && m_ListenerID != 0)
+			manager->RemoveListener(m_ListenerID);
+		if (m_UploadList)
+			Flush();
+	}
+
+	void RenderResourceCache::AttachToActiveManager()
+	{
+		if (const Ref<AssetManagerBase> previous = m_ManagerRef.lock(); previous && m_ListenerID != 0)
+			previous->RemoveListener(m_ListenerID);
+		Clear();
+		const Ref<AssetManagerBase>& active = AssetManager::GetActiveRef();
+		m_Manager = active.get();
+		m_ManagerRef = active;
+		m_ListenerID = active ? active->AddListener([this](AssetEvent event, AssetHandle handle) { OnAssetEvent(event, handle); }) : 0;
+	}
+
+	void RenderResourceCache::OnAssetEvent([[maybe_unused]] AssetEvent event, AssetHandle handle)
+	{
+		// Applied at the next BeginFrame(): an event may arrive while a frame is being recorded.
+		m_Invalidated.push_back(handle);
+	}
+
+	void RenderResourceCache::BeginFrame()
+	{
+		m_Frame++;
+		// Nothing recorded from now on references last frame's retired entries; the GPU keeps what it still
+		// uses alive through NVRHI's references.
+		m_RetiredMeshes.clear();
+		m_RetiredMaterials.clear();
+		m_RetiredEnvironments.clear();
+		m_RetiredFonts.clear();
+		if (&AssetManager::GetActive() != m_Manager || m_ManagerRef.expired())
+			AttachToActiveManager();
+		for (AssetHandle handle : m_Invalidated)
+			Invalidate(handle);
+		m_Invalidated.clear();
+	}
+
+	void RenderResourceCache::Invalidate(AssetHandle handle)
+	{
+		Retire(m_Meshes, m_RetiredMeshes, handle);
+		m_Textures.erase(handle);
+		Retire(m_Materials, m_RetiredMaterials, handle);
+		Retire(m_Environments, m_RetiredEnvironments, handle);
+		Retire(m_Fonts, m_RetiredFonts, handle);
+		// A replaced asset may fail (or succeed) differently: report it again.
+		m_Reported.erase(handle);
+		m_FailedBuilds.erase(handle);
+	}
+
+	void RenderResourceCache::Clear()
+	{
+		for (auto& [handle, mesh] : m_Meshes)
+			m_RetiredMeshes.push_back(std::move(mesh));
+		for (auto& [handle, material] : m_Materials)
+			m_RetiredMaterials.push_back(std::move(material));
+		for (auto& [handle, environment] : m_Environments)
+			m_RetiredEnvironments.push_back(std::move(environment));
+		for (auto& [handle, font] : m_Fonts)
+			m_RetiredFonts.push_back(std::move(font));
+		m_Meshes.clear();
+		m_Textures.clear();
+		m_Materials.clear();
+		m_Environments.clear();
+		m_Fonts.clear();
+		m_Reported.clear();
+		m_FailedBuilds.clear();
+	}
+
+	bool RenderResourceCache::ReportOnce(AssetHandle handle)
+	{
+		return m_Reported.insert(handle).second;
+	}
+
+	bool RenderResourceCache::HasFailed(AssetHandle handle, uint64_t version) const
+	{
+		const auto found = m_FailedBuilds.find(handle);
+		return found != m_FailedBuilds.end() && found->second == version && version != 0;
+	}
+
+	void RenderResourceCache::RecordFailure(AssetHandle handle)
+	{
+		m_FailedBuilds[handle] = AssetManager::GetActive().GetAssetVersion(handle);
+	}
+
+	nvrhi::ICommandList* RenderResourceCache::GetUploadList()
+	{
+		if (m_UploadList)
+			return m_UploadList;
+		RunGpuWork(m_Context.GetDevice(), "RenderResourceCache::GetUploadList", [&]() {
+			// A fresh command list per batch: NVRHI frees a list's upload memory only when the list is
+			// destroyed, so a long-lived one would keep the largest upload ever made.
+			m_UploadList = m_Context.GetNvrhiDevice()->createCommandList();
+			if (m_UploadList)
+				m_UploadList->open();
+		});
+		return m_UploadList;
+	}
+
+	bool RenderResourceCache::Flush()
+	{
+		if (!m_UploadList)
+			return true;
+		GraphicsDevice& device = m_Context.GetDevice();
+		const bool closed = RunGpuWork(device, "RenderResourceCache::Flush", [&]() {
+			m_UploadList->close();
+		});
+		const bool executed = closed && device.ExecuteCommandList(m_UploadList) != 0;
+		m_UploadList = nullptr;
+		return executed;
+	}
+
+	// --- Meshes ----------------------------------------------------------------------------------------
+
+	const GpuMesh* RenderResourceCache::GetMesh(AssetHandle handle)
+	{
+		if (static_cast<uint64_t>(handle) == 0)
+			return nullptr;
+		const uint64_t version = AssetManager::GetActive().GetAssetVersion(handle);
+		if (const auto found = m_Meshes.find(handle); found != m_Meshes.end() && found->second->Version == version)
+			return found->second.get();
+
+		if (HasFailed(handle, version))
+			return nullptr;
+		Retire(m_Meshes, m_RetiredMeshes, handle);
+		Scope<GpuMesh> mesh = CreateScope<GpuMesh>();
+		if (!BuildMesh(handle, *mesh))
+		{
+			RecordFailure(handle);
+			return nullptr;
+		}
+		// The version after loading: the first lookup imports the asset, which sets its version.
+		mesh->Version = AssetManager::GetActive().GetAssetVersion(handle);
+		return m_Meshes.emplace(handle, std::move(mesh)).first->second.get();
+	}
+
+	bool RenderResourceCache::BuildMesh(AssetHandle handle, GpuMesh& mesh)
+	{
+		MP_PROFILE_FUNCTION();
+
+		const Ref<StaticMesh> asset = AssetManager::GetAsset<StaticMesh>(handle);
+		if (!asset)
+		{
+			if (ReportOnce(handle))
+				MP_CORE_WARN("Mesh {} is missing or failed to load; renderers using it are skipped", handle);
+			return false;
+		}
+		const MeshData& data = asset->GetMeshData();
+		if (Result<void> valid = data.Validate(); !valid)
+		{
+			if (ReportOnce(handle))
+				MP_CORE_ERROR("Mesh '{}' ({}) is invalid: {}", asset->GetName(), handle, valid.GetError());
+			return false;
+		}
+		const uint32_t vertexCount = data.GetVertexCount();
+		const uint32_t indexCount = data.GetIndexCount();
+		if (vertexCount == 0 || indexCount == 0)
+			return false;
+
+		GraphicsDevice& device = m_Context.GetDevice();
+		mesh.Name = asset->GetName();
+		mesh.Bounds = data.Bounds;
+		const bool shortIndices = data.CanUse16BitIndices();
+		mesh.IndexFormat = shortIndices ? nvrhi::Format::R16_UINT : nvrhi::Format::R32_UINT;
+		const size_t indexBytes = static_cast<size_t>(indexCount) * (shortIndices ? 2 : 4);
+		const size_t paddedIndexBytes = (indexBytes + 3) & ~size_t(3); // writeBuffer works in whole words
+
+		mesh.Positions = device.CreateBuffer(GraphicsResources::VertexBuffer(fmt::format("{} Positions", mesh.Name), static_cast<uint64_t>(vertexCount) * sizeof(glm::vec3)));
+		mesh.Attributes = device.CreateBuffer(GraphicsResources::VertexBuffer(fmt::format("{} Attributes", mesh.Name), static_cast<uint64_t>(vertexCount) * AttributeStride));
+		mesh.Indices = device.CreateBuffer(GraphicsResources::IndexBuffer(fmt::format("{} Indices", mesh.Name), paddedIndexBytes));
+		if (!mesh.Positions || !mesh.Attributes || !mesh.Indices)
+			return false;
+
+		for (const Submesh& submesh : data.Submeshes)
+		{
+			GpuSubmesh& gpu = mesh.Submeshes.emplace_back();
+			gpu.IndexOffset = submesh.IndexOffset;
+			gpu.IndexCount = submesh.IndexCount;
+			gpu.BaseVertex = submesh.BaseVertex;
+			gpu.Bounds = submesh.Bounds;
+		}
+
+		nvrhi::ICommandList* commandList = GetUploadList();
+		if (!commandList)
+			return false;
+		return RunGpuWork(device, "RenderResourceCache::BuildMesh", [&]() {
+			commandList->writeBuffer(mesh.Positions, data.Positions.data(), static_cast<size_t>(vertexCount) * sizeof(glm::vec3));
+
+			m_Scratch.resize(static_cast<size_t>(vertexCount) * AttributeStride);
+			for (uint32_t vertex = 0; vertex < vertexCount; vertex++)
+			{
+				uint8_t* out = m_Scratch.data() + static_cast<size_t>(vertex) * AttributeStride;
+				const uint64_t color = glm::packHalf4x16(data.Colors[vertex]);
+				std::memcpy(out, &data.Normals[vertex], 12);
+				std::memcpy(out + 12, &data.Tangents[vertex], 16);
+				std::memcpy(out + 28, &data.UV0[vertex], 8);
+				std::memcpy(out + 36, &data.UV1[vertex], 8);
+				std::memcpy(out + 44, &color, 8);
+			}
+			commandList->writeBuffer(mesh.Attributes, m_Scratch.data(), m_Scratch.size());
+
+			m_Scratch.assign(paddedIndexBytes, 0);
+			if (shortIndices)
+			{
+				for (uint32_t index = 0; index < indexCount; index++)
+				{
+					const uint16_t value = static_cast<uint16_t>(data.Indices[index]);
+					std::memcpy(m_Scratch.data() + static_cast<size_t>(index) * 2, &value, 2);
+				}
+			}
+			else
+			{
+				std::memcpy(m_Scratch.data(), data.Indices.data(), indexBytes);
+			}
+			commandList->writeBuffer(mesh.Indices, m_Scratch.data(), m_Scratch.size());
+			m_UploadCount++;
+		});
+	}
+
+	// --- Textures --------------------------------------------------------------------------------------
+
+	const RenderResourceCache::TextureEntry* RenderResourceCache::GetTexture(AssetHandle handle)
+	{
+		if (static_cast<uint64_t>(handle) == 0)
+			return nullptr;
+		const uint64_t version = AssetManager::GetActive().GetAssetVersion(handle);
+		if (const auto found = m_Textures.find(handle); found != m_Textures.end() && found->second.Version == version)
+			return &found->second;
+
+		if (HasFailed(handle, version))
+			return nullptr;
+		m_Textures.erase(handle);
+		TextureEntry entry;
+		if (!BuildTexture(handle, entry))
+		{
+			RecordFailure(handle);
+			return nullptr;
+		}
+		entry.Version = AssetManager::GetActive().GetAssetVersion(handle);
+		entry.Generation = m_Context.AllocateGeneration();
+		return &m_Textures.emplace(handle, std::move(entry)).first->second;
+	}
+
+	bool RenderResourceCache::BuildTexture(AssetHandle handle, TextureEntry& entry)
+	{
+		MP_PROFILE_FUNCTION();
+
+		// The built-in 1x1 textures are the context's defaults.
+		if (handle == BuiltinAssets::White || handle == BuiltinAssets::Black || handle == BuiltinAssets::FlatNormal)
+		{
+			if (handle == BuiltinAssets::White)
+				entry.Texture = m_Context.GetWhiteTexture();
+			else if (handle == BuiltinAssets::Black)
+				entry.Texture = m_Context.GetBlackTexture();
+			else
+				entry.Texture = m_Context.GetFlatNormalTexture();
+			entry.Sampler = m_Context.GetLinearWrapSampler();
+			return true;
+		}
+
+		const Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle);
+		if (!texture)
+		{
+			if (ReportOnce(handle))
+				MP_CORE_WARN("Texture {} is missing or failed to load; materials use a default texture instead", handle);
+			return false;
+		}
+		const TextureSpecification& specification = texture->GetSpecification();
+		const nvrhi::Format format = ToGpuFormat(specification.Format);
+		const size_t expectedBytes = static_cast<size_t>(specification.Width) * specification.Height * GetTextureFormatPixelSize(specification.Format);
+		if (!texture->HasCpuData() || format == nvrhi::Format::UNKNOWN || texture->GetPixels().size() < expectedBytes || specification.Width == 0 || specification.Height == 0)
+		{
+			if (ReportOnce(handle))
+				MP_CORE_WARN("Texture {} has no pixel data to upload (released after an earlier upload, or empty); materials use a default texture instead", handle);
+			return false;
+		}
+
+		// Larger than the GPU allows: halve on the CPU until it fits.
+		const uint32_t maxSize = std::max(m_Context.GetDevice().GetInfo().MaxTextureDimension2D, 1u);
+		uint32_t width = specification.Width;
+		uint32_t height = specification.Height;
+		std::vector<uint8_t> downsampled;
+		std::span<const uint8_t> pixels = texture->GetPixels();
+		if (width > maxSize || height > maxSize)
+		{
+			MP_CORE_WARN("Texture {} is {}x{}, larger than the GPU's limit of {}; it is downsampled (lower its MaxSize import setting)", handle, width, height, maxSize);
+			while (width > maxSize || height > maxSize)
+			{
+				uint32_t newWidth = 0;
+				uint32_t newHeight = 0;
+				downsampled = DownsampleHalf(pixels, width, height, specification.Format, newWidth, newHeight);
+				width = newWidth;
+				height = newHeight;
+				pixels = downsampled;
+			}
+		}
+
+		// Mips are rendered, so the format must be renderable; otherwise one level.
+		bool generateMips = specification.GenerateMipmaps && width * height > 1;
+		if (generateMips && (m_Context.GetNvrhiDevice()->queryFormatSupport(format) & nvrhi::FormatSupport::RenderTarget) != nvrhi::FormatSupport::RenderTarget)
+		{
+			if (ReportOnce(handle))
+				MP_CORE_WARN("Texture {}: the GPU cannot render to {}, so no mipmaps are generated", handle, nvrhi::getFormatInfo(format).name);
+			generateMips = false;
+		}
+		const uint32_t mips = MipCountFor(width, height, generateMips);
+
+		nvrhi::TextureDesc desc = GraphicsResources::Texture2D(fmt::format("Texture {}", handle), width, height, format, mips);
+		desc.setIsRenderTarget(mips > 1);
+		entry.Texture = m_Context.GetDevice().CreateTexture(desc);
+		if (!entry.Texture)
+			return false;
+		entry.Sampler = m_Context.GetMaterialSampler(specification);
+
+		nvrhi::ICommandList* commandList = GetUploadList();
+		if (!commandList)
+			return false;
+		const bool uploaded = RunGpuWork(m_Context.GetDevice(), "RenderResourceCache::BuildTexture", [&]() {
+			const size_t rowPitch = static_cast<size_t>(width) * GetTextureFormatPixelSize(specification.Format);
+			commandList->writeTexture(entry.Texture, 0, 0, pixels.data(), rowPitch);
+			if (mips > 1)
+				m_Context.GetMipGenerator().Generate(commandList, entry.Texture);
+			commandList->setPermanentTextureState(entry.Texture, nvrhi::ResourceStates::ShaderResource);
+			m_UploadCount++;
+		});
+		// writeTexture copied the pixels into upload memory; keep them only when tools read them.
+		if (uploaded && !specification.ReadWrite)
+			texture->ReleaseCpuData();
+		return uploaded;
+	}
+
+	// --- Materials -------------------------------------------------------------------------------------
+
+	const GpuMaterial* RenderResourceCache::GetDefaultMaterial()
+	{
+		return GetMaterial(BuiltinAssets::DefaultMaterial);
+	}
+
+	const GpuMaterial* RenderResourceCache::GetMaterial(AssetHandle handle)
+	{
+		if (static_cast<uint64_t>(handle) == 0)
+			handle = BuiltinAssets::DefaultMaterial;
+
+		const uint64_t version = AssetManager::GetActive().GetAssetVersion(handle);
+		if (const auto found = m_Materials.find(handle); found != m_Materials.end() && found->second->Version == version && IsMaterialCurrent(*found->second))
+			return found->second.get();
+
+		const Ref<Material> material = AssetManager::GetAsset<Material>(handle);
+		if (material)
+			return GetOrBuildMaterial(handle, material->GetProperties());
+
+		if (handle != BuiltinAssets::DefaultMaterial)
+		{
+			if (ReportOnce(handle))
+				MP_CORE_WARN("Material {} is missing or failed to load; the default material is used instead", handle);
+			return GetDefaultMaterial();
+		}
+		// Not even the built-in default material: its properties are the defaults.
+		return GetOrBuildMaterial(handle, MaterialProperties());
+	}
+
+	const GpuMaterial* RenderResourceCache::GetOrBuildMaterial(AssetHandle handle, const MaterialProperties& properties)
+	{
+		Retire(m_Materials, m_RetiredMaterials, handle);
+		Scope<GpuMaterial> material = CreateScope<GpuMaterial>();
+		material->Version = AssetManager::GetActive().GetAssetVersion(handle);
+		material->Handle = handle;
+		if (HasFailed(handle, material->Version) || !BuildMaterial(handle, properties, *material))
+		{
+			RecordFailure(handle);
+			if (handle == BuiltinAssets::DefaultMaterial)
+				return nullptr;
+			return GetDefaultMaterial();
+		}
+		material->ValidatedFrame = m_Frame;
+		return m_Materials.emplace(handle, std::move(material)).first->second.get();
+	}
+
+	bool RenderResourceCache::IsMaterialCurrent(GpuMaterial& material)
+	{
+		if (material.ValidatedFrame == m_Frame)
+			return true;
+		// A texture that was rebuilt (or whose asset appeared or vanished) needs a new binding set.
+		for (size_t slot = 0; slot < material.TextureHandles.size(); slot++)
+		{
+			const AssetHandle handle = material.TextureHandles[slot];
+			if (static_cast<uint64_t>(handle) == 0)
+				continue;
+			const TextureEntry* texture = GetTexture(handle);
+			if ((texture ? texture->Generation : 0) != material.TextureGenerations[slot])
+				return false;
+		}
+		material.ValidatedFrame = m_Frame;
+		return true;
+	}
+
+	bool RenderResourceCache::BuildMaterial(AssetHandle handle, const MaterialProperties& properties, GpuMaterial& material)
+	{
+		MP_PROFILE_FUNCTION();
+
+		Interop::MaterialConstants constants = {};
+		constants.BaseColorFactor = glm::vec4(SrgbToLinear(glm::vec3(properties.BaseColor)), properties.BaseColor.a);
+		constants.EmissiveFactor = SrgbToLinear(properties.Emissive) * std::max(properties.EmissiveIntensity, 0.0f);
+		constants.AlphaCutoff = properties.AlphaCutoff;
+		constants.Metallic = std::clamp(properties.Metallic, 0.0f, 1.0f);
+		constants.Roughness = std::clamp(properties.Roughness, 0.0f, 1.0f);
+		constants.NormalScale = properties.NormalScale;
+		constants.OcclusionStrength = std::clamp(properties.OcclusionStrength, 0.0f, 1.0f);
+		const std::array<glm::vec3, 2> uvRows = properties.GetUVTransformRows();
+		constants.UVTransformRow0 = uvRows[0];
+		constants.UVTransformRow1 = uvRows[1];
+		const uint32_t uvSets[] = { properties.BaseColorMapUVSet, properties.MetallicRoughnessMapUVSet, properties.NormalMapUVSet, properties.OcclusionMapUVSet, properties.EmissiveMapUVSet };
+		for (uint32_t slot = 0; slot < 5; slot++)
+		{
+			if (uvSets[slot] == 1)
+				constants.UVSetMask |= 1u << slot;
+		}
+
+		material.AlphaMode = properties.AlphaMode;
+		material.DoubleSided = properties.DoubleSided;
+		material.Generation = m_Context.AllocateGeneration();
+		material.TextureHandles = { properties.BaseColorMap, properties.MetallicRoughnessMap, properties.NormalMap, properties.OcclusionMap, properties.EmissiveMap };
+		nvrhi::ITexture* const fallbacks[] = { m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture(), m_Context.GetFlatNormalTexture(), m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture() };
+
+		GraphicsDevice& device = m_Context.GetDevice();
+		nvrhi::BufferDesc bufferDesc;
+		bufferDesc.setByteSize(sizeof(constants)).setIsConstantBuffer(true).setDebugName(fmt::format("Material {} Constants", handle)).setInitialState(nvrhi::ResourceStates::ConstantBuffer).setKeepInitialState(true);
+		material.Constants = device.CreateBuffer(bufferDesc);
+		if (!material.Constants)
+			return false;
+
+		nvrhi::BindingSetDesc bindings;
+		bindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, material.Constants));
+		for (uint32_t slot = 0; slot < 5; slot++)
+		{
+			const TextureEntry* texture = GetTexture(material.TextureHandles[slot]);
+			material.TextureGenerations[slot] = texture ? texture->Generation : 0;
+			bindings.addItem(nvrhi::BindingSetItem::Texture_SRV(slot, texture ? texture->Texture.Get() : fallbacks[slot]));
+			bindings.addItem(nvrhi::BindingSetItem::Sampler(slot, texture ? texture->Sampler : m_Context.GetLinearWrapSampler()));
+		}
+
+		nvrhi::ICommandList* commandList = GetUploadList();
+		if (!commandList)
+			return false;
+		return RunGpuWork(device, "RenderResourceCache::BuildMaterial", [&]() {
+			commandList->writeBuffer(material.Constants, &constants, sizeof(constants));
+			material.BindingSet = m_Context.GetNvrhiDevice()->createBindingSet(bindings, m_Context.GetMaterialLayout());
+		}) &&
+			material.BindingSet;
+	}
+
+	// --- Environments ----------------------------------------------------------------------------------
+
+	const GpuEnvironment* RenderResourceCache::GetEnvironment(AssetHandle handle)
+	{
+		if (static_cast<uint64_t>(handle) == 0)
+			return nullptr;
+		const uint64_t version = AssetManager::GetActive().GetAssetVersion(handle);
+		if (const auto found = m_Environments.find(handle); found != m_Environments.end() && found->second->Version == version)
+			return found->second.get();
+		Retire(m_Environments, m_RetiredEnvironments, handle);
+		if (m_Reported.contains(handle))
+			return nullptr;
+
+		const Ref<EnvironmentMap> environment = AssetManager::GetAsset<EnvironmentMap>(handle);
+		if (!environment)
+		{
+			ReportOnce(handle);
+			MP_CORE_WARN("Environment map {} is missing or failed to load; the sky light has no effect", handle);
+			return nullptr;
+		}
+		nvrhi::ICommandList* commandList = GetUploadList();
+		std::optional<EnvironmentLighting> lighting = commandList ? m_Context.GetIBLProcessor().Process(commandList, *environment, fmt::format("Environment {}", handle)) : std::nullopt;
+		if (!lighting)
+		{
+			ReportOnce(handle);
+			return nullptr;
+		}
+		m_UploadCount++;
+		Scope<GpuEnvironment> entry = CreateScope<GpuEnvironment>();
+		entry->Lighting = std::move(*lighting);
+		entry->Version = AssetManager::GetActive().GetAssetVersion(handle);
+		entry->Generation = m_Context.AllocateGeneration();
+		return m_Environments.emplace(handle, std::move(entry)).first->second.get();
+	}
+
+	// --- Fonts -----------------------------------------------------------------------------------------
+
+	const GpuFont* RenderResourceCache::GetFont(AssetHandle handle)
+	{
+		if (static_cast<uint64_t>(handle) == 0)
+			handle = BuiltinAssets::Inter;
+		const uint64_t version = AssetManager::GetActive().GetAssetVersion(handle);
+		if (const auto found = m_Fonts.find(handle); found != m_Fonts.end() && found->second->Version == version)
+			return found->second.get();
+		Retire(m_Fonts, m_RetiredFonts, handle);
+
+		const Ref<Font> font = m_Reported.contains(handle) ? nullptr : AssetManager::GetAsset<Font>(handle);
+		const uint32_t atlasSize = font ? font->GetAtlasSize() : 0;
+		if (!font || atlasSize == 0 || font->GetAtlas().size() < static_cast<size_t>(atlasSize) * atlasSize)
+		{
+			if (ReportOnce(handle))
+				MP_CORE_WARN("Font {} is missing or failed to load; text uses the built-in Inter font", handle);
+			return handle == BuiltinAssets::Inter ? nullptr : GetFont(BuiltinAssets::Inter);
+		}
+
+		Scope<GpuFont> entry = CreateScope<GpuFont>();
+		entry->Source = font;
+		entry->Version = AssetManager::GetActive().GetAssetVersion(handle);
+		entry->Atlas = m_Context.GetDevice().CreateTexture(GraphicsResources::Texture2D(fmt::format("Font Atlas {}", font->GetName()), atlasSize, atlasSize, nvrhi::Format::R8_UNORM));
+		nvrhi::ICommandList* commandList = entry->Atlas ? GetUploadList() : nullptr;
+		if (!commandList)
+			return nullptr;
+		const bool uploaded = RunGpuWork(m_Context.GetDevice(), "RenderResourceCache::GetFont", [&]() {
+			commandList->writeTexture(entry->Atlas, 0, 0, font->GetAtlas().data(), atlasSize);
+			commandList->setPermanentTextureState(entry->Atlas, nvrhi::ResourceStates::ShaderResource);
+			m_UploadCount++;
+		});
+		if (!uploaded)
+			return nullptr;
+		return m_Fonts.emplace(handle, std::move(entry)).first->second.get();
+	}
+
+}

@@ -1,0 +1,201 @@
+#pragma once
+
+#include "Melaphyre/Core/UUID.h"
+#include "Melaphyre/Math/Geometry.h"
+#include "Melaphyre/Renderer/CascadedShadows.h"
+#include "Melaphyre/Renderer/RenderCamera.h"
+#include "Melaphyre/Scene/Components.h"
+
+#include "ShaderInterop/LightData.h"
+#include "ShaderInterop/ViewConstants.h"
+
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <span>
+#include <unordered_set>
+#include <vector>
+
+namespace Melaphyre {
+
+	class IRenderResourceProvider;
+	class Scene;
+	struct GpuMaterial;
+	struct GpuMesh;
+
+	struct RenderSceneSettings
+	{
+		uint32_t MaxLights = 256;
+		uint32_t MaxSpotShadows = 16;
+		uint32_t MaxPointShadows = 4;
+		uint32_t SpotShadowResolution = 512; // tile size in the atlas
+		uint32_t PointShadowResolution = 512;
+		bool Shadows = true;
+		// Collect icons (lights, cameras, audio sources) and camera frustums (editor overlays).
+		bool CollectEditorItems = false;
+	};
+
+	// One submesh of one MeshRenderer.
+	struct DrawItem
+	{
+		const GpuMesh* Mesh = nullptr;
+		const GpuMaterial* Material = nullptr;
+		uint32_t Submesh = 0;
+		glm::mat4 World = glm::mat4(1.0f);
+		AABB WorldBounds;
+		float ViewDepth = 0.0f;  // of the bounds centre along the camera's forward
+		uint32_t PickID = 0;     // index + 1 into the pick table
+		uint32_t EntityOrder = 0; // hierarchy order
+		entt::entity Entity = entt::null;
+		bool Mirrored = false;
+		bool CastShadows = true;
+		bool ReceiveShadows = true;
+		bool Visible = false; // inside the camera frustum
+	};
+
+	// A spot or point light that got a shadow slot.
+	struct LocalShadow
+	{
+		uint32_t LightIndex = 0;  // into the light buffer
+		uint32_t ShadowIndex = 0; // into the shadow buffer
+		LightType Type = LightType::Spot;
+		uint32_t Slot = 0;        // atlas tile (spot) or cube (point)
+		glm::vec3 Position = glm::vec3(0.0f);
+		float Range = 0.0f;
+	};
+
+	struct TextItem
+	{
+		entt::entity Entity = entt::null;
+		glm::mat4 World = glm::mat4(1.0f);
+		uint32_t EntityOrder = 0;
+		float ViewDepth = 0.0f;
+	};
+
+	enum class EditorIcon : uint8_t
+	{
+		Light = 0,
+		Camera,
+		Audio
+	};
+
+	struct IconItem
+	{
+		glm::vec3 Position = glm::vec3(0.0f);
+		glm::vec4 Color = glm::vec4(1.0f); // sRGB
+		EditorIcon Icon = EditorIcon::Light;
+		uint32_t PickID = 0;
+		entt::entity Entity = entt::null;
+	};
+
+	struct CameraItem
+	{
+		glm::mat4 World = glm::mat4(1.0f);
+		entt::entity Entity = entt::null;
+	};
+
+	struct RenderSceneStats
+	{
+		uint32_t Renderables = 0;   // submeshes of active MeshRenderers with a mesh
+		uint32_t Visible = 0;       // after frustum culling
+		uint32_t Transparent = 0;
+		uint32_t Lights = 0;        // in the light buffer
+		uint32_t DroppedLights = 0; // over MaxLights
+		uint32_t SkippedRenderers = 0; // invalid transform or missing mesh
+	};
+
+	// Converts a light to its GPU form (Docs/Design/SceneRenderer.md §3.6, §12.2): colour =
+	// pi * linear(Color) * Intensity, direction = the entity's forward (-Z), spot cones as half angles
+	// (inner clamped to outer - 0.1 degrees, outer to 89 degrees). The shadow slot is not set.
+	Interop::LightData PackLight(const LightComponent& light, const glm::mat4& world);
+	// Light priority: luminance(linear colour x intensity) / max(distance^2, 1); directional lights rank first.
+	float ComputeLightScore(const LightComponent& light, const glm::mat4& world, const glm::vec3& cameraPosition);
+
+	// Per-frame extraction of a scene for one view (§10): renderables with resolved GPU meshes and
+	// materials, frustum culling, draw orders, the light buffer with shadow assignment, and the pick
+	// table. Containers keep their capacity between frames. Reads cached world transforms
+	// (WorldTransformComponent): update them before extracting.
+	class RenderScene
+	{
+	public:
+		void Extract(Scene& scene, const RenderCamera& camera, IRenderResourceProvider& resources, const RenderSceneSettings& settings);
+		void Clear();
+
+		std::span<const DrawItem> GetDrawItems() const { return m_DrawItems; }
+		// Visible opaque and alpha-masked items, front to back (prepass).
+		std::span<const uint32_t> GetOpaqueFrontToBack() const { return m_OpaqueFrontToBack; }
+		// The same items grouped by pipeline state, material and mesh (forward pass).
+		std::span<const uint32_t> GetOpaqueByState() const { return m_OpaqueByState; }
+		// Visible blended items, back to front; ties keep the hierarchy order.
+		std::span<const uint32_t> GetTransparentBackToFront() const { return m_Transparent; }
+		// Every shadow-casting item (visible or not).
+		std::span<const uint32_t> GetShadowCasters() const { return m_ShadowCasters; }
+		const AABB& GetShadowCasterBounds() const { return m_ShadowCasterBounds; }
+
+		std::span<const Interop::LightData> GetLights() const { return m_Lights; }
+		// Index into GetLights() of the directional light with cascaded shadows, or NoShadowedLight.
+		uint32_t GetShadowedDirectionalLight() const { return m_ShadowedDirectionalLight; }
+		std::span<const LocalShadow> GetLocalShadows() const { return m_LocalShadows; }
+		std::span<const Interop::ShadowData> GetShadowData() const { return m_ShadowData; }
+
+		std::span<const TextItem> GetTextItems() const { return m_TextItems; }
+		std::span<const IconItem> GetIconItems() const { return m_IconItems; }
+		std::span<const CameraItem> GetCameraItems() const { return m_CameraItems; }
+		// UUID of PickID i + 1.
+		std::span<const UUID> GetPickTable() const { return m_PickTable; }
+		// The first active sky light and post-process settings in hierarchy order (null: none).
+		const SkyLightComponent* GetSkyLight() const { return m_HasSkyLight ? &m_SkyLight : nullptr; }
+		const PostProcessComponent* GetPostProcess() const { return m_HasPostProcess ? &m_PostProcess : nullptr; }
+
+		const RenderSceneStats& GetStats() const { return m_Stats; }
+	private:
+		struct LightCandidate
+		{
+			Interop::LightData Data;
+			float Score = 0.0f;
+			float Brightness = 0.0f; // for the shadowed directional light
+			uint32_t Order = 0;
+			LightType Type = LightType::Directional;
+			bool CastShadows = false;
+			float OuterCone = 0.0f;
+		};
+
+		uint32_t AddPickEntry(UUID uuid);
+		void AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources);
+		void SelectLights(const RenderSceneSettings& settings);
+		void BuildDrawOrders(const RenderCamera& camera);
+	private:
+		std::vector<DrawItem> m_DrawItems;
+		std::vector<uint32_t> m_OpaqueFrontToBack;
+		std::vector<uint32_t> m_OpaqueByState;
+		std::vector<uint32_t> m_Transparent;
+		std::vector<uint32_t> m_ShadowCasters;
+		AABB m_ShadowCasterBounds;
+
+		std::vector<LightCandidate> m_LightCandidates;
+		std::vector<uint32_t> m_LightOrder;
+		std::vector<Interop::LightData> m_Lights;
+		uint32_t m_ShadowedDirectionalLight = 0xFFFFFFFFu;
+		std::vector<LocalShadow> m_LocalShadows;
+		std::vector<Interop::ShadowData> m_ShadowData;
+
+		std::vector<TextItem> m_TextItems;
+		std::vector<IconItem> m_IconItems;
+		std::vector<CameraItem> m_CameraItems;
+		std::vector<UUID> m_PickTable;
+		SkyLightComponent m_SkyLight;
+		PostProcessComponent m_PostProcess;
+		bool m_HasSkyLight = false;
+		bool m_HasPostProcess = false;
+
+		std::vector<UUID> m_Stack;
+		std::vector<std::pair<uint64_t, uint32_t>> m_SortKeys;
+		std::vector<std::pair<float, uint32_t>> m_DepthKeys;
+		std::unordered_set<UUID> m_WarnedEntities;
+		bool m_WarnedLightLimit = false;
+		Frustum m_Frustum;
+		RenderSceneStats m_Stats;
+	};
+
+}

@@ -121,6 +121,9 @@ namespace Melaphyre {
 		std::optional<TextureReadback> ReadbackTexture(nvrhi::ITexture* texture, const nvrhi::TextureSlice& slice = {});
 		// Copies `size` bytes of a buffer from `offset` to the CPU and waits for it (blocking).
 		std::optional<std::vector<uint8_t>> ReadbackBuffer(nvrhi::IBuffer* buffer, uint64_t offset, uint64_t size);
+		// Records the memory dependency that makes copies into staging resources visible to host reads,
+		// for readbacks that poll an event query instead of waiting (the open command list's copies).
+		void RecordTransferToHostBarrier(nvrhi::ICommandList* commandList);
 
 		// --- Diagnostics ---
 		const GraphicsDeviceInfo& GetInfo() const;

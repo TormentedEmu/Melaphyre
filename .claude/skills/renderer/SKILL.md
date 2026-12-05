@@ -5,8 +5,9 @@ description: Work on Melaphyre's renderer (NVRHI on Vulkan) - add an HLSL shader
 
 # Renderer: shaders, passes, GPU tests, validation
 
-Read first: `Docs/Architecture.md` §4.8 (what exists) and `Docs/Design/Renderer-RHI.md` (why, with
-the NVRHI facts each rule comes from). Build and test as in the `build-and-test` skill.
+Read first: `Docs/Architecture.md` §4.8 (what exists), `Docs/Design/Renderer-RHI.md` (the device, with
+the NVRHI facts each rule comes from) and `Docs/Design/SceneRenderer.md` (passes, bindings, formulas).
+Build and test as in the `build-and-test` skill.
 
 ## Map
 
@@ -17,6 +18,12 @@ the NVRHI facts each rule comes from). Build and test as in the `build-and-test`
 | `Renderer/GpuGuard.h` | `RunGpuWork(device, "Operation", [&]() { ... })`: wraps every public call that reaches NVRHI |
 | `Renderer/ShaderLibrary.h`, `ShaderTable.h` | embedded SPIR-V lookup by name, stage, permutation |
 | `Renderer/MipGenerator.h` | GPU mip chains |
+| `Renderer/Renderer.h`, `RendererContext.h` | process-wide init; shared layouts, samplers, defaults, shadow maps, `PipelineCache`, `IBLProcessor`, `RenderResourceCache` |
+| `Renderer/SceneRenderer.h` (+ `SceneRendererPasses/Post/Overlays.cpp`) | one per viewport: extraction, passes, picking, screenshots |
+| `Renderer/RenderScene.h`, `CascadedShadows.h`, `TextLayout.h`, `RenderCamera.h` | CPU parts (unit-tested without a GPU) |
+| `Renderer/RenderResourceCache.h` | GPU meshes, textures, materials, environments, fonts by asset handle + version |
+| `Renderer/DebugDraw.h`, `DemoScene.h` | C++ debug lines; the demo scene of the runtime and editor |
+| `shaders/Include/ShaderInterop/*.h` | structs shared by C++ and HLSL (checked in `Renderer/ShaderInterop.cpp`) |
 | `Platform/Vulkan/` | loader, instance/device (`VulkanDeviceManager`), swapchain, validation sink, `VulkanGraphicsDevice.cpp` (the `GraphicsDevice` implementation) |
 | `ImGui/ImGuiRenderer.h`, `ImGuiLayer.h` | ImGui backend and layer |
 | `Melaphyre/shaders/` | HLSL, `Include/*.hlsli`, `ShaderManifest.cmake` |
@@ -113,6 +120,60 @@ TEST_SUITE("GPU")
 - Without a Vulkan device the suite is excluded and reported as skipped; `MP_GPU_TESTS=require`
   makes that a failure. Window tests: `TEST_SUITE("GPU-Window")` + `doctest::skip(true)`, run with
   `Melaphyre-Tests --test-suite=GPU-Window --no-skip` or `python Scripts/test.py --windowed`.
+
+## Use the SceneRenderer
+
+```cpp
+SceneRenderer renderer({ .Width = 1280, .Height = 720, .EditorView = true });
+scene.UpdateWorldTransforms();                    // it reads the cached world transforms
+SceneRendererOptions options;
+options.Grid = true;
+options.Icons = true;
+options.Selection = selectedIds;                  // std::span<const UUID>
+renderer.Render(scene, RenderCamera::Perspective(view, glm::radians(60.0f), aspect, 0.05f, 1000.0f), options);
+ImGui::Image(imguiRenderer.RegisterTexture(renderer.GetOutputTexture()), size);
+renderer.RequestPick(x, y, [](std::optional<UUID> entity) { /* a later frame; check the entity exists */ });
+renderer.SaveScreenshot("Shot.png");              // blocking, works headless
+```
+
+`Render(scene)` uses the scene's primary camera. Every `Render()` submits its own command list; several
+renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, with a duration) or
+`renderer.GetDebugDrawList()` (one frame).
+
+## Add a scene pass
+
+1. Shader: `Melaphyre/shaders/<Area>/<Name>.hlsl`; scene passes include `SceneBindings.hlsli` after
+   defining the groups they read (`MP_BIND_FRAME`, `MP_BIND_VIEW`, `MP_BIND_LIGHTING`, `MP_BIND_MATERIAL`);
+   full-screen passes use `Common/Fullscreen.hlsl` (`"Fullscreen"` VS) and declare their own space-0
+   resources. Push-constant structs go to `ShaderInterop/PassConstants.h` with a `static_assert` in
+   `Renderer/ShaderInterop.cpp`.
+2. Layout and bindings: size-independent sets in `SceneRenderer::CreateDeviceObjects`, sets that reference
+   render targets in `CreateTargets` (never per frame: each set owns a descriptor pool). A layout with
+   `ConstantBuffer(0)` declares push constants in `PushConstantSlotWithCB`.
+3. Pipeline: fill a `PipelineKey` (shaders, input layout, binding layouts, cull/winding, `DepthMode`,
+   `BlendPreset`, formats) and call `m_Context->GetPipelines().Get(key)`; null means "logged, skip".
+4. Record it in the right place of `SceneRenderer::RenderInternal` (buffer writes only in `UploadFrameData`,
+   before the first render pass), wrap it in a `nvrhi::utils::ScopedMarker`, count draws in `m_Stats`.
+5. Test it in `Melaphyre-Tests/src/Renderer/GpuSceneRendererTests.cpp` with region statistics
+   (`SceneRendererTestUtils.h`: `RenderImage`, `Image::MeanLumaAround`, `Pixel()` projection), and add its
+   permutations to the coverage test.
+
+## Add a material feature
+
+1. `MaterialProperties` (Assets) → `Interop::MaterialConstants` (`RenderResourceCache::BuildMaterial`;
+   colours sRGB → linear on the CPU). Keep the 16-byte packing rules of `ShaderInterop/InteropBase.h`.
+2. A new texture slot changes the material layout (`RendererContext::CreateLayouts`), the binding set
+   (`BuildMaterial`, with a default texture) and `SceneBindings.hlsli`.
+3. Shading in `ForwardPBR.hlsl` (and `Prepass.hlsl`/`ShadowDepth.hlsl` if it affects coverage); a new
+   pipeline variant is a permutation in `ShaderManifest.cmake` plus the `PipelineKey` choice.
+
+## Debug the scene renderer
+
+- `SceneRendererOptions::DebugView`: base colour, normals, AO, cascades, roughness, metallic.
+- `MP_RENDER_TEST_OUTPUT=<dir>` makes the scene renderer GPU tests write their images as PNG files.
+- Typical validation messages and their causes are in AGENTS.md "Known gotchas" (push-constant slots,
+  read-only depth, unconsumed vertex attributes, demote-to-helper).
+- `RenderDoc` + `-DMP_SHADER_DEBUG_INFO=ON`: every pass has a marker and every object a debug name.
 
 ## Debug validation messages
 

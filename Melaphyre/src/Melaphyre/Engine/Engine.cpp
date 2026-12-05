@@ -11,15 +11,19 @@
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Physics/ColliderWireframes.h"
 #include "Melaphyre/Physics/PhysicsAssets.h"
 #include "Melaphyre/Physics/PhysicsMethods.h"
 #include "Melaphyre/Physics/PhysicsSystem.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Renderer/DebugDraw.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
+#include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Scene/ComponentRegistration.h"
 #include "Melaphyre/Scripting/AssetScriptProvider.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
+#include "Melaphyre/Scripting/ScriptSystem.h"
 
 namespace Melaphyre {
 
@@ -40,6 +44,32 @@ namespace Melaphyre {
 			});
 		}
 		Scope<GraphicsDevice> s_GraphicsDevice;
+
+		// Lines the renderer draws for modules it does not depend on: scripts' Debug.Draw* (the scene's
+		// running ScriptSystem) and collider outlines for the editor overlay.
+		void AppendScriptLines(Scene& scene, DebugDrawList& lines)
+		{
+			const ScriptSystem* scripts = scene.GetSystem<ScriptSystem>();
+			if (!scripts)
+				return;
+			for (const ScriptDebugLine& line : scripts->GetDebugLines())
+				lines.AddLine(line.From, line.To, line.Color);
+		}
+
+		void AppendColliderLines(Scene& scene, DebugDrawList& lines)
+		{
+			constexpr glm::vec4 SolidColor(0.55f, 0.95f, 0.45f, 1.0f);
+			constexpr glm::vec4 TriggerColor(0.45f, 0.75f, 1.0f, 1.0f);
+			constexpr glm::vec4 InvalidColor(1.0f, 0.3f, 0.3f, 1.0f);
+			ColliderWireframes wireframes;
+			AppendSceneColliderWireframes(scene, wireframes);
+			for (const WireLine& line : wireframes.Solid)
+				lines.AddLine(line.Start, line.End, SolidColor, 1.0f);
+			for (const WireLine& line : wireframes.Trigger)
+				lines.AddLine(line.Start, line.End, TriggerColor, 1.0f);
+			for (const WireLine& line : wireframes.Invalid)
+				lines.AddLine(line.Start, line.End, InvalidColor, 1.0f);
+		}
 
 		bool IsGraphicsValidationEnabled(const EngineSpecification& specification)
 		{
@@ -66,6 +96,14 @@ namespace Melaphyre {
 			Result<Scope<GraphicsDevice>> device = GraphicsDevice::Create(graphics, window);
 			if (!device)
 				return Error(device.GetError());
+			// The scene renderer's shared resources live as long as the device.
+			if (Result<void> renderer = Renderer::Init(**device); !renderer)
+			{
+				(*device)->WaitIdle();
+				return Error(renderer.GetError());
+			}
+			Renderer::SetScriptLineProvider(AppendScriptLines);
+			Renderer::SetColliderLineProvider(AppendColliderLines);
 			s_GraphicsDevice = std::move(*device);
 			if (hasApplication)
 				Application::Get().SetGraphicsContext(s_GraphicsDevice.get());
@@ -93,6 +131,10 @@ namespace Melaphyre {
 				return;
 			if (Application::Exists() && Application::Get().GetGraphicsContext() == s_GraphicsDevice.get())
 				Application::Get().SetGraphicsContext(nullptr);
+			Renderer::SetScriptLineProvider(nullptr);
+			Renderer::SetColliderLineProvider(nullptr);
+			Renderer::Shutdown();
+			DebugDraw::Clear();
 			s_GraphicsDevice.reset();
 		}
 
@@ -263,6 +305,8 @@ namespace Melaphyre {
 		AudioEngine::Update(timestep);
 		AssetManager::Update();
 		PluginManager::Update();
+		// Lines from DebugDraw age once per frame (drawn by every SceneRenderer until they expire).
+		DebugDraw::Update(timestep);
 	}
 
 	void EngineLayer::OnDetach()

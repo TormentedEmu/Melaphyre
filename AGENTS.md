@@ -347,6 +347,28 @@ changes.
 - **Lua C-call recursion needs a big native stack**: `SendMessage` recursing 98 levels (Lua's
   `LUAI_MAXCCALLS` limit) overflowed Windows' default 1 MiB main stack in Debug. Executables link with
   an 8 MiB stack (`mp_configure_executable`); keep deep recursion tests.
+- **NVRHI's validation counts push constants as a constant-buffer register** (D3D12 root constants): a
+  binding layout with `ConstantBuffer(0)` and `PushConstants(0, ...)` fails with "duplicate bindings".
+  Put push constants in slot 1 there (`PushConstantSlotWithCB`); Vulkan ignores the slot. The pushed
+  size must equal the layout's size exactly.
+- **dxc's `#pragma once` does not merge one header reached through two include paths** (relative to the
+  including file and through `-I`): headers shared by C++ and HLSL (`shaders/Include/ShaderInterop`)
+  use include guards.
+- **Read-only depth attachments trip synchronization validation**: NVRHI always stores attachments, which
+  counts as a write the read-only layout's barrier does not cover (`SYNC-HAZARD-WRITE-AFTER-WRITE`). Bind
+  depth writable and use pipelines without depth writes for test-only passes.
+- **dxc compiles `discard` to `OpDemoteToHelperInvocation` for Vulkan 1.3**: the device enables
+  `shaderDemoteToHelperInvocation` (required by Vulkan 1.3); without it every alpha-tested shader is a
+  validation error.
+- **Vertex input layouts must feed exactly what the vertex shader reads**: extra attributes raise
+  `WARNING-Shader-OutputNotConsumed`. Use the `VertexLayout` matching the shader (`RendererContext`).
+- **An asset's version changes on its first load**: read `GetAssetVersion` after `GetAsset`, or the next
+  lookup in the same frame sees a "new" version and rebuilds. Caches never free entries mid-frame
+  (callers hold pointers until the frame ends): rebuilt entries are retired until the next frame.
+- **`nvrhi::utils::ScopedMarker` must end before `close()`**: a marker scoped to the lambda that also
+  closes the list records `endMarker` on a closed list. Use `beginMarker`/`endMarker` around the frame.
+- **`UUID()` generates a random id**: `std::array<AssetHandle, N> handles = {}` holds random handles; write
+  the zeros (`{ 0, 0, ... }`).
 - **`std::clamp(v, lo, hi)` asserts when lo > hi** (MSVC debug): with optional bounds, clamp to each
   bound separately.
 - **Euler angles have a singularity at ±90° about Y** (`Quat.Euler(0, 90, 0).eulerAngles` is

@@ -33,8 +33,10 @@ namespace Melaphyre {
 		};
 	public:
 		// Evaluates the script (with the definition budget, scene functions unavailable) and
-		// validates it. On failure returns null and fills `error`.
-		static Scope<ScriptClass> Load(LuaContext& context, const ScriptSource& source, ScriptError& error);
+		// validates it. On failure returns null and fills `error`. A script whose top level returns
+		// something other than a table is a module for require, not a behaviour: that fails too, and
+		// `returnedType` (when given) receives the Lua type of what it returned ("function", "nil", ...).
+		static Scope<ScriptClass> Load(LuaContext& context, const ScriptSource& source, ScriptError& error, std::string* returnedType = nullptr);
 		// Use Load().
 		ScriptClass(PrivateTag, LuaContext& context, const ScriptSource& source);
 		~ScriptClass();

@@ -21,6 +21,14 @@ namespace Melaphyre {
 	class IScriptAssetProvider;
 	class LuaContext;
 
+	// What a script is: a behaviour (its table declares Properties or lifecycle methods) or a module
+	// for require (a table without either, or any other value).
+	enum class ScriptKind : uint8_t
+	{
+		Behaviour = 0,
+		Module
+	};
+
 	// What edit mode knows about a script asset: its properties schema (the inspector), the lifecycle
 	// methods it implements, or the error that stops it from loading (file:line).
 	struct ScriptClassInfo
@@ -28,11 +36,18 @@ namespace Melaphyre {
 		AssetHandle Handle = 0;
 		std::string Path;
 		std::string ClassName;
+		ScriptKind Kind = ScriptKind::Behaviour;
+		// The Lua type the script's top level returned ("table" for behaviours and table modules). A
+		// module that returns another value has a LoadError too: it cannot be attached as a behaviour.
+		std::string ReturnedType;
 		ScriptPropertySchema Schema;
 		std::vector<std::string> Methods;
 		std::vector<std::string> Warnings;
 		std::optional<ScriptError> LoadError;
 		std::set<AssetHandle> Dependencies; // modules it requires, directly or indirectly
+
+		// A module that returns no table: valid for require, never a behaviour.
+		bool IsValueModule() const { return Kind == ScriptKind::Module && ReturnedType != "table"; }
 	};
 
 	// Edit-mode script definitions and hot reload (Docs/Design/Scripting.md §17). Scripts are evaluated

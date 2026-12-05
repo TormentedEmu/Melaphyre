@@ -49,6 +49,13 @@ namespace Melaphyre::BuiltinCommands {
 			const ScriptClassInfo* info = ScriptEngine::GetDefinitions().GetClass(script);
 			if (!info)
 				return CommandError::Make(ErrorCode::AssetNotFound, fmt::format("'{}' is not a known script", reference));
+			if (info->IsValueModule())
+			{
+				return CommandError::Make(ErrorCode::TypeMismatch, fmt::format("'{}' is a module for require (it returns a {}), not a behaviour", reference, info->ReturnedType),
+					"Attach scripts that end with 'return <class table>'; require modules from them instead (lua.check shows what a script is).")
+					.WithData("expected", "behaviour table")
+					.WithData("actual", info->ReturnedType);
+			}
 			if (info->LoadError)
 				return CommandError::Make(ErrorCode::LuaError, fmt::format("'{}' does not load: {}", reference, info->LoadError->ToString()), "Fix the script (lua.check shows the error), then try again.")
 					.WithData("message", info->LoadError->Message)
@@ -303,7 +310,10 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "lua.check", "Check Lua")
-			.Summary("Checks a script asset or a code string: syntax, and for scripts whether the file loads and which properties it declares.")
+			.Summary("Checks a script asset or a code string: syntax, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares.")
+			.Description("A script is a behaviour when it returns a table with Properties or lifecycle methods (OnStart, OnUpdate, ...), and a module for `require` "
+						 "otherwise: a table of functions, or any other value (a function, a number, nothing). Modules are fine (`ok`); only behaviours make sense on "
+						 "entities, and lua.attach refuses scripts that return no table (`attachable: false`).")
 			.Params(Schema::Object()
 					.Property("script", Schema::Ref("AssetRef"))
 					.Property("code", Schema::String().MaxLength(1024 * 1024)))
@@ -311,6 +321,10 @@ namespace Melaphyre::BuiltinCommands {
 					.Required("ok", Schema::Boolean())
 					.Required("errors", Schema::Array(Schema::Object().Required("line", Schema::Integer()).Required("message", Schema::String())))
 					.Property("className", Schema::String())
+					.Property("kind", Schema::Enum({ "behaviour", "module" }).Description("Scripts that load: what they are."))
+					.Property("returns", Schema::String().Description("The Lua type the script's top level returns (\"table\", \"function\", \"nil\", ...)."))
+					.Property("attachable", Schema::Boolean().Description("lua.attach accepts it (it returns a table)."))
+					.Property("hint", Schema::String().Description("For scripts that cannot be attached: what to do."))
 					.Property("properties", Schema::Array(Schema::Object().AnyProperties()))
 					.Property("methods", Schema::Array(Schema::String()).Description("Lifecycle methods the behaviour implements.")))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent)
@@ -339,9 +353,19 @@ namespace Melaphyre::BuiltinCommands {
 			const ScriptClassInfo* info = ScriptEngine::GetDefinitions().GetClass(*script);
 			if (!info)
 				return CommandError::Make(ErrorCode::AssetNotFound, fmt::format("'{}' is not a known script", context.GetString("script")));
-			if (info->LoadError)
+			// A module that returns a function or a value loads: it is only no behaviour.
+			const bool valueModule = info->IsValueModule();
+			if (info->LoadError && !valueModule)
 				errors.push_back(Json{ { "line", info->LoadError->Line }, { "message", info->LoadError->Message } });
 			Json result = Json{ { "ok", errors.empty() }, { "errors", std::move(errors) }, { "className", info->ClassName } };
+			if (!info->LoadError || valueModule)
+			{
+				result["kind"] = info->Kind == ScriptKind::Behaviour ? "behaviour" : "module";
+				result["returns"] = info->ReturnedType;
+				result["attachable"] = !valueModule;
+			}
+			if (valueModule)
+				result["hint"] = fmt::format("A module for require: it returns {}. A behaviour ends with 'return <its class table>'.", info->ReturnedType == "nil" ? std::string("nothing") : "a " + info->ReturnedType);
 			if (!info->LoadError)
 			{
 				result["properties"] = PropertySchemaJson(*info);

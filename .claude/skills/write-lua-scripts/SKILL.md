@@ -47,6 +47,9 @@ return Player
 - Reserved: `entity`, `transform`, `Properties`, lifecycle names, `StartCoroutine`,
   `StopCoroutine`, `StopAllCoroutines`, `IsEnabled`, `SetEnabled`.
 - Top-level locals are shared by every instance of the script: keep per-instance state in `self`.
+- Modules for `require` (`Assets/Scripts/Utils.lua` → `require("Scripts.Utils")`) may return anything:
+  a table of functions, one function, a value. `lua.check` reports them as `kind: "module"` (`ok`);
+  only behaviours (a returned table, normally with `Properties` or lifecycle methods) can be attached.
 
 ## Lifecycle
 

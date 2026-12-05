@@ -120,7 +120,7 @@ return GameManager
 
 ```jsonc
 asset.write {"path": "Assets/Scripts/PlayerController.lua", "content": "..."}
-lua.check {"script": "Assets/Scripts/PlayerController.lua"}       // ok, errors (line), properties
+lua.check {"script": "Assets/Scripts/PlayerController.lua"}       // ok, errors (line), kind: "behaviour", properties
 lua.attach {"entities": ["Player"], "script": "Assets/Scripts/PlayerController.lua", "properties": {"speed": 9}}
 entity.create {"name": "Game"}
 lua.attach {"entities": ["Game"], "script": "Assets/Scripts/GameManager.lua", "properties": {"hazard": "Assets/Prefabs/Hazard.prefab"}}

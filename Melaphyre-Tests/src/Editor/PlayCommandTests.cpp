@@ -272,8 +272,36 @@ TEST_SUITE("Editor")
 		fixture.Fail("lua.check", Json::object(), ErrorCode::InvalidParams);
 
 		fixture.WriteAsset("Assets/Scripts/Broken.lua", "error('top level')\n");
-		CHECK(fixture.Call("lua.check", Json{ { "script", "Assets/Scripts/Broken.lua" } })["ok"] == false);
+		const Json broken = fixture.Call("lua.check", Json{ { "script", "Assets/Scripts/Broken.lua" } });
+		CHECK(broken["ok"] == false);
+		CHECK_FALSE(broken.contains("kind"));
 		SetUpMover(fixture);
+
+		// What a script is: a behaviour, or a module for require (any value; only tables attach).
+		const Json mover = fixture.Call("lua.check", Json{ { "script", "Assets/Scripts/Mover.lua" } });
+		CHECK(mover["ok"] == true);
+		CHECK(mover["kind"] == "behaviour");
+		CHECK(mover["attachable"] == true);
+		CHECK(mover["properties"][0]["name"] == "speed");
+		fixture.WriteAsset("Assets/Scripts/Lerp.lua", "return function(a, b, t) return a + (b - a) * t end\n");
+		const Json lerp = fixture.Call("lua.check", Json{ { "script", "Assets/Scripts/Lerp.lua" } });
+		CHECK(lerp["ok"] == true);
+		CHECK(lerp["errors"].empty());
+		CHECK(lerp["kind"] == "module");
+		CHECK(lerp["returns"] == "function");
+		CHECK(lerp["attachable"] == false);
+		CHECK(lerp["hint"].get<std::string>().find("returns a function") != std::string::npos);
+		fixture.WriteAsset("Assets/Scripts/Tables.lua", "local T = {}\nfunction T.Sum(a, b) return a + b end\nreturn T\n");
+		const Json tables = fixture.Call("lua.check", Json{ { "script", "Assets/Scripts/Tables.lua" } });
+		CHECK(tables["kind"] == "module");
+		CHECK(tables["returns"] == "table");
+		CHECK(tables["attachable"] == true);
+		fixture.WriteAsset("Assets/Scripts/Nothing.lua", "local unused = 1\n");
+		CHECK(fixture.Call("lua.check", Json{ { "script", "Assets/Scripts/Nothing.lua" } })["hint"].get<std::string>().find("returns nothing") != std::string::npos);
+		// Only attaching needs a behaviour table.
+		const CommandError notBehaviour = fixture.Fail("lua.attach", Json{ { "entities", Json::array({ "Mover" }) }, { "script", "Assets/Scripts/Lerp.lua" } }, ErrorCode::TypeMismatch);
+		CHECK(notBehaviour.Data["actual"] == "function");
+		CHECK(notBehaviour.Message.find("is a module for require") != std::string::npos);
 		fixture.Fail("lua.attach", Json{ { "entities", Json::array({ "Mover" }) }, { "script", "Assets/Scripts/Broken.lua" } }, ErrorCode::LuaError);
 		CHECK(fixture.Fail("lua.attach", Json{ { "entities", Json::array({ "Mover" }) }, { "script", "Assets/Scripts/Mover.lua" }, { "properties", Json{ { "sped", 1 } } } }, ErrorCode::FieldNotFound).Data["suggestions"][0] == "speed");
 		fixture.Fail("lua.attach", Json{ { "entities", Json::array({ "Mover" }) }, { "script", "Assets/Scenes/Main.scene" } }, ErrorCode::TypeMismatch);

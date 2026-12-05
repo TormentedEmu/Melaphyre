@@ -511,7 +511,7 @@ an instance differs from its prefab.
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
 | `lua.exec` | `code: string[1..1 MiB]`, `context?: "auto"\|"edit"\|"play" = "auto"`, `chunkName?: string = "rpc"`, `timeoutMs?: integer[1..60000] = 5000` | `{ returns: Value[], output: string[] }` (`print` output captured and also logged) | U (edit context, whole-scene snapshot) \* | LuaError, LuaTimeout, WrongPlayMode (`play` while editing) |
-| `lua.check` | `script?: AssetRef`, `code?: string` (exactly one) | `{ ok, errors: [{ line, message }] }` | R I \* | AssetNotFound |
+| `lua.check` | `script?: AssetRef`, `code?: string` (exactly one) | `{ ok, errors: [{ line, message }], className?, kind?: "behaviour"\|"module", returns?, attachable?, hint?, properties?, methods? }` (modules that return a function or a value are `ok`, not attachable) | R I \* | AssetNotFound |
 | `lua.attach` | `entities: EntityRef[1..]`, `script: AssetRef`, `properties?: Json`, `enabled?: boolean = true` | `{ updated }` | U \* | AssetNotFound, TypeMismatch, FieldNotFound (undeclared property) |
 | `lua.detach` | `entities: EntityRef[1..]`, `script: AssetRef`, `index?: integer[0..]` (one entry of the `Scripts` list, for a script attached twice) | `{ updated }` | U \* | NotFound |
 | `lua.setProperty` | `entities: EntityRef[1..]`, `script: AssetRef`, `property: string`, `value: Value`, `index?: integer[0..]` | `{ updated }` | U I \* | NotFound, FieldNotFound, InvalidValue |

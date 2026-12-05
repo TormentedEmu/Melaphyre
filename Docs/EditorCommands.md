@@ -3514,7 +3514,7 @@ Example — New errors since sequence 120:
 |---|---|---|---|
 | `lua.api` | Returns the Lua scripting API as LuaLS annotations (all, or one class/namespace such as Input or Rigidbody). | readOnly, idempotent | any |
 | `lua.attach` | Adds a Lua behaviour to entities (adding the Script component when missing), with property values. | undoable | any |
-| `lua.check` | Checks a script asset or a code string: syntax, and for scripts whether the file loads and which properties it declares. | readOnly, idempotent | any |
+| `lua.check` | Checks a script asset or a code string: syntax, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares. | readOnly, idempotent | any |
 | `lua.detach` | Removes a Lua behaviour from entities. | undoable, destructive | any |
 | `lua.exec` | Runs Lua code with the scripting API and returns its results (and what it printed). | undoable | any |
 | `lua.setProperty` | Sets one property value of a behaviour on entities (stored in the scene; while playing, also on the live instance). | undoable, idempotent | any |
@@ -3596,7 +3596,9 @@ Example — A player controller:
 
 ### lua.check
 
-**Check Lua.** Checks a script asset or a code string: syntax, and for scripts whether the file loads and which properties it declares.
+**Check Lua.** Checks a script asset or a code string: syntax, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares.
+
+A script is a behaviour when it returns a table with Properties or lifecycle methods (OnStart, OnUpdate, ...), and a module for `require` otherwise: a table of functions, or any other value (a function, a number, nothing). Modules are fine (`ok`); only behaviours make sense on entities, and lua.attach refuses scripts that return no table (`attachable: false`).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -3633,6 +3635,26 @@ Result:
     },
     "className": {
       "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "behaviour",
+        "module"
+      ],
+      "description": "Scripts that load: what they are."
+    },
+    "returns": {
+      "type": "string",
+      "description": "The Lua type the script's top level returns (\"table\", \"function\", \"nil\", ...)."
+    },
+    "attachable": {
+      "type": "boolean",
+      "description": "lua.attach accepts it (it returns a table)."
+    },
+    "hint": {
+      "type": "string",
+      "description": "For scripts that cannot be attached: what to do."
     },
     "properties": {
       "type": "array",

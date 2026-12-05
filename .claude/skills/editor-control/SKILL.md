@@ -82,7 +82,9 @@ Scripts (see the `write-lua-scripts` skill for the language side):
 
 ```jsonc
 asset.write {"path": "Assets/Scripts/Spinner.lua", "content": "local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt)\n\tself.transform:Rotate(Vec3(0, self.speed * dt, 0))\nend\nreturn Spinner\n"}
-lua.check {"script": "Assets/Scripts/Spinner.lua"}          // syntax, load errors, declared properties
+lua.check {"script": "Assets/Scripts/Spinner.lua"}          // syntax, load errors, kind (behaviour|module), properties
+// modules for require may return anything (a table of functions, a function, a value): ok, kind "module";
+// lua.attach needs a behaviour (a table; `attachable` says whether lua.attach accepts the script)
 lua.attach {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "properties": {"speed": 45}}
 lua.setProperty {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "property": "speed", "value": 180}
 // a script attached twice: "index" picks the entry (0-based, among the entity's Scripts) for lua.setProperty and lua.detach

@@ -65,6 +65,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `Projects/FeatureTest` project: every component in one scene, in-game Lua suites over the whole
   scripting API (606 members with `--api-coverage`), a C# test plugin, scene switching; run by
   `Scripts/test.py` and CTest directly and after an export.
+- 2026-12-05 — Linux port (`feature/linux`): first build and test of the POSIX code on Linux (Ubuntu
+  26.04, WSL 2). GCC 15 and Clang 21 build with warnings as errors; unit, C# plugin, GPU (lavapipe),
+  smoke, FeatureTest and FeatureTest export suites pass in GCC Debug/Release and Clang Debug. Fixes:
+  `fmt::join` needed `fmt/ranges.h`, NVRHI's static link order, ImGui's GLFW backend pulling in
+  `<GL/gl.h>`, distribution-specific .NET host packs, `-Wmissing-field-initializers`; `MP_BUILD_ROOT`
+  for build directories outside the checkout. macOS remains unverified.
 
 ## Known gaps
 
@@ -72,14 +78,22 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 - Skeletal animation, terrain, networking, D3D12 backend, multi-viewport editor windows: out of
   scope for 1.0 (see Architecture §1).
-- Linux and macOS: the POSIX platform layer is written but has only been compiled on Windows so
-  far; build and test it on Ubuntu 24.04 and macOS before declaring them supported.
+- Linux: builds and passes every suite on Ubuntu 26.04 under WSL 2 (GCC 15 Debug and Release, Clang 21
+  Debug; GPU suites on Mesa's lavapipe). Not verified there: a hardware Vulkan driver, audio output
+  (the distribution had no PulseAudio/ALSA library, so miniaudio used its Null backend), a native
+  desktop session (one windowed run under WSLg worked), `xdg-open` (`OpenURL`, `RevealInFileBrowser`),
+  a native Linux `dxc` (the shaders were compiled by the Windows Vulkan SDK's `dxc` through WSL
+  interop; Ubuntu does not package dxc), ARM64, and distributions other than Ubuntu. Exported games
+  link the build machine's glibc and libstdc++ dynamically (no portable runtime bundle).
+- macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
+  build and test them on macOS before declaring it supported.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache
   persistence (NVRHI's `VkPipelineCache` is not exposed); hosts whose first host-visible memory
   type is not coherent are rejected, not supported.
-- Renderer (RHI), not yet verified: Linux/macOS (MoltenVK portability paths), present modes other
+- Renderer (RHI), not yet verified: macOS (MoltenVK portability paths), Linux hardware drivers and
+  native X11/Wayland sessions (lavapipe headless and one WSLg window only), present modes other
   than FIFO/IMMEDIATE, surface-lost recreation, minimize/restore (the automated window test
   resizes and toggles VSync but cannot minimize), mixed-DPI monitors.
 - Physics integration: the asset system must connect `PhysicsSystem::SetMeshColliderProvider`
@@ -144,8 +158,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   macOS `.app` bundles and an icon/version resource for the executable are not made.
 - C# plugins: `dotnet build` runs synchronously on the main thread (the editor stalls while a changed
   plugin builds); builds need the .NET SDK 10+ (net10.0), so .NET 8/9 runtimes cannot run plugins.
-- C# plugins: Linux/macOS host-pack detection and static `libnethost.a` are compiled only on Windows so
-  far; macOS with Homebrew may need `DOTNET_ROOT` [unverified]; Windows host packs before 11 use
+- C# plugins: Linux is verified with Ubuntu's own SDK package (host pack `ubuntu.26.04-x64`, static
+  `libnethost.a`); Microsoft's `linux-x64` pack and the macOS path are not (macOS with Homebrew may
+  need `DOTNET_ROOT` [unverified]); Windows host packs before 11 use
   `nethost.dll` (that path is not exercised on this machine, which has pack 11).
 - C# plugins: the managed API has no mouse/gamepad input, audio, camera, assets, `Scene.Load`, local
   transforms, scale, hierarchy queries or messages to Lua behaviours yet; with several scenes playing at

@@ -10,7 +10,10 @@ function(mp_target_warnings target)
 			target_compile_options(${target} PRIVATE /WX)
 		endif()
 	else()
-		target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+		# -Wextra's missing-field-initializers reports every aggregate that is initialized in part
+		# (`ScriptError{ "message" }`, designated initializers): the remaining members take their
+		# default member initializers or are value-initialized, which is exactly what is meant.
+		target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
 		if(MP_WARNINGS_AS_ERRORS)
 			target_compile_options(${target} PRIVATE -Werror)
 		endif()

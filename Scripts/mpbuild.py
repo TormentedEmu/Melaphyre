@@ -89,6 +89,11 @@ def build_environment() -> dict[str, str]:
 
 
 def build_directory(preset: str) -> Path:
+    """build/<preset> in the repository, or $MP_BUILD_ROOT/<preset> when that variable is set (for a
+    checkout on a slow or foreign file system, such as a Windows drive mounted in WSL)."""
+    root = os.environ.get("MP_BUILD_ROOT")
+    if root:
+        return Path(root).expanduser().resolve() / preset
     return ROOT / "build" / preset
 
 
@@ -113,14 +118,19 @@ def configure(preset: str, reconfigure: bool = False, extra: list[str] | None = 
     cmake = require_cmake(environment)
     if not reconfigure and (build_directory(preset) / "CMakeCache.txt").is_file():
         return
-    if run([cmake, "--preset", preset, *(extra or [])], environment) != 0:
+    # -B is only passed for a build directory outside the repository: the preset names the default.
+    location = ["-B", str(build_directory(preset))] if os.environ.get("MP_BUILD_ROOT") else []
+    if run([cmake, "--preset", preset, *location, *(extra or [])], environment) != 0:
         fail("CMake configuration failed")
 
 
 def build(preset: str, config: str, targets: list[str] | None = None, jobs: int | None = None, verbose: bool = False, clean_first: bool = False) -> None:
     environment = build_environment()
     cmake = require_cmake(environment)
-    command = [cmake, "--build", "--preset", f"{preset}-{config.lower()}"]
+    if os.environ.get("MP_BUILD_ROOT"):
+        command = [cmake, "--build", str(build_directory(preset)), "--config", config]
+    else:
+        command = [cmake, "--build", "--preset", f"{preset}-{config.lower()}"]
     for target in targets or []:
         command += ["--target", target]
     if jobs:

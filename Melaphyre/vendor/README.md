@@ -76,10 +76,12 @@ Fonts and other data live outside `vendor/`:
   is defined once in `Melaphyre/src/Platform/Vulkan/VulkanLoader.cpp` (NVRHI only defines it in
   shared-library builds). vulkan.hpp exceptions stay enabled: NVRHI catches `vk::DeviceLostError`.
 - **NVRHI** gets `_DEBUG` in Debug builds on GCC/Clang (MSVC defines it), so its `checked_cast` and
-  `ASSERT_VK_OK` checks run on every compiler.
+  `ASSERT_VK_OK` checks run on every compiler. `nvrhi_vk` is linked against `nvrhi` by our script
+  (upstream leaves the dependency out; GNU ld needs it for the link order).
 - **Dear ImGui** is configured by `Melaphyre/src/Melaphyre/ImGui/ImGuiConfig.h` through the PUBLIC
   `IMGUI_USER_CONFIG` definition (an absolute path, so the engine sources stay out of imgui's SYSTEM
-  include directories); imgui, ImGuizmo and the engine see the same configuration.
+  include directories); imgui, ImGuizmo and the engine see the same configuration. The target defines
+  `GLFW_INCLUDE_NONE` for its GLFW backend, so no OpenGL header is needed.
 
 ## Local changes
 

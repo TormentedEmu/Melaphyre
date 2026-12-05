@@ -40,6 +40,9 @@ mp_vendor_option(NVRHI_WITH_AFTERMATH OFF)
 mp_vendor_option(NVRHI_FETCH_VULKAN_HEADERS OFF)
 add_subdirectory(nvrhi)
 mp_configure_vendor_target(nvrhi nvrhi_vk)
+# The Vulkan backend uses the common library (state tracking, validation helpers), but upstream does
+# not say so: GNU ld resolves static libraries in order and needs nvrhi after nvrhi_vk.
+target_link_libraries(nvrhi_vk PUBLIC nvrhi)
 if(NOT MSVC)
 	# NVRHI's debug checks (checked_cast, ASSERT_VK_OK) are gated on _DEBUG, which only MSVC defines.
 	target_compile_definitions(nvrhi PRIVATE $<$<CONFIG:Debug>:_DEBUG>)
@@ -167,6 +170,9 @@ target_include_directories(imgui PUBLIC
 	"${MP_VENDOR_DIR}/imgui/misc/cpp")
 # imgui_impl_glfw.h only forward-declares GLFW types, so GLFW is a private dependency.
 target_link_libraries(imgui PRIVATE glfw)
+# The backend includes glfw3.h, which pulls in the OpenGL header unless told not to: the engine is
+# Vulkan-only, and Linux has no <GL/gl.h> without the Mesa development package.
+target_compile_definitions(imgui PRIVATE GLFW_INCLUDE_NONE)
 # One ImGui configuration for imgui, ImGuizmo and the engine (imconfig.h: IMGUI_USER_CONFIG). An
 # absolute path keeps the engine's source tree out of imgui's (SYSTEM) include directories.
 target_compile_definitions(imgui PUBLIC "IMGUI_USER_CONFIG=\"${MP_ROOT_DIR}/Melaphyre/src/Melaphyre/ImGui/ImGuiConfig.h\"")

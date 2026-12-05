@@ -32,12 +32,16 @@ namespace Melaphyre {
 	class LuaValue
 	{
 	public:
-		// Pushes `value` (inside a protected call: it allocates).
+		// Pushes `value` (inside a protected call: it allocates, and values nested deeper than the
+		// conversion limit raise a Lua error).
 		static void Push(lua_State* L, const Value& value, const LuaValueType& type = {});
 
 		// Converts the Lua value at `index`. Raw access only (no metamethods), so it is safe on
 		// script-provided tables; errors describe the mismatch ("expected Vec3, got number").
+		// Nesting is limited and Lua stack space is reserved per level, so deep tables are errors.
 		static Result<Value> ToValue(lua_State* L, int index, const LuaValueType& type = {});
+	private:
+		static void PushNested(lua_State* L, const Value& value, const LuaValueType& type, int depth);
 	};
 
 }

@@ -77,6 +77,9 @@ namespace Melaphyre {
 
 		Result<Value> ConvertArray(lua_State* L, int index, const LuaValueType& type, int depth, ConversionState& state)
 		{
+			// Each level keeps a few values on the Lua stack; reserve them before descending.
+			if (!lua_checkstack(L, 4))
+				return Error("the value is nested too deeply for the Lua stack");
 			const std::optional<size_t> length = SequenceLength(L, index);
 			if (!length)
 				return Error("expected an array (a table with keys 1 to n)");
@@ -102,6 +105,8 @@ namespace Melaphyre {
 
 		Result<Value> ConvertMap(lua_State* L, int index, int depth, ConversionState& state)
 		{
+			if (!lua_checkstack(L, 4))
+				return Error("the value is nested too deeply for the Lua stack");
 			std::vector<std::pair<std::string, int>> keys;
 			lua_pushnil(L);
 			while (lua_next(L, index))
@@ -376,6 +381,14 @@ namespace Melaphyre {
 
 	void LuaValue::Push(lua_State* L, const Value& value, const LuaValueType& type)
 	{
+		PushNested(L, value, type, 0);
+	}
+
+	void LuaValue::PushNested(lua_State* L, const Value& value, const LuaValueType& type, int depth)
+	{
+		if (depth > MaxDepth)
+			luaL_error(L, "the value is nested deeper than %d levels", MaxDepth);
+
 		switch (value.GetType())
 		{
 			case ValueType::None: lua_pushnil(L); return;
@@ -437,10 +450,11 @@ namespace Melaphyre {
 				elementType.Type = type.ElementType;
 				elementType.AssetFilter = type.AssetFilter;
 				elementType.EnumNames = type.EnumNames;
+				luaL_checkstack(L, 3, "a nested value");
 				lua_createtable(L, static_cast<int>(elements.size()), 0);
 				for (size_t i = 0; i < elements.size(); i++)
 				{
-					Push(L, elements[i], elementType);
+					PushNested(L, elements[i], elementType, depth + 1);
 					lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
 				}
 				return;
@@ -448,11 +462,12 @@ namespace Melaphyre {
 			case ValueType::Map:
 			{
 				const ValueMap& entries = value.GetMap();
+				luaL_checkstack(L, 3, "a nested value");
 				lua_createtable(L, 0, static_cast<int>(entries.size()));
 				for (const auto& [key, element] : entries)
 				{
 					lua_pushlstring(L, key.data(), key.size());
-					Push(L, element);
+					PushNested(L, element, {}, depth + 1);
 					lua_rawset(L, -3);
 				}
 				return;

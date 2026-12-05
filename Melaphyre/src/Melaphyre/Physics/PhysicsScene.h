@@ -65,7 +65,10 @@ namespace Melaphyre {
 	// Simulate mode. Every method is main-thread only.
 	//
 	// Bodies follow component changes at the next fixed step: added/removed components, activation,
-	// reparenting, collider fields, scale and layer changes. Dynamic bodies write their pose back to
+	// reparenting, collider fields, scale and layer changes. Structural changes (components, activation,
+	// parents) arrive as scene notifications and component signals, so a step costs O(changes) for them;
+	// fields, scale and transforms are compared bitwise per body (structs may be written directly).
+	// Dynamic bodies write their pose back to
 	// the TransformComponent after each step (interpolated for rendering when Interpolate is set);
 	// kinematic bodies follow transform edits; editing a dynamic body's transform teleports it.
 	class PhysicsScene final : public ISceneSystem
@@ -92,6 +95,8 @@ namespace Melaphyre {
 		// Render interpolation of Interpolate bodies (alpha = the scene's fixed-step alpha).
 		void OnLateUpdate(Timestep timestep) override;
 		void OnEntityDestroyed(Entity entity) override;
+		void OnEntityActiveChanged(Entity entity) override;
+		void OnEntityParentChanged(Entity entity) override;
 
 		// Writes poses interpolated between the last two fixed steps (alpha in [0, 1]) to the transforms
 		// of Interpolate bodies. Called by OnLateUpdate; public for tools and tests.
@@ -160,6 +165,9 @@ namespace Melaphyre {
 		std::optional<PhysicsBodyInfo> GetBodyInfo(Entity entity) const;
 		// Bodies in the Jolt world (solid, trigger and character bodies).
 		uint32_t GetBodyCount() const;
+		// Entities whose owner and activity the last step re-resolved because the scene reported a
+		// possible change (0 in a step without structural changes).
+		uint32_t GetLastStructureCheckCount() const;
 		Scene& GetScene() const;
 	private:
 		Scope<JoltScene> m_Scene;

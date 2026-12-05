@@ -124,6 +124,16 @@ namespace Melaphyre {
 		m_Scene->OnEntityDestroyed(entity);
 	}
 
+	void PhysicsScene::OnEntityActiveChanged(Entity entity)
+	{
+		m_Scene->QueueActivityChange(entity.GetHandle());
+	}
+
+	void PhysicsScene::OnEntityParentChanged(Entity entity)
+	{
+		m_Scene->QueueSubtree(entity.GetHandle());
+	}
+
 	void PhysicsScene::Interpolate(float alpha)
 	{
 		m_Scene->Interpolate(alpha);
@@ -492,6 +502,11 @@ namespace Melaphyre {
 	uint32_t PhysicsScene::GetBodyCount() const
 	{
 		return m_Scene->System->GetNumBodies();
+	}
+
+	uint32_t PhysicsScene::GetLastStructureCheckCount() const
+	{
+		return m_Scene->LastStructureChecks;
 	}
 
 	Scene& PhysicsScene::GetScene() const

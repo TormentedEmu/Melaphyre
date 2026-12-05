@@ -98,9 +98,11 @@ namespace Melaphyre {
 			return;
 		Running = true;
 
+		// From now on the scene reports structural changes (notifications and component signals).
+		ConnectComponentSignals();
 		// Every body in UUID order, added in two batches (Jolt: one body at a time leaves an inefficient
 		// broadphase).
-		PollStructure();
+		ScanStructure();
 		std::vector<JPH::BodyID> staticBatch;
 		std::vector<JPH::BodyID> activeBatch;
 		for (UUID owner : DirtyOwners)
@@ -155,10 +157,13 @@ namespace Melaphyre {
 			bodies.DestroyBodies(BodyScratch.data(), static_cast<int>(BodyScratch.size()));
 		}
 
+		DisconnectComponentSignals();
 		Records.clear();
 		Bodies.clear();
 		Tracked.clear();
 		DirtyOwners.clear();
+		PendingEntities.clear();
+		PendingSubtrees.clear();
 		Events.clear();
 		ClearContactState();
 	}
@@ -179,7 +184,7 @@ namespace Melaphyre {
 		StepCount++;
 
 		// 1. Structure and fields, in UUID order (deterministic Jolt calls).
-		PollStructure();
+		ProcessStructureChanges();
 		DetectShapeChanges();
 		ApplyStructuralChanges();
 		SyncRigidbodyFields();

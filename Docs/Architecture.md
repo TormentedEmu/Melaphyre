@@ -230,12 +230,18 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
   physics, scripts' late update and rendering.
 - Active state: `EntityInfoComponent::Active` is "activeSelf"; `IsActiveInHierarchy()` also
   checks ancestors. Inactive entities do not render, simulate, play audio or run scripts.
+  `Entity::SetActive` / `Scene::SetEntityActive` (and `SetComponentField` on `EntityInfo`) tell the
+  running systems at once (`ISceneSystem::OnEntityActiveChanged`, once per entity whose
+  active-in-hierarchy state changed, parents first); `SetParent` reports `OnEntityParentChanged` and
+  the activation it causes. Direct writes of `Active` are found by the next `UpdateWorldTransforms()`
+  (every frame starts with one), which compares each entity against the state it last reported
+  (`WorldTransformComponent::ActiveInHierarchy`), so systems never poll the hierarchy.
 - `Scene::Copy(const Scene&)` deep-copies every registered component (used by Play mode).
 - Field edits through reflection go through `Scene::SetComponentField(entity, component, field,
   value)` (conversion and range rules of `FieldInfo::Set`), which then calls
   `ISceneSystem::OnComponentChanged` on the running systems (Lua writes use it; editor and remote
   control should too). Code writing component structs directly does not notify, so systems that
-  must see every change keep comparing (physics polls).
+  must see every field change keep comparing (physics compares collider and rigidbody fields).
 - Clocks: `GetTime`/`GetLastDeltaTime` are scaled; `GetUnscaledTime`/`GetLastUnscaledDeltaTime`
   keep running while the time scale is 0 (a stepped frame of a paused scene counts one fixed step).
 - Lifecycle: `OnRuntimeStart()`, `OnRuntimeStop()`, `OnUpdateRuntime(Timestep)`,
@@ -495,7 +501,8 @@ public headers; `Physics/Jolt/*` is private to the module.
   `JPH::CharacterVirtual` (its inner body makes them visible to bodies, triggers and queries).
   World scale is baked into the shapes. Inactive entities have no bodies.
 - **Changes** take effect at the next fixed step, in UUID order (deterministic): added/removed
-  components, activation and reparenting (polled every step), collider fields, scale and
+  components (EnTT construct/destroy signals), activation and reparenting (scene notifications: a
+  step re-resolves only the entities reported since the last one), collider fields, scale and
   relative transforms (shape rebuilt in place, mass kept), `Rigidbody` fields, `Layer`.
   Destroying an entity removes its bodies right away.
 - 32 layers with a symmetric collision matrix from the project settings

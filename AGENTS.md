@@ -429,6 +429,11 @@ changes.
   `Core` logger (script faults, failed imports, Vulkan validation) is a failure; `Debug.LogError` and C#
   `Log.Error` are not. FeatureTest checks of error paths must use raised Lua errors (`toFail`), never
   faults or broken assets that the engine logs.
+- **Structural changes reach systems through notifications, not polling**: physics re-resolves only
+  entities the scene reported (`OnEntityActiveChanged`, `OnEntityParentChanged`, EnTT construct/destroy
+  signals). Change the active flag with `Entity::SetActive` (or `SetComponentField`) while a scene runs;
+  a direct write of `EntityInfoComponent::Active` is found only by the next `UpdateWorldTransforms()`, and
+  `RelationshipComponent` must only change through `Scene::SetParent`.
 - **Component methods receive omitted trailing arguments as `None`**: Lua and C# pad the argument list to
   the method's parameter count, so `arguments.size() > 1` is always true for a two-parameter method.
   `rb:AddForce(v)`, `controller:Move(v)` and `source:PlayOneShot(clip)` failed until the methods checked

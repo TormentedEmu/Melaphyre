@@ -44,8 +44,8 @@ namespace Melaphyre {
 			return std::string(text);
 		}
 
-		// Name, tag, layer and active state live in EntityInfo: the running systems hear about these edits
-		// like about component fields set from Lua (Scene::SetComponentField).
+		// Name, tag and layer live in EntityInfo: the running systems hear about these edits like about
+		// component fields set from Lua (Scene::SetComponentField).
 		void NotifyEntityInfoChanged(Entity entity)
 		{
 			const ComponentInfo* info = ComponentRegistry::Find<EntityInfoComponent>();
@@ -119,8 +119,8 @@ namespace Melaphyre {
 			Entity entity = Resolve(state, self, "Entity.active");
 			if (entity.IsActive() == active)
 				return;
-			entity.GetComponent<EntityInfoComponent>().Active = active;
-			NotifyEntityInfoChanged(entity);
+			// The running systems (physics, audio) hear about it at once.
+			entity.SetActive(active);
 			// OnEnable/OnDisable run immediately (Unity semantics).
 			if (ScriptSystem* system = LuaContext::From(state).GetScriptSystem())
 				system->RefreshActivation();

@@ -85,9 +85,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Editor: `Melaphyre-Editor` does not declare the engine's command-line options yet; its
   `CreateApplication` should call `DeclareEngineCommandLineOptions` before parsing and
   `ReadEngineCommandLineOptions` into its `EngineSpecification` (`--physics-threads`, as the runtime does).
-- Physics: activation and parent changes are found by polling every fixed step
-  (O(physics entities × depth)); a scene notification would make it O(changes) (Phase 5
-  performance pass). Removing a body scans all tracked contact pairs.
+- Physics: collider and rigidbody fields, scale and transforms are still compared per body every
+  step (bitwise; each body's world matrix is recomputed from its ancestors, O(bodies × depth)),
+  because component structs and transforms may be written directly without a notification.
 - Physics: collision Stay events carry no impulse (Jolt exposes no solved impulses); joints, soft
   bodies, vehicles and ragdolls are out of scope for 1.0 (`Docs/Design/Physics.md` §1).
 - Assets: imports are synchronous on the main thread (no async queue) and there is no import-artifact
@@ -115,8 +115,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   the camera's scale; material copies made by scripts live until Play stops (also when their entity
   is destroyed, as in Unity).
 - Scene: `Scene::SetComponentField` notifies systems (`ISceneSystem::OnComponentChanged`), but the
-  editor and remote control still need to use it, and code that writes component structs directly
-  does not notify; physics keeps polling fields (see above).
+  editor and remote control still need to use it (and `Entity::SetActive` for the active flag, which
+  otherwise reaches the systems one transform update later); code that writes component structs
+  directly does not notify `OnComponentChanged`.
 - C# plugins: the command layer must mirror `PluginManager::GetRegistry()` editor commands into its
   `CommandRegistry` (watch `GetRevision()`, wrap them in a scene-snapshot undo transaction, validate
   params against `ParameterSchema`, which the registry only checks to be an object schema).

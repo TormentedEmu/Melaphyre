@@ -56,13 +56,12 @@ namespace Melaphyre {
 		NonFinitePose
 	};
 
-	// The physics state of an entity that has physics components, polled every step to detect
-	// activation, reparenting and component changes (there are no notifications for those).
+	// The physics state of an entity that has physics components, re-resolved when a scene notification
+	// says its components, activation or ancestors may have changed (JoltScene::ProcessStructureChanges).
 	struct TrackedEntity
 	{
 		UUID ID = 0;
-		UUID Owner = 0;       // the entity whose record holds this entity's colliders (or itself)
-		uint64_t Stamp = 0;   // the last poll that saw the entity (0: never)
+		UUID Owner = 0; // the entity whose record holds this entity's colliders (or itself)
 		uint8_t Components = 0;
 		bool Active = false;
 	};
@@ -173,7 +172,26 @@ namespace Melaphyre {
 		void OnEntityDestroyed(Entity entity);
 
 		// --- Structure (JoltSceneStructure.cpp) -----------------------------------------------------
-		void PollStructure();
+		// Tracks every entity with physics components (Start).
+		void ScanStructure();
+		// Re-resolves the entities the scene reported since the last step (O(changes), no polling).
+		void ProcessStructureChanges();
+		// Brings one entity's tracking up to date; marks the owners it leaves or joins dirty.
+		void RefreshTracking(entt::entity entity);
+		// Scene notifications: the entity's owner or activity may have changed (QueueEntity), or those of
+		// every physics entity in its subtree (QueueSubtree: reparenting, a rigidbody or character added
+		// or removed above colliders).
+		void QueueEntity(entt::entity entity);
+		void QueueSubtree(entt::entity root);
+		// An entity became active or inactive in the hierarchy: only tracked entities matter (the scene
+		// reports every entity whose state changed, descendants included).
+		void QueueActivityChange(entt::entity entity);
+		// EnTT construct/destroy signals of the physics components (connected while running): catch every
+		// way a component comes or goes, raw registry calls included.
+		void ConnectComponentSignals();
+		void DisconnectComponentSignals();
+		void OnColliderComponentChanged(entt::registry& registry, entt::entity entity);
+		void OnOwnerComponentChanged(entt::registry& registry, entt::entity entity);
 		void DetectShapeChanges();
 		void ApplyStructuralChanges();
 		void MarkDirty(UUID owner);
@@ -225,6 +243,12 @@ namespace Melaphyre {
 		// Drops the body's sub-shape contacts; the pairs they belonged to, sorted.
 		std::vector<PairKey> DetachContactsOfBody(uint32_t bodyKey);
 		void QueueEvent(const PairKey& key, const PairState& pair, ContactPhase phase, float normalImpulse, std::vector<QueuedContactEvent>& out) const;
+		// The only writers of SubShapeContacts and Pairs: they keep the indexes below in step.
+		void AddSubShapeContact(const SubShapeKey& key, const PairKey& pair);
+		void EraseSubShapeContact(const SubShapeKey& key);
+		PairState& FindOrAddPair(const PairKey& key);
+		void SetPairBodies(const PairKey& key, PairState& pair, uint32_t bodyA, uint32_t bodyB);
+		void ErasePair(const PairKey& key);
 		void Dispatch(std::vector<QueuedContactEvent>& events);
 		void ClearContactState();
 		ContactEventMask GetEventMask(UUID entity) const;
@@ -271,17 +295,28 @@ namespace Melaphyre {
 
 		std::unordered_map<entt::entity, TrackedEntity> Tracked;
 		std::set<UUID> DirtyOwners;
-		uint64_t PollStamp = 0;
+		// Reported by scene notifications and component signals, processed at the next step.
+		std::unordered_set<entt::entity> PendingEntities;
+		std::vector<entt::entity> PendingSubtrees;
+		bool SignalsConnected = false;
+		uint32_t LastStructureChecks = 0; // entities re-resolved by the last step (introspection)
 
 		std::vector<IPhysicsContactHandler*> Handlers;
 		std::unordered_map<UUID, ContactEventMask> EventMasks;
 		std::unordered_map<SubShapeKey, PairKey, SubShapeKeyHash> SubShapeContacts;
 		std::unordered_map<PairKey, PairState, PairKeyHash> Pairs;
+		// Indexes of the two maps above: removing a body or an entity visits only its own contacts and
+		// pairs, never every tracked pair.
+		std::unordered_map<uint32_t, std::unordered_set<SubShapeKey, SubShapeKeyHash>> ContactsOfBody;
+		std::unordered_map<PairKey, std::unordered_set<SubShapeKey, SubShapeKeyHash>, PairKeyHash> ContactsOfPair;
+		std::unordered_map<UUID, std::unordered_set<PairKey, PairKeyHash>> PairsOfEntity;
+		std::unordered_map<uint32_t, std::unordered_set<PairKey, PairKeyHash>> PairsOfBody; // by PairState::BodyA/BodyB
 		std::vector<QueuedContactEvent> Events;
 
 		// Scratch buffers reused every step (no per-step allocations in the steady state).
 		std::vector<std::pair<uint32_t, BodyRecord*>> WriteOrder;
 		std::vector<JPH::BodyID> BodyScratch;
+		std::vector<entt::entity> EntityScratch;
 
 		std::set<std::pair<UUID, PhysicsWarning>> Warned;
 		mutable std::unordered_map<std::string, uint64_t> RateLimitedWarnings;

@@ -48,6 +48,14 @@ namespace Melaphyre {
 		// the editor, remote control) or Scene::NotifyComponentChanged. Code that writes component
 		// structs directly does not notify, so systems that must see every change still compare.
 		virtual void OnComponentChanged(Entity entity, const ComponentInfo& component);
+		// Called when the entity may have become active or inactive in the hierarchy (its own flag, an
+		// ancestor's, or a new parent), once per affected entity, parents first; read the new state
+		// with Entity::IsActiveInHierarchy(). Scene::SetEntityActive, SetComponentField and SetParent
+		// report at once; direct writes of EntityInfoComponent::Active are found by the scene's next
+		// UpdateWorldTransforms() (every frame starts with one), so no change is ever missed.
+		virtual void OnEntityActiveChanged(Entity entity);
+		// Called after Scene::SetParent moved the entity (with its subtree) under another parent.
+		virtual void OnEntityParentChanged(Entity entity);
 	};
 
 	struct SceneSystemDescriptor

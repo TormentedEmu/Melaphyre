@@ -83,9 +83,16 @@ namespace Melaphyre {
 		bool IsDescendantOf(Entity entity, Entity ancestor) const;
 		// The entity and all its ancestors are active.
 		bool IsActiveInHierarchy(Entity entity) const;
+		// Sets the entity's own active flag (activeSelf) and tells the running systems at once:
+		// OnComponentChanged for EntityInfo and OnEntityActiveChanged for each entity of the subtree
+		// whose active-in-hierarchy state changed. (Writing EntityInfoComponent::Active directly is seen
+		// by the systems at the next UpdateWorldTransforms().)
+		void SetEntityActive(Entity entity, bool active);
 
 		// --- Transforms -------------------------------------------------------------------------
-		// Recomputes every cached WorldTransformComponent from the local transforms.
+		// Recomputes every cached WorldTransformComponent from the local transforms, and reports
+		// active-in-hierarchy changes nobody announced (direct writes of EntityInfoComponent::Active)
+		// to the running systems (ISceneSystem::OnEntityActiveChanged).
 		void UpdateWorldTransforms();
 		// The world matrix computed now from the local transforms (never stale).
 		glm::mat4 GetWorldTransform(Entity entity) const;
@@ -186,6 +193,10 @@ namespace Melaphyre {
 		void AttachToParent(Entity entity, Entity parent, std::optional<size_t> index = std::nullopt);
 		Entity CopySubtree(const Scene& source, Entity sourceRoot, Entity targetParent, std::optional<size_t> index, std::unordered_map<UUID, UUID>& mapping);
 		void NotifySubtreeAdded(Entity root);
+		// Brings the cached active-in-hierarchy states of `root`'s subtree up to date; with `notify` the
+		// running systems hear about each change (OnEntityActiveChanged).
+		void RefreshActiveStates(Entity root, bool notify);
+		void NotifyActiveChanges(const std::vector<UUID>& changed);
 	private:
 		std::string m_Name;
 		entt::registry m_Registry;
@@ -197,6 +208,7 @@ namespace Melaphyre {
 		{
 			UUID ID;
 			glm::mat4 ParentWorld;
+			bool ParentActive = true;
 		};
 		std::vector<TransformWorkItem> m_TransformStack; // reused by UpdateWorldTransforms()
 		std::vector<UUID> m_PendingDestroy;

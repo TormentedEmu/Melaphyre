@@ -1,0 +1,1437 @@
+FileVersion: 1
+Scene: SelfTest
+Entities:
+  - Entity: 2630157477760970106
+    EntityInfo:
+      Name: Main Camera
+      Tag: MainCamera
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 14.2, 37.5]
+      Rotation: [-6.3904953, 0, 0]
+      Scale: [1, 1, 1]
+    Camera:
+      Primary: true
+      Projection: Perspective
+      FieldOfView: 38
+      OrthographicSize: 5
+      NearClip: 0.1
+      FarClip: 400
+      ClearMode: SolidColor
+      BackgroundColor: [0.018, 0.022, 0.045, 1]
+      Depth: 0
+  - Entity: 11134358202876119281
+    EntityInfo:
+      Name: Key Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [-38, -30, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Directional
+      Color: [1, 0.95, 0.88]
+      Intensity: 2.2
+      Range: 10
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: true
+      ShadowSoftness: 1.5
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+  - Entity: 6240614168063350180
+    EntityInfo:
+      Name: Sky Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLight:
+      Environment: 6482651408722950357
+      Intensity: 0.45
+      Rotation: 0
+      ShowSkybox: false
+      SkyboxBlur: 0
+  - Entity: 9617294419333505900
+    EntityInfo:
+      Name: Post-processing
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PostProcess:
+      Exposure: 0
+      AutoExposure: false
+      Tonemapper: PBRNeutral
+      BloomEnabled: true
+      BloomIntensity: 0.07
+      BloomThreshold: 1
+      SSAOEnabled: true
+      SSAORadius: 0.6
+      SSAOIntensity: 1.2
+      FXAAEnabled: true
+      Gamma: 2.2
+  - Entity: 1238767235867415294
+    EntityInfo:
+      Name: Fill Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-13, 7, 12]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Point
+      Color: [0.35, 0.55, 1]
+      Intensity: 60
+      Range: 45
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: false
+      ShadowSoftness: 1
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+  - Entity: 8985239948945810245
+    EntityInfo:
+      Name: Rim Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [13, 21, 8]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Point
+      Color: [1, 0.35, 0.65]
+      Intensity: 60
+      Range: 45
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: false
+      ShadowSoftness: 1
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+  - Entity: 1529647880622913149
+    EntityInfo:
+      Name: Arena
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [12265364933791569204, 12244882706533784503, 2319688788575236971, 3244651205848034051, 8901448307855617821, 8499636785561376986, 9113691173663014278, 2919670960606793247, 4620100739852265298, 10412945052040928605, 1667295297556395393, 1655627691311252903, 9491857286362560121, 16435872807789252159, 3737607979012996187, 2840130526345962586, 9217936167656924848]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 12265364933791569204
+    EntityInfo:
+      Name: Well Back
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [0, 10, -0.75]
+      Rotation: [0, 0, 0]
+      Scale: [10, 20, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [4972493060785118711]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 12244882706533784503
+    EntityInfo:
+      Name: Grid
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: [1488846951849509265, 75670627975264826, 12993206179201958699, 11303347812639102471, 14319959284372964412, 15968533972988524036, 8621272024309732043, 9466489263644557413, 1670267607162698643, 15647594347284810646, 987462205278174385, 13118959745965208872, 12074709371209696580, 11508287731632333610, 6445357254504936958, 6435528310561528300, 11512953504832039050, 9665122657797039303, 7985926851531207840, 10458853761291466348, 16044776643370221036, 10796000231263136067, 6256296615189979281, 3686343111086687598, 11702785780039511825, 1208088584953203608, 381623160212304180, 7797923165206184732]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 1488846951849509265
+    EntityInfo:
+      Name: Grid V1
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [-4, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 75670627975264826
+    EntityInfo:
+      Name: Grid V2
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [-3, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 12993206179201958699
+    EntityInfo:
+      Name: Grid V3
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [-2, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 11303347812639102471
+    EntityInfo:
+      Name: Grid V4
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [-1, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 14319959284372964412
+    EntityInfo:
+      Name: Grid V5
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 15968533972988524036
+    EntityInfo:
+      Name: Grid V6
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [1, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 8621272024309732043
+    EntityInfo:
+      Name: Grid V7
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [2, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9466489263644557413
+    EntityInfo:
+      Name: Grid V8
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [3, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 1670267607162698643
+    EntityInfo:
+      Name: Grid V9
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [4, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 20, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 15647594347284810646
+    EntityInfo:
+      Name: Grid H1
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 1, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 987462205278174385
+    EntityInfo:
+      Name: Grid H2
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 2, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 13118959745965208872
+    EntityInfo:
+      Name: Grid H3
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 3, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 12074709371209696580
+    EntityInfo:
+      Name: Grid H4
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 4, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 11508287731632333610
+    EntityInfo:
+      Name: Grid H5
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 5, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 6445357254504936958
+    EntityInfo:
+      Name: Grid H6
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 6, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 6435528310561528300
+    EntityInfo:
+      Name: Grid H7
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 7, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 11512953504832039050
+    EntityInfo:
+      Name: Grid H8
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 8, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9665122657797039303
+    EntityInfo:
+      Name: Grid H9
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 9, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 7985926851531207840
+    EntityInfo:
+      Name: Grid H10
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 10, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 10458853761291466348
+    EntityInfo:
+      Name: Grid H11
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 11, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 16044776643370221036
+    EntityInfo:
+      Name: Grid H12
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 12, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 10796000231263136067
+    EntityInfo:
+      Name: Grid H13
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 13, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 6256296615189979281
+    EntityInfo:
+      Name: Grid H14
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 14, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 3686343111086687598
+    EntityInfo:
+      Name: Grid H15
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 15, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 11702785780039511825
+    EntityInfo:
+      Name: Grid H16
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 16, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 1208088584953203608
+    EntityInfo:
+      Name: Grid H17
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 17, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 381623160212304180
+    EntityInfo:
+      Name: Grid H18
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 18, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 7797923165206184732
+    EntityInfo:
+      Name: Grid H19
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12244882706533784503
+      Children: []
+    Transform:
+      Translation: [0, 19, -0.49]
+      Rotation: [0, 0, 0]
+      Scale: [10, 0.06, 0.02]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5907511205758384816]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 2319688788575236971
+    EntityInfo:
+      Name: Frame Left
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [-5.4, 9.9, -0.1]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 21.4, 1.4]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6674712733191343010]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 3244651205848034051
+    EntityInfo:
+      Name: Frame Right
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [5.4, 9.9, -0.1]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 21.4, 1.4]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6674712733191343010]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 8901448307855617821
+    EntityInfo:
+      Name: Frame Bottom
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [0, -0.4, -0.1]
+      Rotation: [0, 0, 0]
+      Scale: [11.6, 0.8, 1.4]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6674712733191343010]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 8499636785561376986
+    EntityInfo:
+      Name: Neon Left
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [-5.4, 9.9, 0.62]
+      Rotation: [0, 0, 0]
+      Scale: [0.1, 21.4, 0.04]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5512068665428910116]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9113691173663014278
+    EntityInfo:
+      Name: Neon Right
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [5.4, 9.9, 0.62]
+      Rotation: [0, 0, 0]
+      Scale: [0.1, 21.4, 0.04]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5512068665428910116]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 2919670960606793247
+    EntityInfo:
+      Name: Neon Bottom
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [0, -0.4, 0.62]
+      Rotation: [0, 0, 0]
+      Scale: [11.6, 0.1, 0.04]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5512068665428910116]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 4620100739852265298
+    EntityInfo:
+      Name: Cap Left
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [-5.4, 20.63, -0.1]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 0.06, 1.4]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [3152989863181449569]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 10412945052040928605
+    EntityInfo:
+      Name: Cap Right
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [5.4, 20.63, -0.1]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 0.06, 1.4]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [3152989863181449569]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 1667295297556395393
+    EntityInfo:
+      Name: Floor
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [0, -1.3, 0]
+      Rotation: [0, 0, 0]
+      Scale: [90, 1, 50]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5682255700277396001]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 1655627691311252903
+    EntityInfo:
+      Name: Next Panel
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [10.4, 15.2, -0.75]
+      Rotation: [0, 0, 0]
+      Scale: [5.6, 5.4, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5641894863122335983]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9491857286362560121
+    EntityInfo:
+      Name: Next Neon
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [10.4, 17.93, -0.45]
+      Rotation: [0, 0, 0]
+      Scale: [5.6, 0.07, 0.1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [3152989863181449569]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 16435872807789252159
+    EntityInfo:
+      Name: Stats Panel
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [-10.4, 12.5, -0.75]
+      Rotation: [0, 0, 0]
+      Scale: [5.6, 10.8, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5641894863122335983]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 3737607979012996187
+    EntityInfo:
+      Name: Stats Neon
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [-10.4, 17.93, -0.45]
+      Rotation: [0, 0, 0]
+      Scale: [5.6, 0.07, 0.1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5512068665428910116]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 2840130526345962586
+    EntityInfo:
+      Name: Overlay
+      Tag: Untagged
+      Layer: 0
+      Active: false
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [0, 10.4, 1]
+      Rotation: [0, 0, 0]
+      Scale: [10, 4.4, 0.05]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [8009920236613759335]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9217936167656924848
+    EntityInfo:
+      Name: Backdrop
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1529647880622913149
+      Children: []
+    Transform:
+      Translation: [0, 20, -10]
+      Rotation: [0, 0, 0]
+      Scale: [120, 60, 1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [3298924014044332790]
+      CastShadows: false
+      ReceiveShadows: false
+  - Entity: 17545917182470454782
+    EntityInfo:
+      Name: HUD
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [7037992448142557045, 16225993849691465079, 2411068209938188335, 14408898320320139129, 9199036536433298409, 4508255944311974894, 16194650023617418448, 6381872628089595358, 18391110807928015838, 8322747798129428668, 9813442931035011110, 9815782134768460703, 14475959705897247639, 183232777782053491]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 7037992448142557045
+    EntityInfo:
+      Name: Title
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [-10.4, 20.9, 0]
+            fontSize: 42.0
+    TextRenderer:
+      Text: PRISMFALL
+      Font: 0
+      FontSize: 42
+      Color: [0.96, 0.97, 1, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [-297.7, 49.9]
+      Alignment: Center
+  - Entity: 16225993849691465079
+    EntityInfo:
+      Name: Tagline
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [-10.4, 19.25, 0]
+            fontSize: 17.0
+    TextRenderer:
+      Text: stack the light
+      Font: 0
+      FontSize: 17
+      Color: [1, 0.24, 0.6, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [-296.2, 98.2]
+      Alignment: Center
+  - Entity: 2411068209938188335
+    EntityInfo:
+      Name: Score Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [-10.4, 17.3, 0]
+            fontSize: 19.0
+    TextRenderer:
+      Text: SCORE
+      Font: 0
+      FontSize: 19
+      Color: [0.07, 0.9, 0.82, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [-294.5, 154.6]
+      Alignment: Center
+  - Entity: 14408898320320139129
+    EntityInfo:
+      Name: Score Value
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [-10.4, 16.45, 0]
+            fontSize: 44.0
+    TextRenderer:
+      Text: "0"
+      Font: 0
+      FontSize: 44
+      Color: [0.96, 0.97, 1, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [-293.7, 179]
+      Alignment: Center
+  - Entity: 9199036536433298409
+    EntityInfo:
+      Name: Level Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [-10.4, 13.8, 0]
+            fontSize: 19.0
+    TextRenderer:
+      Text: LEVEL
+      Font: 0
+      FontSize: 19
+      Color: [0.07, 0.9, 0.82, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [-291.4, 254.2]
+      Alignment: Center
+  - Entity: 4508255944311974894
+    EntityInfo:
+      Name: Level Value
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [-10.4, 12.95, 0]
+            fontSize: 44.0
+    TextRenderer:
+      Text: "1"
+      Font: 0
+      FontSize: 44
+      Color: [0.96, 0.97, 1, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [-290.7, 278.1]
+      Alignment: Center
+  - Entity: 16194650023617418448
+    EntityInfo:
+      Name: Lines Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [-10.4, 10.3, 0]
+            fontSize: 19.0
+    TextRenderer:
+      Text: LINES
+      Font: 0
+      FontSize: 19
+      Color: [0.07, 0.9, 0.82, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [-288.4, 351.7]
+      Alignment: Center
+  - Entity: 6381872628089595358
+    EntityInfo:
+      Name: Lines Value
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [-10.4, 9.45, 0]
+            fontSize: 44.0
+    TextRenderer:
+      Text: "0"
+      Font: 0
+      FontSize: 44
+      Color: [0.96, 0.97, 1, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [-287.7, 375.1]
+      Alignment: Center
+  - Entity: 18391110807928015838
+    EntityInfo:
+      Name: Next Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [10.4, 19, 0]
+            fontSize: 19.0
+    TextRenderer:
+      Text: NEXT
+      Font: 0
+      FontSize: 19
+      Color: [1, 0.24, 0.6, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [296, 105.4]
+      Alignment: Center
+  - Entity: 8322747798129428668
+    EntityInfo:
+      Name: Help Keys
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [10.15, 11.4, 0]
+            fontSize: 16.0
+    TextRenderer:
+      Text: "LEFT / RIGHT\nUP / X\nZ\nDOWN\nSPACE\nP\nR"
+      Font: 0
+      FontSize: 16
+      Color: [0.62, 0.68, 0.8, 1]
+      Space: Screen
+      Anchor: TopRight
+      Offset: [-357.6, 321.3]
+      Alignment: Right
+  - Entity: 9813442931035011110
+    EntityInfo:
+      Name: Help Actions
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [10.65, 11.4, 0]
+            fontSize: 16.0
+    TextRenderer:
+      Text: "move\nrotate\nrotate back\nsoft drop\nhard drop\npause\nrestart"
+      Font: 0
+      FontSize: 16
+      Color: [0.96, 0.97, 1, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [936.3, 321.3]
+      Alignment: Left
+  - Entity: 9815782134768460703
+    EntityInfo:
+      Name: Message
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [0, 11, 1]
+            fontSize: 46.0
+    TextRenderer:
+      Text: ""
+      Font: 0
+      FontSize: 46
+      Color: [0.96, 0.97, 1, 1]
+      Space: Screen
+      Anchor: Center
+      Offset: [0, -25.2]
+      Alignment: Center
+  - Entity: 14475959705897247639
+    EntityInfo:
+      Name: Message Hint
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [0, 9.4, 1]
+            fontSize: 21.0
+    TextRenderer:
+      Text: ""
+      Font: 0
+      FontSize: 21
+      Color: [0.07, 0.9, 0.82, 1]
+      Space: Screen
+      Anchor: Center
+      Offset: [0, 20.1]
+      Alignment: Center
+  - Entity: 183232777782053491
+    EntityInfo:
+      Name: Callout
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17545917182470454782
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 3830178835313863500
+          Enabled: true
+          Properties:
+            worldPoint: [0, 15.2, 1]
+            fontSize: 32.0
+    TextRenderer:
+      Text: ""
+      Font: 0
+      FontSize: 32
+      Color: [1, 0.82, 0.4, 1]
+      Space: Screen
+      Anchor: Center
+      Offset: [0, -146.2]
+      Alignment: Center
+  - Entity: 7074263710391307690
+    EntityInfo:
+      Name: Game
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 5116780769463347953
+          Enabled: true
+          Properties:
+            matI: !asset 3933414858003953850
+            matO: !asset 5989136232018789195
+            matT: !asset 4987602680795810608
+            matS: !asset 4517099173647630847
+            matZ: !asset 6504337263642024911
+            matJ: !asset 6671114518186492596
+            matL: !asset 3749265881877538078
+            matStone: !asset 1310034492278613762
+            matGhost: !asset 1075501310330121932
+            matFlash: !asset 4761509269413531013
+            block: !asset 9120773080329127658
+            nextCenter: [10.4, 15.2, 0]
+            sfxMove: !asset 2942583751150244660
+            sfxRotate: !asset 6958079690677781392
+            sfxLock: !asset 1946019085363367614
+            sfxHardDrop: !asset 7812960093173217362
+            sfxClear: !asset 591042959611626495
+            sfxQuad: !asset 2665774861066322885
+            sfxLevelUp: !asset 4135717088866478863
+            sfxGameOver: !asset 7592914115814042618
+            sfxPause: !asset 467496250131908830
+  - Entity: 6856622763429513081
+    EntityInfo:
+      Name: Self Test
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 1716386782629124017
+          Enabled: true
+          Properties:
+            {}

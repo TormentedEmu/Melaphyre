@@ -1,0 +1,11 @@
+FileVersion: 1
+Handle: 6482651408722950357
+Type: EnvironmentMap
+Importer:
+  Name: EnvironmentMap
+  Version: 1
+Settings:
+  CubeSize: Auto
+  MaxSourceWidth: 8192
+SubAssets:
+  []

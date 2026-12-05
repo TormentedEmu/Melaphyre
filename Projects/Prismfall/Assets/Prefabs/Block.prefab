@@ -1,0 +1,21 @@
+FileVersion: 1
+Prefab: Block
+Entities:
+  - Entity: 9894309374890335957
+    EntityInfo:
+      Name: Block
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [4987602680795810608]
+      CastShadows: true
+      ReceiveShadows: true

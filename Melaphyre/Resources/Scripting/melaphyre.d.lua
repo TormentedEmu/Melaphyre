@@ -495,6 +495,7 @@ function require(name) end
 ---@class TimeNamespace
 ---@field deltaTime number Scaled seconds since the last frame; the fixed step inside OnFixedUpdate. (read-only)
 ---@field fixedDeltaTime number The fixed timestep of OnFixedUpdate and physics. (read-only)
+---@field inFixedTimeStep boolean True while OnFixedUpdate callbacks run (CharacterController:Move without deltaTime then covers one fixed step). (read-only)
 ---@field time number Scaled seconds since the scene started playing. (read-only)
 ---@field unscaledTime number Seconds since the scene started, ignoring timeScale (keeps running while timeScale is 0, for pause menus). (read-only)
 ---@field unscaledDeltaTime number This frame's seconds ignoring timeScale (also while timeScale is 0). (read-only)
@@ -1362,7 +1363,8 @@ function Coroutine.WaitUntil(predicate) end
 ---@field isEditor boolean True inside the editor (Play mode), false in an exported game. (read-only)
 ---@field platform "Windows"|"Linux"|"macOS" The operating system. (read-only)
 ---@field isPlaying boolean True while the scene is playing. (read-only)
----@field version string The version of the Melaphyre engine running the game ("major.minor.patch"). (read-only)
+---@field version string The game's version from the project settings (Project.Version, "1.0" when none is set). (read-only)
+---@field engineVersion string The version of the Melaphyre engine running the game ("major.minor.patch"). (read-only)
 ---@field targetFrameRate integer Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes.
 Application = {}
 

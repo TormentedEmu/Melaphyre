@@ -589,7 +589,9 @@ implementation design is `Docs/Design/Scripting.md`; the script-facing reference
 - **One sandboxed `lua_State` per running scene** (`ScriptSystem`, an `ISceneSystem` registered as
   "Scripting" with order -100, so scripts' fixed update runs before physics). It is created when the
   first script needs it and closed at `OnRuntimeStop`: every Play starts fresh. A per-state memory
-  cap and a per-call instruction budget (`ScriptSettings`) turn runaway scripts into script errors.
+  cap and a per-call instruction budget (`ScriptSettings`) turn runaway scripts into script errors;
+  the project's `Scripting` settings set them (`Engine::OpenProjectAssets` →
+  `ScriptEngine::ApplyProjectSettings`).
 - **Sandbox**: scripts never see the real globals (sol2 keeps internals there). Each chunk gets its
   own environment falling through to a whitelisted `Sandbox` table: base functions, `coroutine`,
   `string` (no `dump`), `table`, `math`, `utf8`, `os.time/clock/date` (C89 formats). No `io`,
@@ -690,7 +692,10 @@ Lua numbers exactly). Built-in binding files also cover the modules Scripting de
   `Screen.cursorLockMode`), `SetSceneLoadHandler` (a validated Scene asset; the host switches after
   the frame, never inside the call; without a host `Scene.Load` raises "no scene host is
   installed"), `GetTargetFrameRate`, and `ResetHostRequests` for when Play stops (these requests
-  survive scene switches). `Application.version` is the engine version.
+  survive scene switches). `Application.version` is the project's `Version` setting and
+  `Application.engineVersion` the engine's; `Time.inFixedTimeStep` (`Scene::IsInFixedUpdate`) is true
+  while `OnFixedUpdate` runs, so `CharacterController:Move` without a `deltaTime` covers one fixed step
+  there and the frame elsewhere.
 
 `Plugins.Call` is added by the C# plugin module through a binding module.
 
@@ -740,7 +745,7 @@ A project is a folder:
 
 ```
 MyGame/
-├─ MyGame.mproj          YAML: name, start scene, asset dir, player + physics + tag/layer settings
+├─ MyGame.mproj          YAML: name, version, start scene, asset dir, player + physics + scripting + tag/layer settings
 ├─ Assets/               scenes, prefabs, materials, models, textures, audio, scripts (+ .meta)
 ├─ Plugins/              optional C# plugin projects
 └─ Library/              machine-local cache, editor session file, imgui layout (ignored)
@@ -869,7 +874,8 @@ Design: `Docs/Design/RemoteControl.md`. The editor's state and every command liv
   without `Quit` (`--timeout-frames N`, default 36000, or a closed window), capped at 255.
   `--api-coverage` turns on `ScriptSettings::RecordApiCoverage` in every scene and adds one failure
   per Lua API member no script used. `--no-plugins` runs without the game's C# plugins (machines
-  without .NET).
+  without .NET). `--physics-threads N` (every engine executable that calls
+  `DeclareEngineCommandLineOptions`) sets the Jolt worker count (0 = main thread only).
 - Export is the library `GameExporter::Export(project, ExportOptions) → Result<ExportReport>`
   (`Melaphyre-Editor/src/Export`, in `Melaphyre-EditorLib`); the `build.export` command
   (RemoteControl.md §5.14) uses `ExportJson` (parameter schema, `ParseOptions`, `Report`,

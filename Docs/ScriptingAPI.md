@@ -463,6 +463,7 @@ Frame timing of the running scene (seconds).
 |--------|------|-------------------|-------------|
 | `deltaTime` | property (read-only) | `number` | Scaled seconds since the last frame; the fixed step inside OnFixedUpdate. |
 | `fixedDeltaTime` | property (read-only) | `number` | The fixed timestep of OnFixedUpdate and physics. |
+| `inFixedTimeStep` | property (read-only) | `boolean` | True while OnFixedUpdate callbacks run (CharacterController:Move without deltaTime then covers one fixed step). |
 | `time` | property (read-only) | `number` | Scaled seconds since the scene started playing. |
 | `unscaledTime` | property (read-only) | `number` | Seconds since the scene started, ignoring timeScale (keeps running while timeScale is 0, for pause menus). |
 | `unscaledDeltaTime` | property (read-only) | `number` | This frame's seconds ignoring timeScale (also while timeScale is 0). |
@@ -929,7 +930,8 @@ The application running the scene.
 | `isEditor` | property (read-only) | `boolean` | True inside the editor (Play mode), false in an exported game. |
 | `platform` | property (read-only) | `"Windows"\|"Linux"\|"macOS"` | The operating system. |
 | `isPlaying` | property (read-only) | `boolean` | True while the scene is playing. |
-| `version` | property (read-only) | `string` | The version of the Melaphyre engine running the game ("major.minor.patch"). |
+| `version` | property (read-only) | `string` | The game's version from the project settings (Project.Version, "1.0" when none is set). |
+| `engineVersion` | property (read-only) | `string` | The version of the Melaphyre engine running the game ("major.minor.patch"). |
 | `targetFrameRate` | property | `integer` | Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes. |
 | `Quit` | function | `Application.Quit(exitCode?: integer)` | Asks the host to quit after the current frame: an exported game closes and exits with exitCode (0 to 255, default 0; automated test runs report their failure count with it), the editor leaves Play mode. |
 

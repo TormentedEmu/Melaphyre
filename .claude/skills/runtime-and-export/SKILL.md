@@ -18,6 +18,7 @@ $B/Melaphyre-Runtime --project ... --scene Assets/Scenes/Level2.scene
 $B/Melaphyre-Runtime --project ... --headless --frames 120      # verification: exit 0 or non-zero
 $B/Melaphyre-Runtime --project ... --test --headless [--timeout-frames N] [--api-coverage] [--no-plugins]
 $B/Melaphyre-Runtime --demo-scene                     # the renderer's demo scene, no game
+$B/Melaphyre-Runtime --project ... --physics-threads 0      # Jolt workers (0: main thread only, max 64)
 ```
 
 | Exit code | Meaning |

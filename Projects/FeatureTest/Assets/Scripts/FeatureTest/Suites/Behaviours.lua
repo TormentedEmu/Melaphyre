@@ -43,6 +43,8 @@ describe("Behaviour lifecycle", function()
 			return Shared.Count("L:OnFixedUpdate") > 0
 		end)
 		expect(recorder.fixedDelta):toBeNear(Time.fixedDeltaTime, 1e-6)
+		expect(recorder.fixedInStep):toBe(true)
+		expect(recorder.updateInStep):toBe(false)
 		expect(Shared.Count("L:OnLateUpdate") >= 1):toBe(true)
 		expect(recorder.lateDelta > 0):toBe(true)
 		Shared.Clear()

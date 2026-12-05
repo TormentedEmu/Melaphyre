@@ -131,6 +131,9 @@ namespace Melaphyre {
 		void SetMaxFixedStepsPerFrame(uint32_t steps) { m_MaxFixedStepsPerFrame = std::max(1u, steps); }
 		float GetTimeScale() const { return m_TimeScale; }
 		void SetTimeScale(float scale);
+		// True while the systems' OnFixedUpdate callbacks run (Unity's Time.inFixedTimeStep): code called
+		// from there covers one fixed step, not the frame's deltaTime.
+		bool IsInFixedUpdate() const { return m_InFixedUpdate; }
 		// Fraction of a fixed step left in the accumulator, for render interpolation.
 		float GetFixedStepAlpha() const { return m_FixedTimestep > 0.0f ? m_FixedAccumulator / m_FixedTimestep : 0.0f; }
 		// Scaled time since OnRuntimeStart and the number of frames run.
@@ -202,6 +205,7 @@ namespace Melaphyre {
 		bool m_IsRunning = false;
 		bool m_IsSimulating = false;
 		bool m_IsPaused = false;
+		bool m_InFixedUpdate = false;
 		uint32_t m_StepFrames = 0;
 		float m_FixedTimestep = 1.0f / 60.0f;
 		uint32_t m_MaxFixedStepsPerFrame = 8;

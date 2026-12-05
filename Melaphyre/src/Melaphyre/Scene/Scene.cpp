@@ -810,8 +810,10 @@ namespace Melaphyre {
 		const float tolerance = m_FixedTimestep * 1e-4f;
 		while (m_FixedAccumulator + tolerance >= m_FixedTimestep && steps < m_MaxFixedStepsPerFrame)
 		{
+			m_InFixedUpdate = true;
 			for (RunningSystem& system : m_Systems)
 				system.System->OnFixedUpdate(m_FixedTimestep);
+			m_InFixedUpdate = false;
 			m_FixedAccumulator = std::max(0.0f, m_FixedAccumulator - m_FixedTimestep);
 			steps++;
 		}

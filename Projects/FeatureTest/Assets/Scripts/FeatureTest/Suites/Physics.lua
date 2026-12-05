@@ -116,6 +116,12 @@ describe("Rigidbody", function()
 		expect(spun:GetAngularVelocity().magnitude > 0):toBe(true)
 		expect(spun:GetVelocity().z > 0):toBe(true)
 		expect(function() pushed:AddForce(Vec3(1, 0, 0), "Sideways") end):toFail("force mode")
+
+		-- Without a mode the force is a Force: one fixed step of 60 N on 1 kg adds 1 m/s.
+		local _, forced = MakeBody("Forced", Vec3(130, 10, 0))
+		forced:AddForce(Vec3(0, 0, 60))
+		Coroutine.WaitForFrames(1)
+		expect(forced:GetVelocity()):toBeNear(Vec3(0, 0, 60 * Time.fixedDeltaTime), 0.05)
 	end)
 
 	it("moves kinematic bodies and sleeps", function()
@@ -232,6 +238,10 @@ describe("CharacterController", function()
 		expect(grounded):toBe(true)
 		controller:Move(Vec3(0.1, 0, 0), Time.fixedDeltaTime)
 		expect(controller:GetVelocity().x > 0):toBe(true)
+		-- Without a deltaTime, outside OnFixedUpdate, the move covers the frame.
+		expect(Time.inFixedTimeStep):toBe(false)
+		controller:Move(Vec3(0.1, 0, 0))
+		expect(controller:GetVelocity().x):toBeNear(0.1 / Time.deltaTime, 1e-3)
 	end)
 end)
 

@@ -8,6 +8,7 @@
 #include "Melaphyre/Scene/SceneSerializer.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <nlohmann/json.hpp>
 
 using namespace Melaphyre;
 
@@ -45,6 +46,7 @@ namespace {
 		void OnEntityDestroyed(Entity entity) override { m_Log.push_back(m_Name + ":destroyed " + entity.GetName()); }
 		void OnComponentAdded(Entity entity, const ComponentInfo& component) override { m_Log.push_back(m_Name + ":added " + component.Name + " " + entity.GetName()); }
 		void OnComponentRemoved(Entity entity, const ComponentInfo& component) override { m_Log.push_back(m_Name + ":removed " + component.Name + " " + entity.GetName()); }
+		void OnComponentChanged(Entity entity, const ComponentInfo& component) override { m_Log.push_back(m_Name + ":changed " + component.Name + " " + entity.GetName()); }
 	private:
 		std::string m_Name;
 		std::vector<std::string>& m_Log;
@@ -456,6 +458,69 @@ TEST_SUITE("Scene")
 		CHECK(Count(log, "A:added Light E") == 0);
 		CHECK(copy.HasComponent<RigidbodyComponent>());
 		scene.OnRuntimeStop();
+	}
+
+	TEST_CASE("Scene: JSON field patches notify the running systems (regression)")
+	{
+		// C# plugins patch components through SceneSerializer::ApplyComponentJson, which used to change the
+		// fields without telling the systems.
+		std::vector<std::string> log;
+		ScopedRecordingSystems systems(log);
+		Scene scene;
+		Entity entity = scene.CreateEntity("Lamp");
+		entity.AddComponent<LightComponent>();
+		const ComponentInfo& light = *ComponentRegistry::Find("Light");
+		REQUIRE(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json{ { "Intensity", 2.0 } }).IsOk());
+		CHECK(log.empty()); // not running: no systems
+
+		scene.OnRuntimeStart();
+		REQUIRE(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json{ { "Intensity", 3.0 } }).IsOk());
+		CHECK(entity.GetComponent<LightComponent>().Intensity == 3.0f);
+		CHECK(Count(log, "A:changed Light Lamp") == 1);
+		CHECK(Count(log, "B:changed Light Lamp") == 1);
+		// A failed or empty patch changes nothing and notifies nobody.
+		CHECK(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json{ { "Intensity", "bright" } }).IsError());
+		REQUIRE(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json::object()).IsOk());
+		CHECK(Count(log, "A:changed Light Lamp") == 1);
+		scene.OnRuntimeStop();
+	}
+
+	TEST_CASE("Scene: IsInFixedUpdate is true only while the fixed steps run")
+	{
+		struct Probe final : ISceneSystem
+		{
+			Scene* Owner = nullptr;
+			std::vector<std::string>* Log = nullptr;
+
+			void Record(const char* callback) { Log->push_back(fmt::format("{}:{}", callback, Owner->IsInFixedUpdate())); }
+			void OnBeginFrame(Timestep) override { Record("begin"); }
+			void OnFixedUpdate(Timestep) override { Record("fixed"); }
+			void OnUpdate(Timestep) override { Record("update"); }
+			void OnLateUpdate(Timestep) override { Record("late"); }
+			void OnPostUpdate(Timestep) override { Record("post"); }
+		};
+
+		std::vector<std::string> log;
+		SceneSystemDescriptor descriptor;
+		descriptor.Name = "FixedProbe";
+		descriptor.Create = [&log](Scene& owner) {
+			Scope<Probe> probe = CreateScope<Probe>();
+			probe->Owner = &owner;
+			probe->Log = &log;
+			return probe;
+		};
+		SceneSystemRegistry::Register(std::move(descriptor));
+		Scene scene;
+		scene.SetFixedTimestep(0.01f);
+		CHECK_FALSE(scene.IsInFixedUpdate());
+		scene.OnRuntimeStart();
+		scene.OnUpdateRuntime(0.02f); // two fixed steps
+		CHECK_FALSE(scene.IsInFixedUpdate());
+		scene.OnRuntimeStop();
+		SceneSystemRegistry::Unregister("FixedProbe");
+
+		const std::vector<std::string> expected = { "begin:false", "fixed:true", "fixed:true", "update:false", "late:false", "post:false" };
+		CHECK(log == expected);
 	}
 
 	TEST_CASE("Scene: simulation mode only creates systems that run in simulation")

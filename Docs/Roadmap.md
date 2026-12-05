@@ -82,11 +82,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Renderer (RHI), not yet verified: Linux/macOS (MoltenVK portability paths), present modes other
   than FIFO/IMMEDIATE, surface-lost recreation, minimize/restore (the automated window test
   resizes and toggles VSync but cannot minimize), mixed-DPI monitors.
-- Physics: `EngineSpecification::PhysicsWorkerThreads` has no `--physics-threads` command-line
-  option yet (needs `ParseApplicationCommandLine` / the apps).
-- Physics: there is no `Time::IsInFixedUpdate()`; `CharacterController.Move` without a `deltaTime`
-  argument uses the scene's last frame time, so scripting should pass the fixed step when called
-  from `OnFixedUpdate`.
+- Editor: `Melaphyre-Editor` does not declare the engine's command-line options yet; its
+  `CreateApplication` should call `DeclareEngineCommandLineOptions` before parsing and
+  `ReadEngineCommandLineOptions` into its `EngineSpecification` (`--physics-threads`, as the runtime does).
 - Physics: activation and parent changes are found by polling every fixed step
   (O(physics entities × depth)); a scene notification would make it O(changes) (Phase 5
   performance pass). Removing a body scans all tracked contact pairs.
@@ -104,8 +102,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets: moves made outside the editor without the `.meta` are matched by content hash only for files
   the asset database has hashed (all registered files after a scan).
 - Scripting: `LogEntry` records no source location (script file and line) for click-to-open in a
-  console; the project settings do not feed `ScriptSettings` (memory and instruction budgets are
-  the engine defaults).
+  console.
 - Scripting hosts: the editor's Play mode must implement `ScriptEngine`'s host services (the runtime
   player does): `SetQuitHandler` (stop Play), `SetScreenSize` (Game-view pixels, with
   `Input.mousePosition` in the same view pixels), `SetCursorHandler`, `SetSceneLoadHandler` (switch
@@ -114,7 +111,6 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   are only recorded.
 - Runtime: a confined cursor stays visible (GLFW has no hidden-and-confined mode); `Screen` sizes are
   window screen coordinates (equal to pixels on Windows and X11, points on macOS).
-- Scripting: `Application.version` is the engine version: projects have no version setting yet.
 - Scripting: camera conversions use the whole view (cameras have no viewport rectangles) and ignore
   the camera's scale; material copies made by scripts live until Play stops (also when their entity
   is destroyed, as in Unity).

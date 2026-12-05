@@ -44,6 +44,15 @@ namespace Melaphyre {
 			return std::string(text);
 		}
 
+		// Name, tag, layer and active state live in EntityInfo: the running systems hear about these edits
+		// like about component fields set from Lua (Scene::SetComponentField).
+		void NotifyEntityInfoChanged(Entity entity)
+		{
+			const ComponentInfo* info = ComponentRegistry::Find<EntityInfoComponent>();
+			MP_CORE_ASSERT(info, "EntityInfo is not registered");
+			entity.GetScene()->NotifyComponentChanged(entity, *info);
+		}
+
 		// --- Entity properties -----------------------------------------------------------------
 
 		std::string GetID(const ScriptEntity& self)
@@ -64,7 +73,9 @@ namespace Melaphyre {
 
 		void SetName(const ScriptEntity& self, std::string_view name, sol::this_state state)
 		{
-			Resolve(state, self, "Entity.name").SetName(ValidateName(state, name, "Entity.name"));
+			Entity entity = Resolve(state, self, "Entity.name");
+			entity.SetName(ValidateName(state, name, "Entity.name"));
+			NotifyEntityInfoChanged(entity);
 		}
 
 		std::string GetTag(const ScriptEntity& self, sol::this_state state)
@@ -74,7 +85,9 @@ namespace Melaphyre {
 
 		void SetTag(const ScriptEntity& self, std::string_view tag, sol::this_state state)
 		{
-			Resolve(state, self, "Entity.tag").GetComponent<EntityInfoComponent>().Tag = ValidateName(state, tag, "Entity.tag");
+			Entity entity = Resolve(state, self, "Entity.tag");
+			entity.GetComponent<EntityInfoComponent>().Tag = ValidateName(state, tag, "Entity.tag");
+			NotifyEntityInfoChanged(entity);
 		}
 
 		bool CompareTag(const ScriptEntity& self, std::string_view tag, sol::this_state state)
@@ -91,7 +104,9 @@ namespace Melaphyre {
 		{
 			if (layer < 0 || layer > 31)
 				ScriptRaise(state, "Entity.layer must be between 0 and 31 (got {})", layer);
-			Resolve(state, self, "Entity.layer").GetComponent<EntityInfoComponent>().Layer = static_cast<uint32_t>(layer);
+			Entity entity = Resolve(state, self, "Entity.layer");
+			entity.GetComponent<EntityInfoComponent>().Layer = static_cast<uint32_t>(layer);
+			NotifyEntityInfoChanged(entity);
 		}
 
 		bool GetActive(const ScriptEntity& self, sol::this_state state)
@@ -105,6 +120,7 @@ namespace Melaphyre {
 			if (entity.IsActive() == active)
 				return;
 			entity.GetComponent<EntityInfoComponent>().Active = active;
+			NotifyEntityInfoChanged(entity);
 			// OnEnable/OnDisable run immediately (Unity semantics).
 			if (ScriptSystem* system = LuaContext::From(state).GetScriptSystem())
 				system->RefreshActivation();

@@ -254,6 +254,9 @@ return Capped
 			{ "--project", project.GetDirectoryText(), "--test", "--timeout-frames", "0" },
 			{ "--demo-scene", "--project", project.GetDirectoryText() },
 			{ "--unknown-flag" },
+			{ "--demo-scene", "--physics-threads", "many" },
+			{ "--demo-scene", "--physics-threads", "-1" },
+			{ "--demo-scene", "--physics-threads", "65" },
 		};
 		for (const std::vector<std::string>& arguments : invalid)
 		{
@@ -275,6 +278,20 @@ return Capped
 		CHECK(result.ExitCode == 0);
 		CHECK(Contains(result, "plugins: false"));
 		CHECK_FALSE(Contains(result, "Broken"));
+	}
+
+	TEST_CASE("Runtime: --physics-threads sets the Jolt worker count")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Quitter.lua", QuitScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Quitter.lua", "{ frames: 3, code: 0 }");
+		for (const std::string threads : { "0", "3" })
+		{
+			const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless", "--physics-threads", threads });
+			INFO(result.StdOut << result.StdErr);
+			CHECK(result.ExitCode == 0);
+			CHECK(Contains(result, fmt::format(", {} worker threads)", threads)));
+		}
 	}
 
 	TEST_CASE("Runtime: the demo scene runs without a game")

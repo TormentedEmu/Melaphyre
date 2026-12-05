@@ -47,7 +47,8 @@ namespace Melaphyre {
 		// JSON views for remote control: every serialized component of an entity, and one component.
 		static nlohmann::json EntityToJson(Entity entity);
 		static nlohmann::json ComponentToJson(Entity entity, const ComponentInfo& component);
-		// Applies the fields in `patch` (an object of field name to value) to an existing component.
+		// Applies the fields in `patch` (an object of field name to value) to an existing component,
+		// all or nothing, and tells the scene's running systems (ISceneSystem::OnComponentChanged).
 		static Result<void> ApplyComponentJson(Entity entity, const ComponentInfo& component, const nlohmann::json& patch, const SceneLoadOptions& options = {});
 	};
 

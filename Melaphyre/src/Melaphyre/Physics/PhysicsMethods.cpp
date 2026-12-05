@@ -47,10 +47,16 @@ namespace Melaphyre {
 			return vector;
 		}
 
+		// Callers pass omitted trailing arguments as None (Lua and C# fill the method's parameter list).
+		bool IsGiven(Arguments arguments, size_t index)
+		{
+			return index < arguments.size() && arguments[index].GetType() != ValueType::None;
+		}
+
 		// The optional force mode at `index`: a name or an index; Force when absent.
 		Result<ForceMode> GetForceMode(Arguments arguments, size_t index, std::string_view method)
 		{
-			if (index >= arguments.size())
+			if (!IsGiven(arguments, index))
 				return ForceMode::Force;
 			const Value& mode = arguments[index];
 			if (mode.GetType() == ValueType::String)
@@ -256,7 +262,7 @@ namespace Melaphyre {
 			if (motion.IsError())
 				return Error(motion.GetError());
 			CollisionFlags flags = CollisionFlags::None;
-			if (arguments.size() > 1)
+			if (IsGiven(arguments, 1))
 			{
 				Result<double> deltaTime = arguments[1].ToFloat();
 				if (deltaTime.IsError() || !std::isfinite(*deltaTime) || *deltaTime <= 0.0)

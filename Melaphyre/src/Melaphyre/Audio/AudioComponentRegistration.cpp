@@ -113,7 +113,8 @@ namespace Melaphyre {
 			if (clip.IsError())
 				return Error(clip.GetError());
 			float volumeScale = 1.0f;
-			if (arguments.size() > 1)
+			// Lua and C# pass an omitted VolumeScale as None.
+			if (arguments.size() > 1 && arguments[1].GetType() != ValueType::None)
 			{
 				Result<float> scale = ReadFloat(arguments[1], "PlayOneShot", "VolumeScale");
 				if (scale.IsError())

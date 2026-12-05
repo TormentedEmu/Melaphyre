@@ -148,7 +148,8 @@ namespace Melaphyre {
 		// --- Character controller -------------------------------------------------------------------
 		// Moves the character by `displacement` now (collide and slide, steps, slopes) and writes the
 		// entity's transform. `deltaTime` is the time the move covers (it sets the character's velocity
-		// and the push applied to bodies); without it the scene's last frame time is used.
+		// and the push applied to bodies); without it the fixed step is used inside OnFixedUpdate
+		// (Scene::IsInFixedUpdate) and the scene's last frame time elsewhere.
 		CollisionFlags MoveCharacter(Entity entity, const glm::vec3& displacement);
 		CollisionFlags MoveCharacter(Entity entity, const glm::vec3& displacement, float deltaTime);
 		bool IsCharacterGrounded(Entity entity) const;

@@ -284,6 +284,10 @@ TEST_SUITE("Project")
 		settings.Physics.FixedTimestep = 0.02f;
 		settings.Physics.LayerNames[8] = "Blocks";
 		settings.Physics.SetLayersCollide(8, 5, false);
+		settings.Version = "2.4.1 beta";
+		settings.Scripting.MemoryLimitMB = 64;
+		settings.Scripting.InstructionBudget = 0;
+		settings.Scripting.DefinitionBudget = 123'456;
 		settings.Tags.push_back("Block");
 
 		const std::string text = ProjectSerializer::Serialize(settings);
@@ -300,8 +304,28 @@ TEST_SUITE("Project")
 		CHECK(loaded->Physics.FindLayer("Blocks") == 8u);
 		CHECK_FALSE(loaded->Physics.LayersCollide(5, 8));
 		CHECK(loaded->Physics.LayersCollide(5, 5));
+		CHECK(loaded->Version == "2.4.1 beta");
+		CHECK(loaded->Scripting.MemoryLimitMB == 64);
+		CHECK(loaded->Scripting.InstructionBudget == 0);
+		CHECK(loaded->Scripting.DefinitionBudget == 123'456);
 		CHECK(std::find(loaded->Tags.begin(), loaded->Tags.end(), "Block") != loaded->Tags.end());
 		CHECK(ProjectSerializer::Serialize(*loaded) == text);
+	}
+
+	TEST_CASE("Project: files without a version or scripting section get the defaults")
+	{
+		Result<ProjectSettings> loaded = ProjectSerializer::Deserialize("FileVersion: 1\nProject: { Name: Old }\n");
+		REQUIRE(loaded.IsOk());
+		const ScriptingSettings defaults;
+		CHECK(loaded->Version == "1.0");
+		CHECK(loaded->Scripting.MemoryLimitMB == defaults.MemoryLimitMB);
+		CHECK(loaded->Scripting.InstructionBudget == defaults.InstructionBudget);
+		CHECK(loaded->Scripting.DefinitionBudget == defaults.DefinitionBudget);
+
+		// A version that YAML reads as a number stays the text written.
+		Result<ProjectSettings> numeric = ProjectSerializer::Deserialize("Project: { Name: x, Version: 1.10 }");
+		REQUIRE(numeric.IsOk());
+		CHECK(numeric->Version == "1.10");
 	}
 
 	TEST_CASE("Project: invalid files are rejected with a reason")
@@ -311,6 +335,13 @@ TEST_SUITE("Project")
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { Width: wide }").IsError());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, AssetDirectory: /abs }").IsError());
 		CHECK(ProjectSerializer::Deserialize("FileVersion: 7\nProject: { Name: x }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, Version: '' }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, Version: \"1.0\\n2\" }").IsError());
+		CHECK(ProjectSerializer::Deserialize(fmt::format("Project: {{ Name: x, Version: {} }}", std::string(ProjectSettings::MaxVersionLength + 1, '9'))).IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, Version: [1, 0] }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nScripting: { MemoryLimitMB: -1 }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nScripting: { MemoryLimitMB: 2000000 }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nScripting: { InstructionBudget: lots }").IsError());
 	}
 
 	TEST_CASE("Project: create, load and the active project")

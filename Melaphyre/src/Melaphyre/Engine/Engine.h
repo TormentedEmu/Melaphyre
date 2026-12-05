@@ -3,7 +3,11 @@
 #include "Melaphyre/Core/Layer.h"
 #include "Melaphyre/Core/Result.h"
 
+#include <cstdint>
+
 namespace Melaphyre {
+
+	class CommandLine;
 
 	// Which asset database serves the active project.
 	enum class AssetDatabaseMode
@@ -34,7 +38,8 @@ namespace Melaphyre {
 		bool VSync = true;
 		bool Audio = true;    // audio device (a silent "no device" engine when false or unavailable)
 		bool Physics = true;
-		// Jolt worker threads: -1 picks a count for the machine, 0 runs physics on the main thread only.
+		// Jolt worker threads: -1 picks a count for the machine, 0 runs physics on the main thread only
+		// (--physics-threads <N>, at most MaxPhysicsWorkerThreads).
 		int32_t PhysicsWorkerThreads = -1;
 		bool Scripting = true;
 		// C# plugins of the active project: built (editor asset mode) or prebuilt (runtime asset mode)
@@ -42,7 +47,16 @@ namespace Melaphyre {
 		bool Plugins = true;
 		// Used when a project is active at Initialize() (built-in assets are always available).
 		AssetDatabaseMode Assets = AssetDatabaseMode::Auto;
+
+		// More physics workers than this are a mistake (small game scenes gain nothing past a few).
+		static constexpr int32_t MaxPhysicsWorkerThreads = 64;
 	};
+
+	// The command-line options every engine executable shares, for its CommandLine: declare them
+	// before parsing, read them into the EngineSpecification after. Today: --physics-threads <N>.
+	void DeclareEngineCommandLineOptions(CommandLine& commandLine);
+	// Applies the given options to `specification`; fails with a message naming the invalid option.
+	Result<void> ReadEngineCommandLineOptions(const CommandLine& commandLine, EngineSpecification& specification);
 
 	// Process-wide start-up and shut-down of the engine modules, in dependency order. This is the
 	// one place where modules are wired together (Docs/Architecture.md §4): adding a module means
@@ -59,7 +73,8 @@ namespace Melaphyre {
 		static const EngineSpecification& GetSpecification();
 
 		// Creates the asset manager for Project::GetActive() (or the project-less one when no project
-		// is active). Initialize() calls it; the editor calls it again after opening a project.
+		// is active) and applies the project's scripting limits (ScriptEngine::ApplyProjectSettings).
+		// Initialize() calls it; the editor calls it again after opening a project.
 		static Result<void> OpenProjectAssets();
 	};
 

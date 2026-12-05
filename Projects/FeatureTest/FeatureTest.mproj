@@ -1,6 +1,7 @@
 FileVersion: 1
 Project:
   Name: FeatureTest
+  Version: 1.2.3
   StartScene: Assets/Scenes/FeatureTest.scene
   AssetDirectory: Assets
 Player:

@@ -429,6 +429,10 @@ changes.
   `Core` logger (script faults, failed imports, Vulkan validation) is a failure; `Debug.LogError` and C#
   `Log.Error` are not. FeatureTest checks of error paths must use raised Lua errors (`toFail`), never
   faults or broken assets that the engine logs.
+- **Component methods receive omitted trailing arguments as `None`**: Lua and C# pad the argument list to
+  the method's parameter count, so `arguments.size() > 1` is always true for a two-parameter method.
+  `rb:AddForce(v)`, `controller:Move(v)` and `source:PlayOneShot(clip)` failed until the methods checked
+  the value's type; test an optional parameter with `index < size && type != ValueType::None`.
 - **Machines without a GPU log loader errors** ("Found no drivers!"): they counted as engine errors and
   failed headless test runs that correctly started without graphics. General-type Vulkan errors (the
   loader) are logged as warnings and still counted as validation messages.

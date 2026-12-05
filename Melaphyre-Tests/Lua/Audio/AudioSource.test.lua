@@ -41,5 +41,8 @@ describe("AudioSource methods", function()
 		expect(source:IsPlaying()):toBe(false) -- one-shots do not count as the source's clip
 		local ok = pcall(function() source:PlayOneShot(clip, 1) end)
 		expect(ok):toBe(true)
+		-- The volume scale is optional (an omitted argument used to fail "VolumeScale: ...").
+		source:PlayOneShot(clip)
+		expect(function() source:PlayOneShot(clip, "loud") end):toFail("VolumeScale")
 	end)
 end)

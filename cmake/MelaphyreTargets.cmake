@@ -95,4 +95,8 @@ function(mp_configure_executable target)
 		target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF>" /STACK:8388608)
 	endif()
 	set_target_properties(${target} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>")
+	# AddressSanitizer builds with MSVC: the ASan runtime DLLs next to the executable.
+	if(TARGET Melaphyre-AsanRuntime)
+		add_dependencies(${target} Melaphyre-AsanRuntime)
+	endif()
 endfunction()

@@ -17,6 +17,7 @@ python Scripts/build.py --target Melaphyre-Tests   # a single target (repeatable
 python Scripts/build.py --reconfigure              # re-run CMake (after editing CMakeLists/presets)
 python Scripts/build.py --cmake-arg -DMP_ENABLE_PROFILING=ON
 python Scripts/build.py --clean                    # delete build/<preset> first (full rebuild, minutes)
+python Scripts/build.py --asan                     # AddressSanitizer build in build/<preset>-asan
 ```
 
 - Output: `build/<preset>/bin/<Config>/` (`windows-msvc` on Windows). Engine resources are staged
@@ -63,10 +64,10 @@ build/windows-msvc/bin/Debug/Melaphyre-Tests --test-case="Scene: duplicate*" -d 
 ```
 
 Opt-in tests are marked `doctest::skip()`; run them with `--no-skip` (for example the GLFW window
-test, which needs a display, and `--test-suite=GPU-Window --no-skip` for the swapchain test).
-Runs that exclude the GPU suite (`--test-suite-exclude=GPU*`, other `--test-suite` filters,
-listing) never create a GPU device. CTest registers the GPU suite as one entry, `GPU tests`.
-test, which needs a display, or the generator of the Lua API files).
+test, which needs a display, the generator of the Lua API files, and `--test-suite=GPU-Window
+--no-skip` for the swapchain test). Runs that exclude the GPU suite (`--test-suite-exclude=GPU*`,
+other `--test-suite` filters, listing) never create a GPU device. CTest registers the GPU suite as
+one entry, `GPU tests`.
 
 The Lua API tests (`Melaphyre-Tests/Lua/**/*.test.lua`) run inside the unit tests, one subcase per
 file, and report failures at the Lua file and line:
@@ -85,6 +86,30 @@ engine errors are the `Core: ...` error lines above it, unused API members are l
 build/windows-msvc/bin/Debug/Melaphyre-Runtime --project Projects/FeatureTest/FeatureTest.mproj --test --headless --api-coverage
 build/windows-msvc/bin/Debug/Melaphyre-Tests --test-suite=Runtime,Export      # the player and the exporter
 ```
+
+## AddressSanitizer (opt-in)
+
+```sh
+python Scripts/build.py --asan                     # configure build/<preset>-asan with MP_ENABLE_ASAN=ON, build Debug
+python Scripts/test.py --asan                      # build it and run every suite against it
+python Scripts/test.py --asan --no-build --filter "Font*"
+build/windows-msvc-asan/bin/Debug/Melaphyre-Tests --test-case="exact name"   # one case under ASan
+```
+
+- `MP_ENABLE_ASAN` (`cmake/MelaphyreSanitizers.cmake`) instruments every target, vendored code included
+  (MSVC needs matching STL container annotations across libraries). MSVC: `/fsanitize=address`, `/RTC1`
+  and incremental linking removed, `clang_rt.asan*_dynamic-x86_64.dll` copied next to the executables
+  (target `Melaphyre-AsanRuntime`; install the Visual Studio component "C++ AddressSanitizer").
+  GCC/Clang: `-fsanitize=address -fno-omit-frame-pointer` (written for Linux/macOS, not yet run there).
+- The ASan build lives in its own directory, so it never disturbs the normal build; the first build
+  compiles everything (about as long as a clean build). Programs run several times slower.
+- Every suite runs under ASan on Windows: unit, C# plugins (the .NET host works under ASan), GPU (the
+  driver is not instrumented, validation stays clean), smoke, FeatureTest and its export (the export
+  copies the ASan runtime DLLs with the other shared libraries). `test.py --asan` is not part of the
+  default run; run it after memory-sensitive changes (parsers, importers, interop, containers).
+- A report ends the process (`==PID==ERROR: AddressSanitizer: <kind>` plus a stack and `SUMMARY:`);
+  doctest's summary is then missing. Run the reported case alone, fix the cause, and add a regression
+  test that runs in the normal build too. MSVC's ASan reports no leaks (`detect_leaks` is Linux/macOS).
 
 ## Formatting
 
@@ -118,5 +143,7 @@ python Scripts/format.py --changed    # only files changed versus main (plus unt
 | FeatureTest: `engine errors: N` but every test passed | something the engine logged at error level (a fault in `OnDestroy`, a failed import, a validation message) | read the `Core:` error lines; error-path checks must raise Lua errors, not log |
 | CMake: "dxc ... was not found" | no Vulkan SDK, or `VULKAN_SDK` not set | install the Vulkan SDK, or `--cmake-arg -DMP_DXC_EXECUTABLE=<path>` |
 | A run ends with "Assertion failed: ..." on stderr and exit code 3 | an `assert()` in ImGui or NVRHI (reported instead of a dialog) | the file/line names the broken precondition; fix the caller |
+| `ERROR: AddressSanitizer: ...` and no doctest summary (`--asan` runs) | a memory error in the reported stack | run that test case alone in `build/<preset>-asan`, fix it, add a regression test |
+| LNK2038 "mismatch detected for 'annotate_vector'" in an ASan build | a library compiled without `/fsanitize=address` linked in | build it as part of this project (`MelaphyreSanitizers` instruments every target) |
 | GPU tests fail with "validation messages: N (expected 0)" | a Vulkan or NVRHI validation message in that test | read the printed messages; the `renderer` skill lists the common ones |
 | "[GPU] FAILED: ... (ValidationLayerMissing)" | the Khronos validation layer is not installed | install the Vulkan SDK (or set `VK_LAYER_PATH`) |

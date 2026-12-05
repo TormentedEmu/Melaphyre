@@ -35,7 +35,14 @@ python Scripts/build.py --target Melaphyre-Tests # one target
 python Scripts/test.py                           # build + unit tests + executable smoke tests + format check
 python Scripts/test.py --no-build --filter "Scene*"   # doctest test-case filter
 python Scripts/format.py --check                 # clang-format check (--fix rewrites, --changed = vs main)
+python Scripts/test.py --asan                    # AddressSanitizer build (build/<preset>-asan) + every suite
 ```
+
+**AddressSanitizer** (`MP_ENABLE_ASAN`, opt-in): `python Scripts/test.py --asan` builds a separate
+`build/<preset>-asan` (every target instrumented, vendored code included) and runs all suites against
+it; on Windows every suite, .NET and GPU included, runs under it. Run it after changes to parsers,
+importers, interop or container-heavy code. A report aborts the process with
+`ERROR: AddressSanitizer: ...`; fix the cause and add a regression test that runs in the normal build.
 
 Binaries land in `build/<preset>/bin/<Config>/` (`Melaphyre-Editor`, `Melaphyre-Runtime`,
 `melaphyre` CLI, `Melaphyre-Tests`). On Windows the scripts import the Visual Studio developer
@@ -434,6 +441,10 @@ changes.
   signals). Change the active flag with `Entity::SetActive` (or `SetComponentField`) while a scene runs;
   a direct write of `EntityInfoComponent::Active` is found only by the next `UpdateWorldTransforms()`, and
   `RelationshipComponent` must only change through `Scene::SetParent`.
+- **stb_truetype sized bitmaps from untrusted glyph boxes**: `stbtt_GetGlyphSDF` mallocs `width * height`
+  from the glyph header, so an inverted box asked for ~2^64 bytes (AddressSanitizer:
+  allocation-size-too-big; a plain build got NULL and carried on). `FontValidator::ValidateGlyph` rejects
+  inverted boxes; check sizes stb derives from input before it allocates.
 - **Component methods receive omitted trailing arguments as `None`**: Lua and C# pad the argument list to
   the method's parameter count, so `arguments.size() > 1` is always true for a two-parameter method.
   `rb:AddForce(v)`, `controller:Move(v)` and `source:PlayOneShot(clip)` failed until the methods checked

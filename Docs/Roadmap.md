@@ -66,6 +66,16 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   scripting API (606 members with `--api-coverage`), a C# test plugin, scene switching; run by
   `Scripts/test.py` and CTest directly and after an export.
 
+- 2026-12-05 — Phase 5 engine hardening (`feature/hardening`): Known gaps audited against the code;
+  `Project.Version` (`Application.version`, engine version as `Application.engineVersion`) and project
+  `Scripting` limits feeding `ScriptSettings`; `Scene::IsInFixedUpdate` (`Time.inFixedTimeStep`, fixed-step
+  `CharacterController.Move`); `--physics-threads`; scene notifications for activation and reparenting
+  (`OnEntityActiveChanged`, `OnEntityParentChanged`, `Entity::SetActive`) so physics no longer polls the
+  hierarchy, and indexed contact pairs; fixes for omitted optional component-method arguments, C# and Lua
+  EntityInfo writes without change notifications, and an inverted-glyph-box allocation in font import
+  found by the new AddressSanitizer build (`MP_ENABLE_ASAN`, `build.py`/`test.py --asan`: every suite
+  passes under it on Windows).
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -88,6 +98,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Physics: collider and rigidbody fields, scale and transforms are still compared per body every
   step (bitwise; each body's world matrix is recomputed from its ancestors, O(bodies × depth)),
   because component structs and transforms may be written directly without a notification.
+- Build: the GCC/Clang AddressSanitizer flags (`MP_ENABLE_ASAN`) are written but have only run with
+  MSVC; there LeakSanitizer is on by default and may need suppressions for vendored libraries.
 - Physics: collision Stay events carry no impulse (Jolt exposes no solved impulses); joints, soft
   bodies, vehicles and ragdolls are out of scope for 1.0 (`Docs/Design/Physics.md` §1).
 - Assets: imports are synchronous on the main thread (no async queue) and there is no import-artifact

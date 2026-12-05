@@ -235,7 +235,21 @@ namespace Melaphyre {
 	Result<void> FontValidator::ValidateGlyph(uint32_t glyph) const
 	{
 		int budget = MaxGlyphVisits;
-		return ValidateGlyph(glyph, 0, budget);
+		if (Result<void> valid = ValidateGlyph(glyph, 0, budget); valid.IsError())
+			return valid;
+		// stb_truetype sizes the glyph's bitmap from the header's box (stbtt_GetGlyphSDF mallocs
+		// width * height): an inverted box became a negative, then enormous, allocation size.
+		const uint64_t start = GlyphOffset(glyph);
+		if (GlyphOffset(glyph + 1) - start < 10)
+			return {};
+		const uint64_t header = m_Glyf + start;
+		const auto xMin = static_cast<int16_t>(U16(header + 2));
+		const auto yMin = static_cast<int16_t>(U16(header + 4));
+		const auto xMax = static_cast<int16_t>(U16(header + 6));
+		const auto yMax = static_cast<int16_t>(U16(header + 8));
+		if (xMin > xMax || yMin > yMax)
+			return Error("glyph {} has an inverted bounding box ({}, {}) to ({}, {})", glyph, xMin, yMin, xMax, yMax);
+		return {};
 	}
 
 	Result<void> FontValidator::ValidateGlyph(uint32_t glyph, int depth, int& budget) const

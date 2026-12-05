@@ -8,6 +8,7 @@
     python Scripts/test.py --no-gpu                 # skip the GPU suite
     python Scripts/test.py --windowed               # also open windows: windowed app runs, GPU window test
     python Scripts/test.py --list                   # list the suites and test cases
+    python Scripts/test.py --asan                   # the AddressSanitizer build (build/<preset>-asan)
 
 Suites run in order and the script exits non-zero when any of them fails. A suite that cannot run on
 this machine (the GPU suite without a Vulkan device, the C# plugin suites without .NET support) is
@@ -49,10 +50,11 @@ class Context:
     gpu: bool
     windowed: bool
     list_only: bool
+    asan: bool = False
 
     @property
     def bin_dir(self) -> Path:
-        return mpbuild.binary_directory(self.preset, self.config)
+        return mpbuild.binary_directory(self.preset, self.config, self.asan)
 
     def executable(self, name: str) -> Path:
         suffix = ".exe" if sys.platform == "win32" else ""
@@ -252,12 +254,13 @@ def main() -> int:
     parser.add_argument("--no-gpu", action="store_true", help="skip GPU test suites")
     parser.add_argument("--windowed", action="store_true", help="also run tests that open windows (needs a desktop session)")
     parser.add_argument("--list", action="store_true", help="list test cases instead of running them")
+    parser.add_argument("--asan", action="store_true", help="build and test the AddressSanitizer build (opt-in; see the build-and-test skill)")
     args = parser.parse_args()
 
-    context = Context(args.preset or mpbuild.host_preset(), args.config, args.filter, not args.no_gpu, args.windowed, args.list)
+    context = Context(args.preset or mpbuild.host_preset(), args.config, args.filter, not args.no_gpu, args.windowed, args.list, args.asan)
     if not args.no_build:
-        mpbuild.configure(context.preset)
-        mpbuild.build(context.preset, context.config)
+        mpbuild.configure(context.preset, asan=context.asan)
+        mpbuild.build(context.preset, context.config, asan=context.asan)
 
     results: list[tuple[str, Optional[bool], float]] = []
     for suite in SUITES:

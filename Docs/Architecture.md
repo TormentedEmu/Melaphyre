@@ -73,7 +73,11 @@ run from anywhere.
 - Sources are collected with `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)` per module so
   parallel work never conflicts on source lists.
 - Options: `MP_BUILD_EDITOR` (ON), `MP_BUILD_TESTS` (ON), `MP_ENABLE_DOTNET` (AUTO: ON when a
-  .NET 10+ SDK and its host pack are found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON).
+  .NET 10+ SDK and its host pack are found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON),
+  `MP_ENABLE_ASAN` (OFF: AddressSanitizer for every target, vendored code included; MSVC
+  `/fsanitize=address` without `/RTC` and incremental linking, the ASan runtime DLLs copied next to the
+  executables; GCC/Clang `-fsanitize=address -fno-omit-frame-pointer`; `cmake/MelaphyreSanitizers.cmake`).
+  `Scripts/build.py --asan` and `Scripts/test.py --asan` use a separate `build/<preset>-asan` directory.
 - Prerequisites: a C++20 compiler, CMake, Python 3.10+, the Vulkan SDK (for `dxc`, validation
   layers and MoltenVK on macOS). Optional: .NET SDK 10+ for C# plugins.
 - No Vulkan library is linked: the loader is opened at run time (`Platform/Vulkan/VulkanLoader`),

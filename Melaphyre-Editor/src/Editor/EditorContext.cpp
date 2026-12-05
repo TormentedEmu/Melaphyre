@@ -1,0 +1,652 @@
+#include "EditorContext.h"
+
+#include "Editor/HttpClient.h"
+
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/AssetPath.h"
+#include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/EditorAssetManager.h"
+#include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Core/Input.h"
+#include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scene/SceneSerializer.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
+#include "Melaphyre/Scripting/ScriptSystem.h"
+
+#include <spdlog/fmt/fmt.h>
+
+#include <algorithm>
+
+namespace Melaphyre {
+
+	namespace {
+
+		constexpr std::string_view DefaultScenePath = "Assets/Scenes/Main.scene";
+		constexpr std::string_view RecoveryFolder = "Library/Recovery";
+
+		// Runs scene callbacks with the game's input state active, so scripts read injected input.
+		class ScopedGameInput
+		{
+		public:
+			explicit ScopedGameInput(InputState& state)
+				: m_Previous(Input::GetActiveState())
+			{
+				Input::SetActiveState(&state);
+			}
+
+			~ScopedGameInput() { Input::SetActiveState(m_Previous); }
+
+			ScopedGameInput(const ScopedGameInput&) = delete;
+			ScopedGameInput& operator=(const ScopedGameInput&) = delete;
+		private:
+			InputState* m_Previous;
+		};
+
+		std::filesystem::path ProjectFile(const std::filesystem::path& projectDirectory, std::string_view relativePath)
+		{
+			return AssetPath::ToAbsolute(projectDirectory, relativePath);
+		}
+
+		// The script host hooks are process-wide: the newest context owns the quit handler, and
+		// the editor flag stays on while any context lives (tests create several).
+		EditorContext* s_QuitHandlerOwner = nullptr;
+		uint32_t s_LiveContexts = 0;
+
+		std::string RecoveryStem(const std::string& scenePath)
+		{
+			const std::string stem = scenePath.empty() ? std::string("Untitled") : AssetPath::GetStem(scenePath);
+			return fmt::format("{}-{:08x}", stem, static_cast<uint32_t>(Hash::FNV1a64(scenePath) & 0xFFFFFFFFu));
+		}
+
+	}
+
+	EditorContext::EditorContext(EditorMode mode)
+		: m_Mode(mode), m_EditScene(CreateRef<Scene>("Untitled"))
+	{
+		ScriptEngine::SetEditor(true);
+		s_LiveContexts++;
+		ConnectScriptQuitHandler();
+	}
+
+	EditorContext::~EditorContext()
+	{
+		if (IsPlaying())
+			static_cast<void>(StopPlay());
+		CloseProject();
+		m_EditScripts.reset();
+		if (s_QuitHandlerOwner == this)
+		{
+			ScriptEngine::SetQuitHandler(nullptr);
+			s_QuitHandlerOwner = nullptr;
+		}
+		if (--s_LiveContexts == 0)
+			ScriptEngine::SetEditor(false);
+	}
+
+	void EditorContext::ConnectScriptQuitHandler()
+	{
+		// Application.Quit() in play mode stops playing, like in Unity's editor. The request is
+		// handled after the frame: stopping would destroy the scene the script is running in.
+		ScriptEngine::SetQuitHandler([this] {
+			if (IsPlaying())
+				m_StopRequestedByScript = true;
+		});
+		s_QuitHandlerOwner = this;
+	}
+
+	std::optional<CommandError> EditorContext::OpenProject(const std::filesystem::path& path)
+	{
+		std::error_code error;
+		if (!std::filesystem::exists(path, error))
+			return CommandError::Make(ErrorCode::NotFound, fmt::format("No project at '{}'", FileSystem::ToUTF8(path)), "Pass the project folder (the one that contains the .mproj file) or create one with project.create.");
+		Result<Ref<Project>> project = Project::Load(path);
+		if (project.IsError())
+			return CommandError::Make(ErrorCode::InvalidFile, fmt::format("Cannot open the project: {}", project.GetError()));
+		if (m_ProjectGuard)
+		{
+			if (std::optional<CommandError> refused = m_ProjectGuard((*project)->GetProjectDirectory()))
+				return refused;
+		}
+
+		if (IsPlaying())
+			static_cast<void>(StopPlay());
+		CloseProject();
+
+		m_Project = *project;
+		Project::SetActive(m_Project);
+		if (Result<void> assets = Engine::OpenProjectAssets(); assets.IsError())
+		{
+			CommandError failure = CommandError::Make(ErrorCode::IoError, fmt::format("Cannot open the assets of '{}': {}", m_Project->GetSettings().Name, assets.GetError()));
+			CloseProject();
+			return failure;
+		}
+		if (Result<void> library = FileSystem::CreateDirectories(m_Project->GetLibraryDirectory()); library.IsError())
+			MP_WARN("{}", library.GetError());
+
+		// The start scene, else an empty one.
+		NewScene(SceneTemplate::Empty);
+		const std::string startScene = AssetPath::ToGenericUTF8(m_Project->GetSettings().StartScene);
+		if (!startScene.empty())
+		{
+			Result<AssetHandle> handle = AssetManager::GetActive().ResolveReference(startScene, AssetType::Scene);
+			if (handle.IsOk())
+			{
+				if (std::optional<CommandError> opened = OpenScene(*handle))
+					MP_WARN("The start scene '{}' could not be opened: {}", startScene, opened->Message);
+			}
+			else
+				MP_WARN("The start scene '{}' was not found: {}", startScene, handle.GetError());
+		}
+		MP_INFO("Opened project '{}' ({})", m_Project->GetSettings().Name, FileSystem::ToUTF8(m_Project->GetProjectDirectory()));
+		m_StateVersion++;
+		return std::nullopt;
+	}
+
+	std::optional<CommandError> EditorContext::CreateProject(const std::filesystem::path& directory, const std::string& name, ProjectTemplate projectTemplate)
+	{
+		std::error_code error;
+		if (std::filesystem::exists(directory, error))
+		{
+			if (!std::filesystem::is_directory(directory, error))
+				return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("'{}' is a file", FileSystem::ToUTF8(directory))).WithData("path", FileSystem::ToUTF8(directory));
+			if (!std::filesystem::is_empty(directory, error))
+				return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("'{}' is not empty", FileSystem::ToUTF8(directory)), "Choose a new or empty folder, or open the existing project with project.open.").WithData("path", FileSystem::ToUTF8(directory));
+		}
+
+		Result<Ref<Project>> project = Project::Create(directory, name);
+		if (project.IsError())
+			return CommandError::Make(ErrorCode::IoError, fmt::format("Cannot create the project: {}", project.GetError()));
+
+		// The template's scene, saved before the project is opened so it becomes the start scene.
+		Scene scene(AssetPath::GetStem(DefaultScenePath));
+		PopulateScene(scene, projectTemplate == ProjectTemplate::Starter3D ? SceneTemplate::Basic : SceneTemplate::Empty);
+		const std::filesystem::path sceneFile = ProjectFile((*project)->GetProjectDirectory(), DefaultScenePath);
+		if (Result<void> folder = FileSystem::CreateDirectories(sceneFile.parent_path()); folder.IsError())
+			return CommandError::Make(ErrorCode::IoError, folder.GetError());
+		if (Result<void> saved = SceneSerializer::SaveToFile(scene, sceneFile); saved.IsError())
+			return CommandError::Make(ErrorCode::IoError, saved.GetError());
+		(*project)->GetSettings().StartScene = std::string(DefaultScenePath);
+		if (Result<void> saved = (*project)->Save(); saved.IsError())
+			return CommandError::Make(ErrorCode::IoError, saved.GetError());
+		// Machine-local caches stay out of version control.
+		if (Result<void> ignore = FileSystem::WriteTextAtomic((*project)->GetProjectDirectory() / ".gitignore", "Library/\n"); ignore.IsError())
+			MP_WARN("{}", ignore.GetError());
+
+		MP_INFO("Created project '{}' in {}", name, FileSystem::ToUTF8(directory));
+		return OpenProject((*project)->GetProjectDirectory());
+	}
+
+	void EditorContext::CloseProject()
+	{
+		if (IsPlaying())
+			static_cast<void>(StopPlay());
+		if (!m_Project)
+			return;
+		m_EditUndo.Clear();
+		m_Selection.Clear();
+		ReplaceEditScene(CreateRef<Scene>("Untitled"), {}, 0);
+		m_Project.reset();
+		Project::SetActive(nullptr);
+		if (Result<void> assets = Engine::OpenProjectAssets(); assets.IsError())
+			MP_ERROR("Cannot reset the asset manager: {}", assets.GetError());
+		m_StateVersion++;
+	}
+
+	std::filesystem::path EditorContext::GetProjectDirectory() const
+	{
+		return m_Project ? m_Project->GetProjectDirectory() : std::filesystem::path();
+	}
+
+	EditorAssetManager* EditorContext::GetAssetManager() const
+	{
+		if (!m_Project)
+			return nullptr;
+		return dynamic_cast<EditorAssetManager*>(AssetManager::GetActiveRef().get());
+	}
+
+	std::optional<CommandError> EditorContext::SaveProjectSettings()
+	{
+		if (!m_Project)
+			return CommandError::Make(ErrorCode::NoProject, "No project is open");
+		if (Result<void> saved = m_Project->Save(); saved.IsError())
+			return CommandError::Make(ErrorCode::IoError, saved.GetError());
+		return std::nullopt;
+	}
+
+	void EditorContext::OnProjectSettingsChanged()
+	{
+		if (m_RuntimeScene && m_Project)
+			m_RuntimeScene->SetFixedTimestep(m_Project->GetSettings().Physics.FixedTimestep);
+		m_StateVersion++;
+	}
+
+	Scene& EditorContext::GetActiveScene()
+	{
+		return m_RuntimeScene ? *m_RuntimeScene : *m_EditScene;
+	}
+
+	const Scene& EditorContext::GetActiveScene() const
+	{
+		return m_RuntimeScene ? *m_RuntimeScene : *m_EditScene;
+	}
+
+	ScriptSystem& EditorContext::GetEditScripts()
+	{
+		if (!m_EditScripts)
+			m_EditScripts = CreateScope<ScriptSystem>(*m_EditScene);
+		return *m_EditScripts;
+	}
+
+	void EditorContext::ReplaceEditScene(Ref<Scene> scene, std::string path, AssetHandle handle)
+	{
+		// The edit Lua state refers to the scene it was made for.
+		m_EditScripts.reset();
+		m_EditScene = std::move(scene);
+		m_ScenePath = std::move(path);
+		m_SceneHandle = handle;
+		m_EditUndo.Clear();
+		m_SceneDirtyOverride = false; // a restored recovery file sets it again afterwards
+		m_Selection.Clear();
+		m_StateVersion++;
+	}
+
+	void EditorContext::NewScene(SceneTemplate sceneTemplate)
+	{
+		Ref<Scene> scene = CreateRef<Scene>("Untitled");
+		PopulateScene(*scene, sceneTemplate);
+		ReplaceEditScene(std::move(scene), {}, 0);
+	}
+
+	void EditorContext::PopulateScene(Scene& scene, SceneTemplate sceneTemplate)
+	{
+		if (sceneTemplate != SceneTemplate::Basic)
+			return;
+
+		Entity camera = scene.CreateEntity("Main Camera");
+		camera.GetComponent<EntityInfoComponent>().Tag = "MainCamera";
+		camera.GetTransform().Translation = { 0.0f, 1.0f, 10.0f };
+		camera.AddComponent<CameraComponent>();
+
+		Entity light = scene.CreateEntity("Directional Light");
+		light.GetTransform().SetRotationEuler({ -50.0f, -30.0f, 0.0f });
+		light.AddComponent<LightComponent>();
+
+		Entity sky = scene.CreateEntity("Sky Light");
+		sky.AddComponent<SkyLightComponent>().Environment = BuiltinAssets::DefaultSky;
+
+		Entity post = scene.CreateEntity("Post-processing");
+		post.AddComponent<PostProcessComponent>();
+	}
+
+	std::optional<CommandError> EditorContext::OpenScene(AssetHandle sceneHandle)
+	{
+		if (!m_Project)
+			return CommandError::Make(ErrorCode::NoProject, "No project is open");
+		const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(sceneHandle);
+		if (!metadata || metadata->Type != AssetType::Scene || metadata->IsSubAsset())
+			return CommandError::Make(ErrorCode::AssetNotFound, fmt::format("Asset {} is not a scene", sceneHandle));
+
+		std::vector<std::string> warnings;
+		SceneLoadOptions options;
+		options.Resolver = &AssetManager::GetActive();
+		options.Warnings = &warnings;
+		Result<Ref<Scene>> scene = SceneSerializer::LoadFromFile(ProjectFile(GetProjectDirectory(), metadata->Path), options);
+		if (scene.IsError())
+			return CommandError::Make(ErrorCode::InvalidFile, fmt::format("Cannot open '{}': {}", metadata->Path, scene.GetError())).WithData("path", metadata->Path);
+		for (const std::string& warning : warnings)
+			MP_WARN("{}: {}", metadata->Path, warning);
+		(*scene)->SetName(AssetPath::GetStem(metadata->Path));
+		ReplaceEditScene(*scene, metadata->Path, sceneHandle);
+		m_SceneDirtyOverride = false;
+		MP_INFO("Opened scene '{}'", metadata->Path);
+		return std::nullopt;
+	}
+
+	std::optional<CommandError> EditorContext::SaveScene(const std::string& path)
+	{
+		if (!m_Project)
+			return CommandError::Make(ErrorCode::NoProject, "No project is open");
+		EditorAssetManager* assets = GetAssetManager();
+		if (!assets)
+			return CommandError::Make(ErrorCode::Unsupported, "The project's assets are read-only (an exported game)");
+
+		std::string target = path.empty() ? m_ScenePath : path;
+		if (target.empty())
+			return CommandError::Make(ErrorCode::InvalidValue, "The scene has never been saved; pass a path", "Example: {\"path\": \"Assets/Scenes/Main.scene\"}");
+		Result<std::string> normalized = AssetPath::Normalize(target);
+		if (normalized.IsError())
+			return CommandError::Make(ErrorCode::PathOutsideProject, normalized.GetError()).WithData("path", target);
+		target = *normalized;
+		if (!target.starts_with(assets->GetAssetPathPrefix()))
+			return CommandError::Make(ErrorCode::PathOutsideProject, fmt::format("'{}' is not inside {}", target, assets->GetAssetPathPrefix())).WithData("path", target);
+		if (AssetPath::GetExtension(target) != ".scene")
+			target += ".scene";
+
+		m_EditScene->SetName(AssetPath::GetStem(target));
+		const std::filesystem::path file = ProjectFile(GetProjectDirectory(), target);
+		if (Result<void> folder = FileSystem::CreateDirectories(file.parent_path()); folder.IsError())
+			return CommandError::Make(ErrorCode::IoError, folder.GetError()).WithData("path", target);
+		if (Result<void> saved = SceneSerializer::SaveToFile(*m_EditScene, file); saved.IsError())
+			return CommandError::Make(ErrorCode::IoError, saved.GetError()).WithData("path", target);
+		Result<AssetHandle> handle = assets->ImportAsset(target);
+		if (handle.IsError())
+			return CommandError::Make(ErrorCode::ImportFailed, handle.GetError()).WithData("path", target);
+
+		// The previous recovery file of this scene is obsolete now.
+		for (const RecoveryFile& recovery : ListRecoveryFiles())
+		{
+			if (recovery.Scene == m_ScenePath || recovery.Scene == target)
+				DeleteRecoveryFile(recovery);
+		}
+
+		m_ScenePath = target;
+		m_SceneHandle = *handle;
+		m_SceneDirtyOverride = false;
+		m_EditUndo.CloseAllMergeSessions();
+		m_EditUndo.MarkSaved();
+		if (UndoTransaction* transaction = m_EditUndo.GetCurrentTransaction())
+			transaction->NoteSceneSaved();
+		m_StateVersion++;
+		MP_INFO("Saved scene '{}'", target);
+		return std::nullopt;
+	}
+
+	bool EditorContext::IsSceneDirty() const
+	{
+		return m_SceneDirtyOverride || m_EditUndo.IsSceneDirty();
+	}
+
+	std::optional<CommandError> EditorContext::ResolveUnsavedChanges(UnsavedChangesPolicy policy)
+	{
+		if (!IsSceneDirty() || policy == UnsavedChangesPolicy::Discard)
+			return std::nullopt;
+		if (policy == UnsavedChangesPolicy::Save)
+			return SaveScene({});
+		Json scenes = Json::array({ m_ScenePath.empty() ? std::string("(untitled)") : m_ScenePath });
+		return CommandError::Make(ErrorCode::UnsavedChanges, fmt::format("The scene '{}' has unsaved changes", m_ScenePath.empty() ? std::string("(untitled)") : m_ScenePath),
+			"Pass \"unsavedChanges\": \"save\" or \"discard\", or call scene.save first.")
+			.WithData("scenes", std::move(scenes));
+	}
+
+	bool EditorContext::IsPaused() const
+	{
+		return m_RuntimeScene && m_RuntimeScene->IsPaused();
+	}
+
+	float EditorContext::GetFixedTimestep() const
+	{
+		if (m_RuntimeScene)
+			return m_RuntimeScene->GetFixedTimestep();
+		return m_Project ? m_Project->GetSettings().Physics.FixedTimestep : 1.0f / 60.0f;
+	}
+
+	double EditorContext::GetPlayTime() const
+	{
+		return m_RuntimeScene ? m_RuntimeScene->GetTime() : 0.0;
+	}
+
+	std::optional<CommandError> EditorContext::StartPlay(bool simulate, bool paused)
+	{
+		if (IsPlaying())
+			return CommandError::Make(ErrorCode::WrongPlayMode, "The editor is already in play mode", "Call play.stop first.").WithData("state", std::string(PlayStateName(*this)));
+
+		m_EditUndo.CloseAllMergeSessions();
+		m_SelectionBeforePlay = m_Selection.Get();
+		m_RuntimeScene = Scene::Copy(*m_EditScene);
+		m_RuntimeScene->SetFixedTimestep(GetFixedTimestep());
+		m_PlayUndo.Clear();
+		m_PlayInput.Reset();
+		m_PlayFrame = 0;
+		m_StopRequestedByScript = false;
+		m_PlayState = simulate ? PlayState::Simulating : PlayState::Playing;
+		{
+			ScopedGameInput input(m_PlayInput.GetState());
+			if (simulate)
+				m_RuntimeScene->OnSimulationStart();
+			else
+				m_RuntimeScene->OnRuntimeStart();
+		}
+		if (paused)
+			m_RuntimeScene->SetPaused(true);
+		m_StateVersion++;
+		MP_INFO("Entered {} mode{}", simulate ? "simulate" : "play", paused ? " (paused)" : "");
+		return std::nullopt;
+	}
+
+	std::optional<CommandError> EditorContext::StopPlay()
+	{
+		if (!IsPlaying())
+			return CommandError::Make(ErrorCode::WrongPlayMode, "The editor is not in play mode").WithData("state", "edit");
+
+		{
+			ScopedGameInput input(m_PlayInput.GetState());
+			if (m_PlayState == PlayState::Simulating)
+				m_RuntimeScene->OnSimulationStop();
+			else
+				m_RuntimeScene->OnRuntimeStop();
+		}
+		m_RuntimeScene.reset();
+		m_PlayState = PlayState::Edit;
+		m_PlayUndo.Clear();
+		m_PlayInput.Reset();
+		m_StopRequestedByScript = false;
+		m_Selection.Set(m_SelectionBeforePlay);
+		m_Selection.Prune(*m_EditScene);
+		m_StateVersion++;
+		MP_INFO("Exited play mode after {} frame(s)", m_PlayFrame);
+		return std::nullopt;
+	}
+
+	void EditorContext::SetPaused(bool paused)
+	{
+		if (m_RuntimeScene && m_RuntimeScene->IsPaused() != paused)
+		{
+			m_RuntimeScene->SetPaused(paused);
+			m_StateVersion++;
+		}
+	}
+
+	void EditorContext::StepFrames(uint32_t frames)
+	{
+		if (!m_RuntimeScene)
+			return;
+		SetPaused(true);
+		const float fixedTimestep = m_RuntimeScene->GetFixedTimestep();
+		for (uint32_t i = 0; i < frames && m_RuntimeScene; i++)
+		{
+			m_RuntimeScene->Step(1);
+			RunPlayFrame(fixedTimestep);
+		}
+	}
+
+	void EditorContext::Update(Timestep timestep)
+	{
+		if (!m_RuntimeScene)
+		{
+			m_EditScene->OnUpdateEditor(timestep);
+			return;
+		}
+		if (m_RuntimeScene->IsPaused())
+			return;
+		RunPlayFrame(m_Mode == EditorMode::Headless ? m_RuntimeScene->GetFixedTimestep() : timestep.GetSeconds());
+	}
+
+	void EditorContext::RunPlayFrame(float deltaTime)
+	{
+		m_PlayInput.BeginFrame(m_PlayFrame);
+		{
+			ScopedGameInput input(m_PlayInput.GetState());
+			if (m_PlayState == PlayState::Simulating)
+				m_RuntimeScene->OnUpdateSimulation(deltaTime);
+			else
+				m_RuntimeScene->OnUpdateRuntime(deltaTime);
+		}
+		m_PlayInput.EndFrame();
+		m_PlayFrame++;
+
+		HandleScriptStopRequest();
+	}
+
+	bool EditorContext::HandleScriptStopRequest()
+	{
+		if (!m_StopRequestedByScript || !IsPlaying())
+			return false;
+		MP_INFO("Application.Quit() was called: stopping play mode");
+		static_cast<void>(StopPlay());
+		return true;
+	}
+
+	EditorContext::GameInputScope::GameInputScope(EditorContext& editor)
+		: m_Previous(Input::GetActiveState()), m_Active(editor.IsPlaying())
+	{
+		if (m_Active)
+			Input::SetActiveState(&editor.m_PlayInput.GetState());
+	}
+
+	EditorContext::GameInputScope::~GameInputScope()
+	{
+		if (m_Active)
+			Input::SetActiveState(m_Previous);
+	}
+
+	uint64_t EditorContext::ScheduleInput(const InjectedInput& input, uint64_t frameOffset)
+	{
+		const uint64_t frame = m_PlayFrame + frameOffset;
+		m_PlayInput.Schedule(frame, input);
+		return frame;
+	}
+
+	void EditorContext::SetHttpClient(Ref<IHttpClient> client)
+	{
+		m_HttpClient = std::move(client);
+	}
+
+	IHttpClient& EditorContext::GetHttpClient()
+	{
+		if (!m_HttpClient)
+			m_HttpClient = CreateRef<CurlHttpClient>();
+		return *m_HttpClient;
+	}
+
+	std::filesystem::path EditorContext::GetCacheDirectory() const
+	{
+		if (!m_CacheDirectory.empty())
+			return m_CacheDirectory;
+		if (Result<std::filesystem::path> userData = FileSystem::GetUserDataDirectory(); userData)
+			return *userData / "Cache" / "PolyHaven";
+		return {};
+	}
+
+	void EditorContext::WriteRecoveryFile()
+	{
+		if (!m_Project || !IsSceneDirty())
+			return;
+		const std::string stem = RecoveryStem(m_ScenePath);
+		const std::filesystem::path folder = ProjectFile(GetProjectDirectory(), RecoveryFolder);
+		if (Result<void> created = FileSystem::CreateDirectories(folder); created.IsError())
+		{
+			MP_ERROR("Cannot write a recovery file: {}", created.GetError());
+			return;
+		}
+		if (Result<void> saved = SceneSerializer::SaveToFile(*m_EditScene, folder / (stem + ".scene")); saved.IsError())
+		{
+			MP_ERROR("Cannot write a recovery file: {}", saved.GetError());
+			return;
+		}
+		Json info = Json::object();
+		info["fileVersion"] = 1;
+		info["scene"] = m_ScenePath;
+		info["savedAt"] = FormatUtcTimestamp();
+		if (Result<void> saved = FileSystem::WriteTextAtomic(folder / (stem + ".json"), JsonUtils::DumpPretty(info) + "\n"); saved.IsError())
+			MP_ERROR("Cannot write a recovery file: {}", saved.GetError());
+		else
+			MP_INFO("Unsaved changes of '{}' were written to {}/{}.scene", m_ScenePath.empty() ? std::string("(untitled)") : m_ScenePath, RecoveryFolder, stem);
+	}
+
+	std::vector<RecoveryFile> EditorContext::ListRecoveryFiles() const
+	{
+		std::vector<RecoveryFile> files;
+		if (!m_Project)
+			return files;
+		const std::filesystem::path folder = ProjectFile(GetProjectDirectory(), RecoveryFolder);
+		std::error_code error;
+		if (!std::filesystem::is_directory(folder, error))
+			return files;
+		for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+		{
+			if (it->path().extension() != ".json")
+				continue;
+			Result<std::string> text = FileSystem::ReadText(it->path());
+			if (text.IsError())
+				continue;
+			Result<Json> info = JsonUtils::Parse(*text);
+			if (info.IsError())
+				continue;
+			std::filesystem::path sceneFile = it->path();
+			sceneFile.replace_extension(".scene");
+			if (!FileSystem::Exists(sceneFile))
+				continue;
+			RecoveryFile file;
+			file.Scene = JsonUtils::GetString(*info, "scene").value_or("");
+			file.SavedAt = JsonUtils::GetString(*info, "savedAt").value_or("");
+			file.File = fmt::format("{}/{}", RecoveryFolder, FileSystem::ToUTF8(sceneFile.filename()));
+			files.push_back(std::move(file));
+		}
+		std::sort(files.begin(), files.end(), [](const RecoveryFile& left, const RecoveryFile& right) { return left.File < right.File; });
+		return files;
+	}
+
+	std::optional<CommandError> EditorContext::RestoreRecoveryFile(const RecoveryFile& file)
+	{
+		if (!m_Project)
+			return CommandError::Make(ErrorCode::NoProject, "No project is open");
+		if (IsPlaying())
+			return CommandError::Make(ErrorCode::WrongPlayMode, "Stop play mode first");
+		std::vector<std::string> warnings;
+		SceneLoadOptions options;
+		options.Resolver = &AssetManager::GetActive();
+		options.Warnings = &warnings;
+		Result<Ref<Scene>> scene = SceneSerializer::LoadFromFile(ProjectFile(GetProjectDirectory(), file.File), options);
+		if (scene.IsError())
+			return CommandError::Make(ErrorCode::InvalidFile, fmt::format("Cannot read the recovery file '{}': {}", file.File, scene.GetError()));
+		AssetHandle handle = 0;
+		if (!file.Scene.empty())
+		{
+			if (Result<AssetHandle> resolved = AssetManager::GetActive().ResolveReference(file.Scene, AssetType::Scene); resolved.IsOk())
+				handle = *resolved;
+		}
+		(*scene)->SetName(file.Scene.empty() ? std::string("Untitled") : AssetPath::GetStem(file.Scene));
+		ReplaceEditScene(*scene, handle ? file.Scene : std::string(), handle);
+		// The restored changes are not saved yet.
+		m_SceneDirtyOverride = true;
+		DeleteRecoveryFile(file);
+		return std::nullopt;
+	}
+
+	void EditorContext::DeleteRecoveryFile(const RecoveryFile& file)
+	{
+		const std::filesystem::path sceneFile = ProjectFile(GetProjectDirectory(), file.File);
+		std::filesystem::path infoFile = sceneFile;
+		infoFile.replace_extension(".json");
+		std::error_code error;
+		std::filesystem::remove(sceneFile, error);
+		std::filesystem::remove(infoFile, error);
+	}
+
+	std::string_view PlayStateName(const EditorContext& editor)
+	{
+		switch (editor.GetPlayState())
+		{
+			case PlayState::Edit: return "edit";
+			case PlayState::Playing: return editor.IsPaused() ? "paused" : "playing";
+			case PlayState::Simulating: return editor.IsPaused() ? "simulatingPaused" : "simulating";
+		}
+		return "edit";
+	}
+
+}

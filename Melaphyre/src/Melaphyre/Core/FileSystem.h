@@ -29,6 +29,9 @@ namespace Melaphyre {
 		// these for every user-visible document (scenes, prefabs, project and meta files).
 		static Result<void> WriteTextAtomic(const std::filesystem::path& path, std::string_view text);
 		static Result<void> WriteBinaryAtomic(const std::filesystem::path& path, std::span<const uint8_t> data);
+		// WriteTextAtomic() for secrets (the editor's session token): only the current user may read
+		// or write the file (mode 0600; on Windows a protected DACL that grants the user alone).
+		static Result<void> WriteTextAtomicPrivate(const std::filesystem::path& path, std::string_view text);
 
 		static bool Exists(const std::filesystem::path& path);
 		static bool IsDirectory(const std::filesystem::path& path);

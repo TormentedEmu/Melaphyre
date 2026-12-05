@@ -8,6 +8,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -126,15 +127,18 @@ namespace Melaphyre {
 		};
 
 		// Starts the process in its own process group (so the whole group can be terminated) with
-		// stdin from /dev/null and stdout/stderr redirected to the given descriptors.
-		Result<pid_t> SpawnProcess(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory, int stdoutFd, int stderrFd)
+		// stdin from `stdinFd` (-1: /dev/null) and stdout/stderr redirected to the given descriptors.
+		Result<pid_t> SpawnProcess(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory, int stdinFd, int stdoutFd, int stderrFd)
 		{
 			SpawnFileActions actions;
 			SpawnAttributes attributes;
 			if (!actions.IsValid() || !attributes.IsValid())
 				return Error("Cannot start '{}': out of memory", executable);
 
-			posix_spawn_file_actions_addopen(actions.Get(), STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+			if (stdinFd >= 0)
+				posix_spawn_file_actions_adddup2(actions.Get(), stdinFd, STDIN_FILENO);
+			else
+				posix_spawn_file_actions_addopen(actions.Get(), STDIN_FILENO, "/dev/null", O_RDONLY, 0);
 			posix_spawn_file_actions_adddup2(actions.Get(), stdoutFd, STDOUT_FILENO);
 			posix_spawn_file_actions_adddup2(actions.Get(), stderrFd, STDERR_FILENO);
 
@@ -199,6 +203,33 @@ namespace Melaphyre {
 			return absolute;
 		}
 
+		// Writes all of `data` to a pipe; stops quietly when the reader has gone. SIGPIPE is blocked on
+		// this thread so a child that exits without reading does not terminate us; the signal raised
+		// by the failed write is thread-directed and discarded when the thread ends.
+		void WriteAllToPipe(int fd, std::string_view data)
+		{
+			sigset_t pipeSignal;
+			sigemptyset(&pipeSignal);
+			sigaddset(&pipeSignal, SIGPIPE);
+			pthread_sigmask(SIG_BLOCK, &pipeSignal, nullptr);
+#if defined(F_SETNOSIGPIPE)
+			// macOS delivers a pipe write's SIGPIPE to the whole process, not to this thread.
+			fcntl(fd, F_SETNOSIGPIPE, 1);
+#endif
+			while (!data.empty())
+			{
+				const ssize_t written = write(fd, data.data(), data.size());
+				if (written > 0)
+				{
+					data.remove_prefix(static_cast<size_t>(written));
+					continue;
+				}
+				if (written < 0 && errno == EINTR)
+					continue;
+				return;
+			}
+		}
+
 		int DecodeExitStatus(int status)
 		{
 			if (WIFEXITED(status))
@@ -210,8 +241,9 @@ namespace Melaphyre {
 
 	}
 
-	Result<ProcessResult> Process::Run(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory, std::optional<std::chrono::milliseconds> timeout)
+	Result<ProcessResult> Process::Run(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const ProcessRunOptions& options)
 	{
+		const std::optional<std::chrono::milliseconds>& timeout = options.Timeout;
 		Result<std::filesystem::path> resolved = ResolveExecutable(executable, arguments);
 		if (resolved.IsError())
 			return Error(resolved.GetError());
@@ -222,14 +254,42 @@ namespace Melaphyre {
 		Result<Pipe> stderrPipe = CreatePipe();
 		if (stderrPipe.IsError())
 			return Error(stderrPipe.GetError());
+		Result<Pipe> stdinPipe = CreatePipe();
+		if (stdinPipe.IsError())
+			return Error(stdinPipe.GetError());
 
-		Result<pid_t> spawned = SpawnProcess(*resolved, arguments, workingDirectory, stdoutPipe->Write.Get(), stderrPipe->Write.Get());
+		Result<pid_t> spawned = SpawnProcess(*resolved, arguments, options.WorkingDirectory, stdinPipe->Read.Get(), stdoutPipe->Write.Get(), stderrPipe->Write.Get());
 		if (spawned.IsError())
 			return Error(spawned.GetError());
 		const pid_t pid = *spawned;
 
 		stdoutPipe->Write.Reset();
 		stderrPipe->Write.Reset();
+		stdinPipe->Read.Reset();
+
+		// The input is written on its own thread (the child may read it while we read its output);
+		// closing the write end ends the child's input.
+		std::thread stdinWriter;
+		try
+		{
+			stdinWriter = std::thread([&stdinPipe, &options] {
+				WriteAllToPipe(stdinPipe->Write.Get(), options.StandardInput);
+				stdinPipe->Write.Reset();
+			});
+		}
+		catch (const std::system_error& error)
+		{
+			kill(-pid, SIGKILL);
+			while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR)
+			{
+			}
+			return Error("Cannot run '{}': no thread to write its input ({})", *resolved, error.what());
+		}
+		struct WriterJoin
+		{
+			std::thread& Thread;
+			~WriterJoin() { Thread.join(); }
+		} writerJoin{ stdinWriter };
 		fcntl(stdoutPipe->Read.Get(), F_SETFL, O_NONBLOCK);
 		fcntl(stderrPipe->Read.Get(), F_SETFL, O_NONBLOCK);
 
@@ -318,18 +378,22 @@ namespace Melaphyre {
 		return result;
 	}
 
-	Result<ProcessID> Process::Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory)
+	Result<ProcessID> Process::Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const ProcessSpawnOptions& options)
 	{
 		Result<std::filesystem::path> resolved = ResolveExecutable(executable, arguments);
 		if (resolved.IsError())
 			return Error(resolved.GetError());
 
-		const int nullFd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-		if (nullFd < 0)
-			return Error("Cannot open /dev/null: {}", std::strerror(errno));
-		ScopedFd nullOutput(nullFd);
+		const bool toFile = !options.OutputFile.empty();
+		const int outputFd = toFile ? open(options.OutputFile.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644) : open("/dev/null", O_WRONLY | O_CLOEXEC);
+		if (outputFd < 0)
+		{
+			const int error = errno;
+			return Error("Cannot open '{}' for the process output: {}", toFile ? options.OutputFile : std::filesystem::path("/dev/null"), std::strerror(error));
+		}
+		ScopedFd output(outputFd);
 
-		Result<pid_t> spawned = SpawnProcess(*resolved, arguments, workingDirectory, nullOutput.Get(), nullOutput.Get());
+		Result<pid_t> spawned = SpawnProcess(*resolved, arguments, options.WorkingDirectory, -1, output.Get(), output.Get());
 		if (spawned.IsError())
 			return Error(spawned.GetError());
 

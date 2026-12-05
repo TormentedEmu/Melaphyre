@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <pwd.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -104,73 +105,120 @@ namespace Melaphyre {
 #endif
 	}
 
+	namespace {
+
+		// `privateFile`: mode 0600 whatever the file had before; otherwise a replaced file keeps its
+		// permissions (a private 0600 file must not become readable).
+		Result<void> WriteAtomic(const std::filesystem::path& path, std::span<const uint8_t> data, bool privateFile)
+		{
+			if (path.empty() || !path.has_filename())
+				return Error("Cannot write '{}': not a file path", path);
+
+			// The temporary file lives in the same directory so rename() is atomic.
+			std::filesystem::path temporary = path;
+			temporary += fmt::format(".{:016x}.tmp", static_cast<uint64_t>(UUID()));
+
+			const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, privateFile ? 0600 : 0644);
+			if (fd < 0)
+				return Error("Cannot write '{}': {}", path, std::strerror(errno));
+			struct stat existing = {};
+			if (privateFile)
+				fchmod(fd, 0600); // the umask cannot widen it, but be explicit
+			else if (stat(path.c_str(), &existing) == 0)
+				fchmod(fd, existing.st_mode & 07777);
+
+			auto discard = [&](int error) {
+				close(fd);
+				unlink(temporary.c_str());
+				return Error("Cannot write '{}': {}", path, std::strerror(error));
+			};
+
+			size_t written = 0;
+			while (written < data.size())
+			{
+				const ssize_t count = write(fd, data.data() + written, data.size() - written);
+				if (count < 0)
+				{
+					if (errno == EINTR)
+						continue;
+					return discard(errno);
+				}
+				written += static_cast<size_t>(count);
+			}
+#if defined(F_FULLFSYNC)
+			// macOS: fsync() does not flush the drive's cache; F_FULLFSYNC does (fall back when the file
+			// system does not support it).
+			if (fcntl(fd, F_FULLFSYNC) != 0 && fsync(fd) != 0)
+				return discard(errno);
+#else
+			if (fsync(fd) != 0)
+				return discard(errno);
+#endif
+			if (close(fd) != 0)
+			{
+				const int error = errno;
+				unlink(temporary.c_str());
+				return Error("Cannot write '{}': {}", path, std::strerror(error));
+			}
+
+			if (rename(temporary.c_str(), path.c_str()) != 0)
+			{
+				const int error = errno;
+				unlink(temporary.c_str());
+				return Error("Cannot write '{}': {}", path, std::strerror(error));
+			}
+
+			// Persist the directory entry too, so the new file survives a power loss.
+			const std::filesystem::path directory = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+			const int directoryFd = open(directory.c_str(), O_RDONLY | O_CLOEXEC);
+			if (directoryFd >= 0)
+			{
+				fsync(directoryFd);
+				close(directoryFd);
+			}
+			return {};
+		}
+
+	}
+
 	Result<void> FileSystem::WriteBinaryAtomic(const std::filesystem::path& path, std::span<const uint8_t> data)
 	{
-		if (path.empty() || !path.has_filename())
-			return Error("Cannot write '{}': not a file path", path);
+		return WriteAtomic(path, data, false);
+	}
 
-		// The temporary file lives in the same directory so rename() is atomic.
-		std::filesystem::path temporary = path;
-		temporary += fmt::format(".{:016x}.tmp", static_cast<uint64_t>(UUID()));
+	Result<void> FileSystem::WriteTextAtomicPrivate(const std::filesystem::path& path, std::string_view text)
+	{
+		return WriteAtomic(path, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size()), true);
+	}
 
-		const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+	Result<FileLock> FileLock::TryAcquire(const std::filesystem::path& path)
+	{
+		const int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
 		if (fd < 0)
-			return Error("Cannot write '{}': {}", path, std::strerror(errno));
-		// Replacing a file keeps its permissions (a private 0600 file must not become readable).
-		struct stat existing = {};
-		if (stat(path.c_str(), &existing) == 0)
-			fchmod(fd, existing.st_mode & 07777);
-
-		auto discard = [&](int error) {
+			return Error("Cannot open the lock file '{}': {}", path, std::strerror(errno));
+		// flock() locks belong to the open file description, so a second TryAcquire() in this process
+		// (another open()) conflicts like another process would.
+		if (flock(fd, LOCK_EX | LOCK_NB) != 0)
+		{
+			const int error = errno;
 			close(fd);
-			unlink(temporary.c_str());
-			return Error("Cannot write '{}': {}", path, std::strerror(error));
-		};
-
-		size_t written = 0;
-		while (written < data.size())
-		{
-			const ssize_t count = write(fd, data.data() + written, data.size() - written);
-			if (count < 0)
-			{
-				if (errno == EINTR)
-					continue;
-				return discard(errno);
-			}
-			written += static_cast<size_t>(count);
-		}
-#if defined(F_FULLFSYNC)
-		// macOS: fsync() does not flush the drive's cache; F_FULLFSYNC does (fall back when the file
-		// system does not support it).
-		if (fcntl(fd, F_FULLFSYNC) != 0 && fsync(fd) != 0)
-			return discard(errno);
-#else
-		if (fsync(fd) != 0)
-			return discard(errno);
-#endif
-		if (close(fd) != 0)
-		{
-			const int error = errno;
-			unlink(temporary.c_str());
-			return Error("Cannot write '{}': {}", path, std::strerror(error));
+			if (error == EWOULDBLOCK)
+				return Error("'{}' is already locked (by another process, or by this one)", path);
+			return Error("Cannot lock '{}': {}", path, std::strerror(error));
 		}
 
-		if (rename(temporary.c_str(), path.c_str()) != 0)
-		{
-			const int error = errno;
-			unlink(temporary.c_str());
-			return Error("Cannot write '{}': {}", path, std::strerror(error));
-		}
+		FileLock lock;
+		lock.m_Handle = static_cast<NativeHandle>(fd);
+		return lock;
+	}
 
-		// Persist the directory entry too, so the new file survives a power loss.
-		const std::filesystem::path directory = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
-		const int directoryFd = open(directory.c_str(), O_RDONLY | O_CLOEXEC);
-		if (directoryFd >= 0)
-		{
-			fsync(directoryFd);
-			close(directoryFd);
-		}
-		return {};
+	void FileLock::Release()
+	{
+		if (m_Handle == InvalidHandle)
+			return;
+		// Closing the descriptor releases the lock.
+		close(static_cast<int>(m_Handle));
+		m_Handle = InvalidHandle;
 	}
 
 }

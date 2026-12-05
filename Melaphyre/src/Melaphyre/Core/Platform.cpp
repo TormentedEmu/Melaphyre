@@ -17,7 +17,7 @@ namespace Melaphyre {
 	}
 
 	TcpStream::TcpStream(TcpStream&& other) noexcept
-		: m_Socket(std::exchange(other.m_Socket, InvalidHandle)), m_ReceiveBuffer(std::move(other.m_ReceiveBuffer)), m_ScannedLength(std::exchange(other.m_ScannedLength, size_t(0))), m_MaxLineLength(other.m_MaxLineLength)
+		: m_Socket(other.m_Socket.exchange(InvalidHandle)), m_Shutdown(other.m_Shutdown.exchange(false)), m_ReceiveBuffer(std::move(other.m_ReceiveBuffer)), m_ScannedLength(std::exchange(other.m_ScannedLength, size_t(0))), m_MaxLineLength(other.m_MaxLineLength)
 	{
 	}
 
@@ -26,7 +26,8 @@ namespace Melaphyre {
 		if (this != &other)
 		{
 			Close();
-			m_Socket = std::exchange(other.m_Socket, InvalidHandle);
+			m_Socket = other.m_Socket.exchange(InvalidHandle);
+			m_Shutdown = other.m_Shutdown.exchange(false);
 			m_ReceiveBuffer = std::move(other.m_ReceiveBuffer);
 			m_ScannedLength = std::exchange(other.m_ScannedLength, size_t(0));
 			m_MaxLineLength = other.m_MaxLineLength;
@@ -87,7 +88,7 @@ namespace Melaphyre {
 
 			if (m_ReceiveBuffer.size() > m_MaxLineLength)
 			{
-				Close();
+				Shutdown();
 				m_ReceiveBuffer.clear();
 				m_ScannedLength = 0;
 				return Error("TcpStream::ReceiveLine: a line exceeds the maximum length of {} bytes", m_MaxLineLength);
@@ -136,6 +137,41 @@ namespace Melaphyre {
 	TcpListener::~TcpListener()
 	{
 		Close();
+	}
+
+	FileLock::FileLock(FileLock&& other) noexcept
+		: m_Handle(std::exchange(other.m_Handle, InvalidHandle))
+	{
+	}
+
+	FileLock& FileLock::operator=(FileLock&& other) noexcept
+	{
+		if (this != &other)
+		{
+			Release();
+			m_Handle = std::exchange(other.m_Handle, InvalidHandle);
+		}
+		return *this;
+	}
+
+	FileLock::~FileLock()
+	{
+		Release();
+	}
+
+	Result<ProcessResult> Process::Run(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory, std::optional<std::chrono::milliseconds> timeout)
+	{
+		ProcessRunOptions options;
+		options.WorkingDirectory = workingDirectory;
+		options.Timeout = timeout;
+		return Run(executable, arguments, options);
+	}
+
+	Result<ProcessID> Process::Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory)
+	{
+		ProcessSpawnOptions options;
+		options.WorkingDirectory = workingDirectory;
+		return Spawn(executable, arguments, options);
 	}
 
 }

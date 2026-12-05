@@ -159,10 +159,14 @@ namespace Melaphyre {
 
 		// Number of scenes whose scripting system is running (hot reload reports changes to them).
 		static uint32_t GetRunningSystemCount();
+		// Behaviour instances stopped by an error in any scene since the process started (each is also
+		// logged as an engine error); hosts report it (the runtime's verification report).
+		static uint64_t GetFaultCount();
 	private:
 		friend class ScriptSystem;
 		static void OnSystemStarted();
 		static void OnSystemStopped();
+		static void OnInstanceFaulted();
 	};
 
 }

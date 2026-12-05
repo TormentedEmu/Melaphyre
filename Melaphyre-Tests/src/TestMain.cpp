@@ -3,9 +3,12 @@
 
 #include "TestUtils.h"
 
+#include "Melaphyre/Core/BuildInfo.h"
+#include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Renderer/GpuTestEnvironment.h"
 
@@ -13,6 +16,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -69,6 +74,33 @@ namespace {
 		std::fflush(stdout);
 		std::fflush(stderr);
 		return std::atoi(argv[2]);
+	}
+
+	// Stands in for Melaphyre-Runtime (TestUtils.h, FakeRuntimeVariable): answers --version like the
+	// mode says, and otherwise exits 0 at once, like a runtime that runs no game and reports nothing.
+	int RunFakeRuntime(std::string_view mode, int argc, char** argv)
+	{
+		using namespace Melaphyre::Tests;
+
+		const bool version = Melaphyre::CommandLine::FindFlagEarly(argc, argv, "version");
+		if (!version)
+			return 0;
+		if (mode == FakeRuntimeOld)
+		{
+			std::fputs("Melaphyre-Runtime: Unknown option '--version'\nRun 'Melaphyre-Runtime --help' for the list of options.\n", stderr);
+			return 2;
+		}
+		Melaphyre::BuildInfo info = Melaphyre::GetBuildInfo();
+		if (mode == FakeRuntimeOther)
+		{
+			info.Commit = "0123456789abcdef0123456789abcdef01234567";
+			info.Dirty = false;
+			info.Identity = "0.0.1+0123456789ab";
+		}
+		const std::string line = Melaphyre::FormatVersionLine("Melaphyre-Runtime", info) + "\n";
+		std::fputs(line.c_str(), stdout);
+		std::fflush(stdout);
+		return 0;
 	}
 
 	// Creates the shared GPU device when the run may include the GPU suite. doctest has no run-time
@@ -132,6 +164,8 @@ namespace {
 
 int main(int argc, char** argv)
 {
+	if (const std::optional<std::string> fakeRuntime = Melaphyre::Platform::GetEnv(Melaphyre::Tests::FakeRuntimeVariable))
+		return RunFakeRuntime(*fakeRuntime, argc, argv);
 	if (argc >= 2 && std::string_view(argv[1]) == Melaphyre::Tests::ChildProcessFlag)
 		return RunTestChild(argc, argv);
 

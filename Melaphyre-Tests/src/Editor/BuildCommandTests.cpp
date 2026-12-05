@@ -5,7 +5,10 @@
 
 #include "Export/GameExporter.h"
 
+#include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
+
+#include <system_error>
 
 // build.export and build.run through the command registry: a project exported to a temporary folder,
 // verified headless and started again; the folder safety rules and the failure reports.
@@ -50,17 +53,28 @@ TEST_SUITE("Editor")
 		CHECK(report["outputDir"] == PathText(target));
 		CHECK(FileSystem::Exists(target / GameExporter::MarkerFileName));
 		CHECK(FileSystem::Exists(target / "Game" / "Assets" / "Scenes" / "Main.scene"));
+		CHECK(report["identity"] == std::string(GetBuildInfo().Identity));
 		REQUIRE(report["verification"].is_object());
-		CHECK(report["verification"]["passed"] == true);
-		CHECK(report["verification"]["frames"] == 10);
+		const Json& verification = report["verification"];
+		CHECK(verification["passed"] == true);
+		CHECK(verification["frames"] == 10);
+		// Evidence that the game ran: its report and its log.
+		CHECK(verification["framesRun"] == 10);
+		CHECK(verification["problems"].empty());
+		CHECK(verification["report"]["game"] == fixture.Call("project.info")["name"]);
+		CHECK(verification["report"]["startScene"]["loaded"] == true);
+		CHECK(LogContains(verification["log"], "Starting scene 'Main'"));
 		CHECK(report["sizeBytes"].get<uint64_t>() > 0);
 
-		// build.run defaults to that export.
+		// build.run defaults to that export and returns the game's log as well as its output.
 		const Json run = fixture.Call("build.run", Json{ { "args", Json::array({ "--headless", "--frames", "3" }) }, { "wait", true }, { "timeoutSeconds", 300 } });
 		CHECK(run["executable"] == report["executable"]);
 		CHECK(run["exitCode"] == 0);
 		CHECK(run["timedOut"] == false);
 		CHECK(LogContains(run["output"], "Starting scene 'Main'"));
+		REQUIRE(run["log"].is_array());
+		CHECK(LogContains(run["log"], "Starting scene 'Main'"));
+		CHECK(LogContains(run["log"], "shut down after 3 frame(s)"));
 
 		// Exporting again into the marked folder works; clean empties it first.
 		Json again = ExportParams(target, 2);
@@ -94,6 +108,28 @@ TEST_SUITE("Editor")
 		const CommandError failed = fixture.Fail("build.export", ExportParams(output / "Faulty", 5), ErrorCode::BuildVerificationFailed);
 		CHECK(failed.Data["exitCode"] != 0);
 		CHECK(LogContains(failed.Data["log"], "deliberate fault"));
+		CHECK(LogContains(failed.Data["problems"], "1 script fault(s)"));
+		CHECK(failed.Data["report"]["scriptFaults"] == 1);
+		CHECK(failed.Message.find("1 script fault(s)") != std::string::npos);
+
+		// A runtime from other sources (this test executable as a fake runtime, TestUtils.h): BuildFailed
+		// with both identities and the rebuild command as the hint.
+		const std::filesystem::path foreign = output / "ForeignBuild";
+		REQUIRE(FileSystem::CreateDirectories(foreign / "Resources").IsOk());
+		std::error_code copyError;
+		std::filesystem::copy_file(Tests::GetExecutablePath(), foreign / GameExporter::GetRuntimeFileName(), copyError);
+		REQUIRE_MESSAGE(!copyError, copyError.message());
+		{
+			Tests::ScopedEnvironmentVariable fake(std::string(Tests::FakeRuntimeVariable), Tests::FakeRuntimeOther);
+			Json foreignParams = ExportParams(output / "Foreign");
+			foreignParams["runtimeDirectory"] = PathText(foreign);
+			const CommandError refused = fixture.Fail("build.export", foreignParams, ErrorCode::BuildFailed);
+			CHECK(refused.Message.find(std::string(GetBuildInfo().Identity)) != std::string::npos);
+			CHECK(refused.Message.find("0.0.1+0123456789ab") != std::string::npos);
+			CHECK(refused.Data["hint"] == "Rebuild the runtime: python Scripts/build.py --config Dist --target Melaphyre-Runtime");
+			CHECK(refused.Data["step"] == "validate");
+			CHECK_FALSE(FileSystem::Exists(output / "Foreign"));
+		}
 
 		fixture.Call("play.start", Json{ { "paused", true } });
 		fixture.Fail("build.export", ExportParams(output / "Playing"), ErrorCode::WrongPlayMode);

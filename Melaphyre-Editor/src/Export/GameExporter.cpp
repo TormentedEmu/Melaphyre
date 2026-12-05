@@ -2,6 +2,7 @@
 
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
+#include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Platform.h"
@@ -9,6 +10,7 @@
 #include "Melaphyre/Core/UUID.h"
 #include "Melaphyre/Core/Version.h"
 #include "Melaphyre/Debug/Instrumentor.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Plugins/PluginBuilder.h"
 #include "Melaphyre/Project/Project.h"
 
@@ -16,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <system_error>
 
 namespace Melaphyre {
@@ -26,6 +29,11 @@ namespace Melaphyre {
 		constexpr std::string_view EditorResourcesFolderName = "Editor";
 		constexpr std::string_view DotNetFolderName = "DotNet";
 		constexpr std::string_view PluginBuildConfiguration = "Release";
+		// Marker version 2 adds the runtime's build identity.
+		constexpr int MarkerFileVersion = 2;
+		// `--version` prints and exits; a runtime that hangs is not one we can ship.
+		constexpr std::chrono::seconds VersionQueryTimeout{ 60 };
+		constexpr std::string_view LogFileOption = "--log-file";
 		// What a game needs of the engine's DotNet folder (not the .pdb, the XML docs or the dev config).
 		constexpr std::array<std::string_view, 3> DotNetFiles = { "Melaphyre.ScriptCore.dll", "Melaphyre.ScriptCore.runtimeconfig.json", "Melaphyre.ScriptCore.deps.json" };
 		// Folder names next to the executable, which the executable must not take (POSIX has no ".exe").
@@ -70,6 +78,31 @@ namespace Melaphyre {
 					break;
 				text.remove_prefix(end + 1);
 			}
+		}
+
+		void KeepLastLines(std::vector<std::string>& lines)
+		{
+			if (lines.size() > GameExporter::MaxLogLines)
+				lines.erase(lines.begin(), lines.end() - static_cast<std::ptrdiff_t>(GameExporter::MaxLogLines));
+		}
+
+		// The log file a run's arguments name (--log-file PATH or --log-file=PATH), relative paths from
+		// the game's folder (its working directory).
+		std::optional<std::filesystem::path> FindLogFileArgument(const std::vector<std::string>& arguments, const std::filesystem::path& workingDirectory)
+		{
+			for (size_t i = 0; i < arguments.size(); i++)
+			{
+				std::string value;
+				if (arguments[i] == LogFileOption && i + 1 < arguments.size())
+					value = arguments[i + 1];
+				else if (arguments[i].starts_with(std::string(LogFileOption) + "="))
+					value = arguments[i].substr(LogFileOption.size() + 1);
+				else
+					continue;
+				const std::filesystem::path path = FileSystem::FromUTF8(value);
+				return path.has_root_path() ? path : workingDirectory / path;
+			}
+			return std::nullopt;
 		}
 
 		// True when `inner` is `outer` or lies below it (existing parts compared with
@@ -187,7 +220,7 @@ namespace Melaphyre {
 				return std::move(m_Report);
 			}
 		private:
-			Error Fail(ExportErrorKind kind, std::string message, const std::filesystem::path& path = {}, std::string log = {})
+			Error Fail(ExportErrorKind kind, std::string message, const std::filesystem::path& path = {}, std::string log = {}, std::string hint = {})
 			{
 				if (m_Failure)
 				{
@@ -195,6 +228,7 @@ namespace Melaphyre {
 					m_Failure->Step = std::string(m_Step);
 					m_Failure->Path = path;
 					m_Failure->Log = std::move(log);
+					m_Failure->Hint = std::move(hint);
 				}
 				return Error("{}", message);
 			}
@@ -247,6 +281,8 @@ namespace Melaphyre {
 					return Fail(ExportErrorKind::BuildFailed, fmt::format("'{}' holds no {} folder: build the runtime first", m_Runtime, ResourcesFolderName), m_Runtime);
 				if (IsWithin(m_Runtime, m_Output))
 					return Fail(ExportErrorKind::NotAllowed, fmt::format("the output folder '{}' contains the engine build '{}'", m_Output, m_Runtime), m_Output);
+				if (Result<void> identity = CheckRuntimeIdentity(); identity.IsError())
+					return identity;
 
 				if (Result<std::vector<PluginProject>> plugins = PluginBuilder::Discover(m_Project.GetPluginsDirectory()); plugins.IsOk())
 					m_Plugins = std::move(*plugins);
@@ -254,6 +290,36 @@ namespace Melaphyre {
 					return Fail(ExportErrorKind::IoError, plugins.GetError(), m_Project.GetPluginsDirectory());
 				if (!m_Plugins.empty() && !FileSystem::Exists(m_Runtime / DotNetFolderName / DotNetFiles[0]))
 					return Fail(ExportErrorKind::BuildFailed, fmt::format("the project has C# plugins, but the engine build '{}' has no C# plugin support ({}/{} is missing)", m_Runtime, DotNetFolderName, DotNetFiles[0]), m_Runtime);
+				return {};
+			}
+
+			// The runtime must be built from the editor's sources: a stale or foreign build would ship (and
+			// verify) something else than what the editor runs.
+			Result<void> CheckRuntimeIdentity()
+			{
+				const std::filesystem::path runtime = m_Runtime / GameExporter::GetRuntimeFileName();
+				const std::string_view configuration = ExportConfigurationToString(m_Options.Configuration);
+				const std::string rebuild = GameExporter::GetRebuildCommand(m_Options.Configuration);
+				const std::string hint = fmt::format("Rebuild the runtime: {}", rebuild);
+				Result<ReportedBuild> reported = GameExporter::QueryRuntimeBuild(runtime);
+				if (reported.IsError())
+				{
+					return Fail(ExportErrorKind::BuildFailed,
+						fmt::format("the {} runtime '{}' has no usable build identity ({}); it is older than this editor: rebuild it with '{}'", configuration, runtime, reported.GetError(), rebuild),
+						runtime, {}, hint);
+				}
+
+				const BuildInfo& editor = GetBuildInfo();
+				if (reported->Identity != editor.Identity)
+				{
+					return Fail(ExportErrorKind::BuildFailed,
+						fmt::format("the {} runtime '{}' was built from other sources than this editor (runtime {}, editor {}): rebuild it with '{}' (if the editor is the older build, rebuild and restart the editor too)",
+							configuration, runtime, reported->Identity, editor.Identity, rebuild),
+						runtime, {}, hint);
+				}
+				if (!editor.HasRevision())
+					MP_WARN("Export: this editor and the runtime were built without a source revision (git was unavailable): the runtime's identity {} matches only by version", editor.Identity);
+				m_Report.Identity = reported->Identity;
 				return {};
 			}
 
@@ -285,9 +351,10 @@ namespace Melaphyre {
 				// First, so a failed export can be cleaned by the next one.
 				YAML::Emitter marker;
 				marker << YAML::BeginMap;
-				marker << YAML::Key << "FileVersion" << YAML::Value << 1;
+				marker << YAML::Key << "FileVersion" << YAML::Value << MarkerFileVersion;
 				marker << YAML::Key << "Game" << YAML::Value << m_Project.GetSettings().Name;
 				marker << YAML::Key << "Engine" << YAML::Value << std::string(VersionString);
+				marker << YAML::Key << "Identity" << YAML::Value << m_Report.Identity;
 				marker << YAML::Key << "Configuration" << YAML::Value << std::string(ExportConfigurationToString(m_Options.Configuration));
 				marker << YAML::EndMap;
 				if (Result<void> written = FileSystem::WriteTextAtomic(m_Output / GameExporter::MarkerFileName, std::string(marker.c_str()) + "\n"); written.IsError())
@@ -473,16 +540,76 @@ namespace Melaphyre {
 				}
 			}
 
+			// A headless run that has to prove the game ran: an exit code of 0 is not enough (a runtime that
+			// predates the game player once "passed" without loading anything), so the game's own report
+			// must show it.
 			Result<ExportVerification> Verify()
 			{
 				ExportVerification verification;
 				verification.Frames = m_Options.VerifyFrames;
-				Result<GameRunResult> run = GameExporter::RunGame(m_Report.Executable, { "--headless", "--frames", std::to_string(m_Options.VerifyFrames) }, m_Options.VerifyTimeout);
+				ScratchDirectory scratch;
+				Result<std::filesystem::path> directory = scratch.Get();
+				if (directory.IsError())
+					return Fail(ExportErrorKind::IoError, fmt::format("cannot verify the game: {}", directory.GetError()));
+				const std::filesystem::path reportFile = *directory / "VerificationReport.json";
+
+				GameRunOptions options;
+				options.Timeout = m_Options.VerifyTimeout;
+				const std::vector<std::string> arguments = { "--headless", "--frames", std::to_string(m_Options.VerifyFrames), "--verify-report", FileSystem::ToUTF8(reportFile) };
+				Result<GameRunResult> run = GameExporter::RunGame(m_Report.Executable, arguments, options);
 				if (run.IsError())
 					return Fail(ExportErrorKind::IoError, fmt::format("the exported game could not be started: {}", run.GetError()), m_Report.Executable);
 				verification.Run = std::move(*run);
-				verification.Passed = verification.Run.ExitCode == 0 && !verification.Run.TimedOut;
+
+				std::vector<std::string>& problems = verification.Problems;
+				if (verification.Run.TimedOut)
+					problems.push_back(fmt::format("the game did not finish within {} s", m_Options.VerifyTimeout.count()));
+				else if (verification.Run.ExitCode != 0)
+					problems.push_back(fmt::format("the game exited with code {}", verification.Run.ExitCode));
+
+				if (!FileSystem::Exists(reportFile))
+				{
+					problems.push_back(fmt::format("the game wrote no verification report: it did not start, crashed, or its runtime predates --verify-report (rebuild it with '{}')", GameExporter::GetRebuildCommand(m_Options.Configuration)));
+				}
+				else
+				{
+					Result<std::string> text = FileSystem::ReadText(reportFile);
+					Result<VerificationReport> report = text.IsOk() ? ParseVerificationReport(*text) : Result<VerificationReport>(Error(text.GetError()));
+					if (report.IsError())
+					{
+						problems.push_back(fmt::format("the verification report is incomplete: {}", report.GetError()));
+					}
+					else
+					{
+						CheckReport(*report, problems);
+						verification.Report = std::move(*report);
+					}
+				}
+				verification.Passed = problems.empty();
 				return verification;
+			}
+
+			void CheckReport(const VerificationReport& report, std::vector<std::string>& problems) const
+			{
+				if (report.Build.Identity != m_Report.Identity)
+					problems.push_back(fmt::format("the game ran another build (identity {}, exported {})", report.Build.Identity, m_Report.Identity));
+				if (report.Game != m_Project.GetSettings().Name)
+					problems.push_back(fmt::format("the game reported '{}', not '{}'", report.Game, m_Project.GetSettings().Name));
+				if (!report.StartSceneLoaded)
+					problems.push_back(report.StartScene.empty() ? std::string("no start scene ran (the project names none)") : fmt::format("the start scene '{}' did not load", report.StartScene));
+				if (report.Frames < m_Options.VerifyFrames)
+				{
+					const std::string quit = report.QuitRequested ? fmt::format(": it called Application.Quit({})", report.QuitExitCode) : std::string();
+					problems.push_back(fmt::format("the game ran {} of {} frames{}", report.Frames, m_Options.VerifyFrames, quit));
+				}
+				if (report.ScriptFaults > 0)
+					problems.push_back(fmt::format("{} script fault(s) (see the log)", report.ScriptFaults));
+				if (report.EngineErrors > 0)
+					problems.push_back(fmt::format("{} engine error(s) (see the log)", report.EngineErrors));
+				if (report.RuntimeFailures > 0)
+					problems.push_back(fmt::format("{} runtime failure(s) (see the log)", report.RuntimeFailures));
+				if (report.ValidationMessages > 0)
+					problems.push_back(fmt::format("{} graphics validation message(s)", report.ValidationMessages));
 			}
 		private:
 			const Project& m_Project;
@@ -557,7 +684,30 @@ namespace Melaphyre {
 			if (directory.filename() == name && FileSystem::Exists(directory / GetRuntimeFileName()))
 				return directory;
 		}
-		return Error("the {0} runtime is not built (looked in '{1}'): build it with 'python Scripts/build.py --config {0} --target Melaphyre-Runtime'", name, candidate);
+		return Error("the {} runtime is not built (looked in '{}'): build it with '{}'", name, candidate, GetRebuildCommand(configuration));
+	}
+
+	std::string GameExporter::GetRebuildCommand(ExportConfiguration configuration)
+	{
+		return fmt::format("python Scripts/build.py --config {} --target Melaphyre-Runtime", ExportConfigurationToString(configuration));
+	}
+
+	Result<ReportedBuild> GameExporter::QueryRuntimeBuild(const std::filesystem::path& runtime)
+	{
+		if (!FileSystem::Exists(runtime))
+			return Error("'{}' does not exist", runtime);
+		Result<ProcessResult> process = Process::Run(runtime, { "--version" }, runtime.parent_path(), std::chrono::duration_cast<std::chrono::milliseconds>(VersionQueryTimeout));
+		if (process.IsError())
+			return Error("it could not be started: {}", process.GetError());
+		if (process->TimedOut)
+			return Error("'--version' did not finish within {} s", VersionQueryTimeout.count());
+		if (process->ExitCode != 0)
+		{
+			std::vector<std::string> lines;
+			AppendLines(process->StdErr, lines);
+			return Error("'--version' failed with exit code {}{}{}", process->ExitCode, lines.empty() ? "" : ": ", lines.empty() ? std::string() : lines.front());
+		}
+		return ParseVersionOutput(process->StdOut);
 	}
 
 	std::string GameExporter::GetRuntimeFileName()
@@ -596,22 +746,84 @@ namespace Melaphyre {
 		return name;
 	}
 
-	Result<GameRunResult> GameExporter::RunGame(const std::filesystem::path& executable, const std::vector<std::string>& arguments, std::chrono::seconds timeout)
+	Result<GameRunResult> GameExporter::RunGame(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const GameRunOptions& options)
 	{
 		if (!FileSystem::Exists(executable))
 			return Error("'{}' does not exist", executable);
-		Result<ProcessResult> process = Process::Run(executable, arguments, executable.parent_path(), timeout);
+
+		// The game's log is the only output a Dist game has: capture it in a file of our own, unless the
+		// caller named one.
+		std::vector<std::string> runArguments = arguments;
+		ScratchDirectory scratch;
+		std::optional<std::filesystem::path> logFile;
+		if (options.CaptureLog)
+		{
+			logFile = FindLogFileArgument(arguments, executable.parent_path());
+			if (!logFile)
+			{
+				Result<std::filesystem::path> directory = scratch.Get();
+				if (directory.IsError())
+					return Error("cannot capture the game's log: {}", directory.GetError());
+				logFile = *directory / "Game.log";
+				runArguments.insert(runArguments.end(), { std::string(LogFileOption), FileSystem::ToUTF8(*logFile) });
+			}
+		}
+
+		Result<ProcessResult> process = Process::Run(executable, runArguments, executable.parent_path(), options.Timeout);
 		if (process.IsError())
 			return Error(process.GetError());
 
 		GameRunResult result;
 		result.ExitCode = process->ExitCode;
 		result.TimedOut = process->TimedOut;
-		AppendLines(process->StdOut, result.Log);
-		AppendLines(process->StdErr, result.Log);
-		if (result.Log.size() > MaxLogLines)
-			result.Log.erase(result.Log.begin(), result.Log.end() - static_cast<std::ptrdiff_t>(MaxLogLines));
+		AppendLines(process->StdOut, result.Output);
+		AppendLines(process->StdErr, result.Output);
+		KeepLastLines(result.Output);
+		if (logFile)
+		{
+			// A game that never started writes no log: an empty one, not an error.
+			std::vector<std::string> log;
+			if (Result<std::string> text = FileSystem::ReadText(*logFile); text.IsOk())
+				AppendLines(*text, log);
+			KeepLastLines(log);
+			result.Log = std::move(log);
+		}
 		return result;
+	}
+
+	std::optional<std::filesystem::path> GameExporter::GetLogFile(const std::filesystem::path& executable, const std::vector<std::string>& arguments)
+	{
+		if (std::optional<std::filesystem::path> given = FindLogFileArgument(arguments, executable.parent_path()))
+			return given;
+		return Log::GetDefaultFilePath(FileSystem::ToUTF8(executable.stem()));
+	}
+
+	Result<ExportMarker> GameExporter::ReadMarker(const std::filesystem::path& directory)
+	{
+		const std::filesystem::path file = directory / MarkerFileName;
+		Result<std::string> text = FileSystem::ReadText(file);
+		if (text.IsError())
+			return Error(text.GetError());
+		try
+		{
+			const YAML::Node root = YAML::Load(*text);
+			if (!root.IsMap())
+				return Error("'{}' is not an export marker", file);
+			ExportMarker marker;
+			auto read = [&root](const char* key) {
+				const YAML::Node node = root[key];
+				return node && node.IsScalar() ? node.as<std::string>() : std::string();
+			};
+			marker.Game = read("Game");
+			marker.Engine = read("Engine");
+			marker.Identity = read("Identity");
+			marker.Configuration = read("Configuration");
+			return marker;
+		}
+		catch (const YAML::Exception& error)
+		{
+			return Error("'{}' could not be read: {}", file, error.what());
+		}
 	}
 
 }

@@ -34,6 +34,7 @@ namespace Melaphyre {
 			std::optional<std::filesystem::path> PrefsFile;
 			Scope<ScriptDefinitionCache> Definitions;
 			uint32_t RunningSystems = 0;
+			uint64_t Faults = 0;
 		};
 
 		ScriptEngineData& GetData()
@@ -296,6 +297,16 @@ namespace Melaphyre {
 		ScriptEngineData& data = GetData();
 		if (data.RunningSystems > 0)
 			data.RunningSystems--;
+	}
+
+	uint64_t ScriptEngine::GetFaultCount()
+	{
+		return GetData().Faults;
+	}
+
+	void ScriptEngine::OnInstanceFaulted()
+	{
+		GetData().Faults++;
 	}
 
 }

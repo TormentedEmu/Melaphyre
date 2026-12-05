@@ -69,6 +69,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${MP_OUTPUT_DIR}")
 
 include(MelaphyreSanitizers)
 include(MelaphyreTargets)
+include(MelaphyreBuildInfo)
 include(MelaphyreResources)
 include(MelaphyreDotNet)
 include(MelaphyreShaders)

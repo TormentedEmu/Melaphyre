@@ -143,6 +143,41 @@ namespace Melaphyre {
 		return text;
 	}
 
+	bool CommandLine::FindFlagEarly(int argc, const char* const* argv, std::string_view name)
+	{
+		for (int i = 1; i < argc; i++)
+		{
+			const std::string_view argument = argv[i];
+			if (argument == "--")
+				return false;
+			if (argument.starts_with("--") && argument.substr(2) == name)
+				return true;
+		}
+		return false;
+	}
+
+	std::optional<std::string> CommandLine::FindValueEarly(int argc, const char* const* argv, std::string_view name)
+	{
+		for (int i = 1; i < argc; i++)
+		{
+			const std::string_view argument = argv[i];
+			if (argument == "--")
+				return std::nullopt;
+			if (!argument.starts_with("--"))
+				continue;
+			const std::string_view body = argument.substr(2);
+			if (body == name)
+			{
+				if (i + 1 >= argc || std::string_view(argv[i + 1]).starts_with("--"))
+					return std::nullopt;
+				return std::string(argv[i + 1]);
+			}
+			if (body.size() > name.size() && body.starts_with(name) && body[name.size()] == '=')
+				return std::string(body.substr(name.size() + 1));
+		}
+		return std::nullopt;
+	}
+
 	const CommandLine::OptionDefinition* CommandLine::FindDefinition(std::string_view name) const
 	{
 		for (const OptionDefinition& definition : m_Definitions)

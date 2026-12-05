@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Melaphyre/Core/Result.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 
 #include <chrono>
 #include <cstdint>
@@ -58,14 +59,31 @@ namespace Melaphyre {
 	{
 		int ExitCode = -1;
 		bool TimedOut = false;
-		std::vector<std::string> Log; // its output lines (stdout, then stderr), the last MaxLogLines
+		std::vector<std::string> Output; // what it printed (stdout, then stderr), the last MaxLogLines; Dist games print nothing
+		// Its log (every message, in every configuration), the last MaxLogLines lines, when the run
+		// captured it (GameRunOptions::CaptureLog).
+		std::optional<std::vector<std::string>> Log;
 	};
 
+	struct GameRunOptions
+	{
+		std::chrono::seconds Timeout = std::chrono::seconds(300);
+		// Pass --log-file <temporary file> (unless the arguments name a log file themselves) and return
+		// the game's log in GameRunResult::Log. Games exported before --log-file existed reject it.
+		bool CaptureLog = true;
+	};
+
+	// The verification of an export: a headless run that has to prove the game ran.
 	struct ExportVerification
 	{
-		bool Passed = false; // exit code 0 within the timeout
-		uint32_t Frames = 0;
+		// The run exited with 0 in time, and its report (Melaphyre-Runtime --verify-report) is complete
+		// and shows the same build identity and game, a loaded start scene, every requested frame and
+		// no script faults, engine errors, runtime failures or validation messages.
+		bool Passed = false;
+		uint32_t Frames = 0; // requested
 		GameRunResult Run;
+		std::optional<VerificationReport> Report; // missing when the game wrote none (or an incomplete one)
+		std::vector<std::string> Problems;        // why it failed; empty when Passed
 	};
 
 	struct ExportReport
@@ -73,6 +91,7 @@ namespace Melaphyre {
 		std::filesystem::path Executable;
 		std::filesystem::path OutputDirectory;
 		ExportConfiguration Configuration = ExportConfiguration::Dist;
+		std::string Identity; // the build identity of the shipped runtime (the editor's own)
 		uint64_t SizeBytes = 0;
 		uint64_t FileCount = 0;
 		double DurationSeconds = 0.0;
@@ -100,6 +119,16 @@ namespace Melaphyre {
 		std::string Step;           // "validate", "prepare", "runtime", "resources", "project", "assets", "registry", "plugins"
 		std::filesystem::path Path; // the file or folder concerned, if any
 		std::string Log;            // build output (BuildFailed)
+		std::string Hint;           // what to do about it, when there is something specific (a rebuild command)
+	};
+
+	// What .melaphyre-export says about an export (GameExporter::ReadMarker).
+	struct ExportMarker
+	{
+		std::string Game;
+		std::string Engine;   // the engine version
+		std::string Identity; // the runtime's build identity; empty in exports made before build identities
+		std::string Configuration;
 	};
 
 	// Produces a standalone game (Docs/Architecture.md §4.16):
@@ -114,7 +143,9 @@ namespace Melaphyre {
 	//   ├─ Game/Library/Plugins/<P>/   C# plugins, built from source (Release)
 	//   └─ .melaphyre-export           the marker that allows Clean and re-exports
 	//
-	// then optionally runs it headless (verification). Main thread (it may scan the project's assets).
+	// The runtime must come from the same sources as the editor: its build identity (`--version`) must
+	// equal GetBuildInfo().Identity, or the export fails with BuildFailed before anything is written.
+	// Then optionally runs the game headless (verification). Main thread (it may scan the project's assets).
 	class GameExporter
 	{
 	public:
@@ -134,10 +165,21 @@ namespace Melaphyre {
 		// The game's executable file name: the game name made safe for every file system ("Game" when
 		// nothing is left; never a name of the export's own folders), with ".exe" on Windows.
 		static std::string GetExecutableName(std::string_view gameName);
+		// The command that rebuilds the runtime of a configuration, for messages.
+		static std::string GetRebuildCommand(ExportConfiguration configuration);
+		// The build identity of a runtime executable: runs it with --version. An error when it cannot run
+		// or reports none (a runtime from before build identities).
+		static Result<ReportedBuild> QueryRuntimeBuild(const std::filesystem::path& runtime);
 
-		// Runs an exported game (verification, build.run) in its folder and collects its output. Failing
-		// to start it is an error; a non-zero exit code or a timeout is a result.
-		static Result<GameRunResult> RunGame(const std::filesystem::path& executable, const std::vector<std::string>& arguments, std::chrono::seconds timeout);
+		// Runs an exported game (verification, build.run) in its folder and collects its output (and its
+		// log with CaptureLog). Failing to start it is an error; a non-zero exit code or a timeout is a
+		// result.
+		static Result<GameRunResult> RunGame(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const GameRunOptions& options = {});
+		// Reads the .melaphyre-export marker of an export folder.
+		static Result<ExportMarker> ReadMarker(const std::filesystem::path& directory);
+		// The file a game started with `arguments` logs to: the --log-file it is given (relative to its
+		// folder), else <user log directory>/<executable name>.log. Empty without a user log directory.
+		static std::optional<std::filesystem::path> GetLogFile(const std::filesystem::path& executable, const std::vector<std::string>& arguments);
 	};
 
 }

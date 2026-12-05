@@ -84,6 +84,19 @@ run from anywhere.
 - No Vulkan library is linked: the loader is opened at run time (`Platform/Vulkan/VulkanLoader`),
   so every executable starts on machines without Vulkan. `Vulkan-Headers` carries
   `VK_NO_PROTOTYPES` and `VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1` for NVRHI and the engine alike.
+- Build identity: every build runs `cmake/GenerateBuildInfo.cmake` (target `Melaphyre-BuildInfo`,
+  `cmake/MelaphyreBuildInfo.cmake`), which writes `generated/<Config>/Melaphyre/Core/BuildIdentity.h`
+  only when the identity changed (an unchanged identity rebuilds nothing; a changed one recompiles
+  `Core/BuildInfo.cpp` and relinks). Identity = `<version>+<commit, 12 digits>`, plus
+  `.dirty.<12 digits of a SHA-256>` of the uncommitted changes (tracked diff and untracked files with
+  their contents) under the folders the editor and runtime are built from (`CMakeLists.txt`,
+  `CMakePresets.json`, `cmake/`, `Melaphyre/`, `Melaphyre-Editor/`, `Melaphyre-Runtime/`,
+  `Melaphyre-ScriptCore/`; docs, projects, tests and scripts do not count). The configuration is not
+  part of it: a Debug editor and a Dist runtime from the same sources match. Without git (not found
+  at configure time, or not a git checkout) the identity is `<version>+unknown`: such builds match
+  each other by version only, and the exporter warns. `GetBuildInfo()` (`Core/BuildInfo.h`) exposes
+  it; every executable logs it at start (`Melaphyre <identity> (<Config>)`), `editor.info` returns it
+  and `Melaphyre-Runtime --version` prints it as one JSON line.
 - Shaders: `cmake/MelaphyreShaders.cmake` finds the Vulkan SDK's `dxc` (configuration fails with
   instructions when it is missing; `-DMP_DXC_EXECUTABLE=` overrides) and compiles every manifest
   entry at build time (`MP_SHADER_DEBUG_INFO=ON`: `-Od -Zi` for RenderDoc). C++20 module scanning
@@ -126,9 +139,14 @@ Hazel's structure, adapted:
 - `Assert.h`: `MP_CORE_ASSERT(cond, ...)`, `MP_ASSERT(...)` (debug break + log, compiled out in
   Dist), `MP_CORE_VERIFY(cond, ...)` (always evaluated, asserts only outside Dist).
 - `Log.h`: spdlog-backed `MP_CORE_TRACE/INFO/WARN/ERROR/CRITICAL` (engine) and
-  `MP_TRACE/...` (client). Sinks: colored console, rotating file in the user log directory,
-  and an in-memory ring buffer (`LogBuffer`) the editor console and the RPC `log.*` commands
-  read. `fmt::formatter` specializations for glm vectors/quaternions/matrices and `UUID`.
+  `MP_TRACE/...` (client). Sinks: colored console (not in Dist), rotating file in the user log
+  directory, and an in-memory ring buffer (`LogBuffer`) the editor console and the RPC `log.*`
+  commands read. The file is `<user log directory>/<executable name>.log` — Windows
+  `%LOCALAPPDATA%\Melaphyre\Logs`, Linux `$XDG_STATE_HOME/Melaphyre/Logs` (default
+  `~/.local/state/Melaphyre/Logs`), macOS `~/Library/Logs/Melaphyre` — with the previous runs kept as
+  `<name>.1.log`, `<name>.2.log`, ...; `--log-file <path>` (every application, applied by
+  `ApplicationMain` before anything logs) writes this exact file instead, emptied first, and a path
+  that cannot be opened is a command-line error. `--help` and `--version` runs log nowhere. `fmt::formatter` specializations for glm vectors/quaternions/matrices and `UUID`.
 - `Application`: `ApplicationSpecification { Name, WorkingDirectory, CommandLineArgs,
   Headless, WindowWidth/Height, WindowResizable, WindowFullscreen, FrameLimit, FixedFrameTime }`,
   `LayerStack`, main loop, `SubmitToMainThread`, `Close()`, `DetachAllLayers()`. `Headless = true`
@@ -927,7 +945,9 @@ the tests share it; the UI only runs in the windowed editor.
   fullscreen, resizable, VSync), loads `StartScene` (`--scene <path>` overrides it), starts it and
   renders it with a `SceneRenderer` (offscreen when headless, with graphics when a GPU exists). No
   editor code is linked; `--demo-scene` shows the renderer's demo scene without a game. The log goes
-  to the console and to `<user log directory>/<executable name>.log`.
+  to the console (not in Dist builds) and to `<user log directory>/<executable name>.log` (§4.1), or
+  to `--log-file <path>`. `--version` prints the build identity as one JSON line
+  (`{"product", "version", "commit", "dirty", "identity", "configuration"}`) and exits.
 - `RuntimeLayer` implements every `ScriptEngine` host service: `Application.Quit(exitCode)` closes
   after the frame with that exit code (0–255), `Screen` reports the window size (screen coordinates,
   like `Input.mousePosition`; headless: the render size), cursor requests set the window's cursor
@@ -940,7 +960,12 @@ the tests share it; the UI only runs in the windowed editor.
   failures exits with at least 1 (`Application.Quit`'s code otherwise); a game that cannot start
   exits 1, a bad command line 2. Layers may set the exit code in `OnDetach` (scenes stop there, so
   faults in `OnDestroy` count): `ApplicationMain` reads it after `DetachAllLayers()`.
-- Automated runs: `--headless --frames N` runs N frames (export verification). `--test` gives every
+- Automated runs: `--headless --frames N` runs N frames (export verification). `--verify-report
+  <path>` writes, when the run ends, what it proved as JSON (`Engine/VerificationReport.h`, file
+  version 1): `build` (as `--version`), `game`, `startScene { reference, loaded, name }`, `frames` run
+  with a running scene, `requestedFrames`, `scriptFaults` (`ScriptEngine::GetFaultCount`),
+  `engineErrors`, `runtimeFailures`, `validation { enabled, messages }`, `quit { requested, exitCode }`
+  and `exitCode`; a report that cannot be written fails the run. `--test` gives every
   frame the project's fixed timestep (`ApplicationSpecification::FixedFrameTime`), seeds
   `math.random` with 1, isolates `Prefs` in a temporary file and runs until the game calls
   `Application.Quit(failures)`: exit code = reported failures + counted failures + 1 if the run ended
@@ -964,7 +989,17 @@ the tests share it; the UI only runs in the windowed editor.
   (from the editor's open `EditorAssetManager`, else a scan of its own), build every C# plugin
   (Release, intermediates in a temporary folder) into `Game/Library/Plugins/<Name>/` and copy
   `DotNet/` (ScriptCore, runtime config, deps) when there are plugins, then verify by running the
-  game headless for `VerifyFrames` frames (`RunGame`: exit code and output lines).
+  game headless for `VerifyFrames` frames. Validation first refuses (BuildFailed, nothing written) a
+  runtime whose build identity (`QueryRuntimeBuild`: `--version`) is not the editor's
+  `GetBuildInfo().Identity`, naming both and `GetRebuildCommand` (`python Scripts/build.py --config
+  <Config> --target Melaphyre-Runtime`); the marker records the identity. Verification
+  (`--verify-report`, `--log-file` in a temporary folder) passes only with exit code 0 and a complete
+  report: same identity and game, start scene loaded, every requested frame, no script faults, engine
+  errors, runtime failures or validation messages; anything else is listed in
+  `ExportVerification::Problems`, so a runtime that exits 0 without loading the game (or predates the
+  option) fails. `RunGame` returns the game's printed output and, with `CaptureLog`, its log file
+  (`GameRunResult::Log`): Dist games print nothing, so the log is the evidence `build.export` and
+  `build.run` return.
 
 ## 5. File formats
 

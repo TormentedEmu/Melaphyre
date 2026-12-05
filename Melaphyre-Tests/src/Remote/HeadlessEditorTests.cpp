@@ -4,8 +4,10 @@
 
 #include "Remote/SessionFile.h"
 
+#include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 
 #include <thread>
 
@@ -264,5 +266,26 @@ TEST_SUITE("Remote")
 		INFO(result->StdOut << result->StdErr);
 		CHECK(result->ExitCode == 0);
 		CHECK(result->StdOut.find(", 3 worker threads)") != std::string::npos);
+	}
+
+	TEST_CASE("Remote: the editor prints its build identity and logs to --log-file")
+	{
+		Result<ProcessResult> version = Process::Run(Tests::GetEditorExecutable(), { "--version" }, {}, RunTimeout);
+		REQUIRE(version.IsOk());
+		CHECK(version->ExitCode == 0);
+		Result<ReportedBuild> build = ParseVersionOutput(version->StdOut);
+		REQUIRE_MESSAGE(build.IsOk(), version->StdOut);
+		CHECK(build->Identity == GetBuildInfo().Identity);
+		CHECK(version->StdOut.find("\"product\":\"Melaphyre-Editor\"") != std::string::npos);
+
+		Tests::TemporaryDirectory directory("MelaphyreEditorLog");
+		const std::filesystem::path log = directory / "editor.log";
+		Result<ProcessResult> run = Process::Run(Tests::GetEditorExecutable(), { "--new-project", (directory / "Game").generic_string(), "--template", "Empty", "--headless", "--no-gpu", "--frames", "1", "--log-file", log.generic_string() }, {}, RunTimeout);
+		REQUIRE(run.IsOk());
+		INFO(run->StdOut << run->StdErr);
+		CHECK(run->ExitCode == 0);
+		const std::string text = FileSystem::ReadText(log).ValueOr(std::string());
+		CHECK(text.find(fmt::format("Melaphyre {}", GetBuildInfo().Identity)) != std::string::npos);
+		CHECK(text.find("Editor started (headless)") != std::string::npos);
 	}
 }

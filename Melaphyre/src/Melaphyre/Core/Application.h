@@ -191,10 +191,19 @@ namespace Melaphyre {
 	// code (read after the layers detached).
 	int ApplicationMain(int argc, char** argv);
 
-	// Parses the command line of a standard application. Declares --headless and --frames <N> in
-	// addition to the options already declared on `commandLine`, and applies them to
-	// `specification`. Returns std::nullopt to go on, or the exit code to return right away: 0
-	// after printing the help text for --help, 2 after reporting invalid arguments.
+	// --log-file <PATH>: the log goes to PATH (emptied first, never rotated) instead of
+	// <user log directory>/<executable name>.log. ApplicationMain() applies it before anything logs.
+	inline constexpr std::string_view LogFileOptionName = "log-file";
+
+	// --help or --version: the run only prints, so ApplicationMain() logs neither to the console nor to a
+	// file (the output stays parseable and the log files of real runs are not rotated away).
+	bool IsInformationalCommandLine(int argc, const char* const* argv);
+
+	// Parses the command line of a standard application. Declares --headless, --frames <N> and
+	// --log-file <PATH> in addition to the options already declared on `commandLine`, and applies them
+	// to `specification`. Returns std::nullopt to go on, or the exit code to return right away: 0
+	// after printing the help text for --help, 2 after reporting invalid arguments (also a log file
+	// that could not be opened).
 	std::optional<int> ParseApplicationCommandLine(CommandLine& commandLine, const ApplicationCommandLineArgs& args, ApplicationSpecification& specification);
 
 }

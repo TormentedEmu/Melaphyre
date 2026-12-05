@@ -534,3 +534,10 @@ changes.
 - **Harness clicks are timed**: two presses at the same point within 0.30 s (18 frames at 60 Hz) are a
   double-click (a drag field turns into text input), and a new auto-sized window moves after its first
   frame; wait between presses and read rectangles a frame after a window appears.
+- **An exit code of 0 proves nothing**: `build.export` once "verified" a stale Dist runtime that predated
+  the game player (300 empty frames, no game loaded, `passed: true`). Exports now refuse a runtime whose
+  build identity (`--version`) is not the editor's, and verification needs the game's own report
+  (`--verify-report`: start scene loaded, every frame run). Never accept a child process's exit code as
+  the only evidence that it did its job.
+- **Windows text-mode stdout writes `\r\n`**: a child's `"...\n"` arrives as `"...\r\n"`; trim line ends
+  before comparing process output.

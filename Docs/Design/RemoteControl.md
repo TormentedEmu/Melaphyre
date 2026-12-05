@@ -315,8 +315,8 @@ Messages name the failing thing; hints say what to do next (agents use them to s
 | 1304 | PathOutsideProject | path escapes the project or targets `Library/` | `path` |
 | 1401 | LuaError | Lua syntax/runtime error | `message`, `chunk`, `line`, `traceback` |
 | 1402 | LuaTimeout | Lua exceeded `timeoutMs` | `timeoutMs` |
-| 1501 | BuildFailed | export step failed | `step`, `detail`, `log` |
-| 1502 | BuildVerificationFailed | exported game failed its headless run | `exitCode`, `log` |
+| 1501 | BuildFailed | export step failed; runtime not built from the editor's sources (both build identities and the rebuild command in the message, the command in `hint`) | `step`, `detail`, `log`, `hint` |
+| 1502 | BuildVerificationFailed | exported game failed its headless run or did not prove it ran | `problems`, `report`, `log`, `output`, `exitCode`, `framesRun` |
 | 1601 | NetworkError | DNS/TLS/connection failure or offline | `url`, `detail` |
 | 1602 | HttpError | non-2xx HTTP status | `url`, `status` |
 | 1603 | IntegrityError | download size or MD5 mismatch | `expected`, `actual` |
@@ -583,13 +583,23 @@ task worker; the image is flipped in our code, never with the global
 
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
-| `build.export` | `outputDir: string`, `configuration?: "Dist"\|"Release" = "Dist"`, `clean?: boolean = false`, `verify?: boolean = true`, `verifyFrames?: integer[1..10000] = 120` | `{ executable, outputDir, sizeBytes, durationSeconds, verification: { passed, exitCode, frames, log: string[] } \| null }` | A X E | BuildFailed, BuildVerificationFailed, IoError, NotAllowed, Cancelled |
-| `build.run` | `executable?: string` (default: last export), `args?: string[]`, `wait?: boolean = false`, `timeoutSeconds?: number[1..3600] = 300` | `{ pid, exitCode?, output?: string[] }` | A \* | NotFound, IoError, Timeout |
+| `build.export` | `outputDir: string`, `configuration?: "Dist"\|"Release" = "Dist"`, `clean?: boolean = false`, `verify?: boolean = true`, `verifyFrames?: integer[1..10000] = 120` | `{ executable, outputDir, sizeBytes, durationSeconds, configuration, identity, verification: { passed, exitCode, frames, framesRun, timedOut, problems: string[], report, log: string[], output: string[] } \| null }` | A X E | BuildFailed, BuildVerificationFailed, IoError, NotAllowed, Cancelled |
+| `build.run` | `executable?: string` (default: last export), `args?: string[]`, `wait?: boolean = false`, `timeoutSeconds?: number[1..3600] = 300` | `{ pid, logFile }` detached; `{ exitCode, timedOut, log: string[] \| null, output: string[] }` with `wait` | A \* | NotFound, IoError, Timeout |
 
 Safety: `outputDir` must not be inside the project; `clean: true` only deletes a folder that
 contains the marker file `.melaphyre-export` written by a previous export (never an arbitrary
 folder); a non-empty folder without the marker is `NotAllowed`. Implementation follows
 Architecture §4.16.
+
+Proof, not exit codes: the runtime must report the editor's own build identity
+(`Melaphyre-Runtime --version`) or the export fails with `BuildFailed` before writing anything (the
+message names both identities and `python Scripts/build.py --config <Config> --target
+Melaphyre-Runtime`). Verification runs `<game> --headless --frames N --verify-report <file>
+--log-file <file>`; it passes only with exit code 0 and a complete report showing the same identity
+and game, the start scene loaded, N frames run and no script faults, engine errors, runtime failures
+or validation messages. A missing report (a crash, a runtime from before the option) fails it.
+`verification.log` is the game's log (Dist games log only to a file); `build.run` with `wait`
+captures it the same way, detached runs name the file in `logFile`.
 
 ### 5.15 `hdri` (Poly Haven)
 

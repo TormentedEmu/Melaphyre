@@ -3,10 +3,12 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/SceneAsset.h"
 #include "Melaphyre/Core/Application.h"
+#include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Debug/Instrumentor.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Renderer/DemoScene.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
@@ -96,6 +98,7 @@ namespace Melaphyre {
 			reference = FileSystem::ToUTF8(project->GetSettings().StartScene);
 			std::replace(reference.begin(), reference.end(), '\\', '/');
 		}
+		m_StartSceneReference = reference;
 		if (reference.empty())
 		{
 			ReportFailure("The project has no start scene: set StartScene in the project file or pass --scene <path>");
@@ -118,6 +121,8 @@ namespace Melaphyre {
 			return;
 		}
 		StartScene(std::move(*scene));
+		m_StartSceneLoaded = true;
+		m_StartSceneName = m_Scene->GetName();
 	}
 
 	void RuntimeLayer::OnDetach()
@@ -144,9 +149,14 @@ namespace Melaphyre {
 		if (m_Scene)
 		{
 			if (m_Scene->IsRunning())
+			{
 				m_Scene->OnUpdateRuntime(timestep);
+				m_SceneFrames++;
+			}
 			else
+			{
 				m_Scene->OnUpdateEditor(timestep);
+			}
 		}
 		// The safe point for Scene.Load: the old scene has finished its frame.
 		SwitchToPendingScene();
@@ -442,9 +452,46 @@ namespace Melaphyre {
 
 		// POSIX keeps 8 bits of an exit status: a count of 256 must not read as success.
 		Application& application = Application::Get();
-		const int code = static_cast<int>(std::min<uint64_t>(exitCode, MaxQuitExitCode));
-		application.SetExitCode(std::max(application.GetExitCode(), code));
+		int code = std::max(application.GetExitCode(), static_cast<int>(std::min<uint64_t>(exitCode, MaxQuitExitCode)));
+		// A verification run without its report proves nothing: it fails.
+		if (m_Specification.VerifyReportFile && !WriteReportFile(code))
+			code = std::max(code, 1);
+		application.SetExitCode(code);
 		m_Started = false;
+	}
+
+	bool RuntimeLayer::WriteReportFile(int exitCode) const
+	{
+		VerificationReport report;
+		report.Build = ReportedBuild::FromBuildInfo(GetBuildInfo());
+		if (const Ref<Project>& project = Project::GetActive())
+			report.Game = project->GetSettings().Name;
+		report.StartScene = m_StartSceneReference;
+		report.StartSceneLoaded = m_StartSceneLoaded;
+		report.StartSceneName = m_StartSceneName;
+		report.Frames = m_SceneFrames;
+		report.RequestedFrames = m_Specification.RequestedFrames;
+		report.ScriptFaults = ScriptEngine::GetFaultCount();
+		report.EngineErrors = m_EngineErrors;
+		report.RuntimeFailures = m_Failures;
+		if (GraphicsDevice::Exists())
+		{
+			const GraphicsDevice& device = GraphicsDevice::Get();
+			report.ValidationEnabled = device.GetInfo().ValidationEnabled;
+			report.ValidationMessages = device.GetValidationStats().GetTotal();
+		}
+		report.QuitRequested = m_QuitRequested;
+		report.QuitExitCode = m_QuitExitCode;
+		report.ExitCode = exitCode;
+
+		const std::filesystem::path& file = *m_Specification.VerifyReportFile;
+		if (Result<void> written = FileSystem::WriteTextAtomic(file, WriteVerificationReport(report)); written.IsError())
+		{
+			MP_ERROR("The verification report could not be written: {}", written.GetError());
+			return false;
+		}
+		MP_INFO("Verification report written to '{}' ({} frames, start scene {})", file, report.Frames, m_StartSceneLoaded ? fmt::format("'{}' loaded", m_StartSceneName) : std::string("not loaded"));
+		return true;
 	}
 
 }

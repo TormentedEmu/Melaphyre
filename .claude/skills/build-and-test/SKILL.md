@@ -150,9 +150,14 @@ python Scripts/format.py --changed    # only files changed versus main (plus unt
   `.cpp(line)` of our own file in the "see reference to" notes.
 - doctest prints `file(line): ERROR: CHECK(...) is NOT correct!` plus `values:`. Re-run one case
   with `--test-case="exact name"`.
-- Logs: tests log only into the in-memory buffer; the editor and runtime log to the console and to
-  `%LOCALAPPDATA%/Melaphyre/Logs/<App>.log` (Windows), `~/.local/state/Melaphyre/Logs` (Linux),
-  `~/Library/Logs/Melaphyre` (macOS).
+- Logs: tests log only into the in-memory buffer; the editor and runtime log to the console (not
+  Dist) and to `%LOCALAPPDATA%/Melaphyre/Logs/<App>.log` (Windows), `$XDG_STATE_HOME/Melaphyre/Logs`
+  or `~/.local/state/Melaphyre/Logs` (Linux), `~/Library/Logs/Melaphyre` (macOS); `--log-file <path>`
+  picks the file.
+- Build identity: every build refreshes `build/<preset>/generated/<Config>/Melaphyre/Core/BuildIdentity.h`
+  (version + git commit + digest of uncommitted engine changes); `Melaphyre-Runtime --version` prints
+  it. An export refuses a runtime whose identity differs from the editor's: rebuild the stale one
+  (`python Scripts/build.py --config Dist --target Melaphyre-Runtime`, or the editor).
 
 ## Common problems
 

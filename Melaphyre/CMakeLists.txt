@@ -22,6 +22,8 @@ add_library(Melaphyre STATIC
 	${MP_ENGINE_PLATFORM_SOURCES})
 mp_configure_target(Melaphyre FOLDER "Engine" SOURCE_ROOT "${MP_ENGINE_SOURCE_DIR}")
 target_precompile_headers(Melaphyre PRIVATE "${MP_ENGINE_SOURCE_DIR}/mppch.h")
+# Core/BuildInfo.cpp: the version, git commit and changes digest, refreshed on every build.
+mp_add_build_info(Melaphyre)
 
 # shaders/Include: the ShaderInterop structures shared by C++ and HLSL (Renderer/ShaderInterop.cpp).
 target_include_directories(Melaphyre PUBLIC

@@ -1,6 +1,7 @@
 #include "Export/ExportJson.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Engine/VerificationReport.h"
 
 #include <algorithm>
 
@@ -24,6 +25,21 @@ namespace Melaphyre {
 			for (const std::string& line : lines)
 				log.push_back(line);
 			return log;
+		}
+
+		Json VerificationJson(const ExportVerification& verification)
+		{
+			Json json = Json::object();
+			json["passed"] = verification.Passed;
+			json["exitCode"] = verification.Run.ExitCode;
+			json["frames"] = verification.Frames;
+			json["framesRun"] = verification.Report ? Json(verification.Report->Frames) : Json(nullptr);
+			json["timedOut"] = verification.Run.TimedOut;
+			json["problems"] = LogLines(verification.Problems);
+			json["report"] = verification.Report ? VerificationReportToJson(*verification.Report) : Json(nullptr);
+			json["log"] = verification.Run.Log ? LogLines(*verification.Run.Log) : Json::array();
+			json["output"] = LogLines(verification.Run.Output);
+			return json;
 		}
 
 	}
@@ -93,21 +109,10 @@ namespace Melaphyre {
 		result["sizeBytes"] = report.SizeBytes;
 		result["durationSeconds"] = report.DurationSeconds;
 		result["configuration"] = std::string(ExportConfigurationToString(report.Configuration));
+		result["identity"] = report.Identity;
 		result["fileCount"] = report.FileCount;
 		result["plugins"] = std::move(plugins);
-		if (report.Verification)
-		{
-			const ExportVerification& verification = *report.Verification;
-			result["verification"] = Json{
-				{ "passed", verification.Passed },
-				{ "exitCode", verification.Run.ExitCode },
-				{ "frames", verification.Frames },
-				{ "timedOut", verification.Run.TimedOut },
-				{ "log", LogLines(verification.Run.Log) },
-			};
-		}
-		else
-			result["verification"] = nullptr;
+		result["verification"] = report.Verification ? VerificationJson(*report.Verification) : Json(nullptr);
 		return result;
 	}
 
@@ -125,12 +130,7 @@ namespace Melaphyre {
 
 	Json ExportJson::VerificationData(const ExportVerification& verification)
 	{
-		return Json{
-			{ "exitCode", verification.Run.ExitCode },
-			{ "timedOut", verification.Run.TimedOut },
-			{ "frames", verification.Frames },
-			{ "log", LogLines(verification.Run.Log) },
-		};
+		return VerificationJson(verification);
 	}
 
 }

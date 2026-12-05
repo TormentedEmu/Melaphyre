@@ -48,6 +48,14 @@ namespace Melaphyre {
 		// Usage line, description and the aligned list of options.
 		std::string GetHelpText() const;
 
+		// Look for one option before the options are declared, with Parse()'s rules: arguments after
+		// "--" are not options, and a value never starts with "--", so any "--name" before "--" is the
+		// option itself. For settings that apply before an application declares its options (logging
+		// in ApplicationMain); the full Parse() still validates the command line afterwards.
+		static bool FindFlagEarly(int argc, const char* const* argv, std::string_view name);
+		// The value of `--name value` or `--name=value`; std::nullopt when absent or without a value.
+		static std::optional<std::string> FindValueEarly(int argc, const char* const* argv, std::string_view name);
+
 		// Parses a whole string as a base-10 integer of type T; rejects signs on unsigned types,
 		// trailing characters and out-of-range values.
 		template<std::integral T>

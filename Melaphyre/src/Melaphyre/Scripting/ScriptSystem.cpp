@@ -770,6 +770,7 @@ namespace Melaphyre {
 		if (error.Context.empty())
 			error.Context = DescribeInstance(instanceId, what);
 		MP_CORE_ERROR("{}{}{}", error.ToString(), error.Traceback.empty() ? "" : "\n", error.Traceback);
+		ScriptEngine::OnInstanceFaulted();
 		instance->Faulted = true;
 		instance->LastError = std::move(error);
 		if (m_Coroutines)

@@ -698,13 +698,13 @@ Example — A Lua behaviour:
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `build.export` | Exports the open project as a standalone game (runtime, resources, assets, plugins) and verifies it with a headless run. | destructive, requiresProject | editOnly |
-| `build.run` | Starts an exported game (default: the last build.export of this session), detached or waiting for it with its output. |  | any |
+| `build.run` | Starts an exported game (default: the last build.export of this session), detached or waiting for it with its log and output. |  | any |
 
 ### build.export
 
 **Export the game.** Exports the open project as a standalone game (runtime, resources, assets, plugins) and verifies it with a headless run.
 
-`outputDir` must be absolute and outside the project: a missing or empty folder, or an earlier export (it holds `.melaphyre-export`). `clean` empties only such an earlier export. With `verify` the exported game runs headless for `verifyFrames` frames; a non-zero exit code fails with BuildVerificationFailed and the game's log. Save the scene first: the export reads the project's files. Runs synchronously (the editor waits).
+`outputDir` must be absolute and outside the project: a missing or empty folder, or an earlier export (it holds `.melaphyre-export`). `clean` empties only such an earlier export. The runtime must be built from the editor's sources: a runtime whose build identity (`Melaphyre-Runtime --version`) differs, or that has none, fails with BuildFailed naming both identities and the rebuild command. With `verify` the exported game runs headless for `verifyFrames` frames and writes a verification report; the run passes only with exit code 0 and a complete report (same build and game, start scene loaded, every frame run, no script faults, engine errors or validation messages). Otherwise BuildVerificationFailed carries `problems`, the report and the game's log. Save the scene first: the export reads the project's files. Runs synchronously (the editor waits).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -741,6 +741,10 @@ Result:
         "Debug"
       ]
     },
+    "identity": {
+      "type": "string",
+      "description": "The build identity of the shipped runtime: the editor's own (version+commit[.dirty.digest])."
+    },
     "fileCount": {
       "type": "integer"
     },
@@ -757,30 +761,65 @@ Result:
       ],
       "properties": {
         "passed": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Exit code 0 and a complete report: same build identity and game, start scene loaded, every frame run, no script faults, engine errors, runtime failures or validation messages."
         },
         "exitCode": {
           "type": "integer"
         },
         "frames": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Frames requested (verifyFrames)."
+        },
+        "framesRun": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Frames the game ran with its scene, from its report."
         },
         "timedOut": {
           "type": "boolean"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Why the verification failed; empty when it passed."
+        },
+        "report": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The game's verification report (Melaphyre-Runtime --verify-report): build, game, startScene {reference, loaded, name}, frames, requestedFrames, scriptFaults, engineErrors, runtimeFailures, validation {enabled, messages}, quit {requested, exitCode}, exitCode."
         },
         "log": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "The game's log (every configuration logs, Dist only to its file), the last 1000 lines."
+        },
+        "output": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the game printed (stdout, then stderr); Dist games print nothing."
         }
       },
       "required": [
         "passed",
         "exitCode",
         "frames",
+        "framesRun",
         "timedOut",
-        "log"
+        "problems",
+        "report",
+        "log",
+        "output"
       ],
       "additionalProperties": false
     }
@@ -791,6 +830,7 @@ Result:
     "sizeBytes",
     "durationSeconds",
     "configuration",
+    "identity",
     "fileCount",
     "plugins",
     "verification"
@@ -809,9 +849,9 @@ Example — Export and verify:
 
 ### build.run
 
-**Run the exported game.** Starts an exported game (default: the last build.export of this session), detached or waiting for it with its output.
+**Run the exported game.** Starts an exported game (default: the last build.export of this session), detached or waiting for it with its log and output.
 
-Only games made by build.export run (their folder holds `.melaphyre-export`). Without `wait` the game starts detached and the result has its `pid`; with `wait` the editor waits up to `timeoutSeconds` and returns the exit code and the output (pass `["--headless", "--frames", "120"]` or `["--test", "--headless"]` for automated checks).
+Only games made by build.export run (their folder holds `.melaphyre-export`). Without `wait` the game starts detached and the result has its `pid` and `logFile`, where its log goes: `<user log directory>/<executable name>.log` (Windows `%LOCALAPPDATA%\Melaphyre\Logs`, Linux `$XDG_STATE_HOME/Melaphyre/Logs` or `~/.local/state/Melaphyre/Logs`, macOS `~/Library/Logs/Melaphyre`) unless `args` pass `--log-file`. With `wait` the editor waits up to `timeoutSeconds` and returns the exit code, `log` (the game's log, captured with `--log-file`; the only output of a Dist game) and `output` (what it printed). Pass `["--headless", "--frames", "120"]` or `["--test", "--headless"]` for automated checks.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -833,6 +873,13 @@ Result:
       "type": "integer",
       "description": "Without wait."
     },
+    "logFile": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Without wait: the file the game logs to (null when the system has no user log directory)."
+    },
     "exitCode": {
       "type": "integer",
       "description": "With wait."
@@ -840,11 +887,22 @@ Result:
     "timedOut": {
       "type": "boolean"
     },
+    "log": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "With wait: the game's log, the last 1000 lines (null for games exported before log capture)."
+    },
     "output": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "With wait: what the game printed (stdout, then stderr); Dist games print nothing."
     }
   },
   "required": [
@@ -1242,7 +1300,7 @@ Example — Raise only Y:
 | `editor.commands` | Lists every command (optionally one family) with its summary and flags, or with full schemas. | readOnly, idempotent | any |
 | `editor.describe` | Returns one command's description, parameter and result schemas, errors and examples. | readOnly, idempotent | any |
 | `editor.history` | Lists the undo history: entry names, the current position and whether the scene has unsaved changes. | readOnly | any |
-| `editor.info` | Returns the editor's version, mode, process id, open project and play state. | readOnly, idempotent | any |
+| `editor.info` | Returns the editor's version and build identity, mode, process id, open project and play state. | readOnly, idempotent | any |
 | `editor.notify` | Shows a message to the person at the editor as a toast and logs it (headless: logs it). | readOnly | any |
 | `editor.openWindow` | Opens an editor panel (and focuses it unless focus is false). Windowed editor only. | idempotent | any |
 | `editor.quit` | Ends the editor process after answering; refuses unsaved changes unless saved or forced. | nonTransactional | any |
@@ -1466,7 +1524,7 @@ Result:
 
 ### editor.info
 
-**Editor information.** Returns the editor's version, mode, process id, open project and play state.
+**Editor information.** Returns the editor's version and build identity, mode, process id, open project and play state.
 
 The first call of a session: it tells whether a project is open (`project` is null otherwise), which scene is open and whether the scene renderer is available for `view.*` commands.
 
@@ -1480,6 +1538,18 @@ Result:
   "properties": {
     "editorVersion": {
       "type": "string"
+    },
+    "buildIdentity": {
+      "type": "string",
+      "description": "version+commit[.dirty.digest] of the sources this editor was built from; exports need a runtime with the same identity."
+    },
+    "buildConfiguration": {
+      "type": "string",
+      "enum": [
+        "Debug",
+        "Release",
+        "Dist"
+      ]
     },
     "protocolVersion": {
       "type": "integer"
@@ -1554,6 +1624,8 @@ Result:
   },
   "required": [
     "editorVersion",
+    "buildIdentity",
+    "buildConfiguration",
     "protocolVersion",
     "mode",
     "pid",
@@ -6338,8 +6410,8 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
 | 1304 | `PathOutsideProject` | A path escapes the project or targets `Library/`. |
 | 1401 | `LuaError` | A Lua syntax or runtime error. |
 | 1402 | `LuaTimeout` | Lua code exceeded its instruction budget. |
-| 1501 | `BuildFailed` | An export step failed (`data.step`, `data.detail`, `data.log`). |
-| 1502 | `BuildVerificationFailed` | The exported game failed its headless run (`data.exitCode`, `data.log`). |
+| 1501 | `BuildFailed` | An export step failed, or the runtime is not built from the editor's sources (`data.step`, `data.detail`, `data.log`, `data.hint`). |
+| 1502 | `BuildVerificationFailed` | The exported game failed its headless run or did not prove it ran (`data.problems`, `data.report`, `data.log`, `data.exitCode`). |
 | 1601 | `NetworkError` | Connection failure, offline, or `curl` missing. |
 | 1602 | `HttpError` | The server answered with an HTTP error status. |
 | 1603 | `IntegrityError` | A download's size or MD5 does not match. |

@@ -169,9 +169,25 @@ coroutines). Keep `log.read {"levels": ["warn", "error"]}` empty.
 ## 6. Ship
 
 Save everything (`scene.save`, `project.save`), make sure the start scene is set
-(`project.getSettings {"section": "Project"}`), and write how to play into README.md. Exporting a
-standalone build (`build.export`) arrives with the runtime/export phase; until then the game runs in
-the editor (`play.start`) or in a windowed editor (`melaphyre start --gui`).
+(`project.getSettings {"section": "Project"}`), and write how to play into README.md. Then export the
+standalone game and check that it runs:
+
+```jsonc
+build.export {"outputDir": "D:/Builds/Dodger", "verifyFrames": 300}  // Dist; absolute, outside the project
+build.run {"wait": true, "args": ["--headless", "--frames", "600"]}   // the last export again; its log in "log"
+build.run {"wait": true, "args": ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]}  // exit code = failures
+```
+
+- Read the evidence, not only `passed`: `verification.report.startScene.loaded`, `framesRun` equal to
+  `frames`, `scriptFaults` and `engineErrors` 0, and your game's own lines (`Debug.Log` at start) in
+  `verification.log`. A Dist game prints nothing: its log is the only output.
+- `BuildFailed` about the build identity: the runtime was built from other sources than the editor.
+  Run the command in `data.hint` (`python Scripts/build.py --config Dist --target Melaphyre-Runtime`)
+  and export again; if the editor is the stale build, rebuild it and restart it (`melaphyre stop`).
+- `BuildVerificationFailed`: `data.problems` says why (a start scene that did not load, script faults,
+  "ran 40 of 300 frames: it called Application.Quit(0)"); `data.log` has the details.
+- Players find their log in `%LOCALAPPDATA%\Melaphyre\Logs\<Game>.log` (Windows),
+  `~/.local/state/Melaphyre/Logs/<Game>.log` (Linux) or `~/Library/Logs/Melaphyre/<Game>.log` (macOS).
 
 ## Checklist
 
@@ -180,3 +196,5 @@ the editor (`play.start`) or in a windowed editor (`melaphyre start --gui`).
 - [ ] Controls, scoring, win and lose verified with `input.sequence` + `entity.get` / `lua.exec`.
 - [ ] Repeated things are prefabs; materials are assets, not per-entity tweaks.
 - [ ] Scenes saved; start scene set; README explains the controls.
+- [ ] `build.export` passed with evidence: the report's start scene loaded, `framesRun` = `frames`, the
+      game's own log lines in `verification.log`.

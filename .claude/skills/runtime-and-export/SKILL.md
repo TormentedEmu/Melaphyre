@@ -19,6 +19,8 @@ $B/Melaphyre-Runtime --project ... --headless --frames 120      # verification: 
 $B/Melaphyre-Runtime --project ... --test --headless [--timeout-frames N] [--api-coverage] [--no-plugins]
 $B/Melaphyre-Runtime --demo-scene                     # the renderer's demo scene, no game
 $B/Melaphyre-Runtime --project ... --physics-threads 0      # Jolt workers (0: main thread only, max 64)
+$B/Melaphyre-Runtime --version                        # build identity, one JSON line
+$B/Melaphyre-Runtime ... --headless --frames 300 --verify-report report.json --log-file game.log
 ```
 
 | Exit code | Meaning |
@@ -36,7 +38,18 @@ $B/Melaphyre-Runtime --project ... --physics-threads 0      # Jolt workers (0: m
   `Application.Quit`. The summary line is `Test run finished: N failure(s) (reported by the game: ...)`.
 - Headless runs render offscreen when a GPU exists and run without graphics otherwise; Vulkan loader
   errors ("Found no drivers!") are warnings, so no-GPU machines pass.
-- The log also goes to `<user log directory>/<executable name>.log` (the game's name once exported).
+- The log also goes to `<user log directory>/<executable name>.log` (the game's name once exported):
+  Windows `%LOCALAPPDATA%\Melaphyre\Logs\`, Linux `$XDG_STATE_HOME/Melaphyre/Logs/` (default
+  `~/.local/state/Melaphyre/Logs/`), macOS `~/Library/Logs/Melaphyre/`; earlier runs are kept as
+  `<name>.1.log`, ... `--log-file <path>` writes that file instead (emptied first; an unwritable path
+  exits 2). Dist builds print nothing to the console: their log file is the only output.
+- `--version` prints `{"product","version","commit","dirty","identity","configuration"}` on one line
+  (no log, no files). The identity (`GetBuildInfo().Identity`, Architecture §3) is
+  `<version>+<commit12>[.dirty.<digest12>]`, or `<version>+unknown` when git was unavailable at build
+  time; the editor's must equal the runtime's for an export.
+- `--verify-report <path>` writes `Engine/VerificationReport.h`'s JSON when the run ends: build, game,
+  start scene (reference, loaded, name), frames run, requested frames, script faults, engine errors,
+  runtime failures, validation, quit, exit code. Missing report = the run proved nothing.
 
 Code: `Melaphyre-Runtime/src/RuntimeApp.cpp` (command line, game location, specifications) and
 `RuntimeLayer.cpp` (scene lifecycle, host services, rendering, error counting, exit code). Host
@@ -58,19 +71,34 @@ options.Configuration = ExportConfiguration::Dist;        // FindRuntimeDirector
 options.Assets = &editorAssetManager;                     // optional: the open asset database
 ExportFailure failure;
 Result<ExportReport> report = GameExporter::Export(*Project::GetActive(), options, &failure);
-// report->Verification: the headless run (Passed, Run.ExitCode, Run.Log); failure.Kind/Step on errors
+// report->Verification: Passed, Problems, Report (the game's VerificationReport), Run.ExitCode,
+// Run.Log (the game's log file), Run.Output (stdout/stderr); failure.Kind/Step/Hint on errors
 ```
 
 - The output gets `<Game>[.exe]`, shared libraries, `Resources/` (never `Resources/Editor`), `DotNet/`
   (only with plugins), `Game/` (project file, assets without `.meta`, `AssetRegistry.yaml`, plugins built
   in Release) and the `.melaphyre-export` marker, written first. `Clean` empties only marked folders.
+- The runtime must have the editor's build identity (`GameExporter::QueryRuntimeBuild` runs `--version`):
+  otherwise BuildFailed in the "validate" step, before anything is written, naming both identities
+  and `GameExporter::GetRebuildCommand(configuration)` ("python Scripts/build.py --config Dist
+  --target Melaphyre-Runtime"); if the *editor* is the stale one, rebuild and restart it instead.
+- Verification runs `<game> --headless --frames N --verify-report <tmp> --log-file <tmp>` and passes
+  only with exit code 0 and a complete report: same identity and game, start scene loaded, N frames
+  run (a game that calls `Application.Quit` earlier fails), no script faults, engine errors, runtime
+  failures or validation messages. `Verification->Problems` says what was wrong.
 - `build.export` (registered by the command layer): `ExportJson::ParameterSchema()`,
   `ExportJson::ParseOptions(params)`, then `GameExporter::Export`, then `ExportJson::Report(report)`;
   errors are named by `ExportErrorKindToString(failure.Kind)` with `ExportJson::FailureData`, a failed
   verification is `BuildVerificationFailed` with `ExportJson::VerificationData`.
-- `GameExporter::RunGame(executable, args, timeout)` runs an exported game (verification, `build.run`).
-- Tests: `Melaphyre-Tests/src/Export/GameExportTests.cpp` (a stand-in engine build for the layout and
-  the refusals; the real runtime end to end). Never weaken the folder checks: they guard user data.
+- `GameExporter::RunGame(executable, args, GameRunOptions)` runs an exported game (verification,
+  `build.run`): `Output` is what it printed, `Log` its log file (`CaptureLog` adds `--log-file`
+  unless the arguments name one; exports whose marker has no `Identity` predate it and run without).
+- Tests: `Melaphyre-Tests/src/Export/GameExportTests.cpp` (a stand-in engine build — a copy of the real
+  runtime — for the layout and the refusals; the real runtime end to end). Runtimes that lie are the
+  test executable itself: with `MELAPHYRE_TEST_FAKE_RUNTIME` set (`ScopedEnvironmentVariable`,
+  `TestUtils.h`) it answers `--version` with this build's identity (`current`, and exits 0 for game
+  runs without a report), another identity (`other`) or "unknown option" (`old`). Never weaken the
+  folder checks: they guard user data.
 
 ## The FeatureTest (`Projects/FeatureTest`)
 

@@ -2,6 +2,10 @@
 
 #include "Runtime/GameTestUtils.h"
 
+#include "Melaphyre/Core/BuildInfo.h"
+#include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Engine/VerificationReport.h"
+
 #include <string>
 #include <vector>
 
@@ -257,6 +261,9 @@ return Capped
 			{ "--demo-scene", "--physics-threads", "many" },
 			{ "--demo-scene", "--physics-threads", "-1" },
 			{ "--demo-scene", "--physics-threads", "65" },
+			{ "--demo-scene", "--verify-report", "report.json" },
+			{ "--project", project.GetDirectoryText(), "--verify-report=" },
+			{ "--demo-scene", "--log-file=" },
 		};
 		for (const std::vector<std::string>& arguments : invalid)
 		{
@@ -300,5 +307,112 @@ return Capped
 		INFO(result.StdOut << result.StdErr);
 		CHECK(result.ExitCode == 0);
 		CHECK(Contains(result, "shut down after 3 frame(s)"));
+	}
+
+	TEST_CASE("Runtime: --version prints the build identity as one JSON line")
+	{
+		const ProcessResult result = RunRuntime({ "--version" });
+		CHECK(result.ExitCode == 0);
+		// Nothing else on stdout (no log lines): one line, "\r\n"-terminated on Windows.
+		std::string output = result.StdOut;
+		while (!output.empty() && (output.back() == '\n' || output.back() == '\r'))
+			output.pop_back();
+		CHECK(output == FormatVersionLine("Melaphyre-Runtime"));
+		Result<ReportedBuild> build = ParseVersionOutput(result.StdOut);
+		REQUIRE(build.IsOk());
+		CHECK(build->Identity == GetBuildInfo().Identity);
+		CHECK(build->Configuration == GetBuildInfo().Configuration);
+	}
+
+	TEST_CASE("Runtime: --verify-report writes what the run proved")
+	{
+		TestGameProject project("Proof");
+		project.Write("Assets/Scripts/Idle.lua", IdleScript);
+		project.Write("Assets/Scripts/Faulty.lua", FaultScript);
+		project.Write("Assets/Scripts/Quitter.lua", QuitScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Idle.lua");
+		project.WriteScriptScene("Faulty", "Assets/Scripts/Faulty.lua");
+		project.WriteScriptScene("Quits", "Assets/Scripts/Quitter.lua", "{ frames: 4, code: 0 }");
+		TemporaryDirectory output("MelaphyreReport");
+		auto readReport = [](const std::filesystem::path& file) {
+			Result<std::string> text = FileSystem::ReadText(file);
+			REQUIRE_MESSAGE(text.IsOk(), (text.IsOk() ? std::string() : text.GetError()));
+			Result<VerificationReport> report = ParseVerificationReport(*text);
+			REQUIRE_MESSAGE(report.IsOk(), (report.IsOk() ? std::string() : report.GetError()));
+			return std::move(report).GetValue();
+		};
+
+		const ProcessResult clean = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "6", "--verify-report", FileSystem::ToUTF8(output / "clean.json") });
+		INFO(clean.StdOut << clean.StdErr);
+		CHECK(clean.ExitCode == 0);
+		const VerificationReport report = readReport(output / "clean.json");
+		CHECK(report.Build.Identity == GetBuildInfo().Identity);
+		CHECK(report.Game == "Proof");
+		CHECK(report.StartScene == "Assets/Scenes/Main.scene");
+		CHECK(report.StartSceneLoaded);
+		CHECK(report.StartSceneName == "Main");
+		CHECK(report.Frames == 6);
+		CHECK(report.RequestedFrames == 6);
+		CHECK(report.ScriptFaults == 0);
+		CHECK(report.EngineErrors == 0);
+		CHECK(report.RuntimeFailures == 0);
+		CHECK_FALSE(report.QuitRequested);
+		CHECK(report.ExitCode == 0);
+
+		const ProcessResult faulty = RunRuntime({ "--project", project.GetDirectoryText(), "--scene", "Assets/Scenes/Faulty.scene", "--headless", "--frames", "4", "--verify-report", FileSystem::ToUTF8(output / "faulty.json") });
+		CHECK(faulty.ExitCode == 1);
+		const VerificationReport faults = readReport(output / "faulty.json");
+		CHECK(faults.StartScene == "Assets/Scenes/Faulty.scene");
+		CHECK(faults.ScriptFaults == 1);
+		CHECK(faults.EngineErrors == 1);
+		CHECK(faults.ExitCode == 1);
+
+		const ProcessResult quits = RunRuntime({ "--project", project.GetDirectoryText(), "--scene", "Assets/Scenes/Quits.scene", "--headless", "--frames", "60", "--verify-report", FileSystem::ToUTF8(output / "quits.json") });
+		CHECK(quits.ExitCode == 0);
+		const VerificationReport quit = readReport(output / "quits.json");
+		CHECK(quit.QuitRequested);
+		CHECK(quit.Frames == 4);
+		CHECK(quit.RequestedFrames == 60);
+
+		// A start scene that does not exist: the report says so, and the run fails.
+		const ProcessResult missing = RunRuntime({ "--project", project.GetDirectoryText(), "--scene", "Assets/Scenes/Nowhere.scene", "--headless", "--frames", "4", "--verify-report", FileSystem::ToUTF8(output / "missing.json") });
+		CHECK(missing.ExitCode == 1);
+		const VerificationReport notLoaded = readReport(output / "missing.json");
+		CHECK_FALSE(notLoaded.StartSceneLoaded);
+		CHECK(notLoaded.StartSceneName.empty());
+		CHECK(notLoaded.Frames == 0);
+		CHECK(notLoaded.RuntimeFailures == 1);
+
+		// A report that cannot be written fails the run (the folder is a file).
+		REQUIRE(FileSystem::WriteText(output / "file", "x").IsOk());
+		const ProcessResult unwritable = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "2", "--verify-report", FileSystem::ToUTF8(output / "file" / "report.json") });
+		CHECK(unwritable.ExitCode == 1);
+		CHECK(Contains(unwritable, "The verification report could not be written"));
+	}
+
+	TEST_CASE("Runtime: --log-file writes the whole log to the given file")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Idle.lua", IdleScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Idle.lua");
+		TemporaryDirectory output("MelaphyreLog");
+		const std::filesystem::path log = output / "Logs" / "game.log";
+		REQUIRE(FileSystem::CreateDirectories(log.parent_path()).IsOk());
+		REQUIRE(FileSystem::WriteText(log, "an older run\n").IsOk());
+
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "3", "--log-file", FileSystem::ToUTF8(log) });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 0);
+		const std::string text = FileSystem::ReadText(log).ValueOr(std::string());
+		// From the first message to the last, in the file format with levels; emptied first.
+		CHECK(text.find("an older run") == std::string::npos);
+		CHECK(text.find(fmt::format("[info] [Core] Melaphyre {}", GetBuildInfo().Identity)) != std::string::npos);
+		CHECK(text.find("Starting scene 'Main'") != std::string::npos);
+		CHECK(text.find("shut down after 3 frame(s)") != std::string::npos);
+
+		// A file that cannot be written is a bad command line.
+		const ProcessResult unwritable = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "3", "--log-file", FileSystem::ToUTF8(output.GetPath()) });
+		CHECK(unwritable.ExitCode == 2);
+		CHECK(Contains(unwritable, "cannot be written"));
 	}
 }

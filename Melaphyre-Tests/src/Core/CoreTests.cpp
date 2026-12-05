@@ -8,6 +8,7 @@
 #include "Melaphyre/Core/Unicode.h"
 
 #include <cstring>
+#include <iterator>
 #include <unordered_set>
 
 using namespace Melaphyre;
@@ -127,6 +128,30 @@ TEST_SUITE("Core")
 			CHECK(help.find("--frames") != std::string::npos);
 			CHECK(help.find("--help") != std::string::npos);
 		}
+	}
+
+	TEST_CASE("CommandLine: options are found early with the rules of Parse")
+	{
+		// argv[0] is the program; "--" ends the options; a value never starts with "--".
+		const char* arguments[] = { "tool", "--headless", "--log-file", "a.log", "--scene=Level.scene", "--", "--version", "--frames=3" };
+		const int count = static_cast<int>(std::size(arguments));
+		CHECK(CommandLine::FindFlagEarly(count, arguments, "headless"));
+		CHECK_FALSE(CommandLine::FindFlagEarly(count, arguments, "version"));
+		CHECK_FALSE(CommandLine::FindFlagEarly(count, arguments, "log"));
+		CHECK_FALSE(CommandLine::FindFlagEarly(count, arguments, "tool"));
+		CHECK(CommandLine::FindValueEarly(count, arguments, "log-file") == "a.log");
+		CHECK(CommandLine::FindValueEarly(count, arguments, "scene") == "Level.scene");
+		CHECK_FALSE(CommandLine::FindValueEarly(count, arguments, "frames").has_value());
+		CHECK_FALSE(CommandLine::FindValueEarly(count, arguments, "log").has_value());
+
+		// A missing value is no value; an empty one is (Parse reports both).
+		const char* missing[] = { "tool", "--log-file", "--headless" };
+		CHECK_FALSE(CommandLine::FindValueEarly(3, missing, "log-file").has_value());
+		const char* last[] = { "tool", "--log-file" };
+		CHECK_FALSE(CommandLine::FindValueEarly(2, last, "log-file").has_value());
+		const char* empty[] = { "tool", "--log-file=" };
+		CHECK(CommandLine::FindValueEarly(2, empty, "log-file") == "");
+		CHECK_FALSE(CommandLine::FindFlagEarly(1, arguments, "headless"));
 	}
 
 	TEST_CASE("CommandLine: integer parsing")

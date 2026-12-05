@@ -182,9 +182,17 @@ Errors carry `data.name` and usually `data.hint` (MCP: `isError` with the text).
 
 Export: `build.export {"outputDir": "D:/Builds/MyGame"}` (absolute, outside the project; missing,
 empty or an earlier export) copies the runtime, resources, assets and plugins and runs the game headless
-(`verify`, `verifyFrames`); a failing run is `BuildVerificationFailed` with the game's log in
-`data.log`. `build.run {"wait": true, "args": ["--test", "--headless"]}` runs the last export (only
-exported games run). Save the scene before exporting.
+(`verify`, `verifyFrames`). The runtime must be built from the editor's sources: otherwise
+`BuildFailed` names both build identities and the rebuild command (`data.hint`, e.g. `python
+Scripts/build.py --config Dist --target Melaphyre-Runtime`; `editor.info.buildIdentity` is the
+editor's). Verification passes only when the game proves it ran: `verification.report` (start scene
+loaded, `framesRun` = `frames`, no script faults or engine errors) and `verification.log` (the game's
+log; Dist games print nothing else). Otherwise `BuildVerificationFailed` lists `data.problems` with the
+report and log. `build.run {"wait": true, "args": ["--test", "--headless"]}` runs the last export (only
+exported games run) and returns `log` and `output`; detached runs return `logFile`, the game's log
+(`<user log directory>/<game>.log`: `%LOCALAPPDATA%\Melaphyre\Logs` on Windows,
+`~/.local/state/Melaphyre/Logs` on Linux, `~/Library/Logs/Melaphyre` on macOS). Save the scene before
+exporting.
 
 C# plugin commands appear as `plugin.<plugin>.<action>` (`editor.commands`; MCP `editor_call`), with
 their own parameter schema and one undo step each.

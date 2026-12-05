@@ -91,14 +91,20 @@ TEST_SUITE("FeatureTest")
 		CHECK(FileSystem::Exists(output / "FeatureTest" / "DotNet" / "Melaphyre.ScriptCore.dll"));
 		CHECK(FileSystem::Exists(output / "FeatureTest" / "Game" / "Library" / "Plugins" / "FeatureTestPlugin" / "FeatureTestPlugin.dll"));
 		REQUIRE(report->Verification.has_value());
-		INFO(JoinLines(report->Verification->Run.Log));
+		INFO(JoinLines(report->Verification->Run.Output));
+		INFO(JoinLines(report->Verification->Problems));
 		CHECK(report->Verification->Passed);
+		REQUIRE(report->Verification->Report.has_value());
+		CHECK(report->Verification->Report->StartSceneLoaded);
+		CHECK(report->Verification->Report->Frames == 60);
 
 		// The whole FeatureTest, with every Lua API member, from the exported folder (runtime asset mode,
 		// prebuilt plugin).
-		Result<GameRunResult> run = GameExporter::RunGame(report->Executable, { "--test", "--headless", "--api-coverage" }, std::chrono::seconds(600));
+		GameRunOptions runOptions;
+		runOptions.Timeout = std::chrono::seconds(600);
+		Result<GameRunResult> run = GameExporter::RunGame(report->Executable, { "--test", "--headless", "--api-coverage" }, runOptions);
 		REQUIRE(run.IsOk());
-		INFO(JoinLines(run->Log));
+		INFO(JoinLines(run->Output));
 		CHECK(run->ExitCode == 0);
 		CHECK_FALSE(run->TimedOut);
 	}

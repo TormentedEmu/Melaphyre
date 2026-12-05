@@ -15,17 +15,41 @@ python Scripts/build.py                            # Debug (configures on first 
 python Scripts/build.py --config Release           # Debug | Release | Dist
 python Scripts/build.py --target Melaphyre-Tests   # a single target (repeatable)
 python Scripts/build.py --reconfigure              # re-run CMake (after editing CMakeLists/presets)
-python Scripts/build.py --cmake-arg -DMP_ENABLE_PROFILING=ON
+python Scripts/build.py --cmake-arg=-DMP_ENABLE_PROFILING=ON  # "=" is required: the value starts with "-"
 python Scripts/build.py --clean                    # delete build/<preset> first (full rebuild, minutes)
 python Scripts/build.py --asan                     # AddressSanitizer build in build/<preset>-asan
 ```
 
-- Output: `build/<preset>/bin/<Config>/` (`windows-msvc` on Windows). Engine resources are staged
+- Output: `build/<preset>/bin/<Config>/` (`windows-msvc` on Windows; `linux-gcc` on Linux, or
+  `linux-clang` with `--preset linux-clang`; `macos-clang`, unverified). Engine resources are staged
   into `bin/<Config>/Resources/`, editor-only ones into `Resources/Editor/`.
 - New source files are picked up automatically (globbing with `CONFIGURE_DEPENDS`).
 - Warnings are errors in engine code (`/W4 /WX`, `-Wall -Wextra -Wpedantic -Werror`).
 - A first full build compiles every vendored library (Jolt is the slowest): allow ~5 minutes and
   use a long timeout or a background job.
+
+### Linux (and WSL)
+
+Use `python3`. The package list is in AGENTS.md ("Linux"); `dxc` is not an Ubuntu package and is
+passed once at configuration (`--cmake-arg=-DMP_DXC_EXECUTABLE=<path>`, or `VULKAN_SDK` / `PATH`).
+
+```sh
+python3 Scripts/build.py                                  # linux-gcc Debug
+python3 Scripts/test.py --preset linux-clang              # every suite with Clang
+python3 Scripts/test.py --config Release
+MP_BUILD_ROOT=~/melaphyre-build python3 Scripts/test.py   # build outside the checkout
+```
+
+- In WSL with the checkout on a Windows drive (`/mnt/j/...`), set `MP_BUILD_ROOT` to a directory on
+  the Linux file system: a full build takes about 6 minutes there and about 40 on the drive mount.
+  `Scripts/build.py` and `Scripts/test.py` both honour it; binaries are then in
+  `$MP_BUILD_ROOT/<preset>/bin/<Config>/`.
+- A Windows drive in WSL is case-insensitive and has no file modes, so it cannot show wrong include
+  case or missing execute permissions. Copy the checkout to the Linux file system and build there
+  to check those.
+- The GPU suites, the smoke tests and the FeatureTest run on Mesa's lavapipe (`llvmpipe` in the
+  log) when the machine has no GPU driver; `--windowed` needs a display (WSLg provides one).
+- Run git from Windows only when the checkout is on a Windows drive.
 
 ## Test
 
@@ -141,7 +165,11 @@ python Scripts/format.py --changed    # only files changed versus main (plus unt
 | Format check fails after a refactor | layout drift | `python Scripts/format.py --fix`, then review the diff |
 | FeatureTest: `unused API: N` after adding a binding | no FeatureTest suite uses the new member | add a check to `Projects/FeatureTest/Assets/Scripts/FeatureTest/Suites/*.lua` |
 | FeatureTest: `engine errors: N` but every test passed | something the engine logged at error level (a fault in `OnDestroy`, a failed import, a validation message) | read the `Core:` error lines; error-path checks must raise Lua errors, not log |
-| CMake: "dxc ... was not found" | no Vulkan SDK, or `VULKAN_SDK` not set | install the Vulkan SDK, or `--cmake-arg -DMP_DXC_EXECUTABLE=<path>` |
+| CMake: "dxc ... was not found" | no Vulkan SDK, or `VULKAN_SDK` not set (Linux: Ubuntu has no dxc package) | install the Vulkan SDK, or `--cmake-arg=-DMP_DXC_EXECUTABLE=<path>` |
+| Linux: `fatal error: GL/gl.h: No such file` | a target includes `glfw3.h` without `GLFW_INCLUDE_NONE` | define it (the engine is Vulkan-only) |
+| Linux: `undefined reference` to a symbol of a static library that is linked | GNU ld needs a library after its users | state the dependency with `target_link_libraries` |
+| Linux: "C# plugins disabled (no .NET host pack ...)" | the SDK has no `Microsoft.NETCore.App.Host.*` pack for this architecture | install the SDK's apphost pack (`dotnet-apphost-pack-10.0` on Ubuntu) |
+| Linux: `'join' is not a member of 'fmt'` | a file uses fmt without `Core/Log.h` | include `<spdlog/fmt/ranges.h>` |
 | A run ends with "Assertion failed: ..." on stderr and exit code 3 | an `assert()` in ImGui or NVRHI (reported instead of a dialog) | the file/line names the broken precondition; fix the caller |
 | `ERROR: AddressSanitizer: ...` and no doctest summary (`--asan` runs) | a memory error in the reported stack | run that test case alone in `build/<preset>-asan`, fix it, add a regression test |
 | LNK2038 "mismatch detected for 'annotate_vector'" in an ASan build | a library compiled without `/fsanitize=address` linked in | build it as part of this project (`MelaphyreSanitizers` instruments every target) |

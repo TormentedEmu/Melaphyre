@@ -67,9 +67,10 @@ run from anywhere.
   profiling compiled out, logs to file only). Exported games use the `Dist` runtime when built.
 - Presets: `windows-msvc`, `linux-gcc`, `linux-clang`, `macos-clang` (+ `-ci` variants).
 - `Scripts/build.py` wraps configure+build and sets up the MSVC environment on Windows;
+  `MP_BUILD_ROOT` moves the build directories out of the checkout (`$MP_BUILD_ROOT/<preset>`);
   `Scripts/test.py` builds and runs every test suite; `Scripts/format.py` checks/fixes style.
 - Engine code compiles with `/W4 /permissive- /WX` (MSVC) and `-Wall -Wextra -Wpedantic -Werror`
-  (GCC/Clang). Vendored code is compiled with warnings off and included as `SYSTEM`.
+  (GCC/Clang, without `-Wmissing-field-initializers`). Vendored code is compiled with warnings off and included as `SYSTEM`.
 - Sources are collected with `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)` per module so
   parallel work never conflicts on source lists.
 - Options: `MP_BUILD_EDITOR` (ON), `MP_BUILD_TESTS` (ON), `MP_ENABLE_DOTNET` (AUTO: ON when a
@@ -1025,6 +1026,14 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
 - Windows: MSVC 2022/2026, Windows 10+. Linux: GCC 13+/Clang 17+, X11 and Wayland through
   GLFW. macOS: Apple Clang 15+, Vulkan via MoltenVK (portability enumeration + subset
   extension), `.app` packaging is future work.
-- Only this machine (Windows 11, RTX 3090 Ti) is available for running tests today; Linux
-  and macOS code paths must still compile by construction: no OS headers outside
+- Tests run on Windows 11 (RTX 3090 Ti) and on Linux: Ubuntu 26.04 under WSL 2 with GCC 15 and
+  Clang 21, where the GPU suites use Mesa's lavapipe (a software Vulkan 1.4 device that meets the
+  device requirements) and a windowed run goes through WSLg. Hardware Vulkan drivers, audio devices
+  and native desktop sessions on Linux are unverified (`Docs/Roadmap.md`, Known gaps).
+- macOS is unverified: its code paths (`MP_PLATFORM_MACOS` branches in `Platform/Posix`, MoltenVK)
+  have never been compiled and must still compile by construction: no OS headers outside
   `Platform/`, `std::filesystem` for paths, no MSVC-only extensions.
+- Linux specifics: the Vulkan loader, PulseAudio/ALSA/JACK (miniaudio) and hostfxr are opened at
+  run time, so the build needs no development packages for them; executables link statically against
+  every vendored library and dynamically against glibc and libstdc++. .NET host packs are found
+  under the portable (`linux-x64`) or the distribution's runtime identifier (`ubuntu.26.04-x64`).

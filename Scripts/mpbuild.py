@@ -89,8 +89,14 @@ def build_environment() -> dict[str, str]:
 
 
 def build_directory(preset: str, asan: bool = False) -> Path:
-    """build/<preset>, or build/<preset>-asan for the AddressSanitizer build of the same preset."""
-    return ROOT / "build" / (f"{preset}-asan" if asan else preset)
+    """build/<preset> in the repository, or $MP_BUILD_ROOT/<preset> when that variable is set (for a
+    checkout on a slow or foreign file system, such as a Windows drive mounted in WSL); the
+    AddressSanitizer build of a preset lives next to it in <preset>-asan."""
+    name = f"{preset}-asan" if asan else preset
+    root = os.environ.get("MP_BUILD_ROOT")
+    if root:
+        return Path(root).expanduser().resolve() / name
+    return ROOT / "build" / name
 
 
 def binary_directory(preset: str, config: str, asan: bool = False) -> Path:
@@ -118,8 +124,11 @@ def configure(preset: str, reconfigure: bool = False, extra: list[str] | None = 
     if not reconfigure and (directory / "CMakeCache.txt").is_file():
         return
     command = [cmake, "--preset", preset]
+    # -B is only passed when the directory is not the preset's own (ASan or MP_BUILD_ROOT).
+    if asan or os.environ.get("MP_BUILD_ROOT"):
+        command += ["-B", str(directory)]
     if asan:
-        command += ["-B", str(directory), "-DMP_ENABLE_ASAN=ON"]
+        command += ["-DMP_ENABLE_ASAN=ON"]
     if run([*command, *(extra or [])], environment) != 0:
         fail("CMake configuration failed")
 
@@ -127,9 +136,9 @@ def configure(preset: str, reconfigure: bool = False, extra: list[str] | None = 
 def build(preset: str, config: str, targets: list[str] | None = None, jobs: int | None = None, verbose: bool = False, clean_first: bool = False, asan: bool = False) -> None:
     environment = build_environment()
     cmake = require_cmake(environment)
-    if asan:
-        # Build presets point at the preset's own directory: build the ASan directory by path.
-        command = [cmake, "--build", str(build_directory(preset, True)), "--config", config]
+    if asan or os.environ.get("MP_BUILD_ROOT"):
+        # Build presets point at the preset's own directory: build other directories by path.
+        command = [cmake, "--build", str(build_directory(preset, asan)), "--config", config]
     else:
         command = [cmake, "--build", "--preset", f"{preset}-{config.lower()}"]
     for target in targets or []:

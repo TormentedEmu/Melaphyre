@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <spdlog/spdlog.h>
+#include <spdlog/fmt/ranges.h> // fmt::join; Windows builds get it through spdlog's wide-character support
 #include <spdlog/fmt/std.h>
 
 #include <cstddef>

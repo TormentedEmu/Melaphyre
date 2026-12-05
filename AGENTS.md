@@ -51,6 +51,35 @@ so they work from any shell. The test executable also accepts doctest options di
 (`Melaphyre-Tests --test-suite=Scene --success`). The `build-and-test` skill has the details and
 common failures.
 
+### Linux
+
+Verified on Ubuntu 26.04 (WSL 2) with GCC 15 and Clang 21; macOS is unverified. Packages:
+
+```sh
+sudo apt-get install g++ clang clang-format cmake ninja-build python3 pkg-config \
+    libwayland-dev libxkbcommon-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+    libvulkan1 vulkan-validationlayers mesa-vulkan-drivers dotnet-sdk-10.0
+```
+
+- GLFW builds its X11 and Wayland backends, hence both sets of headers (`libwayland-dev` brings
+  `wayland-scanner`). `mesa-vulkan-drivers` is lavapipe, a software Vulkan 1.4 device that meets the
+  engine's requirements: the GPU suites run on machines without a GPU. `dotnet-sdk-10.0` is optional
+  (C# plugins); `clang` only for the `linux-clang` preset.
+- **dxc is not packaged by Ubuntu.** Take it from the LunarG Vulkan SDK tarball (`source setup-env.sh`
+  sets `VULKAN_SDK`) or Microsoft's DirectXShaderCompiler release, and either put it on `PATH` or
+  configure once with `python3 Scripts/build.py --cmake-arg=-DMP_DXC_EXECUTABLE=/path/to/bin/dxc`.
+- `python3 Scripts/build.py` picks `linux-gcc` when `g++` exists, else `linux-clang`; choose with
+  `--preset linux-clang` (also for `Scripts/test.py`). Output: `build/<preset>/bin/<Config>/`.
+- `MP_BUILD_ROOT=<directory>` puts the build directories of every preset there instead of `build/`.
+  Use it when the checkout is on a slow or foreign file system: in WSL a build on `/mnt/<drive>`
+  takes about seven times as long as one on the Linux file system
+  (`MP_BUILD_ROOT=~/melaphyre-build python3 Scripts/test.py`).
+- WSL's Windows drives are case-insensitive and report every file as executable: wrong include case
+  and missing permissions go unnoticed there. Before a release, build a copy of the checkout on the
+  Linux file system (`rsync -r --exclude=/build --exclude=/.git ...`).
+- Run git on one side only (Windows here): from WSL every file on a Windows drive looks changed
+  (file modes).
+
 ## Code style (TheCherno/Hazel)
 
 `.clang-format` encodes the mechanical parts; `python Scripts/format.py --check` must pass.
@@ -449,6 +478,24 @@ changes.
   the method's parameter count, so `arguments.size() > 1` is always true for a two-parameter method.
   `rb:AddForce(v)`, `controller:Move(v)` and `source:PlayOneShot(clip)` failed until the methods checked
   the value's type; test an optional parameter with `index < size && type != ValueType::None`.
+- **`--cmake-arg -DNAME=VALUE` is rejected by argparse** ("expected one argument": the value looks
+  like an option): write `--cmake-arg=-DNAME=VALUE`.
+- **`fmt::join` needs `<spdlog/fmt/ranges.h>`**: Windows builds got it by accident through spdlog's
+  wide-character support (`fmt/xchar.h`); GCC and Clang did not. `Core/Log.h` includes it.
+- **GNU ld resolves static libraries in order**: a library must come after the ones that use it, and
+  CMake only knows the order from `target_link_libraries`. Upstream NVRHI never says that `nvrhi_vk`
+  uses `nvrhi` (MSVC's linker does not care); `vendor/CMakeLists.txt` adds the dependency.
+- **`glfw3.h` includes `<GL/gl.h>` unless `GLFW_INCLUDE_NONE` is defined**: Windows always has that
+  header, Linux only with the Mesa development package. Every target that includes GLFW defines it
+  (the engine's two files do, and the `imgui` target for its GLFW backend).
+- **Distribution-built .NET SDKs name the host pack after the distribution**
+  (`Microsoft.NETCore.App.Host.ubuntu.26.04-x64`, not `linux-x64`): `MelaphyreDotNet.cmake` tries the
+  portable name, then any pack for the architecture.
+- **GCC and Clang's `-Wextra` warn about partly initialized aggregates**
+  (`-Wmissing-field-initializers`, also for designated initializers): the engine relies on default
+  member initializers, so `MelaphyreWarnings.cmake` turns that one warning off.
+- **Mesa prints `TU: error: ... failed to open device /dev/dri/renderD128` in WSL**: its Turnip driver
+  probing a device it cannot use; harmless noise on stderr, not an engine error.
 - **Machines without a GPU log loader errors** ("Found no drivers!"): they counted as engine errors and
   failed headless test runs that correctly started without graphics. General-type Vulkan errors (the
   loader) are logged as warnings and still counted as validation messages.

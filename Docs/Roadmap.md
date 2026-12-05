@@ -32,6 +32,14 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 - 2026-12-05 — Phase 2: Vulkan device + ImGui, asset database and importers, Jolt physics, miniaudio audio and the Lua core merged and wired together (asset-backed clips, mesh colliders and scripts; physics contacts reach Lua callbacks); 386 unit and 21 GPU test cases green in Debug and Release.
 
+- 2026-12-05 — Phase 3 command layer and AI control (`feature/remote`): `EditorContext` (project,
+  scene, selection, dirty state, play state machine with exact restore, injected game input, recovery
+  files), snapshot undo/redo with merging, `CommandRegistry` with JSON Schema validation and 104
+  commands in 15 families (`Docs/EditorCommands.md`, generated), JSON-RPC 2.0 server on loopback TCP
+  with token authentication and a project lock, headless editor modes (`--serve`, `--exec`,
+  `--new-project`), the `melaphyre` CLI, the MCP stdio server (2026-07-28 and 2025/2024 revisions,
+  `.mcp.json`), and the `editor-control` and `make-a-game` skills.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -80,5 +88,32 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   notification (the scene has no shared "set field" path yet); systems must re-read fields.
 - Scripting: `Physics`, `Audio`, `Camera`, `Assets`, `Material`, `Screen`, `Scene.Load`,
   `Plugins.Call` bindings, the physics → `ScriptSystem::DispatchCollision/DispatchTrigger` wiring,
-  the edit-mode `lua.exec` context, `LogEntry` source locations for click-to-open, and the project
+  `LogEntry` source locations for click-to-open, and the project
   settings feeding `ScriptSettings` are Phase 3 integration work.
+- Remote control after merging `main`: write component fields through `Scene::SetComponentField`
+  (today `ValueJson::ApplyComponentValues` calls `FieldInfo::Set`, so systems get no
+  `OnComponentChanged`); in `EditorContext` call `ScriptEngine::ResetHostRequests` when Play stops and
+  install `SetScreenSize`, `SetCursorHandler` and `SetSceneLoadHandler` for play mode (`Scene.Load`
+  switching the play scene); mirror C# plugin commands into the `CommandRegistry`.
+- Remote control: `view.screenshot`, `view.getCamera` and `view.setCamera` answer `ViewUnavailable`
+  until the scene renderer implements `IViewportService` (`EditorContext::SetViewportService`);
+  `build.export` is registered with the runtime/export work.
+- Remote control: no asynchronous commands, `session.cancel`, progress notifications or MCP
+  `notifications/cancelled` (`Docs/Design/RemoteControl.md` §6.7, §9.8): long commands
+  (`play.wait`, `hdri.download`) hold the main thread up to their limits. The GUI's "remote control
+  paused" toggle (§6.8) arrives with the editor UI.
+- Remote control: `lua.exec` in edit mode snapshots every entity for its undo step (O(scene));
+  `prefab.revert` recreates the instance (entity ids change).
+- Remote control, needs a `Scene` API: in play mode a destroy is deferred to the end of the frame, so
+  undo/rollback before the next frame cannot cancel it (a pending entity already counts as gone);
+  `entity.duplicate`/`entity.paste` of several roots remap references only within each root (one
+  shared mapping needs a multi-root copy); attaching or detaching one script in play mode restarts
+  the entity's other behaviours (the script component is replaced as a whole).
+- Remote control: `component.setField` round-trips the whole field through JSON, so an array that
+  holds a destroyed entity or a deleted asset fails even when another element is edited;
+  `hdri.apply` does not undo its download and always uses `Assets/HDRI`; the Poly Haven download is
+  read whole into memory to verify it.
+- Remote control: a project switch whose asset scan fails leaves no project open but keeps the failed
+  project's lock; two CLIs auto-starting the same project at once share the winner's editor but the
+  loser truncates `Library/Logs/EditorHeadless.log`; on POSIX, `Process::Run` with stdin input can
+  block if a daemonized grandchild keeps the pipe open without reading.

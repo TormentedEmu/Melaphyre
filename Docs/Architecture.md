@@ -685,30 +685,65 @@ Unity 6–style dark editor built with ImGui docking:
   entities/assets), merged for continuous drags.
 - All edits go through the **command layer** (below); the UI never mutates the scene directly.
 
-### 4.15 Command layer and AI control (`Melaphyre-Editor/src/Commands`, `Remote`, `Melaphyre-Cli`)
+### 4.15 Command layer and AI control (`Melaphyre-Editor/src/Commands`, `Editor`, `Remote`, `Melaphyre-Cli`)
 
-- `CommandRegistry`: named commands (`entity.create`, `component.set`, ...) with a
-  description, a JSON-schema for parameters, a handler returning JSON, and an `Undoable` flag.
-  The editor UI, the RPC server, headless batch runs, C# plugins and tests all call the same
-  commands. `editor.commands` returns the full catalogue with schemas, and
-  `Docs/EditorCommands.md` is **generated** from it.
-- Command families: `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
-  `material.*`, `prefab.*`, `play.*` (start, stop, pause, step N frames), `input.*` (inject
-  keys/mouse while playing), `view.*` (scene camera, `view.screenshot` of Scene or Game view),
-  `log.*`, `lua.exec` (run Lua in the edit or play context), `build.export`, `hdri.*`
-  (Poly Haven search/download), `editor.*` (undo, redo, select, quit, commands).
-- Transports:
-  - **JSON-RPC 2.0 over localhost TCP** (newline-delimited). Every editor instance (GUI or
-    headless) listens on 127.0.0.1 and writes `Library/EditorSession.json` (`pid`, `port`,
-    `token`); requests must carry the token.
-  - **Headless editor**: `Melaphyre-Editor --project <dir> --headless [--exec <file.json>]
-    [--serve]`: no window; offscreen rendering for screenshots; executes a command file and/or
-    serves RPC until `editor.quit`.
-  - **CLI** `melaphyre`: `melaphyre call <method> [json]`, `melaphyre batch <file>`,
-    `melaphyre start|stop --project <dir>` (headless server), `melaphyre screenshot`,
-    `melaphyre mcp --project <dir>` (MCP stdio server exposing every command as a tool;
-    registered in the repository's `.mcp.json`).
-- Responses are JSON with explicit errors (`code`, `message`, `data.hint`), never crashes.
+Design: `Docs/Design/RemoteControl.md`. The editor's state and every command live in
+`Melaphyre-EditorLib` (no UI code), so the GUI, the headless editor, the CLI and the tests share it.
+
+- **EditorContext** (`Melaphyre-Editor/src/Editor`): the open project and scene, dirty state,
+  selection, the play state machine (Edit, Playing, Paused, Simulating, SimulatingPaused; play runs
+  a `Scene::Copy` and `play.stop` restores the edit scene byte for byte), injected game input
+  (`PlayInput`, swapped in with `Input::SetActiveState`), the edit-mode Lua state, recovery files
+  (`Library/Recovery`) and the `IViewportService` seam for `view.*` (implemented by the scene
+  renderer; without it those commands answer `ViewUnavailable`).
+- **UndoSystem**: snapshot-based. A command records what it is about to change
+  (`CommandContext::Touch`, `TouchFile`, `TouchImportSettings`, `TouchProjectSettings`); the
+  transaction keeps before/after snapshots of entities (reflection values plus the exact transform),
+  files with their `.meta`, import settings and project settings. Consecutive commands with the same
+  merge key merge (drags), nested transactions fold into their parent (`editor.batch`), a failed
+  command rolls back. Play mode has its own history, discarded at stop. Limits: 1,000 entries,
+  256 MiB.
+- **CommandRegistry**: named commands (`family.action`) with a title, summary, description, JSON
+  Schema (2020-12 subset with shared `$defs`) for parameters and result, flags (`Undoable`,
+  `ReadOnly`, `Destructive`, `RequiresProject`, `NonTransactional`, `Network`, ...), a play-mode
+  policy, the errors it can return and examples. `Execute` validates parameters against the schema
+  (errors list `{pointer, message}` with "did you mean"), checks project and play state, wraps the
+  handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
+  crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
+  generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
+- Families (104 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+  batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
+  `material.*`, `prefab.*`, `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
+  mouse, scroll, gamepad, frame-scheduled sequences), `log.*`, `lua.*` (exec in the edit or play
+  context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera),
+  `hdri.*` (Poly Haven through `curl`). `build.export` is registered with the export phase.
+- **JSON-RPC 2.0 over loopback TCP** (`Remote/RpcServer`): newline-delimited messages, each
+  connection authenticates first with `session.authenticate {token}` (constant-time compare, 10 s
+  timeout, not extended by trickled bytes, 64 KiB messages until then); 32 MiB message limit
+  (`--max-message-mb`), nesting depth 64, 10,000 members per object, batches of 1,000 requests,
+  8 connections, 256 queued requests per connection; reader and writer threads per connection, commands run on the main
+  thread (`EditorRemote::Pump`). Every serving editor holds `Library/EditorLock` and writes
+  `Library/EditorSession.json` (`fileVersion`, `protocolVersion`, `pid`, `host`, `port`, `token`,
+  `mode`, `project`, `editorVersion`, `startedAt`; owner-only permissions).
+- **Editor command line**: `--project <dir>` or `--new-project <dir> [--template 3DStarter|Empty]
+  [--name N]`, `--headless` (no window; `--no-gpu` skips the device), `--serve` (stay up and serve
+  RPC; `--no-rpc` disables it), `--port N`, `--exec <batch.json> [--exec-output <file>]` (exit code
+  0 when every step succeeded), `--idle-timeout S`, `--parent-pid P` (exit with the parent),
+  `--dump-commands <file>`, `--dump-commands-md <file>`. Exit codes: 0, 1 `--exec` failed, 2 usage, 3 project
+  locked or not opened, 4 RPC server could not start, 70 internal error. Unsaved scenes go to `Library/Recovery` on every exit path.
+- **CLI** `melaphyre` (`Melaphyre-Cli`, links `Melaphyre-EditorLib` for the protocol code):
+  `call <method> [params]` (JSON, `key=value`, `@file`, `-`), `batch <file>`, `start`, `stop`,
+  `status`, `log`, `screenshot`, `commands`, `describe`, `mcp`, `version`. It finds the project from
+  the working directory or `--project`, connects through the session file and starts a headless
+  editor when none runs (exits after 15 idle minutes). Exit codes: 0 ok, 1 command error, 2 usage,
+  3 no editor, 4 timeout, 5 authentication, 6 protocol.
+- **MCP** `melaphyre mcp` (stdio): every command is a tool `family_action` (plus `editor_status`,
+  `editor_call`, and `project_open`/`project_create`, which start the headless editor for that
+  project; it lives as long as the MCP session). Both protocol eras are served: the stateless
+  2026-07-28 revision (`server/discover`, per-request `_meta` protocol version) and the
+  `initialize` handshake of 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. Registered for Claude
+  Code in the repository's `.mcp.json` through `Scripts/melaphyre.py` (finds the newest built CLI).
+- Responses are JSON with explicit errors (`code`, `message`, `data.name`, usually `data.hint`).
 
 ### 4.16 Runtime and export (`Melaphyre-Runtime`, `Melaphyre-Editor/src/Export`)
 

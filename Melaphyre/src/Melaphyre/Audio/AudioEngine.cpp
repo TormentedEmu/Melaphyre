@@ -57,6 +57,7 @@ namespace Melaphyre {
 		Scope<AudioEngineData> s_Data;
 		uint64_t s_Generation = 1;
 		Ref<IAudioClipProvider> s_ClipProvider;
+		uint32_t s_GameClockHolders = 0; // AudioGameClock instances: hosts advance offline engines per game frame
 		const std::string s_EmptyString;
 		const AudioEngineSpecification s_DefaultSpecification;
 
@@ -332,6 +333,24 @@ namespace Melaphyre {
 
 	void AudioEngine::Update(Timestep timestep)
 	{
+		// A host with the game clock advances the mixer itself, frame by game frame.
+		if (s_GameClockHolders == 0)
+			Pump(timestep);
+	}
+
+	void AudioEngine::AdvanceGameClock(Timestep timestep)
+	{
+		if (s_GameClockHolders > 0)
+			Pump(timestep);
+	}
+
+	bool AudioEngine::IsDrivenByGameClock()
+	{
+		return s_GameClockHolders > 0 && s_Data && s_Data->Specification.Mode == AudioEngineMode::Offline && s_Data->Specification.AutoPump;
+	}
+
+	void AudioEngine::Pump(Timestep timestep)
+	{
 		if (!s_Data || s_Data->Specification.Mode != AudioEngineMode::Offline || !s_Data->Specification.AutoPump)
 			return;
 
@@ -344,6 +363,28 @@ namespace Melaphyre {
 		s_Data->PumpRemainder = frames - whole;
 		if (whole >= 1.0)
 			RenderFrames(*s_Data, nullptr, static_cast<uint64_t>(whole));
+	}
+
+	void AudioEngine::AddGameClockHolder()
+	{
+		s_GameClockHolders++;
+	}
+
+	void AudioEngine::RemoveGameClockHolder()
+	{
+		MP_CORE_ASSERT(s_GameClockHolders > 0, "AudioGameClock released more often than taken");
+		if (s_GameClockHolders > 0)
+			s_GameClockHolders--;
+	}
+
+	AudioGameClock::AudioGameClock()
+	{
+		AudioEngine::AddGameClockHolder();
+	}
+
+	AudioGameClock::~AudioGameClock()
+	{
+		AudioEngine::RemoveGameClockHolder();
 	}
 
 	uint64_t AudioEngine::Render(std::span<float> interleavedOut)

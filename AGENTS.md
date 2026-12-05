@@ -539,5 +539,9 @@ changes.
   build identity (`--version`) is not the editor's, and verification needs the game's own report
   (`--verify-report`: start scene loaded, every frame run). Never accept a child process's exit code as
   the only evidence that it did its job.
+- **The editor's game frames are not application frames**: `play.step`/`play.wait` run hundreds of play
+  frames inside one application frame, so anything advanced per application frame falls behind game time
+  (the offline audio pump did: one-shots never ended and 256 of them hit the voice limit). Advance such
+  state per play frame (`EditorContext::RunPlayFrame`; audio through `AudioGameClock`).
 - **Windows text-mode stdout writes `\r\n`**: a child's `"...\n"` arrives as `"...\r\n"`; trim line ends
   before comparing process output.

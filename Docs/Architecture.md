@@ -568,7 +568,13 @@ skill. miniaudio headers appear only in `.cpp` files and `Audio/Miniaudio/` (pri
   native rate and channels) or `Offline` (no device; `EngineSpecification::Headless` or
   `Audio = false`). Device failure never stops the game: the engine falls back to Offline with
   `AutoPump` (`EngineLayer::OnUpdate` → `AudioEngine::Update(ts)` renders and discards
-  `ts · rate` frames, so sounds advance with game time; at most 1 s per frame). Tests drive an
+  `ts · rate` frames, so sounds advance with game time; at most 1 s per frame). A host whose game
+  frames are not its application frames holds an `AudioGameClock`: `Update` then does nothing and the
+  host calls `AdvanceGameClock(dt)` after each game frame. The editor does (`EditorContext`, whose
+  `play.step`/`play.wait` run many play frames in one application frame), so audio time is play time
+  there; `IsDrivenByGameClock()` makes `AudioSystem` keep a paused scene's bus running (no frames, no
+  time) so stepped frames are heard and one-shots finish. With a device, paused play mode stays silent
+  (the bus stops) and real time drives the mixer. Tests drive an
   Offline engine with `Render(span<float>)` and `ManualJobProcessing` (stream jobs run inside
   `Render`, no threads: fully deterministic). Master volume (clamped [0, 1]), `MaxVoices`
   (default 256; more are refused with one warning), live voice count, backend/device names. Files

@@ -1,8 +1,14 @@
 #include <doctest/doctest.h>
 
+#include "Audio/AudioTestUtils.h"
 #include "Editor/EditorTestUtils.h"
 
+#include "Melaphyre/Audio/AudioEngine.h"
+#include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Scene/Scene.h"
+
+#include <cstdint>
+#include <vector>
 
 // play.*, input.*, lua.* and log.*: play mode restores the edit scene exactly, injected input reaches
 // scripts frame-accurately, Lua runs in the edit and play contexts, and the log is readable.
@@ -41,6 +47,27 @@ return Mover
 	{
 		return fixture.Call("entity.get", Json{ { "entity", std::string(entity) } })["world"]["position"][0].get<double>();
 	}
+
+	// Plays a short sound every `interval` seconds of game time and counts them.
+	constexpr std::string_view BeeperScript = R"(local Beeper = {}
+Beeper.Properties = { clip = { type = "AudioClip" }, interval = 0.1 }
+
+function Beeper:OnStart()
+	self.timer = 0
+	self.played = 0
+end
+
+function Beeper:OnUpdate(dt)
+	self.timer = self.timer + dt
+	if self.timer >= self.interval then
+		self.timer = self.timer - self.interval
+		Audio.PlayOneShot(self.clip)
+		self.played = self.played + 1
+	end
+end
+
+return Beeper
+)";
 
 }
 
@@ -162,6 +189,40 @@ TEST_SUITE("Editor")
 		CHECK(fixture.Call("play.start", Json{ { "mode", "simulate" }, { "paused", true } })["state"] == "simulatingPaused");
 		fixture.Fail("lua.exec", Json{ { "code", "return 1" }, { "context", "play" } }, ErrorCode::Unsupported);
 		fixture.Call("play.stop");
+	}
+
+	TEST_CASE("Editor: sounds follow game time in play.wait, play.step and running play mode")
+	{
+		// A 35 ms sound every 0.1 s: over 30 s of game time that is 300 one-shots, more than the voice
+		// limit (256) if finished ones were never retired (they were, until the offline audio engine
+		// followed the editor's game frames instead of its application frames).
+		Tests::EditorFixture fixture;
+		const std::filesystem::path clip = fixture.GetProjectDirectory() / "Assets" / "Audio" / "Blip.wav";
+		REQUIRE(FileSystem::CreateDirectories(clip.parent_path()).IsOk());
+		const std::vector<int16_t> samples(1680, 8000); // 35 ms at 48 kHz
+		Tests::WriteWav16(clip, samples, 1, 48000);
+		fixture.Call("project.refresh");
+		fixture.WriteAsset("Assets/Scripts/Beeper.lua", BeeperScript);
+		fixture.CreateEntity(Json{ { "name", "Beeper" } });
+		fixture.Call("lua.attach", Json{ { "entities", Json::array({ "Beeper" }) }, { "script", "Assets/Scripts/Beeper.lua" }, { "properties", Json{ { "clip", "Assets/Audio/Blip.wav" } } } });
+		REQUIRE(AudioEngine::GetMode() == AudioEngineMode::Offline);
+		const Tests::LogWatcher log;
+
+		fixture.Call("play.start", Json{ { "paused", true } });
+		CHECK(fixture.Call("play.wait", Json{ { "seconds", 20 }, { "timeoutSeconds", 21 } })["satisfied"] == true);
+		fixture.Call("play.step", Json{ { "frames", 300 } });
+		// Running play mode: the application's frames run game frames of the fixed step (headless).
+		fixture.Call("play.pause", Json{ { "paused", false } });
+		for (int frame = 0; frame < 300; frame++)
+			fixture.GetEditor().Update(Timestep(1.0f / 60.0f));
+
+		const Json played = fixture.Call("lua.exec", Json{ { "code", "return Scene.FindEntityByName('Beeper'):GetScript('Beeper').played" } });
+		CHECK(played["returns"][0].get<int64_t>() >= 299);
+		// At most the latest one-shot is still playing; none was refused.
+		CHECK(AudioEngine::GetLiveVoiceCount() <= 1);
+		CHECK_FALSE(log.Contains("voices are playing"));
+		fixture.Call("play.stop");
+		CHECK(AudioEngine::GetLiveVoiceCount() == 0);
 	}
 
 	TEST_CASE("Editor: lua.exec returns values and output, reports errors, and is undoable in edit mode")

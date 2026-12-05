@@ -32,7 +32,7 @@ namespace Melaphyre::Tests {
 
 	}
 
-	ScopedAudioEngine::ScopedAudioEngine(uint32_t maxVoices)
+	ScopedAudioEngine::ScopedAudioEngine(uint32_t maxVoices, bool autoPump)
 	{
 		m_WasInitialized = AudioEngine::IsInitialized();
 		m_Previous = AudioEngine::GetSpecification();
@@ -43,7 +43,7 @@ namespace Melaphyre::Tests {
 		specification.Mode = AudioEngineMode::Offline;
 		specification.SampleRate = TestSampleRate;
 		specification.Channels = TestChannels;
-		specification.AutoPump = false;
+		specification.AutoPump = autoPump;
 		specification.ManualJobProcessing = true;
 		specification.VolumeSmoothingFrames = 0;
 		specification.MaxVoices = maxVoices;

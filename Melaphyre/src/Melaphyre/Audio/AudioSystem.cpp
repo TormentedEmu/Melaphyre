@@ -147,6 +147,11 @@ namespace Melaphyre {
 	{
 		if (!m_Bus)
 			return;
+		// With the game clock, audio time passes only with game frames: a paused scene is frozen
+		// already, and its stepped frames (the editor's play.step and play.wait) must be heard, so the
+		// bus keeps running.
+		if (paused && AudioEngine::IsDrivenByGameClock())
+			return;
 		// A stopped bus does not pull its voices: they freeze where they are and keep their state.
 		if (paused)
 			m_Bus->Stop();

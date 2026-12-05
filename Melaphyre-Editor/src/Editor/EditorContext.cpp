@@ -540,6 +540,8 @@ namespace Melaphyre {
 		}
 		m_PlayInput.EndFrame();
 		m_PlayFrame++;
+		// Sounds advance with game time, frame by frame (an offline engine; a device plays in real time).
+		AudioEngine::AdvanceGameClock(Timestep(deltaTime));
 
 		HandleScriptStopRequest();
 	}

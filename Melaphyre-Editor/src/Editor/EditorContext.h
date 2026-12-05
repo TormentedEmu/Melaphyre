@@ -7,6 +7,7 @@
 #include "Editor/UndoSystem.h"
 
 #include "Melaphyre/Asset/AssetTypes.h"
+#include "Melaphyre/Audio/AudioEngine.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Timestep.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
@@ -254,6 +255,9 @@ namespace Melaphyre {
 		void ApplyPendingSceneLoad();
 	private:
 		EditorMode m_Mode;
+		// Play frames advance an offline audio engine (RunPlayFrame): play.step and play.wait run many
+		// frames in one application frame, so the application's frames cannot.
+		AudioGameClock m_AudioClock;
 		Ref<Project> m_Project;
 		Ref<Scene> m_EditScene;
 		Ref<Scene> m_RuntimeScene;

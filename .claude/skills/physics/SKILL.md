@@ -19,7 +19,7 @@ Contract: `Docs/Architecture.md` §4.9. Design, Jolt facts and the verification 
 | `Physics/ColliderGeometry.h` | Pure math: effective collider sizes (Unity scale rules), wireframe lines |
 | `Physics/ColliderWireframes.h` | Entity/scene collider outlines for the editor |
 | `Physics/MeshColliderData.h` | The mesh provider interface the asset system plugs into |
-| `Physics/Jolt/JoltScene*.cpp` | Implementation: lifecycle and step, structure (polling, build, rebuild), sync, events, characters |
+| `Physics/Jolt/JoltScene*.cpp` | Implementation: lifecycle and step, structure (notifications, build, rebuild), sync, events, characters |
 | `Physics/Jolt/JoltBodyRecord.h` | `BodyRecord` (per owner entity), `JoltBody` (per Jolt body, `Body::GetUserData`), slots |
 | `Physics/Jolt/JoltContactListener.*` | Worker-thread contact capture (lock-free buffer), friction/restitution combine |
 
@@ -28,8 +28,12 @@ Never `using namespace JPH` (`JPH::PhysicsSystem`/`JPH::PhysicsScene` collide wi
 
 ## The step (`JoltScene::Step`)
 
-1. `PollStructure` — every entity with a physics component: owner (nearest Rigidbody up the
-   hierarchy, not past a CharacterController), active state, component set → dirty owners.
+1. `ProcessStructureChanges` — only the entities the scene reported since the last step
+   (`OnEntityActiveChanged`, `OnEntityParentChanged` → whole subtree, EnTT construct/destroy signals
+   of the six physics components; a Rigidbody/CharacterController change queues its subtree):
+   owner (nearest Rigidbody up the hierarchy, not past a CharacterController), active state,
+   component set → dirty owners. `Start` scans everything once (`ScanStructure`). Never add a
+   per-step walk over all physics entities: new structural inputs need a notification.
 2. `DetectShapeChanges` — collider fields (bitwise), owner scale (tolerance), relative transforms
    of descendant colliders → dirty; friction/restitution are patched in place.
 3. `ApplyStructuralChanges` — per dirty owner, in UUID order: create, `SetShape` in place (same
@@ -87,5 +91,6 @@ CHECK(world.GetEvents().Count(false, ContactPhase::Enter, "Floor", "Box") == 1);
 | Test fails with "Assertion 'mCachedMotionType == EMotionType::Dynamic'" | `GetInverseMass()` on a kinematic body | `GetInverseMassUnchecked()`, or check `IsDynamic()` |
 | A body jitters back each step | the transform was compared with a tolerance, or written without refreshing `LastWorld` | write through `WriteWorldPose` |
 | Collider change ignored | field not compared in `CompareSource`/`SameGeometry` | add it there |
+| Activation/parent/component change ignored | the change bypassed the scene's notifications (a new structural input) | report it through `ISceneSystem` hooks or the component signals (`ConnectComponentSignals`); `GetLastStructureCheckCount()` shows what a step re-resolved |
 | `RegisterTypes` aborts at startup | a TU includes Jolt without Jolt's PUBLIC definitions | link `Jolt` to that target |
 | Events missing for an entity | its `ContactEventMask`, or no handler registered (nothing is recorded without one) | |

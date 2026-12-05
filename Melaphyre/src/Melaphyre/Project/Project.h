@@ -6,8 +6,10 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,6 +17,8 @@
 namespace Melaphyre {
 
 	inline constexpr uint32_t PhysicsLayerCount = 32;
+	// The version of a project that never set one (Application.version without a project, too).
+	inline constexpr std::string_view DefaultProjectVersion = "1.0";
 
 	struct PlayerSettings
 	{
@@ -42,14 +46,28 @@ namespace Melaphyre {
 		std::optional<uint32_t> FindLayer(std::string_view name) const;
 	};
 
+	// Limits of the game's Lua states (Engine::OpenProjectAssets applies them to ScriptSettings).
+	struct ScriptingSettings
+	{
+		uint32_t MemoryLimitMB = 512;             // per Lua state; 0 = unlimited
+		uint64_t InstructionBudget = 250'000'000; // per engine→Lua call (≈ 1 s of pure Lua); 0 = unlimited
+		uint64_t DefinitionBudget = 10'000'000;   // evaluating a script file's top level; 0 = the instruction budget
+	};
+
 	// The settings stored in a project's .mproj file (Docs/Architecture.md §4.13).
 	struct ProjectSettings
 	{
+		static constexpr size_t MaxVersionLength = 64;
+
 		std::string Name = "Untitled";
+		// The game's own version (Application.version): free text such as "1.2.0", 1 to MaxVersionLength
+		// printable characters.
+		std::string Version = std::string(DefaultProjectVersion);
 		std::filesystem::path StartScene;                      // relative to the project directory
 		std::filesystem::path AssetDirectory = "Assets";       // relative to the project directory
 		PlayerSettings Player;
 		PhysicsSettings Physics;
+		ScriptingSettings Scripting;
 		std::vector<std::string> Tags = { "Untagged", "MainCamera", "Player", "EditorOnly", "Respawn", "Finish", "GameController" };
 	};
 

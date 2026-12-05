@@ -311,6 +311,40 @@ TEST_SUITE("Asset")
 		CHECK(std::any_of(warnings.begin(), warnings.end(), [](const std::string& warning) { return warning.find("GPOS") != std::string::npos; }));
 	}
 
+	TEST_CASE("Font: glyphs with an inverted bounding box are left out (regression)")
+	{
+		// stbtt_GetGlyphSDF allocated width * height from the glyph's box: an inverted box asked malloc
+		// for about 2^64 bytes (found by AddressSanitizer in the random damage test below).
+		const std::vector<uint8_t> inter = ReadInter();
+		const ImportSettings settings = SmallFontSettings();
+		const size_t loca = ReadU32(inter, FindTableRecord(inter, "loca") + 8);
+		const size_t glyf = ReadU32(inter, FindTableRecord(inter, "glyf") + 8);
+		const size_t maxp = ReadU32(inter, FindTableRecord(inter, "maxp") + 8);
+		const size_t glyphCount = (static_cast<size_t>(inter[maxp + 4]) << 8) | inter[maxp + 5];
+
+		// Every other glyph gets xMin and xMax swapped (Inter's loca has 32-bit offsets).
+		std::vector<uint8_t> font = inter;
+		size_t inverted = 0;
+		for (size_t glyph = 1; glyph < glyphCount; glyph += 2)
+		{
+			const size_t start = ReadU32(inter, loca + 4 * glyph);
+			if (ReadU32(inter, loca + 4 * (glyph + 1)) - start < 10)
+				continue;
+			const size_t header = glyf + start;
+			if (inter[header + 2] == inter[header + 6] && inter[header + 3] == inter[header + 7])
+				continue;
+			std::swap(font[header + 2], font[header + 6]);
+			std::swap(font[header + 3], font[header + 7]);
+			inverted++;
+		}
+		REQUIRE(inverted > 0);
+		std::vector<std::string> warnings;
+		Result<Ref<Font>> imported = FontImporter::ImportFromMemory(font, settings, "Inverted", &warnings);
+		REQUIRE(imported.IsOk());
+		const bool reported = std::any_of(warnings.begin(), warnings.end(), [](const std::string& warning) { return warning.find("malformed") != std::string::npos; });
+		CHECK(reported);
+	}
+
 	TEST_CASE("Font: randomly damaged fonts import or fail, never crash")
 	{
 		const std::vector<uint8_t> inter = ReadInter();

@@ -9,9 +9,12 @@ describe("Application", function()
 		expect(Application.isPlaying):toBe(true)
 	end)
 
-	it("reports the engine version", function()
-		expect(string.match(Application.version, "^%d+%.%d+%.%d+$")):toBeTruthy()
+	it("reports the game's and the engine's versions", function()
+		-- The test runner has no project: the default project version.
+		expect(Application.version):toBe("1.0")
+		expect(string.match(Application.engineVersion, "^%d+%.%d+%.%d+$")):toBeTruthy()
 		expect(function() Application.version = "2.0.0" end):toFail("read-only")
+		expect(function() Application.engineVersion = "2.0.0" end):toFail("read-only")
 	end)
 
 	it("records the target frame rate for the host", function()

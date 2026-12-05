@@ -121,7 +121,10 @@ namespace Melaphyre {
 		m_Registry.emplace<WorldTransformComponent>(entity.GetHandle());
 		m_EntityMap.emplace(uuid, entity.GetHandle());
 
-		AttachToParent(entity, parent.IsValid() && parent.GetScene() == this ? parent : Entity());
+		const Entity attachedParent = parent.IsValid() && parent.GetScene() == this ? parent : Entity();
+		AttachToParent(entity, attachedParent);
+		// A new entity is active itself; under an inactive parent it starts inactive in the hierarchy.
+		m_Registry.get<WorldTransformComponent>(entity.GetHandle()).ActiveInHierarchy = !attachedParent || IsActiveInHierarchy(attachedParent);
 		for (RunningSystem& system : m_Systems)
 			system.System->OnEntityCreated(entity);
 		return entity;
@@ -331,6 +334,8 @@ namespace Melaphyre {
 			m_Registry.emplace<RelationshipComponent>(copies[i].GetHandle(), std::move(relationship));
 		}
 		AttachToParent(copies.front(), targetParent.IsValid() && targetParent.GetScene() == this ? targetParent : Entity(), index);
+		// The copies' states are where they start, not changes (systems hear about the new entities).
+		RefreshActiveStates(copies.front(), false);
 
 		// References between copied entities now point at the copies.
 		for (Entity copy : copies)
@@ -480,6 +485,7 @@ namespace Melaphyre {
 			return Error("SetParent: '{}' is a descendant of '{}'", parent.GetName(), entity.GetName());
 
 		const glm::mat4 world = GetWorldTransform(entity);
+		const UUID previousParent = entity.GetComponent<RelationshipComponent>().Parent;
 		DetachFromParent(entity);
 		AttachToParent(entity, parent);
 
@@ -487,6 +493,13 @@ namespace Melaphyre {
 		{
 			if (Result<void> kept = SetWorldTransform(entity, world); kept.IsError())
 				MP_CORE_WARN("SetParent: '{}' keeps its local transform: {}", entity.GetName(), kept.GetError());
+		}
+		if (entity.GetComponent<RelationshipComponent>().Parent != previousParent)
+		{
+			for (RunningSystem& system : m_Systems)
+				system.System->OnEntityParentChanged(entity);
+			// Under an inactive parent the subtree becomes inactive in the hierarchy (and vice versa).
+			RefreshActiveStates(entity, true);
 		}
 		return {};
 	}
@@ -541,6 +554,66 @@ namespace Melaphyre {
 		return true;
 	}
 
+	void Scene::SetEntityActive(Entity entity, bool active)
+	{
+		if (!IsValid(entity))
+			return;
+		EntityInfoComponent& info = entity.GetComponent<EntityInfoComponent>();
+		if (info.Active == active)
+			return;
+		info.Active = active;
+		const ComponentInfo* component = ComponentRegistry::Find<EntityInfoComponent>();
+		MP_CORE_ASSERT(component, "EntityInfo is not registered");
+		// Reports the field change and refreshes the subtree's active states.
+		NotifyComponentChanged(entity, *component);
+	}
+
+	void Scene::RefreshActiveStates(Entity root, bool notify)
+	{
+		if (!IsValid(root))
+			return;
+		const Entity parent = root.GetParent();
+		// Exact, not the parent's cached state: an ancestor written directly may not be reported yet.
+		const bool parentActive = !parent || IsActiveInHierarchy(parent);
+
+		std::vector<UUID> changed;
+		std::vector<std::pair<entt::entity, bool>> stack = { { root.GetHandle(), parentActive } };
+		for (size_t visited = 0; !stack.empty() && visited <= m_EntityMap.size(); visited++)
+		{
+			const auto [handle, ancestorsActive] = stack.back();
+			stack.pop_back();
+			const bool active = ancestorsActive && m_Registry.get<EntityInfoComponent>(handle).Active;
+			WorldTransformComponent& cached = m_Registry.get<WorldTransformComponent>(handle);
+			if (cached.ActiveInHierarchy != active)
+			{
+				cached.ActiveInHierarchy = active;
+				changed.push_back(m_Registry.get<IDComponent>(handle).ID);
+			}
+			// Parents before children, siblings in order.
+			const std::vector<UUID>& children = m_Registry.get<RelationshipComponent>(handle).Children;
+			for (auto it = children.rbegin(); it != children.rend(); ++it)
+			{
+				if (auto child = m_EntityMap.find(*it); child != m_EntityMap.end())
+					stack.emplace_back(child->second, active);
+			}
+		}
+		if (notify)
+			NotifyActiveChanges(changed);
+	}
+
+	void Scene::NotifyActiveChanges(const std::vector<UUID>& changed)
+	{
+		for (UUID uuid : changed)
+		{
+			// A system may destroy entities while it is told (immediately in edit mode).
+			Entity entity = GetEntityByUUID(uuid);
+			if (!entity)
+				continue;
+			for (RunningSystem& system : m_Systems)
+				system.System->OnEntityActiveChanged(entity);
+		}
+	}
+
 	void Scene::UpdateWorldTransforms()
 	{
 		MP_PROFILE_FUNCTION();
@@ -548,8 +621,10 @@ namespace Melaphyre {
 		std::vector<TransformWorkItem>& stack = m_TransformStack;
 		stack.clear();
 		for (auto it = m_RootEntities.rbegin(); it != m_RootEntities.rend(); ++it)
-			stack.push_back({ *it, glm::mat4(1.0f) });
+			stack.push_back({ *it, glm::mat4(1.0f), true });
 
+		// Active states written directly since they were last reported (empty, no allocation, normally).
+		std::vector<UUID> activeChanges;
 		size_t visited = 0;
 		while (!stack.empty())
 		{
@@ -566,12 +641,22 @@ namespace Melaphyre {
 
 			const entt::entity handle = found->second;
 			const glm::mat4 world = item.ParentWorld * m_Registry.get<TransformComponent>(handle).GetLocalMatrix();
-			m_Registry.get<WorldTransformComponent>(handle).Matrix = world;
+			WorldTransformComponent& cached = m_Registry.get<WorldTransformComponent>(handle);
+			cached.Matrix = world;
+			const bool active = item.ParentActive && m_Registry.get<EntityInfoComponent>(handle).Active;
+			if (cached.ActiveInHierarchy != active)
+			{
+				cached.ActiveInHierarchy = active;
+				if (!m_Systems.empty())
+					activeChanges.push_back(item.ID);
+			}
 
 			const std::vector<UUID>& children = m_Registry.get<RelationshipComponent>(handle).Children;
 			for (auto it = children.rbegin(); it != children.rend(); ++it)
-				stack.push_back({ *it, world });
+				stack.push_back({ *it, world, active });
 		}
+		// After the traversal: systems may change the hierarchy while they are told.
+		NotifyActiveChanges(activeChanges);
 	}
 
 	glm::mat4 Scene::GetWorldTransform(Entity entity) const
@@ -668,6 +753,9 @@ namespace Melaphyre {
 	{
 		for (RunningSystem& system : m_Systems)
 			system.System->OnComponentChanged(entity, component);
+		// EntityInfo holds the active flag: the subtree's active states may have changed with it.
+		if (component.TypeID == entt::type_hash<EntityInfoComponent>::value())
+			RefreshActiveStates(entity, true);
 	}
 
 	void Scene::StartSystems(bool simulation)
@@ -810,8 +898,10 @@ namespace Melaphyre {
 		const float tolerance = m_FixedTimestep * 1e-4f;
 		while (m_FixedAccumulator + tolerance >= m_FixedTimestep && steps < m_MaxFixedStepsPerFrame)
 		{
+			m_InFixedUpdate = true;
 			for (RunningSystem& system : m_Systems)
 				system.System->OnFixedUpdate(m_FixedTimestep);
+			m_InFixedUpdate = false;
 			m_FixedAccumulator = std::max(0.0f, m_FixedAccumulator - m_FixedTimestep);
 			steps++;
 		}
@@ -916,6 +1006,14 @@ namespace Melaphyre {
 	}
 
 	void ISceneSystem::OnComponentChanged([[maybe_unused]] Entity entity, [[maybe_unused]] const ComponentInfo& component)
+	{
+	}
+
+	void ISceneSystem::OnEntityActiveChanged([[maybe_unused]] Entity entity)
+	{
+	}
+
+	void ISceneSystem::OnEntityParentChanged([[maybe_unused]] Entity entity)
 	{
 	}
 

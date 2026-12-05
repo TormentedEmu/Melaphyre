@@ -124,6 +124,16 @@ namespace Melaphyre {
 		m_Scene->OnEntityDestroyed(entity);
 	}
 
+	void PhysicsScene::OnEntityActiveChanged(Entity entity)
+	{
+		m_Scene->QueueActivityChange(entity.GetHandle());
+	}
+
+	void PhysicsScene::OnEntityParentChanged(Entity entity)
+	{
+		m_Scene->QueueSubtree(entity.GetHandle());
+	}
+
 	void PhysicsScene::Interpolate(float alpha)
 	{
 		m_Scene->Interpolate(alpha);
@@ -418,7 +428,9 @@ namespace Melaphyre {
 
 	CollisionFlags PhysicsScene::MoveCharacter(Entity entity, const glm::vec3& displacement)
 	{
-		const float deltaTime = m_Scene->SceneRef.GetLastDeltaTime();
+		// Called from OnFixedUpdate the move covers one fixed step; elsewhere the frame.
+		const Scene& scene = m_Scene->SceneRef;
+		const float deltaTime = scene.IsInFixedUpdate() ? scene.GetFixedTimestep() : scene.GetLastDeltaTime();
 		return MoveCharacter(entity, displacement, deltaTime > 0.0f ? deltaTime : m_Scene->Specification.FixedTimestep);
 	}
 
@@ -490,6 +502,11 @@ namespace Melaphyre {
 	uint32_t PhysicsScene::GetBodyCount() const
 	{
 		return m_Scene->System->GetNumBodies();
+	}
+
+	uint32_t PhysicsScene::GetLastStructureCheckCount() const
+	{
+		return m_Scene->LastStructureChecks;
 	}
 
 	Scene& PhysicsScene::GetScene() const

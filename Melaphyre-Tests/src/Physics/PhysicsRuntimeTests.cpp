@@ -12,6 +12,14 @@ using namespace Melaphyre::Tests;
 
 namespace {
 
+	size_t CountExits(const RecordingHandler& events)
+	{
+		size_t exits = 0;
+		for (const RecordingHandler::Record& record : events.GetRecords())
+			exits += record.Phase == ContactPhase::Exit ? 1 : 0;
+		return exits;
+	}
+
 	// A scene exercising most features; returns every pose of every step and the event log as text.
 	std::string RunDeterminismScene()
 	{
@@ -114,6 +122,94 @@ TEST_SUITE("Physics")
 		world.Step();
 		CHECK_FALSE(physics.GetBodyInfo(loose).has_value());
 		CHECK(physics.GetBodyInfo(holder)->ColliderCount == 2);
+	}
+
+	TEST_CASE("Physics runtime: structural changes come from scene notifications, not polling")
+	{
+		PhysicsTestWorld world;
+		Scene& scene = world.GetScene();
+		Entity group = world.CreateEntity("Group", glm::vec3(0.0f, 0.0f, 0.0f), 100);
+		Entity first = world.CreateStaticBox("First", glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.0f), 101);
+		Entity second = world.CreateStaticBox("Second", glm::vec3(3.0f, 0.0f, 0.0f), glm::vec3(1.0f), 102);
+		REQUIRE(scene.SetParent(first, group).IsOk());
+		REQUIRE(scene.SetParent(second, group).IsOk());
+		for (int i = 0; i < 50; i++)
+			world.CreateStaticBox(fmt::format("Bystander{}", i), glm::vec3(static_cast<float>(i) * 2.0f, 0.0f, 20.0f), glm::vec3(1.0f));
+		world.Start();
+		PhysicsScene& physics = world.GetPhysics();
+		world.Step();
+		// A step without changes looks at no entity, however many have physics components.
+		CHECK(physics.GetLastStructureCheckCount() == 0);
+
+		// A direct write of an ancestor's flag: only the two colliders below it are looked at.
+		group.GetComponent<EntityInfoComponent>().Active = false;
+		world.Step();
+		CHECK(physics.GetLastStructureCheckCount() == 2);
+		CHECK_FALSE(physics.GetBodyInfo(first).has_value());
+		CHECK_FALSE(physics.GetBodyInfo(second).has_value());
+		world.Step();
+		CHECK(physics.GetLastStructureCheckCount() == 0);
+		group.SetActive(true);
+		world.Step();
+		CHECK(physics.GetLastStructureCheckCount() == 2);
+		CHECK(physics.GetBodyInfo(first).has_value());
+
+		// A rigidbody added above colliders takes them into its body.
+		group.AddComponent<RigidbodyComponent>().UseGravity = false;
+		world.Step();
+		CHECK(physics.GetLastStructureCheckCount() == 3);
+		CHECK(physics.GetBodyInfo(group)->ColliderCount == 2);
+		CHECK_FALSE(physics.GetBodyInfo(first).has_value());
+
+		// Moving a collider out of the body.
+		REQUIRE(scene.SetParent(second, Entity()).IsOk());
+		world.Step();
+		CHECK(physics.GetLastStructureCheckCount() == 1);
+		CHECK(physics.GetBodyInfo(group)->ColliderCount == 1);
+		CHECK(physics.GetBodyInfo(second)->Type == PhysicsBodyType::Static);
+
+		// Components that bypass the scene (raw registry calls) are found through the registry's signals.
+		Entity raw = world.CreateEntity("Raw", glm::vec3(0.0f, 0.0f, -20.0f));
+		scene.GetRegistry().emplace<SphereColliderComponent>(raw.GetHandle());
+		world.Step();
+		CHECK(physics.GetLastStructureCheckCount() == 1);
+		CHECK(physics.GetBodyInfo(raw).has_value());
+		scene.GetRegistry().remove<SphereColliderComponent>(raw.GetHandle());
+		world.Step();
+		CHECK_FALSE(physics.GetBodyInfo(raw).has_value());
+	}
+
+	TEST_CASE("Physics runtime: removing a body ends only its own contacts")
+	{
+		PhysicsTestWorld world;
+		world.CreateStaticBox("Ground", glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(80.0f, 1.0f, 80.0f), 1);
+		std::vector<Entity> boxes;
+		for (int i = 0; i < 30; i++)
+			boxes.push_back(world.CreateDynamicBox(fmt::format("Box{}", i), glm::vec3(static_cast<float>(i) * 2.0f - 30.0f, 0.5f, 0.0f), glm::vec3(1.0f), 100 + static_cast<uint64_t>(i)));
+		world.Start();
+		world.Step(5);
+		RecordingHandler& events = world.GetEvents();
+		for (int i = 0; i < 30; i++)
+			REQUIRE(events.Count(false, ContactPhase::Enter, "Ground", fmt::format("Box{}", i)) == 1);
+		events.Clear();
+
+		// The destroyed body's pair ends at once; the other 29 pairs keep touching.
+		world.GetScene().DestroyEntity(boxes[7]);
+		world.Step();
+		CHECK(events.Count(false, ContactPhase::Exit, "Ground", "Box7") == 1);
+		CHECK(CountExits(events) == 1);
+
+		// A removed collider (a rebuilt body) and a deactivated body end theirs alone too.
+		boxes[3].RemoveComponent<BoxColliderComponent>();
+		boxes[4].SetActive(false);
+		events.Clear();
+		world.Step();
+		CHECK(events.Count(false, ContactPhase::Exit, "Ground", "Box3") == 1);
+		CHECK(events.Count(false, ContactPhase::Exit, "Ground", "Box4") == 1);
+		CHECK(CountExits(events) == 2);
+		boxes[4].SetActive(true);
+		world.Step(2);
+		CHECK(events.Count(false, ContactPhase::Enter, "Ground", "Box4") == 1);
 	}
 
 	TEST_CASE("Physics runtime: destroying entities while simulating")

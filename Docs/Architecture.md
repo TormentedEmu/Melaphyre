@@ -67,13 +67,18 @@ run from anywhere.
   profiling compiled out, logs to file only). Exported games use the `Dist` runtime when built.
 - Presets: `windows-msvc`, `linux-gcc`, `linux-clang`, `macos-clang` (+ `-ci` variants).
 - `Scripts/build.py` wraps configure+build and sets up the MSVC environment on Windows;
+  `MP_BUILD_ROOT` moves the build directories out of the checkout (`$MP_BUILD_ROOT/<preset>`);
   `Scripts/test.py` builds and runs every test suite; `Scripts/format.py` checks/fixes style.
 - Engine code compiles with `/W4 /permissive- /WX` (MSVC) and `-Wall -Wextra -Wpedantic -Werror`
-  (GCC/Clang). Vendored code is compiled with warnings off and included as `SYSTEM`.
+  (GCC/Clang, without `-Wmissing-field-initializers`). Vendored code is compiled with warnings off and included as `SYSTEM`.
 - Sources are collected with `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)` per module so
   parallel work never conflicts on source lists.
 - Options: `MP_BUILD_EDITOR` (ON), `MP_BUILD_TESTS` (ON), `MP_ENABLE_DOTNET` (AUTO: ON when a
-  .NET 10+ SDK and its host pack are found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON).
+  .NET 10+ SDK and its host pack are found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON),
+  `MP_ENABLE_ASAN` (OFF: AddressSanitizer for every target, vendored code included; MSVC
+  `/fsanitize=address` without `/RTC` and incremental linking, the ASan runtime DLLs copied next to the
+  executables; GCC/Clang `-fsanitize=address -fno-omit-frame-pointer`; `cmake/MelaphyreSanitizers.cmake`).
+  `Scripts/build.py --asan` and `Scripts/test.py --asan` use a separate `build/<preset>-asan` directory.
 - Prerequisites: a C++20 compiler, CMake, Python 3.10+, the Vulkan SDK (for `dxc`, validation
   layers and MoltenVK on macOS). Optional: .NET SDK 10+ for C# plugins.
 - No Vulkan library is linked: the loader is opened at run time (`Platform/Vulkan/VulkanLoader`),
@@ -230,12 +235,18 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
   physics, scripts' late update and rendering.
 - Active state: `EntityInfoComponent::Active` is "activeSelf"; `IsActiveInHierarchy()` also
   checks ancestors. Inactive entities do not render, simulate, play audio or run scripts.
+  `Entity::SetActive` / `Scene::SetEntityActive` (and `SetComponentField` on `EntityInfo`) tell the
+  running systems at once (`ISceneSystem::OnEntityActiveChanged`, once per entity whose
+  active-in-hierarchy state changed, parents first); `SetParent` reports `OnEntityParentChanged` and
+  the activation it causes. Direct writes of `Active` are found by the next `UpdateWorldTransforms()`
+  (every frame starts with one), which compares each entity against the state it last reported
+  (`WorldTransformComponent::ActiveInHierarchy`), so systems never poll the hierarchy.
 - `Scene::Copy(const Scene&)` deep-copies every registered component (used by Play mode).
 - Field edits through reflection go through `Scene::SetComponentField(entity, component, field,
   value)` (conversion and range rules of `FieldInfo::Set`), which then calls
   `ISceneSystem::OnComponentChanged` on the running systems (Lua writes use it; editor and remote
   control should too). Code writing component structs directly does not notify, so systems that
-  must see every change keep comparing (physics polls).
+  must see every field change keep comparing (physics compares collider and rigidbody fields).
 - Clocks: `GetTime`/`GetLastDeltaTime` are scaled; `GetUnscaledTime`/`GetLastUnscaledDeltaTime`
   keep running while the time scale is 0 (a stepped frame of a paused scene counts one fixed step).
 - Lifecycle: `OnRuntimeStart()`, `OnRuntimeStop()`, `OnUpdateRuntime(Timestep)`,
@@ -495,7 +506,8 @@ public headers; `Physics/Jolt/*` is private to the module.
   `JPH::CharacterVirtual` (its inner body makes them visible to bodies, triggers and queries).
   World scale is baked into the shapes. Inactive entities have no bodies.
 - **Changes** take effect at the next fixed step, in UUID order (deterministic): added/removed
-  components, activation and reparenting (polled every step), collider fields, scale and
+  components (EnTT construct/destroy signals), activation and reparenting (scene notifications: a
+  step re-resolves only the entities reported since the last one), collider fields, scale and
   relative transforms (shape rebuilt in place, mass kept), `Rigidbody` fields, `Layer`.
   Destroying an entity removes its bodies right away.
 - 32 layers with a symmetric collision matrix from the project settings
@@ -589,7 +601,9 @@ implementation design is `Docs/Design/Scripting.md`; the script-facing reference
 - **One sandboxed `lua_State` per running scene** (`ScriptSystem`, an `ISceneSystem` registered as
   "Scripting" with order -100, so scripts' fixed update runs before physics). It is created when the
   first script needs it and closed at `OnRuntimeStop`: every Play starts fresh. A per-state memory
-  cap and a per-call instruction budget (`ScriptSettings`) turn runaway scripts into script errors.
+  cap and a per-call instruction budget (`ScriptSettings`) turn runaway scripts into script errors;
+  the project's `Scripting` settings set them (`Engine::OpenProjectAssets` →
+  `ScriptEngine::ApplyProjectSettings`).
 - **Sandbox**: scripts never see the real globals (sol2 keeps internals there). Each chunk gets its
   own environment falling through to a whitelisted `Sandbox` table: base functions, `coroutine`,
   `string` (no `dump`), `table`, `math`, `utf8`, `os.time/clock/date` (C89 formats). No `io`,
@@ -690,7 +704,10 @@ Lua numbers exactly). Built-in binding files also cover the modules Scripting de
   `Screen.cursorLockMode`), `SetSceneLoadHandler` (a validated Scene asset; the host switches after
   the frame, never inside the call; without a host `Scene.Load` raises "no scene host is
   installed"), `GetTargetFrameRate`, and `ResetHostRequests` for when Play stops (these requests
-  survive scene switches). `Application.version` is the engine version.
+  survive scene switches). `Application.version` is the project's `Version` setting and
+  `Application.engineVersion` the engine's; `Time.inFixedTimeStep` (`Scene::IsInFixedUpdate`) is true
+  while `OnFixedUpdate` runs, so `CharacterController:Move` without a `deltaTime` covers one fixed step
+  there and the frame elsewhere.
 
 `Plugins.Call` is added by the C# plugin module through a binding module.
 
@@ -740,7 +757,7 @@ A project is a folder:
 
 ```
 MyGame/
-├─ MyGame.mproj          YAML: name, start scene, asset dir, player + physics + tag/layer settings
+├─ MyGame.mproj          YAML: name, version, start scene, asset dir, player + physics + scripting + tag/layer settings
 ├─ Assets/               scenes, prefabs, materials, models, textures, audio, scripts (+ .meta)
 ├─ Plugins/              optional C# plugin projects
 └─ Library/              machine-local cache, editor session file, imgui layout (ignored)
@@ -876,7 +893,8 @@ Design: `Docs/Design/RemoteControl.md`. The editor's state and every command liv
   without `Quit` (`--timeout-frames N`, default 36000, or a closed window), capped at 255.
   `--api-coverage` turns on `ScriptSettings::RecordApiCoverage` in every scene and adds one failure
   per Lua API member no script used. `--no-plugins` runs without the game's C# plugins (machines
-  without .NET).
+  without .NET). `--physics-threads N` (every engine executable that calls
+  `DeclareEngineCommandLineOptions`) sets the Jolt worker count (0 = main thread only).
 - Export is the library `GameExporter::Export(project, ExportOptions) → Result<ExportReport>`
   (`Melaphyre-Editor/src/Export`, in `Melaphyre-EditorLib`); the `build.export` command
   (RemoteControl.md §5.14) uses `ExportJson` (parameter schema, `ParseOptions`, `Report`,
@@ -1015,6 +1033,14 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
 - Windows: MSVC 2022/2026, Windows 10+. Linux: GCC 13+/Clang 17+, X11 and Wayland through
   GLFW. macOS: Apple Clang 15+, Vulkan via MoltenVK (portability enumeration + subset
   extension), `.app` packaging is future work.
-- Only this machine (Windows 11, RTX 3090 Ti) is available for running tests today; Linux
-  and macOS code paths must still compile by construction: no OS headers outside
+- Tests run on Windows 11 (RTX 3090 Ti) and on Linux: Ubuntu 26.04 under WSL 2 with GCC 15 and
+  Clang 21, where the GPU suites use Mesa's lavapipe (a software Vulkan 1.4 device that meets the
+  device requirements) and a windowed run goes through WSLg. Hardware Vulkan drivers, audio devices
+  and native desktop sessions on Linux are unverified (`Docs/Roadmap.md`, Known gaps).
+- macOS is unverified: its code paths (`MP_PLATFORM_MACOS` branches in `Platform/Posix`, MoltenVK)
+  have never been compiled and must still compile by construction: no OS headers outside
   `Platform/`, `std::filesystem` for paths, no MSVC-only extensions.
+- Linux specifics: the Vulkan loader, PulseAudio/ALSA/JACK (miniaudio) and hostfxr are opened at
+  run time, so the build needs no development packages for them; executables link statically against
+  every vendored library and dynamically against glibc and libstdc++. .NET host packs are found
+  under the portable (`linux-x64`) or the distribution's runtime identifier (`ubuntu.26.04-x64`).

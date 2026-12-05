@@ -8,6 +8,7 @@
 #include "Melaphyre/Scene/SceneSerializer.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <nlohmann/json.hpp>
 
 using namespace Melaphyre;
 
@@ -45,6 +46,9 @@ namespace {
 		void OnEntityDestroyed(Entity entity) override { m_Log.push_back(m_Name + ":destroyed " + entity.GetName()); }
 		void OnComponentAdded(Entity entity, const ComponentInfo& component) override { m_Log.push_back(m_Name + ":added " + component.Name + " " + entity.GetName()); }
 		void OnComponentRemoved(Entity entity, const ComponentInfo& component) override { m_Log.push_back(m_Name + ":removed " + component.Name + " " + entity.GetName()); }
+		void OnComponentChanged(Entity entity, const ComponentInfo& component) override { m_Log.push_back(m_Name + ":changed " + component.Name + " " + entity.GetName()); }
+		void OnEntityActiveChanged(Entity entity) override { m_Log.push_back(fmt::format("{}:active {} {}", m_Name, entity.GetName(), entity.IsActiveInHierarchy())); }
+		void OnEntityParentChanged(Entity entity) override { m_Log.push_back(m_Name + ":parent " + entity.GetName()); }
 	private:
 		std::string m_Name;
 		std::vector<std::string>& m_Log;
@@ -66,6 +70,11 @@ namespace {
 			SceneSystemRegistry::Unregister("TestB");
 		}
 	};
+
+	bool IsActivationEntry(const std::string& entry)
+	{
+		return entry.find(":active ") != std::string::npos;
+	}
 
 	size_t Count(const std::vector<std::string>& log, const std::string& entry)
 	{
@@ -456,6 +465,148 @@ TEST_SUITE("Scene")
 		CHECK(Count(log, "A:added Light E") == 0);
 		CHECK(copy.HasComponent<RigidbodyComponent>());
 		scene.OnRuntimeStop();
+	}
+
+	TEST_CASE("Scene: JSON field patches notify the running systems (regression)")
+	{
+		// C# plugins patch components through SceneSerializer::ApplyComponentJson, which used to change the
+		// fields without telling the systems.
+		std::vector<std::string> log;
+		ScopedRecordingSystems systems(log);
+		Scene scene;
+		Entity entity = scene.CreateEntity("Lamp");
+		entity.AddComponent<LightComponent>();
+		const ComponentInfo& light = *ComponentRegistry::Find("Light");
+		REQUIRE(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json{ { "Intensity", 2.0 } }).IsOk());
+		CHECK(log.empty()); // not running: no systems
+
+		scene.OnRuntimeStart();
+		REQUIRE(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json{ { "Intensity", 3.0 } }).IsOk());
+		CHECK(entity.GetComponent<LightComponent>().Intensity == 3.0f);
+		CHECK(Count(log, "A:changed Light Lamp") == 1);
+		CHECK(Count(log, "B:changed Light Lamp") == 1);
+		// A failed or empty patch changes nothing and notifies nobody.
+		CHECK(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json{ { "Intensity", "bright" } }).IsError());
+		REQUIRE(SceneSerializer::ApplyComponentJson(entity, light, nlohmann::json::object()).IsOk());
+		CHECK(Count(log, "A:changed Light Lamp") == 1);
+		scene.OnRuntimeStop();
+	}
+
+	TEST_CASE("Scene: systems hear about activation changes at once, parents first")
+	{
+		std::vector<std::string> log;
+		ScopedRecordingSystems systems(log);
+		Scene scene;
+		Entity root = scene.CreateEntity("Root");
+		Entity child = scene.CreateEntity("Child", root);
+		Entity sleeper = scene.CreateEntity("Sleeper", root);
+		sleeper.GetComponent<EntityInfoComponent>().Active = false;
+		scene.CreateEntity("Grandchild", child);
+		scene.OnRuntimeStart();
+		log.clear();
+
+		root.SetActive(false);
+		const std::vector<std::string> deactivated = { "A:changed EntityInfo Root", "B:changed EntityInfo Root", "A:active Root false", "B:active Root false",
+			"A:active Child false", "B:active Child false", "A:active Grandchild false", "B:active Grandchild false" };
+		CHECK(log == deactivated); // Sleeper was inactive already
+		log.clear();
+		root.SetActive(false); // no change, no notification
+		CHECK(log.empty());
+
+		// Through the reflected field, as the editor and remote control write it.
+		const ComponentInfo& info = *ComponentRegistry::Find("EntityInfo");
+		REQUIRE(scene.SetComponentField(root, info, *info.FindField("Active"), Value::Bool(true)).IsOk());
+		CHECK(Count(log, "A:active Child true") == 1);
+		CHECK(Count(log, "A:active Grandchild true") == 1);
+		CHECK(Count(log, "A:active Sleeper true") == 0);
+		log.clear();
+
+		// A direct write is reported by the next transform update (every frame starts with one).
+		child.GetComponent<EntityInfoComponent>().Active = false;
+		CHECK(log.empty());
+		scene.OnUpdateRuntime(1.0f / 60.0f);
+		CHECK(Count(log, "A:active Child false") == 1);
+		CHECK(Count(log, "A:active Grandchild false") == 1);
+		const auto begin = std::find(log.begin(), log.end(), "A:begin");
+		CHECK(std::find(log.begin(), log.end(), "A:active Child false") < begin);
+		log.clear();
+		scene.OnUpdateRuntime(1.0f / 60.0f);
+		CHECK(Count(log, "A:active Child false") == 0); // reported once
+		scene.OnRuntimeStop();
+	}
+
+	TEST_CASE("Scene: reparenting reports the move and the activation it causes")
+	{
+		std::vector<std::string> log;
+		ScopedRecordingSystems systems(log);
+		Scene scene;
+		Entity off = scene.CreateEntity("Off");
+		off.GetComponent<EntityInfoComponent>().Active = false;
+		Entity on = scene.CreateEntity("On");
+		Entity mover = scene.CreateEntity("Mover");
+		scene.CreateEntity("Rider", mover);
+		scene.OnRuntimeStart();
+		log.clear();
+
+		REQUIRE(scene.SetParent(mover, off).IsOk());
+		const std::vector<std::string> moved = { "A:parent Mover", "B:parent Mover", "A:active Mover false", "B:active Mover false", "A:active Rider false", "B:active Rider false" };
+		CHECK(log == moved);
+		log.clear();
+		REQUIRE(scene.SetParent(mover, on).IsOk());
+		CHECK(Count(log, "A:parent Mover") == 1);
+		CHECK(Count(log, "A:active Rider true") == 1);
+		log.clear();
+		// The same parent again only reorders: nothing to report.
+		REQUIRE(scene.SetParent(mover, on).IsOk());
+		CHECK(log.empty());
+
+		// New entities and copies start with their state: no activation change is reported for them.
+		Entity late = scene.CreateEntity("Late", off);
+		CHECK_FALSE(late.IsActiveInHierarchy());
+		Entity copy = scene.DuplicateEntity(mover);
+		REQUIRE(scene.SetParent(copy, off, false).IsOk());
+		log.clear();
+		scene.OnUpdateRuntime(1.0f / 60.0f);
+		CHECK(std::none_of(log.begin(), log.end(), IsActivationEntry));
+		scene.OnRuntimeStop();
+	}
+
+	TEST_CASE("Scene: IsInFixedUpdate is true only while the fixed steps run")
+	{
+		struct Probe final : ISceneSystem
+		{
+			Scene* Owner = nullptr;
+			std::vector<std::string>* Log = nullptr;
+
+			void Record(const char* callback) { Log->push_back(fmt::format("{}:{}", callback, Owner->IsInFixedUpdate())); }
+			void OnBeginFrame(Timestep) override { Record("begin"); }
+			void OnFixedUpdate(Timestep) override { Record("fixed"); }
+			void OnUpdate(Timestep) override { Record("update"); }
+			void OnLateUpdate(Timestep) override { Record("late"); }
+			void OnPostUpdate(Timestep) override { Record("post"); }
+		};
+
+		std::vector<std::string> log;
+		SceneSystemDescriptor descriptor;
+		descriptor.Name = "FixedProbe";
+		descriptor.Create = [&log](Scene& owner) {
+			Scope<Probe> probe = CreateScope<Probe>();
+			probe->Owner = &owner;
+			probe->Log = &log;
+			return probe;
+		};
+		SceneSystemRegistry::Register(std::move(descriptor));
+		Scene scene;
+		scene.SetFixedTimestep(0.01f);
+		CHECK_FALSE(scene.IsInFixedUpdate());
+		scene.OnRuntimeStart();
+		scene.OnUpdateRuntime(0.02f); // two fixed steps
+		CHECK_FALSE(scene.IsInFixedUpdate());
+		scene.OnRuntimeStop();
+		SceneSystemRegistry::Unregister("FixedProbe");
+
+		const std::vector<std::string> expected = { "begin:false", "fixed:true", "fixed:true", "update:false", "late:false", "post:false" };
+		CHECK(log == expected);
 	}
 
 	TEST_CASE("Scene: simulation mode only creates systems that run in simulation")

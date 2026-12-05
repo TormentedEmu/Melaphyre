@@ -52,6 +52,20 @@ namespace Melaphyre {
 			return bits;
 		}
 
+		template<typename Component, auto Handler>
+		void ConnectSignals(entt::registry& registry, JoltScene& scene)
+		{
+			registry.on_construct<Component>().template connect<Handler>(scene);
+			registry.on_destroy<Component>().template connect<Handler>(scene);
+		}
+
+		template<typename Component>
+		void DisconnectSignals(entt::registry& registry, JoltScene& scene)
+		{
+			registry.on_construct<Component>().disconnect(&scene);
+			registry.on_destroy<Component>().disconnect(&scene);
+		}
+
 		bool Same(float a, float b)
 		{
 			return std::memcmp(&a, &b, sizeof(float)) == 0;
@@ -301,63 +315,163 @@ namespace Melaphyre {
 		return { owner.IsValid() ? owner : self, active };
 	}
 
-	void JoltScene::PollStructure()
+	void JoltScene::ScanStructure()
 	{
 		MP_PROFILE_FUNCTION();
 
 		const entt::registry& registry = SceneRef.GetRegistry();
-		PollStamp++;
-		auto visit = [this, &registry](entt::entity entity) {
-			auto [it, inserted] = Tracked.try_emplace(entity);
-			TrackedEntity& tracked = it->second;
-			if (tracked.Stamp == PollStamp)
-				return;
-
-			const UUID id = registry.get<IDComponent>(entity).ID;
-			const uint8_t components = GetComponentBits(registry, entity);
-			const auto [owner, active] = ResolveOwner(entity);
-			if (inserted || tracked.ID != id || tracked.Owner != owner || tracked.Active != active || tracked.Components != components)
-			{
-				if (!inserted)
-				{
-					MarkDirty(tracked.Owner);
-					MarkDirty(tracked.ID);
-				}
-				MarkDirty(owner);
-				MarkDirty(id);
-			}
-			tracked.ID = id;
-			tracked.Owner = owner;
-			tracked.Stamp = PollStamp;
-			tracked.Components = components;
-			tracked.Active = active;
-		};
-
 		for (entt::entity entity : registry.view<RigidbodyComponent>())
-			visit(entity);
+			RefreshTracking(entity);
 		for (entt::entity entity : registry.view<CharacterControllerComponent>())
-			visit(entity);
+			RefreshTracking(entity);
 		for (entt::entity entity : registry.view<BoxColliderComponent>())
-			visit(entity);
+			RefreshTracking(entity);
 		for (entt::entity entity : registry.view<SphereColliderComponent>())
-			visit(entity);
+			RefreshTracking(entity);
 		for (entt::entity entity : registry.view<CapsuleColliderComponent>())
-			visit(entity);
+			RefreshTracking(entity);
 		for (entt::entity entity : registry.view<MeshColliderComponent>())
-			visit(entity);
+			RefreshTracking(entity);
+	}
 
-		// Entities that lost their last physics component.
-		for (auto it = Tracked.begin(); it != Tracked.end();)
+	void JoltScene::ProcessStructureChanges()
+	{
+		MP_PROFILE_FUNCTION();
+
+		const entt::registry& registry = SceneRef.GetRegistry();
+		// Subtrees first: they add their physics entities to the pending set.
+		std::vector<entt::entity> subtrees;
+		subtrees.swap(PendingSubtrees);
+		for (entt::entity root : subtrees)
 		{
-			if (it->second.Stamp != PollStamp)
+			if (!registry.valid(root))
+				continue;
+			EntityScratch.clear();
+			EntityScratch.push_back(root);
+			for (size_t visited = 0; !EntityScratch.empty() && visited <= SceneRef.GetEntityCount(); visited++)
+			{
+				const entt::entity entity = EntityScratch.back();
+				EntityScratch.pop_back();
+				if (GetComponentBits(registry, entity) != 0 || Tracked.contains(entity))
+					PendingEntities.insert(entity);
+				for (UUID child : registry.get<RelationshipComponent>(entity).Children)
+				{
+					if (const Entity childEntity = SceneRef.GetEntityByUUID(child))
+						EntityScratch.push_back(childEntity.GetHandle());
+				}
+			}
+		}
+		// Walking the hierarchy queues nothing: hand the buffer back with its capacity.
+		MP_CORE_ASSERT(PendingSubtrees.empty(), "subtrees were queued while they were processed");
+		subtrees.clear();
+		PendingSubtrees.swap(subtrees);
+
+		// Each entity only marks owners dirty (an ordered set): the order of this loop does not matter.
+		LastStructureChecks = static_cast<uint32_t>(PendingEntities.size());
+		for (entt::entity entity : PendingEntities)
+			RefreshTracking(entity);
+		PendingEntities.clear();
+	}
+
+	void JoltScene::RefreshTracking(entt::entity entity)
+	{
+		const entt::registry& registry = SceneRef.GetRegistry();
+		auto it = Tracked.find(entity);
+		const uint8_t components = registry.valid(entity) ? GetComponentBits(registry, entity) : 0;
+		if (components == 0)
+		{
+			// The entity lost its last physics component (or is gone).
+			if (it != Tracked.end())
 			{
 				MarkDirty(it->second.Owner);
 				MarkDirty(it->second.ID);
-				it = Tracked.erase(it);
+				Tracked.erase(it);
 			}
-			else
-				++it;
+			return;
 		}
+
+		const UUID id = registry.get<IDComponent>(entity).ID;
+		const auto [owner, active] = ResolveOwner(entity);
+		if (it == Tracked.end())
+		{
+			it = Tracked.try_emplace(entity).first;
+			MarkDirty(owner);
+			MarkDirty(id);
+		}
+		else
+		{
+			const TrackedEntity& tracked = it->second;
+			if (tracked.ID != id || tracked.Owner != owner || tracked.Active != active || tracked.Components != components)
+			{
+				MarkDirty(tracked.Owner);
+				MarkDirty(tracked.ID);
+				MarkDirty(owner);
+				MarkDirty(id);
+			}
+		}
+		TrackedEntity& tracked = it->second;
+		tracked.ID = id;
+		tracked.Owner = owner;
+		tracked.Components = components;
+		tracked.Active = active;
+	}
+
+	void JoltScene::QueueEntity(entt::entity entity)
+	{
+		if (Running)
+			PendingEntities.insert(entity);
+	}
+
+	void JoltScene::QueueSubtree(entt::entity root)
+	{
+		if (Running)
+			PendingSubtrees.push_back(root);
+	}
+
+	void JoltScene::QueueActivityChange(entt::entity entity)
+	{
+		// Untracked entities have no physics components (new ones are pending through their signals).
+		if (Tracked.contains(entity))
+			QueueEntity(entity);
+	}
+
+	void JoltScene::OnColliderComponentChanged([[maybe_unused]] entt::registry& registry, entt::entity entity)
+	{
+		QueueEntity(entity);
+	}
+
+	void JoltScene::OnOwnerComponentChanged([[maybe_unused]] entt::registry& registry, entt::entity entity)
+	{
+		// A rigidbody or character controller decides the owner of every collider below it.
+		QueueSubtree(entity);
+	}
+
+	void JoltScene::ConnectComponentSignals()
+	{
+		if (SignalsConnected)
+			return;
+		entt::registry& registry = SceneRef.GetRegistry();
+		ConnectSignals<BoxColliderComponent, &JoltScene::OnColliderComponentChanged>(registry, *this);
+		ConnectSignals<SphereColliderComponent, &JoltScene::OnColliderComponentChanged>(registry, *this);
+		ConnectSignals<CapsuleColliderComponent, &JoltScene::OnColliderComponentChanged>(registry, *this);
+		ConnectSignals<MeshColliderComponent, &JoltScene::OnColliderComponentChanged>(registry, *this);
+		ConnectSignals<RigidbodyComponent, &JoltScene::OnOwnerComponentChanged>(registry, *this);
+		ConnectSignals<CharacterControllerComponent, &JoltScene::OnOwnerComponentChanged>(registry, *this);
+		SignalsConnected = true;
+	}
+
+	void JoltScene::DisconnectComponentSignals()
+	{
+		if (!SignalsConnected)
+			return;
+		entt::registry& registry = SceneRef.GetRegistry();
+		DisconnectSignals<BoxColliderComponent>(registry, *this);
+		DisconnectSignals<SphereColliderComponent>(registry, *this);
+		DisconnectSignals<CapsuleColliderComponent>(registry, *this);
+		DisconnectSignals<MeshColliderComponent>(registry, *this);
+		DisconnectSignals<RigidbodyComponent>(registry, *this);
+		DisconnectSignals<CharacterControllerComponent>(registry, *this);
+		SignalsConnected = false;
 	}
 
 	void JoltScene::DetectShapeChanges()

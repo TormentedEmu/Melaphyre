@@ -97,6 +97,8 @@ namespace Melaphyre {
 		Entity GetParent() const;
 		std::vector<Entity> GetChildren() const;
 		bool IsActive() const { return GetComponent<EntityInfoComponent>().Active; }
+		// Scene::SetEntityActive: the running systems hear about it at once.
+		void SetActive(bool active) { m_Scene->SetEntityActive(*this, active); }
 		bool IsActiveInHierarchy() const { return m_Scene->IsActiveInHierarchy(*this); }
 
 		entt::entity GetHandle() const { return m_EntityHandle; }

@@ -26,11 +26,13 @@ end
 
 function Recorder:OnFixedUpdate(dt)
 	self.fixedDelta = dt
+	self.fixedInStep = Time.inFixedTimeStep
 	Record(self, "OnFixedUpdate")
 end
 
 function Recorder:OnUpdate(dt)
 	self.updateDelta = dt
+	self.updateInStep = Time.inFixedTimeStep
 	Record(self, "OnUpdate")
 end
 

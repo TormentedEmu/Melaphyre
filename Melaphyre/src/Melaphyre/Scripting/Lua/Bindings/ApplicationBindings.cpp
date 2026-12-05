@@ -2,6 +2,7 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Core/Version.h"
+#include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
@@ -52,7 +53,13 @@ namespace Melaphyre {
 			ScriptEngine::RequestQuit(static_cast<int32_t>(code));
 		}
 
-		std::string_view Version()
+		std::string Version()
+		{
+			const Ref<Project>& project = Project::GetActive();
+			return project ? project->GetSettings().Version : std::string(DefaultProjectVersion);
+		}
+
+		std::string_view EngineVersion()
 		{
 			return VersionString;
 		}
@@ -140,7 +147,8 @@ namespace Melaphyre {
 			.Property("isEditor", "boolean", "True inside the editor (Play mode), false in an exported game.", &IsEditor)
 			.Property("platform", "\"Windows\"|\"Linux\"|\"macOS\"", "The operating system.", &Platform)
 			.Property("isPlaying", "boolean", "True while the scene is playing.", &IsPlaying)
-			.Property("version", "string", "The version of the Melaphyre engine running the game (\"major.minor.patch\").", &Version)
+			.Property("version", "string", "The game's version from the project settings (Project.Version, \"1.0\" when none is set).", &Version)
+			.Property("engineVersion", "string", "The version of the Melaphyre engine running the game (\"major.minor.patch\").", &EngineVersion)
 			.Property("targetFrameRate", "integer", "Frames per second the game asks the host to cap to: -1 (the default) for no cap beyond VSync, else 1 to 1000. It is not reset when the scene changes.", &GetTargetFrameRate, &SetTargetFrameRate)
 			.Function("Quit", "(exitCode?: integer)", "Asks the host to quit after the current frame: an exported game closes and exits with exitCode (0 to 255, default 0; automated test runs report their failure count with it), the editor leaves Play mode.", &Quit);
 

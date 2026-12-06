@@ -1637,6 +1637,67 @@ function Audio.PlayClipAtPoint(clip, position, volume) end
 ---@param volume? number
 function Audio.PlayOneShot(clip, volume) end
 
+---How a tween plays (every field optional); an ease name alone works too.
+---@class TweenOptions
+---@field ease string The easing: "Linear", or In/Out/InOut followed by Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic or Bounce (default "OutQuad").
+---@field delay number Seconds before it starts; the start value is read then (default 0).
+---@field loops integer Repetitions after the first play; -1 repeats forever (default 0).
+---@field yoyo boolean Every other repetition plays backwards (default false).
+---@field unscaled boolean Runs on unscaled time, also while Time.timeScale is 0 (default false).
+---@field onComplete fun() Called once when the tween finishes (or Complete() is called); not after Stop().
+local TweenOptions = {}
+
+---A running tween returned by Tween.To or Tween.Value.
+---@class Tweener
+---@field isPlaying boolean False once the tween finished or stopped, and while it is paused. (read-only)
+---@field progress number Progress of the current play from 0 to 1 (1 once finished). (read-only)
+Tweener = {}
+
+---Stops the tween where it is (onComplete does not run).
+function Tweener:Stop() end
+
+---Jumps to the end value and runs onComplete.
+function Tweener:Complete() end
+
+---Pauses the tween until Resume().
+function Tweener:Pause() end
+
+---Continues a paused tween.
+function Tweener:Resume() end
+
+---Eased animation of numbers, vectors, colours and rotations: component fields, script properties and table fields. Tweens run after OnUpdate.
+---@class TweenNamespace
+Tween = {}
+
+---Animates target[key] from its current value to `to` over `duration` seconds (a component field such as entity.transform.position, a script property, a table field).
+---@param target table|userdata
+---@param key string
+---@param to number|Vec2|Vec3|Vec4|Color|Quat
+---@param duration number
+---@param options? string|TweenOptions
+---@return Tweener
+function Tween.To(target, key, to, duration, options) end
+
+---Calls onUpdate(value) every frame with a value going from `from` to `to` over `duration` seconds.
+---@param from number|Vec2|Vec3|Vec4|Color|Quat
+---@param to number|Vec2|Vec3|Vec4|Color|Quat
+---@param duration number
+---@param onUpdate fun(value: any)
+---@param options? string|TweenOptions
+---@return Tweener
+function Tween.Value(from, to, duration, onUpdate, options) end
+
+---Stops every tween (of a target, compared with ==); returns how many.
+---@param target? table|userdata
+---@return integer
+function Tween.StopAll(target) end
+
+---The eased progress of t (0..1) for an easing name.
+---@param name string
+---@param t number
+---@return number
+function Tween.Ease(name, t) end
+
 ---The project's assets: find and load them by path ("Assets/Materials/Red.mat", "Builtin/Cube", "Assets/Models/Crate.glb#Mesh0"), id or Asset.
 ---@class AssetsNamespace
 Assets = {}

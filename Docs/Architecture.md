@@ -740,6 +740,12 @@ Lua numbers exactly). Built-in binding files also cover the modules Scripting de
 
 `Plugins.Call` is added by the C# plugin module through a binding module.
 
+- **Tweens** (`Scripting/TweenRunner`, `Bindings/TweenBindings.cpp`; `Design/Animation.md` §10.2):
+  `Tween.To(target, key, to, seconds, options)` and `Tween.Value(...)` animate numbers, vectors, colours
+  and rotations with Penner's easings (`Math/Easing`), delays, loops and yoyo, on scaled or unscaled
+  time; one runner per running scene's `ScriptSystem`, updated after the coroutines. Writes go through
+  the target's `__newindex` (component writes notify systems); a failed write stops the tween.
+
 ### 4.12 Plugins — C# (`Melaphyre/Plugins`, `Melaphyre-ScriptCore`)
 
 .NET hosted through `nethost` (linked statically) → `hostfxr` → `load_assembly_and_get_function_pointer`
@@ -779,6 +785,9 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
 - The Lua `Plugins` namespace and the scene system exist in every build, so the scripting API does not
   depend on .NET. When .NET is unavailable (no SDK at build time, no runtime at run time) the engine runs
   without plugins and says so once.
+
+- Typed wrappers over `ComponentProxy.Invoke`: `Animator` (states, parameters, crossfades, bones, root
+  motion; `Design/Animation.md` §10.1).
 
 ### 4.13 Project (`Melaphyre/Project`)
 

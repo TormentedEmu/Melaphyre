@@ -271,6 +271,21 @@ scene file inside the call, so a broken scene raises an error in the calling scr
 scene keeps running. `Audio.masterVolume`, the cursor requests and `Application.targetFrameRate`
 survive scene switches.
 
+## Animators and tweens
+
+`entity:GetComponent("Animator")` drives an animated model (`Docs/Design/Animation.md`): `Play(state)`,
+`CrossFade(state, seconds)`, `SetFloat/SetInteger/SetBool/SetTrigger` for the controller's parameters,
+`GetCurrentState()` and `GetNormalizedTime()`, `GetBone(name)` and `Attach(entity, bone)` for objects
+held by a bone, `GetDeltaPosition()`/`GetDeltaRotation()` for root motion. The Animator updates after
+every script's `OnUpdate` (and the coroutines), before `OnLateUpdate`. The methods fail while the scene
+is not playing (except `GetBone`) and for unknown states or parameters.
+
+`Tween.To(target, key, to, seconds, options)` animates `target[key]` (a component field, a behaviour
+property, a table field) from its current value; `Tween.Value(from, to, seconds, onUpdate, options)`
+calls a function instead. Values are numbers, `Vec2`, `Vec3`, `Vec4`, `Color` and `Quat`; options are
+an easing name or `{ ease, delay, loops, yoyo, unscaled, onComplete }`. Tweens update after `OnUpdate`
+and the coroutines and end with the scene.
+
 ## Quitting and test runs
 
 `Application.Quit(exitCode)` ends an exported game after the current frame with that process exit
@@ -1081,6 +1096,44 @@ Sounds owned by the running scene and the master volume. Sounds that follow an e
 | `PlayClipAtPoint` | function | `Audio.PlayClipAtPoint(clip: Asset\|string, position: Vec3, volume?: number)` | Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1. |
 | `PlayOneShot` | function | `Audio.PlayOneShot(clip: Asset\|string, volume?: number)` | Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1. |
 | `masterVolume` | property | `number` | Volume of everything the application plays, 0 to 1. It is not reset when the scene changes. |
+
+### TweenOptions (table)
+
+How a tween plays (every field optional); an ease name alone works too.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `ease` | field | `string` | The easing: "Linear", or In/Out/InOut followed by Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic or Bounce (default "OutQuad"). |
+| `delay` | field | `number` | Seconds before it starts; the start value is read then (default 0). |
+| `loops` | field | `integer` | Repetitions after the first play; -1 repeats forever (default 0). |
+| `yoyo` | field | `boolean` | Every other repetition plays backwards (default false). |
+| `unscaled` | field | `boolean` | Runs on unscaled time, also while Time.timeScale is 0 (default false). |
+| `onComplete` | field | `fun()` | Called once when the tween finishes (or Complete() is called); not after Stop(). |
+
+### Tweener (class)
+
+A running tween returned by Tween.To or Tween.Value.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `Stop` | method | `Tweener:Stop()` | Stops the tween where it is (onComplete does not run). |
+| `Complete` | method | `Tweener:Complete()` | Jumps to the end value and runs onComplete. |
+| `Pause` | method | `Tweener:Pause()` | Pauses the tween until Resume(). |
+| `Resume` | method | `Tweener:Resume()` | Continues a paused tween. |
+| `isPlaying` | property (read-only) | `boolean` | False once the tween finished or stopped, and while it is paused. |
+| `progress` | property (read-only) | `number` | Progress of the current play from 0 to 1 (1 once finished). |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Tweener(3)". |
+
+### Tween (namespace)
+
+Eased animation of numbers, vectors, colours and rotations: component fields, script properties and table fields. Tweens run after OnUpdate.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `To` | function | `Tween.To(target: table\|userdata, key: string, to: number\|Vec2\|Vec3\|Vec4\|Color\|Quat, duration: number, options?: string\|TweenOptions): Tweener` | Animates target[key] from its current value to `to` over `duration` seconds (a component field such as entity.transform.position, a script property, a table field). |
+| `Value` | function | `Tween.Value(from: number\|Vec2\|Vec3\|Vec4\|Color\|Quat, to: number\|Vec2\|Vec3\|Vec4\|Color\|Quat, duration: number, onUpdate: fun(value: any), options?: string\|TweenOptions): Tweener` | Calls onUpdate(value) every frame with a value going from `from` to `to` over `duration` seconds. |
+| `StopAll` | function | `Tween.StopAll(target?: table\|userdata): integer` | Stops every tween (of a target, compared with ==); returns how many. |
+| `Ease` | function | `Tween.Ease(name: string, t: number): number` | The eased progress of t (0..1) for an easing name. |
 
 ### Assets (namespace)
 

@@ -14,6 +14,7 @@
 #include "Melaphyre/Scripting/ScriptClass.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptPhysicsBridge.h"
+#include "Melaphyre/Scripting/TweenRunner.h"
 #include "Melaphyre/Scripting/ScriptPrefs.h"
 
 namespace Melaphyre {
@@ -202,6 +203,8 @@ namespace Melaphyre {
 			Dispatch(ScriptMethod::OnUpdate, timestep.GetSeconds());
 			if (m_Coroutines)
 				m_Coroutines->ResumeAll(m_Time);
+			if (m_Tweens)
+				m_Tweens->Update(m_Time);
 		}
 		catch (const LuaPanic& panic)
 		{
@@ -326,6 +329,7 @@ namespace Melaphyre {
 			return false;
 		}
 		m_Coroutines = CreateScope<LuaCoroutineScheduler>(*this, *m_Context);
+		m_Tweens = CreateScope<TweenRunner>(*m_Context);
 		return true;
 	}
 
@@ -336,6 +340,7 @@ namespace Melaphyre {
 		if (m_Coroutines)
 			m_Coroutines->StopEverything();
 		m_Coroutines.reset();
+		m_Tweens.reset();
 		m_Classes.clear();
 		m_Instances.clear();
 		m_InstanceIndex.clear();

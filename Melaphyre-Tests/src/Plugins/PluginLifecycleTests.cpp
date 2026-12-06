@@ -153,6 +153,12 @@ namespace Melaphyre::Tests {
 				CHECK(report["missingComponent"] == true);
 				CHECK(report["badField"].get<std::string>().find("Light.Intensity") != std::string::npos);
 				CHECK(report["hasLightAfterRemove"] == false);
+				CHECK(report["animatorSpeed"].get<double>() == doctest::Approx(1.5));
+				CHECK(report["animatorRootMotion"] == "Manual");
+				CHECK(report["animatorBone"] == report["child"]);
+				CHECK(report["animatorNoBone"] == true);
+				CHECK(report["animatorOfChild"] == true);
+				CHECK(report["animatorPlay"].get<std::string>().find("Animator.Play") != std::string::npos);
 				CHECK(report["spaceDown"] == false);
 				CHECK(report["fixedDeltaTime"].get<double>() == doctest::Approx(scene.Get().GetFixedTimestep()));
 				CHECK(report["raycast"].get<std::string>().find("running scene with physics") != std::string::npos);

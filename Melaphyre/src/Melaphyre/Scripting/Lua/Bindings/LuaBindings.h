@@ -23,6 +23,7 @@ namespace Melaphyre {
 	void RegisterScreenBindings(LuaApiBinder& binder);      // Screen
 	void RegisterPhysicsBindings(LuaApiBinder& binder);     // Physics, RaycastHit
 	void RegisterAudioBindings(LuaApiBinder& binder);       // Audio
+	void RegisterTweenBindings(LuaApiBinder& binder);       // Tween, Tweener
 	void RegisterAssetBindings(LuaApiBinder& binder);       // Assets
 	void RegisterMaterialBindings(LuaApiBinder& binder);    // Material, Assets.CreateMaterial, MeshRenderer material slots
 

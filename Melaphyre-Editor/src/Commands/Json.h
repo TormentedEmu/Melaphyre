@@ -65,15 +65,6 @@ namespace Melaphyre {
 		static std::string EscapePointerToken(std::string_view token);
 	};
 
-	// Standard base64 (RFC 4648, with padding).
-	class Base64
-	{
-	public:
-		static std::string Encode(std::string_view bytes);
-		// Rejects characters outside the alphabet and bad padding; whitespace is not allowed.
-		static Result<std::string> Decode(std::string_view text);
-	};
-
 	// "Did you mean" support: candidates close to `input` (case-insensitive Damerau-Levenshtein
 	// distance within `maxDistance`, or containing it), best first, at most `maxCount`.
 	class Suggestions

@@ -3,6 +3,7 @@
 #include "Editor/ViewportService.h"
 
 #include "Melaphyre/Asset/AssetPath.h"
+#include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 
 #include <spdlog/fmt/fmt.h>

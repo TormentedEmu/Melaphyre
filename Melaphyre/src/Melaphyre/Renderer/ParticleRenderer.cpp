@@ -332,7 +332,8 @@ namespace Melaphyre {
 				const glm::vec4 uv = sheet.Enabled ? (*frames)[sheet.FrameOf(ages[i], lifetimes[i], randoms[i])] : wholeTexture;
 				Interop::ParticleInstance& instance = out[k];
 				instance.Position = glm::vec3(world * glm::vec4(positions[i], 1.0f));
-				instance.Size = sizes[i] * scale;
+				// Sizes are bounded by the simulation; a huge entity scale must not make them infinite either.
+				instance.Size = Finite(sizes[i] * scale, 0.0f);
 				instance.Velocity = basis * (velocities[i] + linear);
 				instance.Rotation = rotations[i];
 				instance.Color = colors[i];

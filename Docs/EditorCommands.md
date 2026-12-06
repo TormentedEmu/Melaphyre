@@ -4488,7 +4488,7 @@ Example — Rougher and blue:
 |---|---|---|---|
 | `particles.pause` | Pauses particle systems (the edit-mode preview or the running systems); particles.play resumes them. |  | any |
 | `particles.play` | Plays particle systems: in edit mode the editor's preview (without changing the scene), in play mode the running systems. |  | any |
-| `particles.restart` | Stops, clears and plays particle systems from their seed, then simulates time seconds in fixed steps: the same call always gives the same particles. |  | any |
+| `particles.restart` | Stops, clears and plays particle systems from their seed, then fast-forwards time seconds: the same call always gives the same particles. |  | any |
 | `particles.state` | Returns each particle system's playback state, time, particle count, capacity, seed and world bounds (edit-mode preview or play mode). | readOnly | any |
 | `particles.stop` | Stops emitting; live particles finish their lives unless clear is true (which also ends an edit-mode preview of an unselected system). |  | any |
 
@@ -4686,14 +4686,14 @@ Example — Preview the fire:
 
 ### particles.restart
 
-**Restart particle systems.** Stops, clears and plays particle systems from their seed, then simulates time seconds in fixed steps: the same call always gives the same particles.
+**Restart particle systems.** Stops, clears and plays particle systems from their seed, then fast-forwards time seconds: the same call always gives the same particles.
 
 Use it before view.screenshot to show an effect at a moment deterministically: {"time": 1.5, "paused": true} freezes it 1.5 s in. Edit mode drives the preview; play mode the running systems (ParticleSystem.Restart, Simulate and Pause).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `entities` | EntityRef[] [1..1024] |  |  | Entities with a ParticleSystem (default: the selection). |
-| `time` | number [0..100000] |  | `0.0` | Seconds to simulate after restarting (steps of at most 1/30 s). |
+| `time` | number [0..100000] |  | `0.0` | Seconds to fast-forward after restarting (ParticleSystem.Simulate: a prewarm first, then the last two lifetimes in 1/30 s steps, coarser for very large MaxParticles). |
 | `paused` | boolean |  | `false` | Pause there. |
 
 Result:

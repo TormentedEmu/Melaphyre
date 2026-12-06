@@ -73,6 +73,18 @@ TEST_SUITE("Math")
 		const Curve step = { { 0.0f, 0.0f }, { 0.5f, 0.0f }, { 0.5f, 1.0f }, { 1.0f, 1.0f } };
 		CHECK(step.Evaluate(0.49f) == 0.0f);
 		CHECK(step.Evaluate(0.5f) == 1.0f);
+
+		// Finite keys give finite values between them, even at the float limits with opposite signs
+		// (a + (b - a) t overflowed to infinity there, and to NaN at t = 0).
+		const Curve extreme = { { 0.0f, -3.0e38f }, { 1.0f, 3.0e38f } };
+		for (int i = 0; i <= 8; i++)
+		{
+			const float value = extreme.Evaluate(static_cast<float>(i) / 8.0f);
+			CHECK(std::isfinite(value));
+			CHECK(std::abs(value) <= 3.0e38f);
+		}
+		CHECK(extreme.Evaluate(0.0f) == -3.0e38f);
+		CHECK(extreme.Evaluate(0.5f) == doctest::Approx(0.0f));
 	}
 
 	TEST_CASE("Curve: keys are sorted and clamped; too many or non-finite keys are refused")

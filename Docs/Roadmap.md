@@ -229,7 +229,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   random ranges, curves, gradients and record lists; an edit-mode preview that never touches the scene or its
   history, a shape gizmo and a pickable icon; `particles.*` commands; Lua methods and fields, the C#
   `ParticleSystem` wrapper; the `Projects/EffectsDemo` sample with a self-test. Release, one thread: 100,000
-  live particles update in 2.9 ms and render (sorted) in 8.2 ms of CPU time per frame.
+  live particles update in 2.5 ms and render (sorted) in 5.9 ms of CPU time per frame; `Simulate` and
+  prewarm do bounded work (0.2 s for 100 s of that system).
 
 ## Known gaps
 
@@ -281,6 +282,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   particle material type (a texture, a blend mode and an intensity). Blended particles sort per emitter and
   emitters sort by their bounds' centre, so effects that interpenetrate can draw in the wrong order.
   Systems with `Seed: 0` spawned at run time get random entity IDs and so different patterns per run.
+  `Simulate` and prewarm bound their work (only the last two lifetimes, at most about 10 million
+  particle updates), so systems with hundreds of thousands of particles fast-forward in coarse steps
+  (less exact paths), in one frame (the editor preview does not spread a prewarm over frames).
   Noise costs about three times the plain update.
 - Animation: no blend trees, layers or avatar masks; no IK, no retargeting between skeletons (clips
   bind to bones by name), no animation events and no `KHR_animation_pointer`; state speeds are not

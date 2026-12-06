@@ -74,6 +74,31 @@ namespace Melaphyre {
 			return length > 1e-6f && std::isfinite(length) ? vector / length : fallback;
 		}
 
+		float BurstStart(const ParticleBurst& burst)
+		{
+			return std::isfinite(burst.Time) ? std::max(burst.Time, 0.0f) : 0.0f;
+		}
+
+		float BurstInterval(const ParticleBurst& burst)
+		{
+			return std::max(std::isfinite(burst.Interval) ? burst.Interval : 1.0f, ParticleSystemComponent::MinBurstInterval);
+		}
+
+		// The firings of `burst` in a cycle that come before `time`, decided as the emission loop decides
+		// (a firing at or after `time` is still to come).
+		uint32_t FiringsBefore(const ParticleBurst& burst, float time)
+		{
+			const float start = BurstStart(burst);
+			const float interval = BurstInterval(burst);
+			if (!(start < time))
+				return 0;
+			const double limit = burst.Cycles == 0 ? 4294967295.0 : static_cast<double>(burst.Cycles);
+			double firings = std::min(std::floor((static_cast<double>(time) - start) / interval) + 1.0, limit);
+			while (firings > 0.0 && start + static_cast<float>(firings - 1.0) * interval >= time)
+				firings -= 1.0;
+			return static_cast<uint32_t>(firings);
+		}
+
 	}
 
 	ParticleSimulation::ParticleSimulation(uint32_t seed)
@@ -102,6 +127,8 @@ namespace Melaphyre {
 		m_Time = 0.0f;
 		m_RateAccumulator = 0.0f;
 		m_DistanceAccumulator = 0.0f;
+		// The noise field starts over too: a restart replays the same effect (Restart, particles.restart).
+		m_NoiseTime = 0.0f;
 		std::fill(m_BurstCycles.begin(), m_BurstCycles.end(), 0u);
 		m_DelayPending = true;
 		m_PrewarmPending = true;
@@ -220,6 +247,9 @@ namespace Melaphyre {
 		{
 			m_BakedCurve = component.SizeOverLifetime;
 			m_BakedCurve.Bake(m_SizeTable);
+			// Curve values are any finite number; a size multiplier below 0 means no size.
+			for (float& multiplier : m_SizeTable)
+				multiplier = std::isfinite(multiplier) ? std::max(multiplier, 0.0f) : 0.0f;
 		}
 		if (!m_TablesBaked || m_BakedGradient != component.ColorOverLifetime)
 		{
@@ -272,12 +302,18 @@ namespace Melaphyre {
 			return 0;
 		const Settings settings = Sanitize(component);
 		Prepare(component, settings, world);
+		// Born now with no life to live: nothing to draw (and no work for any count).
+		if (!(settings.StartLifetime.y > 0.0f))
+			return 0;
 		StepContext context = MakeContext(settings, world, glm::vec3(0.0f), 0.0f);
 		context.Previous = context.Current;
-		uint32_t emitted = 0;
-		while (emitted < count && Spawn(settings, context, 0.0f))
-			emitted++;
-		return emitted;
+		const uint32_t before = m_Count;
+		for (uint32_t i = 0; i < count; i++)
+		{
+			if (Spawn(settings, context, 0.0f) == Birth::Full)
+				break;
+		}
+		return m_Count - before;
 	}
 
 	bool ParticleSimulation::Update(const ParticleSystemComponent& component, const glm::mat4& world, const glm::vec3& gravity, float deltaTime)
@@ -286,44 +322,101 @@ namespace Melaphyre {
 			return false;
 		const Settings settings = Sanitize(component);
 		Prepare(component, settings, world);
-		if (m_PrewarmPending)
-		{
-			m_PrewarmPending = false;
-			if (m_Playing && settings.Looping && settings.Prewarm)
-			{
-				// As if one cycle had run: the start delay is skipped (Unity).
-				m_DelayPending = false;
-				m_DelayRemaining = 0.0f;
-				Simulate(component, world, gravity, settings.Duration);
-			}
-		}
+		Prewarm(settings, world, gravity);
 		if (m_Paused)
 		{
 			// Nothing moves; the emitter's motion while paused is not "distance travelled".
 			m_PreviousPosition = glm::vec3(world[3]);
 			m_HasPrevious = true;
-			return false;
+			return TakeFinish();
 		}
 		const float step = std::clamp(std::isfinite(deltaTime) ? deltaTime : 0.0f, 0.0f, MaxStep);
-		return Step(settings, world, gravity, step);
+		Step(settings, world, gravity, step);
+		return TakeFinish();
 	}
 
-	bool ParticleSimulation::Simulate(const ParticleSystemComponent& component, const glm::mat4& world, const glm::vec3& gravity, float seconds)
+	void ParticleSimulation::Simulate(const ParticleSystemComponent& component, const glm::mat4& world, const glm::vec3& gravity, float seconds)
 	{
 		if (!Math::IsFinite(world) || !std::isfinite(seconds) || seconds <= 0.0f)
-			return false;
+			return;
 		const Settings settings = Sanitize(component);
 		Prepare(component, settings, world);
-		const uint32_t steps = std::clamp(static_cast<uint32_t>(std::min(std::ceil(seconds / SimulateStep), static_cast<float>(MaxSimulateSteps))), 1u, MaxSimulateSteps);
-		const float step = seconds / static_cast<float>(steps);
-		m_PrewarmPending = false;
-		bool finished = false;
-		for (uint32_t i = 0; i < steps; i++)
-			finished = Step(settings, world, gravity, step) || finished;
-		return finished;
+		Prewarm(settings, world, gravity);
+		Advance(settings, world, gravity, seconds);
 	}
 
-	bool ParticleSimulation::Step(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime)
+	uint32_t ParticleSimulation::SimulateSteps(float seconds, uint32_t maxParticles)
+	{
+		if (!(seconds > 0.0f))
+			return 1;
+		const double wanted = std::ceil(static_cast<double>(seconds) / static_cast<double>(SimulateStep));
+		const uint64_t affordable = std::max<uint64_t>(1, SimulateWork / std::max(maxParticles, 1u));
+		const double limit = static_cast<double>(std::min<uint64_t>(MaxSimulateSteps, affordable));
+		return static_cast<uint32_t>(std::clamp(wanted, 1.0, limit));
+	}
+
+	void ParticleSimulation::Prewarm(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity)
+	{
+		if (!m_PrewarmPending)
+			return;
+		m_PrewarmPending = false;
+		if (m_Playing && settings.Looping && settings.Prewarm)
+		{
+			// As if one cycle had run: the start delay is skipped (Unity).
+			m_DelayPending = false;
+			m_DelayRemaining = 0.0f;
+			Advance(settings, world, gravity, settings.Duration);
+		}
+	}
+
+	void ParticleSimulation::Advance(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float seconds)
+	{
+		// Only the end matters: a birth more than one longest lifetime before it is gone by then, and the
+		// lifetime before that lets a full system settle into its steady turnover. The rest is passed over
+		// when every live particle dies in it, so the work depends on lifetimes, not on `seconds`.
+		float remaining = seconds;
+		const float keep = std::max(2.0f * settings.StartLifetime.y, SimulateStep);
+		if (remaining > keep && LongestRemainingLife() <= remaining - keep)
+		{
+			FastForward(settings, world, remaining - keep);
+			remaining = keep;
+		}
+		const uint32_t steps = SimulateSteps(remaining, settings.MaxParticles);
+		const float step = remaining / static_cast<float>(steps);
+		for (uint32_t i = 0; i < steps; i++)
+			Step(settings, world, gravity, step);
+	}
+
+	void ParticleSimulation::FastForward(const Settings& settings, const glm::mat4& world, float seconds)
+	{
+		Clear();
+		// As Step would: the start delay is drawn at the first step after Play and passes first.
+		if (m_DelayPending)
+		{
+			m_DelayPending = false;
+			m_DelayRemaining = m_Random.Range(settings.StartDelay.x, settings.StartDelay.y);
+		}
+		if (m_Playing && m_Emitting)
+		{
+			const float delay = std::min(m_DelayRemaining, seconds);
+			m_DelayRemaining -= delay;
+			SkipEmission(settings, static_cast<double>(seconds - delay));
+		}
+		// The emitter's earlier motion lies in the skipped time: it is not distance travelled at the end.
+		m_PreviousPosition = glm::vec3(world[3]);
+		m_HasPrevious = true;
+		AdvanceNoise(settings, seconds);
+	}
+
+	float ParticleSimulation::LongestRemainingLife() const
+	{
+		float longest = 0.0f;
+		for (uint32_t i = 0; i < m_Count; i++)
+			longest = std::max(longest, m_Lifetimes[i] - m_Ages[i]);
+		return longest;
+	}
+
+	void ParticleSimulation::Step(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime)
 	{
 		if (m_DelayPending)
 		{
@@ -332,25 +425,39 @@ namespace Melaphyre {
 		}
 		const StepContext context = MakeContext(settings, world, gravity, deltaTime);
 		m_LinearVelocity = context.Linear;
-		m_NoiseTime += deltaTime * settings.NoiseScrollSpeed;
+		m_Attempts = 0;
+		AdvanceNoise(settings, deltaTime);
 		AdvanceParticles(settings, context);
 		if (m_Playing && m_Emitting && deltaTime > 0.0f)
 			EmitStep(settings, context);
 		m_PreviousPosition = context.Current;
 		m_HasPrevious = true;
 
-		// A finished non-looping cycle stays playing until its last particle is gone (Unity).
+		// A finished non-looping cycle stays playing until its last particle is gone (Unity). A stopped
+		// system is not paused; the finish waits for TakeFinish (the next Update), so one that happens
+		// inside Simulate still runs the stop action.
 		if (m_Playing && !m_Emitting && m_Count == 0)
 		{
 			m_Playing = false;
+			m_Paused = false;
 			m_FinishPending = true;
 		}
-		if (!m_Playing && m_FinishPending && m_Count == 0)
-		{
-			m_FinishPending = false;
-			return true;
-		}
-		return false;
+	}
+
+	bool ParticleSimulation::TakeFinish()
+	{
+		if (m_Playing || !m_FinishPending || m_Count > 0)
+			return false;
+		m_FinishPending = false;
+		return true;
+	}
+
+	void ParticleSimulation::AdvanceNoise(const Settings& settings, float seconds)
+	{
+		// The field repeats every NoisePeriod along its scroll axis: wrapping is seamless and keeps the
+		// offset small, so it never loses precision however long a system runs.
+		const double scrolled = std::fmod(static_cast<double>(m_NoiseTime) + static_cast<double>(seconds) * settings.NoiseScrollSpeed, static_cast<double>(ParticleMath::NoisePeriod));
+		m_NoiseTime = static_cast<float>(scrolled < 0.0 ? scrolled + ParticleMath::NoisePeriod : scrolled);
 	}
 
 	void ParticleSimulation::AdvanceParticles(const Settings& settings, const StepContext& context)
@@ -396,7 +503,8 @@ namespace Melaphyre {
 		const float lifetime = m_Lifetimes[index];
 		const float normalized = lifetime > 0.0f ? m_Ages[index] / lifetime : 1.0f;
 		const uint32_t table = TableIndex(normalized);
-		m_Sizes[index] = m_StartSizes[index] * (settings.SizeOverLifetime ? m_SizeTable[table] : 1.0f);
+		// Bounded whatever the curve holds (an infinite size would reach the GPU and break culling).
+		m_Sizes[index] = std::min(m_StartSizes[index] * (settings.SizeOverLifetime ? m_SizeTable[table] : 1.0f), MaxSize);
 		const glm::vec4 color = settings.ColorOverLifetime ? m_StartColors[index] * m_ColorTable[table] : m_StartColors[index];
 		m_Colors[index] = PackColor(color);
 	}
@@ -433,6 +541,11 @@ namespace Melaphyre {
 			m_DelayRemaining = 0.0f;
 		}
 		const float window = dt - offset;
+		// The step's work is bounded (§4.3): births older than the longest lifetime at the end of the step
+		// are passed over without drawing anything, and at most m_AttemptLimit births and firings are tried.
+		const float aliveFrom = std::max(offset, dt - settings.StartLifetime.y); // seconds into the step
+		m_AttemptLimit = settings.MaxParticles * 2u + ExtraBirthAttempts;
+		bool open = true; // false once the step can add nothing more (full, or no attempts left)
 
 		// Rate over distance: births spread over the path the emitter took during the window.
 		if (settings.RateOverDistance > 0.0f)
@@ -440,46 +553,48 @@ namespace Melaphyre {
 			const float distance = glm::length(context.Current - context.Previous) * (window / dt);
 			if (std::isfinite(distance))
 			{
-				const float total = m_DistanceAccumulator + distance * settings.RateOverDistance;
-				const float births = std::floor(total);
-				m_DistanceAccumulator = total - births;
-				const uint32_t count = static_cast<uint32_t>(std::min(births, static_cast<float>(settings.MaxParticles)));
-				for (uint32_t j = 0; j < count; j++)
-				{
-					const float fraction = (static_cast<float>(j) + 0.5f) / static_cast<float>(count);
-					if (!Spawn(settings, context, offset + fraction * window))
-						break;
-				}
+				const double total = static_cast<double>(m_DistanceAccumulator) + static_cast<double>(distance) * settings.RateOverDistance;
+				const double births = std::floor(total);
+				m_DistanceAccumulator = static_cast<float>(total - births);
+				// Birth j is (j + 0.5) / births of the way through the window: start at the first that can live.
+				const double first = std::clamp(std::ceil(static_cast<double>(aliveFrom - offset) / window * births - 0.5), 0.0, births);
+				for (double j = first; j < births && open; j += 1.0)
+					open = Attempt(settings, context, offset + static_cast<float>((j + 0.5) / births) * window);
 			}
 		}
 
-		// Rate over time and bursts, cycle by cycle.
-		float processed = 0.0f;
+		// Rate over time and bursts, cycle by cycle, from the first moment whose births can live.
+		SkipEmission(settings, static_cast<double>(aliveFrom - offset));
+		float position = aliveFrom; // seconds into the step
 		uint32_t loops = 0;
-		while (processed < window && m_Emitting)
+		while (position < dt && m_Emitting)
 		{
-			const float segment = std::max(0.0f, std::min(window - processed, settings.Duration - m_Time));
-			const float segmentStart = offset + processed;
+			if (!open || loops >= MaxLoopsPerStep)
+			{
+				// Nothing more is born this step (or a very short cycle wrapped too often): the cycle moves
+				// on to the end of the step all the same.
+				SkipEmission(settings, static_cast<double>(dt - position));
+				break;
+			}
+			const float segment = std::max(0.0f, std::min(dt - position, settings.Duration - m_Time));
 			if (settings.RateOverTime > 0.0f && segment > 0.0f)
 			{
-				const float total = m_RateAccumulator + settings.RateOverTime * segment;
-				const float births = std::floor(total);
-				const uint32_t count = static_cast<uint32_t>(std::min(births, static_cast<float>(settings.MaxParticles)));
+				const double total = static_cast<double>(m_RateAccumulator) + static_cast<double>(settings.RateOverTime) * segment;
+				const double births = std::floor(total);
 				// Exact birth times: the accumulator crosses each whole number at (j - accumulator) / rate.
-				for (uint32_t j = 1; j <= count; j++)
+				for (double j = 1.0; j <= births && open; j += 1.0)
 				{
-					const float into = std::min((static_cast<float>(j) - m_RateAccumulator) / settings.RateOverTime, segment);
-					if (!Spawn(settings, context, segmentStart + into))
-						break;
+					const float into = std::min(static_cast<float>((j - m_RateAccumulator) / settings.RateOverTime), segment);
+					open = Attempt(settings, context, position + into);
 				}
-				m_RateAccumulator = total - births;
+				m_RateAccumulator = static_cast<float>(total - births);
 			}
-			for (size_t b = 0; b < settings.Bursts.size(); b++)
+			for (size_t b = 0; b < settings.Bursts.size() && open; b++)
 			{
 				const ParticleBurst& burst = settings.Bursts[b];
-				const float interval = std::max(std::isfinite(burst.Interval) ? burst.Interval : 1.0f, ParticleSystemComponent::MinBurstInterval);
-				const float start = std::isfinite(burst.Time) ? std::max(burst.Time, 0.0f) : 0.0f;
-				while (burst.Cycles == 0 || m_BurstCycles[b] < burst.Cycles)
+				const float interval = BurstInterval(burst);
+				const float start = BurstStart(burst);
+				while (open && (burst.Cycles == 0 || m_BurstCycles[b] < burst.Cycles))
 				{
 					const float fireTime = start + static_cast<float>(m_BurstCycles[b]) * interval;
 					if (fireTime >= m_Time + segment || fireTime >= settings.Duration)
@@ -487,20 +602,18 @@ namespace Melaphyre {
 					m_BurstCycles[b]++;
 					if (fireTime < m_Time)
 						continue; // passed before this cycle position (cannot fire any more)
+					open = TakeAttempt();
 					const float probability = std::isfinite(burst.Probability) ? std::clamp(burst.Probability, 0.0f, 1.0f) : 1.0f;
-					if (m_Random.NextFloat() >= probability)
+					if (!open || m_Random.NextFloat() >= probability)
 						continue;
 					const uint32_t count = std::min(burst.Count, ParticleSystemComponent::MaxBurstCount);
-					const float birth = segmentStart + (fireTime - m_Time);
-					for (uint32_t k = 0; k < count; k++)
-					{
-						if (!Spawn(settings, context, birth))
-							break;
-					}
+					const float birth = position + (fireTime - m_Time);
+					for (uint32_t k = 0; k < count && open; k++)
+						open = Attempt(settings, context, birth);
 				}
 			}
 			m_Time += segment;
-			processed += segment;
+			position += segment;
 			if (m_Time >= settings.Duration)
 			{
 				if (!settings.Looping)
@@ -511,16 +624,63 @@ namespace Melaphyre {
 				}
 				m_Time = 0.0f;
 				std::fill(m_BurstCycles.begin(), m_BurstCycles.end(), 0u);
-				if (++loops >= MaxLoopsPerStep)
-					break;
+				loops++;
 			}
 		}
+		// Firings of the last segment that a full step did not get to have passed as well.
+		if (!open)
+			SkipEmission(settings, 0.0);
 	}
 
-	bool ParticleSimulation::Spawn(const Settings& settings, const StepContext& context, float birthTime)
+	void ParticleSimulation::SkipEmission(const Settings& settings, double seconds)
+	{
+		if (!m_Emitting)
+			return;
+		if (seconds > 0.0)
+		{
+			if (settings.RateOverTime > 0.0f)
+			{
+				const double total = static_cast<double>(m_RateAccumulator) + static_cast<double>(settings.RateOverTime) * seconds;
+				m_RateAccumulator = static_cast<float>(total - std::floor(total));
+			}
+			const double time = static_cast<double>(m_Time) + seconds;
+			if (time >= static_cast<double>(settings.Duration))
+			{
+				if (!settings.Looping)
+				{
+					m_Time = settings.Duration;
+					m_Emitting = false;
+					return;
+				}
+				m_Time = static_cast<float>(std::fmod(time, static_cast<double>(settings.Duration)));
+				std::fill(m_BurstCycles.begin(), m_BurstCycles.end(), 0u);
+			}
+			else
+			{
+				m_Time = static_cast<float>(time);
+			}
+		}
+		for (size_t b = 0; b < settings.Bursts.size(); b++)
+			m_BurstCycles[b] = std::max(m_BurstCycles[b], FiringsBefore(settings.Bursts[b], m_Time));
+	}
+
+	bool ParticleSimulation::TakeAttempt()
+	{
+		if (m_Attempts >= m_AttemptLimit)
+			return false;
+		m_Attempts++;
+		return true;
+	}
+
+	bool ParticleSimulation::Attempt(const Settings& settings, const StepContext& context, float birthTime)
+	{
+		return TakeAttempt() && Spawn(settings, context, birthTime) != Birth::Full;
+	}
+
+	ParticleSimulation::Birth ParticleSimulation::Spawn(const Settings& settings, const StepContext& context, float birthTime)
 	{
 		if (m_Count >= settings.MaxParticles)
-			return false;
+			return Birth::Full;
 		EnsureCapacity(m_Count + 1, settings.MaxParticles);
 
 		// Every particle draws the same numbers in the same order, whatever is enabled (§4.6).
@@ -556,7 +716,7 @@ namespace Melaphyre {
 		const float lifetime = glm::mix(settings.StartLifetime.x, settings.StartLifetime.y, lifetimeRandom);
 		const float preAge = std::max(0.0f, dt - birthTime);
 		if (!(preAge < lifetime))
-			return true; // born already dead: nothing to add, keep emitting
+			return Birth::Dead;
 
 		const float speed = glm::mix(settings.StartSpeed.x, settings.StartSpeed.y, speedRandom);
 		glm::vec3 velocity = direction * speed;
@@ -578,7 +738,7 @@ namespace Melaphyre {
 		UpdateParticleLook(index, settings);
 		ExpandBounds(position, ExtentOf(index, settings));
 		m_Count++;
-		return true;
+		return Birth::Added;
 	}
 
 	void ParticleSimulation::EnsureCapacity(uint32_t required, uint32_t limit)

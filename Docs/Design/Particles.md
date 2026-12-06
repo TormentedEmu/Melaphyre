@@ -176,16 +176,27 @@ emission order is kept, which is also the `YoungestInFront` draw order.
 
 ### 4.2 Playback state
 
-`Play` (from stopped: time 0, a start delay drawn from `StartDelay`, bursts reset, prewarm pending; from
-paused: resume), `Pause` (nothing moves), `Stop(clear)` (emission ends; live particles finish their
-lives unless cleared), `Clear`, `Emit(count)` (now, from the shape, whatever the state), `Restart`
-(stop, clear, reseed, play) and `Simulate(seconds)` (fixed steps of at most 1/30 s, at most 3000
-steps). A non-looping system stops emitting at the end of its duration and stays playing until its
-last particle dies. `IsPlaying`, `IsPaused`, `IsEmitting`, `IsAlive` (playing or particles left) mirror
-Unity. The transition to stopped-and-empty is reported once (the stop action, §5.2).
+`Play` (from stopped: time 0, a start delay drawn from `StartDelay`, bursts reset, the noise field at its
+start, prewarm pending; from paused: resume), `Pause` (nothing moves), `Stop(clear)` (emission ends; live
+particles finish their lives unless cleared), `Clear`, `Emit(count)` (now, from the shape, whatever the
+state; returns how many were added), `Restart` (stop, clear, reseed, play) and `Simulate(seconds)` (below).
+A non-looping system stops emitting at the end of its duration and stays playing until its last particle
+dies. `IsPlaying`, `IsPaused`, `IsEmitting`, `IsAlive` (playing or particles left) mirror Unity. The
+transition to stopped-and-empty (which also ends a pause) is reported once by the next `Update`, also when
+it happened inside `Simulate`, so the stop action (§5.2) always runs.
 
-Prewarm (looping systems, from stopped): before the first update, `Simulate(Duration)` runs with the
-emitter where it is; the start delay is skipped, as in Unity.
+`Simulate(seconds)` fast-forwards with the emitter where it is, after a pending prewarm. Its work is
+bounded, not its steps: only the end matters, so when every live particle dies before the last two
+longest lifetimes (`2 × StartLifetime.y`), the time before them is passed over without particles (the
+cycle time, start delay, bursts and rate move on; nothing is drawn), and the rest runs in equal steps of
+1/30 s, fewer when steps × `MaxParticles` would exceed 10 million particle updates (at most 3000 steps,
+`ParticleSimulation::SimulateSteps`). One lifetime is what can still be alive at the end; the one before
+lets a full system settle into its steady turnover. Systems with hundreds of thousands of particles
+therefore fast-forward in coarser steps (semi-implicit Euler: their paths are less exact), and the
+largest take about 0.4 s in a Release build (§10).
+
+Prewarm (looping systems, from stopped): before the first update (or `Simulate`), one `Duration` is
+simulated that way with the emitter where it is; the start delay is skipped, as in Unity.
 
 ### 4.3 Emission
 
@@ -198,12 +209,21 @@ Each update advances the cycle time by the step (after the start delay) and emit
 - **Bursts**: `Count` particles at `Time` seconds into the cycle, then every `Interval` seconds for
   `Cycles` times in total (0 = until the cycle ends), each firing with `Probability`. Burst state resets
   when the cycle loops.
-- Loops: a step that crosses the end of the duration emits up to the end, wraps and continues (at most
-  1000 wraps per step for very short durations).
+- Loops: a step that crosses the end of the duration emits up to the end, wraps and continues (after
+  1000 wraps in one step, for very short durations, the rest of the step passes without births).
 
 A particle born `preAge` seconds before the end of the step starts that far along its motion (velocity,
 gravity) and life, at the emitter position interpolated along the step (world space), so a moving
-emitter leaves a continuous stream. Births beyond `MaxParticles` are dropped.
+emitter leaves a continuous stream. Births are tried oldest first; once the system holds `MaxParticles`
+the rest of the step's births are dropped.
+
+A step's work is bounded whatever the settings. Births more than the longest start lifetime
+(`StartLifetime.y`) before the end of the step would be dead at its end: they are passed over without
+drawing anything (the cycle time, the rate's fraction and the bursts' firings move on arithmetically), so
+zero lifetimes with endless bursts cost nothing, and long steps fill the system with the births that
+live. The births that may live are tried at most 2 × `MaxParticles` + 1024 times per step, burst firings
+included (a firing that fails its probability, or a birth whose drawn lifetime is already over, uses one
+attempt); once the system is full or the attempts are used up, the rest of the step passes without births.
 
 ### 4.4 Shapes
 
@@ -231,7 +251,10 @@ local space with the inverse of the world matrix's 3 × 3 part), drag (`v *= e^(
 and the gradient each update (cheap, and always current after edits). Colour = start colour × gradient
 in sRGB space (sRGB is close to a power law, so this matches multiplying linear values closely), packed
 to RGBA8 once per particle per update, shared by every view. Noise is 3D value noise sampled at the
-particle position × frequency, scrolled by `NoiseScrollSpeed`, one sample per axis.
+particle position × frequency, scrolled along Y by `NoiseScrollSpeed`, one sample per axis. The lattice
+repeats every 1024 cells along Y, so the scroll offset wraps there without a seam and keeps its precision
+however long a system runs; `Play` from stopped starts it over, so a restart replays the same noise. Sizes
+stay within [0, 100000] whatever the size curve holds.
 
 The update also computes the simulation-space bounds (positions ± the largest size, plus the stretch
 length for stretched billboards) used for culling and sorting.
@@ -241,8 +264,10 @@ length for stretched billboards) used for culling and sorting.
 Each simulation owns a PCG32 stream (`Math/Random.h`) seeded from `Seed` (0: a hash of the entity's
 UUID) when the simulation is created, on `Restart` and when `Seed` changes; Play, Stop, Emit and loops
 continue it. Every particle draws the same 13 numbers in the same order whatever modules are on, so
-toggling a module never reshuffles the others. No wall clock, no threads: the same seed, calls and step
-sequence produce bit-identical particles. Systems instantiated at run time get random UUIDs; give them
+toggling a module never reshuffles the others. Births passed over (dead before the end of their step,
+beyond the step's attempts, or in time `Simulate` skips) draw nothing: what is skipped depends only on
+the settings and the steps, so runs still repeat. No wall clock, no threads: the same seed, calls and
+step sequence produce bit-identical particles. Systems instantiated at run time get random UUIDs; give them
 a `Seed` when a run must repeat exactly.
 
 ## 5. Runtime (`Melaphyre/Particles`)
@@ -257,10 +282,10 @@ particles of play mode and of the edit-mode preview the same way, and destroying
 
 | File | Role |
 |------|------|
-| `ParticleComponents.h` | the component, its enums, `ParticleSystemState` |
+| `ParticleComponents.h` | the component, its enums and `ParticleBurst` |
 | `ParticleComponentRegistration.cpp` | reflection and the methods (§8) |
-| `ParticleSimulation` | §4 |
-| `ParticleShapes`, `ParticleNoise` | shape sampling and value noise (pure functions) |
+| `ParticleSimulation` | §4, and `ParticleSystemState` |
+| `ParticleMath` | shape sampling and value noise (pure functions) |
 | `ParticleSceneSystem` | the `ISceneSystem` "Particles" (§5.2) |
 | `ParticlePreview` | the edit-mode preview (§7.2) |
 
@@ -364,10 +389,13 @@ playing or the entity has no ParticleSystem; `Emit` refuses negative counts and 
 
 - Fields are clamped to their ranges by reflection; the simulation sanitizes the settings again each
   update (non-finite values from direct C++ writes become defaults, inverted ranges are swapped), so no
-  NaN reaches the GPU. Curves and gradients with more than 32 keys, bursts lists over 64 entries and
-  malformed records are refused with errors that name the field and element.
+  NaN reaches the GPU. Curve values may be any finite number (`Curve::Evaluate` stays finite between
+  its keys); particle sizes are clamped to [0, 100000], and the renderer drops non-finite instance sizes.
+  Curves and gradients with more than 32 keys, bursts lists over 64 entries and malformed records are
+  refused with errors that name the field and element.
 - Limits: 1,000,000 particles per system, 100,000 particles per burst, burst intervals of at least
-  0.01 s, steps clamped to 0.25 s, `Simulate` at most 3000 steps, 1000 loop wraps per step. A
+  0.01 s, steps clamped to 0.25 s, 2 × `MaxParticles` + 1024 birth attempts per step (§4.3), 1000 loop
+  wraps per step, `Simulate` at most 3000 steps and about 10 million particle updates (§4.2). A
   non-finite world matrix skips the update (warned once per entity).
 - Memory: 72 bytes per particle of capacity on the CPU (eleven arrays), 48 bytes per drawn particle per
   view on the GPU (the instance buffer).
@@ -378,15 +406,17 @@ The update is one pass over the arrays (no virtual calls, no allocation), the re
 view plus the sort. The opt-in benchmarks (`Melaphyre-Tests --no-skip --test-case="Particles benchmark*"`,
 and with `--test-suite=GPU` for the renderer) run one emitter of 100,000 live particles in world space with
 gravity, drag, colour and size over lifetime (50,000 born and 50,000 dying per second). Release build,
-Windows 11, MSVC, one thread, RTX 3090 Ti; the best of several runs (the shared machine was also measured
-with its CPU saturated by other work, in brackets):
+Windows 11, MSVC, one thread, RTX 3090 Ti; the best of three runs after bounding the step and `Simulate`
+work (the first measurements, with the shared machine's CPU saturated by other work, in brackets):
 
 | Work | Time |
 |------|------|
-| `Update` of 100,000 particles | 2.9 ms per frame (3.8–5.6 ms) |
-| the same with noise | 10.6 ms per frame (16–22 ms) |
-| `Emit(100000)` in one call | 17 ms (22–32 ms) |
-| `SceneRenderer::Render` CPU time with 100,000 sorted alpha particles (extraction, radix sort, 4.8 MB of instances, submission) | 8.2 ms per frame (18–26 ms) |
+| `Update` of 100,000 particles | 2.5 ms per frame (3.8–5.6 ms) |
+| the same with noise | 9.0 ms per frame (16–22 ms) |
+| `Emit(100000)` in one call | 12 ms (22–32 ms) |
+| `Simulate(100)` of the same system (100 steps of the last 4 s) | 0.20 s |
+| `Simulate(100)` with `MaxParticles` 1,000,000 at 500,000 a second (10 steps) | 0.41 s |
+| `SceneRenderer::Render` CPU time with 100,000 sorted alpha particles (extraction, radix sort, 4.8 MB of instances, submission) | 5.9 ms per frame (18–26 ms) |
 
 A 60 Hz game can afford about 100,000 simulated and drawn particles on one core; noise costs three
 value-noise lookups per particle and is the module to use sparingly. Spreading emitters over threads, cheaper
@@ -400,9 +430,11 @@ noise and GPU sorting are the next steps when budgets grow (Roadmap "Known gaps"
   prewarm, lifetimes, max particles, shapes inside their volumes and on their surfaces with the right
   directions, arcs, simulation spaces (local particles follow the entity, world ones stay), gravity,
   drag, linear velocity, colour and size over lifetime, determinism (same seed → identical arrays,
-  different seed → different), Play/Pause/Stop/Clear/Restart/Simulate states, sanitizing; the scene
-  system (play on awake, activation, stop actions, unscaled time, component edits, destroyed entities)
-  and the preview (no scene changes, deselection).
+  different seed → different, restarts with scrolling noise), Play/Pause/Stop/Clear/Restart/Simulate
+  states, sanitizing (sizes from extreme curves); bounded work (zero lifetimes with the most and endless
+  bursts, the step's attempts, long `Simulate` calls filling the system like short ones, the step plan);
+  the scene system (play on awake, activation, stop actions, also after `Simulate`, unscaled time,
+  component edits, destroyed entities) and the preview (no scene changes, deselection).
 - Reflection and serialization: the component in the registry and defaults tests, `BuildFullScene`.
 - GPU (`TEST_SUITE("GPU")`): alpha blending and additive blending give the expected pixels, an opaque
   mesh in front hides particles (depth test) while particles never hide what is behind them in depth

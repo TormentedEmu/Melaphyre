@@ -111,6 +111,20 @@ TEST_SUITE("Editor")
 		CHECK(fixture.GetEditor().IsSceneDirty() == dirty);
 	}
 
+	TEST_CASE("Editor: particles.restart gives the same particles every time, scrolling noise included")
+	{
+		// The noise field's scroll used to carry on across restarts, so screenshots were not repeatable.
+		Tests::EditorFixture fixture;
+		fixture.Call("entity.create", Json::parse(R"({"name":"Fire","preset":"ParticleSystem","components":{"ParticleSystem":{"RateOverTime":40,"Seed":3,"NoiseEnabled":true,"NoiseStrength":3,"NoiseScrollSpeed":2}}})"));
+		const Json restart = Json{ { "entities", Json::array({ "Fire" }) }, { "time", 1.0 }, { "paused", true } };
+		const Json first = fixture.Call("particles.restart", restart)["systems"][0];
+		REQUIRE(first["particleCount"].get<int>() > 0);
+		// The preview plays on (the field scrolls), then the same restart.
+		fixture.Call("particles.play", Fire());
+		fixture.GetEditor().Update(Timestep(0.5f));
+		CHECK(fixture.Call("particles.restart", restart)["systems"][0] == first);
+	}
+
 	TEST_CASE("Editor: selecting a particle system previews it, deselecting ends the preview")
 	{
 		Tests::EditorFixture fixture;

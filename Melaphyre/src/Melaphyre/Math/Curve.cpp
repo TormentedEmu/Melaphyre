@@ -42,7 +42,11 @@ namespace Melaphyre {
 		const float span = b.Time - a.Time;
 		if (span <= 0.0f)
 			return b.Value;
-		return a.Value + (b.Value - a.Value) * ((time - a.Time) / span);
+		// Mixed, not a + (b - a) t: the difference of two large keys of opposite signs overflows. Clamped
+		// between the keys, so finite keys always give a finite value however the products round.
+		const float t = (time - a.Time) / span;
+		const float value = a.Value * (1.0f - t) + b.Value * t;
+		return std::clamp(value, std::min(a.Value, b.Value), std::max(a.Value, b.Value));
 	}
 
 	void Curve::Bake(std::span<float> table) const

@@ -1503,12 +1503,12 @@ function ParticleSystem:Restart() end
 ---Removes every live particle.
 function ParticleSystem:Clear() end
 
----Emits Count particles now from the shape (0 to MaxParticles), whatever the playback state; returns how many fitted.
+---Emits Count particles now from the shape (0 to MaxParticles), whatever the playback state; returns how many were added (fewer when the system is full).
 ---@param Count integer
 ---@return integer
 function ParticleSystem:Emit(Count) end
 
----Fast-forwards the system by Seconds in steps of at most 1/30 s (also while paused).
+---Fast-forwards the system by Seconds (also while paused, after a pending prewarm). Only the last two lifetimes are simulated, in 1/30 s steps, coarser for very large MaxParticles; a finish on the way runs the stop action at the next frame.
 ---@param Seconds number
 function ParticleSystem:Simulate(Seconds) end
 

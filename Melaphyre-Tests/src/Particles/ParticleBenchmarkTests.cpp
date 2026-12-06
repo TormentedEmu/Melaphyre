@@ -84,6 +84,21 @@ TEST_SUITE("Particles")
 		for (int i = 0; i < 60; i++)
 			simulation.Update(noisy, glm::mat4(1.0f), gravity, Step);
 		MESSAGE("Update with noise: " << Milliseconds(Clock::now() - noiseStart) / 60.0 << " ms per frame");
+
+		// Simulate's bounded work: a long fast-forward costs the last two lifetimes, in steps MaxParticles
+		// allows (100 steps at 100,000), however many seconds are asked for.
+		for (const uint32_t maxParticles : { 100000u, ParticleSystemComponent::MaxParticlesLimit })
+		{
+			ParticleSystemComponent large = settings;
+			large.MaxParticles = maxParticles;
+			large.RateOverTime = static_cast<float>(maxParticles) / 2.0f;
+			ParticleSimulation forward(3);
+			forward.Play();
+			const Clock::time_point simulateStart = Clock::now();
+			forward.Simulate(large, glm::mat4(1.0f), gravity, 100.0f);
+			MESSAGE("Simulate(100) with MaxParticles " << maxParticles << " (" << forward.GetCount() << " live at the end): " << Milliseconds(Clock::now() - simulateStart) << " ms");
+			CHECK(forward.GetCount() > maxParticles / 2);
+		}
 	}
 }
 

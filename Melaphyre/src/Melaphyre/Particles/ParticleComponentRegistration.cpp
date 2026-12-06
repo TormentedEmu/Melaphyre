@@ -249,8 +249,10 @@ namespace Melaphyre {
 			info.Methods.push_back(MakeMethod("Stop", "Stops emitting; live particles finish their lives unless Clear is true.", { { "Clear", ValueType::Bool } }, ValueType::None, InvokeStop));
 			info.Methods.push_back(MakeMethod("Restart", "Stops, clears, restarts the random stream from the seed and plays: the same seed replays the same effect.", {}, ValueType::None, InvokeRestart));
 			info.Methods.push_back(MakeMethod("Clear", "Removes every live particle.", {}, ValueType::None, InvokeClear));
-			info.Methods.push_back(MakeMethod("Emit", "Emits Count particles now from the shape (0 to MaxParticles), whatever the playback state; returns how many fitted.", { { "Count", ValueType::Int } }, ValueType::Int, InvokeEmit));
-			info.Methods.push_back(MakeMethod("Simulate", "Fast-forwards the system by Seconds in steps of at most 1/30 s (also while paused).", { { "Seconds", ValueType::Float } }, ValueType::None, InvokeSimulate));
+			info.Methods.push_back(MakeMethod("Emit", "Emits Count particles now from the shape (0 to MaxParticles), whatever the playback state; returns how many were added (fewer when the system is full).", { { "Count", ValueType::Int } }, ValueType::Int, InvokeEmit));
+			info.Methods.push_back(MakeMethod("Simulate",
+				"Fast-forwards the system by Seconds (also while paused, after a pending prewarm). Only the last two lifetimes are simulated, in 1/30 s steps, coarser for very large MaxParticles; a finish on the way runs the stop action at the next frame.",
+				{ { "Seconds", ValueType::Float } }, ValueType::None, InvokeSimulate));
 			info.Methods.push_back(MakeMethod("IsPlaying", "Whether the system plays (a finished non-looping cycle plays until its last particle is gone).", {}, ValueType::Bool, InvokeIsPlaying));
 			info.Methods.push_back(MakeMethod("IsPaused", "Whether the system is paused.", {}, ValueType::Bool, InvokeIsPaused));
 			info.Methods.push_back(MakeMethod("IsEmitting", "Whether the system emits now (playing, not paused, in its cycle).", {}, ValueType::Bool, InvokeIsEmitting));

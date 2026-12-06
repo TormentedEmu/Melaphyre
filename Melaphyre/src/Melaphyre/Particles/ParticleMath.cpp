@@ -146,13 +146,16 @@ namespace Melaphyre::ParticleMath {
 		const glm::vec3 cell = glm::floor(p);
 		const glm::vec3 f = p - cell;
 		const glm::vec3 s = f * f * (3.0f - 2.0f * f);
+		static_assert((NoisePeriodCells & (NoisePeriodCells - 1)) == 0, "the period is a power of two (a mask)");
+		constexpr int64_t PeriodMask = NoisePeriodCells - 1;
 		const int64_t x = static_cast<int64_t>(cell.x);
-		const int64_t y = static_cast<int64_t>(cell.y);
+		const int64_t y = static_cast<int64_t>(cell.y) & PeriodMask; // two's complement: negative cells wrap too
+		const int64_t y1 = (y + 1) & PeriodMask;
 		const int64_t z = static_cast<int64_t>(cell.z);
 		const float x00 = glm::mix(Lattice(x, y, z), Lattice(x + 1, y, z), s.x);
-		const float x10 = glm::mix(Lattice(x, y + 1, z), Lattice(x + 1, y + 1, z), s.x);
+		const float x10 = glm::mix(Lattice(x, y1, z), Lattice(x + 1, y1, z), s.x);
 		const float x01 = glm::mix(Lattice(x, y, z + 1), Lattice(x + 1, y, z + 1), s.x);
-		const float x11 = glm::mix(Lattice(x, y + 1, z + 1), Lattice(x + 1, y + 1, z + 1), s.x);
+		const float x11 = glm::mix(Lattice(x, y1, z + 1), Lattice(x + 1, y1, z + 1), s.x);
 		return glm::mix(glm::mix(x00, x10, s.y), glm::mix(x01, x11, s.y), s.z);
 	}
 

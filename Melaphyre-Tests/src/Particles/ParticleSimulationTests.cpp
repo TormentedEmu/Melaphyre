@@ -146,9 +146,171 @@ TEST_SUITE("Particles")
 		Run(simulation, settings, Step);
 		CHECK(simulation.GetCount() == 0);
 
+		// Emit reports what it added: nothing, when particles have no life to live.
 		settings.StartLifetime = glm::vec2(0.0f);
-		CHECK(simulation.Emit(settings, glm::mat4(1.0f), 10) == 10);
+		CHECK(simulation.Emit(settings, glm::mat4(1.0f), 10) == 0);
 		CHECK(simulation.GetCount() == 0);
+	}
+
+	TEST_CASE("ParticleSimulation: a step's work is bounded: births that cannot live cost nothing, attempts are capped")
+	{
+		// Zero lifetimes with the most bursts there can be, endless and as dense as allowed (64 × 100,000
+		// births every 0.01 s) and a million a second besides: every birth would be dead at the end of its
+		// step, so none is even tried.
+		ParticleSystemComponent dead = Quiet();
+		dead.StartLifetime = glm::vec2(0.0f);
+		dead.RateOverTime = 1000000.0f;
+		dead.Bursts.assign(ParticleSystemComponent::MaxBursts, ParticleBurst{ 0.0f, ParticleSystemComponent::MaxBurstCount, 0, ParticleSystemComponent::MinBurstInterval, 1.0f });
+		ParticleSimulation simulation(30);
+		simulation.Play();
+		for (int i = 0; i < 8; i++)
+			simulation.Update(dead, glm::mat4(1.0f), NoGravity, ParticleSimulation::MaxStep);
+		CHECK(simulation.GetCount() == 0);
+		CHECK(simulation.GetBirthAttempts() == 0);
+		CHECK(simulation.IsEmitting());
+		CHECK(simulation.GetTime() == doctest::Approx(2.0f));
+
+		// Lifetimes up to the step: births may live, so they are tried, but no more often than the step
+		// allows (most of these die before the step ends, so the system does not fill).
+		ParticleSystemComponent risky = dead;
+		risky.StartLifetime = glm::vec2(0.0f, ParticleSimulation::MaxStep);
+		risky.MaxParticles = 100;
+		simulation.Update(risky, glm::mat4(1.0f), NoGravity, ParticleSimulation::MaxStep);
+		CHECK(simulation.GetBirthAttempts() == 2 * 100 + ParticleSimulation::ExtraBirthAttempts);
+		CHECK(simulation.GetCount() < 100);
+
+		// Births that live fill the system, and the step stops trying once it is full.
+		ParticleSystemComponent lasting = risky;
+		lasting.StartLifetime = glm::vec2(10.0f);
+		simulation.Update(lasting, glm::mat4(1.0f), NoGravity, ParticleSimulation::MaxStep);
+		CHECK(simulation.GetCount() == 100);
+		CHECK(simulation.GetBirthAttempts() <= 101);
+	}
+
+	TEST_CASE("ParticleSimulation: a long Simulate fills the system as a short one does")
+	{
+		// 10,000 births a second living 0.2 s, into 1000 places: full however long is simulated, and the
+		// cycle where it should be. (Long Simulate steps used to try only each step's oldest births, which
+		// were already dead: 0 particles.)
+		ParticleSystemComponent settings = Quiet();
+		settings.Duration = 1000.0f;
+		settings.RateOverTime = 10000.0f;
+		settings.MaxParticles = 1000;
+		settings.StartLifetime = glm::vec2(0.2f);
+		for (const float seconds : { 100.0f, 1000.5f, 99999.0f })
+		{
+			CAPTURE(seconds);
+			ParticleSimulation simulation(31);
+			simulation.Play();
+			simulation.Simulate(settings, glm::mat4(1.0f), NoGravity, seconds);
+			CHECK(simulation.GetCount() == 1000);
+			CHECK(*std::max_element(simulation.GetAges().begin(), simulation.GetAges().end()) < 0.2f);
+			CHECK(simulation.GetTime() == doctest::Approx(std::fmod(seconds, 1000.0f)).epsilon(1e-3));
+			CHECK(simulation.IsPlaying());
+		}
+	}
+
+	TEST_CASE("ParticleSimulation: Simulate plans its steps by the work MaxParticles allows")
+	{
+		CHECK(ParticleSimulation::SimulateSteps(1.0f, 1000) == 30);
+		CHECK(ParticleSimulation::SimulateSteps(1000.0f, 1000) == ParticleSimulation::MaxSimulateSteps);
+		CHECK(ParticleSimulation::SimulateSteps(10.0f, 100000) == 100);
+		CHECK(ParticleSimulation::SimulateSteps(20.0f, ParticleSystemComponent::MaxParticlesLimit) == 10);
+		CHECK(ParticleSimulation::SimulateSteps(0.001f, ParticleSystemComponent::MaxParticlesLimit) == 1);
+		CHECK(ParticleSimulation::SimulateSteps(0.0f, 1000) == 1);
+		for (const uint32_t particles : { 1u, 1000u, 54321u, ParticleSystemComponent::MaxParticlesLimit })
+		{
+			CAPTURE(particles);
+			CHECK(static_cast<uint64_t>(ParticleSimulation::SimulateSteps(100000.0f, particles)) * particles <= std::max<uint64_t>(ParticleSimulation::SimulateWork, particles));
+		}
+
+		// Only the end is simulated: a system whose particles live 1 s costs the same for a day as for a
+		// minute, and ends in its cycle where a day puts it.
+		ParticleSystemComponent settings = Quiet();
+		settings.Duration = 7.0f;
+		settings.RateOverTime = 100.0f;
+		settings.StartLifetime = glm::vec2(1.0f);
+		settings.Bursts = { { 0.0f, 10, 0, 0.5f, 1.0f } };
+		ParticleSimulation day(35);
+		day.Play();
+		day.Simulate(settings, glm::mat4(1.0f), NoGravity, 86400.0f);
+		CHECK(day.GetTime() == doctest::Approx(std::fmod(86400.0f, 7.0f)).epsilon(1e-3));
+		CHECK(day.GetCount() >= 100);
+		CHECK(day.GetCount() <= 130);
+	}
+
+	TEST_CASE("ParticleSimulation: a finish inside Simulate is reported by the next Update")
+	{
+		ParticleSystemComponent settings = Quiet();
+		settings.Duration = 1.0f;
+		settings.Looping = false;
+		settings.RateOverTime = 8.0f;
+		settings.StartLifetime = glm::vec2(0.5f);
+		for (const bool paused : { false, true })
+		{
+			CAPTURE(paused);
+			ParticleSimulation simulation(32);
+			simulation.Play();
+			if (paused)
+				simulation.Pause();
+			simulation.Simulate(settings, glm::mat4(1.0f), NoGravity, 10.0f);
+			CHECK_FALSE(simulation.IsPlaying());
+			CHECK_FALSE(simulation.IsPaused()); // a stopped system is not paused
+			CHECK(simulation.GetCount() == 0);
+			CHECK(simulation.Update(settings, glm::mat4(1.0f), NoGravity, Step));
+			CHECK_FALSE(simulation.Update(settings, glm::mat4(1.0f), NoGravity, Step));
+		}
+	}
+
+	TEST_CASE("ParticleSimulation: restarts replay scrolling noise exactly, and the scroll wraps without a seam")
+	{
+		ParticleSystemComponent settings = Quiet();
+		settings.RateOverTime = 50.0f;
+		settings.StartSpeed = glm::vec2(1.0f);
+		settings.NoiseEnabled = true;
+		settings.NoiseStrength = 2.0f;
+		settings.NoiseScrollSpeed = 3.0f;
+		ParticleSimulation simulation(33);
+		const auto restartAndRun = [&] {
+			simulation.Restart(33);
+			simulation.Simulate(settings, glm::mat4(1.0f), NoGravity, 1.0f);
+			return std::vector<glm::vec3>(simulation.GetPositions().begin(), simulation.GetPositions().end());
+		};
+		const std::vector<glm::vec3> first = restartAndRun();
+		REQUIRE(!first.empty());
+		Run(simulation, settings, 2.0f);
+		CHECK(restartAndRun() == first);
+
+		// The lattice repeats every NoisePeriod cells along Y, so wrapping the scroll there changes nothing.
+		for (const glm::vec3 point : { glm::vec3(0.25f, 0.75f, -1.5f), glm::vec3(-5.5f, -900.25f, 3.0f), glm::vec3(12.0f, 1023.5f, 0.5f) })
+		{
+			CAPTURE(point.y);
+			CHECK(ParticleMath::ValueNoise(point) == ParticleMath::ValueNoise(point + glm::vec3(0.0f, ParticleMath::NoisePeriod, 0.0f)));
+		}
+	}
+
+	TEST_CASE("ParticleSimulation: sizes stay finite and bounded whatever the size curve holds")
+	{
+		ParticleSystemComponent settings = Quiet();
+		settings.StartSize = glm::vec2(10.0f);
+		settings.SizeOverLifetimeEnabled = true;
+		REQUIRE(settings.SizeOverLifetime.SetKeys({ { 0.0f, 3.0e38f } }).IsOk());
+		ParticleSimulation simulation(34);
+		REQUIRE(simulation.Emit(settings, glm::mat4(1.0f), 1) == 1);
+		CHECK(simulation.GetSizes()[0] == ParticleSimulation::MaxSize);
+		REQUIRE(simulation.GetBounds().IsValid());
+		CHECK(std::isfinite(simulation.GetBounds().Max.x));
+		CHECK(std::isfinite(simulation.GetBounds().Min.x));
+
+		// Keys of opposite signs at the float limits: never infinite, never below 0 (most of the 100 s life).
+		REQUIRE(settings.SizeOverLifetime.SetKeys({ { 0.0f, -3.0e38f }, { 1.0f, 3.0e38f } }).IsOk());
+		for (int i = 0; i < 6000; i++)
+		{
+			simulation.Update(settings, glm::mat4(1.0f), NoGravity, Step);
+			REQUIRE(simulation.GetSizes()[0] >= 0.0f);
+			REQUIRE(simulation.GetSizes()[0] <= ParticleSimulation::MaxSize);
+		}
+		CHECK(simulation.GetSizes()[0] == ParticleSimulation::MaxSize);
 	}
 
 	TEST_CASE("ParticleSimulation: MaxParticles bounds emission and live particles")

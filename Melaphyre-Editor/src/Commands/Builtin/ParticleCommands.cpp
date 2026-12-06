@@ -269,12 +269,12 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "particles.restart", "Restart particle systems")
-			.Summary("Stops, clears and plays particle systems from their seed, then simulates time seconds in fixed steps: the same call always gives the same particles.")
+			.Summary("Stops, clears and plays particle systems from their seed, then fast-forwards time seconds: the same call always gives the same particles.")
 			.Description("Use it before view.screenshot to show an effect at a moment deterministically: {\"time\": 1.5, \"paused\": true} freezes it 1.5 s in. "
 						 "Edit mode drives the preview; play mode the running systems (ParticleSystem.Restart, Simulate and Pause).")
 			.Params(Schema::Object()
 					.Property("entities", EntitiesParam())
-					.Property("time", Schema::Number().Range(0.0, 100000.0).Default(0.0).Description("Seconds to simulate after restarting (steps of at most 1/30 s)."))
+					.Property("time", Schema::Number().Range(0.0, 100000.0).Default(0.0).Description("Seconds to fast-forward after restarting (ParticleSystem.Simulate: a prewarm first, then the last two lifetimes in 1/30 s steps, coarser for very large MaxParticles)."))
 					.Property("paused", Schema::Boolean().Default(false).Description("Pause there.")))
 			.Result(StatesResult())
 			.Flags(CommandFlags::None)

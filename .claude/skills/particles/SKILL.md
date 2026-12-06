@@ -56,8 +56,8 @@ fire:Play()          -- from the beginning when stopped, resumes when paused
 fire:Pause()
 fire:Stop(true)      -- true clears the live particles; without it they finish their lives
 fire:Restart()       -- stop, clear, reseed and play: the same seed replays the same effect
-fire:Emit(30)        -- now, from the shape; returns how many fitted
-fire:Simulate(0.5)   -- fast-forward
+fire:Emit(30)        -- now, from the shape; returns how many were added
+fire:Simulate(0.5)   -- fast-forward (bounded work: only the last two lifetimes are simulated)
 local alive = fire:IsAlive() and fire.particleCount > 0
 fire.rateOverTime = 120                     -- every field, camelCase
 fire.sizeOverLifetime = { { Time = 0, Value = 1 }, { Time = 1, Value = 0 } }

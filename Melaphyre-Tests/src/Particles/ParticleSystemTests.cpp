@@ -175,6 +175,25 @@ TEST_SUITE("Particles")
 		}
 	}
 
+	TEST_CASE("ParticleSceneSystem: a one-shot fast-forwarded past its end still runs its stop action")
+	{
+		// Simulate used to take the finish for itself, so the stop action never came and the effect leaked.
+		World world;
+		ParticleSystemComponent& particles = world.Particles();
+		particles.Looping = false;
+		particles.Duration = 2.0f;
+		particles.StartLifetime = glm::vec2(0.5f);
+		particles.StopAction = ParticleStopAction::Destroy;
+		const UUID id = world.Emitter.GetUUID();
+		world.Level->OnRuntimeStart();
+		world.Run(Frame);
+		REQUIRE(world.Call("Simulate", { Value::Float(10.0) }).IsOk());
+		CHECK_FALSE(world.Call("IsAlive")->GetBool());
+		CHECK(world.Level->GetEntityByUUID(id)); // the stop action runs with the next frame
+		world.Run(Frame);
+		CHECK_FALSE(world.Level->GetEntityByUUID(id));
+	}
+
 	TEST_CASE("ParticleSceneSystem: time scale, unscaled time and simulation speed")
 	{
 		World scaled;

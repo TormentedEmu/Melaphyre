@@ -34,6 +34,7 @@ namespace Melaphyre {
 		Result<void> SetKeys(std::vector<CurveKey> keys);
 		const std::vector<CurveKey>& GetKeys() const { return m_Keys; }
 
+		// Always finite, between the neighbouring keys' values.
 		float Evaluate(float time) const;
 		// Samples the curve at `table.size()` evenly spaced times from 0 to 1 (both included).
 		void Bake(std::span<float> table) const;

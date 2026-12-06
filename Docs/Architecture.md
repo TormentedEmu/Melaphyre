@@ -1155,12 +1155,16 @@ Asset (handles only); the renderer reads its simulations, scripting reaches it t
   gravity and a step per call): structure-of-arrays storage that grows geometrically and never shrinks
   (no per-frame allocation once steady), stable removal (emission order is kept), emission by rate over
   time with exact birth times inside a step, rate over distance along the emitter's path, bursts
-  (cycles, interval, probability), cycles and start delays, prewarm and `Simulate` in steps of at most
-  1/30 s, shapes (`ParticleMath`: point, sphere, hemisphere, cone, box, circle, volume or surface, arc,
-  axis +Y), gravity, drag, linear velocity, rotation, value noise, and size and colour from 256-entry
-  tables baked from the curve and the gradient (colours in sRGB, packed RGBA8 once per update). A PCG32
-  stream (`Math/Random.h`) seeded from `Seed` (0: a hash of the entity's UUID) makes a run repeat for the
-  same seed, calls and steps; settings are sanitized every call, so no NaN reaches the particles.
+  (cycles, interval, probability), cycles and start delays, prewarm and `Simulate` (bounded work: what is
+  gone before the end is passed over, the last two lifetimes run in 1/30 s steps, coarser for very large
+  `MaxParticles`), shapes (`ParticleMath`: point, sphere, hemisphere, cone, box, circle, volume or
+  surface, arc, axis +Y), gravity, drag, linear velocity, rotation, value noise (periodic along its scroll
+  axis), and size and colour from 256-entry tables baked from the curve and the gradient (colours in
+  sRGB, packed RGBA8 once per update). Every step's work is bounded: births that would already be dead
+  are passed over without drawing, and a step tries at most 2 × `MaxParticles` + 1024 births and burst
+  firings. A PCG32 stream (`Math/Random.h`) seeded from `Seed` (0: a hash of the entity's UUID) makes a
+  run repeat for the same seed, calls and steps; settings are sanitized every call and sizes stay within
+  [0, 100000], so no NaN or infinity reaches the particles.
 - `ParticleSystemState` (an EnTT component, deliberately not reflected: never serialized, copied or
   undone) holds an entity's simulation, so the renderer finds play-mode particles and the editor's
   preview the same way and the particles die with their entity.

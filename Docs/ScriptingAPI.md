@@ -1084,8 +1084,8 @@ Emits, simulates and draws particles (fire, smoke, sparks, magic).
 | `Stop` | method | `ParticleSystem:Stop(Clear: boolean)` | Stops emitting; live particles finish their lives unless Clear is true. |
 | `Restart` | method | `ParticleSystem:Restart()` | Stops, clears, restarts the random stream from the seed and plays: the same seed replays the same effect. |
 | `Clear` | method | `ParticleSystem:Clear()` | Removes every live particle. |
-| `Emit` | method | `ParticleSystem:Emit(Count: integer): integer` | Emits Count particles now from the shape (0 to MaxParticles), whatever the playback state; returns how many fitted. |
-| `Simulate` | method | `ParticleSystem:Simulate(Seconds: number)` | Fast-forwards the system by Seconds in steps of at most 1/30 s (also while paused). |
+| `Emit` | method | `ParticleSystem:Emit(Count: integer): integer` | Emits Count particles now from the shape (0 to MaxParticles), whatever the playback state; returns how many were added (fewer when the system is full). |
+| `Simulate` | method | `ParticleSystem:Simulate(Seconds: number)` | Fast-forwards the system by Seconds (also while paused, after a pending prewarm). Only the last two lifetimes are simulated, in 1/30 s steps, coarser for very large MaxParticles; a finish on the way runs the stop action at the next frame. |
 | `IsPlaying` | method | `ParticleSystem:IsPlaying(): boolean` | Whether the system plays (a finished non-looping cycle plays until its last particle is gone). |
 | `IsPaused` | method | `ParticleSystem:IsPaused(): boolean` | Whether the system is paused. |
 | `IsEmitting` | method | `ParticleSystem:IsEmitting(): boolean` | Whether the system emits now (playing, not paused, in its cycle). |

@@ -26,9 +26,12 @@ namespace Melaphyre {
 	{
 	public:
 		static constexpr float MaxStep = 0.25f;             // longer steps are clamped
-		static constexpr float SimulateStep = 1.0f / 30.0f; // the longest step of Simulate() and prewarm
+		static constexpr float SimulateStep = 1.0f / 30.0f; // Simulate's step when MaxParticles allows it
 		static constexpr uint32_t MaxSimulateSteps = 3000;
+		static constexpr uint64_t SimulateWork = 10000000;  // Simulate's steps × MaxParticles at most
 		static constexpr uint32_t MaxLoopsPerStep = 1000;   // cycle wraps of one step (very short durations)
+		static constexpr uint32_t ExtraBirthAttempts = 1024; // a step tries at most 2 × MaxParticles + this many births and firings
+		static constexpr float MaxSize = 100000.0f;         // particle sizes stay in [0, MaxSize] whatever the curve says
 		static constexpr uint32_t TableSize = 256;          // samples of the baked curve and gradient
 		static constexpr uint32_t MinCapacity = 64;
 
@@ -38,8 +41,8 @@ namespace Melaphyre {
 		void Reseed(uint32_t seed);
 		uint32_t GetSeed() const { return m_Seed; }
 
-		// From stopped: the cycle starts over (time 0, a new start delay, bursts reset, prewarm at the next
-		// step). From paused: resumes.
+		// From stopped: the cycle starts over (time 0, a new start delay, bursts reset, the noise field back
+		// at its start, prewarm at the next step). From paused: resumes.
 		void Play();
 		// Freezes everything until Play().
 		void Pause();
@@ -52,15 +55,20 @@ namespace Melaphyre {
 		void Reset();
 
 		// Emits `count` particles now from the shape, whatever the playback state. Returns how many were
-		// emitted (fewer when MaxParticles is reached or the matrix is not finite).
+		// added (fewer when MaxParticles is reached, the matrix is not finite or lifetimes are 0).
 		uint32_t Emit(const ParticleSystemComponent& settings, const glm::mat4& world, uint32_t count);
 		// Advances `deltaTime` seconds (clamped to [0, MaxStep]) with the emitter at `world`. Returns true
-		// once when the system has just become stopped and empty after playing (the stop action's moment).
-		// A non-finite matrix skips the step.
+		// once when the system has become stopped and empty after playing (the stop action's moment), also
+		// when that happened inside Simulate. A non-finite matrix skips the step.
 		bool Update(const ParticleSystemComponent& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime);
-		// Advances `seconds` in equal steps of at most SimulateStep (at most MaxSimulateSteps), with the
-		// emitter not moving; also while paused. Returns whether the system finished (as Update).
-		bool Simulate(const ParticleSystemComponent& settings, const glm::mat4& world, const glm::vec3& gravity, float seconds);
+		// Fast-forwards `seconds` with the emitter not moving, also while paused, after a pending prewarm.
+		// The work is bounded, not the steps (Docs/Design/Particles.md §4.2): what is gone before the end
+		// is passed over, so only the last two longest lifetimes are simulated, in SimulateSteps() equal steps.
+		// A finish on the way is reported by the next Update.
+		void Simulate(const ParticleSystemComponent& settings, const glm::mat4& world, const glm::vec3& gravity, float seconds);
+		// How many equal steps Simulate takes for `seconds` it simulates in full: SimulateStep long, fewer
+		// when steps × maxParticles would exceed SimulateWork, at most MaxSimulateSteps, at least one.
+		static uint32_t SimulateSteps(float seconds, uint32_t maxParticles);
 
 		bool IsPlaying() const { return m_Playing; }
 		bool IsPaused() const { return m_Paused; }
@@ -76,6 +84,8 @@ namespace Melaphyre {
 		const AABB& GetBounds() const { return m_Bounds; }
 		// The velocity over lifetime of the last step in the simulation space (stretched billboards add it).
 		const glm::vec3& GetLinearVelocity() const { return m_LinearVelocity; }
+		// Births and burst firings the last step tried (at most 2 × MaxParticles + ExtraBirthAttempts).
+		uint32_t GetBirthAttempts() const { return m_Attempts; }
 
 		// GetCount() values each, in emission order.
 		std::span<const glm::vec3> GetPositions() const { return { m_Positions.data(), m_Count }; }
@@ -138,15 +148,41 @@ namespace Melaphyre {
 			float DeltaTime = 0.0f;
 		};
 
+		enum class Birth : uint8_t
+		{
+			Added,
+			Dead, // its lifetime was over before the end of the step: nothing added
+			Full  // MaxParticles reached: nothing added
+		};
+
 		static Settings Sanitize(const ParticleSystemComponent& component);
 		void Prepare(const ParticleSystemComponent& component, const Settings& settings, const glm::mat4& world);
 		StepContext MakeContext(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime) const;
-		bool Step(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime);
+		// Runs a pending prewarm (the first Update or Simulate after Play).
+		void Prewarm(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity);
+		// Simulate's work: a fast-forward over what cannot matter at the end, then the planned steps.
+		void Advance(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float seconds);
+		// Passes `seconds` in which every live particle dies and nothing born outlives the end of the call.
+		void FastForward(const Settings& settings, const glm::mat4& world, float seconds);
+		void Step(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime);
+		// True once when the system has become stopped and empty after playing.
+		bool TakeFinish();
+		void AdvanceNoise(const Settings& settings, float seconds);
 		void AdvanceParticles(const Settings& settings, const StepContext& context);
 		void EmitStep(const Settings& settings, const StepContext& context);
+		// Moves the cycle on by `seconds` without births (none of them could be alive at the end of the step,
+		// or the step can take no more): time, wraps, the end of a non-looping cycle, the rate's fraction and
+		// the bursts' passed firings.
+		void SkipEmission(const Settings& settings, double seconds);
+		// Takes one of the step's attempts; false when they are used up.
+		bool TakeAttempt();
+		// A birth of the step's emission, counted as an attempt. False when the step can add nothing more
+		// (MaxParticles reached or no attempts left).
+		bool Attempt(const Settings& settings, const StepContext& context, float birthTime);
 		// One birth `birthTime` seconds into the step (the particle starts deltaTime - birthTime along).
-		// False when MaxParticles is reached.
-		bool Spawn(const Settings& settings, const StepContext& context, float birthTime);
+		Birth Spawn(const Settings& settings, const StepContext& context, float birthTime);
+		// The longest time a live particle has left.
+		float LongestRemainingLife() const;
 		void EnsureCapacity(uint32_t required, uint32_t limit);
 		void ConvertSpace(ParticleSimulationSpace target, const glm::mat4& world);
 		void BakeTables(const ParticleSystemComponent& component);
@@ -167,7 +203,9 @@ namespace Melaphyre {
 		float m_DelayRemaining = 0.0f;
 		float m_RateAccumulator = 0.0f;
 		float m_DistanceAccumulator = 0.0f;
-		float m_NoiseTime = 0.0f;
+		float m_NoiseTime = 0.0f; // the noise field's scroll, wrapped to [0, ParticleMath::NoisePeriod]
+		uint32_t m_Attempts = 0;  // births and firings the current (or last) step tried
+		uint32_t m_AttemptLimit = 0;
 		std::vector<uint32_t> m_BurstCycles; // per burst: firings (or skips) in this cycle
 		glm::vec3 m_PreviousPosition = glm::vec3(0.0f);
 		bool m_HasPrevious = false;

@@ -75,6 +75,16 @@ Entities:
     Relationship: { Parent: 0, Children: [] }
     Transform: { Translation: [-6, 0.5, -3], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     MeshRenderer: { Mesh: Assets/Models/Box.glb, Materials: [] }
+  - Entity: 1201
+    EntityInfo: { Name: Unlit Cube, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-4, 0.5, -6], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Cube, Materials: [Assets/Materials/Unlit.mat] }
+  - Entity: 1202
+    EntityInfo: { Name: Pulse Sphere, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-2, 0.5, -6], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Sphere, Materials: [Assets/Materials/Pulse.mat] }
   - Entity: 1200
     EntityInfo: { Name: Particle Effect, Tag: Untagged, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }
@@ -292,4 +302,5 @@ Entities:
               - Scripts.FeatureTest.Suites.Particles
               - Scripts.FeatureTest.Suites.Networking
               - Scripts.FeatureTest.Suites.Assets
+              - Scripts.FeatureTest.Suites.Materials
               - Scripts.FeatureTest.Suites.Plugins

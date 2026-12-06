@@ -12,6 +12,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 
 #include <algorithm>
 #include <optional>
@@ -299,7 +300,7 @@ TEST_SUITE("Export")
 		Result<ExportReport> report = GameExporter::Export(*LoadProject(project), options, &failure);
 		REQUIRE_MESSAGE(report.IsOk(), (report.IsOk() ? std::string() : report.GetError()));
 		CHECK(failure.Kind == ExportErrorKind::None);
-		CHECK(steps == std::vector<std::string>{ "validate", "prepare", "runtime", "resources", "project", "assets", "registry", "plugins", "verify" });
+		CHECK(steps == std::vector<std::string>{ "validate", "prepare", "runtime", "resources", "project", "assets", "registry", "shaders", "plugins", "verify" });
 
 		CHECK(report->Executable == target / GameExporter::GetExecutableName("Space Rocks"));
 		CHECK(std::filesystem::file_size(report->Executable) == std::filesystem::file_size(GetRuntimeExecutable()));
@@ -650,6 +651,70 @@ TEST_SUITE("Export")
 		INFO(JoinLines(quitEarly->Verification->Problems));
 		REQUIRE(quitEarly->Verification->Problems.size() == 1);
 		CHECK(quitEarly->Verification->Problems[0].find(fmt::format("of {} frames: it called Application.Quit(0)", CheckQuitFrame + 20)) != std::string::npos);
+	}
+
+	TEST_CASE("Export: surface shaders ship compiled and the game renders them without a compiler")
+	{
+		if (!AssetImporterRegistry::FindByName("SurfaceShader"))
+			AssetImporterRegistry::Register(CreateScope<SurfaceShaderImporter>());
+		TestGameProject project("Shader Game");
+		WriteSmallGame(project);
+		project.Write("Assets/Shaders/Glow.hlsl", "#pragma property color GlowColor = (0, 1, 0, 1)\nvoid Surface(SurfaceInput input, inout SurfaceOutput output)\n{\n\toutput.Emission = GlowColor.rgb;\n}\n");
+		project.Write("Assets/Materials/Red.mat", "FileVersion: 2\nMaterial:\n  ShadingModel: Unlit\n  Shader: Assets/Shaders/Glow.hlsl\n  BaseColor: [1, 0, 0, 1]\n");
+		// The game loads the shader (headless runs draw nothing): a module the check script requires.
+		project.Write("Assets/Scripts/Helper.lua", "local shader = Assets.Load(\"Assets/Shaders/Glow.hlsl\")\nlocal Helper = {}\nfunction Helper.Answer() return shader and Assets.Load(\"Assets/Materials/Red.mat\"):HasParameter(\"GlowColor\") and 42 or 0 end\nreturn Helper\n");
+		TemporaryDirectory output("MelaphyreExport");
+		const std::filesystem::path target = output / "Shader Game Build";
+
+		ExportOptions options;
+		options.OutputDirectory = target;
+		options.Configuration = ExportConfiguration::Debug;
+		options.RuntimeDirectory = GetRuntimeExecutable().parent_path();
+		options.VerifyFrames = 10;
+		Result<ExportReport> report = GameExporter::Export(*LoadProject(project), options);
+		REQUIRE_MESSAGE(report.IsOk(), (report.IsOk() ? std::string() : report.GetError()));
+		REQUIRE(report->Verification.has_value());
+		INFO(JoinLines(report->Verification->Run.Output));
+		CHECK(report->Verification->Passed);
+		REQUIRE(report->Verification->Report.has_value());
+		CHECK(report->Verification->Report->EngineErrors == 0);
+
+		// The compiled shader is in the game; nothing of the compiler's work folders is.
+		std::vector<std::filesystem::path> shaders;
+		for (const std::filesystem::path& file : ListFiles(target))
+		{
+			if (file.extension() == ".mpshader")
+				shaders.push_back(file);
+			CHECK(file.generic_string().find("ShaderCache/Build") == std::string::npos);
+			CHECK(file.generic_string().find("ShaderCache/Engine") == std::string::npos);
+		}
+		REQUIRE(shaders.size() == 1);
+		CHECK(shaders[0].parent_path().filename() == "ShaderCache");
+
+		// A test run of the export: the shader comes from the cache (exported games never compile).
+		GameRunOptions runOptions;
+		runOptions.Timeout = std::chrono::seconds(300);
+		Result<GameRunResult> run = GameExporter::RunGame(report->Executable, { "--test", "--headless" }, runOptions);
+		REQUIRE(run.IsOk());
+		REQUIRE(run->Log.has_value());
+		INFO(JoinLines(*run->Log));
+		CHECK(run->ExitCode == 0);
+		CHECK_FALSE(LogContains(*run->Log, "no compiled shader"));
+
+		// Without the cache the game cannot draw the shader, although dxc is installed here, and says so.
+		REQUIRE(std::filesystem::remove(target / shaders[0]));
+		Result<GameRunResult> missing = GameExporter::RunGame(report->Executable, { "--test", "--headless" }, runOptions);
+		REQUIRE(missing.IsOk());
+		REQUIRE(missing->Log.has_value());
+		INFO(JoinLines(*missing->Log));
+		CHECK(missing->ExitCode != 0);
+		CHECK(LogContains(*missing->Log, "no compiled shader"));
+
+		// A shader with errors fails the export and names the file and line.
+		project.Write("Assets/Shaders/Glow.hlsl", "void Surface(SurfaceInput input, inout SurfaceOutput output)\n{\n\toutput.Emission = Nope;\n}\n");
+		Result<ExportReport> broken = GameExporter::Export(*LoadProject(project), options);
+		REQUIRE(broken.IsError());
+		CHECK(broken.GetError().find("Assets/Shaders/Glow.hlsl:3:") != std::string::npos);
 	}
 
 	TEST_CASE("Export: verification reports a game that fails")

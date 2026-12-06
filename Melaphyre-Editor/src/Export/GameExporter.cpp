@@ -13,6 +13,7 @@
 #include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Plugins/PluginBuilder.h"
 #include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -181,7 +182,7 @@ namespace Melaphyre {
 					std::string_view Name;
 					Result<void> (ExportJob::*Function)();
 				};
-				constexpr std::array<Step, 8> steps = { {
+				constexpr std::array<Step, 9> steps = { {
 					{ "validate", &ExportJob::Validate },
 					{ "prepare", &ExportJob::PrepareOutput },
 					{ "runtime", &ExportJob::CopyRuntime },
@@ -189,6 +190,7 @@ namespace Melaphyre {
 					{ "project", &ExportJob::CopyProject },
 					{ "assets", &ExportJob::CopyAssets },
 					{ "registry", &ExportJob::WriteRegistry },
+					{ "shaders", &ExportJob::CompileShaders },
 					{ "plugins", &ExportJob::BuildPlugins },
 				} };
 				for (size_t i = 0; i < steps.size(); i++)
@@ -470,7 +472,10 @@ namespace Melaphyre {
 				const std::filesystem::path file = m_Game / RuntimeAssetManager::RegistryFileName;
 				Result<void> written;
 				if (m_Options.Assets)
+				{
 					written = m_Options.Assets->WriteRegistry(file);
+					CollectShaders(m_Options.Assets->GetRegistry());
+				}
 				else
 				{
 					EditorAssetManagerSpecification specification;
@@ -482,9 +487,53 @@ namespace Melaphyre {
 					if (scan.Failed > 0)
 						MP_WARN("Export: {} file(s) of '{}' could not be registered and are not in the game's asset registry (see the log)", scan.Failed, m_Project.GetSettings().Name);
 					written = assets.WriteRegistry(file);
+					CollectShaders(assets.GetRegistry());
 				}
 				if (written.IsError())
 					return Fail(ExportErrorKind::IoError, fmt::format("cannot write the asset registry: {}", written.GetError()), file);
+				return {};
+			}
+
+			void CollectShaders(const AssetRegistry& registry)
+			{
+				m_Shaders.clear();
+				for (const AssetRecord* record : registry.GetRecords())
+				{
+					if (record->Type == AssetType::SurfaceShader)
+						m_Shaders.emplace_back(record->Handle, record->Path);
+				}
+			}
+
+			// Surface shaders (Docs/Design/Materials.md §8): compiled now when their cache is stale, and their
+			// compiled programs copied, so the game never needs a compiler. A shader with errors fails the
+			// export with its first errors.
+			Result<void> CompileShaders()
+			{
+				const SurfaceShaderImporter importer;
+				for (const auto& [handle, path] : m_Shaders)
+				{
+					if (Result<void> cancelled = CheckCancelled(); cancelled.IsError())
+						return cancelled;
+					ImportContext context;
+					context.SourcePath = m_Project.GetProjectDirectory() / FileSystem::FromUTF8(path);
+					context.AssetPath = path;
+					context.ProjectDirectory = m_Project.GetProjectDirectory();
+					context.Handle = handle;
+					Result<Ref<Asset>> imported = importer.RunImport(context);
+					if (imported.IsError())
+						return Fail(ExportErrorKind::BuildFailed, fmt::format("the surface shader '{}' could not be read: {}", path, imported.GetError()), context.SourcePath);
+					const Ref<SurfaceShader> shader = std::static_pointer_cast<SurfaceShader>(*imported);
+					if (!shader->IsCompiled())
+					{
+						std::vector<std::string> errors = shader->FormatErrors();
+						if (errors.size() > 3)
+							errors.resize(3);
+						return Fail(ExportErrorKind::BuildFailed, fmt::format("the surface shader '{}' does not compile: {}", path, fmt::join(errors, "; ")), context.SourcePath);
+					}
+					const std::filesystem::path cached = SurfaceShaderImporter::GetCachePath(m_Project.GetProjectDirectory(), handle);
+					if (Result<void> copied = Copy(cached, SurfaceShaderImporter::GetCachePath(m_Game, handle)); copied.IsError())
+						return copied;
+				}
 				return {};
 			}
 
@@ -621,6 +670,7 @@ namespace Melaphyre {
 			std::filesystem::path m_Runtime;
 			std::filesystem::path m_Game;
 			std::vector<PluginProject> m_Plugins;
+			std::vector<std::pair<AssetHandle, std::string>> m_Shaders; // surface shaders: handle, project path
 			ExportReport m_Report;
 		};
 

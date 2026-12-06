@@ -141,6 +141,7 @@ namespace Melaphyre {
 	//   ├─ Game/AssetRegistry.yaml     every .meta file's content (atomic write)
 	//   ├─ Game/Assets/...             every file under the asset folder (not the .meta files)
 	//   ├─ Game/Library/Plugins/<P>/   C# plugins, built from source (Release)
+	//   ├─ Game/Library/ShaderCache/   every surface shader compiled (<handle>.mpshader): games never compile
 	//   └─ .melaphyre-export           the marker that allows Clean and re-exports
 	//
 	// The runtime must come from the same sources as the editor: its build identity (`--version`) must

@@ -9,7 +9,7 @@ forks run them safely (with a read-only token).
 |----------|--------|---------|--------------|
 | **Linux** (`linux.yml`) | `ubuntu-latest`, GCC | every push to `main`, every pull request, or by hand | Debug build, `Scripts/check_symbols.py` (no name defined twice in the libraries), then every suite: unit, C# plugins, GPU (on Mesa's lavapipe, required), smoke tests, FeatureTest and its export, the sample games' self-tests, format check |
 | **Windows** (`windows.yml`) | `windows-latest`, MSVC | every push to `main`, every pull request, Mondays 05:00 UTC, or by hand | Debug build, then every suite except the format check; the GPU suites report SKIP (the runner has a Vulkan loader but no driver) |
-| **macOS** (`macos.yml`) | `macos-latest` (Apple Silicon), Apple Clang | Mondays 06:00 UTC, or by hand | configures and compiles everything it can (`--keep-going`: every compile error in one run), runs diagnostics while macOS is unsupported (the Base64 test under lldb: the throwing call's stack, and every thread's stack if it hangs; the other unit tests with per-test durations), then runs the suites (15-minute limit) and reports them in the job summary without failing the job |
+| **macOS** (`macos.yml`) | `macos-latest` (Apple Silicon), Apple Clang | every push to `main`, every pull request, Mondays 06:00 UTC, or by hand | Debug build (`--keep-going`: every compile error in one run), then every suite except the format check; the GPU suites report SKIP (no Vulkan device on the runner) |
 
 A newer run on the same branch or pull request cancels the one it supersedes. Pushes that change only
 documentation no test reads (Markdown files other than `Docs/EditorCommands.md` and
@@ -17,11 +17,9 @@ documentation no test reads (Markdown files other than `Docs/EditorCommands.md` 
 
 ## Running a workflow
 
-- **Linux** and **Windows** start by themselves. To run one on another branch: GitHub ▸ **Actions** ▸
-  the workflow ▸ **Run workflow**, pick the branch.
-- **macOS**: GitHub ▸ **Actions** ▸ **macOS** ▸ **Run workflow**, pick the branch.
-  With the GitHub CLI: `gh workflow run windows.yml --ref <branch>` (or `macos.yml`, `linux.yml`), then
-  `gh run watch`.
+- **Linux**, **Windows** and **macOS** start by themselves. To run one on another branch: GitHub ▸
+  **Actions** ▸ the workflow ▸ **Run workflow**, pick the branch. With the GitHub CLI:
+  `gh workflow run windows.yml --ref <branch>` (or `macos.yml`, `linux.yml`), then `gh run watch`.
 - Every run writes the summary of `Scripts/test.py` (one PASS/FAIL/SKIP line per suite) to its job
   summary page; the full output is in the **Test** step's log.
 
@@ -54,8 +52,8 @@ test does not lose it. Precompiled headers are switched off there (`CMAKE_DISABL
 so that every file can be cached; each source still includes `mppch.h` first. A warm cache turns the
 build from the longest step into a few minutes.
 
-Windows and macOS keep no cache: they run weekly, and GitHub evicts caches that are not used for 7
-days, so the next run would rarely find one.
+Windows and macOS keep no cache yet: Windows builds in about 9 minutes with precompiled headers, and
+macOS in about 13. A compiler cache (ccache works with Apple Clang) is the next step if they slow down.
 
 ## Runner time
 
@@ -66,12 +64,10 @@ no run uses Actions minutes. Durations on those runners:
 |----------|-----------------------------|
 | Linux | 29 min with a cold compiler cache (build 23 min, tests 5 min); less with a warm one |
 | Windows | 11 min (build 9 min with precompiled headers, tests 1 min) |
-| macOS | 7 min: the first run stopped at its first compile errors after 5 min of building |
+| macOS | 15 min (build 13 min, tests 1.5 min) |
 
-Windows is quick enough to run on every push and pull request; its weekly run covers runner image
-changes in weeks without pushes. macOS runs weekly and by hand while it is unsupported, because its
-expected failures would mark every push red; once it builds and passes, give it the `push:` and
-`pull_request:` triggers of `linux.yml`.
+All three run on every push and pull request; the weekly Windows and macOS runs cover runner image
+changes in weeks without pushes.
 
 If the repository becomes private again, runs use the account's included minutes (2,000 a month on
 GitHub Free), with Windows minutes counted twice and macOS minutes ten times: a weekly macOS run alone

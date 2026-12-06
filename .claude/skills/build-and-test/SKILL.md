@@ -22,7 +22,7 @@ python Scripts/build.py --keep-going               # build past errors: every co
 ```
 
 - Output: `build/<preset>/bin/<Config>/` (`windows-msvc` on Windows; `linux-gcc` on Linux, or
-  `linux-clang` with `--preset linux-clang`; `macos-clang`, unverified). Engine resources are staged
+  `linux-clang` with `--preset linux-clang`; `macos-clang`, tested in CI). Engine resources are staged
   into `bin/<Config>/Resources/`, editor-only ones into `Resources/Editor/`.
 - New source files are picked up automatically (globbing with `CONFIGURE_DEPENDS`).
 - Warnings are errors in engine code (`/W4 /WX`, `-Wall -Wextra -Wpedantic -Werror`).
@@ -161,7 +161,7 @@ costs.
 |----------|------|---------|
 | `linux.yml` (GCC Debug) | every push to `main`, every pull request (not documentation-only ones) | `build.py` with ccache and `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`, then `test.py --no-build` with `MP_GPU_TESTS=require` (GPU suites on lavapipe) |
 | `windows.yml` (MSVC Debug) | every push to `main`, every pull request, weekly, by hand | `build.py`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
-| `macos.yml` (Apple Clang Debug) | weekly, by hand | `build.py --keep-going`, then `test.py --no-build --no-format`, reported but not failing the job |
+| `macos.yml` (Apple Clang Debug) | every push to `main`, every pull request, weekly, by hand | `build.py --keep-going`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
 
 ```sh
 gh workflow run windows.yml --ref feature/<topic>    # start one by hand (or macos.yml, linux.yml)

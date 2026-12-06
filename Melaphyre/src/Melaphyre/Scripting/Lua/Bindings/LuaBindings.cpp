@@ -29,6 +29,7 @@ namespace Melaphyre {
 		RegisterUIBindings(binder);
 		RegisterPhysicsBindings(binder);
 		RegisterAudioBindings(binder);
+		RegisterNetworkBindings(binder);
 		RegisterTweenBindings(binder);
 		RegisterAssetBindings(binder);
 		// After the components: adds methods to MeshRenderer.

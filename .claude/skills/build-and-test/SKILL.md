@@ -22,7 +22,7 @@ python Scripts/build.py --keep-going               # build past errors: every co
 ```
 
 - Output: `build/<preset>/bin/<Config>/` (`windows-msvc` on Windows; `linux-gcc` on Linux, or
-  `linux-clang` with `--preset linux-clang`; `macos-clang`, unverified). Engine resources are staged
+  `linux-clang` with `--preset linux-clang`; `macos-clang`, tested in CI). Engine resources are staged
   into `bin/<Config>/Resources/`, editor-only ones into `Resources/Editor/`.
 - New source files are picked up automatically (globbing with `CONFIGURE_DEPENDS`).
 - Warnings are errors in engine code (`/W4 /WX`, `-Wall -Wextra -Wpedantic -Werror`).
@@ -76,11 +76,13 @@ them; `--windowed` adds windowed `--frames 120` runs), `melaphyre --version`, **
 the exit code is the number of failures; `--no-plugins` in builds without .NET), **FeatureTest export**
 (`Melaphyre-Tests --test-suite=FeatureTest*`: exports the project and runs the export; SKIP without
 .NET support), **Sample games** (`Melaphyre-Runtime --project Projects/Prismfall/Prismfall.mproj --test
---headless --scene Assets/Scenes/SelfTest.scene`, the same for `Projects/AnimationDemo`, `Projects/UIDemo`
-and `Projects/EffectsDemo`: the in-game self-tests of the games made with the editor's tools; exit code =
-failures), and the format check. CTest has the same entries (`FeatureTest`, `FeatureTest export`,
-`Sample games: Prismfall`, `Sample games: AnimationDemo`, `Sample games: UIDemo`, `Sample games:
-EffectsDemo`).
+--headless --scene Assets/Scenes/SelfTest.scene`, the same for `Projects/AnimationDemo`,
+`Projects/UIDemo` and `Projects/EffectsDemo`: the in-game self-tests of the games made with the editor's tools; exit code =
+failures; then `Melaphyre-Tests --test-suite=SampleGames*`, which runs `Projects/NetArena`'s server and
+client self-test as two processes on a reserved port), and the format check. CTest has the same entries
+(`FeatureTest`, `FeatureTest export`, `Sample games: Prismfall`, `Sample games: AnimationDemo`,
+`Sample games: UIDemo`, `Sample games: EffectsDemo`, `Sample games: NetArena`). The unit run excludes the `GPU`, `DotNet`,
+`FeatureTest` and `SampleGames` suites (each has its own entry).
 The unit tests include the `Runtime` and `Export` suites, which start `Melaphyre-Runtime` as a process
 (Melaphyre-Tests depends on it, so building the tests builds the runtime).
 The `renderer` skill covers writing GPU tests and reading validation messages; the
@@ -162,7 +164,7 @@ costs.
 |----------|------|---------|
 | `linux.yml` (GCC Debug) | every push to `main`, every pull request (not documentation-only ones) | `build.py` with ccache and `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`, then `test.py --no-build` with `MP_GPU_TESTS=require` (GPU suites on lavapipe) |
 | `windows.yml` (MSVC Debug) | every push to `main`, every pull request, weekly, by hand | `build.py`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
-| `macos.yml` (Apple Clang Debug) | weekly, by hand | `build.py --keep-going`, then `test.py --no-build --no-format`, reported but not failing the job |
+| `macos.yml` (Apple Clang Debug) | every push to `main`, every pull request, weekly, by hand | `build.py --keep-going`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
 
 ```sh
 gh workflow run windows.yml --ref feature/<topic>    # start one by hand (or macos.yml, linux.yml)

@@ -2,6 +2,7 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -10,7 +11,6 @@
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
 #include "Melaphyre/Scripting/ScriptAssetProvider.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
-#include "Melaphyre/Scripting/ScriptText.h"
 
 #include <charconv>
 
@@ -39,7 +39,7 @@ namespace Melaphyre {
 
 		std::string ValidateName(lua_State* L, std::string_view text, std::string_view what)
 		{
-			if (text.size() > MaxNameLength || !IsValidUTF8(text))
+			if (text.size() > MaxNameLength || !Unicode::IsValidUTF8(text))
 				ScriptRaise(L, "{} must be valid UTF-8 of at most {} bytes", what, MaxNameLength);
 			return std::string(text);
 		}

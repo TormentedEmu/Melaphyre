@@ -5,7 +5,7 @@ description: Make and change particle effects in Melaphyre - the ParticleSystem 
 
 # Particles
 
-Design: `Docs/Design/Particles.md`. Contract: `Docs/Architecture.md` §4.19. Example: `Projects/EffectsDemo`
+Design: `Docs/Design/Particles.md`. Contract: `Docs/Architecture.md` §4.20. Example: `Projects/EffectsDemo`
 (fire with a flipbook, smoke, sparks, an explosion on Space, a magic trail, self-test).
 
 ## The model in six lines

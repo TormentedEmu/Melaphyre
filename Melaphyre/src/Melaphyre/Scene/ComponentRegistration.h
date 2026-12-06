@@ -19,5 +19,7 @@ namespace Melaphyre {
 	void RegisterAnimationComponents();
 	// Defined in Particles/ParticleComponentRegistration.cpp (with the ParticleSystem methods).
 	void RegisterParticleComponents();
+	// Defined in Networking/NetworkComponentRegistration.cpp (with the NetworkIdentity methods).
+	void RegisterNetworkComponents();
 
 }

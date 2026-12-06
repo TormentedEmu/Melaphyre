@@ -1,0 +1,57 @@
+FileVersion: 2
+Prefab: Player
+Entities:
+  - Entity: 6944583940195295906
+    EntityInfo:
+      Name: Player
+      Tag: Player
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [4151411318470552172]
+    Transform:
+      Translation: [0, 1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 6
+      Materials: []
+      CastShadows: true
+      ReceiveShadows: true
+    Script:
+      Scripts:
+        - Script: !asset 3825553735734269712
+          Enabled: true
+          Properties:
+            ownMaterial: !asset 6538626232593428423
+            otherMaterial: !asset 2283263650531602741
+    NetworkIdentity:
+      NetworkId: 0
+      Owner: 0
+      DestroyWithOwner: true
+      ReplicateActive: true
+    NetworkTransform:
+      SyncPosition: true
+      SyncRotation: true
+      SyncScale: false
+      Interpolate: true
+  - Entity: 4151411318470552172
+    EntityInfo:
+      Name: Visor
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6944583940195295906
+      Children: []
+    Transform:
+      Translation: [0, 0.45, -0.4]
+      Rotation: [0, 0, 0]
+      Scale: [0.6, 0.18, 0.25]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [1248215442768440061]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 2

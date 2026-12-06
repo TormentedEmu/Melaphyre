@@ -200,7 +200,8 @@ against the sections above, with the reason:
 - **The runtime starts on demand** (the first plugin load), not in `Engine::Initialize`: projects without
   plugins pay nothing. The Lua `Plugins` module, the `PluginSystem` and the `PluginRegistry` always exist,
   so the scripting API is the same with and without .NET.
-- **ABI** (`InteropVersion` 1): `CreateEntity`, `Add/RemoveComponent` and the registration functions take
+- **ABI** (`InteropVersion` 2; version 2 added `NativeApi::InvokeNetworkJson` and
+  `ManagedApi::OnNetworkEvent` for `Melaphyre.Network`, Networking.md §8.2): `CreateEntity`, `Add/RemoveComponent` and the registration functions take
   an error writer; `RegisterEditorCommand`/`RegisterScriptFunction` take the plugin ID and
   `RegisterScriptFunction` a description; `UnregisterPlugin` was added. `ManagedApi::LoadPlugin` receives
   the ID chosen by the engine (registrations made during `OnLoad` need it) and returns 1/0;

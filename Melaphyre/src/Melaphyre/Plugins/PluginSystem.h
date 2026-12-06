@@ -1,11 +1,14 @@
 #pragma once
 
+#include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Scene/SceneSystem.h"
 
 #include <cstdint>
 #include <string_view>
 
 namespace Melaphyre {
+
+	class PluginNetworkBridge;
 
 	// Forwards a playing scene's lifecycle to the loaded C# plugins (OnSceneStart, OnFixedUpdate,
 	// OnUpdate, OnSceneStop), with the scene as the plugins' context scene during each callback. Created
@@ -31,6 +34,7 @@ namespace Melaphyre {
 		void OnUpdate(Timestep timestep) override;
 	private:
 		Scene& m_Scene;
+		Scope<PluginNetworkBridge> m_NetworkBridge; // network events -> plugins while running
 		bool m_Started = false;
 	};
 

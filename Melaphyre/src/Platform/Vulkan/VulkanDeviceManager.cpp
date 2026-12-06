@@ -208,10 +208,10 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		if (!VulkanLoader::Load())
+		if (Result<void> loaded = VulkanLoader::Load(); !loaded)
 		{
 			errorCode = GraphicsDeviceError::LoaderNotFound;
-			return Error("the Vulkan loader library was not found (is a Vulkan driver installed?)");
+			return Error("{}; is a Vulkan driver installed?", loaded.GetError());
 		}
 
 		const auto& vkd = VULKAN_HPP_DEFAULT_DISPATCHER;

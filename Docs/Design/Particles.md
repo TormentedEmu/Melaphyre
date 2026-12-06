@@ -5,7 +5,7 @@ shape, the over-lifetime modules, noise, texture sheet animation and the rendere
 reflected component), the reusable `Curve` and `Gradient` types, the CPU simulation, the `Particles`
 scene system, instanced drawing in the `SceneRenderer`'s transparent stage, the edit-mode preview, the
 `particles.*` commands, scripting and the tests. Contract: Architecture §4.6 (components), §4.8
-(renderer), §4.19 (particles).
+(renderer), §4.20 (particles).
 
 Contents: 1 Scope · 2 Data model · 3 Curves and gradients · 4 Simulation · 5 Runtime · 6 Rendering ·
 7 Edit mode and the editor · 8 Scripting · 9 Errors and limits · 10 Performance · 11 Test plan ·

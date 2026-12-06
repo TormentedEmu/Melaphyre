@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "Melaphyre/Particles/ParticleComponents.h"
+#include "Melaphyre/Networking/NetworkComponents.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 #include "Melaphyre/Scene/Components.h"
@@ -242,7 +243,7 @@ TEST_SUITE("Reflection")
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
 			"MeshRenderer", "SkinnedMeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider",
 			"MeshCollider", "CharacterController", "AudioSource", "AudioListener", "Animator", "ParticleSystem", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button",
-			"Toggle", "Slider", "ScrollRect", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup", "LayoutElement", "TextRenderer" };
+			"Toggle", "Slider", "ScrollRect", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup", "LayoutElement", "TextRenderer", "NetworkIdentity", "NetworkTransform" };
 		for (const char* name : expected)
 		{
 			const ComponentInfo* info = ComponentRegistry::Find(name);
@@ -298,6 +299,16 @@ TEST_SUITE("Reflection")
 		CHECK(slider.FadeDuration == doctest::Approx(0.1f));
 		const ToggleComponent toggle;
 		CHECK(toggle.IsOn);
+		const NetworkIdentityComponent identity;
+		CHECK(identity.NetworkId == 0);
+		CHECK(identity.Owner == 0);
+		CHECK(identity.DestroyWithOwner);
+		CHECK(identity.ReplicateActive);
+		const NetworkTransformComponent networkTransform;
+		CHECK(networkTransform.SyncPosition);
+		CHECK(networkTransform.SyncRotation);
+		CHECK_FALSE(networkTransform.SyncScale);
+		CHECK(networkTransform.Interpolate);
 		const ScrollRectComponent scroll;
 		CHECK(scroll.DecelerationRate == doctest::Approx(0.135f));
 		CHECK(ComponentRegistry::Find("Button")->FindField("SelectOnUp")->Type == ValueType::Entity);

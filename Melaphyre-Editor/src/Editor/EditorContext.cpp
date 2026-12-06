@@ -12,6 +12,7 @@
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -545,8 +546,19 @@ namespace Melaphyre {
 			return;
 		}
 		if (m_RuntimeScene->IsPaused())
+		{
+			// Other game processes keep talking to a paused game: answering them keeps the session.
+			if (NetworkSystem* network = NetworkSystem::Get(*m_RuntimeScene))
+				network->KeepAlive();
 			return;
+		}
 		RunPlayFrame(m_Mode == EditorMode::Headless ? m_RuntimeScene->GetFixedTimestep() : timestep.GetSeconds());
+	}
+
+	bool EditorContext::HasNetworkSession() const
+	{
+		NetworkSystem* network = m_RuntimeScene ? NetworkSystem::Get(*m_RuntimeScene) : nullptr;
+		return network && network->GetRole() != NetworkRole::Offline;
 	}
 
 	void EditorContext::SetAnimationPreview(std::optional<AnimationPreviewState> preview)

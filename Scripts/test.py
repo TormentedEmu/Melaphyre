@@ -15,7 +15,8 @@ this machine (the GPU suite without a Vulkan device, the C# plugin suites withou
 reported as SKIP, not as PASS. The FeatureTest suites run Projects/FeatureTest with the game player
 (`--test --headless --api-coverage`: the exit code is the number of failures) and export it and run
 the exported game. The sample games suite runs the in-game self-tests of the games in Projects/ that
-were made with the editor's tools (Prismfall, AnimationDemo), so they double as engine regression tests.
+were made with the editor's tools (Prismfall, AnimationDemo, UIDemo, and NetArena's server and client
+through Melaphyre-Tests' SampleGames suite), so they double as engine regression tests.
 """
 
 from __future__ import annotations
@@ -115,7 +116,7 @@ def run_unit_tests(context: Context) -> Optional[bool]:
     executable = test_executable(context)
     if not executable:
         return False
-    command = [str(executable), "--test-suite-exclude=GPU*,DotNet*,FeatureTest*"]
+    command = [str(executable), "--test-suite-exclude=GPU*,DotNet*,FeatureTest*,SampleGames*"]
     if context.list_only:
         command.append("--list-test-cases")
     if context.filter:
@@ -230,7 +231,8 @@ def run_feature_test_export(context: Context) -> Optional[bool]:
 
 def run_sample_games(context: Context) -> Optional[bool]:
     """The sample games' self-tests in the game player (a scene of their own that quits with the number
-    of failures); validation messages fail them like the FeatureTest."""
+    of failures); validation messages fail them like the FeatureTest. NetArena's self-test, a server and
+    a client in two processes, is Melaphyre-Tests' SampleGames suite."""
     if context.list_only or context.filter:
         return True
     runtime = context.executable("Melaphyre-Runtime")
@@ -244,6 +246,15 @@ def run_sample_games(context: Context) -> Optional[bool]:
         if code != 0 or failures:
             print(f"{name} self-test failed: {'exit code ' + str(code) if code != 0 else str(failures[0]) + ' validation message(s)'}", file=sys.stderr)
             ok = False
+    # Games whose self-test needs two game players at once (NetArena: a server and a client) run from
+    # Melaphyre-Tests, which reserves a port and starts both.
+    executable = test_executable(context)
+    if not executable:
+        return False
+    code, _ = run_captured([str(executable), "--test-suite=SampleGames*"], context.bin_dir, timeout=900)
+    if code != 0:
+        print(f"the SampleGames suite (NetArena) failed: exit code {code}", file=sys.stderr)
+        ok = False
     return ok
 
 

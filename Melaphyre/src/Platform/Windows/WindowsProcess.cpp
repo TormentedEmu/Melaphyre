@@ -6,6 +6,8 @@
 
 #include <Windows.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cwctype>
 #include <thread>
 
@@ -377,6 +379,18 @@ namespace Melaphyre {
 		if (!process.IsValid())
 			return GetLastError() == ERROR_ACCESS_DENIED; // exists, but belongs to someone else
 		return WaitForSingleObject(process.Get(), 0) == WAIT_TIMEOUT;
+	}
+
+	bool Process::WaitForExit(ProcessID processID, std::chrono::milliseconds timeout)
+	{
+		if (processID == 0)
+			return true;
+		Windows::ScopedHandle process(OpenProcess(SYNCHRONIZE, FALSE, processID));
+		if (!process.IsValid())
+			return !IsProcessAlive(processID);
+		// INFINITE (0xFFFFFFFF) is reserved: longer waits are capped just below it.
+		const int64_t milliseconds = std::clamp<int64_t>(timeout.count(), 0, static_cast<int64_t>(INFINITE) - 1);
+		return WaitForSingleObject(process.Get(), static_cast<DWORD>(milliseconds)) == WAIT_OBJECT_0;
 	}
 
 	ProcessID Process::GetCurrentProcessID()

@@ -45,9 +45,10 @@ sudo apt-get install g++ cmake ninja-build python3 pkg-config \
 
 ### macOS
 
-Not supported yet: the macOS build has never been verified, and the weekly macOS CI job (see
-[CI.md](CI.md)) exists to find what is missing. If you try it, you need Xcode's command-line tools,
-CMake, Ninja, Python 3 and the LunarG Vulkan SDK.
+macOS 13 or newer builds and passes the test suites in CI on every change (see [CI.md](CI.md)), but
+rendering through MoltenVK and the editor's window on a Mac display have not been tried by a person
+yet: reports are welcome. You need Xcode's command-line tools, CMake, Ninja, Python 3 and the LunarG
+Vulkan SDK (for its `dxc` and the Vulkan loader with MoltenVK).
 
 ## 2. Get the code and build it
 
@@ -231,6 +232,11 @@ editor's command layer by an AI agent.
 and swings a sword (WASD or a gamepad; its `README.md` lists the keys and how the controllers and
 scripts work), with the same `--scene Assets/Scenes/SelfTest.scene --test --headless` self-test.
 
+`Projects/NetArena` is a multiplayer game: start one game player with `--host` and another with
+`--connect 127.0.0.1` (or press H in one window and J in the other), and race for the coins. Its
+`README.md` explains how the server, the players and the messages work; its self-test runs a dedicated
+server and a client together (see "Dedicated servers" below).
+
 `Projects/FeatureTest` is one more sample: one scene that uses every component, and Lua tests that
 exercise the whole scripting API.
 
@@ -258,14 +264,49 @@ your game, the engine's resources, your assets and any C# plugins.
 The game opens with the scene set as **Start Scene** in **Edit ▸ Project Settings... ▸ Scenes**; the
 window title, size and other player options are in the **Player** page there.
 
+### Dedicated servers
+
+The same game player (or your exported game) runs as a dedicated server with `--no-graphics`: no
+window, no GPU device even on a machine that has one (the log says `graphics: disabled`), and no
+rendering. Scripts, physics, plugins and (silent) audio run as usual.
+
+```sh
+build/<preset>/bin/Release/Melaphyre-Runtime --project path/to/Game.mproj --no-graphics
+"<Your Game>.exe" --no-graphics --frame-rate 30
+```
+
+Headless runs are paced at the project's **Headless Frame Rate** (**Project Settings ▸ Player**,
+default 60 frames per second, 0 = as fast as possible) unless a script sets
+`Application.targetFrameRate`; `--frame-rate N` overrides the project's value for one run. Physics
+always steps at the project's **Fixed Timestep** (**Project Settings ▸ Physics**), whatever the frame
+rate: a 30 fps server with the default 1/60 s step runs two physics steps per frame, and a frame never
+runs more than eight, so keep the headless frame rate at least an eighth of the physics rate (matching
+it, 60 for 1/60 s, gives one step per frame).
+
+`--server` makes the run a multiplayer server in every scene it starts. It listens on `--port N`, else
+**Project Settings ▸ Network ▸ Port** (7777), at the **Bind Address**: 127.0.0.1 by default, so only this
+machine can join (and the firewall never asks); set it to 0.0.0.0 to accept players from other machines
+(every network of the machine; the operating system may ask to allow it through its firewall, and the
+traffic is not encrypted). Players join with `--connect ADDRESS[:PORT]` (or a script's
+`Network.Connect`); `--host` serves and plays in one process. `--quit-on-disconnect` ends a client's run
+when its connection ends (exit code 0 when the server closed it), which suits test runs:
+
+```sh
+build/<preset>/bin/Release/Melaphyre-Runtime --project path/to/Game.mproj --no-graphics --server
+"<Your Game>.exe" --connect 192.168.1.20:7777
+```
+
+Scripts tell the roles apart with `Network.isServer` and `Network.isClient` and hear players come and
+go in `OnPeerConnected` and `OnPeerDisconnected`: [ScriptingAPI.md, "Multiplayer"](ScriptingAPI.md#multiplayer).
+
 ## 7. Where to go next
 
 - [ScriptingAPI.md](ScriptingAPI.md): every Lua function, property and callback, with examples.
 - [Architecture.md](Architecture.md): how the engine is organised, its modules and file formats.
 - [EditorCommands.md](EditorCommands.md): the editor's more than 100 commands, which the `melaphyre` CLI, batch
   files and AI agents (through MCP) use to drive the editor.
-- [Design/](Design/): in-depth designs of the editor, renderer, physics, audio, assets, scripting and
-  C# plugins.
+- [Design/](Design/): in-depth designs of the editor, renderer, physics, audio, assets, scripting,
+  C# plugins and networking.
 - [CI.md](CI.md): the GitHub Actions workflows and how to run them.
 - [Roadmap.md](Roadmap.md): what is done, what is next, and the known gaps.
 - [AGENTS.md](../AGENTS.md): the rules for contributing (humans and AI agents): code style, testing,

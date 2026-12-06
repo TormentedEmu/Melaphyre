@@ -555,7 +555,8 @@ namespace Melaphyre {
 
 				GameRunOptions options;
 				options.Timeout = m_Options.VerifyTimeout;
-				const std::vector<std::string> arguments = { "--headless", "--frames", std::to_string(m_Options.VerifyFrames), "--verify-report", FileSystem::ToUTF8(reportFile) };
+				// As fast as the game runs: the project's headless frame rate would only make the check slower.
+				const std::vector<std::string> arguments = { "--headless", "--frames", std::to_string(m_Options.VerifyFrames), "--frame-rate", "0", "--verify-report", FileSystem::ToUTF8(reportFile) };
 				Result<GameRunResult> run = GameExporter::RunGame(m_Report.Executable, arguments, options);
 				if (run.IsError())
 					return Fail(ExportErrorKind::IoError, fmt::format("the exported game could not be started: {}", run.GetError()), m_Report.Executable);

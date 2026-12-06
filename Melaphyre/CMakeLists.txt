@@ -4,6 +4,7 @@ set(MP_ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 mp_glob_sources(MP_ENGINE_SOURCES
 	"${MP_ENGINE_SOURCE_DIR}/Melaphyre"
+	"${MP_ENGINE_SOURCE_DIR}/Platform/ENet"
 	"${MP_ENGINE_SOURCE_DIR}/Platform/GLFW"
 	"${MP_ENGINE_SOURCE_DIR}/Platform/Vulkan")
 if(WIN32)
@@ -65,7 +66,8 @@ target_link_libraries(Melaphyre
 		cgltf
 		miniaudio
 		mikktspace
-		fast_float)
+		fast_float
+		enet)
 
 # C# plugins (Plugins/DotNetHost.cpp): nethost finds the .NET runtime. MP_HAS_DOTNET is public so the
 # tests and applications know whether plugins can run.

@@ -850,6 +850,8 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "GridLayoutGroup"): GridLayoutGroup|nil
 ---@overload fun(self: Entity, name: "LayoutElement"): LayoutElement|nil
 ---@overload fun(self: Entity, name: "TextRenderer"): TextRenderer|nil
+---@overload fun(self: Entity, name: "NetworkIdentity"): NetworkIdentity|nil
+---@overload fun(self: Entity, name: "NetworkTransform"): NetworkTransform|nil
 function Entity:GetComponent(name) end
 
 ---Adds the component (or returns the existing one) and returns its proxy.
@@ -887,6 +889,8 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "GridLayoutGroup"): GridLayoutGroup
 ---@overload fun(self: Entity, name: "LayoutElement"): LayoutElement
 ---@overload fun(self: Entity, name: "TextRenderer"): TextRenderer
+---@overload fun(self: Entity, name: "NetworkIdentity"): NetworkIdentity
+---@overload fun(self: Entity, name: "NetworkTransform"): NetworkTransform
 function Entity:AddComponent(name) end
 
 ---True when the entity has the component.
@@ -1737,6 +1741,48 @@ local LayoutElement = {}
 ---@field wrap boolean UI text: break lines at the rect's width.
 local TextRenderer = {}
 
+---Makes the entity networked: the server spawns it on clients (or binds it when the scene holds it) and decides who owns it.
+---@class NetworkIdentity : Component
+---@field networkId integer Set while a session runs; 0 = not networked. (read-only)
+---@field owner integer The peer that speaks for it; 0 = the server. (read-only)
+---@field destroyWithOwner boolean The server destroys it when its owner disconnects (else the server takes it over).
+---@field replicateActive boolean Snapshots carry its active state.
+local NetworkIdentity = {}
+
+---Whether this side owns the networked entity (its owner is the local peer; a server owns what no client does).
+---@return boolean
+function NetworkIdentity:IsOwner() end
+
+---Clients: sends a message to this entity's scripts on the server (OnNetworkEntityMessage). Only the owner may; Reliable defaults to true.
+---@param Name string
+---@param Data any
+---@param Reliable boolean
+function NetworkIdentity:SendToServer(Name, Data, Reliable) end
+
+---Servers: sends a message to this entity's scripts on every client, a host's own client too (OnNetworkEntityMessage).
+---@param Name string
+---@param Data any
+---@param Reliable boolean
+function NetworkIdentity:SendToClients(Name, Data, Reliable) end
+
+---Servers: sends a message to this entity's scripts on its owner (OnNetworkEntityMessage).
+---@param Name string
+---@param Data any
+---@param Reliable boolean
+function NetworkIdentity:SendToOwner(Name, Data, Reliable) end
+
+---Servers: gives the entity to a peer (0 = the server); every client learns it.
+---@param Peer integer
+function NetworkIdentity:SetOwner(Peer) end
+
+---Replicates the local transform of a networked entity from the server to the clients, interpolated between snapshots.
+---@class NetworkTransform : Component
+---@field syncPosition boolean Sync Position (SyncPosition).
+---@field syncRotation boolean Sync Rotation (SyncRotation).
+---@field syncScale boolean Sync Scale (SyncScale).
+---@field interpolate boolean Clients blend between snapshots, Network.InterpolationDelay behind the server; off: they jump to each one.
+local NetworkTransform = {}
+
 ---A script instance (self in the lifecycle callbacks): the class table returned by the script, with its Properties copied into fields.
 ---@class Behaviour
 ---@field entity Entity The entity the behaviour is attached to (set before OnCreate).
@@ -2042,6 +2088,85 @@ function Audio.PlayClipAtPoint(clip, position, volume) end
 ---@param clip Asset|string
 ---@param volume? number
 function Audio.PlayOneShot(clip, volume) end
+
+---Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason), OnNetworkMessage(peer, name, data) for scene-wide messages (from any peer) and OnNetworkEntityMessage(peer, name, data) for their entity's messages (on the server only from its owner); entity messages and ownership are NetworkIdentity methods.
+---@class NetworkNamespace
+---@field state string "Offline", "Connecting", "Client", "Server" or "Host". (read-only)
+---@field isServer boolean Whether this side is a server (or a host). (read-only)
+---@field isClient boolean Whether this side is a client (or a host, which is also its own client). (read-only)
+---@field isHost boolean Whether this side is a host: a server with a local client. (read-only)
+---@field isConnected boolean Servers: listening; clients: connected and synchronized with the server. (read-only)
+---@field localPeer integer|nil This side's peer ID: 0 on servers and hosts, the ID the server assigned on a connected client, nil otherwise. (read-only)
+---@field port integer The port a server listens on, or the port a client connects to; 0 offline. (read-only)
+---@field tick integer Network ticks since the session started (Network.TickRate per second of unscaled time). (read-only)
+Network = {}
+
+---Listens for clients (defaults: the project's Network settings; port 0 picks a free one) and returns the bound port. Scene-placed NetworkIdentity entities become networked.
+---@param port? integer
+---@param maxClients? integer
+---@param address? string
+---@return integer
+function Network.StartServer(port, maxClients, address) end
+
+---Like StartServer, with a local client in this game (a listen server): its scripts get OnPeerConnected(0) at the next network tick.
+---@param port? integer
+---@param maxClients? integer
+---@param address? string
+---@return integer
+function Network.StartHost(port, maxClients, address) end
+
+---Connects to a server (an IPv4 address or a host name). Asynchronous: OnPeerConnected(0) follows once the server sent its world, or OnPeerDisconnected(0, reason).
+---@param address string
+---@param port? integer
+function Network.Connect(address, port) end
+
+---Ends the session at once: a server's clients get "ServerShutdown", a client's server "Disconnected". No callbacks follow on this side.
+function Network.Disconnect() end
+
+---Servers: disconnects a client (reason "Kicked"); OnPeerDisconnected follows here too.
+---@param peer integer
+function Network.Kick(peer) end
+
+---Sends a message (OnNetworkMessage on the other side): servers to a client, clients to the server (peer 0). data: nil, booleans, numbers, strings, vectors, colors, networked entities, assets and tables of them. Reliable by default.
+---@param peer integer
+---@param name string
+---@param data? any
+---@param reliable? boolean
+function Network.Send(peer, name, data, reliable) end
+
+---Servers: sends a message to every client (a host's own client too).
+---@param name string
+---@param data? any
+---@param reliable? boolean
+function Network.Broadcast(name, data, reliable) end
+
+---Servers: instantiates a prefab whose root has a NetworkIdentity and spawns it on every client, owned by `owner` (default 0, the server). Destroy it on the server to despawn it.
+---@param prefab Asset|string
+---@param position? Vec3
+---@param rotation? Quat
+---@param owner? integer
+---@return Entity
+function Network.Spawn(prefab, position, rotation, owner) end
+
+---Servers: the connected clients' peer IDs (0 first on a host); clients: {0} once connected.
+---@return integer[]
+function Network.GetPeers() end
+
+---Statistics of a connection (clients: peer 0, the server); nil for an unknown peer.
+---@param peer integer
+---@return NetworkStats|nil
+function Network.GetStats(peer) end
+
+---Statistics of one connection (Network.GetStats).
+---@class NetworkStats
+---@field rtt integer Smoothed round-trip time in milliseconds (0 for a host's own client).
+---@field loss number Packet loss of reliable packets, 0 to 1.
+---@field bytesSent integer Bytes of packets sent to the peer.
+---@field bytesReceived integer Bytes of packets received from the peer.
+---@field messagesSent integer Packets sent to the peer (every kind).
+---@field messagesReceived integer Packets received from the peer.
+---@field rejected integer Messages of the peer the server dropped (for an entity it does not own).
+local NetworkStats = {}
 
 ---How a tween plays (every field optional); an ease name alone works too.
 ---@class TweenOptions

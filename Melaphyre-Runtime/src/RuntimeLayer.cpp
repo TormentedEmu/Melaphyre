@@ -9,6 +9,7 @@
 #include "Melaphyre/Debug/Instrumentor.h"
 #include "Melaphyre/Engine/Engine.h"
 #include "Melaphyre/Engine/VerificationReport.h"
+#include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Renderer/DemoScene.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
@@ -153,6 +154,7 @@ namespace Melaphyre {
 			{
 				m_Scene->OnUpdateRuntime(timestep);
 				m_SceneFrames++;
+				CheckConnection();
 			}
 			else
 			{
@@ -165,16 +167,25 @@ namespace Melaphyre {
 		Render(timestep);
 		CountLoggedErrors();
 
-		// Test runs are as fast as possible (the frame time is fixed anyway) and end after the last
-		// frame they may run.
-		if (!m_Specification.Test)
-			m_FrameLimiter.EndFrame(ScriptEngine::GetTargetFrameRate());
-		else if (!m_QuitRequested && m_Specification.TimeoutFrames > 0 && Application::Get().GetFrameCount() + 1 >= m_Specification.TimeoutFrames)
+		m_FrameLimiter.EndFrame(GetFrameRateCap());
+		// Test runs end after the last frame they may run.
+		if (m_Specification.Test && !m_QuitRequested && m_Specification.TimeoutFrames > 0 && Application::Get().GetFrameCount() + 1 >= m_Specification.TimeoutFrames)
 		{
 			m_TimedOut = true;
 			MP_ERROR("The test run timed out: the game did not call Application.Quit within {} frames", m_Specification.TimeoutFrames);
 			Application::Get().Close();
 		}
+	}
+
+	int32_t RuntimeLayer::GetFrameRateCap() const
+	{
+		// Test runs are as fast as possible (the frame time is fixed anyway) unless --frame-rate paces them.
+		if (m_Specification.Test)
+			return m_Specification.FrameRate.value_or(0);
+		const int32_t requested = ScriptEngine::GetTargetFrameRate();
+		if (requested != UncappedFrameRate)
+			return requested;
+		return m_Specification.FrameRate.value_or(0);
 	}
 
 	void RuntimeLayer::InstallHostServices()
@@ -262,6 +273,45 @@ namespace Melaphyre {
 		UpdateScreenSize();
 		MP_INFO("Starting scene '{}'", m_Scene->GetName());
 		m_Scene->OnRuntimeStart();
+		StartNetwork();
+	}
+
+	void RuntimeLayer::StartNetwork()
+	{
+		if (m_Specification.Network == RuntimeNetworkRole::None)
+			return;
+		// A server that cannot listen (or a client that cannot connect) has nothing to do: the run ends.
+		const auto fail = [this](const std::string& message) {
+			ReportFailure(message);
+			Application::Get().Close();
+		};
+		NetworkSystem* network = NetworkSystem::Get(*m_Scene);
+		if (!network)
+			return fail(fmt::format("The scene '{}' has no network system", m_Scene->GetName()));
+		const NetworkSettings& settings = network->GetSettings();
+		const uint16_t port = m_Specification.NetworkPort.value_or(static_cast<uint16_t>(settings.Port));
+		if (m_Specification.Network == RuntimeNetworkRole::Client)
+		{
+			if (Result<void> connecting = network->Connect(m_Specification.NetworkAddress, port); connecting.IsError())
+				fail(fmt::format("The network could not start: {}", connecting.GetError()));
+			return;
+		}
+		Result<uint16_t> bound = network->StartServer(settings.BindAddress, port, settings.MaxClients, m_Specification.Network == RuntimeNetworkRole::Host);
+		if (bound.IsError())
+			fail(fmt::format("The network could not start: {}", bound.GetError()));
+	}
+
+	void RuntimeLayer::CheckConnection()
+	{
+		if (!m_Specification.QuitOnDisconnect || m_QuitRequested)
+			return;
+		NetworkSystem* network = NetworkSystem::Get(*m_Scene);
+		if (!network || network->GetRole() != NetworkRole::Offline || network->GetLastDisconnectReason() == NetworkDisconnectReason::None)
+			return;
+		const NetworkDisconnectReason reason = network->GetLastDisconnectReason();
+		const bool closedByServer = reason == NetworkDisconnectReason::ServerShutdown || reason == NetworkDisconnectReason::Disconnected || reason == NetworkDisconnectReason::Kicked;
+		MP_INFO("The connection to the server ended ({}): --quit-on-disconnect ends the run", NetworkDisconnectReasonName(reason));
+		OnQuitRequested(closedByServer ? 0 : 1);
 	}
 
 	void RuntimeLayer::StopScene()

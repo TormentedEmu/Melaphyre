@@ -22,8 +22,9 @@ Progress: [`Roadmap.md`](Roadmap.md).
 - **Cross-platform from day one**: no OS calls outside `Platform/`; Vulkan everywhere
   (MoltenVK on macOS).
 
-Non-goals for 1.0 (documented extension points, not implemented): terrain, networking, D3D12
-backend, console platforms, multi-viewport (floating OS windows) editor.
+Non-goals for 1.0 (documented extension points, not implemented): terrain, D3D12 backend, console
+platforms, multi-viewport (floating OS windows) editor, and networking beyond server-authoritative
+replication (client-side prediction, lag compensation, encryption, matchmaking; §4.19).
 
 ## 2. Repository layout
 
@@ -36,7 +37,7 @@ Melaphyre/                            repository root (git); `origin` = GitHub (
 ├─ CMakeLists.txt, CMakePresets.json  build entry points
 ├─ cmake/                             CMake helper modules (warnings, shaders, dotnet, resources)
 ├─ Scripts/                           build.py, test.py, format.py (cross-platform helpers)
-├─ .github/workflows/                 CI: linux.yml, windows.yml (every push/PR), macos.yml (weekly, by hand)
+├─ .github/workflows/                 CI: linux.yml, windows.yml, macos.yml (every push/PR)
 ├─ Docs/                              GettingStarted.md, Architecture.md, Roadmap.md, CI.md, ScriptingAPI.md,
 │                                     EditorCommands.md, Design/
 ├─ Melaphyre/                         core engine — static library `Melaphyre`
@@ -112,11 +113,12 @@ Core ─┬─ Events, Math, Debug (profiling)
       ├─ Reflection ── Scene ──┬─ Asset ──┬─ UI ── Renderer ── ImGui
       │                        │          ├─ Particles ──┘ (the renderer draws the simulations)
       │                        │          ├─ Audio
-      │                        │          └─ Physics ── Animation (root motion moves characters)
+      │                        │          ├─ Physics ── Animation (root motion moves characters)
+      │                        │          └─ Networking (+ Project settings; ENet only in Platform/ENet)
       │                        └─ Project
-      └─ Platform (GLFW window/input, Vulkan device, OS services)
-Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Renderer (read-only queries), Input
-Plugins (C#)     → Scene, Scripting bridge, editor command registry (through an interface)
+      └─ Platform (GLFW window/input, Vulkan device, OS services, ENet transport)
+Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Renderer (read-only queries), Input
+Plugins (C#)     → Scene, Networking, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
 
@@ -327,7 +329,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `AnimatorComponent` | `Controller: Asset<AnimatorController>`, `Speed: 1` (0–100), `RootMotion: Off\|Apply\|Manual`, `UpdateMode: Normal\|UnscaledTime` | State machine over the entity's bones; methods `Play`, `CrossFade`, `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `GetBone`, `Attach`, ... (§4.17) |
 | `SkyLightComponent` | `Environment: Asset<EnvironmentMap>` (an HDR texture), `Intensity: 1`, `Rotation: 0` (degrees about Y), `ShowSkybox: true`, `SkyboxBlur: 0` (0–1) | First active one lights the scene (IBL + skybox) |
 | `PostProcessComponent` | `Exposure: 0` (EV compensation), `AutoExposure: false`, `Tonemapper: ACES\|AgX\|PBRNeutral\|Reinhard\|None`, `BloomEnabled: true`, `BloomIntensity: 0.04`, `BloomThreshold: 1`, `SSAOEnabled: true`, `SSAORadius: 0.5`, `SSAOIntensity: 1`, `FXAAEnabled: true`, `Gamma: 2.2` | First active one applies to every camera |
-| `ParticleSystemComponent` | `Duration: 5`, `Looping: true`, `Prewarm`, `StartDelay`/`StartLifetime: (5,5)`/`StartSpeed: (5,5)`/`StartSize: (1,1)`/`StartRotation` (vec2 ranges: random between x and y), `StartColor`, `RandomStartColor`, `StartColor2`, `GravityModifier`, `SimulationSpace: Local\|World`, `SimulationSpeed`, `UpdateMode`, `PlayOnAwake: true`, `MaxParticles: 1000`, `Seed: 0` (from the entity's ID), `StopAction: None\|Disable\|Destroy`, `ParticleCount` (runtime, read-only); emission (`RateOverTime: 10`, `RateOverDistance`, `Bursts`), shape (`Shape: Cone`, emit from volume or surface, radius, angle, arc, box size, randomize direction), modules (velocity with drag, colour gradient, size curve, rotation, noise, texture sheet), renderer (`RenderMode`, `Texture: Builtin/ParticleTexture`, `BlendMode: Alpha\|Additive`, `Intensity`, `SortMode`, stretch scales) | CPU simulation per entity (§4.19, `Design/Particles.md`); methods `Play`, `Pause`, `Stop(Clear)`, `Restart`, `Clear`, `Emit(Count)`, `Simulate(Seconds)`, `IsPlaying`, `IsPaused`, `IsEmitting`, `IsAlive` |
+| `ParticleSystemComponent` | `Duration: 5`, `Looping: true`, `Prewarm`, `StartDelay`/`StartLifetime: (5,5)`/`StartSpeed: (5,5)`/`StartSize: (1,1)`/`StartRotation` (vec2 ranges: random between x and y), `StartColor`, `RandomStartColor`, `StartColor2`, `GravityModifier`, `SimulationSpace: Local\|World`, `SimulationSpeed`, `UpdateMode`, `PlayOnAwake: true`, `MaxParticles: 1000`, `Seed: 0` (from the entity's ID), `StopAction: None\|Disable\|Destroy`, `ParticleCount` (runtime, read-only); emission (`RateOverTime: 10`, `RateOverDistance`, `Bursts`), shape (`Shape: Cone`, emit from volume or surface, radius, angle, arc, box size, randomize direction), modules (velocity with drag, colour gradient, size curve, rotation, noise, texture sheet), renderer (`RenderMode`, `Texture: Builtin/ParticleTexture`, `BlendMode: Alpha\|Additive`, `Intensity`, `SortMode`, stretch scales) | CPU simulation per entity (§4.20, `Design/Particles.md`); methods `Play`, `Pause`, `Stop(Clear)`, `Restart`, `Clear`, `Emit(Count)`, `Simulate(Seconds)`, `IsPlaying`, `IsPaused`, `IsEmitting`, `IsAlive` |
 | `SpriteRendererComponent` | `Sprite: Asset<Sprite>`, `Color: (1,1,1,1)`, `FlipX/FlipY: false` (mirror about the pivot), `DrawMode: Simple\|Sliced`, `Size: (1,1)` (world units, Sliced), `SortingLayer: 0`, `OrderInLayer: 0` | Unlit 2D image in the local XY plane facing +Z; drawn after transparent meshes by layer, order, then back to front, batched by texture (Design/UI.md §4) |
 | `RigidbodyComponent` | `Mass: 1`, `LinearDamping: 0.05`, `AngularDamping: 0.05`, `UseGravity: true`, `IsKinematic: false`, `Interpolate: true`, `ContinuousCollision: false`, `FreezePosition: bvec3`, `FreezeRotation: bvec3` | Unity semantics: a collider without a rigidbody is static |
 | `BoxColliderComponent` | `Size: (1,1,1)`, `Center: (0,0,0)`, `IsTrigger: false`, `Friction: 0.6`, `Restitution: 0` | Scaled by the transform's world scale |
@@ -348,6 +350,8 @@ not appear in "Add Component". Field names below are the serialized names.
 | `HorizontalLayoutGroupComponent`, `VerticalLayoutGroupComponent` | `Padding: vec4`, `Spacing: 0`, `ChildAlignment` (9 values), `ControlChildWidth/Height`, `ChildForceExpandWidth/Height`, `ReverseArrangement` | Unity's algorithm (min, preferred, flexible) |
 | `GridLayoutGroupComponent` | `Padding`, `CellSize: (100,100)`, `Spacing`, `StartCorner`, `StartAxis`, `ChildAlignment`, `Constraint: Flexible\|FixedColumnCount\|FixedRowCount`, `ConstraintCount: 2` | |
 | `LayoutElementComponent` | `IgnoreLayout`, `MinSize/PreferredSize/FlexibleSize: (-1,-1)` (negative = unset) | Sizes a layout group gives the element |
+| `NetworkIdentityComponent` | `NetworkId: 0`, `Owner: 0` (read-only: set while a session runs), `DestroyWithOwner: true`, `ReplicateActive: true` | Makes an entity networked: spawned (`Network.Spawn`) or, placed in the scene, bound when a server starts; methods `IsOwner`, `SendToServer`, `SendToClients`, `SendToOwner`, `SetOwner` (§4.19) |
+| `NetworkTransformComponent` | `SyncPosition: true`, `SyncRotation: true`, `SyncScale: false`, `Interpolate: true` | Replicates the local transform from the server; clients interpolate `InterpolationDelay` behind (§4.19) |
 | `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |
 | `WorldTransformComponent` | `Matrix: mat4` | Hidden, runtime only |
 
@@ -483,7 +487,7 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
      point and spot lights from a structured buffer.
   5. Skybox (HDRI cubemap, rotation, intensity, blur via prefiltered mips).
   6. Transparent pass: blended meshes and particle emitters merged back to front by view depth
-     (`ParticleRenderer`, §4.19).
+     (`ParticleRenderer`, §4.20).
   7. Post: bloom (13-tap down/up-sample chain), exposure (manual or histogram auto-exposure),
      tonemapping (ACES fitted, AgX, Khronos PBR Neutral, Reinhard), FXAA, output encoding.
   8. Overlays: screen-space text (SDF font atlas), debug lines (`Debug.DrawLine`), and in the
@@ -800,8 +804,9 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
   writer into the log, and fails with a clear error (missing runtime, files, framework) instead of
   crashing.
 - Interop: two blittable C function tables, `NativeApi` (engine functions plugins call: log, entities,
-  world transforms, reflection-driven component JSON and methods, input, time, raycasts, registration)
-  and `ManagedApi` (load/unload plugins, scene lifecycle, handler invocation). UTF-8 strings with
+  world transforms, reflection-driven component JSON and methods, input, time, raycasts, registration,
+  the scene's network through `InvokeNetworkJson`) and `ManagedApi` (load/unload plugins, scene
+  lifecycle, handler invocation, network events: `PluginNetworkBridge` → `OnNetworkEvent`). UTF-8 strings with
   lengths; results through `WriteStringFn` callbacks; status codes, never exceptions. Every native
   function validates its input; every managed entry point catches every exception. The NativeApi is
   main-thread only (logging excepted; ScriptCore throws on other threads).
@@ -843,8 +848,11 @@ MyGame/
 └─ Library/              machine-local cache, editor session file, imgui layout (ignored)
 ```
 
-`ProjectSettings`: `Player` (window title, width, height, fullscreen, vsync, resizable),
-`Physics` (gravity, fixed timestep, 32 layer names, collision matrix), `Tags`, `StartScene`.
+`ProjectSettings`: `Player` (window title, width, height, fullscreen, vsync, resizable,
+`HeadlessFrameRate`: the frame rate of headless runs, default 60, 0 = as fast as possible, at most
+`MaxFrameRate` = 1000), `Physics` (gravity, fixed timestep, 32 layer names, collision matrix),
+`Scripting` (Lua limits), `Network` (port, bind address, max clients, tick and send rates, interpolation
+delay, timeout, message size and rate limits; §4.19, `NetworkSettings::Validate`), `Tags`, `StartScene`.
 
 ### 4.14 Editor (`Melaphyre-Editor`)
 
@@ -959,13 +967,15 @@ the tests share it; the UI only runs in the windowed editor.
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (126 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (135 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
   `material.*`, `prefab.*`, `animation.*` (animator controllers, play-mode Animators, the edit-mode
   preview; Design/Animation.md §11), `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
   mouse, scroll, gamepad, frame-scheduled sequences), `log.*`, `lua.*` (exec in the edit or play
   context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera, frame, options, Game resolution, pick),
-  `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export) and the
+  `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export),
+  `ui.*` (create, layout, setAnchors, setRect; §4.18), `network.*` (status, start, connect, disconnect
+  of the play scene's session, launchClient: a headless game process joining it; §4.19) and the
   windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
   commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
   validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.
@@ -1038,6 +1048,24 @@ the tests share it; the UI only runs in the windowed editor.
   per Lua API member no script used. `--no-plugins` runs without the game's C# plugins (machines
   without .NET). `--physics-threads N` (every engine executable that calls
   `DeclareEngineCommandLineOptions`) sets the Jolt worker count (0 = main thread only).
+- Dedicated servers: `--no-graphics` implies `--headless` and sets `EngineSpecification::Graphics =
+  false`, so no GPU device exists even on a machine with one (the "Engine initialized" line says
+  `graphics: disabled`, the runtime "no graphics"; a machine without a GPU says `off`); no scene
+  renderer is made and nothing is rendered per frame. It cannot be combined with `--demo-scene` or
+  `--vk-validation`. Lua APIs that need graphics behave as on a machine without a GPU. Frame pacing:
+  `RuntimeSpecification::FrameRate` caps frames when no script sets `Application.targetFrameRate`
+  (the script wins): `--frame-rate N` (0 = no cap, at most 1000), else `PlayerSettings::HeadlessFrameRate`
+  in headless runs (default 60), else no cap (windowed runs are paced by VSync). Test runs ignore both
+  the project setting and scripts' requests and are paced only by `--frame-rate` (networked tests need
+  real time between frames); export verification passes `--frame-rate 0`. The scene's fixed steps
+  (physics, `OnFixedUpdate`) keep the project's `FixedTimestep` at any frame rate: a frame runs as many
+  steps as its time covers, at most `MaxFixedStepsPerFrame` (8), so a server slower than an eighth of
+  the physics rate loses simulation time. GettingStarted.md "Dedicated servers" is the user guide.
+- Network roles (§4.19): `--server`, `--host` or `--connect ADDRESS[:PORT]` start that role in every
+  scene the run starts, right after `OnRuntimeStart` (port: `--port N`, else `Network.Port`; servers
+  bind `Network.BindAddress`); a role that cannot start ends the run (a runtime failure). `--quit-on-disconnect`
+  (with `--connect`) ends the run once the client's session ended: exit code 0 when the server closed
+  it (`ServerShutdown`, `Disconnected`, `Kicked`), else 1. Invalid combinations exit 2.
 - Export is the library `GameExporter::Export(project, ExportOptions) → Result<ExportReport>`
   (`Melaphyre-Editor/src/Export`, in `Melaphyre-EditorLib`); the `build.export` command
   (RemoteControl.md §5.14) uses `ExportJson` (parameter schema, `ParseOptions`, `Report`,
@@ -1146,7 +1174,59 @@ module depends on Scene, Asset and Core only: the renderer draws what it resolve
   positions) that Lua, C# and remote control reach through reflection. `Screen.fullScreen` is a
   `ScriptEngine` host service: the runtime switches its window, the editor and headless runs record it.
 
-### 4.19 Particles (`Melaphyre/Particles`)
+### 4.19 Networking (`Melaphyre/Networking`, `Platform/ENet`)
+
+Design: [`Design/Networking.md`](Design/Networking.md) (wire format, limits, choices); recipe: the
+`networking` skill; sample: `Projects/NetArena`. Server-authoritative multiplayer over UDP with ENet
+1.3.18 (vendored; only `Platform/ENet/ENetTransport.cpp` includes it). Nothing needs a GPU or a window:
+a dedicated server is `Melaphyre-Runtime --no-graphics --server`.
+
+- **Layers**: `NetworkTransport` (connections, channel 0 reliable ordered, 1 snapshots and 2 user
+  messages unreliable sequenced; `Poll`, `Flush`, `KeepAlive`; `CreateUdpTransport()`; tests use a
+  `MemoryTransport`), the codec (`NetworkWriter`/`NetworkReader`: varints, finite floats, valid UTF-8; the
+  reflection `Value` within depth, element and size limits; entities travel as network IDs, assets as
+  handles), the protocol (one message per packet, nine types, disconnect reasons on the wire),
+  `NetworkSession` (no scene: roles Server, Host and Client; the protocol version in ENet's connect data,
+  then `Hello` with the game's name and version and `Welcome` with the peer ID; peer IDs count from 1 and
+  are never reused, 0 is the server and a host's own client; a per-client token bucket of
+  `MaxMessagesPerSecond`, a 5 s handshake deadline, both on real time) and `NetworkSystem` (an
+  `ISceneSystem`, order −90, not in Simulate; `NetworkSystem::Get(scene)`).
+- **Replication**: the server spawns prefabs whose root has a `NetworkIdentity` (prefab handle, owner,
+  transform), binds the scene's own identities by entity UUID when it starts, sends a joining client the
+  world and then `Ready` (the client destroys scene-placed identities the server did not bind), despawns
+  what it destroys and changes owners. `NetworkTransform` snapshots (local position, rotation as
+  4 × int16, scale, active state) go out at `SendRate` for entities that changed in the last three
+  snapshots, the others about once a second, in packets of at most 1,100 bytes; clients show them
+  `InterpolationDelay` behind a `NetworkClock` that follows the server's ticks, and their rigidbodies on
+  replicated entities are kinematic. `DestroyWithOwner` despawns a leaving client's entities (otherwise
+  the server takes them over).
+- **Frame**: `OnBeginFrame` runs the ticks due (`TickRate` per second of unscaled time, at most 4 per
+  frame) and dispatches the session's events to `INetworkEventHandler`s (scripts through the
+  `ScriptNetworkBridge`, C# plugins through the `PluginNetworkBridge`); clients interpolate every frame;
+  `OnPostUpdate` sends a due snapshot and flushes.
+- **Messages**: `Network.Send`/`Broadcast` and `NetworkIdentity` `SendToServer`/`SendToClients`/`SendToOwner`
+  carry a name and a `Value`, reliably or not; the server drops entity messages from non-owners (counted
+  as `rejected`).
+- **Security**: everything a peer sends is untrusted; malformed data disconnects that peer with
+  `MalformedData` and a warning naming it, a client checks a server the same way. ENet's packet-size and
+  waiting-data limits, `MaxClients` (+4 slots to answer "server full"), the handshake deadline and the
+  message rate (whose burst covers a stall) bound memory and CPU; messages carry data, never code. IDs
+  that wrap skip 0 and the live ones; replicated coordinates stay within ±10¹²; peer strings that reach
+  the log have no control characters; a client dropped in the batch of its Hello is never announced, and
+  sends to a peer that left in the same frame are dropped, not raised. Scripts that run in the middle
+  (instantiation, activation, handlers) may end the session: a session generation stops stale work.
+  Servers bind `Network.BindAddress`, 127.0.0.1 by default (`0.0.0.0` lets other machines join). No
+  encryption or authentication (Roadmap, "Known gaps").
+- **Sessions belong to their scene** and end with it (`ServerShutdown` for its clients). The runtime
+  starts `--server`, `--host` or `--connect` in every scene (§4.16); the editor's `network.*` commands
+  drive the play scene's session (§4.15), and a paused Play mode keeps it alive
+  (`NetworkSystem::KeepAlive` from `EditorContext::Update`).
+- **APIs**: Lua `Network` and the callbacks `OnPeerConnected`, `OnPeerDisconnected`, `OnNetworkMessage`
+  (scene-wide, from any peer) and `OnNetworkEntityMessage` (the entity's own; owner-checked on the server)
+  (ScriptingAPI.md "Multiplayer"); C# `Melaphyre.Network`, `NetworkIdentity` and the `Plugin` callbacks
+  (interop version 2; §4.12, the `csharp-plugins` skill); the project's `Network` settings (§4.13).
+
+### 4.20 Particles (`Melaphyre/Particles`)
 
 Design: [`Design/Particles.md`](Design/Particles.md). The module depends on Core, Math, Reflection, Scene and
 Asset (handles only); the renderer reads its simulations, scripting reaches it through reflection methods.
@@ -1318,13 +1398,20 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
   `FeatureTest` suite exports it and runs the export the same way ("FeatureTest export").
 - **Runtime and export tests**: the `Runtime` suite runs `Melaphyre-Runtime` as a process on small
   generated projects (exit codes, faults, test runs, `Scene.Load`, frame cap, start failures, usage
-  errors); the `Export` suite checks `GameExporter` with a stand-in engine build and end to end with
-  the real runtime. Melaphyre-Tests depends on Melaphyre-Runtime.
+  errors, a server and a client as two processes); the `Export` suite checks `GameExporter` with a
+  stand-in engine build and end to end with the real runtime. Melaphyre-Tests depends on
+  Melaphyre-Runtime.
+- **Network tests** (`Networking` suite): the codec against every malformed form, sessions over an
+  in-memory transport (deterministic, explicit time), ENet over UDP and two running scenes on `127.0.0.1`
+  (never `0.0.0.0`, which raises firewall prompts), stepped in bounded frame loops whose polls wait up to
+  1 ms for a datagram; nothing sleeps. The `SampleGames` suite runs `Projects/NetArena`'s self-test as a
+  dedicated server and a client on a reserved port ("Sample games").
 - **Editor/command tests**: commands, undo/redo, prefabs, export, RPC server round trips,
   headless screenshot, CLI end-to-end.
 - `Scripts/test.py` = build + unit tests + C# plugin tests + GPU tests + executable smoke tests
   (with Vulkan validation; a validation message fails them; the runtime runs `--demo-scene`) +
-  FeatureTest + FeatureTest export + format check.
+  FeatureTest + FeatureTest export + sample games (their self-tests, and the `SampleGames` suite) +
+  format check.
 
 ## 7. Platform notes
 
@@ -1335,9 +1422,10 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
   Clang 21, where the GPU suites use Mesa's lavapipe (a software Vulkan 1.4 device that meets the
   device requirements) and a windowed run goes through WSLg. Hardware Vulkan drivers, audio devices
   and native desktop sessions on Linux are unverified (`Docs/Roadmap.md`, Known gaps).
-- macOS is unverified: its code paths (`MP_PLATFORM_MACOS` branches in `Platform/Posix`, MoltenVK)
-  have never been compiled and must still compile by construction: no OS headers outside
-  `Platform/`, `std::filesystem` for paths, no MSVC-only extensions.
+- macOS builds and passes every test suite in CI (Apple Clang, Apple Silicon; `macos.yml`). The GPU
+  suites skip there (no Vulkan device on the runners), so MoltenVK rendering and windowed runs on a
+  Mac display are unverified. Portability still rests on construction: no OS headers outside
+  `Platform/`, `std::filesystem` for paths, no MSVC-only extensions, one definition per name.
 - Linux specifics: the Vulkan loader, PulseAudio/ALSA/JACK (miniaudio) and hostfxr are opened at
   run time, so the build needs no development packages for them; executables link statically against
   every vendored library and dynamically against glibc and libstdc++. .NET host packs are found

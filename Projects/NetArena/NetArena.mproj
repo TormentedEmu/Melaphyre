@@ -1,0 +1,40 @@
+FileVersion: 1
+Project:
+  Name: NetArena
+  Version: 1.0
+  StartScene: Assets/Scenes/Main.scene
+  AssetDirectory: Assets
+Player:
+  WindowTitle: Net Arena
+  Width: 1280
+  Height: 720
+  Fullscreen: false
+  VSync: true
+  Resizable: true
+  HeadlessFrameRate: 60
+Physics:
+  Gravity: [0, -9.81, 0]
+  FixedTimestep: 0.016666668
+  Layers:
+    0: Default
+    1: TransparentFX
+    2: Ignore Raycast
+    4: Water
+    5: UI
+  IgnoredCollisions:
+    []
+Scripting:
+  MemoryLimitMB: 512
+  InstructionBudget: 250000000
+  DefinitionBudget: 10000000
+Network:
+  Port: 7777
+  BindAddress: 127.0.0.1
+  MaxClients: 8
+  TickRate: 60
+  SendRate: 30
+  InterpolationDelay: 0.1
+  Timeout: 10
+  MaxMessageSize: 16384
+  MaxMessagesPerSecond: 240
+Tags: [Untagged, MainCamera, Player, Coin, EditorOnly, Respawn, Finish, GameController]

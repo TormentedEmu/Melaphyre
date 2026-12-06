@@ -44,6 +44,10 @@ function Player:OnTriggerEnter(other) end           -- the other Entity
 function Player:OnTriggerStay(other) end
 function Player:OnTriggerExit(other) end
 function Player:OnClick() end                       -- UI events of the entity's element (see Game UI)
+function Player:OnPeerConnected(peer) end           -- network events (see Multiplayer)
+function Player:OnPeerDisconnected(peer, reason) end
+function Player:OnNetworkMessage(peer, name, data) end        -- scene-wide: from any peer
+function Player:OnNetworkEntityMessage(peer, name, data) end  -- for this entity: on the server, only from its owner
 
 return Player
 ```
@@ -343,6 +347,54 @@ range); curves, gradients and bursts are lists of tables (`{ { Time = 0, Value =
 script's `OnLateUpdate` and the frame's last transform update (so they use where scripts moved them), which
 makes a count read in `OnUpdate` or a coroutine the previous frame's. The methods fail while the scene is not
 playing.
+
+## Multiplayer
+
+The `Network` namespace runs a session for the scene: `Network.StartServer(port, maxClients, address)`
+(a dedicated server: `Melaphyre-Runtime --no-graphics --server`), `Network.StartHost(...)` (a server
+with a local client: a player hosts) or `Network.Connect(address, port)`; defaults come from the
+project's `Network` settings, and `"127.0.0.1"` keeps a session to this machine. The server is in
+charge (`Docs/Design/Networking.md`): it spawns networked prefabs with `Network.Spawn(prefab, position,
+rotation, owner)` (their root needs a `NetworkIdentity`; a `NetworkTransform` replicates the transform
+to the clients, which show it interpolated about 0.1 s behind), moves them, and destroys them to
+despawn them. Clients send inputs and requests as messages.
+
+```lua
+function Game:OnPeerConnected(peer)              -- servers: a client joined (on a host also peer 0, itself)
+	if Network.isServer then
+		self.players[peer] = Network.Spawn(self.playerPrefab, Vec3(0, 1, 0), nil, peer)
+	end
+end
+
+function Player:OnFixedUpdate(dt)                -- the local player sends its input
+	local identity = self.entity:GetComponent("NetworkIdentity")
+	if Network.isClient and identity:IsOwner() then
+		identity:SendToServer("Input", { x = Input.GetAxis("Horizontal"), y = Input.GetAxis("Vertical") }, false)
+	end
+end
+
+function Player:OnNetworkEntityMessage(peer, name, data) -- on the server: only from the entity's owner
+	-- Still check what it sent: a client may send anything.
+	if name == "Input" and type(data) == "table" and type(data.x) == "number" and type(data.y) == "number" then
+		self.input = Vec2(Mathf.Clamp(data.x, -1, 1), Mathf.Clamp(data.y, -1, 1))
+	end
+end
+```
+
+- Callbacks: `OnPeerConnected(peer)` and `OnPeerDisconnected(peer, reason)` reach every behaviour that
+  implements them (clients hear about peer 0, the server: connected once the server sent its world, or
+  the reason a connection ended, such as `"ServerShutdown"`, `"Timeout"`, `"ConnectFailed"`,
+  `"GameMismatch"`). `OnNetworkMessage(peer, name, data)` reaches every behaviour for `Network.Send` and
+  `Network.Broadcast`: any client may send those, so check `peer` before acting on one. `NetworkIdentity`
+  messages reach only the entity's behaviours, as `OnNetworkEntityMessage(peer, name, data)`; on the
+  server only its owner's get there (others are dropped and counted as `rejected`), so a scene-wide
+  message can never pass for an owner's. Check the data either way: a client may send anything.
+- Messages carry `nil`, booleans, numbers, strings, vectors, colors, assets, networked entities (they
+  arrive as the receiver's own copy) and tables of them, at most `Network.MaxMessageSize` bytes; a
+  value that cannot be sent raises at the call. Send at most once per fixed step: more than
+  `MaxMessagesPerSecond` (240) from one client disconnects it.
+- A spawned entity's `NetworkIdentity.networkId` and `owner` are set right after it is instantiated:
+  read them in `OnStart`, not `OnCreate`. A session ends with its scene (`Scene.Load`, leaving Play).
 
 ## Quitting and test runs
 
@@ -1317,6 +1369,33 @@ Draws text on screen, in the world or, with a Rect Transform, inside a UI elemen
 | `verticalAlignment` | property | `"Top"\|"Middle"\|"Bottom"` | UI text: where the lines sit in the rect. |
 | `wrap` | property | `boolean` | UI text: break lines at the rect's width. |
 
+### NetworkIdentity (component)
+
+Makes the entity networked: the server spawns it on clients (or binds it when the scene holds it) and decides who owns it.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `networkId` | property (read-only) | `integer` | Set while a session runs; 0 = not networked. |
+| `owner` | property (read-only) | `integer` | The peer that speaks for it; 0 = the server. |
+| `destroyWithOwner` | property | `boolean` | The server destroys it when its owner disconnects (else the server takes it over). |
+| `replicateActive` | property | `boolean` | Snapshots carry its active state. |
+| `IsOwner` | method | `NetworkIdentity:IsOwner(): boolean` | Whether this side owns the networked entity (its owner is the local peer; a server owns what no client does). |
+| `SendToServer` | method | `NetworkIdentity:SendToServer(Name: string, Data: any, Reliable: boolean)` | Clients: sends a message to this entity's scripts on the server (OnNetworkEntityMessage). Only the owner may; Reliable defaults to true. |
+| `SendToClients` | method | `NetworkIdentity:SendToClients(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on every client, a host's own client too (OnNetworkEntityMessage). |
+| `SendToOwner` | method | `NetworkIdentity:SendToOwner(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on its owner (OnNetworkEntityMessage). |
+| `SetOwner` | method | `NetworkIdentity:SetOwner(Peer: integer)` | Servers: gives the entity to a peer (0 = the server); every client learns it. |
+
+### NetworkTransform (component)
+
+Replicates the local transform of a networked entity from the server to the clients, interpolated between snapshots.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `syncPosition` | property | `boolean` | Sync Position (SyncPosition). |
+| `syncRotation` | property | `boolean` | Sync Rotation (SyncRotation). |
+| `syncScale` | property | `boolean` | Sync Scale (SyncScale). |
+| `interpolate` | property | `boolean` | Clients blend between snapshots, Network.InterpolationDelay behind the server; off: they jump to each one. |
+
 ### Behaviour (class)
 
 A script instance (self in the lifecycle callbacks): the class table returned by the script, with its Properties copied into fields.
@@ -1469,6 +1548,45 @@ Sounds owned by the running scene and the master volume. Sounds that follow an e
 | `PlayClipAtPoint` | function | `Audio.PlayClipAtPoint(clip: Asset\|string, position: Vec3, volume?: number)` | Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1. |
 | `PlayOneShot` | function | `Audio.PlayOneShot(clip: Asset\|string, volume?: number)` | Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1. |
 | `masterVolume` | property | `number` | Volume of everything the application plays, 0 to 1. It is not reset when the scene changes. |
+
+### Network (namespace)
+
+Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason), OnNetworkMessage(peer, name, data) for scene-wide messages (from any peer) and OnNetworkEntityMessage(peer, name, data) for their entity's messages (on the server only from its owner); entity messages and ownership are NetworkIdentity methods.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `StartServer` | function | `Network.StartServer(port?: integer, maxClients?: integer, address?: string): integer` | Listens for clients (defaults: the project's Network settings; port 0 picks a free one) and returns the bound port. Scene-placed NetworkIdentity entities become networked. |
+| `StartHost` | function | `Network.StartHost(port?: integer, maxClients?: integer, address?: string): integer` | Like StartServer, with a local client in this game (a listen server): its scripts get OnPeerConnected(0) at the next network tick. |
+| `Connect` | function | `Network.Connect(address: string, port?: integer)` | Connects to a server (an IPv4 address or a host name). Asynchronous: OnPeerConnected(0) follows once the server sent its world, or OnPeerDisconnected(0, reason). |
+| `Disconnect` | function | `Network.Disconnect()` | Ends the session at once: a server's clients get "ServerShutdown", a client's server "Disconnected". No callbacks follow on this side. |
+| `Kick` | function | `Network.Kick(peer: integer)` | Servers: disconnects a client (reason "Kicked"); OnPeerDisconnected follows here too. |
+| `Send` | function | `Network.Send(peer: integer, name: string, data?: any, reliable?: boolean)` | Sends a message (OnNetworkMessage on the other side): servers to a client, clients to the server (peer 0). data: nil, booleans, numbers, strings, vectors, colors, networked entities, assets and tables of them. Reliable by default. |
+| `Broadcast` | function | `Network.Broadcast(name: string, data?: any, reliable?: boolean)` | Servers: sends a message to every client (a host's own client too). |
+| `Spawn` | function | `Network.Spawn(prefab: Asset\|string, position?: Vec3, rotation?: Quat, owner?: integer): Entity` | Servers: instantiates a prefab whose root has a NetworkIdentity and spawns it on every client, owned by `owner` (default 0, the server). Destroy it on the server to despawn it. |
+| `GetPeers` | function | `Network.GetPeers(): integer[]` | Servers: the connected clients' peer IDs (0 first on a host); clients: {0} once connected. |
+| `GetStats` | function | `Network.GetStats(peer: integer): NetworkStats\|nil` | Statistics of a connection (clients: peer 0, the server); nil for an unknown peer. |
+| `state` | property (read-only) | `string` | "Offline", "Connecting", "Client", "Server" or "Host". |
+| `isServer` | property (read-only) | `boolean` | Whether this side is a server (or a host). |
+| `isClient` | property (read-only) | `boolean` | Whether this side is a client (or a host, which is also its own client). |
+| `isHost` | property (read-only) | `boolean` | Whether this side is a host: a server with a local client. |
+| `isConnected` | property (read-only) | `boolean` | Servers: listening; clients: connected and synchronized with the server. |
+| `localPeer` | property (read-only) | `integer\|nil` | This side's peer ID: 0 on servers and hosts, the ID the server assigned on a connected client, nil otherwise. |
+| `port` | property (read-only) | `integer` | The port a server listens on, or the port a client connects to; 0 offline. |
+| `tick` | property (read-only) | `integer` | Network ticks since the session started (Network.TickRate per second of unscaled time). |
+
+### NetworkStats (table)
+
+Statistics of one connection (Network.GetStats).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `rtt` | field | `integer` | Smoothed round-trip time in milliseconds (0 for a host's own client). |
+| `loss` | field | `number` | Packet loss of reliable packets, 0 to 1. |
+| `bytesSent` | field | `integer` | Bytes of packets sent to the peer. |
+| `bytesReceived` | field | `integer` | Bytes of packets received from the peer. |
+| `messagesSent` | field | `integer` | Packets sent to the peer (every kind). |
+| `messagesReceived` | field | `integer` | Packets received from the peer. |
+| `rejected` | field | `integer` | Messages of the peer the server dropped (for an entity it does not own). |
 
 ### TweenOptions (table)
 

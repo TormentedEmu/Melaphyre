@@ -64,6 +64,7 @@ namespace Melaphyre {
 		RegisterBuildCommands(registry);
 		RegisterEditorUiCommands(registry);
 		RegisterUICommands(registry);
+		RegisterNetworkCommands(registry);
 	}
 
 	namespace BuiltinCommands {

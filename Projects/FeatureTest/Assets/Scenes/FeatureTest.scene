@@ -261,6 +261,12 @@ Entities:
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 0], AnchorMax: [1, 0], Pivot: [0.5, 0], AnchoredPosition: [0, 0], SizeDelta: [0, 400], Rotation: 0, Scale: [1, 1] }
     TextRenderer: { Text: "Scrolling text that is taller than its view.", FontSize: 20, Alignment: Left, VerticalAlignment: Top, Wrap: true }
+  - Entity: 1076
+    EntityInfo: { Name: Network Beacon, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [140, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    NetworkIdentity: { DestroyWithOwner: true, ReplicateActive: true }
+    NetworkTransform: { SyncPosition: true, SyncRotation: true, SyncScale: false, Interpolate: true }
   - Entity: 1030
     EntityInfo: { Name: Test Runner, Tag: GameController, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }
@@ -284,5 +290,6 @@ Entities:
               - Scripts.FeatureTest.Suites.UI
               - Scripts.FeatureTest.Suites.Animation
               - Scripts.FeatureTest.Suites.Particles
+              - Scripts.FeatureTest.Suites.Networking
               - Scripts.FeatureTest.Suites.Assets
               - Scripts.FeatureTest.Suites.Plugins

@@ -42,6 +42,11 @@ namespace Melaphyre::Tests {
 		io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
 		io.ConfigDebugHighlightIdConflicts = true;
+		// The tests inject Windows-style input (Ctrl for shortcuts, multi-selection and select-all). ImGui
+		// defaults to its macOS conventions on Apple platforms, where it swaps Ctrl and Cmd and moves text
+		// editing to Alt, so injected Ctrl+Z, Ctrl+click and Ctrl+A did nothing there. The editor itself
+		// keeps the macOS conventions (ShortcutRegistry: Ctrl means Cmd on macOS).
+		io.ConfigMacOSXBehaviors = false;
 		LoadFonts();
 		ImGui::GetStyle() = Theme::BuildStyle();
 		ImGui::GetStyle().FontSizeBase = 14.0f;

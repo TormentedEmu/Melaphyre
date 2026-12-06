@@ -76,6 +76,7 @@ namespace Melaphyre {
 		RegisterParticleComponents();
 		RegisterScriptingComponents();
 		RegisterUIComponents();
+		RegisterNetworkComponents();
 	}
 
 	void RegisterCoreComponents()

@@ -167,8 +167,11 @@ namespace Melaphyre {
 		// Pauses, then runs `frames` frames back to back, each one fixed step long.
 		void StepFrames(uint32_t frames);
 		// One editor frame: runs a play frame unless paused. Headless editors always advance by the
-		// fixed step (deterministic); the GUI passes the real frame time.
+		// fixed step (deterministic); the GUI passes the real frame time. A paused play scene's network
+		// session still answers its peers (NetworkSystem::KeepAlive).
 		void Update(Timestep timestep);
+		// Whether the play scene has a network session (a paused headless editor then wakes often).
+		bool HasNetworkSession() const;
 		// Frames run since Play started, and the scene's play time.
 		uint64_t GetPlayFrame() const { return m_PlayFrame; }
 		double GetPlayTime() const;

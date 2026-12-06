@@ -25,6 +25,7 @@ namespace Melaphyre {
 	class ScriptPhysicsBridge;
 	class TweenRunner;
 	class ScriptUIBridge;
+	class ScriptNetworkBridge;
 
 	class IScriptAssetProvider;
 	class LuaContext;
@@ -175,6 +176,9 @@ namespace Melaphyre {
 		// Calls `method` on every enabled behaviour of `entity` with the `argumentCount` values on top
 		// of the stack; errors fault the receiving instance, not the caller.
 		void SendMessage(lua_State* L, entt::entity entity, std::string_view method, int argumentCount);
+		// SendMessage to every enabled behaviour of the scene that implements `method`, in creation order
+		// (scene-wide network events: OnPeerConnected, OnNetworkMessage, ...).
+		void BroadcastMessage(lua_State* L, std::string_view method, int argumentCount);
 		// Destroys `entity` after `delay` seconds of scaled time (0: at the end of the frame).
 		void DestroyAfter(entt::entity entity, double delay);
 		// Re-reads every entity's active state and runs OnEnable/OnDisable/OnCreate as needed.
@@ -249,6 +253,7 @@ namespace Melaphyre {
 		Ref<IScriptAssetProvider> m_Assets;
 		Scope<ScriptPhysicsBridge> m_PhysicsBridge; // physics contacts -> Lua callbacks while running
 		Scope<ScriptUIBridge> m_UIBridge;           // UI events -> Lua callbacks while running
+		Scope<ScriptNetworkBridge> m_NetworkBridge; // network events -> Lua callbacks while running
 		Scope<LuaContext> m_Context;
 		Scope<LuaCoroutineScheduler> m_Coroutines;
 		Scope<TweenRunner> m_Tweens;

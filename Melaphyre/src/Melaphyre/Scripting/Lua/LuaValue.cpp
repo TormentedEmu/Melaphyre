@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "LuaValue.h"
 
+#include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -8,7 +9,6 @@
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
 #include "Melaphyre/Scripting/ScriptPropertySchema.h"
-#include "Melaphyre/Scripting/ScriptText.h"
 
 #include <charconv>
 
@@ -131,7 +131,7 @@ namespace Melaphyre {
 			entries.reserve(keys.size());
 			for (const auto& [key, unused] : keys)
 			{
-				if (!IsValidUTF8(key))
+				if (!Unicode::IsValidUTF8(key))
 					return Error("map key is not valid UTF-8");
 				lua_pushlstring(L, key.data(), key.size());
 				lua_rawget(L, index);
@@ -158,7 +158,7 @@ namespace Melaphyre {
 				case LUA_TSTRING:
 				{
 					const std::string_view text = LuaStringView(L, index);
-					if (!IsValidUTF8(text))
+					if (!Unicode::IsValidUTF8(text))
 						return Error("the string is not valid UTF-8");
 					return Value::String(std::string(text));
 				}
@@ -225,7 +225,7 @@ namespace Melaphyre {
 					if (luaType != LUA_TSTRING)
 						return Expected(L, index, "string");
 					const std::string_view text = LuaStringView(L, index);
-					if (!IsValidUTF8(text))
+					if (!Unicode::IsValidUTF8(text))
 						return Error("the string is not valid UTF-8");
 					return Value::String(std::string(text));
 				}

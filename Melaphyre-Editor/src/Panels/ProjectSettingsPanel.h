@@ -27,6 +27,7 @@ namespace Melaphyre {
 		void DrawPlayer(const Json& settings);
 		void DrawPhysics(const Json& settings);
 		void DrawScripting(const Json& settings);
+		void DrawNetwork(const Json& settings);
 		void DrawTagsAndLayers(const Json& settings);
 		void DrawScenes(const Json& settings);
 		void Patch(Json patch);

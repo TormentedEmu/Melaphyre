@@ -1,14 +1,17 @@
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Scripting/ScriptingTestUtils.h"
 
+#include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Networking/NetworkComponents.h"
 #include "Melaphyre/Plugins/NativeApi.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Plugins/PluginRegistry.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Prefab.h"
 #include "Melaphyre/Scene/Scene.h"
 
 #include <doctest/doctest.h>
@@ -169,6 +172,7 @@ namespace Melaphyre::Tests {
 				CHECK(report["spaceDown"] == false);
 				CHECK(report["fixedDeltaTime"].get<double>() == doctest::Approx(scene.Get().GetFixedTimestep()));
 				CHECK(report["raycast"].get<std::string>().find("running scene with physics") != std::string::npos);
+				CHECK(report["networkState"].get<std::string>().find("is not playing") != std::string::npos);
 				CHECK(report["childValidAfterDestroy"] == false);
 				CHECK(report["destroyedName"].get<std::string>().find("does not exist") != std::string::npos);
 
@@ -224,6 +228,46 @@ namespace Melaphyre::Tests {
 			CHECK(plugin.Unload());
 			playing.OnRuntimeStop();
 			CHECK(log.Contains({ "[TestPlugin] OnUnload" }));
+		}
+
+		TEST_CASE("DotNet: plugins use the network and hear its events")
+		{
+			ScopedTestPlugin plugin;
+			Ref<Scene> source = CreateRef<Scene>("Prefab Source");
+			source->CreateEntity("Crate").AddComponent<NetworkIdentityComponent>();
+			const AssetHandle prefab = AssetManager::AddMemoryAsset(Prefab::CreateFromEntity(source->FindEntityByName("Crate")));
+			Scene scene("Networked");
+			scene.OnRuntimeStart();
+
+			const nlohmann::json host = CallValue("TestPlugin.NetworkHost");
+			INFO("Host: " << host.dump());
+			CHECK(host["State"] == "Host");
+			CHECK(host["IsServer"] == true);
+			CHECK(host["IsClient"] == true);
+			CHECK(host["IsHost"] == true);
+			CHECK(host["IsConnected"] == true);
+			CHECK(host["LocalPeer"] == 0);
+			CHECK(host["Port"].get<int>() > 0);
+			CHECK(host["ReportedPort"] == host["Port"]);
+			StepFrames(scene, 2);
+			CHECK(CallValue("TestPlugin.NetworkEvents") == nlohmann::json::array({ "connected:0" }));
+
+			const nlohmann::json report = CallValue("TestPlugin.NetworkTalk", nlohmann::json::array({ std::to_string(static_cast<uint64_t>(prefab)) }));
+			INFO("Report: " << report.dump());
+			CHECK(report["networkId"].get<uint32_t>() > 0);
+			CHECK(report["owner"] == 0);
+			CHECK(report["isOwner"] == true);
+			CHECK(report["peers"] == nlohmann::json::array({ 0 }));
+			CHECK(report["stats"]["Rtt"] == 0);
+			CHECK(report["noStats"] == true);
+			CHECK(report["tick"].get<uint32_t>() > 0);
+			CHECK(report["kick"].get<std::string>().find("no connected peer 9") != std::string::npos);
+			CHECK(report["connect"].get<std::string>().find("already running") != std::string::npos);
+			StepFrames(scene, 1);
+			const nlohmann::json expected = nlohmann::json::array({ "connected:0", "message:0:Ping:{\"N\":1}:scene", "message:0:All:5:scene", "message:0:Jump:[1,2]:entity", "message:0:Jumped:null:entity", "message:0:Yours:null:entity" });
+			CHECK(CallValue("TestPlugin.NetworkEvents") == expected);
+			scene.OnRuntimeStop();
+			AssetManager::RemoveMemoryAsset(prefab);
 		}
 
 		TEST_CASE("DotNet: a plugin loaded while a scene plays joins it")

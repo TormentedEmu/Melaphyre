@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using System.Text.Json;
 
 namespace Melaphyre.Interop
 {
@@ -15,6 +16,14 @@ namespace Melaphyre.Interop
 		SceneStop,
 		Update,
 		FixedUpdate
+	}
+
+	/// <summary>The kinds of ManagedApi.OnNetworkEvent (NetworkEvent... in PluginInterop.h).</summary>
+	internal enum NetworkEventKind
+	{
+		PeerConnected = 0,
+		PeerDisconnected = 1,
+		Message = 2
 	}
 
 	/// <summary>
@@ -109,6 +118,43 @@ namespace Melaphyre.Interop
 					// Stops pair with starts: an instance loaded after its scene started gets none.
 					if (callback != PluginCallback.SceneStop || instance.ActiveScenes > 0)
 						Invoke(plugin, instance, callback, deltaTime);
+				}
+			}
+		}
+
+		/// <summary>Delivers a network event of the playing scene to every instance that takes part in it.</summary>
+		public static void DispatchNetwork(NetworkEventKind kind, uint peer, string name, string dataJson, ulong target)
+		{
+			foreach (LoadedPlugin plugin in s_Snapshot)
+			{
+				foreach (PluginInstance instance in plugin.Instances)
+				{
+					if (instance.Faulted || !instance.Loaded || instance.ActiveScenes == 0)
+						continue;
+					using PluginContext.Scope scope = PluginContext.Enter(plugin);
+					try
+					{
+						switch (kind)
+						{
+							case NetworkEventKind.PeerConnected:
+								instance.Plugin.OnPeerConnected(peer);
+								break;
+							case NetworkEventKind.PeerDisconnected:
+								instance.Plugin.OnPeerDisconnected(peer, name);
+								break;
+							case NetworkEventKind.Message:
+							{
+								using JsonDocument document = JsonDocument.Parse(string.IsNullOrEmpty(dataJson) ? "null" : dataJson);
+								instance.Plugin.OnNetworkMessage(peer, name, document.RootElement.Clone(), target == 0 ? null : new Entity(target));
+								break;
+							}
+						}
+					}
+					catch (Exception exception)
+					{
+						instance.Faulted = true;
+						Native.Log(LogLevel.Error, $"Plugin '{plugin.Name}' ({instance.TypeName}): On{kind} threw {exception}\nIts scene callbacks are disabled until the plugin is reloaded.");
+					}
 				}
 			}
 		}

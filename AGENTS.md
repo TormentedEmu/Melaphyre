@@ -56,7 +56,7 @@ common failures.
 
 ### Linux
 
-Verified on Ubuntu 26.04 (WSL 2) with GCC 15 and Clang 21; macOS is unverified. Packages:
+Verified on Ubuntu 26.04 (WSL 2) with GCC 15 and Clang 21 (macOS: see Continuous integration). Packages:
 
 ```sh
 sudo apt-get install g++ clang clang-format cmake ninja-build python3 pkg-config \
@@ -94,11 +94,10 @@ GitHub Actions run the same scripts (`.github/workflows/`; triggers, pins and co
 - **Linux** (`ubuntu-latest`, GCC Debug, every suite; GPU suites on lavapipe with
   `MP_GPU_TESTS=require`, ccache) runs on every push to `main` and on every pull request, except
   documentation-only changes.
-- **Windows** (MSVC, about 11 minutes; GPU suites skip: the runner has no Vulkan driver) runs like
-  Linux on every push to `main` and pull request, plus weekly. **macOS** (Apple Clang,
-  `build.py --keep-going`, test results reported without failing the job) runs weekly and by hand
-  (`gh workflow run macos.yml --ref <branch>`) until it builds. The repository is public, so
-  GitHub's hosted runners cost nothing.
+- **Windows** (MSVC, about 11 minutes) and **macOS** (Apple Clang on Apple Silicon, about 15 minutes)
+  run like Linux on every push to `main` and pull request, plus weekly; their GPU suites skip (no
+  Vulkan device on the runners). Start one by hand with `gh workflow run macos.yml --ref <branch>`.
+  The repository is public, so GitHub's hosted runners cost nothing.
 - A red run reproduces locally with `python Scripts/build.py` / `python Scripts/test.py`. When the
   build or the tests start to need something new (a package, a tool version, a suite, a flag), update
   the workflows and `Docs/CI.md` in the same commit, and keep the dxc and clang-format pins at the
@@ -302,6 +301,7 @@ changes.
 | `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |
 | `runtime-and-export` | run games with `Melaphyre-Runtime` (test runs, exit codes), export and verify them, maintain the FeatureTest |
 | `animation` | skinned characters: glTF skins and clips, animator controllers, root motion, attachments, GPU skinning, `animation.*` commands, tweens |
+| `networking` | multiplayer: transport, protocol, sessions, replication, `Network` APIs, `network.*` commands, `--server`/`--connect`; network tests |
 | `particles` | particle effects: the ParticleSystem component, bursts, shapes, curves and gradients, texture sheets, the edit-mode preview, `particles.*` commands, deterministic effect tests |
 
 ## Known gotchas
@@ -627,8 +627,27 @@ changes.
 - **Rows numbered from 0 in several lists under one ImGui ID collide**: the Animator Inspector's
   parameter, state and transition rows all pushed `PushID(i)` under one parent, and the UI harness
   reported ID conflicts. Give each list its own `PushID("Section")` scope.
-- **LNK1235 (corrupt library) after an interrupted build**: delete the named `.lib` and build again;
+- **LNK1235 (corrupt library) after an interrupted build**: delete the named `.lib` and build again
+  (from PowerShell: Git Bash's `rm -f` on a file the linker just held can fail without a message);
   a one-off LNK1201 writing a `.pdb` (mspdbsrv contention) also passes on the next build.
+- **Network tests bind 127.0.0.1 and never sleep**: `0.0.0.0` raises a Windows Firewall prompt (and a
+  client of a `127.x` server binds 127.0.0.1 by itself). Step frames in bounded loops (`RunUntil`,
+  `StepUntil`) with `NetworkSystem::SetPollWait(1)`, so each poll may wait 1 ms for a datagram. Two game
+  players in one test need a port both know (`ReserveLoopbackPort()`), one run first that writes the
+  project's `.meta` files, and `--frame-rate 60` on both: test runs are uncapped, and a script's
+  game-time timeout expires while the other process is still starting.
+- **Scripts run inside engine calls**: `Scene::Instantiate` runs OnCreate/OnEnable and `Entity::SetActive`
+  runs OnEnable/OnDisable at once, so a script can end the network session or remove a component while
+  NetworkSystem code is between two lines (a crash in Spawn, a dangling map iterator in snapshots). After
+  any call that may run scripts, re-check the session generation and look entities and components up again.
+- **Game time is not real time for peers**: `play.wait`/`play.step` run frames back to back, so seconds of
+  game time pass in milliseconds. Anything about another process (handshake deadlines, message rates)
+  runs on `Platform::GetTime()`; a paused Play mode still answers its peers (`NetworkSystem::KeepAlive`).
+- **Read-only reflected fields stay in component JSON, run-time-only ones do not**: `FieldFlags::RuntimeOnly`
+  hides a field from serialization *and* from `component.get`, C# `GetFields` and the Inspector, so
+  `NetworkIdentity.NetworkId`/`Owner` are `ReadOnly` (scene files only ever hold 0).
+- **A C++ raw string ends at the first `)"`**: Lua code such as `print(x, "a")"` inside `R"(...)"` ends
+  the literal early (confusing errors far away); use a delimiter, `R"lua(...)lua"`.
 - **Component fields count as API members in the FeatureTest**: `--api-coverage` lists every reflected field of
   a new component (read and write) as unused until a FeatureTest suite reads and writes it, while the unit
   tests' Lua coverage test only covers bindings. Add a field test to a suite (`Suites/UI.lua`) with the

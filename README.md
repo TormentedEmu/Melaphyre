@@ -24,12 +24,17 @@ layer.*
 - **Game UI and 2D**: canvases that scale with the screen, anchors and layout groups, images, text,
   buttons, toggles, sliders and scroll views with mouse, keyboard and gamepad navigation, and batched
   sprites from sprite sheets.
+- **Multiplayer**: server-authoritative replication over UDP (ENet): networked prefabs and transforms
+  with interpolation, ownership, messages from Lua and C#, a player hosting or a dedicated server
+  (`--no-graphics --server`, no GPU needed); sample: `Projects/NetArena`.
 - **Built to be driven**: more than 100 editor commands, reachable over JSON-RPC, the `melaphyre`
   CLI, an MCP server for AI agents and headless batch files.
 - **Tested**: over 700 test cases (unit, integration, GPU with Vulkan validation), an all-features test
   project and the sample games' self-tests run on every change ([CI](Docs/CI.md)).
 
-Windows and Linux are supported; macOS is not verified yet.
+Windows, Linux and macOS (Apple Silicon) build and pass the test suites on every change. On macOS the
+GPU tests skip in CI (the runners have no Vulkan device), so rendering there through MoltenVK and the
+editor's window on a Mac display are not verified yet.
 
 ## Quick start
 

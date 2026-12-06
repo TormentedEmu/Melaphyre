@@ -10,10 +10,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | ✅ |
 | 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ✅ |
 | 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ✅ |
-| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows and Linux verified; macOS written but unverified (no Mac available) |
+| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows, Linux and macOS pass every suite in CI (macOS without a GPU device) |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ✅ Prismfall built through the AI-control tools alone; all ten gaps fixed |
 | 7. Game UI | Sprites and a batched 2D renderer · canvases, rect layout, layout groups, images, text, buttons, toggles, sliders, scroll views · event system with keyboard and gamepad navigation · Lua API · editor (Inspector, ui.* commands, Scene view) · UIDemo sample | ✅ on `feature/ui` |
-| 8. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
+| 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
+| 9. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
 
 ## Log
 
@@ -217,6 +218,49 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   now lives in `Core` (with the editor's `Encode`), and `Scripts/check_symbols.py` fails Linux CI on
   any name defined twice in the libraries (it finds the old duplicate and nothing else; macOS nm
   prints weak definitions as T, so it runs on Linux only).
+- 2026-12-07 — macOS passes every suite in CI (`macos.yml`, Apple Clang, Apple Silicon): after the
+  Base64 ODR fix, a missing Vulkan loader is no longer an error when headless (`VulkanLoader::Load`
+  returns the reason; macOS runners have no loader), and the UI test harness turns off ImGui's
+  macOS conventions so injected Ctrl means Ctrl (six editor tests). 782 unit tests, C#, smoke,
+  FeatureTest, export and the sample games pass; the GPU suites skip (no device). macOS now runs on
+  every push and pull request like Linux and Windows, and its diagnostic steps are gone.
+
+- 2026-12-06 — Dedicated-server flags (`feature/networking`): `Melaphyre-Runtime --no-graphics` (and
+  exported games) never create a GPU device, even on a machine with one, and render nothing (it implies
+  `--headless`; the log says `graphics: disabled`); headless runs are paced by the project's
+  `Player.HeadlessFrameRate` (default 60, 0 = as fast as possible, Project Settings ▸ Player) unless a
+  script sets `Application.targetFrameRate`, and `--frame-rate N` overrides it (test runs: only
+  `--frame-rate` paces them; export verification runs uncapped).
+- 2026-12-07 — Networking core (`feature/networking`): design in `Docs/Design/Networking.md`; ENet
+  1.3.18 vendored behind `NetworkTransport` (its sources reviewed for this design); a varint codec for
+  the reflection `Value` with depth, element and size limits; nine protocol messages; `NetworkSession`
+  (roles, handshake with protocol, game name and version, peer IDs, per-client message rate, handshake
+  deadline, host-local delivery, graceful shutdown with reasons) and the project's `Network` settings.
+  Every malformed form (truncation at every byte, bad tags, overlong varints, non-finite floats, invalid
+  UTF-8) disconnects the sender with a logged reason, never asserts.
+- 2026-12-07 — Replication (`feature/networking`): `NetworkIdentity` and `NetworkTransform`, the
+  `NetworkSystem` (spawns, scene-placed entities bound by UUID, a world-then-`Ready` join, despawns,
+  ownership checked on the server, owners' entities destroyed or taken over when they leave, snapshots
+  of changed transforms split under one MTU, clients interpolating 0.1 s behind a clock that follows the
+  server), the Lua `Network` namespace with three callbacks, the C# `Melaphyre.Network` (interop
+  version 2), and FeatureTest coverage.
+- 2026-12-07 — Multiplayer tools (`feature/networking`): `network.status/start/connect/disconnect` and
+  `network.launchClient` (a headless client process joining Play mode); `Melaphyre-Runtime --server`,
+  `--host`, `--connect ADDRESS[:PORT]`, `--port`, `--quit-on-disconnect`; a paused Play mode keeps its
+  session (the editor answers the peers; found while play-testing the sample, whose client timed out
+  between two commands), and session limits run on real time, so `play.wait` racing ahead cannot expire
+  the handshake deadline of a process that is still connecting.
+  `Projects/NetArena`, built with the editor's commands: players race for coins on a dedicated server or
+  a player's host; its self-test runs a server and a client as two processes ("Sample games").
+- 2026-12-07 — Networking security review (`feature/networking`): entity messages reach a new callback,
+  `OnNetworkEntityMessage`, so a client's scene-wide `Network.Send` can no longer pass for an owner's (it
+  moved every NetArena player); a client dropped in the batch of its Hello is never announced, and sends
+  to a peer that left in the same frame are dropped (both faulted game scripts for good); scripts that end
+  the session during a spawn or an activation no longer crash it; peer IDs, network IDs and connection
+  handles wrap past 0 and live IDs, ticks are 64-bit; rate limits cover stalls; clients refuse coordinates
+  beyond ±10¹² and servers never send non-finite ones; Hello strings with control characters are
+  malformed; large unreliable messages travel as unreliable fragments; `network.launchClient` validates its
+  address and port; `Network.BindAddress` defaults to 127.0.0.1. Each fix has a regression test.
 
 - 2026-12-07 — Particles (`feature/particles`, `Docs/Design/Particles.md`): the `ParticleSystem` component
   through reflection (main settings with random ranges, emission by rate, distance and bursts, point, sphere,
@@ -236,8 +280,15 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 (Every `TODO` in code must reference an entry here.)
 
-- Terrain, networking, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see
-  Architecture §1).
+- Terrain, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see Architecture §1).
+- Networking (`Docs/Design/Networking.md` §12): no encryption or authentication (play on trusted
+  networks); IPv4 only; a session ends with its scene (no networked `Scene.Load`); no client-side
+  prediction, lag compensation or rollback (clients see the server 0.1 s late); no interest management
+  or delta compression (every client gets every networked entity); host names resolve synchronously in
+  `Connect`; at most 1,024 clients. C# message data is JSON whose entities are ID strings, not
+  translated between peers. `network.launchClient` runs the project from source without C# plugins.
+  The editor has no network panel (commands and Project Settings only). Tested on Windows and Linux
+  (WSL 2); macOS only through CI.
 - Linux: builds and passes every suite on Ubuntu 26.04 under WSL 2 (GCC 15 Debug and Release, Clang 21
   Debug) and on GitHub's Ubuntu 24.04 runners (GCC 13 Debug, `linux.yml`): GPU suites on Mesa's
   lavapipe, shaders compiled by Microsoft's Linux `dxc` release. Not verified there: a hardware Vulkan
@@ -245,12 +296,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   backend), a native desktop session (one windowed run under WSLg worked), `xdg-open` (`OpenURL`,
   `RevealInFileBrowser`), ARM64, and distributions other than Ubuntu. Exported games link the build
   machine's glibc and libstdc++ dynamically (no portable runtime bundle).
-- macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
-  build and test them on macOS before declaring it supported. The weekly macOS workflow compiles
-  them.
-- CI: Linux and Windows pass every suite on GitHub (since 70b279c). macOS builds completely; its
-  unit tests hung in the Base64 test, an ODR violation that is fixed (see the log). What macOS shows
-  past it is still to be seen; the job keeps its diagnostics until the suites pass there.
+- macOS: every suite passes in CI on Apple Silicon runners, which have no Vulkan device, so the GPU
+  suites skip there. Unverified: rendering through MoltenVK, windowed runs and the editor on a Mac
+  display, Intel Macs, `.app` bundles and signing.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

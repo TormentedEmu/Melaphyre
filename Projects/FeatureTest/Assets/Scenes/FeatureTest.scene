@@ -75,6 +75,34 @@ Entities:
     Relationship: { Parent: 0, Children: [] }
     Transform: { Translation: [-6, 0.5, -3], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     MeshRenderer: { Mesh: Assets/Models/Box.glb, Materials: [] }
+  - Entity: 1200
+    EntityInfo: { Name: Particle Effect, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-8, 0, -6], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    ParticleSystem:
+      Duration: 2
+      StartLifetime: [0.5, 1]
+      StartSpeed: [1, 2]
+      StartSize: [0.2, 0.4]
+      StartColor: [1, 0.6, 0.2, 1]
+      MaxParticles: 200
+      Seed: 11
+      RateOverTime: 30
+      Bursts:
+        - { Time: 0.0, Count: 10, Cycles: 1, Interval: 0.1, Probability: 1.0 }
+      Shape: Cone
+      ShapeAngle: 20
+      ShapeRadius: 0.2
+      ColorOverLifetimeEnabled: true
+      ColorOverLifetime:
+        - { Time: 0.0, Color: [1.0, 1.0, 1.0, 1.0] }
+        - { Time: 1.0, Color: [1.0, 0.2, 0.0, 0.0] }
+      SizeOverLifetimeEnabled: true
+      SizeOverLifetime:
+        - { Time: 0.0, Value: 1.0 }
+        - { Time: 1.0, Value: 0.25 }
+      BlendMode: Additive
+      Intensity: 2
   - Entity: 1040
     EntityInfo: { Name: Animated Rig, Tag: Untagged, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [1041] }
@@ -261,6 +289,7 @@ Entities:
               - Scripts.FeatureTest.Suites.Rendering
               - Scripts.FeatureTest.Suites.UI
               - Scripts.FeatureTest.Suites.Animation
+              - Scripts.FeatureTest.Suites.Particles
               - Scripts.FeatureTest.Suites.Networking
               - Scripts.FeatureTest.Suites.Assets
               - Scripts.FeatureTest.Suites.Plugins

@@ -1,10 +1,13 @@
 #pragma once
 
+#include "Melaphyre/Math/Curve.h"
+#include "Melaphyre/Math/Gradient.h"
 #include "Melaphyre/Reflection/Value.h"
 
 #include <entt/entt.hpp>
 
 #include <functional>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,6 +37,19 @@ namespace Melaphyre {
 		RuntimeOnly = BIT(2)  // never serialized or copied
 	};
 
+	// How editors show a field beyond its value type (Docs/Design/Particles.md §7.1). Serialization,
+	// remote control and scripting ignore it.
+	enum class FieldPresentation : uint8_t
+	{
+		Default = 0,
+		GroupToggle, // a Bool drawn as the checkbox of its group's section header
+		RandomRange, // a Vec2 (min, max): one value when they are equal, else "random between"
+		Curve,       // an Array of { Time, Value } records (Math/Curve.h)
+		Gradient     // an Array of { Time, Color } records (Math/Gradient.h)
+	};
+
+	std::string_view FieldPresentationToString(FieldPresentation presentation);
+
 	struct FieldInfo
 	{
 		std::string Name;        // PascalCase; the serialized key
@@ -42,11 +58,17 @@ namespace Melaphyre {
 		ValueType ElementType = ValueType::None; // for Array fields
 		AssetType AssetFilter = AssetType::None; // for Asset fields and Asset arrays
 		std::vector<std::string> EnumNames;      // for Enum fields, indexed by value
-		std::optional<double> Min;
+		std::optional<double> Min;               // numbers and every component of vectors are clamped
 		std::optional<double> Max;
 		double Step = 0.0; // 0: the inspector chooses
 		std::string Tooltip;
 		uint32_t Flags = 0;
+		// Consecutive fields with the same group form one collapsible section in the inspector.
+		std::string Group;
+		FieldPresentation Presentation = FieldPresentation::Default;
+		// The keys of the Map elements of an Array field (name, type, range, tooltip; no accessors), for
+		// editors and documentation. The field's setter still validates what it receives.
+		std::vector<FieldInfo> ElementFields;
 
 		// Raw access; use Get() and Set(), which apply the field's type and constraints.
 		std::function<Value(const void* component)> Getter;
@@ -264,6 +286,49 @@ namespace Melaphyre {
 			static Result<glm::bvec3> FromValue(const Value& value);
 		};
 
+		// Reads one record (a Map element of an array field, such as a curve key) for a setter: only the
+		// listed keys are allowed, and every read names the key that is wrong.
+		class RecordReader
+		{
+		public:
+			static Result<RecordReader> Open(const Value& value, std::initializer_list<std::string_view> keys);
+
+			bool Has(std::string_view key) const;
+			// A finite number in float range; without a fallback a missing key is an error.
+			Result<float> ReadFloat(std::string_view key) const;
+			Result<float> ReadFloat(std::string_view key, float fallback) const;
+			Result<int64_t> ReadInt(std::string_view key, int64_t fallback) const;
+			// A Color or Vec4, or a Color3/Vec3 (alpha 1), or three or four numbers; finite.
+			Result<glm::vec4> ReadColor(std::string_view key) const;
+		private:
+			explicit RecordReader(const ValueMap& map)
+				: m_Map(&map)
+			{
+			}
+		private:
+			const ValueMap* m_Map = nullptr;
+		};
+
+		// Curves and gradients are arrays of records; Describe() gives the field its element metadata and
+		// presentation.
+		template<>
+		struct FieldTraits<Curve>
+		{
+			static constexpr ValueType Type = ValueType::Array;
+			static Value ToValue(const Curve& curve);
+			static Result<Curve> FromValue(const Value& value);
+			static void Describe(FieldInfo& field);
+		};
+
+		template<>
+		struct FieldTraits<Gradient>
+		{
+			static constexpr ValueType Type = ValueType::Array;
+			static Value ToValue(const Gradient& gradient);
+			static Result<Gradient> FromValue(const Value& value);
+			static void Describe(FieldInfo& field);
+		};
+
 		template<typename T>
 			requires std::is_enum_v<T>
 		struct FieldTraits<T>
@@ -303,6 +368,15 @@ namespace Melaphyre {
 		FieldBuilder& Hidden();
 		FieldBuilder& ReadOnly();
 		FieldBuilder& RuntimeOnly();
+		// The inspector section the field belongs to (consecutive fields of one group share it).
+		FieldBuilder& Group(std::string group);
+		// A Bool field drawn as the checkbox of its group's section header (a module toggle).
+		FieldBuilder& GroupToggle();
+		// A Vec2 holding (min, max) of a value picked at random between them (one value when equal).
+		FieldBuilder& RandomRange();
+		// Declares a key of the Map elements of an Array field and returns its metadata builder, valid until
+		// the next Element() call on this field.
+		FieldBuilder Element(std::string name, ValueType type);
 	private:
 		FieldInfo& m_Field;
 	};
@@ -378,6 +452,8 @@ namespace Melaphyre {
 		{
 			using Traits = Reflection::FieldTraits<std::remove_cv_t<M>>;
 			FieldInfo& field = AddField(std::move(name), Traits::Type);
+			if constexpr (requires { Traits::Describe(field); })
+				Traits::Describe(field);
 			field.Getter = [member](const void* component) { return Traits::ToValue(static_cast<const T*>(component)->*member); };
 			field.Setter = [member](void* component, const Value& value) -> Result<void> {
 				auto converted = Traits::FromValue(value);

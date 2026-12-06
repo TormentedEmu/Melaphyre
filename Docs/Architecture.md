@@ -111,6 +111,7 @@ run from anywhere.
 ```
 Core ─┬─ Events, Math, Debug (profiling)
       ├─ Reflection ── Scene ──┬─ Asset ──┬─ UI ── Renderer ── ImGui
+      │                        │          ├─ Particles ──┘ (the renderer draws the simulations)
       │                        │          ├─ Audio
       │                        │          ├─ Physics ── Animation (root motion moves characters)
       │                        │          └─ Networking (+ Project settings; ENet only in Platform/ENet)
@@ -217,10 +218,16 @@ systems unless the generic behavior is insufficient (custom inspector drawers, m
   vector<pair<string, Value>>)`. Conversion to and from YAML and JSON lives in
   `Reflection/ValueSerialization`.
 - `FieldInfo`: `Name` (PascalCase, stable: it is the serialized key), `DisplayName`, `Type`,
-  `ElementType` (arrays), `AssetFilter`, `EnumNames`, `Min`/`Max`/`Step`, `Tooltip`, flags
-  (`Hidden`, `ReadOnly` — not editable from the inspector or remote control, `RuntimeOnly` — never
-  serialized or copied) and type-erased getter/setter (member-pointer based, or named accessor
-  functions through `ComponentBuilder::Property`).
+  `ElementType` (arrays), `AssetFilter`, `EnumNames`, `Min`/`Max`/`Step` (numbers and every component
+  of vectors are clamped), `Tooltip`, flags (`Hidden`, `ReadOnly` — not editable from the inspector or
+  remote control, `RuntimeOnly` — never serialized or copied) and type-erased getter/setter
+  (member-pointer based, or named accessor functions through `ComponentBuilder::Property`). Editor
+  metadata (`Design/Particles.md` §7.1): `Group` (consecutive fields form one inspector section),
+  `Presentation` (`GroupToggle` — a Bool drawn as its section's checkbox, `RandomRange` — a Vec2 (min,
+  max), `Curve`, `Gradient`) and `ElementFields` (the keys of the Map records of an array field, which
+  the Lua annotations turn into table types). `Curve` and `Gradient` (`Math/`) are field types:
+  arrays of `{ Time, Value }` / `{ Time, Color }` records; `Reflection::RecordReader` reads records in
+  setters.
 - `ComponentInfo`: `Name` (e.g. `"Light"`; the C++ type is `LightComponent`), `DisplayName`,
   `Category` (menu group in "Add Component"), `Description`, `Fields`, flags (`Hidden`, `Required`,
   `RuntimeOnly`), and type-erased operations on an EnTT registry: `Has`, `Add`, `Remove`, `Get`,
@@ -322,6 +329,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `AnimatorComponent` | `Controller: Asset<AnimatorController>`, `Speed: 1` (0–100), `RootMotion: Off\|Apply\|Manual`, `UpdateMode: Normal\|UnscaledTime` | State machine over the entity's bones; methods `Play`, `CrossFade`, `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `GetBone`, `Attach`, ... (§4.17) |
 | `SkyLightComponent` | `Environment: Asset<EnvironmentMap>` (an HDR texture), `Intensity: 1`, `Rotation: 0` (degrees about Y), `ShowSkybox: true`, `SkyboxBlur: 0` (0–1) | First active one lights the scene (IBL + skybox) |
 | `PostProcessComponent` | `Exposure: 0` (EV compensation), `AutoExposure: false`, `Tonemapper: ACES\|AgX\|PBRNeutral\|Reinhard\|None`, `BloomEnabled: true`, `BloomIntensity: 0.04`, `BloomThreshold: 1`, `SSAOEnabled: true`, `SSAORadius: 0.5`, `SSAOIntensity: 1`, `FXAAEnabled: true`, `Gamma: 2.2` | First active one applies to every camera |
+| `ParticleSystemComponent` | `Duration: 5`, `Looping: true`, `Prewarm`, `StartDelay`/`StartLifetime: (5,5)`/`StartSpeed: (5,5)`/`StartSize: (1,1)`/`StartRotation` (vec2 ranges: random between x and y), `StartColor`, `RandomStartColor`, `StartColor2`, `GravityModifier`, `SimulationSpace: Local\|World`, `SimulationSpeed`, `UpdateMode`, `PlayOnAwake: true`, `MaxParticles: 1000`, `Seed: 0` (from the entity's ID), `StopAction: None\|Disable\|Destroy`, `ParticleCount` (runtime, read-only); emission (`RateOverTime: 10`, `RateOverDistance`, `Bursts`), shape (`Shape: Cone`, emit from volume or surface, radius, angle, arc, box size, randomize direction), modules (velocity with drag, colour gradient, size curve, rotation, noise, texture sheet), renderer (`RenderMode`, `Texture: Builtin/ParticleTexture`, `BlendMode: Alpha\|Additive`, `Intensity`, `SortMode`, stretch scales) | CPU simulation per entity (§4.20, `Design/Particles.md`); methods `Play`, `Pause`, `Stop(Clear)`, `Restart`, `Clear`, `Emit(Count)`, `Simulate(Seconds)`, `IsPlaying`, `IsPaused`, `IsEmitting`, `IsAlive` |
 | `SpriteRendererComponent` | `Sprite: Asset<Sprite>`, `Color: (1,1,1,1)`, `FlipX/FlipY: false` (mirror about the pivot), `DrawMode: Simple\|Sliced`, `Size: (1,1)` (world units, Sliced), `SortingLayer: 0`, `OrderInLayer: 0` | Unlit 2D image in the local XY plane facing +Z; drawn after transparent meshes by layer, order, then back to front, batched by texture (Design/UI.md §4) |
 | `RigidbodyComponent` | `Mass: 1`, `LinearDamping: 0.05`, `AngularDamping: 0.05`, `UseGravity: true`, `IsKinematic: false`, `Interpolate: true`, `ContinuousCollision: false`, `FreezePosition: bvec3`, `FreezeRotation: bvec3` | Unity semantics: a collider without a rigidbody is static |
 | `BoxColliderComponent` | `Size: (1,1,1)`, `Center: (0,0,0)`, `IsTrigger: false`, `Friction: 0.6`, `Restitution: 0` | Scaled by the transform's world scale |
@@ -478,7 +486,8 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
      cubemap + BRDF LUT + diffuse irradiance as SH9) with energy compensation; directional,
      point and spot lights from a structured buffer.
   5. Skybox (HDRI cubemap, rotation, intensity, blur via prefiltered mips).
-  6. Transparent pass (sorted back to front).
+  6. Transparent pass: blended meshes and particle emitters merged back to front by view depth
+     (`ParticleRenderer`, §4.20).
   7. Post: bloom (13-tap down/up-sample chain), exposure (manual or histogram auto-exposure),
      tonemapping (ACES fitted, AgX, Khronos PBR Neutral, Reinhard), FXAA, output encoding.
   8. Overlays: screen-space text (SDF font atlas), debug lines (`Debug.DrawLine`), and in the
@@ -1216,6 +1225,59 @@ a dedicated server is `Melaphyre-Runtime --no-graphics --server`.
   (scene-wide, from any peer) and `OnNetworkEntityMessage` (the entity's own; owner-checked on the server)
   (ScriptingAPI.md "Multiplayer"); C# `Melaphyre.Network`, `NetworkIdentity` and the `Plugin` callbacks
   (interop version 2; §4.12, the `csharp-plugins` skill); the project's `Network` settings (§4.13).
+
+### 4.20 Particles (`Melaphyre/Particles`)
+
+Design: [`Design/Particles.md`](Design/Particles.md). The module depends on Core, Math, Reflection, Scene and
+Asset (handles only); the renderer reads its simulations, scripting reaches it through reflection methods.
+
+- `ParticleSimulation`: one emitter and its particles, independent of scenes (settings, world matrix,
+  gravity and a step per call): structure-of-arrays storage that grows geometrically and never shrinks
+  (no per-frame allocation once steady), stable removal (emission order is kept), emission by rate over
+  time with exact birth times inside a step, rate over distance along the emitter's path, bursts
+  (cycles, interval, probability), cycles and start delays, prewarm and `Simulate` (bounded work: what is
+  gone before the end is passed over, the last two lifetimes run in 1/30 s steps, coarser for very large
+  `MaxParticles`), shapes (`ParticleMath`: point, sphere, hemisphere, cone, box, circle, volume or
+  surface, arc, axis +Y), gravity, drag, linear velocity, rotation, value noise (periodic along its scroll
+  axis), and size and colour from 256-entry tables baked from the curve and the gradient (colours in
+  sRGB, packed RGBA8 once per update). Every step's work is bounded: births that would already be dead
+  are passed over without drawing, and a step tries at most 2 × `MaxParticles` + 1024 births and burst
+  firings. A PCG32 stream (`Math/Random.h`) seeded from `Seed` (0: a hash of the entity's UUID) makes a
+  run repeat for the same seed, calls and steps; settings are sanitized every call and sizes stay within
+  [0, 100000], so no NaN or infinity reaches the particles.
+- `ParticleSystemState` (an EnTT component, deliberately not reflected: never serialized, copied or
+  undone) holds an entity's simulation, so the renderer finds play-mode particles and the editor's
+  preview the same way and the particles die with their entity.
+- `ParticleSceneSystem` (`ISceneSystem` "Particles", `Order` 300, also in Simulate mode): creates the
+  simulations at start and when components are added, plays those with `PlayOnAwake`, simulates in
+  `OnPostUpdate` (after the frame's last transform update) with the scaled or unscaled frame time ×
+  `SimulationSpeed`, writes `ParticleCount`, stops and clears deactivated entities (reactivation replays
+  on awake), reseeds when `Seed` changes and runs stop actions. Gravity comes from a provider the
+  engine installs (`SetGravityProvider`): the running physics scene's, else the project's.
+- Methods (`MethodInfo`s, so Lua, C# and remote control share them): `Play`, `Pause`, `Stop(Clear)`,
+  `Restart`, `Clear`, `Emit(Count)`, `Simulate(Seconds)`, `IsPlaying`, `IsPaused`, `IsEmitting`,
+  `IsAlive`; they need a playing scene.
+- Rendering (`Renderer/ParticleRenderer`, one per SceneRenderer): `RenderScene` collects active systems
+  (`ParticleItem`) and gives them an editor icon (`EditorIcon::Particles`, pickable); per view, emitters
+  outside the frustum are culled by their bounds, and each visible emitter's particles become 48-byte
+  instances (`ShaderInterop/Particles.h`: world position, size, world velocity, rotation, RGBA8 sRGB colour,
+  the texture-sheet frame's UVs) in one structured buffer per frame, in emission order, reversed
+  (`OldestInFront`) or back to front (alpha-blended `ByDistance`: a stable radix sort on view depth;
+  additive systems are not sorted). One instanced draw per emitter (`Particles.hlsl`: camera-facing,
+  stretched along the velocity, horizontal or vertical quads; straight alpha or additive; depth tested,
+  not written; `Intensity` as an HDR multiplier) is merged into the transparent stage by the emitter's
+  view depth. Texture sheet frames are the texture's grid sprites (`FindSheetFrames`, cached per
+  texture and asset generation). Stats: `SceneRendererStats::Particles`. Without graphics nothing is
+  drawn; the simulation runs anyway.
+- Editor: `ParticlePreview` (Particles module, owned by the `EditorContext`) simulates the selected systems
+  (and systems below them) plus those started by commands in edit mode, with the editor's frames, adding and
+  removing only `ParticleSystemState` (the scene, its file, the dirty flag and the undo history never
+  change); play mode and scene changes end it. The Inspector draws the component through the generic
+  group/toggle/range/curve/gradient/record metadata plus Play/Pause, Restart and Stop; the Scene view
+  outlines selected systems' shapes (`ParticleGizmos`) and shows a pickable icon. Commands
+  `particles.play`, `pause`, `stop`, `restart` (`time`, `paused`: a deterministic moment for screenshots)
+  and `state` act on the preview in edit mode and on the running systems in play mode, without undo;
+  `entity.create` has a `ParticleSystem` preset ("Effects ▸ Particle System").
 
 ## 5. File formats
 

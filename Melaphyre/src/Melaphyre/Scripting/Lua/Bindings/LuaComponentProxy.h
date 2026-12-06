@@ -16,6 +16,7 @@ struct lua_State;
 namespace Melaphyre {
 
 	struct ComponentInfo;
+	struct FieldInfo;
 
 	// Generic component access from Lua (Docs/Design/Scripting.md §13): one proxy userdata
 	// (entity handle + component type) per GetComponent call, driven entirely by the reflection
@@ -48,5 +49,8 @@ namespace Melaphyre {
 	// The LuaLS annotation type of a reflected value type ("number", "Vec3", "\"Point\"|\"Spot\"",
 	// "Material|nil" for material references).
 	std::string LuaTypeOfField(ValueType type, ValueType elementType, AssetType assetFilter, const std::vector<std::string>* enumNames);
+	// The same for a field; arrays of records with known keys become table types
+	// ("{ Time: number, Value: number }[]").
+	std::string LuaTypeOfField(const FieldInfo& field);
 
 }

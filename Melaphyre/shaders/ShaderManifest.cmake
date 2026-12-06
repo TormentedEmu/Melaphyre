@@ -57,3 +57,7 @@ mp_shader(Sprite SOURCE 2D/Sprite.hlsl STAGE VS ENTRY MainVS)
 mp_shader(Sprite SOURCE 2D/Sprite.hlsl STAGE PS ENTRY MainPS)
 mp_shader(UI SOURCE 2D/UI.hlsl STAGE VS ENTRY MainVS)
 mp_shader(UI SOURCE 2D/UI.hlsl STAGE PS ENTRY MainPS)
+
+# Particles: instanced billboards in the transparent stage (Docs/Design/Particles.md §6).
+mp_shader(Particles SOURCE Particles/Particles.hlsl STAGE VS ENTRY MainVS)
+mp_shader(Particles SOURCE Particles/Particles.hlsl STAGE PS ENTRY MainPS)

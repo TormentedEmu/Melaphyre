@@ -1,0 +1,47 @@
+FileVersion: 1
+Handle: 4542088033181983076
+Type: Texture2D
+Importer:
+  Name: Texture
+  Version: 2
+Settings:
+  Usage: Color
+  FlipGreen: false
+  GenerateMipmaps: true
+  Filter: Trilinear
+  Anisotropy: 8
+  WrapU: Clamp
+  WrapV: Clamp
+  MaxSize: 8192
+  ReadWrite: false
+  SpriteMode: Grid
+  PixelsPerUnit: 100
+  SpritePivotX: 0.5
+  SpritePivotY: 0.5
+  SpriteBorderLeft: 0
+  SpriteBorderTop: 0
+  SpriteBorderRight: 0
+  SpriteBorderBottom: 0
+  GridCellWidth: 64
+  GridCellHeight: 64
+  GridOffsetX: 0
+  GridOffsetY: 0
+  GridSpacingX: 0
+  GridSpacingY: 0
+SubAssets:
+  - {Key: Sprite0, Name: "FireSheet_0", Type: Sprite, Handle: 8584149837881900095}
+  - {Key: Sprite1, Name: "FireSheet_1", Type: Sprite, Handle: 8771903320180537530}
+  - {Key: Sprite10, Name: "FireSheet_10", Type: Sprite, Handle: 440809998948353871}
+  - {Key: Sprite11, Name: "FireSheet_11", Type: Sprite, Handle: 2976872192085364238}
+  - {Key: Sprite12, Name: "FireSheet_12", Type: Sprite, Handle: 3857485598383276459}
+  - {Key: Sprite13, Name: "FireSheet_13", Type: Sprite, Handle: 3287208297240484240}
+  - {Key: Sprite14, Name: "FireSheet_14", Type: Sprite, Handle: 1267128065120684866}
+  - {Key: Sprite15, Name: "FireSheet_15", Type: Sprite, Handle: 556763498514740614}
+  - {Key: Sprite2, Name: "FireSheet_2", Type: Sprite, Handle: 1371883074436073812}
+  - {Key: Sprite3, Name: "FireSheet_3", Type: Sprite, Handle: 7086342987383110910}
+  - {Key: Sprite4, Name: "FireSheet_4", Type: Sprite, Handle: 8020716947854511810}
+  - {Key: Sprite5, Name: "FireSheet_5", Type: Sprite, Handle: 4752540774433755127}
+  - {Key: Sprite6, Name: "FireSheet_6", Type: Sprite, Handle: 2995005447294120255}
+  - {Key: Sprite7, Name: "FireSheet_7", Type: Sprite, Handle: 4189265846570233164}
+  - {Key: Sprite8, Name: "FireSheet_8", Type: Sprite, Handle: 6123170641332864480}
+  - {Key: Sprite9, Name: "FireSheet_9", Type: Sprite, Handle: 6451298924453324231}

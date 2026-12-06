@@ -1,10 +1,12 @@
 #include "EditorViewportService.h"
 
 #include "Editor/EditorContext.h"
+#include "Viewport/ParticleGizmos.h"
 #include "Viewport/SkeletonGizmos.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/StaticMesh.h"
+#include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Renderer/RenderScene.h"
 #include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Renderer/Renderer2D.h"
@@ -245,6 +247,8 @@ namespace Melaphyre {
 				continue;
 			SkeletonGizmos::AddBones(scene, entity, lines);
 			const glm::mat4 world = scene.GetWorldTransform(entity);
+			if (const ParticleSystemComponent* particles = entity.TryGetComponent<ParticleSystemComponent>())
+				ParticleGizmos::AddShape(*particles, world, lines);
 			if (m_SceneOptions.CameraFrustums)
 			{
 				if (const CameraComponent* camera = entity.TryGetComponent<CameraComponent>())

@@ -22,6 +22,7 @@ Build and test as in the `build-and-test` skill.
 | `Renderer/SceneRenderer.h` (+ `SceneRendererPasses/Post/Overlays.cpp`) | one per viewport: extraction, passes, picking, screenshots |
 | `Renderer/RenderScene.h`, `CascadedShadows.h`, `TextLayout.h`, `RenderCamera.h` | CPU parts (unit-tested without a GPU) |
 | `Renderer/RenderResourceCache.h` | GPU meshes, textures, materials, environments, fonts by asset handle + version |
+| `Renderer/Renderer2D.h`, `ParticleRenderer.h` | sprites and canvases; particle instances, sorting and per-emitter draws (the `particles` skill) |
 | `Renderer/DebugDraw.h`, `DemoScene.h` | C++ debug lines; the demo scene of the runtime and editor |
 | `shaders/Include/ShaderInterop/*.h` | structs shared by C++ and HLSL (checked in `Renderer/ShaderInterop.cpp`) |
 | `Platform/Vulkan/` | loader, instance/device (`VulkanDeviceManager`), swapchain, validation sink, `VulkanGraphicsDevice.cpp` (the `GraphicsDevice` implementation) |

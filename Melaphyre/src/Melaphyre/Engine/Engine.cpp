@@ -13,10 +13,12 @@
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Particles/ParticleSceneSystem.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Physics/ColliderWireframes.h"
 #include "Melaphyre/Physics/PhysicsAssets.h"
 #include "Melaphyre/Physics/PhysicsMethods.h"
+#include "Melaphyre/Physics/PhysicsScene.h"
 #include "Melaphyre/Physics/PhysicsSystem.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Project/Project.h"
@@ -128,6 +130,17 @@ namespace Melaphyre {
 			return ScriptEngine::GetCursorState().LockMode == CursorLockMode::Locked;
 		}
 
+		// Particles fall with the running physics scene's gravity (Physics.gravity applies), else the
+		// project's (the edit-mode preview), else the default.
+		glm::vec3 GetParticleGravity(Scene& scene)
+		{
+			if (const PhysicsScene* physics = scene.GetSystem<PhysicsScene>())
+				return physics->GetGravity();
+			if (const Ref<Project>& project = Project::GetActive())
+				return project->GetSettings().Physics.Gravity;
+			return glm::vec3(0.0f, -9.81f, 0.0f);
+		}
+
 		// "disabled": the process asked for no GPU device (dedicated servers, --no-graphics); "off": it
 		// wanted one and the machine had none.
 		std::string_view GetGraphicsMode()
@@ -212,6 +225,8 @@ namespace Melaphyre {
 		UISystem::Register();
 		UISystem::SetScreenSizeProvider(GetGameScreenSize);
 		UISystem::SetPointerLockedProvider(IsGamePointerLocked);
+		ParticleSceneSystem::Register();
+		ParticleSceneSystem::SetGravityProvider(GetParticleGravity);
 		// Every running scene gets a (dormant) network system; ENet starts with the first session.
 		NetworkSystem::Register();
 
@@ -253,6 +268,8 @@ namespace Melaphyre {
 		s_ScriptAssets.reset();
 		ScriptEngine::Shutdown();
 
+		ParticleSceneSystem::SetGravityProvider(nullptr);
+		ParticleSceneSystem::Unregister();
 		NetworkSystem::Unregister();
 		UISystem::SetScreenSizeProvider(nullptr);
 		UISystem::SetPointerLockedProvider(nullptr);

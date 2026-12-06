@@ -10,6 +10,7 @@
 #include "Melaphyre/Audio/AudioEngine.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Timestep.h"
+#include "Melaphyre/Particles/ParticlePreview.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 
 #include <glm/glm.hpp>
@@ -193,6 +194,9 @@ namespace Melaphyre {
 		// Poses the previewed Animator in `scene` (the edit scene, after its world transforms were
 		// updated); ends the preview when the entity or its controller went away.
 		void ApplyAnimationPreview(Scene& scene);
+		// The edit-mode particle preview (Docs/Design/Particles.md §7.2): the selected particle systems and
+		// those started by particles.* simulate with the editor's frames, without changing the scene.
+		ParticlePreview& GetParticlePreview() { return m_ParticlePreview; }
 
 		// --- Play host: what the game sees of the editor (Docs/Design/Editor.md §16) ------------
 		// The Game view's size in pixels: what scripts see as Screen.width/height (and the pixels of
@@ -311,6 +315,7 @@ namespace Melaphyre {
 		std::filesystem::path m_LastExportExecutable;
 		uint64_t m_StateVersion = 0;
 		std::optional<AnimationPreviewState> m_AnimationPreview;
+		ParticlePreview m_ParticlePreview;
 	};
 
 	std::string_view PlayStateName(const EditorContext& editor);

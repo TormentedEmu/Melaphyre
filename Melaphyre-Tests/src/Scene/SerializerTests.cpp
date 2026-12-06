@@ -5,6 +5,7 @@
 
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/LogBuffer.h"
+#include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Reflection.h"
@@ -150,6 +151,29 @@ namespace {
 		skinned.Materials = { UUID(5000) };
 		skinned.Bones = { hips.GetUUID(), UUID(0) };
 		skinned.ReceiveShadows = false;
+
+		Entity effect = scene->CreateEntity("Effect");
+		ParticleSystemComponent& particles = effect.AddComponent<ParticleSystemComponent>();
+		particles.Duration = 2.5f;
+		particles.Looping = false;
+		particles.StartLifetime = glm::vec2(0.5f, 1.25f);
+		particles.StartColor = glm::vec4(1.0f, 0.5f, 0.25f, 1.0f);
+		particles.RandomStartColor = true;
+		particles.SimulationSpace = ParticleSimulationSpace::World;
+		particles.MaxParticles = 250;
+		particles.Seed = 77;
+		particles.StopAction = ParticleStopAction::Destroy;
+		particles.Bursts = { { 0.25f, 40, 2, 0.5f, 0.75f } };
+		particles.Shape = ParticleShape::Box;
+		particles.ShapeBoxSize = glm::vec3(1.0f, 2.0f, 3.0f);
+		particles.ColorOverLifetimeEnabled = true;
+		particles.ColorOverLifetime = { { 0.0f, glm::vec4(1.0f) }, { 0.5f, glm::vec4(1.0f, 0.25f, 0.0f, 0.5f) }, { 1.0f, glm::vec4(0.0f) } };
+		particles.SizeOverLifetime = { { 0.0f, 0.5f }, { 1.0f, 2.0f } };
+		particles.TextureSheetEnabled = true;
+		particles.TextureSheetTimeMode = ParticleTimeMode::FPS;
+		particles.RenderMode = ParticleRenderMode::StretchedBillboard;
+		particles.BlendMode = ParticleBlendMode::Additive;
+		particles.Texture = UUID(6100);
 		return scene;
 	}
 
@@ -180,6 +204,12 @@ TEST_SUITE("Serialization")
 		REQUIRE(body);
 		CHECK(body.GetComponent<SkinnedMeshRendererComponent>().Bones == std::vector<UUID>{ scene2->FindEntityByName("Hips").GetUUID(), UUID(0) });
 		CHECK(scene2->FindEntityByName("Character").GetComponent<AnimatorComponent>().RootMotion == AnimatorRootMotion::Apply);
+		const ParticleSystemComponent& particles = scene2->FindEntityByName("Effect").GetComponent<ParticleSystemComponent>();
+		CHECK(particles.Bursts == std::vector<ParticleBurst>{ { 0.25f, 40, 2, 0.5f, 0.75f } });
+		CHECK(particles.ColorOverLifetime.GetKeys().size() == 3);
+		CHECK(particles.SizeOverLifetime.Evaluate(1.0f) == 2.0f);
+		CHECK(particles.StopAction == ParticleStopAction::Destroy);
+		CHECK(particles.Texture == UUID(6100));
 		const NetworkIdentityComponent& loadedIdentity = scene2->FindEntityByName("Character").GetComponent<NetworkIdentityComponent>();
 		CHECK_FALSE(loadedIdentity.DestroyWithOwner);
 		CHECK_FALSE(loadedIdentity.ReplicateActive);

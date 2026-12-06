@@ -255,6 +255,29 @@ namespace TestPlugin
 			}
 			root.RemoveComponent("Animator");
 
+			// The typed ParticleSystem wrapper: fields, and methods that need a playing scene.
+			var particles = new ParticleSystem(root.AddComponent("ParticleSystem"));
+			particles.RateOverTime = 25.0f;
+			particles.Looping = false;
+			particles.MaxParticles = 300;
+			particles.Seed = 7;
+			particles.Duration = 2.0f;
+			report["particlesRate"] = particles.RateOverTime;
+			report["particlesLooping"] = particles.Looping;
+			report["particlesMax"] = particles.MaxParticles;
+			report["particlesSeed"] = particles.Seed;
+			report["particlesDuration"] = particles.Duration;
+			report["particlesOfChild"] = ParticleSystem.Of(child) is null;
+			try
+			{
+				particles.Emit(5);
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["particlesEmit"] = exception.Message;
+			}
+			root.RemoveComponent("ParticleSystem");
+
 			report["spaceDown"] = Input.GetKey(Key.Space);
 			report["fixedDeltaTime"] = Time.FixedDeltaTime;
 			try

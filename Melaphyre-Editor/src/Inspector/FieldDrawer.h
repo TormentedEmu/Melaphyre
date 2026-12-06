@@ -83,6 +83,11 @@ namespace Melaphyre {
 		std::optional<FieldEdit> DrawEntity(std::span<const Value> values);
 		std::optional<FieldEdit> DrawAsset(const FieldInfo& field, std::span<const Value> values);
 		std::optional<FieldEdit> DrawArray(const FieldInfo& field, std::span<const Value> values, bool readOnly);
+		// A Vec2 (min, max) shown as one value or two, switched by a Constant/Random menu (FieldPresentation::RandomRange).
+		std::optional<FieldEdit> DrawRandomRange(const FieldInfo& field, std::span<const Value> values);
+		// An array of records with known keys (ElementFields): one block of rows per record, with a curve plot or a
+		// gradient bar above the list for those presentations.
+		std::optional<FieldEdit> DrawRecords(const FieldInfo& field, std::span<const Value> values, bool readOnly);
 		// Merge keys for the item just drawn: one session from activation to deactivation.
 		std::string TrackSession();
 		// Draws the cached picker rows (clipped); returns the chosen item.

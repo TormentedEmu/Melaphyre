@@ -351,6 +351,17 @@ namespace Melaphyre {
 			description["assetType"] = std::string(AssetTypeToString(field.AssetFilter));
 		if (!field.Tooltip.empty())
 			description["tooltip"] = field.Tooltip;
+		if (!field.Group.empty())
+			description["group"] = field.Group;
+		if (field.Presentation != FieldPresentation::Default)
+			description["presentation"] = std::string(FieldPresentationToString(field.Presentation));
+		if (!field.ElementFields.empty())
+		{
+			Json elements = Json::array();
+			for (const FieldInfo& element : field.ElementFields)
+				elements.push_back(DescribeField(element, nullptr));
+			description["elementFields"] = std::move(elements);
+		}
 		description["readOnly"] = field.HasFlag(FieldFlags::ReadOnly) || field.HasFlag(FieldFlags::Hidden);
 		return description;
 	}

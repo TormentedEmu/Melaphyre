@@ -7,9 +7,23 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace Melaphyre {
+
+	struct ComponentInfo;
+	struct FieldInfo;
+
+	// A run of a component card's rows (Docs/Design/Particles.md §7.1): ungrouped fields (no header), or a
+	// collapsible group of fields whose GroupToggle field is the header's checkbox instead of a row.
+	struct InspectorFieldSection
+	{
+		std::string Group; // "" for ungrouped fields
+		const FieldInfo* Toggle = nullptr;
+		std::vector<const FieldInfo*> Fields;
+	};
 
 	// The bounds of an Int field as ImGui's 64-bit widgets take them.
 	struct IntFieldRange
@@ -74,6 +88,11 @@ namespace Melaphyre {
 		// A key for the inspected entities (or asset): widget IDs include it, so text typed for one target
 		// and merge sessions never move to another one when the selection changes.
 		static uint64_t GetTargetKey(std::span<const UUID> targets);
+
+		// The sections of a component card in field order: consecutive fields of one group share a section,
+		// ungrouped fields (also after a group) form header-less ones. Hidden fields are left out, and
+		// runtime-only fields unless `playing`.
+		static std::vector<InspectorFieldSection> GetFieldSections(const ComponentInfo& info, bool playing);
 	};
 
 }

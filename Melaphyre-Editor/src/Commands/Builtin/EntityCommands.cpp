@@ -6,6 +6,7 @@
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Math/Math.h"
+#include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scene/SceneSerializer.h"
@@ -21,7 +22,7 @@ namespace Melaphyre::BuiltinCommands {
 	namespace {
 
 		constexpr std::string_view PresetNames[] = { "Empty", "Cube", "Sphere", "Capsule", "Cylinder", "Plane", "Quad", "Cone", "Torus", "Camera", "DirectionalLight",
-			"PointLight", "SpotLight", "SkyLight", "AudioSource", "AudioListener", "TextScreen", "TextWorld", "PostProcess", "Sprite" };
+			"PointLight", "SpotLight", "SkyLight", "AudioSource", "AudioListener", "TextScreen", "TextWorld", "PostProcess", "Sprite", "ParticleSystem" };
 
 		std::string DefaultName(std::string_view preset)
 		{
@@ -43,6 +44,8 @@ namespace Melaphyre::BuiltinCommands {
 				return "Text";
 			if (preset == "PostProcess")
 				return "Post-processing";
+			if (preset == "ParticleSystem")
+				return "Particle System";
 			return std::string(preset);
 		}
 
@@ -98,6 +101,8 @@ namespace Melaphyre::BuiltinCommands {
 				entity.AddComponent<PostProcessComponent>();
 			else if (preset == "Sprite")
 				entity.AddComponent<SpriteRendererComponent>().Sprite = BuiltinAssets::Square;
+			else if (preset == "ParticleSystem")
+				entity.AddComponent<ParticleSystemComponent>();
 		}
 
 		Expected<glm::vec3> ReadVector(const Json& json, std::string_view name)

@@ -1127,6 +1127,7 @@ namespace Melaphyre {
 		DrawCreateUIMenus(parent);
 		if (ImGui::BeginMenu("Effects"))
 		{
+			item("Particle System", "ParticleSystem");
 			item("Post-processing", "PostProcess");
 			ImGui::EndMenu();
 		}

@@ -162,6 +162,13 @@ namespace Melaphyre::Tests {
 				CHECK(report["animatorNoBone"] == true);
 				CHECK(report["animatorOfChild"] == true);
 				CHECK(report["animatorPlay"].get<std::string>().find("Animator.Play") != std::string::npos);
+				CHECK(report["particlesRate"].get<double>() == doctest::Approx(25.0));
+				CHECK(report["particlesLooping"] == false);
+				CHECK(report["particlesMax"] == 300);
+				CHECK(report["particlesSeed"] == 7);
+				CHECK(report["particlesDuration"].get<double>() == doctest::Approx(2.0));
+				CHECK(report["particlesOfChild"] == true);
+				CHECK(report["particlesEmit"].get<std::string>().find("ParticleSystem.Emit") != std::string::npos);
 				CHECK(report["spaceDown"] == false);
 				CHECK(report["fixedDeltaTime"].get<double>() == doctest::Approx(scene.Get().GetFixedTimestep()));
 				CHECK(report["raycast"].get<std::string>().find("running scene with physics") != std::string::npos);

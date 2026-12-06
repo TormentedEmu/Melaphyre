@@ -79,6 +79,15 @@ with `animation.preview` and drive it from a script (`animator:SetFloat`, `SetTr
 `OnLateUpdate`). Props attached to bones must lose the colliders their presets bring. Recipes: the
 `animation` skill; a complete example: `Projects/AnimationDemo`.
 
+Effects (fire, smoke, sparks, explosions, trails) are `ParticleSystem`s: `entity.create {"preset":
+"ParticleSystem", "components": {"ParticleSystem": {...}}}`, one system per look (an explosion's sparks and its
+smoke are two entities). Additive blending with `Intensity` above 1 glows under bloom; smoke is alpha-blended.
+One-shots (`Looping: false`, `PlayOnAwake: false`, a burst at time 0) are set off from scripts with
+`ps:Restart()`; prefab instances clean up after themselves with `StopAction: Destroy`. Trails: `SimulationSpace:
+World` with `RateOverDistance` on a moving entity. Check them with `particles.restart {"time": 1, "paused": true}`
+before `view.screenshot`, and give tested effects a `Seed`. Recipes: the `particles` skill; a complete example:
+`Projects/EffectsDemo`.
+
 ## 3. Gameplay scripts
 
 Write each behaviour with `asset.write`, check it with `lua.check`, attach it with `lua.attach`

@@ -12,6 +12,8 @@
 
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Math/Curve.h"
+#include "Melaphyre/Math/Gradient.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -41,11 +43,10 @@ namespace Melaphyre {
 			return (signature ^ value) * Hash::FNV1a64Prime;
 		}
 
-		// A new element for an empty array: the element type's zero (white for colours), inside the
-		// field's range. Nothing for arrays whose element type is unknown.
-		Value DefaultElement(const FieldInfo& field)
+		// The zero of a value type (white for colours), inside the field's range; nothing for unknown types.
+		Value DefaultValue(ValueType type, const FieldInfo& field)
 		{
-			switch (field.ElementType)
+			switch (type)
 			{
 				case ValueType::Bool: return Value::Bool(false);
 				case ValueType::Int:
@@ -84,6 +85,104 @@ namespace Melaphyre {
 				case ValueType::None: break;
 			}
 			return Value();
+		}
+
+		// A new element for an empty array: the element type's default. Nothing for arrays whose element type
+		// is unknown.
+		Value DefaultElement(const FieldInfo& field)
+		{
+			return DefaultValue(field.ElementType, field);
+		}
+
+		// A new record for an empty record list: curve and gradient keys at time 0 with a neutral value; other
+		// records start empty, so the setter fills in its own defaults.
+		Value DefaultRecord(const FieldInfo& field)
+		{
+			if (field.Presentation == FieldPresentation::Curve)
+				return Value::Map({ { "Time", Value::Float(0.0) }, { "Value", Value::Float(1.0) } });
+			if (field.Presentation == FieldPresentation::Gradient)
+				return Value::Map({ { "Time", Value::Float(0.0) }, { "Color", Value::Color4(glm::vec4(1.0f)) } });
+			return Value::Map();
+		}
+
+		// A plot of a curve over its normalized time, framed from min(0, lowest) to max(1, highest).
+		void DrawCurvePlot(const Value& keys)
+		{
+			const Result<Curve> curve = Reflection::FieldTraits<Curve>::FromValue(keys);
+			if (curve.IsError())
+				return;
+			const float width = std::max(ImGui::GetContentRegionAvail().x, 1.0f);
+			const ImVec2 size(width, ImGui::GetFrameHeight() * 2.5f);
+			const ImVec2 min = ImGui::GetCursorScreenPos();
+			const ImVec2 max(min.x + size.x, min.y + size.y);
+			ImDrawList* draw = ImGui::GetWindowDrawList();
+			draw->AddRectFilled(min, max, Theme::ToU32(Theme::FieldBg), ImGui::GetStyle().FrameRounding);
+			constexpr int Samples = 64;
+			float lowest = 0.0f;
+			float highest = 1.0f;
+			for (const CurveKey& key : curve->GetKeys())
+			{
+				lowest = std::min(lowest, key.Value);
+				highest = std::max(highest, key.Value);
+			}
+			const float span = std::max(highest - lowest, 1e-6f);
+			const float inset = 3.0f * ImGui::GetStyle().FontScaleDpi;
+			const auto point = [&](float time, float value) {
+				return ImVec2(min.x + inset + time * (size.x - 2.0f * inset), max.y - inset - (value - lowest) / span * (size.y - 2.0f * inset));
+			};
+			ImVec2 points[Samples + 1];
+			for (int i = 0; i <= Samples; i++)
+			{
+				const float time = static_cast<float>(i) / Samples;
+				points[i] = point(time, curve->Evaluate(time));
+			}
+			draw->AddPolyline(points, Samples + 1, Theme::ToU32(Theme::Accent), 2.0f * ImGui::GetStyle().FontScaleDpi);
+			for (const CurveKey& key : curve->GetKeys())
+				draw->AddCircleFilled(point(key.Time, key.Value), 3.0f * ImGui::GetStyle().FontScaleDpi, Theme::ToU32(Theme::Text));
+			ImGui::Dummy(size);
+		}
+
+		// A gradient as a bar over a checkerboard (alpha shows), with a tick under each key.
+		void DrawGradientBar(const Value& keys)
+		{
+			const Result<Gradient> gradient = Reflection::FieldTraits<Gradient>::FromValue(keys);
+			if (gradient.IsError())
+				return;
+			const float width = std::max(ImGui::GetContentRegionAvail().x, 1.0f);
+			const ImVec2 size(width, ImGui::GetFrameHeight());
+			const ImVec2 min = ImGui::GetCursorScreenPos();
+			const ImVec2 max(min.x + size.x, min.y + size.y);
+			ImDrawList* draw = ImGui::GetWindowDrawList();
+			const float cell = size.y * 0.5f;
+			for (int row = 0; row < 2; row++)
+			{
+				for (int column = 0; column * cell < size.x; column++)
+				{
+					const ImVec2 a(min.x + column * cell, min.y + row * cell);
+					const ImVec2 b(std::min(a.x + cell, max.x), a.y + cell);
+					draw->AddRectFilled(a, b, ((row + column) % 2) != 0 ? IM_COL32(150, 150, 150, 255) : IM_COL32(100, 100, 100, 255));
+				}
+			}
+			constexpr int Segments = 64;
+			const auto color = [&](float time) {
+				const glm::vec4 value = gradient->Evaluate(time);
+				return ImGui::GetColorU32(ImVec4(value.r, value.g, value.b, value.a));
+			};
+			for (int i = 0; i < Segments; i++)
+			{
+				const float t0 = static_cast<float>(i) / Segments;
+				const float t1 = static_cast<float>(i + 1) / Segments;
+				const ImU32 left = color(t0);
+				const ImU32 right = color(t1);
+				draw->AddRectFilledMultiColor(ImVec2(min.x + t0 * size.x, min.y), ImVec2(min.x + t1 * size.x, max.y), left, right, right, left);
+			}
+			draw->AddRect(min, max, Theme::ToU32(Theme::Border));
+			for (const GradientKey& key : gradient->GetKeys())
+			{
+				const float x = min.x + key.Time * size.x;
+				draw->AddTriangleFilled(ImVec2(x, max.y - cell * 0.5f), ImVec2(x - cell * 0.4f, max.y), ImVec2(x + cell * 0.4f, max.y), Theme::ToU32(Theme::Text));
+			}
+			ImGui::Dummy(size);
 		}
 
 		bool AllEqual(std::span<const Value> values)
@@ -306,7 +405,7 @@ namespace Melaphyre {
 			case ValueType::Bool:
 			case ValueType::Int:
 			case ValueType::Float: edit = DrawScalar(field, values); break;
-			case ValueType::Vec2: edit = DrawVector(field, values, 2, rowValue); break;
+			case ValueType::Vec2: edit = field.Presentation == FieldPresentation::RandomRange ? DrawRandomRange(field, values) : DrawVector(field, values, 2, rowValue); break;
 			case ValueType::Vec3: edit = DrawVector(field, values, 3, rowValue); break;
 			case ValueType::Vec4: edit = DrawVector(field, values, 4, rowValue); break;
 			case ValueType::Quat: edit = DrawVector(field, values, 3, rowValue); break;
@@ -316,7 +415,12 @@ namespace Melaphyre {
 			case ValueType::String: edit = DrawString(values); break;
 			case ValueType::Entity: edit = DrawEntity(values); break;
 			case ValueType::Asset: edit = DrawAsset(field, values); break;
-			case ValueType::Array: edit = DrawArray(field, values, disabled); break;
+			case ValueType::Array:
+				if (field.ElementType == ValueType::Map && !field.ElementFields.empty())
+					edit = DrawRecords(field, values, disabled);
+				else
+					edit = DrawArray(field, values, disabled);
+				break;
 			case ValueType::Map:
 			case ValueType::None: ImGui::TextDisabled("(not editable here)"); break;
 		}
@@ -765,6 +869,154 @@ namespace Melaphyre {
 			{
 				elementEdit->Pointer = elementEdit->Pointer.empty() ? std::to_string(i) : fmt::format("{}/{}", i, elementEdit->Pointer);
 				edit = std::move(elementEdit);
+			}
+			ImGui::PopID();
+		}
+		return edit;
+	}
+
+	std::optional<FieldEdit> FieldDrawer::DrawRandomRange(const FieldInfo& field, std::span<const Value> values)
+	{
+		const auto read = [](const Value& value) { return value.GetType() == ValueType::Vec2 ? glm::vec4(value.GetVec2(), 0.0f, 0.0f) : glm::vec4(0.0f); };
+		const glm::vec4 range = read(values[0]);
+		// The mode is the value's (min != max is random) or, for equal ends, what the user last picked here.
+		ImGuiStorage* storage = ImGui::GetStateStorage();
+		const ImGuiID randomID = ImGui::GetID("##random");
+		const bool differs = std::any_of(values.begin(), values.end(), [&](const Value& value) { return read(value).x != read(value).y; });
+		if (differs)
+			storage->SetBool(randomID, true);
+		const bool random = differs || storage->GetBool(randomID, false);
+		const std::optional<float> minimum = InspectorModel::GetFloatBound(field.Min);
+		const std::optional<float> maximum = InspectorModel::GetFloatBound(field.Max);
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float spacing = style.ItemInnerSpacing.x;
+		const float fields = std::max(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - spacing, 1.0f);
+
+		std::optional<FieldEdit> edit;
+		if (!random)
+		{
+			float value = range.x;
+			ImGui::SetNextItemWidth(fields);
+			bool changed = false;
+			{
+				MixedScope scope(values.size() > 1 && !AllEqual(values));
+				changed = ImGui::DragFloat("##value", &value, DragSpeed(field, value), minimum.value_or(-FLT_MAX), maximum.value_or(FLT_MAX), "%.3f");
+			}
+			const std::string key = TrackSession();
+			if (changed && std::isfinite(value))
+				edit = FieldEdit{ {}, Json::array({ JsonUtils::Number(value), JsonUtils::Number(value) }), key };
+		}
+		else
+		{
+			const float width = std::max((fields - spacing) * 0.5f, 1.0f);
+			for (int axis = 0; axis < 2; axis++)
+			{
+				ImGui::PushID(axis);
+				if (axis > 0)
+					ImGui::SameLine(0.0f, spacing);
+				float component = range[axis];
+				ImGui::SetNextItemWidth(width);
+				bool changed = false;
+				{
+					MixedScope scope(values.size() > 1 && AxisMixed(values, axis, read));
+					changed = ImGui::DragFloat("##bound", &component, DragSpeed(field, component), minimum.value_or(-FLT_MAX), maximum.value_or(FLT_MAX), "%.3f");
+				}
+				ImGui::SetItemTooltip(axis == 0 ? "Minimum" : "Maximum");
+				const std::string key = TrackSession();
+				if (changed && std::isfinite(component))
+				{
+					if (values.size() == 1)
+					{
+						glm::vec4 updated = range;
+						updated[axis] = component;
+						edit = FieldEdit{ {}, Json::array({ JsonUtils::Number(updated.x), JsonUtils::Number(updated.y) }), key };
+					}
+					else
+					{
+						edit = FieldEdit{ std::to_string(axis), JsonUtils::Number(component), key };
+					}
+				}
+				ImGui::PopID();
+			}
+		}
+		ImGui::SameLine(0.0f, spacing);
+		if (ImGui::BeginCombo("##mode", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft))
+		{
+			if (ImGui::Selectable("Constant", !random))
+			{
+				storage->SetBool(randomID, false);
+				if (random)
+					edit = FieldEdit{ {}, Json::array({ JsonUtils::Number(range.x), JsonUtils::Number(range.x) }), {} };
+			}
+			if (ImGui::Selectable("Random Between Two Constants", random))
+				storage->SetBool(randomID, true);
+			ImGui::EndCombo();
+		}
+		ImGui::SetItemTooltip("A constant, or random between two values per particle");
+		return edit;
+	}
+
+	std::optional<FieldEdit> FieldDrawer::DrawRecords(const FieldInfo& field, std::span<const Value> values, bool readOnly)
+	{
+		if (values.size() > 1 && !AllEqual(values))
+		{
+			ImGui::TextDisabled("(differs between the selected entities)");
+			return std::nullopt;
+		}
+		const ValueArray& elements = values[0].GetType() == ValueType::Array ? values[0].GetArray() : ValueArray();
+		if (field.Presentation == FieldPresentation::Curve)
+			DrawCurvePlot(values[0]);
+		else if (field.Presentation == FieldPresentation::Gradient)
+			DrawGradientBar(values[0]);
+
+		std::optional<FieldEdit> edit;
+		const bool keys = field.Presentation == FieldPresentation::Curve || field.Presentation == FieldPresentation::Gradient;
+		ImGui::AlignTextToFramePadding();
+		const bool one = elements.size() == 1;
+		ImGui::TextDisabled("%zu %s", elements.size(), keys ? (one ? "key" : "keys") : (one ? "entry" : "entries"));
+		if (!readOnly)
+		{
+			ImGui::SameLine();
+			// A new record copies the last one (keys then differ by one edit).
+			if (Widgets::IconButton("add", Icons::Add, false, keys ? "Add a key" : "Add an entry"))
+				edit = FieldEdit{ "-", ValueJson::ToWire(elements.empty() ? DefaultRecord(field) : elements.back(), nullptr), {} };
+		}
+
+		float labelWidth = 0.0f;
+		for (const FieldInfo& key : field.ElementFields)
+			labelWidth = std::max(labelWidth, ImGui::CalcTextSize(key.DisplayName.c_str()).x);
+		labelWidth += ImGui::GetStyle().ItemSpacing.x * 2.0f;
+		for (size_t i = 0; i < elements.size() && i < 1024; i++)
+		{
+			ImGui::PushID(static_cast<int>(i));
+			const Value& element = elements[i];
+			ImGui::Separator();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled("%zu", i);
+			if (!readOnly)
+			{
+				ImGui::SameLine(std::max(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - ImGui::GetFrameHeight(), 0.0f));
+				if (Widgets::IconButton("remove", Icons::Remove, false, keys ? "Remove this key" : "Remove this entry"))
+				{
+					ValueArray remaining = elements;
+					remaining.erase(remaining.begin() + static_cast<ptrdiff_t>(i));
+					edit = FieldEdit{ {}, ValueJson::ToWire(Value::Array(std::move(remaining)), &field), {} };
+				}
+			}
+			for (const FieldInfo& key : field.ElementFields)
+			{
+				const Value* stored = element.GetType() == ValueType::Map ? element.Find(key.Name) : nullptr;
+				const Value current = stored ? *stored : DefaultValue(key.Type, key);
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextDisabled("%s", key.DisplayName.c_str());
+				if (!key.Tooltip.empty())
+					ImGui::SetItemTooltip("%s", key.Tooltip.c_str());
+				ImGui::SameLine(labelWidth);
+				if (std::optional<FieldEdit> keyEdit = DrawValue(key.Name.c_str(), key, std::span<const Value>(&current, 1), readOnly))
+				{
+					keyEdit->Pointer = keyEdit->Pointer.empty() ? fmt::format("{}/{}", i, key.Name) : fmt::format("{}/{}/{}", i, key.Name, keyEdit->Pointer);
+					edit = std::move(keyEdit);
+				}
 			}
 			ImGui::PopID();
 		}

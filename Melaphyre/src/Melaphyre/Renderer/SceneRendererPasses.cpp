@@ -150,6 +150,8 @@ namespace Melaphyre {
 			m_CommandList->writeBuffer(m_GlyphBuffer, m_Glyphs.data(), m_Glyphs.size() * sizeof(Interop::TextGlyph));
 		if (m_Renderer2D)
 			m_Renderer2D->Upload(m_CommandList);
+		if (m_Particles)
+			m_Particles->Upload(m_CommandList);
 		if (!m_ExposureInitialized)
 		{
 			const glm::vec4 exposure(0.0f, 1.0f, 0.0f, 0.0f);
@@ -440,47 +442,60 @@ namespace Melaphyre {
 	void SceneRenderer::TransparentPass()
 	{
 		const std::span<const uint32_t> transparent = m_RenderScene.GetTransparentBackToFront();
+		const std::span<const ParticleBatch> particles = m_Particles ? m_Particles->GetBatches() : std::span<const ParticleBatch>();
 		const bool worldText = std::any_of(m_TextDraws.begin(), m_TextDraws.end(), [](const TextDraw& draw) { return draw.WorldSpace; });
-		if (transparent.empty() && !worldText)
+		if (transparent.empty() && particles.empty() && !worldText)
 			return;
 		nvrhi::utils::ScopedMarker marker(m_CommandList, "Transparent");
 		const Targets& t = *m_Targets;
-		const Pipelines& p = *m_Pipelines;
 		const uint32_t burley = m_Specification.Settings.Diffuse == DiffuseModel::Burley ? 3 : 0;
 		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.ForwardFramebuffer);
-		for (uint32_t index : transparent)
+		// Both lists are back to front: merge them by view depth (a fire behind a window draws first).
+		size_t mesh = 0;
+		size_t particle = 0;
+		while (mesh < transparent.size() || particle < particles.size())
 		{
-			const DrawItem& item = items[index];
-			// Double-sided surfaces draw their back faces first, so their front faces composite on top.
-			const nvrhi::RasterCullMode passes[2] = { nvrhi::RasterCullMode::Front, nvrhi::RasterCullMode::Back };
-			const uint32_t passCount = item.Material->DoubleSided ? 2 : 1;
-			for (uint32_t pass = 0; pass < passCount; pass++)
-			{
-				PipelineKey key;
-				key.VertexShader = p.ForwardVS;
-				key.PixelShader = p.ForwardPS[2 + burley];
-				key.InputLayout = m_Context->GetInputLayout(VertexLayout::Full);
-				key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), m_Context->GetMaterialLayout() };
-				key.Cull = item.Material->DoubleSided ? passes[pass] : nvrhi::RasterCullMode::Back;
-				key.FrontCounterClockwise = !item.FrontFaceMirrored;
-				key.Depth = DepthMode::TestOnly;
-				key.Blend[0] = BlendPreset::AlphaBlend;
-				key.ColorFormats[0] = HDRFormat;
-				key.DepthFormat = DepthFormat;
-				nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
-				if (!pipeline)
-					continue;
-				nvrhi::GraphicsState state;
-				state.setPipeline(pipeline).setFramebuffer(t.ForwardFramebuffer).addBindingSet(m_FrameSet).addBindingSet(m_ViewSet).addBindingSet(item.Material->BindingSet);
-				state.viewport.addViewportAndScissorRect(viewport);
-				SetMeshBuffers(state, *item.Mesh, false);
-				m_CommandList->setGraphicsState(state);
-				DrawMesh(item, 0);
-			}
+			const bool particleFirst = particle < particles.size() && (mesh == transparent.size() || particles[particle].ViewDepth > items[transparent[mesh]].ViewDepth);
+			if (particleFirst)
+				m_Particles->Render(m_CommandList, t.ForwardFramebuffer, static_cast<uint32_t>(particle++));
+			else
+				DrawTransparentItem(items[transparent[mesh++]], burley, viewport);
 		}
 		if (worldText)
 			TextPass(true);
+	}
+
+	void SceneRenderer::DrawTransparentItem(const DrawItem& item, uint32_t burley, const nvrhi::Viewport& viewport)
+	{
+		const Targets& t = *m_Targets;
+		const Pipelines& p = *m_Pipelines;
+		// Double-sided surfaces draw their back faces first, so their front faces composite on top.
+		const nvrhi::RasterCullMode passes[2] = { nvrhi::RasterCullMode::Front, nvrhi::RasterCullMode::Back };
+		const uint32_t passCount = item.Material->DoubleSided ? 2 : 1;
+		for (uint32_t pass = 0; pass < passCount; pass++)
+		{
+			PipelineKey key;
+			key.VertexShader = p.ForwardVS;
+			key.PixelShader = p.ForwardPS[2 + burley];
+			key.InputLayout = m_Context->GetInputLayout(VertexLayout::Full);
+			key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), m_Context->GetMaterialLayout() };
+			key.Cull = item.Material->DoubleSided ? passes[pass] : nvrhi::RasterCullMode::Back;
+			key.FrontCounterClockwise = !item.FrontFaceMirrored;
+			key.Depth = DepthMode::TestOnly;
+			key.Blend[0] = BlendPreset::AlphaBlend;
+			key.ColorFormats[0] = HDRFormat;
+			key.DepthFormat = DepthFormat;
+			nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
+			if (!pipeline)
+				continue;
+			nvrhi::GraphicsState state;
+			state.setPipeline(pipeline).setFramebuffer(t.ForwardFramebuffer).addBindingSet(m_FrameSet).addBindingSet(m_ViewSet).addBindingSet(item.Material->BindingSet);
+			state.viewport.addViewportAndScissorRect(viewport);
+			SetMeshBuffers(state, *item.Mesh, false);
+			m_CommandList->setGraphicsState(state);
+			DrawMesh(item, 0);
+		}
 	}
 
 }

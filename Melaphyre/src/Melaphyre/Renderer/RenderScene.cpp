@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Asset/ColorSpace.h"
 #include "Melaphyre/Asset/Skeleton.h"
+#include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -124,6 +125,7 @@ namespace Melaphyre {
 		m_ShadowData.clear();
 		m_TextItems.clear();
 		m_SpriteItems.clear();
+		m_ParticleItems.clear();
 		m_IconItems.clear();
 		m_CameraItems.clear();
 		m_PickTable.clear();
@@ -190,9 +192,10 @@ namespace Melaphyre {
 			const LightComponent* light = registry.try_get<LightComponent>(handle);
 			const TextRendererComponent* text = registry.try_get<TextRendererComponent>(handle);
 			const SpriteRendererComponent* sprite = registry.try_get<SpriteRendererComponent>(handle);
+			const bool particles = registry.all_of<ParticleSystemComponent>(handle);
 			const bool editorItems = settings.CollectEditorItems;
-			const bool hasIcon = editorItems && (light || registry.all_of<CameraComponent>(handle) || registry.all_of<AudioSourceComponent>(handle));
-			if (!meshRenderer && !skinnedRenderer && !light && !text && !sprite && !hasIcon)
+			const bool hasIcon = editorItems && (light || particles || registry.all_of<CameraComponent>(handle) || registry.all_of<AudioSourceComponent>(handle));
+			if (!meshRenderer && !skinnedRenderer && !light && !text && !sprite && !particles && !hasIcon)
 				continue;
 
 			if (!IsFiniteMatrix(world))
@@ -244,6 +247,8 @@ namespace Melaphyre {
 
 			if (sprite && static_cast<uint64_t>(sprite->Sprite) != 0)
 				m_SpriteItems.push_back({ handle, world, entityOrder, glm::dot(glm::vec3(world[3]) - camera.Position, camera.Forward) });
+			if (particles)
+				m_ParticleItems.push_back({ handle, world, entityOrder });
 
 			if (hasIcon)
 			{
@@ -262,6 +267,11 @@ namespace Melaphyre {
 				{
 					icon.Icon = EditorIcon::Camera;
 					icon.Color = glm::vec4(0.9f, 0.9f, 0.9f, 1.0f);
+				}
+				else if (particles)
+				{
+					icon.Icon = EditorIcon::Particles;
+					icon.Color = glm::vec4(1.0f, 0.72f, 0.35f, 1.0f);
 				}
 				else
 				{

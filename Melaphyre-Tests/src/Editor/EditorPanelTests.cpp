@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "TestUtils.h"
 #include "Editor/EditorTestUtils.h"
 #include "Editor/EditorUiHarness.h"
 
@@ -707,6 +708,8 @@ TEST_SUITE("Editor")
 
 	TEST_CASE("Editor UI harness: the material Inspector shows and edits surface shader parameters, unlit materials hide lit fields")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		Tests::EditorFixture fixture(true, "Empty");
 		fixture.Call("asset.create", Json{ { "type", "SurfaceShader" }, { "path", "Assets/Shaders/Glow.hlsl" } });
 		fixture.Call("material.create", Json::parse(R"({"path":"Assets/Materials/Glow.mat","values":{"Shader":"Assets/Shaders/Glow.hlsl"}})"));

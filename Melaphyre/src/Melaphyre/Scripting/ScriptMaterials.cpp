@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/Material.h"
+#include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -23,6 +24,18 @@ namespace Melaphyre {
 		m_Materials[handle] = Entry{ manager, owner };
 		m_CreationOrder.push_back(handle);
 		return handle;
+	}
+
+	size_t ScriptMaterials::CountSlots(const MeshRendererComponent& renderer)
+	{
+		size_t count = std::max<size_t>(renderer.Materials.size(), 1);
+		AssetManagerBase& manager = AssetManager::GetActive();
+		if (manager.GetAssetType(renderer.Mesh) == AssetType::StaticMesh)
+		{
+			if (Ref<StaticMesh> mesh = manager.GetAsset<StaticMesh>(renderer.Mesh))
+				count = std::max(count, mesh->GetSubmeshes().size());
+		}
+		return count;
 	}
 
 	AssetHandle ScriptMaterials::GetInstance(Entity entity, size_t slot)

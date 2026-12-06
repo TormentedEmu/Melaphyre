@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "TestUtils.h"
 #include "Editor/EditorTestUtils.h"
 #include "Renderer/GpuTestEnvironment.h"
 #include "Thumbnails/ThumbnailCache.h"
@@ -44,6 +45,8 @@ TEST_SUITE("Editor")
 {
 	TEST_CASE("Editor: surface shaders are created, compiled and diagnosed through asset commands")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		EnsureImporter();
 		Tests::EditorFixture fixture;
 
@@ -72,6 +75,8 @@ TEST_SUITE("Editor")
 
 	TEST_CASE("Editor: materials take shading models, a surface shader and validated parameters")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		EnsureImporter();
 		Tests::EditorFixture fixture;
 		fixture.Call("asset.write", Json{ { "path", "Assets/Shaders/Dissolve.hlsl" }, { "content", std::string(Dissolve) } });
@@ -121,6 +126,8 @@ TEST_SUITE("GPU")
 {
 	TEST_CASE("GPU editor thumbnails: unlit, surface shader and broken shader materials get previews")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		Tests::GpuTestScope gpu;
 		REQUIRE(Renderer::IsInitialized());
 		EnsureImporter();

@@ -3,6 +3,7 @@
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
+#include "Melaphyre/Renderer/ShaderCompiler.h"
 #include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 
 #include <algorithm>
@@ -46,6 +47,15 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
 			return std::nullopt;
 		}
 	};
+
+	// The smallest module ShaderCompiler::ValidatePixelProgram takes: a SPIR-V 1.6 header and one
+	// OpEntryPoint Fragment %1 "main" (word count 5, opcode 15), then `extra` words.
+	std::vector<uint32_t> MinimalProgram(std::vector<uint32_t> extra = {})
+	{
+		std::vector<uint32_t> words = { 0x07230203u, 0x00010600u, 0u, 10u, 0u, (5u << 16) | 15u, 4u, 1u, 0x6E69616Du, 0u };
+		words.insert(words.end(), extra.begin(), extra.end());
+		return words;
+	}
 
 	SurfaceShader MakeShader(std::string_view source)
 	{
@@ -159,6 +169,54 @@ void NotSurface(SurfaceInput input, inout SurfaceOutput output) {}
 		CHECK(spaced.Body.find("Hidden") != std::string::npos); // left to the compiler as a comment
 	}
 
+	TEST_CASE("SurfaceShaderSource: every spelling of a file directive is refused")
+	{
+		const std::string_view surface = "void Surface(SurfaceInput i, inout SurfaceOutput o) {}\n";
+		const auto refused = [&](std::string_view code) {
+			const SurfaceShaderSource source = SurfaceShaderSource::Parse(std::string(code) + std::string(surface));
+			return std::any_of(source.Errors.begin(), source.Errors.end(), [](const SurfaceShaderDiagnostic& error) { return error.Message.find("not supported") != std::string::npos; });
+		};
+		CHECK(refused("#include \"A.hlsli\"\n"));
+		CHECK(refused("  #  include <A.hlsli>\n"));
+		CHECK(refused("#\\\ninclude \"C:/x\"\n"));        // a line splice between # and the name
+		CHECK(refused("#inc\\\nlude \"x\"\n"));            // a splice inside the name
+		CHECK(refused("/**/#include \"x\"\n"));            // a comment before the #
+		CHECK(refused("/*\n*/ #include \"x\"\n"));        // after a block comment closes on the line
+		CHECK(refused("# /* c */ include \"x\"\n"));       // a comment between # and the name
+		CHECK(refused("%:include \"x\"\n"));               // the digraph
+		CHECK(refused("#include_next \"x\"\n"));
+		CHECK(refused("#import \"x\"\n"));
+		CHECK(refused("#embed \"x\"\n"));
+		CHECK(refused("#if __has_include(\"/etc/passwd\")\n#endif\n"));
+		CHECK(refused("#if __has_include_next(<x>)\n#endif\n"));
+		// Not directives: comments, strings and identifiers that only start like one.
+		CHECK_FALSE(refused("// #include \"x\"\n"));
+		CHECK_FALSE(refused("/* #include \"x\" */\n"));
+		CHECK_FALSE(refused("static const float includeWeight = 1.0; // \"#include\"\n"));
+		CHECK_FALSE(refused("#define my__has_include_like 1\n"));
+
+		// The error names the directive's first physical line.
+		const SurfaceShaderSource spliced = SurfaceShaderSource::Parse("float A;\n#\\\ninclude \"x\"\n" + std::string(surface));
+		REQUIRE(spliced.Errors.size() == 1);
+		CHECK(spliced.Errors[0].Line == 2);
+		// A declaration split by a splice is parsed whole and both its lines are blanked.
+		const SurfaceShaderSource split = SurfaceShaderSource::Parse("#pragma property float \\\nSpeed = 2\nfloat B;\n" + std::string(surface));
+		REQUIRE(split.Properties.size() == 1);
+		CHECK(split.Properties[0].Name == "Speed");
+		CHECK(split.Body.starts_with("\n\nfloat B;"));
+	}
+
+	TEST_CASE("SurfaceShaderSource: a ranged float without a default starts at its minimum")
+	{
+		const SurfaceShaderSource source = SurfaceShaderSource::Parse("#pragma property float Level range(1, 2)\nvoid Surface(SurfaceInput i, inout SurfaceOutput o) {}\n");
+		REQUIRE(source.Errors.empty());
+		REQUIRE(source.Properties.size() == 1);
+		CHECK(source.Properties[0].Default.x == 1.0f);
+		const SurfaceShader shader("Assets/Level.hlsl", source.Properties, {});
+		CHECK(ReadSlot(shader.BuildConstants(MaterialProperties()), 0).x == 1.0f);
+		CHECK(shader.FindProperty("Level")->Validate(shader.FindProperty("Level")->GetDefaultValue()).IsOk());
+	}
+
 	TEST_CASE("SurfaceShaderSource: property counts, names and the file size are bounded")
 	{
 		std::string many;
@@ -198,6 +256,12 @@ void NotSurface(SurfaceInput input, inout SurfaceOutput output) {}
 		const size_t body = wrapper.find("#line 1 \"Assets/Shaders/Dissolve.hlsl\"\n");
 		REQUIRE(body != std::string::npos);
 		CHECK(wrapper.substr(body + 39).starts_with("// A dissolve effect.\n\n"));
+
+		// A file name with a newline cannot start a directive: control characters never reach the wrapper.
+		const std::string injected = SurfaceShaderSource::Parse("void Surface(SurfaceInput i, inout SurfaceOutput o) {}").GenerateWrapper("Assets/x\n#include \"/etc/passwd\"\n.hlsl");
+		CHECK(injected.find("\n#include") == std::string::npos);
+		CHECK(injected.find("#line 1 \"Assets/x#include \\\"/etc/passwd\\\".hlsl\"") != std::string::npos);
+		CHECK(injected.find("Assets/x") == injected.find("#line 1") + 9); // the path appears only in #line
 
 		// Quotes and backslashes in paths are escaped; no properties means no buffer.
 		const SurfaceShaderSource plain = SurfaceShaderSource::Parse("void Surface(SurfaceInput i, inout SurfaceOutput o) {}");
@@ -352,7 +416,7 @@ void NotSurface(SurfaceInput input, inout SurfaceOutput output) {}
 	{
 		SurfaceShader::ProgramArray programs;
 		for (size_t i = 0; i < programs.size(); i++)
-			programs[i] = { 0x07230203u, static_cast<uint32_t>(i), 7u };
+			programs[i] = MinimalProgram({ (3u << 16) | 1u, static_cast<uint32_t>(i), 7u }); // OpUndef
 		const std::vector<uint8_t> encoded = SurfaceShaderImporter::EncodeCache(42, programs);
 		Result<SurfaceShader::ProgramArray> decoded = SurfaceShaderImporter::DecodeCache(encoded, 42);
 		REQUIRE(decoded.IsOk());
@@ -370,10 +434,60 @@ void NotSurface(SurfaceInput input, inout SurfaceOutput output) {}
 		std::vector<uint8_t> notSpirv = encoded;
 		notSpirv[24] = 0;
 		CHECK(SurfaceShaderImporter::DecodeCache(notSpirv, 42).IsError());
+		// A program that is only a magic number passes the size checks but not the validation.
+		SurfaceShader::ProgramArray stub = programs;
+		stub[3] = { 0x07230203u };
+		CHECK(SurfaceShaderImporter::DecodeCache(SurfaceShaderImporter::EncodeCache(42, stub), 42).GetError().find("unusable program") != std::string::npos);
 
 		// The key follows the code.
 		CHECK(SurfaceShaderImporter::ComputeCacheKey("a") == SurfaceShaderImporter::ComputeCacheKey("a"));
 		CHECK(SurfaceShaderImporter::ComputeCacheKey("a") != SurfaceShaderImporter::ComputeCacheKey("b"));
+	}
+
+	TEST_CASE("ShaderCompiler: programs are validated before a driver sees them")
+	{
+		CHECK(ShaderCompiler::ValidatePixelProgram(MinimalProgram()).IsOk());
+		// OpDecorate %2 DescriptorSet 2 is a set the passes have; 3 is not.
+		CHECK(ShaderCompiler::ValidatePixelProgram(MinimalProgram({ (4u << 16) | 71u, 2u, 34u, 2u })).IsOk());
+		CHECK(ShaderCompiler::ValidatePixelProgram(MinimalProgram({ (4u << 16) | 71u, 2u, 34u, 3u })).GetError().find("descriptor set 3") != std::string::npos);
+
+		const auto broken = [](size_t index, uint32_t value) {
+			std::vector<uint32_t> words = MinimalProgram();
+			words[index] = value;
+			return ShaderCompiler::ValidatePixelProgram(words);
+		};
+		// No header, a wrong magic number, SPIR-V 1.7, no id bound, the reserved word set, a vertex entry
+		// point, another name, a truncated instruction.
+		CHECK(ShaderCompiler::ValidatePixelProgram(std::vector<uint32_t>{ 0x07230203u }).IsError());
+		CHECK(broken(0, 0x12345678u).IsError());
+		CHECK(broken(1, 0x00010700u).GetError().find("version") != std::string::npos);
+		CHECK(broken(3, 0u).GetError().find("bound") != std::string::npos);
+		CHECK(broken(4, 1u).IsError());
+		CHECK(broken(6, 0u).GetError().find("fragment") != std::string::npos);
+		CHECK(broken(8, 0x6E69616Eu).GetError().find("main") != std::string::npos);
+		CHECK(broken(5, (9u << 16) | 15u).GetError().find("truncated") != std::string::npos);
+		std::vector<uint32_t> twoEntries = MinimalProgram({ (5u << 16) | 15u, 4u, 2u, 0x6E69616Du, 0u });
+		CHECK(ShaderCompiler::ValidatePixelProgram(twoEntries).GetError().find("2 entry points") != std::string::npos);
+		std::vector<uint32_t> none = { 0x07230203u, 0x00010600u, 0u, 10u, 0u };
+		CHECK(ShaderCompiler::ValidatePixelProgram(none).GetError().find("0 entry points") != std::string::npos);
+
+		// The surface jobs: every program states its shading model, the masked depth and shadow programs
+		// exist for both.
+		const std::vector<ShaderCompileJob> jobs = ShaderCompiler::GetSurfaceJobs();
+		REQUIRE(jobs.size() == SurfaceProgramCount);
+		for (const ShaderCompileJob& job : jobs)
+		{
+			const bool lit = std::find(job.Defines.begin(), job.Defines.end(), "MP_SHADING_MODEL=0") != job.Defines.end();
+			const bool unlit = std::find(job.Defines.begin(), job.Defines.end(), "MP_SHADING_MODEL=1") != job.Defines.end();
+			CHECK(lit != unlit);
+			CHECK(std::find(job.Defines.begin(), job.Defines.end(), "MP_CUSTOM_SURFACE=1") != job.Defines.end());
+		}
+		CHECK(jobs[static_cast<size_t>(SurfaceProgram::ShadowMaskUnlit)].Source == "Scene/ShadowDepth.hlsl");
+		CHECK(jobs[static_cast<size_t>(SurfaceProgram::PrepassMaskPickUnlit)].Defines == std::vector<std::string>{ "MP_ALPHA_MASK=1", "MP_CUSTOM_SURFACE=1", "MP_SHADING_MODEL=1", "MP_WRITE_PICK_ID=1" });
+		// dxc's fixed arguments are part of the cache key.
+		const std::vector<std::string> fixed = ShaderCompiler::GetFixedArguments();
+		CHECK(std::find(fixed.begin(), fixed.end(), "-fspv-target-env=vulkan1.3") != fixed.end());
+		CHECK(std::find(fixed.begin(), fixed.end(), "-O3") != fixed.end());
 	}
 
 	TEST_CASE("SurfaceShaderImporter: compiler messages keep the asset's lines and drop duplicates")
@@ -401,5 +515,10 @@ void NotSurface(SurfaceInput input, inout SurfaceOutput output) {}
 		std::vector<SurfaceShaderDiagnostic> silent;
 		SurfaceShaderImporter::ParseCompilerMessages("", "Assets/A.hlsl", silent);
 		CHECK(silent.size() == 1);
+		// Every program reports the same timeout: one diagnostic, not twelve.
+		std::vector<SurfaceShaderDiagnostic> timeouts;
+		for (size_t program = 0; program < SurfaceProgramCount; program++)
+			SurfaceShaderImporter::ParseCompilerMessages("the shader compiler did not finish within 60 seconds", "Assets/A.hlsl", timeouts);
+		CHECK(timeouts.size() == 1);
 	}
 }

@@ -80,9 +80,12 @@ namespace Melaphyre {
 		ForwardUnlitOpaque,
 		ForwardUnlitMask,
 		ForwardUnlitBlend,
-		PrepassMask,
+		PrepassMask, // the masked depth and shadow programs of Lit materials,
 		PrepassMaskPick,
 		ShadowMask,
+		PrepassMaskUnlit, // and of Unlit ones (MP_SHADING_MODEL is the same in every pass)
+		PrepassMaskPickUnlit,
+		ShadowMaskUnlit,
 		Count
 	};
 

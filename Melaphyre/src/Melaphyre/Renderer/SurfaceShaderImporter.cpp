@@ -111,7 +111,7 @@ namespace Melaphyre {
 	uint64_t SurfaceShaderImporter::ComputeCacheKey(std::string_view wrapper)
 	{
 		const std::string_view separator("\0", 1);
-		uint64_t hash = Hash::FNV1a64(fmt::format("MelaphyreSurfaceShader {} {:016x}", CacheFormatVersion, ShaderCompiler::GetEngineSourceHash()));
+		uint64_t hash = Hash::FNV1a64(fmt::format("MelaphyreSurfaceShader {} {:016x} {}", CacheFormatVersion, ShaderCompiler::GetEngineSourceHash(), fmt::join(ShaderCompiler::GetFixedArguments(), " ")));
 		for (const ShaderCompileJob& job : ShaderCompiler::GetSurfaceJobs())
 		{
 			hash = Hash::FNV1a64(fmt::format("{} {} {} {}", job.Source, job.EntryPoint, job.Profile, fmt::join(job.Defines, ",")), hash);
@@ -159,8 +159,8 @@ namespace Melaphyre {
 			uint32_t words = 0;
 			if (!reader.Read(words) || words == 0 || words > ShaderCompiler::MaxSpirvBytes / sizeof(uint32_t) || !reader.ReadWords(program, words))
 				return Error("is truncated or damaged");
-			if (program[0] != SpirvMagicNumber)
-				return Error("holds a program that is not SPIR-V");
+			if (Result<void> valid = ShaderCompiler::ValidatePixelProgram(program); valid.IsError())
+				return Error("holds an unusable program: {}", valid.GetError());
 		}
 		if (!reader.AtEnd())
 			return Error("has data after its programs");
@@ -229,7 +229,10 @@ namespace Melaphyre {
 			std::string text = Trim(messages);
 			if (text.size() > 400)
 				text = text.substr(0, 400) + "...";
-			diagnostics.push_back({ 0, 0, text.empty() ? std::string("the shader compiler failed without a message") : text });
+			// Every program reports the same failure (a timeout, a missing compiler): keep one.
+			SurfaceShaderDiagnostic diagnostic{ 0, 0, text.empty() ? std::string("the shader compiler failed without a message") : text };
+			if (std::find(diagnostics.begin(), diagnostics.end(), diagnostic) == diagnostics.end())
+				diagnostics.push_back(std::move(diagnostic));
 		}
 	}
 
@@ -256,7 +259,8 @@ namespace Melaphyre {
 		const std::string wrapper = source.GenerateWrapper(context.AssetPath);
 		const uint64_t key = ComputeCacheKey(wrapper);
 		const std::filesystem::path cachePath = GetCachePath(context.ProjectDirectory, context.Handle);
-		if (FileSystem::Exists(cachePath))
+		std::error_code cacheError;
+		if (FileSystem::Exists(cachePath) && std::filesystem::file_size(cachePath, cacheError) <= MaxCacheBytes && !cacheError)
 		{
 			if (Result<ScopedBuffer> cached = FileSystem::ReadBinary(cachePath); cached.IsOk())
 			{

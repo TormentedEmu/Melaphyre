@@ -4,7 +4,6 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/Material.h"
-#include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
@@ -18,19 +17,6 @@ namespace Melaphyre {
 	namespace {
 
 		using Arguments = std::span<const Value>;
-
-		// Slots: one per submesh of the mesh, or more when more materials are assigned (at least one).
-		size_t CountSlots(const MeshRendererComponent& renderer)
-		{
-			size_t count = std::max<size_t>(renderer.Materials.size(), 1);
-			AssetManagerBase& manager = AssetManager::GetActive();
-			if (manager.GetAssetType(renderer.Mesh) == AssetType::StaticMesh)
-			{
-				if (Ref<StaticMesh> mesh = manager.GetAsset<StaticMesh>(renderer.Mesh))
-					count = std::max(count, mesh->GetSubmeshes().size());
-			}
-			return count;
-		}
 
 		// The material a slot draws with: its own, else the default material.
 		Ref<Material> SlotMaterial(const MeshRendererComponent& renderer, size_t slot)
@@ -84,7 +70,7 @@ namespace Melaphyre {
 			// Every slot whose shader declares the name is checked on a copy first: an invalid value (for any
 			// of them) changes nothing and makes no instance.
 			std::vector<size_t> declaring;
-			const size_t slots = CountSlots(**renderer);
+			const size_t slots = ScriptMaterials::CountSlots(**renderer);
 			for (size_t slot = 0; slot < slots; slot++)
 			{
 				const Ref<Material> shown = SlotMaterial(**renderer, slot);
@@ -122,7 +108,7 @@ namespace Melaphyre {
 			Result<MeshRendererComponent*> renderer = RequireRenderer(scene, handle, method);
 			if (renderer.IsError())
 				return Error(renderer.GetError());
-			const size_t slots = CountSlots(**renderer);
+			const size_t slots = ScriptMaterials::CountSlots(**renderer);
 			for (size_t slot = 0; slot < slots; slot++)
 			{
 				const Ref<Material> material = SlotMaterial(**renderer, slot);

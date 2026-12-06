@@ -101,6 +101,7 @@ mp_add_shader_sources(
 	TARGET Melaphyre
 	ROOT "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
 	TABLE_FUNCTION GetEngineShaderSources
+	COMPILER_FUNCTION GetBuildShaderCompilerPath
 	FILES ${MP_SHADER_INCLUDE_FILES} Scene/ForwardPBR.hlsl Scene/Prepass.hlsl Scene/ShadowDepth.hlsl)
 
 mp_add_resource_staging(Melaphyre-EngineResources SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Resources")

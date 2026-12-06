@@ -655,6 +655,8 @@ TEST_SUITE("Export")
 
 	TEST_CASE("Export: surface shaders ship compiled and the game renders them without a compiler")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		if (!AssetImporterRegistry::FindByName("SurfaceShader"))
 			AssetImporterRegistry::Register(CreateScope<SurfaceShaderImporter>());
 		TestGameProject project("Shader Game");

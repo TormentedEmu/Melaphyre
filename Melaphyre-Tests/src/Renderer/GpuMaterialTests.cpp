@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "TestUtils.h"
 #include "Asset/AssetTestUtils.h"
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
@@ -32,11 +33,17 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
 )hlsl";
 
 	// The left half of every surface (u < 0.5) is cut away by its alpha.
+	// The left half of every surface (u < 0.5) is cut away by its alpha; Unlit materials keep the left
+	// half instead, so every pass must see the same MP_SHADING_MODEL.
 	constexpr std::string_view HalfShader = R"hlsl(#pragma property float Edge = 0.5 range(0, 1)
 
 void Surface(SurfaceInput input, inout SurfaceOutput output)
 {
+#if MP_SHADING_MODEL == MP_SHADING_MODEL_UNLIT
+	output.Alpha = input.UV0.x < Edge ? 1.0 : 0.0;
+#else
 	output.Alpha = input.UV0.x < Edge ? 0.0 : 1.0;
+#endif
 }
 )hlsl";
 
@@ -192,6 +199,8 @@ TEST_SUITE("GPU")
 
 	TEST_CASE("GPU surface shader: parameters drive the pixels in every shading model")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		GpuTestScope gpu;
 		ShaderProject project;
 		const AssetHandle shader = project.AddShader("Assets/Shaders/Glow.hlsl", GlowShader);
@@ -227,6 +236,8 @@ TEST_SUITE("GPU")
 
 	TEST_CASE("GPU surface shader: masked alpha cuts the colour pass, the shadow map and picking alike")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		GpuTestScope gpu;
 		ShaderProject project;
 		const AssetHandle shader = project.AddShader("Assets/Shaders/Half.hlsl", HalfShader);
@@ -236,22 +247,29 @@ TEST_SUITE("GPU")
 		properties.DoubleSided = true;
 		properties.BaseColor = glm::vec4(0.9f, 0.9f, 0.9f, 1.0f);
 		const AssetHandle half = CreateMaterial(properties);
+		properties.ShadingModel = MaterialShadingModel::Unlit;
+		const AssetHandle unlitHalf = CreateMaterial(properties);
 
-		// Shadows: a horizontal quad over the ground, the light straight above.
+		// Shadows: a horizontal quad over the ground, the light straight above. Unlit keeps the other half
+		// in the shadow map too.
+		for (const bool unlit : { false, true })
 		{
+			const std::string_view model = unlit ? "Unlit" : "Lit";
+			INFO(model);
+			const float side = unlit ? -1.0f : 1.0f;
 			Scene scene("Surface Shadows");
 			AddCamera(scene, glm::vec3(0.0f, 7.0f, 6.0f), glm::vec3(0.0f));
 			AddDirectionalLight(scene, glm::vec3(0.0f, -1.0f, -0.001f), 3.0f, true, 0.0f);
 			AddMesh(scene, "Ground", BuiltinAssets::Plane, CreateMaterial(glm::vec4(0.8f, 0.8f, 0.8f, 1.0f), 0.0f, 0.9f), glm::vec3(0.0f), glm::vec3(10.0f));
-			Entity quad = AddMesh(scene, "Half", BuiltinAssets::Quad, half, glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(2.0f));
+			Entity quad = AddMesh(scene, "Half", BuiltinAssets::Quad, unlit ? unlitHalf : half, glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(2.0f));
 			quad.GetTransform().SetRotation(glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)));
 			AddNeutralPostProcess(scene);
 			SceneRenderer renderer({ .Width = 160, .Height = 120 });
 			const std::optional<Image> image = RenderImage(renderer, scene, {}, "SurfaceShadows");
 			REQUIRE(image);
 			const float lit = glm::length(ColorAt(renderer, *image, glm::vec3(0.0f, 0.0f, 2.5f)));
-			const float solid = glm::length(ColorAt(renderer, *image, glm::vec3(0.5f, 0.0f, 0.0f)));
-			const float cut = glm::length(ColorAt(renderer, *image, glm::vec3(-0.5f, 0.0f, 0.0f)));
+			const float solid = glm::length(ColorAt(renderer, *image, glm::vec3(0.5f * side, 0.0f, 0.0f)));
+			const float cut = glm::length(ColorAt(renderer, *image, glm::vec3(-0.5f * side, 0.0f, 0.0f)));
 			INFO("lit " << lit << ", solid " << solid << ", cut " << cut);
 			CHECK(solid < lit * 0.6f);
 			CHECK(cut > lit * 0.9f);
@@ -282,6 +300,8 @@ TEST_SUITE("GPU")
 
 	TEST_CASE("GPU surface shader: a broken shader draws magenta and a fixed one updates materials in place")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		GpuTestScope gpu;
 		ShaderProject project;
 		const AssetHandle shader = project.AddShader("Assets/Shaders/Live.hlsl", "void Surface(SurfaceInput input, inout SurfaceOutput output)\n{\n\toutput.Emission = Missing;\n}\n");

@@ -258,7 +258,8 @@ namespace Melaphyre {
 			const bool masked = item.Material->AlphaMode != MaterialAlphaMode::Opaque;
 			PipelineKey key;
 			key.VertexShader = masked ? p.ShadowMaskedVS : p.ShadowVS;
-			key.PixelShader = masked ? (item.Material->Surface ? item.Material->Surface->Get(SurfaceProgram::ShadowMask) : p.ShadowMaskedPS.Get()) : nullptr;
+			const bool unlit = item.Material->ShadingModel == MaterialShadingModel::Unlit;
+			key.PixelShader = masked ? (item.Material->Surface ? item.Material->Surface->Get(unlit ? SurfaceProgram::ShadowMaskUnlit : SurfaceProgram::ShadowMask) : p.ShadowMaskedPS.Get()) : nullptr;
 			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::Full : VertexLayout::PositionOnly);
 			if (masked)
 				key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetShadowLayout(), m_Context->GetMaterialLayout() };
@@ -315,7 +316,12 @@ namespace Melaphyre {
 			key.VertexShader = p.PrepassVS[masked ? 1 : 0];
 			key.PixelShader = p.PrepassPS[(masked ? 1 : 0) + (pick ? 2 : 0)];
 			if (masked && item.Material->Surface)
-				key.PixelShader = item.Material->Surface->Get(pick ? SurfaceProgram::PrepassMaskPick : SurfaceProgram::PrepassMask);
+			{
+				const bool unlit = item.Material->ShadingModel == MaterialShadingModel::Unlit;
+				const SurfaceProgram lit = pick ? SurfaceProgram::PrepassMaskPick : SurfaceProgram::PrepassMask;
+				const SurfaceProgram flat = pick ? SurfaceProgram::PrepassMaskPickUnlit : SurfaceProgram::PrepassMaskUnlit;
+				key.PixelShader = item.Material->Surface->Get(unlit ? flat : lit);
+			}
 			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::Full : VertexLayout::PositionNormal);
 			// Masked draws evaluate the surface, which reads the frame constants (time) and the material.
 			if (masked)

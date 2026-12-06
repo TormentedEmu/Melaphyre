@@ -13,6 +13,7 @@
 #include <exception>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 namespace Melaphyre {
 
@@ -52,6 +53,38 @@ namespace Melaphyre {
 			defines.emplace_back("MP_CUSTOM_SURFACE=1");
 			std::sort(defines.begin(), defines.end());
 			return ShaderCompileJob{ std::move(source), std::move(entryPoint), "ps_6_6", std::move(defines) };
+		}
+
+		// Unique names for folders moved aside in this process.
+		std::atomic<uint32_t> s_TrashCounter = 0;
+
+		// Whether `folder` holds exactly the embedded engine sources (extra files are ignored).
+		bool MatchesEngineSources(const std::filesystem::path& folder)
+		{
+			for (const ShaderSourceEntry& entry : GetEngineShaderSources())
+			{
+				const std::filesystem::path file = folder / FileSystem::FromUTF8(entry.Path);
+				std::error_code error;
+				if (std::filesystem::file_size(file, error) != entry.Text.size() || error)
+					return false;
+				Result<ScopedBuffer> bytes = FileSystem::ReadBinary(file);
+				if (bytes.IsError() || bytes->Size() != entry.Text.size() || std::memcmp(bytes->Data(), entry.Text.data(), entry.Text.size()) != 0)
+					return false;
+			}
+			return true;
+		}
+
+		Result<void> WriteEngineSources(const std::filesystem::path& folder)
+		{
+			for (const ShaderSourceEntry& entry : GetEngineShaderSources())
+			{
+				const std::filesystem::path file = folder / FileSystem::FromUTF8(entry.Path);
+				if (Result<void> created = FileSystem::CreateDirectories(file.parent_path()); created.IsError())
+					return created;
+				if (Result<void> written = FileSystem::WriteBinary(file, entry.Text); written.IsError())
+					return written;
+			}
+			return {};
 		}
 
 	}
@@ -121,44 +154,40 @@ namespace Melaphyre {
 
 	Result<std::filesystem::path> ShaderCompiler::ExtractEngineSources(const std::filesystem::path& directory)
 	{
-		const std::filesystem::path folder = directory / "Engine" / fmt::format("{:016x}", GetEngineSourceHash());
-		const std::filesystem::path marker = folder / ".complete";
-		if (IsFile(marker))
+		const std::string hash = fmt::format("{:016x}", GetEngineSourceHash());
+		const std::filesystem::path engine = directory / "Engine";
+		const std::filesystem::path folder = engine / hash;
+		if (MatchesEngineSources(folder))
 			return folder;
 
-		// Written next to the final folder and renamed, so a half-written folder is never used (another
-		// process may extract the same sources at the same time).
-		const std::filesystem::path staging = directory / "Engine" / fmt::format("{:016x}.{}.tmp", GetEngineSourceHash(), Process::GetCurrentProcessID());
+		// A folder that does not match (an older engine wrote it, or it was changed) is moved aside under a
+		// name of this process and only then deleted: whoever renamed it into place is done with it.
 		std::error_code error;
-		std::filesystem::remove_all(staging, error);
-		for (const ShaderSourceEntry& entry : GetEngineShaderSources())
+		const ProcessID process = Process::GetCurrentProcessID();
+		if (std::filesystem::exists(folder, error))
 		{
-			const std::filesystem::path file = staging / FileSystem::FromUTF8(entry.Path);
-			if (Result<void> created = FileSystem::CreateDirectories(file.parent_path()); created.IsError())
-				return Error("cannot extract the engine shader sources: {}", created.GetError());
-			if (Result<void> written = FileSystem::WriteBinary(file, entry.Text); written.IsError())
-				return Error("cannot extract the engine shader sources: {}", written.GetError());
+			const std::filesystem::path trash = engine / fmt::format("{}.trash.{}.{}", hash, process, s_TrashCounter++);
+			std::filesystem::rename(folder, trash, error);
+			if (!error)
+				std::filesystem::remove_all(trash, error);
 		}
-		if (Result<void> written = FileSystem::WriteText(staging / ".complete", "complete\n"); written.IsError())
-			return Error("cannot extract the engine shader sources: {}", written.GetError());
 
-		// Another process finished first: use its folder (it may be compiling from it).
-		if (IsFile(marker))
+		// Written next to the final folder and renamed, so the final folder only ever appears complete.
+		const std::filesystem::path staging = engine / fmt::format("{}.{}.tmp", hash, process);
+		std::filesystem::remove_all(staging, error);
+		if (Result<void> written = WriteEngineSources(staging); written.IsError())
+			return Error("cannot extract the engine shader sources: {}", written.GetError());
+		std::filesystem::rename(staging, folder, error);
+		if (!error)
+			return folder;
+		// Another process finished first (use its folder), or the old folder could not be moved aside
+		// (it is in use): this process compiles from its own folder.
+		if (MatchesEngineSources(folder))
 		{
 			std::filesystem::remove_all(staging, error);
 			return folder;
 		}
-		// A folder without its marker was left by an interrupted extraction.
-		std::filesystem::remove_all(folder, error);
-		std::filesystem::rename(staging, folder, error);
-		if (error)
-		{
-			std::error_code ignored;
-			std::filesystem::remove_all(staging, ignored);
-			if (!IsFile(marker))
-				return Error("cannot move the engine shader sources to '{}': {}", FileSystem::ToUTF8(folder), error.message());
-		}
-		return folder;
+		return staging;
 	}
 
 	std::vector<ShaderCompileJob> ShaderCompiler::GetSurfaceJobs()
@@ -178,14 +207,91 @@ namespace Melaphyre {
 		}
 		for (uint32_t mode = 0; mode < 3; mode++)
 			jobs.push_back(MakeJob("Scene/ForwardPBR.hlsl", "MainPS", { fmt::format("MP_ALPHA_MODE={}", mode), "MP_SHADING_MODEL=1" }));
-		jobs.push_back(MakeJob("Scene/Prepass.hlsl", "MainPS", { "MP_ALPHA_MASK=1" }));
-		jobs.push_back(MakeJob("Scene/Prepass.hlsl", "MainPS", { "MP_ALPHA_MASK=1", "MP_WRITE_PICK_ID=1" }));
-		jobs.push_back(MakeJob("Scene/ShadowDepth.hlsl", "MainPS", { "MP_ALPHA_MASK=1" }));
+		// Masked depth and shadow programs per shading model, so a surface that branches on
+		// MP_SHADING_MODEL cuts the same coverage in every pass.
+		for (uint32_t model = 0; model < 2; model++)
+		{
+			const std::string shading = fmt::format("MP_SHADING_MODEL={}", model);
+			jobs.push_back(MakeJob("Scene/Prepass.hlsl", "MainPS", { "MP_ALPHA_MASK=1", shading }));
+			jobs.push_back(MakeJob("Scene/Prepass.hlsl", "MainPS", { "MP_ALPHA_MASK=1", "MP_WRITE_PICK_ID=1", shading }));
+			jobs.push_back(MakeJob("Scene/ShadowDepth.hlsl", "MainPS", { "MP_ALPHA_MASK=1", shading }));
+		}
 		MP_CORE_ASSERT(jobs.size() == SurfaceProgramCount, "every SurfaceProgram needs a job");
 		return jobs;
 	}
 
-	std::vector<ShaderCompileOutput> ShaderCompiler::Compile(std::span<const ShaderCompileJob> jobs, const std::filesystem::path& engineSources, const std::filesystem::path& includeDirectory, const std::filesystem::path& workDirectory) const
+	std::vector<std::string> ShaderCompiler::GetFixedArguments()
+	{
+		std::vector<std::string> arguments = { "-spirv", "-fspv-target-env=vulkan1.3", "-fspv-entrypoint-name=main", "-HV", "2021", "-WX", "-O3" };
+		AddRegisterShifts(arguments);
+		return arguments;
+	}
+
+	Result<void> ShaderCompiler::ValidatePixelProgram(std::span<const uint32_t> words)
+	{
+		// SPIR-V 1.6 (Vulkan 1.3) and the opcodes and enumerants read here (SPIR-V specification §3).
+		constexpr uint32_t MaxVersion = 0x00010600;
+		constexpr uint32_t MaxBound = 4 * 1024 * 1024;
+		constexpr uint32_t OpEntryPoint = 15;
+		constexpr uint32_t OpDecorate = 71;
+		constexpr uint32_t ExecutionModelFragment = 4;
+		constexpr uint32_t DecorationDescriptorSet = 34;
+
+		if (words.size() < 5)
+			return Error("{} words are shorter than a SPIR-V header", words.size());
+		if (words.size() > MaxSpirvBytes / sizeof(uint32_t))
+			return Error("{} words are more than a program may have", words.size());
+		if (words[0] != SpirvMagicNumber)
+			return Error("not SPIR-V (magic number 0x{:08X})", words[0]);
+		const uint32_t version = words[1];
+		if ((version & 0xFF0000FFu) != 0 || version < 0x00010000 || version > MaxVersion)
+			return Error("SPIR-V version 0x{:08X} is not one Vulkan 1.3 takes", version);
+		if (words[3] == 0 || words[3] > MaxBound)
+			return Error("an id bound of {} is out of range", words[3]);
+		if (words[4] != 0)
+			return Error("the reserved header word is {}", words[4]);
+
+		uint32_t entryPoints = 0;
+		for (size_t index = 5; index < words.size();)
+		{
+			const uint32_t count = words[index] >> 16;
+			const uint32_t opcode = words[index] & 0xFFFFu;
+			if (count == 0 || count > words.size() - index)
+				return Error("a truncated instruction at word {}", index);
+			if (opcode == OpEntryPoint)
+			{
+				entryPoints++;
+				if (count < 4 || words[index + 1] != ExecutionModelFragment)
+					return Error("the entry point is not a fragment shader");
+				// The name: a nul-terminated UTF-8 literal from the fourth word on, little-endian bytes.
+				std::string name;
+				bool terminated = false;
+				for (size_t word = index + 3; word < index + count && !terminated; word++)
+				{
+					for (uint32_t shift = 0; shift < 32; shift += 8)
+					{
+						const char c = static_cast<char>((words[word] >> shift) & 0xFFu);
+						if (c == '\0')
+						{
+							terminated = true;
+							break;
+						}
+						name.push_back(c);
+					}
+				}
+				if (!terminated || name != "main")
+					return Error("the entry point is not named main");
+			}
+			else if (opcode == OpDecorate && count >= 4 && words[index + 2] == DecorationDescriptorSet && words[index + 3] > MaxDescriptorSet)
+				return Error("a resource in descriptor set {} (the passes have sets 0 to {})", words[index + 3], MaxDescriptorSet);
+			index += count;
+		}
+		if (entryPoints != 1)
+			return Error("{} entry points (expected one)", entryPoints);
+		return {};
+	}
+
+	std::vector<ShaderCompileOutput> ShaderCompiler::Compile(std::span<const ShaderCompileJob> jobs, const std::filesystem::path& engineSources, const std::filesystem::path& includeDirectory, const std::filesystem::path& workDirectory, std::chrono::milliseconds budget) const
 	{
 		MP_PROFILE_FUNCTION();
 
@@ -197,19 +303,34 @@ namespace Melaphyre {
 			return outputs;
 		}
 
-		// Each worker takes the next job; dxc runs are independent processes. Exceptions (allocation) end
-		// one job, never the process (a thread that throws would call std::terminate).
+		// Each worker takes the next job; dxc runs are independent processes. One deadline covers them
+		// all, and after a timeout no further job starts (the others compile the same code). Exceptions
+		// (allocation) end one job, never the process (a thread that throws would call std::terminate).
+		const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + budget;
 		std::atomic<size_t> next = 0;
+		std::atomic<bool> stopped = false;
 		const auto work = [&]() {
 			for (size_t index = next++; index < jobs.size(); index = next++)
 			{
+				const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+				if (stopped || remaining.count() <= 0)
+				{
+					stopped = true;
+					outputs[index] = ShaderCompileOutput{ false, true, {}, fmt::format("the shader compiler did not finish within {} seconds", std::chrono::duration_cast<std::chrono::seconds>(budget).count()) };
+					continue;
+				}
 				try
 				{
-					outputs[index] = Run(jobs[index], engineSources, includeDirectory, workDirectory / fmt::format("Program{}.spv", index));
+					outputs[index] = Run(jobs[index], engineSources, includeDirectory, workDirectory / fmt::format("Program{}.spv", index), remaining);
 				}
 				catch (const std::exception& exception)
 				{
-					outputs[index] = ShaderCompileOutput{ false, {}, fmt::format("the shader compiler could not run: {}", exception.what()) };
+					outputs[index] = ShaderCompileOutput{ false, false, {}, fmt::format("the shader compiler could not run: {}", exception.what()) };
+				}
+				if (outputs[index].TimedOut)
+				{
+					stopped = true;
+					outputs[index].Messages = fmt::format("the shader compiler did not finish within {} seconds", std::chrono::duration_cast<std::chrono::seconds>(budget).count());
 				}
 			}
 		};
@@ -234,11 +355,12 @@ namespace Melaphyre {
 		return outputs;
 	}
 
-	ShaderCompileOutput ShaderCompiler::Run(const ShaderCompileJob& job, const std::filesystem::path& engineSources, const std::filesystem::path& includeDirectory, const std::filesystem::path& output) const
+	ShaderCompileOutput ShaderCompiler::Run(const ShaderCompileJob& job, const std::filesystem::path& engineSources, const std::filesystem::path& includeDirectory, const std::filesystem::path& output, std::chrono::milliseconds timeout) const
 	{
 		ShaderCompileOutput result;
-		std::vector<std::string> arguments = { "-spirv", "-fspv-target-env=vulkan1.3", "-T", job.Profile, "-E", job.EntryPoint, "-fspv-entrypoint-name=main", "-HV", "2021", "-WX", "-O3" };
-		AddRegisterShifts(arguments);
+		std::vector<std::string> arguments = GetFixedArguments();
+		for (const std::string& argument : { std::string("-T"), job.Profile, std::string("-E"), job.EntryPoint })
+			arguments.push_back(argument);
 		for (const std::filesystem::path& directory : { includeDirectory, engineSources, engineSources / "Include" })
 		{
 			arguments.emplace_back("-I");
@@ -255,7 +377,11 @@ namespace Melaphyre {
 
 		std::error_code ignored;
 		std::filesystem::remove(output, ignored);
-		Result<ProcessResult> run = Process::Run(m_Executable, arguments, {}, std::chrono::duration_cast<std::chrono::milliseconds>(Timeout));
+		ProcessRunOptions options;
+		options.Timeout = timeout;
+		options.MaxOutputBytes = MaxOutputBytes;
+		options.MaxMemoryBytes = MaxMemoryBytes;
+		Result<ProcessResult> run = Process::Run(m_Executable, arguments, options);
 		if (run.IsError())
 		{
 			result.Messages = fmt::format("cannot run '{}': {}", FileSystem::ToUTF8(m_Executable), run.GetError());
@@ -266,7 +392,7 @@ namespace Melaphyre {
 			result.Messages = run->StdOut + (result.Messages.empty() ? "" : "\n" + result.Messages);
 		if (run->TimedOut)
 		{
-			result.Messages = fmt::format("the shader compiler did not finish within {} seconds", Timeout.count());
+			result.TimedOut = true;
 			return result;
 		}
 		if (run->ExitCode != 0)
@@ -276,6 +402,15 @@ namespace Melaphyre {
 			return result;
 		}
 
+		// The size first: a huge output is not read to be refused.
+		std::error_code sizeError;
+		const uintmax_t size = std::filesystem::file_size(output, sizeError);
+		if (sizeError || size > MaxSpirvBytes)
+		{
+			std::filesystem::remove(output, ignored);
+			result.Messages = sizeError ? fmt::format("the shader compiler wrote no output: {}", sizeError.message()) : fmt::format("the shader compiler wrote {} bytes, more than a program may have", size);
+			return result;
+		}
 		Result<ScopedBuffer> spirv = FileSystem::ReadBinary(output);
 		std::filesystem::remove(output, ignored);
 		if (spirv.IsError())
@@ -283,17 +418,20 @@ namespace Melaphyre {
 			result.Messages = fmt::format("the shader compiler wrote no output: {}", spirv.GetError());
 			return result;
 		}
-		const uint64_t size = spirv->Size();
-		uint32_t magic = 0;
-		if (size >= sizeof(magic))
-			std::memcpy(&magic, spirv->Data(), sizeof(magic));
-		if (size < sizeof(uint32_t) || size % sizeof(uint32_t) != 0 || size > MaxSpirvBytes || magic != SpirvMagicNumber)
+		if (spirv->Size() % sizeof(uint32_t) != 0)
 		{
-			result.Messages = fmt::format("the shader compiler wrote {} bytes that are not SPIR-V", size);
+			result.Messages = fmt::format("the shader compiler wrote {} bytes, not whole SPIR-V words", spirv->Size());
 			return result;
 		}
-		result.Spirv.resize(static_cast<size_t>(size / sizeof(uint32_t)));
-		std::memcpy(result.Spirv.data(), spirv->Data(), static_cast<size_t>(size));
+		std::vector<uint32_t> words(static_cast<size_t>(spirv->Size() / sizeof(uint32_t)));
+		if (!words.empty())
+			std::memcpy(words.data(), spirv->Data(), static_cast<size_t>(spirv->Size()));
+		if (Result<void> valid = ValidatePixelProgram(words); valid.IsError())
+		{
+			result.Messages = fmt::format("the shader compiler wrote an unusable program: {}", valid.GetError());
+			return result;
+		}
+		result.Spirv = std::move(words);
 		result.Succeeded = true;
 		return result;
 	}

@@ -265,7 +265,12 @@ namespace Melaphyre {
 			const std::vector<double>& values = parsed.Defaults;
 			property.Default = property.Type == SurfacePropertyType::Color ? glm::vec4(1.0f) : glm::vec4(0.0f);
 			if (values.empty())
+			{
+				// Without a default, a ranged float starts at its minimum (0 may lie outside the range).
+				if (property.Range)
+					property.Default.x = property.Range->x;
 				return {};
+			}
 			for (double value : values)
 			{
 				if (!std::isfinite(value) || std::abs(value) > 1.0e30)
@@ -297,40 +302,116 @@ namespace Melaphyre {
 			return {};
 		}
 
-		// Whether a /* */ comment is open at the end of a line (strings and // comments are respected).
-		bool EndsInBlockComment(std::string_view line, bool open)
+		// The source as the preprocessor sees directives (translation phases 2 and 3): backslash-newline
+		// splices joined, comments replaced by spaces (string and character literals respected), newlines
+		// kept. LineOf maps every character of Clean to its physical line (1-based).
+		struct NormalizedSource
 		{
-			bool inString = false;
-			for (size_t i = 0; i < line.size(); i++)
+			std::string Clean;
+			std::vector<uint32_t> LineOf;
+		};
+
+		NormalizedSource Normalize(const std::vector<std::string_view>& lines)
+		{
+			std::string joined;
+			std::vector<uint32_t> lineOf;
+			for (size_t index = 0; index < lines.size(); index++)
 			{
-				const char c = line[i];
-				const char next = i + 1 < line.size() ? line[i + 1] : '\0';
-				if (open)
+				std::string_view line = lines[index];
+				const uint32_t number = static_cast<uint32_t>(index + 1);
+				const bool spliced = line.ends_with('\\') && index + 1 < lines.size();
+				if (spliced)
+					line.remove_suffix(1);
+				joined.append(line);
+				lineOf.insert(lineOf.end(), line.size(), number);
+				if (!spliced)
 				{
-					if (c == '*' && next == '/')
-					{
-						open = false;
-						i++;
-					}
-				}
-				else if (inString)
-				{
-					if (c == '\\')
-						i++;
-					else if (c == '"')
-						inString = false;
-				}
-				else if (c == '"')
-					inString = true;
-				else if (c == '/' && next == '/')
-					break;
-				else if (c == '/' && next == '*')
-				{
-					open = true;
-					i++;
+					joined.push_back('\n');
+					lineOf.push_back(number);
 				}
 			}
-			return open;
+
+			enum class State : uint8_t
+			{
+				Code = 0,
+				LineComment,
+				BlockComment,
+				String,
+				Character
+			};
+			NormalizedSource result{ joined, std::move(lineOf) };
+			std::string& clean = result.Clean;
+			State state = State::Code;
+			for (size_t i = 0; i < joined.size(); i++)
+			{
+				const char c = joined[i];
+				const char next = i + 1 < joined.size() ? joined[i + 1] : '\0';
+				switch (state)
+				{
+					case State::Code:
+						if (c == '/' && next == '/')
+							state = State::LineComment;
+						else if (c == '/' && next == '*')
+						{
+							state = State::BlockComment;
+							clean[i] = ' ';
+							clean[++i] = ' ';
+						}
+						else if (c == '"')
+							state = State::String;
+						else if (c == '\'')
+							state = State::Character;
+						break;
+					case State::BlockComment:
+						if (c == '*' && next == '/')
+						{
+							state = State::Code;
+							clean[i] = ' ';
+							clean[++i] = ' ';
+						}
+						else if (c != '\n')
+							clean[i] = ' ';
+						break;
+					case State::String:
+					case State::Character:
+					{
+						const char quote = state == State::String ? '"' : '\'';
+						if (c == '\\' && next != '\n')
+							i++;
+						else if (c == quote || c == '\n')
+							state = State::Code;
+						break;
+					}
+					case State::LineComment: break;
+				}
+				if (state == State::LineComment)
+				{
+					if (c == '\n')
+						state = State::Code;
+					else
+						clean[i] = ' ';
+				}
+			}
+			return result;
+		}
+
+		bool IsDirectiveBlank(char c)
+		{
+			return c == ' ' || c == '\t' || c == '\v' || c == '\f' || c == '\r';
+		}
+
+		// Whether an identifier token occurs in `text` (not as a part of a longer identifier).
+		bool ContainsIdentifier(std::string_view text, std::string_view identifier)
+		{
+			size_t position = 0;
+			while ((position = text.find(identifier, position)) != std::string_view::npos)
+			{
+				const size_t end = position + identifier.size();
+				if ((position == 0 || !IsIdentifierChar(text[position - 1])) && (end >= text.size() || !IsIdentifierChar(text[end])))
+					return true;
+				position = end;
+			}
+			return false;
 		}
 
 		// Whether the code defines `void Surface(`.
@@ -362,10 +443,12 @@ namespace Melaphyre {
 			std::string quoted = "\"";
 			for (char c : path)
 			{
+				// Control characters (a newline in a file name would end the directive) are dropped.
+				if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F)
+					continue;
 				if (c == '"' || c == '\\')
 					quoted.push_back('\\');
-				if (c != '\n' && c != '\r')
-					quoted.push_back(c);
+				quoted.push_back(c);
 			}
 			quoted.push_back('"');
 			return quoted;
@@ -621,86 +704,122 @@ namespace Melaphyre {
 			return source;
 		}
 
-		source.Body.reserve(text.size());
-		size_t values = 0;
-		size_t textures = 0;
-		uint32_t lineNumber = 0;
-		bool inBlockComment = false;
-		size_t lineStart = 0;
-		while (lineStart <= text.size())
+		// Physical lines (a CR before the LF is dropped).
+		std::vector<std::string_view> lines;
+		for (size_t lineStart = 0;;)
 		{
 			size_t lineEnd = text.find('\n', lineStart);
 			const bool last = lineEnd == std::string_view::npos;
-			if (last)
-				lineEnd = text.size();
-			std::string_view line = text.substr(lineStart, lineEnd - lineStart);
+			std::string_view line = text.substr(lineStart, (last ? text.size() : lineEnd) - lineStart);
 			if (line.ends_with('\r'))
 				line.remove_suffix(1);
-			lineNumber++;
-
-			// Directives: '#', optional blanks, the name (the preprocessor's rules), never inside a /* */ comment.
-			const bool commented = inBlockComment;
-			inBlockComment = EndsInBlockComment(line, inBlockComment);
-			size_t start = 0;
-			while (start < line.size() && IsBlank(line[start]))
-				start++;
-			size_t name = start + 1;
-			while (name < line.size() && IsBlank(line[name]))
-				name++;
-			const bool directive = !commented && start < line.size() && line[start] == '#';
-			const std::string_view rest = directive ? line.substr(name) : std::string_view();
-			bool keep = true;
-			if (rest.starts_with("include") || rest.starts_with("import"))
-			{
-				addError(lineNumber, static_cast<uint32_t>(start + 1), "#include is not supported: a surface shader is one file (the engine's helpers are already in scope)");
-				keep = false;
-			}
-			else if (rest.starts_with("pragma"))
-			{
-				size_t keyword = name + 6;
-				while (keyword < line.size() && IsBlank(line[keyword]))
-					keyword++;
-				const std::string_view pragma = line.substr(keyword);
-				if (keyword > name + 6 && pragma.starts_with("property") && (pragma.size() == 8 || IsBlank(pragma[8])))
-				{
-					keep = false;
-					Result<ParsedProperty> parsed = ParseDeclaration(line, keyword + 8);
-					Result<void> applied = parsed.IsOk() ? ApplyDefault(*parsed) : Result<void>();
-					if (parsed.IsError())
-						addError(lineNumber, 0, std::string(parsed.GetError()));
-					else if (applied.IsError())
-						addError(lineNumber, 0, fmt::format("{}: {}", parsed->Property.Name, applied.GetError()));
-					else
-					{
-						SurfaceProperty& property = parsed->Property;
-						property.Line = lineNumber;
-						const auto sameName = [&](const SurfaceProperty& other) {
-							return other.Name == property.Name || (other.IsTexture() && other.Name + "Sampler" == property.Name) || (property.IsTexture() && property.Name + "Sampler" == other.Name);
-						};
-						if (std::any_of(source.Properties.begin(), source.Properties.end(), sameName))
-							addError(lineNumber, 0, fmt::format("{}: the name is already used (by a property or a texture's sampler)", property.Name));
-						else if (property.IsTexture() && textures == MaxTextureProperties)
-							addError(lineNumber, 0, fmt::format("{}: a surface shader has at most {} texture properties", property.Name, MaxTextureProperties));
-						else if (!property.IsTexture() && values == MaxValueProperties)
-							addError(lineNumber, 0, fmt::format("{}: a surface shader has at most {} value properties", property.Name, MaxValueProperties));
-						else
-						{
-							property.Slot = static_cast<uint32_t>(property.IsTexture() ? textures++ : values++);
-							source.Properties.push_back(std::move(property));
-						}
-					}
-				}
-			}
-			if (keep)
-				source.Body.append(line);
-			if (!last)
-				source.Body.push_back('\n');
+			lines.push_back(line);
 			if (last)
 				break;
 			lineStart = lineEnd + 1;
 		}
 
-		if (!DefinesSurfaceFunction(source.Body))
+		// Directives are found in the normalised source, so splices, comments before the '#' and the
+		// %: digraph cannot hide an include (Docs/Design/Materials.md §2.3).
+		const NormalizedSource normalized = Normalize(lines);
+		const std::string_view clean = normalized.Clean;
+		std::vector<bool> blanked(lines.size(), false);
+		size_t values = 0;
+		size_t textures = 0;
+		for (size_t lineStart = 0; lineStart < clean.size();)
+		{
+			const size_t lineEnd = std::min(clean.find('\n', lineStart), clean.size());
+			const std::string_view line = clean.substr(lineStart, lineEnd - lineStart);
+			const uint32_t lineNumber = normalized.LineOf[lineStart];
+			const uint32_t lastLine = normalized.LineOf[std::min(lineEnd, clean.size() - 1)];
+			const auto blank = [&]() {
+				for (uint32_t physical = lineNumber; physical <= lastLine; physical++)
+					blanked[physical - 1] = true;
+			};
+			lineStart = lineEnd + 1;
+
+			size_t position = 0;
+			while (position < line.size() && IsDirectiveBlank(line[position]))
+				position++;
+			size_t hashLength = 0;
+			if (line.substr(position).starts_with('#'))
+				hashLength = 1;
+			else if (line.substr(position).starts_with("%:"))
+				hashLength = 2;
+			if (hashLength == 0)
+				continue;
+			const uint32_t column = static_cast<uint32_t>(position + 1);
+			size_t name = position + hashLength;
+			while (name < line.size() && IsDirectiveBlank(line[name]))
+				name++;
+			size_t nameEnd = name;
+			while (nameEnd < line.size() && IsIdentifierChar(line[nameEnd]))
+				nameEnd++;
+			const std::string_view directive = line.substr(name, nameEnd - name);
+
+			if (directive == "include" || directive == "include_next" || directive == "import" || directive == "embed")
+			{
+				addError(lineNumber, column, fmt::format("#{} is not supported: a surface shader is one file (the engine's helpers are already in scope)", directive));
+				blank();
+				continue;
+			}
+			if (directive != "pragma")
+				continue;
+			size_t keyword = nameEnd;
+			while (keyword < line.size() && IsDirectiveBlank(line[keyword]))
+				keyword++;
+			const std::string_view pragma = line.substr(keyword);
+			if (keyword == nameEnd || !pragma.starts_with("property") || (pragma.size() > 8 && !IsDirectiveBlank(pragma[8])))
+				continue;
+
+			blank();
+			Result<ParsedProperty> parsed = ParseDeclaration(line, keyword + 8);
+			Result<void> applied = parsed.IsOk() ? ApplyDefault(*parsed) : Result<void>();
+			if (parsed.IsError())
+				addError(lineNumber, 0, std::string(parsed.GetError()));
+			else if (applied.IsError())
+				addError(lineNumber, 0, fmt::format("{}: {}", parsed->Property.Name, applied.GetError()));
+			else
+			{
+				SurfaceProperty& property = parsed->Property;
+				property.Line = lineNumber;
+				const auto sameName = [&](const SurfaceProperty& other) {
+					return other.Name == property.Name || (other.IsTexture() && other.Name + "Sampler" == property.Name) || (property.IsTexture() && property.Name + "Sampler" == other.Name);
+				};
+				if (std::any_of(source.Properties.begin(), source.Properties.end(), sameName))
+					addError(lineNumber, 0, fmt::format("{}: the name is already used (by a property or a texture's sampler)", property.Name));
+				else if (property.IsTexture() && textures == MaxTextureProperties)
+					addError(lineNumber, 0, fmt::format("{}: a surface shader has at most {} texture properties", property.Name, MaxTextureProperties));
+				else if (!property.IsTexture() && values == MaxValueProperties)
+					addError(lineNumber, 0, fmt::format("{}: a surface shader has at most {} value properties", property.Name, MaxValueProperties));
+				else
+				{
+					property.Slot = static_cast<uint32_t>(property.IsTexture() ? textures++ : values++);
+					source.Properties.push_back(std::move(property));
+				}
+			}
+		}
+
+		// __has_include probes whether files exist, wherever it appears.
+		for (const std::string_view probe : { "__has_include", "__has_include_next" })
+		{
+			if (!ContainsIdentifier(clean, probe))
+				continue;
+			const size_t at = clean.find(probe);
+			addError(normalized.LineOf[at], 0, fmt::format("{} is not supported: a surface shader reads no other files", probe));
+		}
+
+		// The code dxc compiles: the file with its directive lines blanked, so line numbers stay.
+		source.Body.reserve(text.size());
+		for (size_t index = 0; index < lines.size(); index++)
+		{
+			if (!blanked[index])
+				source.Body.append(lines[index]);
+			if (index + 1 < lines.size())
+				source.Body.push_back('\n');
+		}
+
+		if (!DefinesSurfaceFunction(clean))
 			addError(0, 0, "no surface function: define void Surface(SurfaceInput input, inout SurfaceOutput output)");
 		return source;
 	}
@@ -718,7 +837,7 @@ namespace Melaphyre {
 	std::string SurfaceShaderSource::GenerateWrapper(std::string_view assetPath) const
 	{
 		const std::string file = QuoteForLine(assetPath);
-		std::string out = fmt::format("// Generated by Melaphyre from {}: its property declarations, then its code.\n", assetPath);
+		std::string out = "// Generated by Melaphyre: a surface shader's property declarations, then its code.\n";
 		const bool hasValues = std::any_of(Properties.begin(), Properties.end(), [](const SurfaceProperty& property) { return !property.IsTexture(); });
 		if (hasValues)
 		{

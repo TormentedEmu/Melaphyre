@@ -632,24 +632,11 @@ namespace Melaphyre {
 			return *info;
 		}
 
-		// Slots: one per submesh of the mesh, or more when more materials are assigned (at least one).
-		size_t SlotCount(const MeshRendererComponent& renderer)
-		{
-			size_t count = std::max<size_t>(renderer.Materials.size(), 1);
-			AssetManagerBase& manager = AssetManager::GetActive();
-			if (manager.GetAssetType(renderer.Mesh) == AssetType::StaticMesh)
-			{
-				if (Ref<StaticMesh> mesh = manager.GetAsset<StaticMesh>(renderer.Mesh))
-					count = std::max(count, mesh->GetSubmeshes().size());
-			}
-			return count;
-		}
-
 		// The 0-based slot of a 1-based Lua index (default 1).
 		size_t ToSlot(lua_State* L, const sol::optional<int64_t>& index, const MeshRendererComponent& renderer, std::string_view what)
 		{
 			const int64_t slot = index.value_or(1);
-			const size_t count = SlotCount(renderer);
+			const size_t count = ScriptMaterials::CountSlots(renderer);
 			if (slot < 1 || static_cast<uint64_t>(slot) > count)
 				ScriptRaise(L, "{}: slot {} does not exist (the renderer has {} material slot{})", what, slot, count, count == 1 ? "" : "s");
 			return static_cast<size_t>(slot - 1);

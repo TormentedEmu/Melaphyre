@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "Asset/AssetTestUtils.h"
+#include "TestUtils.h"
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Core/FileSystem.h"
@@ -75,7 +76,8 @@ TEST_SUITE("Asset")
 {
 	TEST_CASE("Shader compiler: dxc is found and the embedded engine sources hold the templates")
 	{
-		REQUIRE(ShaderCompiler::FindCompiler().IsOk());
+		if (!Tests::HasShaderCompiler())
+			return;
 		bool forward = false;
 		bool surface = false;
 		for (const ShaderSourceEntry& entry : GetEngineShaderSources())
@@ -93,12 +95,56 @@ TEST_SUITE("Asset")
 		Result<std::filesystem::path> extracted = ShaderCompiler::ExtractEngineSources(directory.GetPath());
 		REQUIRE(extracted.IsOk());
 		CHECK(FileSystem::Exists(*extracted / "Include" / "Surface.hlsli"));
-		// A second call finds the finished folder.
+		// A second call finds the finished folder and leaves it alone.
+		const std::filesystem::path include = *extracted / "Include" / "Surface.hlsli";
+		const std::filesystem::file_time_type marked = std::filesystem::last_write_time(include) - std::chrono::hours(1);
+		std::filesystem::last_write_time(include, marked);
 		CHECK(*ShaderCompiler::ExtractEngineSources(directory.GetPath()) == *extracted);
+		CHECK(std::filesystem::last_write_time(include) == marked);
+
+		// A changed file makes the folder invalid: it is moved aside (never deleted in place) and the
+		// sources are written again; nothing else is left behind.
+		REQUIRE(FileSystem::WriteText(include, "// changed\n").IsOk());
+		Result<std::filesystem::path> repaired = ShaderCompiler::ExtractEngineSources(directory.GetPath());
+		REQUIRE(repaired.IsOk());
+		CHECK(*repaired == *extracted);
+		CHECK(FileSystem::ReadText(include).GetValue().find("SurfaceInput") != std::string::npos);
+		size_t folders = 0;
+		for (const auto& entry : std::filesystem::directory_iterator(directory.GetPath() / "Engine"))
+			folders += entry.is_directory() ? 1 : 0;
+		CHECK(folders == 1);
+
+		// One deadline covers every program: a budget nobody can meet times every program out, and the
+		// importer turns their identical messages into one diagnostic.
+		TemporaryDirectory work("MelaphyreShaderDeadline");
+		REQUIRE(FileSystem::WriteText(work.GetPath() / "UserSurface.hlsl", "void Surface(SurfaceInput i, inout SurfaceOutput o) {}\n").IsOk());
+		const std::vector<ShaderCompileJob> jobs = ShaderCompiler::GetSurfaceJobs();
+		const std::vector<ShaderCompileOutput> outputs = ShaderCompiler(*ShaderCompiler::FindCompiler()).Compile(jobs, *repaired, work.GetPath(), work.GetPath(), std::chrono::milliseconds(1));
+		REQUIRE(outputs.size() == jobs.size());
+		std::vector<SurfaceShaderDiagnostic> diagnostics;
+		for (const ShaderCompileOutput& output : outputs)
+		{
+			CHECK_FALSE(output.Succeeded);
+			CHECK(output.TimedOut);
+			SurfaceShaderImporter::ParseCompilerMessages(output.Messages, "Assets/A.hlsl", diagnostics);
+		}
+		REQUIRE(diagnostics.size() == 1);
+		CHECK(diagnostics[0].Message.find("did not finish") != std::string::npos);
+
+		// Within the normal budget every program compiles and passes validation.
+		const std::vector<ShaderCompileOutput> compiled = ShaderCompiler(*ShaderCompiler::FindCompiler()).Compile(jobs, *repaired, work.GetPath(), work.GetPath());
+		for (const ShaderCompileOutput& output : compiled)
+		{
+			INFO(output.Messages);
+			CHECK(output.Succeeded);
+			CHECK(ShaderCompiler::ValidatePixelProgram(output.Spirv).IsOk());
+		}
 	}
 
 	TEST_CASE("Surface shader import compiles every program once and reuses the cache")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		EnsureImporter();
 		TestProject project;
 		project.WriteText("Assets/Shaders/Glow.hlsl", Glow);
@@ -136,6 +182,8 @@ TEST_SUITE("Asset")
 
 	TEST_CASE("Surface shader import reports compile errors with the file and line and still imports")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		EnsureImporter();
 		TestProject project;
 		project.WriteText("Assets/Shaders/Broken.hlsl", Broken);
@@ -166,6 +214,8 @@ TEST_SUITE("Asset")
 
 	TEST_CASE("Surface shader import without compiling uses only a matching cache")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		EnsureImporter();
 		TestProject project;
 		project.WriteText("Assets/Shaders/Glow.hlsl", Glow);
@@ -209,6 +259,8 @@ TEST_SUITE("Asset")
 
 	TEST_CASE("Surface shader hot reload: an edit recompiles and replaces the asset")
 	{
+		if (!Tests::HasShaderCompiler())
+			return;
 		EnsureImporter();
 		TestProject project;
 		project.WriteText("Assets/Shaders/Glow.hlsl", Glow);

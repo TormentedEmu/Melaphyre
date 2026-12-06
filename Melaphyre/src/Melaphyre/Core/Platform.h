@@ -123,6 +123,14 @@ namespace Melaphyre {
 		// Written to the child's stdin, which is then closed (empty: stdin is empty). The child may
 		// exit without reading it all; the rest is discarded.
 		std::string StandardInput;
+		// Keep at most this many bytes of stdout and of stderr each (0: everything). The rest is still
+		// read, so the child never blocks on a full pipe, and discarded.
+		size_t MaxOutputBytes = 0;
+		// Windows only: the most memory the child (and every process it starts) may commit; allocations
+		// beyond it fail (0: no limit). Committed memory, not reserved address space, so programs that
+		// reserve large ranges (LLVM) are unaffected. Other systems ignore it: rlimits cannot be set for
+		// a posix_spawn child, and RLIMIT_AS counts reservations.
+		uint64_t MaxMemoryBytes = 0;
 	};
 
 	struct ProcessSpawnOptions

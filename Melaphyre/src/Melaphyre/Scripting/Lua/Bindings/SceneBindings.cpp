@@ -2,6 +2,7 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
@@ -10,7 +11,6 @@
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
 #include "Melaphyre/Scripting/ScriptAssetProvider.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
-#include "Melaphyre/Scripting/ScriptText.h"
 
 #include <charconv>
 
@@ -47,7 +47,7 @@ namespace Melaphyre {
 		{
 			Scene& scene = LuaContext::RequireScene(state, "Scene.CreateEntity");
 			const std::string entityName = name.value_or("Entity");
-			if (entityName.size() > 1024 || !IsValidUTF8(entityName))
+			if (entityName.size() > 1024 || !Unicode::IsValidUTF8(entityName))
 				ScriptRaise(state, "Scene.CreateEntity: the name must be valid UTF-8 of at most 1024 bytes");
 			Entity parentEntity = OptionalParent(state, parent, "Scene.CreateEntity");
 			Entity entity = parentEntity ? scene.CreateEntity(entityName, parentEntity) : scene.CreateEntity(entityName);

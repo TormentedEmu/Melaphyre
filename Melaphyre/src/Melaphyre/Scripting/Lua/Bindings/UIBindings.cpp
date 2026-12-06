@@ -2,6 +2,7 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
@@ -9,7 +10,6 @@
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
-#include "Melaphyre/Scripting/ScriptText.h"
 #include "Melaphyre/Scripting/ScriptUIBridge.h"
 #include "Melaphyre/UI/UIComponents.h"
 #include "Melaphyre/UI/UIControls.h"
@@ -138,7 +138,7 @@ namespace Melaphyre {
 
 		std::string ToText(lua_State* L, const sol::optional<std::string>& text, std::string_view what)
 		{
-			if (text && !IsValidUTF8(*text))
+			if (text && !Unicode::IsValidUTF8(*text))
 				ScriptRaise(L, "{}: the text is not valid UTF-8", what);
 			return text.value_or(std::string());
 		}

@@ -5,6 +5,7 @@
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Asset/StaticMesh.h"
+#include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
@@ -14,7 +15,6 @@
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
-#include "Melaphyre/Scripting/ScriptText.h"
 
 #include <array>
 #include <utility>
@@ -443,7 +443,7 @@ namespace Melaphyre {
 			if (lua_type(L, index) != LUA_TSTRING)
 				ScriptRaise(L, "{} expects a string (got {})", what, LuaTypeName(L, index));
 			const std::string_view name = LuaStringView(L, index);
-			if (name.size() > MaxNameLength || !IsValidUTF8(name))
+			if (name.size() > MaxNameLength || !Unicode::IsValidUTF8(name))
 				ScriptRaise(L, "{} must be valid UTF-8 of at most {} bytes", what, MaxNameLength);
 			return std::string(name);
 		}

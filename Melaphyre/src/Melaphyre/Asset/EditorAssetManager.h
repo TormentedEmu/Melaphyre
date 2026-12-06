@@ -85,6 +85,10 @@ namespace Melaphyre {
 		std::vector<AssetHandle> GetDependents(AssetHandle handle) const;
 		// Writes AssetRegistry.yaml for an exported game (atomically).
 		Result<void> WriteRegistry(const std::filesystem::path& file) const;
+		// The encoded import artifact of a registered asset, from the import cache or a fresh import: the
+		// cooked data an export ships (Docs/Design/AssetPipeline.md §5.4). Fails for assets whose importer
+		// or type cannot be cached, and for imports that report errors.
+		Result<std::vector<uint8_t>> CookAsset(AssetHandle handle);
 
 		// "Assets/" (the asset directory's project-relative path with a trailing '/').
 		const std::string& GetAssetPathPrefix() const { return m_AssetPrefix; }

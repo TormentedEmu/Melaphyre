@@ -14,6 +14,7 @@
 #include "Melaphyre/Asset/Importers/TextureImporter.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 namespace Melaphyre {
 
@@ -100,7 +101,7 @@ namespace Melaphyre {
 
 	Result<ScopedBuffer> ImportContext::ReadRecorded(const std::filesystem::path& path, std::vector<ImportFileRecord>& records)
 	{
-		Result<ScopedBuffer> bytes = FileSystem::ReadBinary(path);
+		Result<ScopedBuffer> bytes = VirtualFileSystem::ReadBinary(path);
 		if (bytes.IsError())
 			return Error(bytes.GetError());
 		ImportFileRecord record;

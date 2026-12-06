@@ -181,6 +181,9 @@ namespace Melaphyre {
 		// Hooks for the editor manager.
 		virtual void OnImported(const AssetRecord& record, const ImportContext& context);
 		virtual Result<AssetHandle> ResolveUnregisteredPath(std::string_view path) const;
+		// Exported games: the asset's cooked artifact (Docs/Design/AssetPipeline.md §5.4), or nullptr to
+		// import it from its source.
+		virtual Ref<Asset> LoadCookedAsset(AssetHandle handle, const AssetImporter& importer, ImportContext& context, AssetType type);
 
 		// Loaded-asset bookkeeping for derived managers.
 		void SetAssetState(AssetHandle handle, AssetState state);

@@ -322,6 +322,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   remembers file hashes by size and modification time within one frame only.
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,
   WebP, Draco and meshopt glTF data and morph targets in glTF are not supported (ignored or reported).
+- Assets: exported games carry one archive (no splitting into several archives or patches, no streaming
+  installs); archive entries above 2 GiB are refused; compressed entries are inflated whole (only stored
+  entries stream in place); Lua scripts, scenes, materials and audio ship as sources (not cooked).
 - Assets: texture compression is opt-in per texture or model (no project-wide default or per-platform
   override like Unity's); one texture encodes on one thread; no BC6H for HDR data, no BC1/BC3 for older
   GPUs and no ASTC/ETC for mobile; 16-bit sources lose their extra precision when compressed.

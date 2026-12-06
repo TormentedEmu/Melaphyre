@@ -504,6 +504,25 @@ namespace Melaphyre {
 		return m_Registry.SaveToFile(file);
 	}
 
+	Result<std::vector<uint8_t>> EditorAssetManager::CookAsset(AssetHandle handle)
+	{
+		const AssetRecord* found = m_Registry.FindOwner(handle);
+		if (!found)
+			return Error("asset {} is not registered", handle);
+		const AssetRecord record = *found;
+		const SubAssetEntry* entry = record.Handle == handle ? nullptr : record.FindSubAsset(handle);
+		const AssetType type = entry ? entry->Type : record.Type;
+		const AssetImporter* importer = AssetImporterRegistry::FindForFile(record.Path, record.Type);
+		if (!importer)
+			return Error("'{}': no importer is registered for {} assets", record.Path, AssetTypeToString(record.Type));
+		ImportContext context = MakeImportContext(record, *importer, entry ? std::string_view(entry->Key) : std::string_view());
+		FileHashMemo hashes;
+		Result<ImportArtifact> artifact = ImportPipeline::Cook(*importer, context, type, GetArtifactCache(), hashes);
+		if (artifact.IsError())
+			return Error("'{}{}{}': {}", record.Path, entry ? "#" : "", entry ? entry->Key : std::string(), artifact.GetError());
+		return ImportArtifactFormat::Encode(*artifact);
+	}
+
 	void EditorAssetManager::OnImported(const AssetRecord& record, const ImportContext& context)
 	{
 		std::vector<std::string> dependencies;

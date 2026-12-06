@@ -44,10 +44,11 @@ namespace Melaphyre {
 		bool Verify = true;
 		uint32_t VerifyFrames = 120; // 1 to GameExporter::MaxVerifyFrames
 		std::chrono::seconds VerifyTimeout = std::chrono::seconds(300);
-		// The project's open asset database (the editor's): its registry is written as is. Null: the
-		// exporter scans the project with an asset database of its own (asset importers must be
-		// registered: Engine::Initialize).
-		const EditorAssetManager* Assets = nullptr;
+		// The project's open asset database (the editor's): its registry is written as is and its import
+		// cache provides the cooked artifacts (assets missing from it are imported). Null: the exporter scans
+		// the project with an asset database of its own (asset importers must be registered:
+		// Engine::Initialize).
+		EditorAssetManager* Assets = nullptr;
 		// Polled between steps and files; returning true stops the export (ExportErrorKind::Cancelled).
 		std::function<bool()> IsCancelled;
 		// Called when a step starts: its name and the fraction of the export done (0 to 1).
@@ -95,6 +96,10 @@ namespace Melaphyre {
 		uint64_t SizeBytes = 0;
 		uint64_t FileCount = 0;
 		double DurationSeconds = 0.0;
+		// Game/Assets.mpak: the files it holds, the cooked assets, and its size.
+		uint64_t ArchivedFiles = 0;
+		uint64_t CookedAssets = 0;
+		uint64_t ArchiveBytes = 0;
 		std::vector<std::string> Plugins; // built and shipped C# plugins
 		// Empty when ExportOptions::Verify is off. A failed verification is part of a successful export:
 		// callers report it (build.export: BuildVerificationFailed with the exit code and the log).
@@ -138,8 +143,9 @@ namespace Melaphyre {
 	//   ├─ Resources/                  engine resources (never Resources/Editor)
 	//   ├─ DotNet/                     Melaphyre.ScriptCore + runtime config (only with plugins)
 	//   ├─ Game/<Name>.mproj           the project file
-	//   ├─ Game/AssetRegistry.yaml     every .meta file's content (atomic write)
-	//   ├─ Game/Assets/...             every file under the asset folder (not the .meta files)
+	//   ├─ Game/Assets.mpak            package archive: AssetRegistry.yaml, Cooked/<handle>.mpa (import
+	//   │                              artifacts), and the asset folder's files (no .meta files, no sources
+	//   │                              of fully cooked files); Docs/Design/AssetPipeline.md §5
 	//   ├─ Game/Library/Plugins/<P>/   C# plugins, built from source (Release)
 	//   └─ .melaphyre-export           the marker that allows Clean and re-exports
 	//

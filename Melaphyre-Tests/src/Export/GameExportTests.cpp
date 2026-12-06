@@ -7,6 +7,8 @@
 #include "Export/ExportJson.h"
 #include "Export/GameExporter.h"
 #include "Melaphyre/Asset/AssetRegistry.h"
+#include "Melaphyre/Core/PackageArchive.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
@@ -299,7 +301,7 @@ TEST_SUITE("Export")
 		Result<ExportReport> report = GameExporter::Export(*LoadProject(project), options, &failure);
 		REQUIRE_MESSAGE(report.IsOk(), (report.IsOk() ? std::string() : report.GetError()));
 		CHECK(failure.Kind == ExportErrorKind::None);
-		CHECK(steps == std::vector<std::string>{ "validate", "prepare", "runtime", "resources", "project", "assets", "registry", "plugins", "verify" });
+		CHECK(steps == std::vector<std::string>{ "validate", "prepare", "runtime", "resources", "project", "assets", "plugins", "verify" });
 
 		CHECK(report->Executable == target / GameExporter::GetExecutableName("Space Rocks"));
 		CHECK(std::filesystem::file_size(report->Executable) == std::filesystem::file_size(GetRuntimeExecutable()));
@@ -322,10 +324,25 @@ TEST_SUITE("Export")
 		CHECK(has("libhelper.so"));
 #endif
 		CHECK(has("Game/Game.mproj"));
-		CHECK(has("Game/AssetRegistry.yaml"));
-		CHECK(has("Game/Assets/Scenes/Main.scene"));
-		CHECK(has("Game/Assets/Scripts/Check.lua"));
-		CHECK(has("Game/Assets/Materials/Red.mat"));
+		// The assets travel in one archive (Docs/Design/AssetPipeline.md §5.1), not as loose files.
+		CHECK(has("Game/Assets.mpak"));
+		CHECK_FALSE(has("Game/AssetRegistry.yaml"));
+		CHECK_FALSE(has("Game/Assets/Scenes/Main.scene"));
+		Result<Ref<PackageArchive>> archive = PackageArchive::Open(target / "Game" / "Assets.mpak");
+		REQUIRE(archive.IsOk());
+		for (std::string_view entry : { "AssetRegistry.yaml", "Assets/Scenes/Main.scene", "Assets/Scripts/Check.lua", "Assets/Materials/Red.mat" })
+		{
+			INFO(entry);
+			CHECK((*archive)->Find(entry) != nullptr);
+		}
+		for (const PackageEntry& entry : (*archive)->GetEntries())
+		{
+			INFO(entry.Path);
+			CHECK_FALSE(entry.Path.ends_with(".meta"));
+			CHECK((*archive)->Read(entry).IsOk());
+		}
+		CHECK(report->ArchivedFiles == (*archive)->GetEntries().size() - 1 - report->CookedAssets);
+		CHECK(report->ArchiveBytes > 0);
 		CHECK_FALSE(has("DotNet/Melaphyre.ScriptCore.dll"));
 		for (const std::filesystem::path& file : files)
 		{
@@ -336,7 +353,9 @@ TEST_SUITE("Export")
 		CHECK(report->SizeBytes > 0);
 
 		// The registry lists the assets by path (the runtime reads it instead of .meta files).
+		VirtualFileSystem::Mount(target / "Game", *archive);
 		Result<AssetRegistry> registry = AssetRegistry::LoadFromFile(target / "Game" / "AssetRegistry.yaml");
+		VirtualFileSystem::Unmount(target / "Game");
 		REQUIRE(registry.IsOk());
 		for (std::string_view path : { "Assets/Scenes/Main.scene", "Assets/Scripts/Check.lua", "Assets/Scripts/Helper.lua", "Assets/Materials/Red.mat" })
 		{
@@ -366,7 +385,11 @@ TEST_SUITE("Export")
 		ExportOptions options = FakeBuildOptions(build, output / "Build");
 		options.Assets = &assets;
 		REQUIRE(GameExporter::Export(*loaded, options).IsOk());
-		Result<AssetRegistry> registry = AssetRegistry::LoadFromFile(output / "Build" / "Game" / "AssetRegistry.yaml");
+		Result<Ref<PackageArchive>> archive = PackageArchive::Open(output / "Build" / "Game" / "Assets.mpak");
+		REQUIRE(archive.IsOk());
+		Result<ScopedBuffer> text = (*archive)->Read(*(*archive)->Find("AssetRegistry.yaml"));
+		REQUIRE(text.IsOk());
+		Result<AssetRegistry> registry = AssetRegistry::Deserialize(std::string_view(reinterpret_cast<const char*>(text->Data()), static_cast<size_t>(text->Size())));
 		REQUIRE(registry.IsOk());
 		CHECK(registry->GetRecordCount() == assets.GetRegistry().GetRecordCount());
 		CHECK(registry->FindByExactPath("Assets/Materials/Red.mat") != nullptr);
@@ -459,19 +482,23 @@ TEST_SUITE("Export")
 		const std::filesystem::path target = output / "Build";
 
 		REQUIRE(GameExporter::Export(*loaded, FakeBuildOptions(build, target)).IsOk());
-		const std::filesystem::path stale = target / "Game" / "Assets" / "Old.lua";
+		const std::filesystem::path stale = target / "Game" / "Old.lua";
 		REQUIRE(FileSystem::WriteText(stale, "return {}").IsOk());
 
 		project.Write("Assets/Scripts/New.lua", "return {}\n");
 		REQUIRE(GameExporter::Export(*loaded, FakeBuildOptions(build, target)).IsOk());
-		CHECK(FileSystem::Exists(target / "Game" / "Assets" / "Scripts" / "New.lua"));
+		const auto archived = [&](std::string_view entry) {
+			Result<Ref<PackageArchive>> archive = PackageArchive::Open(target / "Game" / "Assets.mpak");
+			return archive.IsOk() && (*archive)->Find(entry) != nullptr;
+		};
+		CHECK(archived("Assets/Scripts/New.lua"));
 		CHECK(FileSystem::Exists(stale));
 
 		ExportOptions clean = FakeBuildOptions(build, target);
 		clean.Clean = true;
 		REQUIRE(GameExporter::Export(*loaded, clean).IsOk());
 		CHECK_FALSE(FileSystem::Exists(stale));
-		CHECK(FileSystem::Exists(target / "Game" / "Assets" / "Scripts" / "New.lua"));
+		CHECK(archived("Assets/Scripts/New.lua"));
 		CHECK(FileSystem::Exists(target / GameExporter::MarkerFileName));
 	}
 

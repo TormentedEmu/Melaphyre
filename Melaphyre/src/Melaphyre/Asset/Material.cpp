@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -316,7 +317,7 @@ namespace Melaphyre {
 
 	Result<MaterialProperties> MaterialSerializer::LoadFromFile(const std::filesystem::path& path, const IAssetReferenceResolver* resolver, std::vector<std::string>* warnings)
 	{
-		Result<std::string> text = FileSystem::ReadText(path);
+		Result<std::string> text = VirtualFileSystem::ReadText(path);
 		if (text.IsError())
 			return Error(text.GetError());
 		Result<MaterialProperties> properties = Deserialize(*text, resolver, warnings);

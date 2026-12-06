@@ -373,7 +373,11 @@ namespace Melaphyre {
 			return Error("'{}': no importer is registered for {} assets", label, AssetTypeToString(record.Type));
 
 		ImportContext context = MakeImportContext(record, *importer, key);
-		Result<Ref<Asset>> result = ImportPipeline::Run(*importer, context, expectedType, m_ArtifactCache.get(), m_FileHashes);
+		Result<Ref<Asset>> result = Error("not imported");
+		if (Ref<Asset> cooked = LoadCookedAsset(handle, *importer, context, expectedType))
+			result = cooked;
+		else
+			result = ImportPipeline::Run(*importer, context, expectedType, m_ArtifactCache.get(), m_FileHashes);
 		LogImportMessages(context);
 		OnImported(record, context);
 
@@ -438,6 +442,11 @@ namespace Melaphyre {
 
 	void AssetManagerBase::OnImported(const AssetRecord&, const ImportContext&)
 	{
+	}
+
+	Ref<Asset> AssetManagerBase::LoadCookedAsset(AssetHandle, const AssetImporter&, ImportContext&, AssetType)
+	{
+		return nullptr;
 	}
 
 	Result<AssetHandle> AssetManagerBase::ResolveUnregisteredPath(std::string_view path) const

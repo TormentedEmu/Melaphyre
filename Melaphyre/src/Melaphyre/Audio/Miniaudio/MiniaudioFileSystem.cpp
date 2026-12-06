@@ -2,18 +2,18 @@
 #include "MiniaudioFileSystem.h"
 
 #include "Melaphyre/Core/FileSystem.h"
-
-#include <fstream>
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 namespace Melaphyre {
 
 	namespace {
 
-		// The callbacks run inside miniaudio's C code: no exception may leave them.
+		// The callbacks run inside miniaudio's C code: no exception may leave them. Files are opened through
+		// the virtual file system, so streamed clips play from an exported game's archive too.
 
-		std::filebuf* ToFile(ma_vfs_file file)
+		VirtualFile* ToFile(ma_vfs_file file)
 		{
-			return static_cast<std::filebuf*>(file);
+			return static_cast<VirtualFile*>(file);
 		}
 
 		ma_result OnOpen(ma_vfs*, const char* path, ma_uint32 openMode, ma_vfs_file* outFile)
@@ -28,10 +28,10 @@ namespace Melaphyre {
 
 			try
 			{
-				auto file = std::make_unique<std::filebuf>();
-				if (!file->open(FileSystem::FromUTF8(path), std::ios::in | std::ios::binary))
+				Result<Scope<VirtualFile>> file = VirtualFileSystem::Open(FileSystem::FromUTF8(path));
+				if (file.IsError())
 					return MA_DOES_NOT_EXIST;
-				*outFile = file.release(); // owned by miniaudio until OnClose
+				*outFile = file->release(); // owned by miniaudio until OnClose
 				return MA_SUCCESS;
 			}
 			catch (const std::exception& exception)
@@ -53,8 +53,8 @@ namespace Melaphyre {
 		{
 			if (!file)
 				return MA_INVALID_ARGS;
-			std::unique_ptr<std::filebuf> owned(ToFile(file));
-			return owned->close() ? MA_SUCCESS : MA_ERROR;
+			std::unique_ptr<VirtualFile> owned(ToFile(file));
+			return MA_SUCCESS;
 		}
 
 		ma_result OnRead(ma_vfs*, ma_vfs_file file, void* destination, size_t sizeInBytes, size_t* bytesRead)
@@ -63,20 +63,9 @@ namespace Melaphyre {
 				*bytesRead = 0;
 			if (!file || (!destination && sizeInBytes > 0))
 				return MA_INVALID_ARGS;
-
-			size_t total = 0;
-			char* bytes = static_cast<char*>(destination);
-			while (total < sizeInBytes)
-			{
-				// sgetn takes a signed count: read in pieces that fit.
-				const size_t request = std::min<size_t>(sizeInBytes - total, static_cast<size_t>(std::numeric_limits<std::streamsize>::max()));
-				const std::streamsize read = ToFile(file)->sgetn(bytes + total, static_cast<std::streamsize>(request));
-				if (read <= 0)
-					break;
-				total += static_cast<size_t>(read);
-			}
+			const uint64_t total = ToFile(file)->Read(destination, sizeInBytes);
 			if (bytesRead)
-				*bytesRead = total;
+				*bytesRead = static_cast<size_t>(total);
 			return total == 0 && sizeInBytes > 0 ? MA_AT_END : MA_SUCCESS;
 		}
 
@@ -91,23 +80,23 @@ namespace Melaphyre {
 		{
 			if (!file)
 				return MA_INVALID_ARGS;
-			std::ios::seekdir direction = std::ios::beg;
+			VirtualFile& virtualFile = *ToFile(file);
+			int64_t base = 0;
 			if (origin == ma_seek_origin_current)
-				direction = std::ios::cur;
+				base = static_cast<int64_t>(virtualFile.Tell());
 			else if (origin == ma_seek_origin_end)
-				direction = std::ios::end;
-			const std::streampos position = ToFile(file)->pubseekoff(static_cast<std::streamoff>(offset), direction, std::ios::in);
-			return position == std::streampos(std::streamoff(-1)) ? MA_BAD_SEEK : MA_SUCCESS;
+				base = static_cast<int64_t>(virtualFile.GetSize());
+			// Positions before the start or past the end are refused (no overflow: sizes are below 2^62).
+			if ((offset < 0 && -offset > base) || offset > static_cast<int64_t>(virtualFile.GetSize()))
+				return MA_BAD_SEEK;
+			return virtualFile.Seek(static_cast<uint64_t>(base + offset)) ? MA_SUCCESS : MA_BAD_SEEK;
 		}
 
 		ma_result OnTell(ma_vfs*, ma_vfs_file file, ma_int64* cursor)
 		{
 			if (!file || !cursor)
 				return MA_INVALID_ARGS;
-			const std::streampos position = ToFile(file)->pubseekoff(0, std::ios::cur, std::ios::in);
-			if (position == std::streampos(std::streamoff(-1)))
-				return MA_ERROR;
-			*cursor = static_cast<ma_int64>(std::streamoff(position));
+			*cursor = static_cast<ma_int64>(ToFile(file)->Tell());
 			return MA_SUCCESS;
 		}
 
@@ -115,13 +104,7 @@ namespace Melaphyre {
 		{
 			if (!file || !info)
 				return MA_INVALID_ARGS;
-			std::filebuf* buffer = ToFile(file);
-			const std::streampos current = buffer->pubseekoff(0, std::ios::cur, std::ios::in);
-			const std::streampos end = buffer->pubseekoff(0, std::ios::end, std::ios::in);
-			const std::streampos invalid = std::streampos(std::streamoff(-1));
-			if (current == invalid || end == invalid || buffer->pubseekpos(current, std::ios::in) == invalid)
-				return MA_ERROR;
-			info->sizeInBytes = static_cast<ma_uint64>(std::streamoff(end));
+			info->sizeInBytes = static_cast<ma_uint64>(ToFile(file)->GetSize());
 			return MA_SUCCESS;
 		}
 

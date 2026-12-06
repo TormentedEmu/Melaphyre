@@ -32,6 +32,24 @@ namespace Melaphyre {
 
 	}
 
+	namespace {
+
+		// Whether every file an artifact lists still has the size and hash it had.
+		std::function<bool(const std::vector<ArtifactDependency>&)> MakeDependencyCheck(const ImportContext& context, FileHashMemo& hashes)
+		{
+			return [&context, &hashes](const std::vector<ArtifactDependency>& dependencies) {
+				for (const ArtifactDependency& dependency : dependencies)
+				{
+					const std::optional<FileHashMemo::Digest> current = hashes.Get(AssetPath::ToAbsolute(context.ProjectDirectory, dependency.Path));
+					if (!current || current->Size != dependency.Size || current->Hash != dependency.Hash)
+						return false;
+				}
+				return true;
+			};
+		}
+
+	}
+
 	std::optional<FileHashMemo::Digest> FileHashMemo::Get(const std::filesystem::path& path)
 	{
 		std::error_code error;
@@ -94,17 +112,7 @@ namespace Melaphyre {
 
 		const std::string keyText = BuildKeyText(BuildKeyIdentity(importer, context, expectedType), source->Size, source->Hash);
 		const uint64_t key = Hash::XXH3(keyText);
-		const auto dependenciesCurrent = [&](const std::vector<ArtifactDependency>& dependencies) {
-			for (const ArtifactDependency& dependency : dependencies)
-			{
-				const std::optional<FileHashMemo::Digest> current = hashes.Get(AssetPath::ToAbsolute(context.ProjectDirectory, dependency.Path));
-				if (!current || current->Size != dependency.Size || current->Hash != dependency.Hash)
-					return false;
-			}
-			return true;
-		};
-
-		if (std::optional<ImportArtifact> artifact = cache->Load(key, keyText, expectedType, dependenciesCurrent))
+		if (std::optional<ImportArtifact> artifact = cache->Load(key, keyText, expectedType, MakeDependencyCheck(context, hashes)))
 		{
 			context.Messages.insert(context.Messages.end(), artifact->Messages.begin(), artifact->Messages.end());
 			context.FilesRead.push_back({ context.SourcePath.lexically_normal(), source->Size, source->Hash });
@@ -135,6 +143,46 @@ namespace Melaphyre {
 		artifact.Messages.assign(context.Messages.begin() + static_cast<std::ptrdiff_t>(firstMessage), context.Messages.end());
 		cache->Store(key, artifact);
 		return imported;
+	}
+
+	Result<ImportArtifact> ImportPipeline::Cook(const AssetImporter& importer, ImportContext& context, AssetType type, ImportArtifactCache* cache, FileHashMemo& hashes)
+	{
+		MP_PROFILE_FUNCTION();
+
+		if (!IsCacheable(importer, type))
+			return Error("{} assets of the {} importer cannot be cooked", AssetTypeToString(type), importer.GetName());
+		const std::optional<FileHashMemo::Digest> source = hashes.Get(context.SourcePath);
+		if (!source)
+			return Error("cannot read '{}'", FileSystem::ToUTF8(context.SourcePath));
+		const std::string keyText = BuildKeyText(BuildKeyIdentity(importer, context, type), source->Size, source->Hash);
+		const uint64_t key = Hash::XXH3(keyText);
+		if (cache)
+		{
+			if (std::optional<ImportArtifact> artifact = cache->Load(key, keyText, type, MakeDependencyCheck(context, hashes)))
+				return std::move(*artifact);
+		}
+
+		const size_t firstMessage = context.Messages.size();
+		Result<Ref<Asset>> imported = importer.RunImport(context);
+		if (imported.IsError())
+			return Error(imported.GetError());
+		if (!*imported || (*imported)->GetAssetType() != type)
+			return Error("the {} importer produced no {}", importer.GetName(), AssetTypeToString(type));
+		if (context.HasErrors())
+			return Error("the import reported errors (see the log)");
+
+		ImportArtifact artifact;
+		artifact.KeyText = keyText;
+		artifact.Object = *imported;
+		artifact.Messages.assign(context.Messages.begin() + static_cast<std::ptrdiff_t>(firstMessage), context.Messages.end());
+		// The editor's cache keeps it too when its dependencies can be checked later.
+		if (std::optional<std::vector<ArtifactDependency>> dependencies = CollectDependencies(context))
+		{
+			artifact.Dependencies = std::move(*dependencies);
+			if (cache)
+				cache->Store(key, artifact);
+		}
+		return artifact;
 	}
 
 }

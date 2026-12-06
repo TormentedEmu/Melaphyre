@@ -672,6 +672,9 @@ changes.
   content, and the stale artifact then hits forever. Importers read through `ImportContext::ReadFile`,
   which hashes exactly the bytes it returns; results whose source hash differs from the key's are not
   stored.
+- **Exported games read assets from `Game/Assets.mpak`, not from loose files**: game-data readers must go
+  through `VirtualFileSystem` (or `ImportContext::ReadFile` in importers); a `FileSystem::ReadText` of an
+  asset path works in the editor and fails only in exports. Tests of export output open the archive.
 - **Two-channel (BC5) normal maps sample B as 0**: a shader that decodes `xyz * 2 - 1` gets Z = -1 and
   lights the surface from behind. `ForwardPBR.hlsl` rebuilds Z from X and Y for every normal map; new
   shaders that read normal maps must do the same.

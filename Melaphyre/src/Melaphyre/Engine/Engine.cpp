@@ -31,6 +31,8 @@
 #include "Melaphyre/Scripting/ScriptSystem.h"
 #include "Melaphyre/UI/UIMethods.h"
 #include "Melaphyre/UI/UISystem.h"
+#include "Melaphyre/Core/PackageArchive.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 namespace Melaphyre {
 
@@ -156,7 +158,7 @@ namespace Melaphyre {
 		{
 			if (s_Specification.Assets != AssetDatabaseMode::Auto)
 				return s_Specification.Assets;
-			return FileSystem::Exists(projectDirectory / RuntimeAssetManager::RegistryFileName) ? AssetDatabaseMode::Runtime : AssetDatabaseMode::Editor;
+			return VirtualFileSystem::Exists(projectDirectory / RuntimeAssetManager::RegistryFileName) ? AssetDatabaseMode::Runtime : AssetDatabaseMode::Editor;
 		}
 
 		// Every layer that owned GPU resources has been detached (the engine layer detaches last).
@@ -267,6 +269,7 @@ namespace Melaphyre {
 		// may outlive this function in other owners' hands).
 		AssetManager::GetActive().SetImportThreads(0);
 		AssetManager::SetActive(nullptr);
+		VirtualFileSystem::UnmountAll();
 		ScriptEngine::SetAssetProvider(nullptr);
 		s_ScriptAssets.reset();
 		ScriptEngine::Shutdown();
@@ -321,6 +324,16 @@ namespace Melaphyre {
 		ScriptEngine::ApplyProjectSettings(project->GetSettings().Scripting);
 
 		const std::filesystem::path directory = project->GetProjectDirectory();
+		// An exported game's assets live in its archive (Docs/Design/AssetPipeline.md §5); the editor's
+		// projects have none and read loose files.
+		VirtualFileSystem::UnmountAll();
+		if (const std::filesystem::path archive = directory / RuntimeAssetManager::ArchiveFileName; FileSystem::Exists(archive))
+		{
+			Result<Ref<PackageArchive>> opened = PackageArchive::Open(archive);
+			if (opened.IsError())
+				return Error(opened.GetError());
+			VirtualFileSystem::Mount(directory, *opened);
+		}
 		if (ResolveAssetMode(directory) == AssetDatabaseMode::Runtime)
 		{
 			Result<Ref<RuntimeAssetManager>> manager = RuntimeAssetManager::Open(directory);

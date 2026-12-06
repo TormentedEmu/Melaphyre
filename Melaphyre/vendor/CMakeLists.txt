@@ -279,6 +279,10 @@ add_library(xxhash STATIC "${MP_VENDOR_DIR}/Implementation/XxhashImplementation.
 target_include_directories(xxhash PUBLIC "${MP_VENDOR_DIR}/xxhash")
 mp_configure_vendor_target(xxhash)
 
+# --- zstd: package archive compression ------------------------------------------------------------
+# Its own directory: optimized in every configuration (see zstd/CMakeLists.txt).
+add_subdirectory(zstd)
+
 # --- bc7enc_rdo: BC7/BC5/BC4 texture compression -----------------------------------------------------
 # Its own directory: the target is optimized in every configuration (see bc7enc_rdo/CMakeLists.txt).
 add_subdirectory(bc7enc_rdo)

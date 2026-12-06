@@ -5,6 +5,7 @@
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Asset/Importers/GltfAccessors.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 #include <cgltf.h>
 
@@ -52,7 +53,7 @@ namespace Melaphyre {
 			if (bytes.IsError())
 			{
 				context.Error = bytes.GetError();
-				return FileSystem::Exists(filePath) ? cgltf_result_io_error : cgltf_result_file_not_found;
+				return VirtualFileSystem::Exists(filePath) ? cgltf_result_io_error : cgltf_result_file_not_found;
 			}
 			const size_t wanted = *size != 0 ? static_cast<size_t>(*size) : static_cast<size_t>(bytes->Size());
 			if (bytes->Size() < wanted)

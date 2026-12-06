@@ -440,6 +440,12 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   blocks with a CPU-made mip chain (`TextureSpecification::MipLevels`); `ReadWrite` textures stay
   uncompressed. The renderer uploads the blocks, or decodes them to RGBA8 when the GPU has no BC
   support; `ForwardPBR.hlsl` rebuilds normal-map Z from X and Y.
+- **Archives and the virtual file system** (`Core/PackageArchive`, `Core/VirtualFileSystem`,
+  `Design/AssetPipeline.md` §5): exported games carry `Game/Assets.mpak`; every reader of game data
+  (importers through `ImportContext::ReadFile`, the registry, scenes, materials, controllers, scripts,
+  audio including streams) goes through `VirtualFileSystem`, which serves mounted archives and falls back
+  to disk. The runtime manager loads `Cooked/<handle>.mpa` artifacts before importing sources
+  (`LoadCookedAsset`). Archives are untrusted input: ranges, sizes, paths and checksums are checked.
 - **Background imports** (`AssetImportQueue`, `Design/AssetPipeline.md` §3): with import threads (the
   windowed editor: `EngineSpecification::AssetImportThreads`), `RequestAsset` queues importers that
   `SupportsBackgroundImport()` on workers (one self-contained job per file and frame, a bounded queue
@@ -1035,8 +1041,9 @@ the tests share it; the UI only runs in the windowed editor.
 
 ### 4.16 Runtime and export (`Melaphyre-Runtime`, `Melaphyre-Editor/src/Export`)
 
-- `Melaphyre-Runtime` loads `<exe dir>/Game/` (the single `.mproj`, `AssetRegistry.yaml` →
-  `RuntimeAssetManager`, assets, prebuilt plugins in `Game/Library/Plugins`), or with
+- `Melaphyre-Runtime` loads `<exe dir>/Game/` (the single `.mproj`, `Assets.mpak` mounted in the
+  `VirtualFileSystem` with `AssetRegistry.yaml` → `RuntimeAssetManager`, cooked artifacts and asset files,
+  prebuilt plugins in `Game/Library/Plugins`), or with
   `--project <.mproj or folder>` a source project (editor asset mode, plugins built from source:
   development runs and the FeatureTest). It opens the window from `PlayerSettings` (title, size,
   fullscreen, resizable, VSync), loads `StartScene` (`--scene <path>` overrides it), starts it and
@@ -1099,9 +1106,11 @@ the tests share it; the UI only runs in the windowed editor.
   missing, empty or a previous export), prepare (write the `.melaphyre-export` marker first; `Clean`
   empties only marked folders), copy the runtime of the chosen configuration's build
   (`FindRuntimeDirectory`: `bin/<Configuration>/`) renamed to the game name (a safe file name) plus
-  its shared libraries, `Resources/` without `Resources/Editor`, the project file and every file of
-  the asset folder except `.meta` files into `Game/`, write `Game/AssetRegistry.yaml` atomically
-  (from the editor's open `EditorAssetManager`, else a scan of its own), build every C# plugin
+  its shared libraries, `Resources/` without `Resources/Editor`, the project file into `Game/`, write
+  `Game/Assets.mpak` (`Design/AssetPipeline.md` §5: the registry from the editor's open
+  `EditorAssetManager`, else a scan of its own; `Cooked/<handle>.mpa` artifacts through
+  `EditorAssetManager::CookAsset`; every file of the asset folder except `.meta` files and the sources
+  of fully cooked files; zstd per entry, checksums, a table of contents), build every C# plugin
   (Release, intermediates in a temporary folder) into `Game/Library/Plugins/<Name>/` and copy
   `DotNet/` (ScriptCore, runtime config, deps) when there are plugins, then verify by running the
   game headless for `VerifyFrames` frames. Validation first refuses (BuildFailed, nothing written) a

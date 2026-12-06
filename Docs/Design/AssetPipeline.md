@@ -1,6 +1,6 @@
 # Asset pipeline: import cache, background imports, texture compression, archives, FBX
 
-Status: stages 1–3 implemented; stages 4–5 designed (each lands with its own commit). Extends [Assets.md](Assets.md) (handles, `.meta` files,
+Status: stages 1–4 implemented; stage 5 designed (each lands with its own commit). Extends [Assets.md](Assets.md) (handles, `.meta` files,
 importers, hot reload) and [Architecture §4.7](../Architecture.md#47-assets-melaphyreasset). Each stage
 below is one commit with its tests; §8 lists the measurements and §9 the limits.
 
@@ -273,9 +273,11 @@ are kept.
 | TOC | entry count u32; per entry: path (u16 length + UTF-8), offset u64, stored size u64, size u64, compression u8, XXH3-64 of the uncompressed bytes |
 | Footer (24 bytes) | XXH3-64 of the TOC, total file size u64, end marker `MPAKEND\0` |
 
-Paths are relative, `/`-separated, unique, without `.`/`..` segments or a leading `/`. Entries are
-sorted by path (binary search). Compression per entry: `None` or `Zstd` (level 19 at export);
-already-compressed formats (PNG, JPEG, Ogg, MP3, FLAC) and files that do not shrink by 5 % are stored.
+Paths are relative, `/`-separated, unique, without `.`/`..` segments, backslashes, colons or a leading
+`/`. Entries are sorted by path (binary search). Compression per entry: `None` or `Zstd` (level 9 at
+export: about 50 MB/s to compress and 1.5 GB/s to decompress per core; higher levels gain little on game
+data and slow exports down); already-compressed formats (PNG, JPEG, Ogg, MP3, FLAC, GLB, artifacts of
+compressed textures) are stored as they are, and files that do not shrink by 5 % are stored too.
 
 **zstd** (Meta; BSD) is the compressor: decompression at ~1.5 GB/s per core, ratios near LZMA at high
 levels, a stable frame format with the content size in the header, and the standard choice for game
@@ -291,18 +293,25 @@ asset (or to start, for a broken TOC), never crashes. Fuzz-style tests flip and 
 ### 5.3 The virtual file system
 
 `VirtualFileSystem` (Core) mounts archives at a directory: a read of `<root>/<entry>` is served from
-the archive, anything else from disk. Every reader of game data goes through it: importers
+the archive, anything else from disk. `Engine::OpenProjectAssets` mounts `<project>/Assets.mpak` when it
+exists (the runtime finds the game by it) and the asset mode becomes Runtime when the registry is found
+through the mounts. Every reader of game data goes through it: importers
 (`ImportContext::ReadFile`), the asset registry, scenes, prefabs, materials, animator controllers,
 Lua scripts and audio (miniaudio's VFS callbacks read stored entries in place, so streaming works;
-compressed entries are inflated to memory). Mounts are guarded by a shared mutex (workers and
-miniaudio's threads read through it). The editor mounts nothing: loose files.
+compressed entries are inflated to memory; loose files stream from disk). Mounts are guarded by a shared
+mutex (workers and miniaudio's threads read through it). The editor mounts nothing: loose files.
 
 ### 5.4 Cooked artifacts in games
 
-The runtime manager looks up `Cooked/<handle>.mpa` before importing; the artifact's key text must name
-the same handle, type, importer and format version (the export and the game have the same build
-identity), and the checksum must hold. The exporter fills `Cooked/` from the editor's import cache,
-importing what is missing; a cook failure keeps the source in the archive instead.
+The runtime manager looks up `Cooked/<handle>.mpa` before importing; the artifact's key text must start
+with the identity the game computes from its registry (format version, platform, importer and version,
+handle, type, normalized settings, sub-asset table: the export and the game have the same build
+identity), and the checksum must hold. A stale or damaged artifact is a warning and the shipped source is
+imported instead. The exporter fills `Cooked/` through `EditorAssetManager::CookAsset` (the import cache,
+importing what is missing); a file whose every asset cooked ships without its source, any cook failure
+keeps the source in the archive (the failure is logged at info level).
+
+Sizes and read times: §8.3.
 
 ---
 
@@ -380,6 +389,20 @@ Every block format is a quarter of RGBA8 (BC4 an eighth): GPU memory and upload 
 In Debug the encoder runs at the same speed (its target is optimized). The GPU tests render the same
 quad with a BC7 emissive map and with its source, and a lit quad with a BC5 normal map and with its
 source: the mean difference is under 1 % and no channel differs by more than 10 %.
+
+### 8.3 Archives (stage 4)
+
+Packed like an export (cooked artifacts, the other files, zstd level 9), then opened and every entry read
+and checked. `Melaphyre-Tests --no-skip --test-case="Cooked assets: archive size and read benchmark"`.
+
+| Project | Loose `Assets/` | `Assets.mpak` | Entries (cooked) | Unpacked | Open + read all |
+|---------|-----------------|---------------|------------------|----------|-----------------|
+| `AnimationDemo` | 14.68 MiB | 5.78 MiB | 117 (97) | 19.83 MiB | 0.035 s |
+| `Prismfall` | 1.97 MiB | 1.55 MiB | 38 (1) | 4.43 MiB | 0.016 s |
+| `FeatureTest` | 0.16 MiB | 0.06 MiB | 46 (13) | 0.17 MiB | 0.009 s |
+
+The GLB sources of `AnimationDemo` are replaced by their cooked meshes, skeletons and clips, which zstd
+packs to 40 % of the sources; a game then decodes no glTF, PNG or HDR at all.
 
 ## 9. Limits and known gaps
 

@@ -272,8 +272,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   or delta compression (every client gets every networked entity); host names resolve synchronously in
   `Connect`; at most 1,024 clients. C# message data is JSON whose entities are ID strings, not
   translated between peers. `network.launchClient` runs the project from source without C# plugins.
-  The editor has no network panel (commands and Project Settings only). Verified on Windows and Linux
-  (WSL); not on macOS.
+  The editor has no network panel (commands and Project Settings only). Tested on Windows and Linux
+  (WSL 2); macOS only through CI.
 - Linux: builds and passes every suite on Ubuntu 26.04 under WSL 2 (GCC 15 Debug and Release, Clang 21
   Debug) and on GitHub's Ubuntu 24.04 runners (GCC 13 Debug, `linux.yml`): GPU suites on Mesa's
   lavapipe, shaders compiled by Microsoft's Linux `dxc` release. Not verified there: a hardware Vulkan

@@ -1,0 +1,46 @@
+FileVersion: 2
+Prefab: Coin
+Entities:
+  - Entity: 6117869916156093660
+    EntityInfo:
+      Name: Coin
+      Tag: Coin
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [13822752140425552354]
+    Transform:
+      Translation: [0, 0.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 4885145574081155177
+          Enabled: true
+          Properties:
+            {}
+    NetworkIdentity:
+      NetworkId: 0
+      Owner: 0
+      DestroyWithOwner: true
+      ReplicateActive: true
+  - Entity: 13822752140425552354
+    EntityInfo:
+      Name: Coin Mesh
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6117869916156093660
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [90, 0, 0]
+      Scale: [1, 0.12, 1]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [2779266870649616531]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 2

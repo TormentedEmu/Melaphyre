@@ -49,10 +49,11 @@ mp_add_shader_library(
 # device; their per-case entries exclude the suite and, like opt-in (doctest::skip) cases, run no
 # test case, which CTest reports as skipped rather than passed. The C# plugin suite (DotNet) shares
 # one .NET runtime per process the same way ("C# plugin tests", skipped without .NET support). The
-# FeatureTest suite (exporting and running Projects/FeatureTest) has its own entry, "FeatureTest export".
+# FeatureTest suite (exporting and running Projects/FeatureTest) has its own entry, "FeatureTest export",
+# and the SampleGames suite (sample games whose self-test runs two game players) "Sample games: NetArena".
 include(doctest)
 doctest_discover_tests(Melaphyre-Tests
-	EXTRA_ARGS "--test-suite-exclude=GPU*,DotNet*,FeatureTest*"
+	EXTRA_ARGS "--test-suite-exclude=GPU*,DotNet*,FeatureTest*,SampleGames*"
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}"
 	ADD_LABELS 1
 	# No shell metacharacters: the discovery step passes the properties through cmd.exe on Windows.
@@ -92,3 +93,6 @@ add_test(NAME "Sample games: UIDemo"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/UIDemo/UIDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("Sample games: UIDemo" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
+# NetArena's self-test is a dedicated server and a client at once: Melaphyre-Tests runs both on a free port.
+add_test(NAME "Sample games: NetArena" COMMAND Melaphyre-Tests "--test-suite=SampleGames*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("Sample games: NetArena" PROPERTIES LABELS "SampleGames" TIMEOUT 900)

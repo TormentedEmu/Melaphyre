@@ -54,7 +54,7 @@ namespace Melaphyre {
 	public:
 		// The version of every encoding (container body and AssetCodecs); part of every key, so a bump
 		// makes all older artifacts unreachable.
-		static constexpr uint32_t FormatVersion = 1;
+		static constexpr uint32_t FormatVersion = 2;
 		static constexpr uint32_t ContainerVersion = 1;
 		static constexpr uint64_t MaxArtifactSize = 4ull << 30;
 

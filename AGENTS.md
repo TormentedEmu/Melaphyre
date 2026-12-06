@@ -672,6 +672,11 @@ changes.
   content, and the stale artifact then hits forever. Importers read through `ImportContext::ReadFile`,
   which hashes exactly the bytes it returns; results whose source hash differs from the key's are not
   stored.
+- **Two-channel (BC5) normal maps sample B as 0**: a shader that decodes `xyz * 2 - 1` gets Z = -1 and
+  lights the surface from behind. `ForwardPBR.hlsl` rebuilds Z from X and Y for every normal map; new
+  shaders that read normal maps must do the same.
+- **MSVC cannot optimize a target compiled with `/RTC1`** (D8016): an optimized vendored target in Debug
+  (bc7enc_rdo) lives in its own directory whose `CMAKE_CXX_FLAGS_DEBUG` drop `/RTC1`, `/Od` and `/Ob0`.
 - **"Deterministic" is not "in request order" with random keys**: background import requests kept in a
   `std::map` keyed by asset handle were submitted in handle order, so a test that opened its first file's
   gate first waited forever behind the second. Keep requests in an insertion-ordered vector when the order

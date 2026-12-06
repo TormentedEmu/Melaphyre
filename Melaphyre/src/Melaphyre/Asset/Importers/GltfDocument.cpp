@@ -294,12 +294,18 @@ namespace Melaphyre {
 	{
 		const cgltf_data& data = *m_Data;
 		std::vector<int> firstUse(data.textures_count, -1); // -1 unused, 0 linear, 1 sRGB
+		std::vector<int> normalUses(data.textures_count, 0);
+		std::vector<int> otherLinearUses(data.textures_count, 0);
 		m_TextureUsedBothWays.assign(data.textures_count, false);
 
-		const auto use = [&](const cgltf_texture* texture, bool srgb) {
+		const auto use = [&](const cgltf_texture* texture, bool srgb, bool normal = false) {
 			if (!texture)
 				return;
 			const size_t index = cgltf_texture_index(&data, texture);
+			if (normal)
+				normalUses[index]++;
+			else if (!srgb)
+				otherLinearUses[index]++;
 			if (firstUse[index] < 0)
 				firstUse[index] = srgb ? 1 : 0;
 			else if ((firstUse[index] == 1) != srgb)
@@ -316,14 +322,18 @@ namespace Melaphyre {
 			}
 			else if (material.has_pbr_specular_glossiness)
 				use(material.pbr_specular_glossiness.diffuse_texture.texture, true);
-			use(material.normal_texture.texture, false);
+			use(material.normal_texture.texture, false, true);
 			use(material.occlusion_texture.texture, false);
 			use(material.emissive_texture.texture, true);
 		}
 
 		m_TextureSrgb.resize(data.textures_count);
+		m_TextureNormal.resize(data.textures_count);
 		for (size_t t = 0; t < data.textures_count; t++)
+		{
 			m_TextureSrgb[t] = firstUse[t] != 0;
+			m_TextureNormal[t] = normalUses[t] > 0 && otherLinearUses[t] == 0;
+		}
 	}
 
 	std::vector<SubAssetEntry> GltfDocument::BuildSubAssetTable(const GltfSubAssetOptions& options) const

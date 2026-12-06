@@ -279,6 +279,10 @@ add_library(xxhash STATIC "${MP_VENDOR_DIR}/Implementation/XxhashImplementation.
 target_include_directories(xxhash PUBLIC "${MP_VENDOR_DIR}/xxhash")
 mp_configure_vendor_target(xxhash)
 
+# --- bc7enc_rdo: BC7/BC5/BC4 texture compression -----------------------------------------------------
+# Its own directory: the target is optimized in every configuration (see bc7enc_rdo/CMakeLists.txt).
+add_subdirectory(bc7enc_rdo)
+
 # --- ENet: reliable UDP for the networking module ------------------------------------------------
 # Built here rather than through its own CMakeLists.txt, which probes the system with
 # check_function_exists at every configure. unix.c compiles to nothing on Windows and win32.c to

@@ -286,7 +286,10 @@ namespace Melaphyre {
 		Result<DecodedImage> image = ImageDecoding::Decode(bytes->GetSpan());
 		if (image.IsError())
 			return Error(image.GetError());
-		return std::static_pointer_cast<Asset>(ImageDecoding::CreateTexture(*image, TextureImportOptions::FromSettings(context.Settings)));
+		Result<Ref<Texture2D>> texture = ImageDecoding::CreateTexture(*image, TextureImportOptions::FromSettings(context.Settings), context.Cancelled);
+		if (texture.IsError())
+			return Error(texture.GetError());
+		return std::static_pointer_cast<Asset>(*texture);
 	}
 
 }

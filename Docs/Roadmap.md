@@ -321,8 +321,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   clips, scripts, scenes, prefabs, `.mat` and `.controller` files out (cheap or source-backed), and
   remembers file hashes by size and modification time within one frame only.
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,
-  WebP, Draco and meshopt glTF data, BCn texture compression and morph targets in glTF are not supported
-  (ignored or reported).
+  WebP, Draco and meshopt glTF data and morph targets in glTF are not supported (ignored or reported).
+- Assets: texture compression is opt-in per texture or model (no project-wide default or per-platform
+  override like Unity's); one texture encodes on one thread; no BC6H for HDR data, no BC1/BC3 for older
+  GPUs and no ASTC/ETC for mobile; 16-bit sources lose their extra precision when compressed.
 - Particles: CPU simulation on the main thread only (no GPU simulation, no worker threads); unlit, hard-edged
   billboards (no lit or soft particles, no mesh particles, trails/ribbons, collision, sub-emitters, lights,
   external force fields or inherited emitter velocity); start values and rates are constants or random

@@ -78,7 +78,11 @@ float4 MainPS(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0
 	const float3 vertexNormal = normalize(input.Normal + 1e-12) * faceSign;
 	const float3 tangent = normalize(input.Tangent.xyz + 1e-12);
 	const float3 bitangent = cross(vertexNormal, tangent) * input.Tangent.w;
-	float3 tangentNormal = g_NormalMap.Sample(g_NormalSampler, MaterialUV(MaterialSlotNormal, input.UV0, input.UV1)).xyz * 2.0 - 1.0;
+	// X and Y from the map, Z rebuilt from them: two-channel (BC5) normal maps read B as 0, and unit-length
+	// RGB maps give the same Z (Docs/Design/AssetPipeline.md §4.2).
+	float3 tangentNormal;
+	tangentNormal.xy = g_NormalMap.Sample(g_NormalSampler, MaterialUV(MaterialSlotNormal, input.UV0, input.UV1)).xy * 2.0 - 1.0;
+	tangentNormal.z = sqrt(saturate(1.0 - dot(tangentNormal.xy, tangentNormal.xy)));
 	tangentNormal.xy *= g_Material.NormalScale;
 	const float3 N = normalize(tangent * tangentNormal.x + bitangent * tangentNormal.y + vertexNormal * tangentNormal.z + 1e-12);
 

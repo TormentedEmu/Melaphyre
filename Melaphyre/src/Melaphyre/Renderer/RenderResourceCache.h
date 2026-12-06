@@ -22,6 +22,7 @@ namespace Melaphyre {
 	class Font;
 	class RendererContext;
 	class Skeleton;
+	class Texture2D;
 	enum class AssetEvent : uint8_t;
 
 	struct GpuSubmesh
@@ -184,6 +185,9 @@ namespace Melaphyre {
 		bool BuildMesh(AssetHandle handle, GpuMesh& mesh);
 		const TextureEntry* GetTexture(AssetHandle handle);
 		bool BuildTexture(AssetHandle handle, TextureEntry& entry);
+		// A texture whose mip levels are stored (block-compressed textures), uploaded as they are or, when the
+		// GPU cannot sample the block format, decoded to RGBA8 first.
+		bool BuildStoredTexture(AssetHandle handle, Texture2D& texture, TextureEntry& entry);
 		bool BuildMaterial(AssetHandle handle, const MaterialProperties& properties, GpuMaterial& material);
 		bool IsMaterialCurrent(GpuMaterial& material);
 		const GpuMaterial* GetOrBuildMaterial(AssetHandle handle, const MaterialProperties& properties);

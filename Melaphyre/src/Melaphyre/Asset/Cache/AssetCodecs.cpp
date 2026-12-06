@@ -216,6 +216,7 @@ namespace Melaphyre {
 			writer.WriteU32(specification.Height);
 			writer.WriteU8(static_cast<uint8_t>(specification.Format));
 			writer.WriteBool(specification.GenerateMipmaps);
+			writer.WriteU32(specification.MipLevels);
 			writer.WriteU8(static_cast<uint8_t>(specification.Filter));
 			writer.WriteU32(specification.Anisotropy);
 			writer.WriteU8(static_cast<uint8_t>(specification.WrapU));
@@ -223,7 +224,7 @@ namespace Melaphyre {
 			writer.WriteBool(specification.ReadWrite);
 			writer.WriteU32(texture.GetSourceChannels());
 			writer.WriteBool(texture.HasAlpha());
-			const std::span<const uint8_t> pixels = texture.GetPixels();
+			const std::span<const uint8_t> pixels = texture.GetData();
 			writer.WriteU64(pixels.size());
 			writer.WriteBytes(pixels);
 		}
@@ -233,8 +234,9 @@ namespace Melaphyre {
 			TextureSpecification specification;
 			specification.Width = reader.ReadU32();
 			specification.Height = reader.ReadU32();
-			specification.Format = ReadEnum(reader, TextureFormat::R8_UNORM, "texture format");
+			specification.Format = ReadEnum(reader, TextureFormat::BC4_UNORM, "texture format");
 			specification.GenerateMipmaps = reader.ReadBool();
+			specification.MipLevels = reader.ReadU32();
 			specification.Filter = ReadEnum(reader, TextureFilter::Trilinear, "texture filter");
 			specification.Anisotropy = reader.ReadU32();
 			specification.WrapU = ReadEnum(reader, TextureWrap::Mirror, "texture wrap mode");
@@ -250,9 +252,14 @@ namespace Melaphyre {
 				return Error("invalid texture: {}x{} {}", specification.Width, specification.Height, TextureFormatToString(specification.Format));
 			if (specification.Anisotropy < 1 || specification.Anisotropy > 16 || channels < 1 || channels > 4)
 				return Error("invalid texture settings (anisotropy {}, {} channels)", specification.Anisotropy, channels);
-			const uint64_t expected = static_cast<uint64_t>(specification.Width) * specification.Height * GetTextureFormatPixelSize(specification.Format);
+			TextureSpecification full = specification;
+			full.GenerateMipmaps = true;
+			if (specification.MipLevels < 1 || specification.MipLevels > full.GetMipLevelCount())
+				return Error("a {}x{} texture cannot have {} mip levels", specification.Width, specification.Height, specification.MipLevels);
+			const uint64_t expected = GetTextureDataSize(specification);
 			if (size != expected)
-				return Error("a {}x{} {} texture needs {} bytes, the artifact has {}", specification.Width, specification.Height, TextureFormatToString(specification.Format), expected, size);
+				return Error("a {}x{} {} texture with {} levels needs {} bytes, the artifact has {}", specification.Width, specification.Height, TextureFormatToString(specification.Format), specification.MipLevels, expected,
+					size);
 			const std::span<const uint8_t> pixels = reader.ReadBytes(size);
 			if (!reader.IsOk())
 				return Error(reader.GetError());

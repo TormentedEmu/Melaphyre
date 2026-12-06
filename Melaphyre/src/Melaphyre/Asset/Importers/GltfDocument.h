@@ -69,6 +69,9 @@ namespace Melaphyre {
 		std::string GetTextureKey(size_t index, bool srgb) const;
 		// The colour space of each texture's first use (true = sRGB); unused textures are sRGB.
 		const std::vector<bool>& GetTextureColorSpaces() const { return m_TextureSrgb; }
+		// Whether texture `index` is used as a normal map and in no other linear slot (it may then be
+		// compressed to two channels).
+		bool IsNormalMap(size_t index) const { return index < m_TextureNormal.size() && m_TextureNormal[index]; }
 
 		// The nodes a model instantiates: the default scene's (or the first scene's) root nodes, or
 		// every parentless node without scenes.
@@ -91,6 +94,7 @@ namespace Melaphyre {
 		std::filesystem::path m_AllowedRoot;
 		std::vector<ImportFileRecord> m_Files;
 		std::vector<bool> m_TextureSrgb;
+		std::vector<bool> m_TextureNormal;
 		std::vector<bool> m_TextureUsedBothWays;
 		std::vector<const cgltf_node*> m_RootNodes;
 		std::vector<int32_t> m_NodeParents;

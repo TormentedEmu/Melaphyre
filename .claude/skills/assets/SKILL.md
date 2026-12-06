@@ -90,6 +90,14 @@ Design: `Docs/Design/AssetPipeline.md` §2. Code: `Asset/Cache/` (`ImportPipelin
   `EditorAssetManagerSpecification::UseImportCache = false` when a test must watch an importer run.
 - Commands: `asset.cache` (artifacts, bytes, limit, hits/misses/rejected), `asset.clearCache`.
 
+## Texture compression
+
+`Docs/Design/AssetPipeline.md` §4; `Asset/Texture/TextureCompression.*` (vendored bc7enc_rdo, optimized in
+Debug too). `Compression: None | Fast | Normal | High` on textures (glTF: `TextureCompression`) makes
+`ImageDecoding::CreateTexture` build CPU mips and store BC7/BC5/BC4 blocks (`MipLevels > 1`,
+`GetMipData(level)`; `GetPixels()` is level 0). `ReadWrite` textures never compress. Code that reads
+`Texture2D` pixels must check `IsBlockCompressedFormat(format)` (decode with `TextureCompression::Decompress`).
+
 ## Background imports
 
 Design: `Docs/Design/AssetPipeline.md` §3. Code: `Asset/AssetImportQueue.*`, the background part of

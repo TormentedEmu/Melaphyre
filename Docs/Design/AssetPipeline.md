@@ -1,6 +1,6 @@
 # Asset pipeline: import cache, background imports, texture compression, archives, FBX
 
-Status: stages 1–2 implemented; stages 3–5 designed (each lands with its own commit). Extends [Assets.md](Assets.md) (handles, `.meta` files,
+Status: stages 1–3 implemented; stages 4–5 designed (each lands with its own commit). Extends [Assets.md](Assets.md) (handles, `.meta` files,
 importers, hot reload) and [Architecture §4.7](../Architecture.md#47-assets-melaphyreasset). Each stage
 below is one commit with its tests; §8 lists the measurements and §9 the limits.
 
@@ -217,8 +217,16 @@ their pixels).
 | Linear | otherwise | `BC7_UNORM` |
 | Normal | any | `BC5_UNORM` (X, Y; the shader rebuilds Z) |
 
-16-bit sources are reduced to 8 bits before encoding. Quality levels map to bc7enc's uber levels
-(Fast 0, Normal 2, High 4, perceptual for colour) and rgbcx's BC4/BC5 search radius.
+16-bit sources are reduced to 8 bits before encoding. Quality levels map to bc7enc's uber levels and
+partition counts (Fast: uber 0, 16 partitions; Normal: uber 2, 64; High: uber 4, 64; perceptual channel
+weights for sRGB colour, equal weights otherwise) and rgbcx's BC4/BC5 endpoint search radius (1, 3, 5).
+A texture's blocks are encoded on the thread that imports it (an import worker in the editor); the
+encoder checks the job's cancellation flag between block rows.
+
+The normal-map change is in `ForwardPBR.hlsl`: the shader takes X and Y from the map and rebuilds
+`Z = sqrt(1 - X² - Y²)`, so BC5 maps (which sample B as 0) and RGB maps shade alike; for unit-length RGB
+maps the result is the same as before. glTF and FBX normal maps get `Usage: Normal` (and BC5) when the
+texture is used as a normal map and in no other linear slot.
 
 ### 4.3 Mips
 
@@ -353,6 +361,25 @@ The cache pays where an import decodes or computes: PNG and HDR decoding and SDF
 BC7 compression and FBX parsing and baking (§8.2, §8.4) far more. glTF binary buffers already load at
 memory speed, so a GLB's meshes and clips gain nothing; they are cached anyway because exports ship
 artifacts (§5.4) and their cold write is a one-time cost.
+
+### 8.2 Texture compression (stage 3)
+
+Single thread, the whole mip chain; PSNR of level 0 against the source (colour: RGB; normals: X, Y).
+`Melaphyre-Tests --no-skip --test-case="TextureCompression: quality and speed benchmark"`.
+
+| Texture | Format | Quality | PSNR | Encode | Size with mips (RGBA8) |
+|---------|--------|---------|------|--------|------------------------|
+| 1280×720 game screenshot | BC7 sRGB | Fast | 51.45 dB | 0.29 s | 1.17 MiB (4.69 MiB) |
+| | | Normal | 51.77 dB | 1.07 s | |
+| | | High | 51.86 dB | 1.50 s | |
+| 1024×1024 normal map (smooth bumps) | BC5 | Fast | 63.97 dB | 0.17 s | 1.33 MiB (5.33 MiB) |
+| | | Normal | 63.97 dB | 0.72 s | |
+| | | High | 63.97 dB | 1.62 s | |
+
+Every block format is a quarter of RGBA8 (BC4 an eighth): GPU memory and upload bandwidth fall by 4×.
+In Debug the encoder runs at the same speed (its target is optimized). The GPU tests render the same
+quad with a BC7 emissive map and with its source, and a lit quad with a BC5 normal map and with its
+source: the mean difference is under 1 % and no channel differs by more than 10 %.
 
 ## 9. Limits and known gaps
 

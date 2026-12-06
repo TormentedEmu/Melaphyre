@@ -434,6 +434,12 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   (replayed on a hit) and the object (`AssetCodecs`). Artifacts are length-, checksum- and
   structure-checked, deleted when damaged, trimmed least-recently-used above
   `ImportCacheMaxBytes` (4 GiB); `asset.cache`/`asset.clearCache`.
+- **Texture compression** (`Asset/Texture/TextureCompression`, vendored bc7enc_rdo, `Design/AssetPipeline.md`
+  §4): the `Compression` texture setting (`None` by default, `Fast`, `Normal`, `High`; glTF
+  `TextureCompression`) stores BC7 (sRGB colour, linear data), BC5 (normal maps) or BC4 (one channel)
+  blocks with a CPU-made mip chain (`TextureSpecification::MipLevels`); `ReadWrite` textures stay
+  uncompressed. The renderer uploads the blocks, or decodes them to RGBA8 when the GPU has no BC
+  support; `ForwardPBR.hlsl` rebuilds normal-map Z from X and Y.
 - **Background imports** (`AssetImportQueue`, `Design/AssetPipeline.md` §3): with import threads (the
   windowed editor: `EngineSpecification::AssetImportThreads`), `RequestAsset` queues importers that
   `SupportsBackgroundImport()` on workers (one self-contained job per file and frame, a bounded queue

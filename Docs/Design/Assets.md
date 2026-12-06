@@ -1098,8 +1098,8 @@ private:
 
 Generated on the GPU by the renderer at upload (SceneRenderer §11.1): full chain,
 `floor(log2(max(w, h))) + 1` levels, exact box filter including odd dimensions, sRGB-correct
-(hardware decode on read, encode on write). The CPU never stores mips. Mip count is part of the GPU
-texture only.
+(hardware decode on read, encode on write). Uncompressed textures store no mips; block-compressed
+ones store their whole chain, made on the CPU before encoding ([AssetPipeline.md](AssetPipeline.md) §4.3).
 
 ### 12.3 Environment maps (`.hdr`)
 

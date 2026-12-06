@@ -1,13 +1,18 @@
 #include <doctest/doctest.h>
 
 #include "Editor/EditorTestUtils.h"
+#include "Renderer/GpuTestEnvironment.h"
+#include "Thumbnails/ThumbnailCache.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/Importers/AssetImporter.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 
 #include <string>
+#include <string_view>
+#include <vector>
 
 // Shading models and surface shaders through the command layer (Docs/Design/Materials.md §6): what
 // agents use to author shaders and materials. Compiles with dxc, like every build of the engine.
@@ -109,5 +114,38 @@ TEST_SUITE("Editor")
 		CHECK(values["Parameters"]["Progress"] == 0.5);
 		fixture.Call("editor.undo");
 		CHECK(fixture.Call("material.get", Json{ { "material", "Assets/Materials/Dissolve.mat" } })["values"]["Parameters"]["Progress"] == 0.25);
+	}
+}
+
+TEST_SUITE("GPU")
+{
+	TEST_CASE("GPU editor thumbnails: unlit, surface shader and broken shader materials get previews")
+	{
+		Tests::GpuTestScope gpu;
+		REQUIRE(Renderer::IsInitialized());
+		EnsureImporter();
+		Tests::EditorFixture fixture;
+		fixture.Call("asset.write", Json{ { "path", "Assets/Shaders/Dissolve.hlsl" }, { "content", std::string(Dissolve) } });
+		fixture.Call("asset.write", Json{ { "path", "Assets/Shaders/Broken.hlsl" }, { "content", "void Surface(SurfaceInput input, inout SurfaceOutput output) { output.Albedo = Nope; }\n" } });
+		fixture.Call("material.create", Json::parse(R"({"path":"Assets/Materials/Flat.mat","values":{"ShadingModel":"Unlit"}})"));
+		fixture.Call("material.create", Json::parse(R"({"path":"Assets/Materials/Dissolve.mat","values":{"Shader":"Assets/Shaders/Dissolve.hlsl","AlphaMode":"Mask"}})"));
+		fixture.Call("material.create", Json::parse(R"({"path":"Assets/Materials/Broken.mat","values":{"Shader":"Assets/Shaders/Broken.hlsl"}})"));
+
+		ThumbnailCache cache;
+		std::vector<AssetHandle> materials;
+		for (std::string_view path : { "Assets/Materials/Flat.mat", "Assets/Materials/Dissolve.mat", "Assets/Materials/Broken.mat" })
+		{
+			Result<AssetHandle> handle = AssetManager::GetActive().ResolveReference(path);
+			REQUIRE(handle.IsOk());
+			materials.push_back(*handle);
+			cache.Get(*handle);
+		}
+		for (int frame = 0; frame < 10; frame++)
+			cache.Update();
+		for (AssetHandle material : materials)
+		{
+			INFO(static_cast<uint64_t>(material));
+			CHECK(cache.Get(material) != nullptr);
+		}
 	}
 }

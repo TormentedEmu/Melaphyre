@@ -240,7 +240,10 @@ namespace Melaphyre {
 			{
 				if (i > 0)
 					signature += ", ";
-				signature += fmt::format("{}: {}", method.Parameters[i].Name, LuaTypeOfField(method.Parameters[i].Type, ValueType::None, AssetType::None, nullptr));
+				// A parameter without a type (ValueType::None) takes any value, such as a message's data.
+				const MethodParameter& parameter = method.Parameters[i];
+				const std::string type = parameter.Type == ValueType::None ? std::string("any") : LuaTypeOfField(parameter.Type, ValueType::None, AssetType::None, nullptr);
+				signature += fmt::format("{}: {}", parameter.Name, type);
 			}
 			signature += ")";
 			if (method.ReturnType != ValueType::None)

@@ -1285,9 +1285,9 @@ Makes the entity networked: the server spawns it on clients (or binds it when th
 | `destroyWithOwner` | property | `boolean` | The server destroys it when its owner disconnects (else the server takes it over). |
 | `replicateActive` | property | `boolean` | Snapshots carry its active state. |
 | `IsOwner` | method | `NetworkIdentity:IsOwner(): boolean` | Whether this side owns the networked entity (its owner is the local peer; a server owns what no client does). |
-| `SendToServer` | method | `NetworkIdentity:SendToServer(Name: string, Data: nil, Reliable: boolean)` | Clients: sends a message to this entity's scripts on the server (OnNetworkMessage). Only the owner may; Reliable defaults to true. |
-| `SendToClients` | method | `NetworkIdentity:SendToClients(Name: string, Data: nil, Reliable: boolean)` | Servers: sends a message to this entity's scripts on every client (a host's own client too). |
-| `SendToOwner` | method | `NetworkIdentity:SendToOwner(Name: string, Data: nil, Reliable: boolean)` | Servers: sends a message to this entity's scripts on its owner. |
+| `SendToServer` | method | `NetworkIdentity:SendToServer(Name: string, Data: any, Reliable: boolean)` | Clients: sends a message to this entity's scripts on the server (OnNetworkMessage). Only the owner may; Reliable defaults to true. |
+| `SendToClients` | method | `NetworkIdentity:SendToClients(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on every client (a host's own client too). |
+| `SendToOwner` | method | `NetworkIdentity:SendToOwner(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on its owner. |
 | `SetOwner` | method | `NetworkIdentity:SetOwner(Peer: integer)` | Servers: gives the entity to a peer (0 = the server); every client learns it. |
 
 ### NetworkTransform (component)

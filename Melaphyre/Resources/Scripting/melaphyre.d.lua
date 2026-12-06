@@ -1650,19 +1650,19 @@ function NetworkIdentity:IsOwner() end
 
 ---Clients: sends a message to this entity's scripts on the server (OnNetworkMessage). Only the owner may; Reliable defaults to true.
 ---@param Name string
----@param Data nil
+---@param Data any
 ---@param Reliable boolean
 function NetworkIdentity:SendToServer(Name, Data, Reliable) end
 
 ---Servers: sends a message to this entity's scripts on every client (a host's own client too).
 ---@param Name string
----@param Data nil
+---@param Data any
 ---@param Reliable boolean
 function NetworkIdentity:SendToClients(Name, Data, Reliable) end
 
 ---Servers: sends a message to this entity's scripts on its owner.
 ---@param Name string
----@param Data nil
+---@param Data any
 ---@param Reliable boolean
 function NetworkIdentity:SendToOwner(Name, Data, Reliable) end
 

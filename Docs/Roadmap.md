@@ -214,8 +214,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `Melaphyre::Base64` whose `Decode` returned a `std::string`; libc++ mangles both `Decode`s to one
   symbol (MSVC and libstdc++ do not), so on macOS the linker kept the editor's and the engine's
   callers (the Base64 test, glTF data URIs in the editor) read a string as a vector. One `Base64`
-  now lives in `Core` (with the editor's `Encode`), and `Scripts/check_symbols.py` fails Linux and
-  macOS CI on any name defined twice in the libraries (it finds the old duplicate and nothing else).
+  now lives in `Core` (with the editor's `Encode`), and `Scripts/check_symbols.py` fails Linux CI on
+  any name defined twice in the libraries (it finds the old duplicate and nothing else; macOS nm
+  prints weak definitions as T, so it runs on Linux only).
 
 - 2026-12-07 — Particles (`feature/particles`, `Docs/Design/Particles.md`): the `ParticleSystem` component
   through reflection (main settings with random ranges, emission by rate, distance and bursts, point, sphere,

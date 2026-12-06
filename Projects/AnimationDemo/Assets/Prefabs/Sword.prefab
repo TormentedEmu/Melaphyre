@@ -1,0 +1,89 @@
+FileVersion: 2
+Prefab: Sword
+Entities:
+  - Entity: 11615138030429350875
+    EntityInfo:
+      Name: Sword
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [12197829436563144280, 2311053992527838072, 15735272568749535807, 8315224499489250552]
+    Transform:
+      Translation: [-0.03, 0.085, -0.03]
+      Rotation: [90, -0, 90]
+      Scale: [1, 1, 1]
+  - Entity: 12197829436563144280
+    EntityInfo:
+      Name: Blade
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11615138030429350875
+      Children: []
+    Transform:
+      Translation: [0, 0.55, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.055, 0.8, 0.012]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [5776103091078564059]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 2311053992527838072
+    EntityInfo:
+      Name: Guard
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11615138030429350875
+      Children: []
+    Transform:
+      Translation: [0, 0.13, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.24, 0.035, 0.05]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [2465498257643285480]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 15735272568749535807
+    EntityInfo:
+      Name: Grip
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11615138030429350875
+      Children: []
+    Transform:
+      Translation: [0, 0.03, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.07, 0.09, 0.07]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [5878454047609922472]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 8315224499489250552
+    EntityInfo:
+      Name: Pommel
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11615138030429350875
+      Children: []
+    Transform:
+      Translation: [0, -0.07, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.06, 0.06, 0.06]
+    MeshRenderer:
+      Mesh: 2
+      Materials: [2465498257643285480]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 5

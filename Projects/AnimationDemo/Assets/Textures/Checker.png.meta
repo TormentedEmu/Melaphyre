@@ -1,0 +1,18 @@
+FileVersion: 1
+Handle: 5303303602433885698
+Type: Texture2D
+Importer:
+  Name: Texture
+  Version: 1
+Settings:
+  Usage: Color
+  FlipGreen: false
+  GenerateMipmaps: true
+  Filter: Trilinear
+  Anisotropy: 8
+  WrapU: Repeat
+  WrapV: Repeat
+  MaxSize: 8192
+  ReadWrite: false
+SubAssets:
+  []

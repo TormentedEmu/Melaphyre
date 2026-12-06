@@ -151,6 +151,20 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   before macOS 26 (the engine targets 13.0), so float text is parsed with the vendored fast_float
   v8.3.3 everywhere (a characterization test pins the rules), and an XDG helper unused on macOS.
   Windows now runs on every push and pull request (11 minutes); macOS stays weekly and by hand.
+- 2026-12-06 — Skeletal animation (`feature/animation`; `Docs/Design/Animation.md`), no longer a 1.0
+  non-goal. glTF skins and animations import as skeletons, skinned meshes (four joints per vertex) and
+  clips (Step, Linear, CubicSpline), with `ImportSkins`, `ImportAnimations` and `RootMotionNode` settings;
+  malformed skins and channels are import errors naming them. Animator controllers (`.controller`):
+  Float/Int/Bool/Trigger parameters, states (clip, speed, loop), transitions with conditions, exit time,
+  crossfades and any-state sources. The `Animator` component and the `Animation` scene system: bones
+  are entities (attachments are children), crossfades from frozen snapshots, write defaults, root motion
+  (Off, Apply onto the entity or its CharacterController, Manual for scripts). GPU skinning by compute
+  pre-skinning per SceneRenderer, so every pass (depth, shadows of all light types, colour, picking,
+  outlines) draws skinned instances unchanged, culled by posed joint bounds. Lua `Animator` methods
+  and `Tween` (Penner easings for numbers, vectors, colours and rotations), a typed C# `Animator`; the
+  editor's `animation.*` commands, Inspector sections, edit-mode preview and bone gizmos.
+  `Projects/AnimationDemo` (Quaternius' Universal Animation Library, CC0): a third-person character
+  with crossfades, root motion, a jump, a sword in its hand and a self-test in the sample games suite.
 
 ## Known gaps
 
@@ -193,6 +207,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,
   WebP, Draco and meshopt glTF data, BCn texture compression and morph targets in glTF are not supported
   (ignored or reported).
+- Animation: no blend trees, layers or avatar masks; no IK, no retargeting between skeletons (clips
+  bind to bones by name), no animation events and no `KHR_animation_pointer`; state speeds are not
+  negative; root motion is horizontal translation and yaw only; controllers are edited as lists in the
+  Inspector (no graph editor) and the edit-mode preview shows one state (no crossfades). Every Animator
+  writes its bones' transforms each frame and every SceneRenderer skins its visible instances again
+  (no internal-pose mode, clip compression or animation LOD). Tweens are Lua-only (C# has none).
 - Assets: model instances are plain entities (no prefab-like link to their model for apply/revert);
   "Extract Material" (writing `MaterialRemaps`) waits for the editor command layer.
 - Assets: plugin assemblies are a placeholder type (memory assets created by code): C# plugins live in

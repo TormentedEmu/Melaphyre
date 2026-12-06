@@ -76,9 +76,10 @@ them; `--windowed` adds windowed `--frames 120` runs), `melaphyre --version`, **
 the exit code is the number of failures; `--no-plugins` in builds without .NET), **FeatureTest export**
 (`Melaphyre-Tests --test-suite=FeatureTest*`: exports the project and runs the export; SKIP without
 .NET support), **Sample games** (`Melaphyre-Runtime --project Projects/Prismfall/Prismfall.mproj --test
---headless --scene Assets/Scenes/SelfTest.scene`: the in-game self-test of Prismfall, the game an agent
-built with the editor's tools; exit code = failures), and the format check. CTest has the same entries
-(`FeatureTest`, `FeatureTest export`, `Sample games: Prismfall`).
+--headless --scene Assets/Scenes/SelfTest.scene`, the same for `Projects/AnimationDemo`: the in-game
+self-tests of the games made with the editor's tools; exit code = failures), and the format check. CTest
+has the same entries (`FeatureTest`, `FeatureTest export`, `Sample games: Prismfall`, `Sample games:
+AnimationDemo`).
 The unit tests include the `Runtime` and `Export` suites, which start `Melaphyre-Runtime` as a process
 (Melaphyre-Tests depends on it, so building the tests builds the runtime).
 The `renderer` skill covers writing GPU tests and reading validation messages; the

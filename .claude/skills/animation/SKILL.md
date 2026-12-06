@@ -84,6 +84,8 @@ prefab and duplicate copies remap `SkinnedMeshRenderer.Bones` to the copied bone
 
 - The editor viewport refreshes world transforms before every render (`PrepareScene`), then applies
   the preview: code that wants posed bones in edit mode must run after `ApplyAnimationPreview`.
+- Props attached to bones are colliders too when built from preset primitives (Cube, Sphere, ...):
+  remove their colliders, or they push their own CharacterController (the character slides away).
 - Component methods fail outside play mode (`Animators run while the scene plays`); in C# such
   failures are `InvalidOperationException`s.
 - Properties a state stops animating return to the rest pose (write defaults); a bone moved by a

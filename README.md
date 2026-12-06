@@ -18,12 +18,13 @@ layer.*
   (with a built-in Poly Haven browser), soft shadows, ambient occlusion, bloom and tonemapping.
 - **Editor**: hierarchy, inspector, project browser, console, scene and game views with gizmos,
   undo/redo for everything, play mode, prefabs, glTF import, and one-click export of a standalone game.
-- **Gameplay**: entity-component scenes, Jolt physics, miniaudio 3D audio, Lua behaviours with
-  coroutines and Inspector properties, C# plugins.
+- **Gameplay**: entity-component scenes, skeletal animation (glTF skins and clips, animator state
+  machines, root motion, GPU skinning), Jolt physics, miniaudio 3D audio, Lua behaviours with
+  coroutines, tweens and Inspector properties, C# plugins.
 - **Built to be driven**: more than 100 editor commands, reachable over JSON-RPC, the `melaphyre`
   CLI, an MCP server for AI agents and headless batch files.
 - **Tested**: over 700 test cases (unit, integration, GPU with Vulkan validation), an all-features test
-  project and the sample game's self-test run on every change ([CI](Docs/CI.md)).
+  project and the sample games' self-tests run on every change ([CI](Docs/CI.md)).
 
 Windows and Linux are supported; macOS is not verified yet.
 

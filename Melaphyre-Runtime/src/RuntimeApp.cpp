@@ -87,6 +87,60 @@ namespace Melaphyre {
 			return !std::isalnum(static_cast<unsigned char>(character));
 		}
 
+		// The port of a network option ("7777"); `minimum` is 0 for servers (any free port), 1 for clients.
+		Result<uint16_t> ParsePort(std::string_view text, uint16_t minimum, std::string_view option)
+		{
+			Result<uint32_t> port = CommandLine::ParseInteger<uint32_t>(text);
+			if (port.IsError() || *port < minimum || *port > 65535)
+				return Error("Invalid value for --{}: '{}' is not a port ({} to 65535)", option, text, minimum);
+			return static_cast<uint16_t>(*port);
+		}
+
+		// --server, --host, --connect ADDRESS[:PORT], --port N and --quit-on-disconnect.
+		Result<void> ReadNetworkOptions(const CommandLine& commandLine, RuntimeSpecification& runtime)
+		{
+			const int roles = (commandLine.Has("server") ? 1 : 0) + (commandLine.Has("host") ? 1 : 0) + (commandLine.Has("connect") ? 1 : 0);
+			if (roles > 1)
+				return Error("--server, --host and --connect cannot be combined: a run has one network role");
+			if (roles == 1 && runtime.DemoScene)
+				return Error("--demo-scene runs no game: it cannot be combined with --server, --host or --connect");
+			if (commandLine.Has("server"))
+				runtime.Network = RuntimeNetworkRole::Server;
+			else if (commandLine.Has("host"))
+				runtime.Network = RuntimeNetworkRole::Host;
+			else if (std::optional<std::string> connect = commandLine.GetValue("connect"))
+			{
+				runtime.Network = RuntimeNetworkRole::Client;
+				// ADDRESS or ADDRESS:PORT (IPv4 addresses and host names have no other colon).
+				const size_t colon = connect->rfind(':');
+				runtime.NetworkAddress = connect->substr(0, colon);
+				if (colon != std::string::npos)
+				{
+					if (commandLine.Has("port"))
+						return Error("--connect {} already names a port: drop --port", *connect);
+					Result<uint16_t> port = ParsePort(std::string_view(*connect).substr(colon + 1), 1, "connect");
+					if (port.IsError())
+						return Error(port.GetError());
+					runtime.NetworkPort = *port;
+				}
+				if (runtime.NetworkAddress.empty())
+					return Error("Invalid value for --connect: the address is empty");
+			}
+			if (std::optional<std::string> port = commandLine.GetValue("port"))
+			{
+				if (runtime.Network == RuntimeNetworkRole::None)
+					return Error("--port needs --server, --host or --connect");
+				Result<uint16_t> value = ParsePort(*port, runtime.Network == RuntimeNetworkRole::Client ? 1 : 0, "port");
+				if (value.IsError())
+					return Error(value.GetError());
+				runtime.NetworkPort = *value;
+			}
+			runtime.QuitOnDisconnect = commandLine.Has("quit-on-disconnect");
+			if (runtime.QuitOnDisconnect && runtime.Network != RuntimeNetworkRole::Client)
+				return Error("--quit-on-disconnect needs --connect");
+			return {};
+		}
+
 		// A Prefs file of its own for each test run, so runs never see each other's values.
 		std::optional<std::filesystem::path> MakeTestPrefsFile(const Project& project)
 		{
@@ -129,6 +183,11 @@ namespace Melaphyre {
 		commandLine.AddFlag("no-plugins", "Run without the game's C# plugins (machines without .NET)");
 		commandLine.AddFlag("no-graphics", "Dedicated servers: no GPU device at all, even when the machine has one, and no rendering (implies --headless)");
 		commandLine.AddOption("frame-rate", "N", fmt::format("Frames per second when no script sets Application.targetFrameRate: 0 = as fast as possible, at most {} (default: the project's Player.HeadlessFrameRate in headless runs, no cap in windowed runs and test runs)", MaxFrameRate));
+		commandLine.AddFlag("server", "Start a dedicated server in every scene the run starts (port: --port, else the project's Network.Port; address: Network.BindAddress)");
+		commandLine.AddFlag("host", "Start a host (a server with this game as its own client) in every scene the run starts");
+		commandLine.AddOption("connect", "ADDRESS[:PORT]", "Connect to a server when each scene starts (port: --port, else the project's Network.Port)");
+		commandLine.AddOption("port", "N", "The port of --server or --host (0: any free port, logged) or of --connect");
+		commandLine.AddFlag("quit-on-disconnect", "With --connect: end the run when the connection ends (exit code 0 when the server closed it, 1 otherwise)");
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("demo-scene", "Show the renderer's built-in demo scene instead of a game");
 		commandLine.AddOption("verify-report", "PATH", "When the run ends, write what it proved to PATH as JSON: build identity, game, start scene, frames, script faults, engine errors, validation messages");
@@ -187,6 +246,8 @@ namespace Melaphyre {
 				return { nullptr, ReportUsageError(commandLine, fmt::format("Invalid value for --frame-rate: {}", rate.IsError() ? rate.GetError() : fmt::format("must be 0 (no cap) to {} (got {})", MaxFrameRate, *rate))) };
 			runtime.FrameRate = static_cast<int32_t>(*rate);
 		}
+		if (Result<void> network = ReadNetworkOptions(commandLine, runtime); network.IsError())
+			return { nullptr, ReportUsageError(commandLine, network.GetError()) };
 
 		// A dedicated server has no window and no GPU device, whatever the machine has.
 		if (noGraphics)

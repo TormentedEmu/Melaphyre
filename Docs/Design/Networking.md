@@ -89,7 +89,7 @@ and the runtime depend on Networking; Networking depends on none of them (events
 A message-oriented connection layer: `Listen(address, port, maxConnections, limits)`,
 `Connect(address, port, connectData)`, `Send(connection, channel, bytes, reliable)`,
 `Disconnect(connection, reason, mode: Now|AfterQueued)`, `Poll(event)`, `Flush()`, `GetPort()`,
-`GetStatistics(connection)`. Events: `Connected(connection, connectData)`, `Disconnected(connection,
+`GetStatistics(connection)`, `GetAddress(connection)`, `GetLocalAddress()`. Events: `Connected(connection, connectData)`, `Disconnected(connection,
 reasonData)`, `Received(connection, channel, bytes)`. Connections are opaque 32-bit handles; the transport
 never interprets payloads. `CreateUdpTransport()` returns the ENet implementation;
 `Melaphyre-Tests` has `MemoryTransport` pairs (deterministic, can inject any bytes).
@@ -98,7 +98,8 @@ ENet configuration: channel 0 reliable ordered, 1 and 2 unreliable sequenced; `m
 `MaxMessageSize` + 1 KiB (headers), `maximumWaitingData` = 4 × that (at least 256 KiB); peer timeouts
 from `Network.Timeout`; `peerCount` = `MaxClients` + 4 spare slots so a full server can still answer
 "server full" instead of staying silent. Servers bind the project's `BindAddress` (default `0.0.0.0`;
-tests and samples use `127.0.0.1`, which never raises a firewall prompt); clients bind an ephemeral port.
+tests and samples use `127.0.0.1`, which never raises a firewall prompt); clients bind an ephemeral port,
+on `127.0.0.1` when the server is on this machine (`127.x.x.x`).
 
 ### 3.2 `NetworkSession`
 
@@ -107,7 +108,10 @@ a local client that never touches the transport), `Connect`, `Stop`, `Kick`, `Se
 `Update(now)` which drains the transport (at most 4,096 events per call, so a flood cannot stall a frame)
 and returns `NetworkSessionEvent`s: `PeerConnected`, `PeerDisconnected(reason)`, `Message`, and on
 clients `Welcome`, `Spawn`, `Bind`, `Despawn`, `Owner`, `Snapshot`, `Ready`. Time is passed in (`now`,
-seconds of unscaled game time), so handshake timeouts and rate limits are deterministic in tests.
+seconds), so handshake timeouts and rate limits are deterministic in tests; `NetworkSystem` passes real
+time (`Platform::GetTime`), because those limits are about other processes, which run in real time even
+when the editor steps frames back to back (`play.wait`). Ticks, snapshots and interpolation run on the
+scene's unscaled game time.
 
 Peer IDs: the server numbers clients from 1 upwards and never reuses a number within a session; 0 is the
 server (and the host's own local client). A client learns its ID from `Welcome`.
@@ -299,8 +303,8 @@ is interpolated too (no prediction; §12).
   and the reason in a warning, disconnects the peer with `MalformedData` and changes nothing else.
 - **Memory bounds**: ENet's `maximumPacketSize` and `maximumWaitingData` per peer, `MaxClients` (+4
   pending slots), the Value limits, 32 samples per interpolated entity.
-- **CPU bounds**: `MaxMessagesPerSecond` per client (a token bucket with one second of burst, in game time;
-  exceeded → `RateLimited`), at most 4,096 transport events per tick, at most 4 ticks per frame.
+- **CPU bounds**: `MaxMessagesPerSecond` per client (a token bucket with one second of burst, in real
+  time; exceeded → `RateLimited`), at most 4,096 transport events per tick, at most 4 ticks per frame.
 - **Never code over the wire**: messages carry data Values; spawns name prefab assets of the receiver's own
   project. Lua sources, bytecode and C# assemblies are never sent.
 - **Ownership** is enforced on the server (§6.3); only the server spawns, destroys, moves and changes owners.
@@ -344,13 +348,14 @@ component JSON (`InteropVersion` 2).
 
 ### 8.3 Editor and command line
 
-- `network.status` (role, port, tick, peers with statistics, launched client processes),
-  `network.start {mode: server|host, port, maxClients, address}`, `network.connect {address, port}`,
-  `network.disconnect`, `network.launchClient {address, port, scene, frames}`: Play mode only (the
-  session belongs to the play scene). `network.launchClient` starts `Melaphyre-Runtime --project <project>
-  --no-graphics --connect <address>:<port> --quit-on-disconnect --no-plugins` with its log in
-  `Library/Logs/NetworkClient-<n>.log`, so an agent can test a server in Play mode against a real second
-  process.
+- `network.status` (state, port, tick, local peer, networked entities, peers with statistics, why the
+  last session ended; Offline outside Play mode), `network.start {mode: server|host, port, maxClients,
+  address}`, `network.connect {address, port}`, `network.disconnect`: Play mode only (the session belongs
+  to the play scene). `network.launchClient {address, port, scene, frames}` starts `Melaphyre-Runtime
+  --project <project> --no-graphics --no-plugins --quit-on-disconnect --connect <address>:<port>` with
+  its log in `Library/Logs/NetworkClient-<editor process>-<n>.log` and returns its process ID, so an
+  agent can test a server in Play mode against a real second process. The editor does not track the
+  process: it ends when its connection ends (`play.stop` ends the server) or after `frames` frames.
 - `Melaphyre-Runtime --server`, `--host`, `--connect ADDRESS[:PORT]`, `--port N` start that role in every
   scene the runtime starts (before the scene's first frame); `--quit-on-disconnect` ends a client's run
   when its connection ends (exit code 0 when the server closed it, 1 otherwise).

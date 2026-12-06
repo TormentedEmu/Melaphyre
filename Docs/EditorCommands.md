@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 130 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 135 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -26,6 +26,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [log](#log) | `log.clear`, `log.read` |
 | [lua](#lua) | `lua.api`, `lua.attach`, `lua.check`, `lua.detach`, `lua.exec`, `lua.setProperty` |
 | [material](#material) | `material.assign`, `material.create`, `material.get`, `material.set` |
+| [network](#network) | `network.connect`, `network.disconnect`, `network.launchClient`, `network.start`, `network.status` |
 | [play](#play) | `play.pause`, `play.start`, `play.state`, `play.step`, `play.stop`, `play.wait` |
 | [prefab](#prefab) | `prefab.apply`, `prefab.create`, `prefab.info`, `prefab.instantiate`, `prefab.revert`, `prefab.unpack` |
 | [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
@@ -4479,6 +4480,381 @@ Example — Rougher and blue:
 
 ```json
 {"material":"Assets/Materials/Floor.mat","values":{"BaseColor":"#3050FF","Roughness":0.9}}
+```
+
+## network
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `network.connect` | Connects the play scene to a server as a client (asynchronous: network.status shows Connecting, then Client). | requiresProject | playOnly |
+| `network.disconnect` | Ends the play scene's session at once (a server's clients get ServerShutdown). | idempotent, requiresProject | playOnly |
+| `network.launchClient` | Starts a second, headless game process (Melaphyre-Runtime --no-graphics) that joins a server as a client. | requiresProject | any |
+| `network.start` | Starts a server (or a host: a server with the play scene as its own client) in the play scene. | requiresProject | playOnly |
+| `network.status` | Returns the play scene's network: its role, port, tick, peers with statistics and why its last session ended. | readOnly, idempotent, requiresProject | any |
+
+### network.connect
+
+**Connect to a server.** Connects the play scene to a server as a client (asynchronous: network.status shows Connecting, then Client).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `address` | string [1..253] | yes |  | An IPv4 address or a host name. |
+| `port` | integer [1..65535] |  |  | Default: the project's Network.Port. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "playing": {
+      "type": "boolean",
+      "description": "Whether a play scene (with its network) exists."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "Offline",
+        "Connecting",
+        "Client",
+        "Server",
+        "Host"
+      ]
+    },
+    "port": {
+      "type": "integer",
+      "description": "The port a server listens on or a client connects to; 0 offline."
+    },
+    "tick": {
+      "type": "integer"
+    },
+    "localPeer": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "0 on servers and hosts, the assigned peer ID on a connected client."
+    },
+    "entities": {
+      "type": "integer",
+      "description": "Networked entities (spawned and bound)."
+    },
+    "peers": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Servers: the connected clients (0 first on a host); clients: the server once connected. Each: peer, rtt (ms), loss (0-1), bytesSent, bytesReceived, messagesSent, messagesReceived, rejected."
+    },
+    "lastDisconnect": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why the last session of the play scene ended (\"ServerShutdown\", \"Timeout\", ...)."
+    }
+  },
+  "required": [
+    "playing",
+    "state",
+    "port",
+    "tick",
+    "localPeer",
+    "entities",
+    "peers",
+    "lastDisconnect"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `NetworkError` (and `InvalidParams`).
+
+### network.disconnect
+
+**End the session.** Ends the play scene's session at once (a server's clients get ServerShutdown).
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "playing": {
+      "type": "boolean",
+      "description": "Whether a play scene (with its network) exists."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "Offline",
+        "Connecting",
+        "Client",
+        "Server",
+        "Host"
+      ]
+    },
+    "port": {
+      "type": "integer",
+      "description": "The port a server listens on or a client connects to; 0 offline."
+    },
+    "tick": {
+      "type": "integer"
+    },
+    "localPeer": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "0 on servers and hosts, the assigned peer ID on a connected client."
+    },
+    "entities": {
+      "type": "integer",
+      "description": "Networked entities (spawned and bound)."
+    },
+    "peers": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Servers: the connected clients (0 first on a host); clients: the server once connected. Each: peer, rtt (ms), loss (0-1), bytesSent, bytesReceived, messagesSent, messagesReceived, rejected."
+    },
+    "lastDisconnect": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why the last session of the play scene ended (\"ServerShutdown\", \"Timeout\", ...)."
+    }
+  },
+  "required": [
+    "playing",
+    "state",
+    "port",
+    "tick",
+    "localPeer",
+    "entities",
+    "peers",
+    "lastDisconnect"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+### network.launchClient
+
+**Launch a client process.** Starts a second, headless game process (Melaphyre-Runtime --no-graphics) that joins a server as a client.
+
+The process runs this project from its sources with `--connect <address>:<port> --quit-on-disconnect --no-plugins` (C# plugins are not built a second time), so it ends when the server stops (play.stop) or after `frames` frames. Default address 127.0.0.1; default port: the play scene's server, else the project's Network.Port; default scene: the open scene when it is saved, else the start scene. Its log is `logFile` (Library/Logs/NetworkClient-<editor process>-<n>.log); `network.status` lists it among the peers once it joined.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `address` | string [1..253] |  |  |  |
+| `port` | integer [1..65535] |  |  |  |
+| `scene` | string [1..1024] |  |  | A scene path inside the project. |
+| `frames` | integer [1..100000000] |  |  | End after this many frames (60 per second). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "pid": {
+      "type": "integer"
+    },
+    "logFile": {
+      "type": "string"
+    },
+    "arguments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "pid",
+    "logFile",
+    "arguments"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `IoError` (and `InvalidParams`).
+
+Example — A client for the server of the play scene:
+
+```json
+{}
+```
+
+### network.start
+
+**Start a server.** Starts a server (or a host: a server with the play scene as its own client) in the play scene.
+
+Defaults come from the project's Network settings (`project.getSettings {"section": "Network"}`); port 0 picks a free port, returned in `port`. Use address 127.0.0.1 for sessions on this machine (0.0.0.0 accepts other machines and may raise a firewall prompt). The session ends with play mode; scripts get OnPeerConnected for each client (a host also for itself, peer 0).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `mode` | "server" \| "host" |  | `"host"` |  |
+| `port` | integer [0..65535] |  |  |  |
+| `maxClients` | integer [1..1024] |  |  |  |
+| `address` | string [7..15] |  |  | The IPv4 address to listen on. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "playing": {
+      "type": "boolean",
+      "description": "Whether a play scene (with its network) exists."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "Offline",
+        "Connecting",
+        "Client",
+        "Server",
+        "Host"
+      ]
+    },
+    "port": {
+      "type": "integer",
+      "description": "The port a server listens on or a client connects to; 0 offline."
+    },
+    "tick": {
+      "type": "integer"
+    },
+    "localPeer": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "0 on servers and hosts, the assigned peer ID on a connected client."
+    },
+    "entities": {
+      "type": "integer",
+      "description": "Networked entities (spawned and bound)."
+    },
+    "peers": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Servers: the connected clients (0 first on a host); clients: the server once connected. Each: peer, rtt (ms), loss (0-1), bytesSent, bytesReceived, messagesSent, messagesReceived, rejected."
+    },
+    "lastDisconnect": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why the last session of the play scene ended (\"ServerShutdown\", \"Timeout\", ...)."
+    }
+  },
+  "required": [
+    "playing",
+    "state",
+    "port",
+    "tick",
+    "localPeer",
+    "entities",
+    "peers",
+    "lastDisconnect"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `NetworkError` (and `InvalidParams`).
+
+Example — A host on this machine on a free port:
+
+```json
+{"mode":"host","port":0,"address":"127.0.0.1"}
+```
+
+### network.status
+
+**Network status.** Returns the play scene's network: its role, port, tick, peers with statistics and why its last session ended.
+
+Works in every mode: outside Play mode the state is Offline. Statistics: rtt in milliseconds, loss of reliable packets (0-1), bytes and packets each way, and the messages a server dropped because the peer did not own their entity.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "playing": {
+      "type": "boolean",
+      "description": "Whether a play scene (with its network) exists."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "Offline",
+        "Connecting",
+        "Client",
+        "Server",
+        "Host"
+      ]
+    },
+    "port": {
+      "type": "integer",
+      "description": "The port a server listens on or a client connects to; 0 offline."
+    },
+    "tick": {
+      "type": "integer"
+    },
+    "localPeer": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "0 on servers and hosts, the assigned peer ID on a connected client."
+    },
+    "entities": {
+      "type": "integer",
+      "description": "Networked entities (spawned and bound)."
+    },
+    "peers": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Servers: the connected clients (0 first on a host); clients: the server once connected. Each: peer, rtt (ms), loss (0-1), bytesSent, bytesReceived, messagesSent, messagesReceived, rejected."
+    },
+    "lastDisconnect": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why the last session of the play scene ended (\"ServerShutdown\", \"Timeout\", ...)."
+    }
+  },
+  "required": [
+    "playing",
+    "state",
+    "port",
+    "tick",
+    "localPeer",
+    "entities",
+    "peers",
+    "lastDisconnect"
+  ],
+  "additionalProperties": false
+}
 ```
 
 ## play

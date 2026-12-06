@@ -1,13 +1,17 @@
 #include <doctest/doctest.h>
 
+#include "Networking/NetworkTestUtils.h"
 #include "Runtime/GameTestUtils.h"
 
 #include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Engine/VerificationReport.h"
+#include "Melaphyre/Networking/NetworkTransport.h"
 
 #include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 // The game player as a process (Melaphyre-Runtime, Docs/Architecture.md §4.16): every test writes a
@@ -45,6 +49,50 @@ return Idle
 	{
 		return result.StdOut.find(text) != std::string::npos || result.StdErr.find(text) != std::string::npos;
 	}
+
+	// A networked player prefab and a script that plays both roles: the server spawns a player for each
+	// client and walks it to x = 3; the client waits until its interpolated copy arrives there, reports
+	// its checks to the server, and the server quits with the client's failure count.
+	constexpr std::string_view PlayerPrefab = R"(FileVersion: 1
+Prefab: Player
+Entities:
+  - Entity: 9001
+    EntityInfo: { Name: Player }
+    Transform: { Translation: [0, 0, 0] }
+    NetworkIdentity: { DestroyWithOwner: true }
+    NetworkTransform: { SyncPosition: true, SyncRotation: true }
+)";
+
+	constexpr std::string_view DuoScript = R"lua(local Duo = {}
+Duo.Properties = { player = { type = "Prefab" } }
+function Duo:OnStart() self.reported = false end
+function Duo:OnPeerConnected(peer)
+	if Network.isServer then self.spawned = Network.Spawn(self.player, Vec3(0, 0, 0), nil, peer) end
+end
+function Duo:OnNetworkMessage(peer, name, data)
+	if Network.isServer and name == "Report" then
+		print("the client reported", data.failures, "failure(s)")
+		Application.Quit(data.failures)
+	end
+end
+function Duo:OnUpdate(dt)
+	if Network.isServer and self.spawned then
+		local p = self.spawned.transform.position
+		if p.x < 3 then self.spawned.transform.position = Vec3(math.min(p.x + 0.1, 3), 0, 0) end
+	end
+	if Network.isClient and Network.isConnected and not self.reported then
+		local copy = Scene.FindEntityByName("Player")
+		if copy and copy.transform.position.x > 2.95 then
+			local failures = 0
+			if not copy:GetComponent("NetworkIdentity"):IsOwner() then failures = failures + 1 end
+			if Network.localPeer ~= 1 then failures = failures + 1 end
+			Network.Send(0, "Report", { failures = failures })
+			self.reported = true
+		end
+	end
+end
+return Duo
+)lua";
 
 }
 
@@ -295,7 +343,78 @@ return Paced
 		CHECK(result.ExitCode == 0);
 		CHECK(Contains(result, "--no-graphics"));
 		CHECK(Contains(result, "--frame-rate <N>"));
+		CHECK(Contains(result, "--server"));
+		CHECK(Contains(result, "--host"));
+		CHECK(Contains(result, "--connect <ADDRESS[:PORT]>"));
+		CHECK(Contains(result, "--port <N>"));
+		CHECK(Contains(result, "--quit-on-disconnect"));
 		CHECK(Contains(result, "Player.HeadlessFrameRate"));
+	}
+
+	TEST_CASE("Runtime: a headless server and a headless client play together in two processes")
+	{
+		// The test project file ends inside its Player section; Network is a section of its own.
+		TestGameProject project("Duo", "Network:\n  BindAddress: 127.0.0.1\n");
+		project.Write("Assets/Prefabs/Player.prefab", PlayerPrefab);
+		project.Write("Assets/Scripts/Duo.lua", DuoScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Duo.lua", "{ player: !asset Assets/Prefabs/Player.prefab }");
+		// One run first, so both processes read the same asset IDs instead of each writing .meta files.
+		const ProcessResult prepared = RunRuntime({ "--project", project.GetDirectoryText(), "--no-graphics", "--frames", "1" });
+		REQUIRE(prepared.ExitCode == 0);
+
+		// A free port both processes agree on (a server on port 0 could not tell the other process).
+		const std::string port = std::to_string(ReserveLoopbackPort());
+		const std::vector<std::string> common = { "--project", project.GetDirectoryText(), "--test", "--no-graphics", "--frame-rate", "60", "--timeout-frames", "3600" };
+		std::vector<std::string> serverArguments = common;
+		serverArguments.insert(serverArguments.end(), { "--server", "--port", port });
+		std::vector<std::string> clientArguments = common;
+		clientArguments.insert(clientArguments.end(), { "--connect", "127.0.0.1:" + port, "--quit-on-disconnect" });
+
+		// Both run at once; doctest's checks stay on this thread.
+		const std::filesystem::path runtime = GetRuntimeExecutable();
+		Result<ProcessResult> server = Error("not run");
+		Result<ProcessResult> client = Error("not run");
+		std::thread serverThread([&]() { server = Process::Run(runtime, serverArguments, runtime.parent_path(), std::chrono::seconds(300)); });
+		std::thread clientThread([&]() { client = Process::Run(runtime, clientArguments, runtime.parent_path(), std::chrono::seconds(300)); });
+		serverThread.join();
+		clientThread.join();
+		REQUIRE_MESSAGE(server.IsOk(), (server.IsOk() ? std::string() : server.GetError()));
+		REQUIRE_MESSAGE(client.IsOk(), (client.IsOk() ? std::string() : client.GetError()));
+		INFO("Server: " << server->StdOut << server->StdErr);
+		INFO("Client: " << client->StdOut << client->StdErr);
+		CHECK_FALSE(server->TimedOut);
+		CHECK_FALSE(client->TimedOut);
+		CHECK(server->ExitCode == 0);
+		CHECK(client->ExitCode == 0);
+		CHECK(Contains(*server, "graphics: disabled"));
+		CHECK(Contains(*server, "Network: server listening on 127.0.0.1:" + port));
+		CHECK(Contains(*server, "Network: client 1 joined"));
+		CHECK(Contains(*server, "the client reported\t0\tfailure(s)"));
+		CHECK(Contains(*client, "Network: connected as client 1"));
+		CHECK(Contains(*client, "The connection to the server ended (ServerShutdown): --quit-on-disconnect ends the run"));
+	}
+
+	TEST_CASE("Runtime: a network role that cannot start, or a connection that fails, ends the run with code 1")
+	{
+		TestGameProject project("Lonely", "Network:\n  BindAddress: 127.0.0.1\n  Timeout: 1\n");
+		project.Write("Assets/Scripts/Idle.lua", IdleScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Idle.lua");
+
+		// Another socket holds the port: the server cannot listen, so the run ends at once.
+		Scope<NetworkTransport> holder = CreateUdpTransport();
+		REQUIRE(holder->Listen("127.0.0.1", 0, 1, TransportLimits()).IsOk());
+		const ProcessResult busy = RunRuntime({ "--project", project.GetDirectoryText(), "--no-graphics", "--frame-rate", "0", "--frames", "100000", "--server", "--port", std::to_string(holder->GetPort()) });
+		INFO("Server: " << busy.StdOut << busy.StdErr);
+		CHECK(busy.ExitCode == 1);
+		CHECK(Contains(busy, "The network could not start"));
+		holder->Close();
+
+		// Nobody answers: the connection fails after Network.Timeout (1 s), long before the frames run out.
+		const std::string port = std::to_string(ReserveLoopbackPort());
+		const ProcessResult unanswered = RunRuntime({ "--project", project.GetDirectoryText(), "--no-graphics", "--frame-rate", "60", "--frames", "3600", "--connect", "127.0.0.1:" + port, "--quit-on-disconnect" });
+		INFO("Client: " << unanswered.StdOut << unanswered.StdErr);
+		CHECK(unanswered.ExitCode == 1);
+		CHECK(Contains(unanswered, "The connection to the server ended (ConnectFailed): --quit-on-disconnect ends the run"));
 	}
 
 	TEST_CASE("Runtime: --api-coverage counts the Lua API no script used")
@@ -350,6 +469,18 @@ return Paced
 			{ "--project", project.GetDirectoryText(), "--frame-rate=" },
 			{ "--demo-scene", "--no-graphics" },
 			{ "--project", project.GetDirectoryText(), "--no-graphics", "--vk-validation" },
+			{ "--project", project.GetDirectoryText(), "--server", "--host" },
+			{ "--project", project.GetDirectoryText(), "--host", "--connect", "127.0.0.1" },
+			{ "--project", project.GetDirectoryText(), "--port", "7777" },
+			{ "--project", project.GetDirectoryText(), "--server", "--port", "70000" },
+			{ "--project", project.GetDirectoryText(), "--server", "--port", "many" },
+			{ "--project", project.GetDirectoryText(), "--connect", "127.0.0.1:0" },
+			{ "--project", project.GetDirectoryText(), "--connect", ":7777" },
+			{ "--project", project.GetDirectoryText(), "--connect", "127.0.0.1:7777", "--port", "7778" },
+			{ "--project", project.GetDirectoryText(), "--connect", "127.0.0.1", "--port", "0" },
+			{ "--project", project.GetDirectoryText(), "--quit-on-disconnect" },
+			{ "--project", project.GetDirectoryText(), "--server", "--quit-on-disconnect" },
+			{ "--demo-scene", "--server" },
 		};
 		for (const std::vector<std::string>& arguments : invalid)
 		{

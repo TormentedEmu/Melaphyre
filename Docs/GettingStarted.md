@@ -277,6 +277,20 @@ rate: a 30 fps server with the default 1/60 s step runs two physics steps per fr
 runs more than eight, so keep the headless frame rate at least an eighth of the physics rate (matching
 it, 60 for 1/60 s, gives one step per frame).
 
+`--server` makes the run a multiplayer server in every scene it starts. It listens on `--port N`, else
+**Project Settings ▸ Network ▸ Port** (7777), at the **Bind Address** (0.0.0.0: every network of the
+machine; 127.0.0.1: this machine only). Players join with `--connect ADDRESS[:PORT]` (or a script's
+`Network.Connect`); `--host` serves and plays in one process. `--quit-on-disconnect` ends a client's run
+when its connection ends (exit code 0 when the server closed it), which suits test runs:
+
+```sh
+build/<preset>/bin/Release/Melaphyre-Runtime --project path/to/Game.mproj --no-graphics --server
+"<Your Game>.exe" --connect 192.168.1.20:7777
+```
+
+Scripts tell the roles apart with `Network.isServer` and `Network.isClient` and hear players come and
+go in `OnPeerConnected` and `OnPeerDisconnected`: [ScriptingAPI.md, "Multiplayer"](ScriptingAPI.md#multiplayer).
+
 ## 7. Where to go next
 
 - [ScriptingAPI.md](ScriptingAPI.md): every Lua function, property and callback, with examples.

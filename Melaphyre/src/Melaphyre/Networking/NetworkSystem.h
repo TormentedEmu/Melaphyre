@@ -25,6 +25,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Melaphyre {
@@ -130,6 +131,9 @@ namespace Melaphyre {
 
 		// Tests: each tick's first poll waits up to this long for a datagram instead of returning at once.
 		void SetPollWait(uint32_t milliseconds) { m_PollWait = milliseconds; }
+		// Tests: the real-time clock (seconds) of the session's handshake deadlines and rate limits; null
+		// restores Platform::GetTime.
+		void SetSessionClock(std::function<double()> clock) { m_SessionClock = std::move(clock); }
 	private:
 		struct NetworkedEntity
 		{
@@ -205,6 +209,7 @@ namespace Melaphyre {
 		uint32_t m_SnapshotSequence = 0;
 		uint32_t m_NextNetworkId = 1;
 		uint32_t m_PollWait = 0;
+		std::function<double()> m_SessionClock;
 		NetworkDisconnectReason m_LastDisconnect = NetworkDisconnectReason::None;
 		bool m_TickedThisFrame = false;
 		bool m_EverConnected = false;

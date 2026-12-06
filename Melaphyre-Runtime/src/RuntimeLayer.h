@@ -23,6 +23,15 @@ namespace Melaphyre {
 	struct CursorState;
 	struct SceneLoadRequest;
 
+	// The network role a run starts in every scene (--server, --host, --connect).
+	enum class RuntimeNetworkRole
+	{
+		None = 0,
+		Server,
+		Host,
+		Client
+	};
+
 	// What the game player runs and how it reports (Docs/Architecture.md §4.16).
 	struct RuntimeSpecification
 	{
@@ -50,6 +59,13 @@ namespace Melaphyre {
 		// report that cannot be written fails the run). Empty: no report.
 		std::optional<std::filesystem::path> VerifyReportFile;
 		uint64_t RequestedFrames = 0; // --frames, for the report (0: no limit)
+		// Started after each scene starts (Docs/Design/Networking.md §8.3); the port and the server address
+		// default to the project's Network settings.
+		RuntimeNetworkRole Network = RuntimeNetworkRole::None;
+		std::string NetworkAddress;           // Client: the server
+		std::optional<uint16_t> NetworkPort;
+		// Client: the run ends when the connection ends (exit code 0 when the server closed it, else 1).
+		bool QuitOnDisconnect = false;
 	};
 
 	// The game player (Melaphyre-Runtime): loads and starts the start scene of the active project,
@@ -82,6 +98,10 @@ namespace Melaphyre {
 
 		Result<Ref<Scene>> LoadScene(AssetHandle handle, std::string_view reference) const;
 		void StartScene(Ref<Scene> scene);
+		// Starts the command line's network role in the scene that just started.
+		void StartNetwork();
+		// --quit-on-disconnect: quits once the client's session has ended.
+		void CheckConnection();
 		void StopScene();
 		void SwitchToPendingScene();
 		void UpdateScreenSize();

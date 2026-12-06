@@ -52,6 +52,7 @@ namespace Melaphyre::Tests {
 		void Flush() override {}
 		std::optional<TransportStatistics> GetStatistics(TransportConnection connection) const override;
 		std::string GetAddress(TransportConnection connection) const override;
+		std::string GetLocalAddress() const override { return m_Open ? "memory:" + std::to_string(m_Port) : std::string(); }
 
 		// Packets this side sent, in order (channel and bytes), for checks of what went out.
 		struct SentPacket

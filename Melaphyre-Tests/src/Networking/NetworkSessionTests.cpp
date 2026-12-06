@@ -443,6 +443,22 @@ TEST_SUITE("Networking")
 		CHECK_FALSE(offline.GetLocalPeer().has_value());
 	}
 
+	TEST_CASE("Network transport: a client of a server on this machine binds 127.0.0.1 only")
+	{
+		// Neither side listens on every network, which would raise a firewall prompt.
+		Scope<NetworkTransport> server = CreateUdpTransport();
+		CHECK(server->GetLocalAddress().empty());
+		REQUIRE(server->Listen("127.0.0.1", 0, 1, TransportLimits()).IsOk());
+		CHECK(server->GetLocalAddress() == "127.0.0.1:" + std::to_string(server->GetPort()));
+		Scope<NetworkTransport> client = CreateUdpTransport();
+		REQUIRE(client->Connect("127.0.0.1", server->GetPort(), NetworkProtocolVersion, TransportLimits()).IsOk());
+		const std::string local = client->GetLocalAddress();
+		CHECK(local.starts_with("127.0.0.1:"));
+		CHECK(local != "127.0.0.1:0");
+		client->Close();
+		CHECK(client->GetLocalAddress().empty());
+	}
+
 	TEST_CASE("Network session: a server and a client talk over UDP on 127.0.0.1")
 	{
 		NetworkSession server(CreateUdpTransport());

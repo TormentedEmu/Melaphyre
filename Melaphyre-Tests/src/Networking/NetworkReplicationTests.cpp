@@ -15,6 +15,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -351,6 +352,40 @@ TEST_SUITE("Networking")
 		REQUIRE(pair.StepUntil([&]() { return !pair.Client->IsOwner(myCopy); }));
 		CHECK(pair.Server->SetOwner(*mine, 9).IsError());
 		impostor.Stop(NetworkDisconnectReason::Disconnected);
+	}
+
+	TEST_CASE("Network replication: handshake deadlines run on real time, not game time")
+	{
+		// The editor steps frames back to back (play.wait): game time then races ahead of a process that is
+		// still answering. A connection that sent no Hello is dropped after 5 real seconds, not 5 game seconds.
+		Pair pair({}, false);
+		double now = 100.0;
+		pair.Server->SetSessionClock([&now]() { return now; });
+		Scope<NetworkTransport> raw = CreateUdpTransport();
+		REQUIRE(raw->Connect("127.0.0.1", pair.Port, NetworkProtocolVersion, TransportLimits()).IsOk());
+		bool connected = false;
+		bool dropped = false;
+		const auto pump = [&]() {
+			while (std::optional<TransportEvent> event = raw->Poll(1))
+			{
+				connected = connected || event->Type == TransportEventType::Connected;
+				dropped = dropped || (event->Type == TransportEventType::Disconnected && event->Data == static_cast<uint32_t>(NetworkDisconnectReason::HandshakeTimeout));
+			}
+		};
+		REQUIRE(RunUntil([&]() { return connected; }, [&]() { pair.ServerScene->OnUpdateRuntime(FrameTime); pump(); }, MaxFrames));
+
+		// A minute of game time in a few frames: still pending.
+		for (int i = 0; i < 6; i++)
+		{
+			pair.ServerScene->OnUpdateRuntime(10.0f);
+			pump();
+		}
+		CHECK_FALSE(dropped);
+		LogCapture log;
+		now += 5.5;
+		CHECK(RunUntil([&]() { return dropped; }, [&]() { pair.ServerScene->OnUpdateRuntime(FrameTime); pump(); }, MaxFrames));
+		CHECK(log.Contains("sent no valid Hello within 5 s", LogLevel::Warning));
+		raw->Close();
 	}
 
 	TEST_CASE("Network replication: what a leaving client owned is destroyed or returned to the server")

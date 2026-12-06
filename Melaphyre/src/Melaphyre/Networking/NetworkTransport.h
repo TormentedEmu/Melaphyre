@@ -90,6 +90,9 @@ namespace Melaphyre {
 		virtual std::optional<TransportStatistics> GetStatistics(TransportConnection connection) const = 0;
 		// "address:port" of the other side, for log messages; empty for an unknown connection.
 		virtual std::string GetAddress(TransportConnection connection) const = 0;
+		// "address:port" the socket is bound to; empty when closed. A client of a server on this machine
+		// binds 127.0.0.1 only, so it never listens on every network (firewall prompts).
+		virtual std::string GetLocalAddress() const = 0;
 	};
 
 	// The UDP transport (ENet, Platform/ENet/ENetTransport.cpp).

@@ -2,6 +2,7 @@
 #include "NetworkSystem.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
@@ -549,7 +550,10 @@ namespace Melaphyre {
 		NetworkSession* session = m_Session.get();
 		if (IsServer())
 			session->SetTick(m_Tick);
-		std::vector<NetworkSessionEvent> events = session->Update(m_Scene.GetUnscaledTime(), m_PollWait);
+		// Real time, not game time: the peers' handshake deadlines and message rates are real seconds even
+		// when the editor steps frames back to back (play.wait), faster than another process can answer.
+		const double now = m_SessionClock ? m_SessionClock() : Platform::GetTime();
+		std::vector<NetworkSessionEvent> events = session->Update(now, m_PollWait);
 		for (NetworkSessionEvent& event : events)
 		{
 			// A handler may have ended (or replaced) the session: what is left belongs to the old one.

@@ -956,13 +956,15 @@ the tests share it; the UI only runs in the windowed editor.
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (126 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (135 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
   `material.*`, `prefab.*`, `animation.*` (animator controllers, play-mode Animators, the edit-mode
   preview; Design/Animation.md §11), `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
   mouse, scroll, gamepad, frame-scheduled sequences), `log.*`, `lua.*` (exec in the edit or play
   context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera, frame, options, Game resolution, pick),
-  `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export) and the
+  `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export),
+  `ui.*` (create, layout, setAnchors, setRect; §4.18), `network.*` (status, start, connect, disconnect
+  of the play scene's session, launchClient: a headless game process joining it; §4.19) and the
   windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
   commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
   validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.
@@ -1048,6 +1050,11 @@ the tests share it; the UI only runs in the windowed editor.
   (physics, `OnFixedUpdate`) keep the project's `FixedTimestep` at any frame rate: a frame runs as many
   steps as its time covers, at most `MaxFixedStepsPerFrame` (8), so a server slower than an eighth of
   the physics rate loses simulation time. GettingStarted.md "Dedicated servers" is the user guide.
+- Network roles (§4.19): `--server`, `--host` or `--connect ADDRESS[:PORT]` start that role in every
+  scene the run starts, right after `OnRuntimeStart` (port: `--port N`, else `Network.Port`; servers
+  bind `Network.BindAddress`); a role that cannot start ends the run (a runtime failure). `--quit-on-disconnect`
+  (with `--connect`) ends the run once the client's session ended: exit code 0 when the server closed
+  it (`ServerShutdown`, `Disconnected`, `Kicked`), else 1. Invalid combinations exit 2.
 - Export is the library `GameExporter::Export(project, ExportOptions) → Result<ExportReport>`
   (`Melaphyre-Editor/src/Export`, in `Melaphyre-EditorLib`); the `build.export` command
   (RemoteControl.md §5.14) uses `ExportJson` (parameter schema, `ParseOptions`, `Report`,

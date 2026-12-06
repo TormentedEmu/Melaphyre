@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 
 // The UDP transport of the networking module on ENet 1.3 (Docs/Design/Networking.md §2, §3.1). This is
@@ -46,6 +47,14 @@ namespace Melaphyre {
 		TransportConnection FromPeerData(const ENetPeer* peer)
 		{
 			return static_cast<TransportConnection>(reinterpret_cast<uintptr_t>(peer->data));
+		}
+
+		std::string FormatAddress(const ENetAddress& address)
+		{
+			char host[64] = {};
+			if (enet_address_get_host_ip(&address, host, sizeof(host)) != 0)
+				return fmt::format("?:{}", address.port);
+			return fmt::format("{}:{}", host, address.port);
 		}
 
 		void ApplyTimeout(ENetPeer* peer, uint32_t timeoutMilliseconds)
@@ -101,7 +110,12 @@ namespace Melaphyre {
 					return Error("cannot resolve the host '{}'", host);
 				}
 				remote.port = port;
-				m_Host = enet_host_create(nullptr, 1, limits.ChannelCount, 0, 0);
+				// A server on this machine is reached from 127.0.0.1: the client socket never listens on every
+				// network (which would raise firewall prompts in tests and local sessions).
+				ENetAddress loopback = {};
+				loopback.host = ENET_HOST_TO_NET_32(0x7F000001u);
+				const bool local = (ENET_NET_TO_HOST_32(remote.host) >> 24) == 127;
+				m_Host = enet_host_create(local ? &loopback : nullptr, 1, limits.ChannelCount, 0, 0);
 				if (!m_Host)
 				{
 					ReleaseLibrary();
@@ -243,12 +257,15 @@ namespace Melaphyre {
 			std::string GetAddress(TransportConnection connection) const override
 			{
 				const ENetPeer* peer = FindPeer(connection);
-				if (!peer)
+				return peer ? FormatAddress(peer->address) : std::string();
+			}
+
+			std::string GetLocalAddress() const override
+			{
+				ENetAddress address = {};
+				if (!m_Host || enet_socket_get_address(m_Host->socket, &address) != 0)
 					return {};
-				char host[64] = {};
-				if (enet_address_get_host_ip(&peer->address, host, sizeof(host)) != 0)
-					return fmt::format("?:{}", peer->address.port);
-				return fmt::format("{}:{}", host, peer->address.port);
+				return FormatAddress(address);
 			}
 		private:
 			void Configure(const TransportLimits& limits)

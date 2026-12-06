@@ -169,6 +169,23 @@ play.stop                                       // the edit scene is exactly as 
   simulates; long waits on big games are much faster with a Release editor
   (`python Scripts/build.py --config Release`; the CLI uses the newest build, or `MELAPHYRE_CLI`).
 
+### Multiplayer in Play mode
+
+```jsonc
+play.start {"paused": true}
+network.start {"mode": "server", "port": 0, "address": "127.0.0.1"}   // or "host"; port 0: a free one (in the result)
+network.launchClient {}                         // a headless game process joins (pid, logFile); ends at play.stop
+play.wait {"until": "#Network.GetPeers() == 1", "timeoutSeconds": 3600}  // game time races ahead of the process starting
+network.status {}                               // state, port, peers with rtt/loss/bytes, lastDisconnect
+network.disconnect {}                           // or play.stop
+```
+
+Sessions belong to the play scene (the `networking` skill). Use `127.0.0.1` in tests and on this
+machine: `0.0.0.0` accepts other machines and may raise a firewall prompt. `play.wait` runs frames back
+to back, so seconds of game time pass while the client process starts: bound such waits generously (the
+handshake deadline and rate limits run on real time, so they are not hit early). The client's log is
+`logFile` (`Library/Logs/NetworkClient-*.log`); it ends by itself when the session ends.
+
 ## 6. Screenshots and the views
 
 ```jsonc

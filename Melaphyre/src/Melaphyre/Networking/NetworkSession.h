@@ -158,7 +158,8 @@ namespace Melaphyre {
 		void BroadcastSnapshot(const std::vector<std::vector<uint8_t>>& packets);
 
 		// Handles what arrived (at most MaxEventsPerUpdate transport events, the first poll waiting up to
-		// `waitMilliseconds`), checks handshake timeouts and returns the events in arrival order.
+		// `waitMilliseconds`), checks handshake timeouts and returns the events in arrival order. `now` is
+		// a monotonic time in seconds for handshake deadlines and rate limits (NetworkSystem: real time).
 		std::vector<NetworkSessionEvent> Update(double now, uint32_t waitMilliseconds = 0);
 		void Flush();
 	private:

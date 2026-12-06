@@ -530,6 +530,9 @@ changes.
 - **GCC and Clang's `-Wextra` warn about partly initialized aggregates**
   (`-Wmissing-field-initializers`, also for designated initializers): the engine relies on default
   member initializers, so `MelaphyreWarnings.cmake` turns that one warning off.
+- **GCC rejects a member named like a type the class uses** (`-Wchanges-meaning`, an error since GCC 13):
+  `struct World { Ref<Scene> Scene; };` changes what `Scene` means inside the class; MSVC compiles it.
+  Name such members after their role (`Ref<Scene> Level`).
 - **Mesa prints `TU: error: ... failed to open device /dev/dri/renderD128` in WSL**: its Turnip driver
   probing a device it cannot use; harmless noise on stderr, not an engine error.
 - **Machines without a GPU log loader errors** ("Found no drivers!"): they counted as engine errors and

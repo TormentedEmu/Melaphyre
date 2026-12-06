@@ -24,12 +24,12 @@ namespace {
 
 	struct World
 	{
-		Ref<Scene> Scene = CreateRef<Melaphyre::Scene>("Particles");
+		Ref<Scene> Level = CreateRef<Scene>("Particles");
 		Entity Emitter;
 
 		explicit World(bool playOnAwake = true)
 		{
-			Emitter = Scene->CreateEntity("Emitter");
+			Emitter = Level->CreateEntity("Emitter");
 			ParticleSystemComponent& particles = Emitter.AddComponent<ParticleSystemComponent>();
 			particles.RateOverTime = 8.0f;
 			particles.StartLifetime = glm::vec2(100.0f);
@@ -44,14 +44,14 @@ namespace {
 		{
 			const int frames = static_cast<int>(seconds / Frame + 0.5f);
 			for (int i = 0; i < frames; i++)
-				Scene->OnUpdateRuntime(Timestep(Frame));
+				Level->OnUpdateRuntime(Timestep(Frame));
 		}
 
 		Result<Value> Call(std::string_view method, std::vector<Value> arguments = {})
 		{
 			const MethodInfo* info = ComponentRegistry::Find("ParticleSystem")->FindMethod(method);
 			REQUIRE_MESSAGE(info, std::string(method));
-			return info->Invoke(*Scene, Emitter.GetHandle(), arguments);
+			return info->Invoke(*Level, Emitter.GetHandle(), arguments);
 		}
 	};
 
@@ -63,7 +63,7 @@ TEST_SUITE("Particles")
 	{
 		World world;
 		CHECK(ParticleSceneSystem::FindSimulation(world.Emitter) == nullptr);
-		world.Scene->OnRuntimeStart();
+		world.Level->OnRuntimeStart();
 		REQUIRE(ParticleSceneSystem::FindSimulation(world.Emitter) != nullptr);
 		world.Run(1.0f);
 		CHECK(world.Particles().ParticleCount == 8);
@@ -71,7 +71,7 @@ TEST_SUITE("Particles")
 		CHECK(world.Call("IsEmitting")->GetBool());
 		CHECK(world.Call("IsAlive")->GetBool());
 		CHECK_FALSE(world.Call("IsPaused")->GetBool());
-		world.Scene->OnRuntimeStop();
+		world.Level->OnRuntimeStop();
 		CHECK(ParticleSceneSystem::FindSimulation(world.Emitter) == nullptr);
 		CHECK(world.Particles().ParticleCount == 0);
 	}
@@ -83,7 +83,7 @@ TEST_SUITE("Particles")
 		REQUIRE(notPlaying.IsError());
 		CHECK(notPlaying.GetError().find("is not playing") != std::string::npos);
 
-		world.Scene->OnRuntimeStart();
+		world.Level->OnRuntimeStart();
 		world.Run(0.5f);
 		CHECK(world.Particles().ParticleCount == 0);
 		CHECK_FALSE(world.Call("IsPlaying")->GetBool());
@@ -122,8 +122,8 @@ TEST_SUITE("Particles")
 		CHECK(world.Particles().ParticleCount == 0);
 		CHECK(world.Call("Play", { Value::Int(1) }).IsError());
 
-		Entity plain = world.Scene->CreateEntity("Plain");
-		const Result<Value> missing = ComponentRegistry::Find("ParticleSystem")->FindMethod("Play")->Invoke(*world.Scene, plain.GetHandle(), {});
+		Entity plain = world.Level->CreateEntity("Plain");
+		const Result<Value> missing = ComponentRegistry::Find("ParticleSystem")->FindMethod("Play")->Invoke(*world.Level, plain.GetHandle(), {});
 		REQUIRE(missing.IsError());
 		CHECK(missing.GetError().find("has no ParticleSystem") != std::string::npos);
 	}
@@ -131,15 +131,15 @@ TEST_SUITE("Particles")
 	TEST_CASE("ParticleSceneSystem: deactivation stops and clears, reactivation replays on awake")
 	{
 		World world;
-		world.Scene->OnRuntimeStart();
+		world.Level->OnRuntimeStart();
 		world.Run(0.5f);
 		REQUIRE(world.Particles().ParticleCount == 4);
-		world.Scene->SetEntityActive(world.Emitter, false);
+		world.Level->SetEntityActive(world.Emitter, false);
 		CHECK(world.Particles().ParticleCount == 0);
 		CHECK_FALSE(world.Call("IsPlaying")->GetBool());
 		world.Run(0.5f);
 		CHECK(world.Particles().ParticleCount == 0);
-		world.Scene->SetEntityActive(world.Emitter, true);
+		world.Level->SetEntityActive(world.Emitter, true);
 		CHECK(world.Call("IsPlaying")->GetBool());
 		world.Run(0.5f);
 		CHECK(world.Particles().ParticleCount == 4);
@@ -158,11 +158,11 @@ TEST_SUITE("Particles")
 			particles.StartLifetime = glm::vec2(0.5f);
 			particles.StopAction = action;
 			const UUID id = world.Emitter.GetUUID();
-			world.Scene->OnRuntimeStart();
+			world.Level->OnRuntimeStart();
 			world.Run(0.25f);
 			CHECK(world.Particles().ParticleCount == 5);
 			world.Run(0.5f);
-			Entity emitter = world.Scene->GetEntityByUUID(id);
+			Entity emitter = world.Level->GetEntityByUUID(id);
 			if (action == ParticleStopAction::Destroy)
 			{
 				CHECK_FALSE(emitter);
@@ -178,16 +178,16 @@ TEST_SUITE("Particles")
 	TEST_CASE("ParticleSceneSystem: time scale, unscaled time and simulation speed")
 	{
 		World scaled;
-		scaled.Scene->OnRuntimeStart();
-		scaled.Scene->SetTimeScale(0.0f);
+		scaled.Level->OnRuntimeStart();
+		scaled.Level->SetTimeScale(0.0f);
 		scaled.Run(1.0f);
 		CHECK(scaled.Particles().ParticleCount == 0);
 
 		World unscaled;
 		unscaled.Particles().UpdateMode = ParticleUpdateMode::UnscaledTime;
 		unscaled.Particles().SimulationSpeed = 2.0f;
-		unscaled.Scene->OnRuntimeStart();
-		unscaled.Scene->SetTimeScale(0.0f);
+		unscaled.Level->OnRuntimeStart();
+		unscaled.Level->SetTimeScale(0.0f);
 		unscaled.Run(1.0f);
 		CHECK(unscaled.Particles().ParticleCount == 16);
 	}
@@ -201,14 +201,14 @@ TEST_SUITE("Particles")
 		};
 		World first;
 		World second;
-		first.Scene->OnRuntimeStart();
-		second.Scene->OnRuntimeStart();
+		first.Level->OnRuntimeStart();
+		second.Level->OnRuntimeStart();
 		first.Run(1.0f);
 		second.Run(1.0f);
 		CHECK(positions(first) == positions(second));
 
 		const ComponentInfo& info = *ComponentRegistry::Find("ParticleSystem");
-		REQUIRE(second.Scene->SetComponentField(second.Emitter, info, *info.FindField("Seed"), Value::Int(6)).IsOk());
+		REQUIRE(second.Level->SetComponentField(second.Emitter, info, *info.FindField("Seed"), Value::Int(6)).IsOk());
 		REQUIRE(first.Call("Clear").IsOk());
 		REQUIRE(second.Call("Clear").IsOk());
 		first.Run(1.0f);
@@ -221,19 +221,19 @@ TEST_SUITE("Particles")
 	TEST_CASE("ParticleSceneSystem: components added at run time start, removed ones and destroyed entities go")
 	{
 		World world;
-		world.Scene->OnRuntimeStart();
-		Entity spawned = world.Scene->CreateEntity("Spawned");
+		world.Level->OnRuntimeStart();
+		Entity spawned = world.Level->CreateEntity("Spawned");
 		spawned.AddComponent<ParticleSystemComponent>().RateOverTime = 8.0f;
 		REQUIRE(ParticleSceneSystem::FindSimulation(spawned) != nullptr);
 		world.Run(0.5f);
 		CHECK(spawned.GetComponent<ParticleSystemComponent>().ParticleCount == 4);
 
-		REQUIRE(world.Scene->RemoveComponent(spawned, *ComponentRegistry::Find("ParticleSystem")).IsOk());
+		REQUIRE(world.Level->RemoveComponent(spawned, *ComponentRegistry::Find("ParticleSystem")).IsOk());
 		CHECK_FALSE(spawned.HasComponent<ParticleSystemState>());
 		const UUID emitter = world.Emitter.GetUUID();
-		world.Scene->DestroyEntity(world.Emitter);
+		world.Level->DestroyEntity(world.Emitter);
 		world.Run(0.25f);
-		CHECK_FALSE(world.Scene->GetEntityByUUID(emitter));
+		CHECK_FALSE(world.Level->GetEntityByUUID(emitter));
 	}
 
 	TEST_CASE("ParticleSceneSystem: particles fall with the running physics scene's gravity")
@@ -245,11 +245,11 @@ TEST_SUITE("Particles")
 		particles.GravityModifier = 1.0f;
 		particles.Shape = ParticleShape::Point;
 		particles.SimulationSpace = ParticleSimulationSpace::World;
-		world.Scene->OnRuntimeStart();
-		PhysicsScene* physics = world.Scene->GetSystem<PhysicsScene>();
+		world.Level->OnRuntimeStart();
+		PhysicsScene* physics = world.Level->GetSystem<PhysicsScene>();
 		REQUIRE(physics);
 		physics->SetGravity(glm::vec3(4.0f, 0.0f, 0.0f));
-		CHECK(ParticleSceneSystem::GetGravity(*world.Scene) == glm::vec3(4.0f, 0.0f, 0.0f));
+		CHECK(ParticleSceneSystem::GetGravity(*world.Level) == glm::vec3(4.0f, 0.0f, 0.0f));
 		REQUIRE(world.Call("Emit", { Value::Int(1) }).IsOk());
 		world.Run(0.5f);
 		const ParticleSimulation* simulation = ParticleSceneSystem::FindSimulation(world.Emitter);

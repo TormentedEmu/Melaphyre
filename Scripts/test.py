@@ -47,6 +47,7 @@ SAMPLE_GAMES = [
     ("Prismfall", mpbuild.ROOT / "Projects" / "Prismfall" / "Prismfall.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
     ("AnimationDemo", mpbuild.ROOT / "Projects" / "AnimationDemo" / "AnimationDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
     ("UIDemo", mpbuild.ROOT / "Projects" / "UIDemo" / "UIDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
+    ("EffectsDemo", mpbuild.ROOT / "Projects" / "EffectsDemo" / "EffectsDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
 ]
 
 

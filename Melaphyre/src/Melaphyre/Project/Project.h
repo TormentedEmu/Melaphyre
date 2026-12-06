@@ -75,7 +75,9 @@ namespace Melaphyre {
 		static constexpr float MaxInterpolationDelay = 1.0f;
 
 		uint32_t Port = 7777;                  // 0 = an ephemeral port (servers)
-		std::string BindAddress = "0.0.0.0";   // the IPv4 address servers listen on; 127.0.0.1 = this machine only
+		// The IPv4 address servers listen on. 127.0.0.1 (the default): this machine only, which never asks the
+		// firewall; 0.0.0.0: every network of the machine, so other machines can join.
+		std::string BindAddress = "127.0.0.1";
 		uint32_t MaxClients = 16;              // 1 to MaxClientsLimit
 		uint32_t TickRate = 60;                // network ticks per second (unscaled time), 1 to MaxTickRate
 		uint32_t SendRate = 30;                // snapshots per second, 1 to TickRate

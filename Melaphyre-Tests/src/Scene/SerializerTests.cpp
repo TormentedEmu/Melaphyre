@@ -523,7 +523,7 @@ TEST_SUITE("Project")
 		CHECK(loaded->Version == "1.0");
 		CHECK(loaded->Player.HeadlessFrameRate == 60);
 		CHECK(loaded->Network.Port == 7777);
-		CHECK(loaded->Network.BindAddress == "0.0.0.0");
+		CHECK(loaded->Network.BindAddress == "127.0.0.1");
 		CHECK(loaded->Network.SendRate == 30);
 		CHECK(loaded->Scripting.MemoryLimitMB == defaults.MemoryLimitMB);
 		CHECK(loaded->Scripting.InstructionBudget == defaults.InstructionBudget);

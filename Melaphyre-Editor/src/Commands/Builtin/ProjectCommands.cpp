@@ -251,7 +251,7 @@ namespace Melaphyre::BuiltinCommands {
 				*target = static_cast<uint32_t>(*count);
 			}
 			if (!Member(network, "BindAddress").is_string())
-				return BadValue("Network.BindAddress", "expected an IPv4 address such as \"0.0.0.0\" or \"127.0.0.1\"");
+				return BadValue("Network.BindAddress", "expected an IPv4 address such as \"127.0.0.1\" (this machine) or \"0.0.0.0\" (every network)");
 			networkSettings.BindAddress = Member(network, "BindAddress").get<std::string>();
 			const std::optional<double> delay = JsonUtils::GetNumber(network, "InterpolationDelay");
 			if (!delay || !std::isfinite(*delay))

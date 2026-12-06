@@ -295,7 +295,7 @@ namespace Melaphyre {
 		if (!Widgets::BeginProperties("network"))
 			return;
 		std::string address = JsonUtils::GetString(network, "BindAddress").value_or(std::string());
-		Widgets::PropertyLabel("Bind Address", "The IPv4 address servers listen on: 0.0.0.0 = every network, 127.0.0.1 = this machine only");
+		Widgets::PropertyLabel("Bind Address", "The IPv4 address servers listen on: 127.0.0.1 (the default) = this machine only; 0.0.0.0 = every network, so other machines can join (the firewall may ask)");
 		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
 		// project.setSettings checks the address and reports a refusal.
 		if (ImGui::InputText("##bindAddress", &address))

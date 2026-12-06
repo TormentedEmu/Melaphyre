@@ -183,7 +183,7 @@ namespace Melaphyre {
 		commandLine.AddFlag("no-plugins", "Run without the game's C# plugins (machines without .NET)");
 		commandLine.AddFlag("no-graphics", "Dedicated servers: no GPU device at all, even when the machine has one, and no rendering (implies --headless)");
 		commandLine.AddOption("frame-rate", "N", fmt::format("Frames per second when no script sets Application.targetFrameRate: 0 = as fast as possible, at most {} (default: the project's Player.HeadlessFrameRate in headless runs, no cap in windowed runs and test runs)", MaxFrameRate));
-		commandLine.AddFlag("server", "Start a dedicated server in every scene the run starts (port: --port, else the project's Network.Port; address: Network.BindAddress)");
+		commandLine.AddFlag("server", "Start a dedicated server in every scene the run starts (port: --port, else the project's Network.Port; address: Network.BindAddress, 127.0.0.1 unless set to 0.0.0.0 for other machines)");
 		commandLine.AddFlag("host", "Start a host (a server with this game as its own client) in every scene the run starts");
 		commandLine.AddOption("connect", "ADDRESS[:PORT]", "Connect to a server when each scene starts (port: --port, else the project's Network.Port)");
 		commandLine.AddOption("port", "N", "The port of --server or --host (0: any free port, logged) or of --connect");

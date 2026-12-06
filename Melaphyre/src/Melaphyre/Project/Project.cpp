@@ -77,7 +77,7 @@ namespace Melaphyre {
 		if (Port > 65535)
 			return Error("Network.Port must be 0 to 65535 (got {})", Port);
 		if (!IsIPv4Address(BindAddress))
-			return Error("Network.BindAddress must be an IPv4 address such as 0.0.0.0 or 127.0.0.1 (got '{}')", BindAddress);
+			return Error("Network.BindAddress must be an IPv4 address such as 127.0.0.1 or 0.0.0.0 (got '{}')", BindAddress);
 		if (MaxClients < 1 || MaxClients > MaxClientsLimit)
 			return Error("Network.MaxClients must be 1 to {} (got {})", MaxClientsLimit, MaxClients);
 		if (TickRate < 1 || TickRate > MaxTickRate)

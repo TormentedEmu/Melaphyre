@@ -283,8 +283,10 @@ runs more than eight, so keep the headless frame rate at least an eighth of the 
 it, 60 for 1/60 s, gives one step per frame).
 
 `--server` makes the run a multiplayer server in every scene it starts. It listens on `--port N`, else
-**Project Settings ▸ Network ▸ Port** (7777), at the **Bind Address** (0.0.0.0: every network of the
-machine; 127.0.0.1: this machine only). Players join with `--connect ADDRESS[:PORT]` (or a script's
+**Project Settings ▸ Network ▸ Port** (7777), at the **Bind Address**: 127.0.0.1 by default, so only this
+machine can join (and the firewall never asks); set it to 0.0.0.0 to accept players from other machines
+(every network of the machine; the operating system may ask to allow it through its firewall, and the
+traffic is not encrypted). Players join with `--connect ADDRESS[:PORT]` (or a script's
 `Network.Connect`); `--host` serves and plays in one process. `--quit-on-disconnect` ends a client's run
 when its connection ends (exit code 0 when the server closed it), which suits test runs:
 

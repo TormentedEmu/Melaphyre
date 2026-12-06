@@ -16,7 +16,9 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <string>
@@ -140,6 +142,23 @@ TEST_SUITE("Editor")
 			CHECK(std::abs(line.Start.x - 10.0f) <= 1.0001f);
 			CHECK(line.Start.y == doctest::Approx(0.0f));
 		}
+		// A wide cone: one unit along, directions from the rim lean out by sin(angle) and rise by
+		// cos(angle), as the simulation tilts them (tan(angle) drew the outline far too wide).
+		particles.ShapeAngle = 60.0f;
+		const DebugDrawList cone = lines(ParticleShape::Cone);
+		float widest = 0.0f;
+		float highest = 0.0f;
+		for (const DebugLine& line : cone.GetLines())
+		{
+			for (const glm::vec3& point : { line.Start, line.End })
+			{
+				widest = std::max(widest, glm::length(glm::vec2(point.x - 10.0f, point.z)));
+				highest = std::max(highest, point.y);
+			}
+		}
+		CHECK(widest == doctest::Approx(1.0f + std::sin(glm::radians(60.0f))).epsilon(1e-3));
+		CHECK(highest == doctest::Approx(std::cos(glm::radians(60.0f))).epsilon(1e-3));
+
 		particles.ShapeRadius = std::numeric_limits<float>::quiet_NaN();
 		CHECK(lines(ParticleShape::Sphere).GetLineCount() == 96);
 	}

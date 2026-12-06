@@ -93,7 +93,8 @@ namespace Melaphyre::ParticleGizmos {
 				// The base, and where particles leaving its rim are one unit along their direction.
 				const float angle = glm::radians(std::clamp(Finite(particles.ShapeAngle, 25.0f), 0.0f, 90.0f));
 				const float length = 1.0f;
-				const float top = radius + std::tan(std::min(angle, glm::radians(89.0f))) * length;
+				// As the simulation tilts directions (ParticleMath): sideways by sin, up by cos.
+				const float top = radius + std::sin(angle) * length;
 				const float height = std::cos(angle) * length;
 				added += AddRing(world, radius, 0.0f, arc, lines);
 				added += AddRing(world, top, height, arc, lines);

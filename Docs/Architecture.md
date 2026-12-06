@@ -32,10 +32,14 @@ editor.
 J:/MyGameEngine/                      repository root (git); `origin` = GitHub (private), `local` = Remote/Melaphyre.git (bare backup, ignored)
 ├─ GameEngineDoc.md                   the user's requirements
 ├─ AGENTS.md, CLAUDE.md               agent/developer guidelines
+├─ README.md, LICENSE                 overview; the engine's licence (MIT)
+├─ THIRD-PARTY-NOTICES.md             licences of the vendored libraries, fonts and HDRIs
 ├─ CMakeLists.txt, CMakePresets.json  build entry points
 ├─ cmake/                             CMake helper modules (warnings, shaders, dotnet, resources)
 ├─ Scripts/                           build.py, test.py, format.py (cross-platform helpers)
-├─ Docs/                              Architecture.md, Roadmap.md, ScriptingAPI.md, EditorCommands.md, Design/
+├─ .github/workflows/                 CI: linux.yml (every push/PR), windows.yml, macos.yml (by hand, weekly)
+├─ Docs/                              GettingStarted.md, Architecture.md, Roadmap.md, CI.md, ScriptingAPI.md,
+│                                     EditorCommands.md, Design/
 ├─ Melaphyre/                         core engine — static library `Melaphyre`
 │  ├─ src/Melaphyre.h                 client umbrella header
 │  ├─ src/mppch.h / mppch.cpp         precompiled header

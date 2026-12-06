@@ -1,26 +1,58 @@
 # Melaphyre
 
-A production-grade, Unity-style 3D game engine for Windows, macOS and Linux.
+Melaphyre is a 3D game engine with a Unity-style editor. You build scenes from entities and
+components, give them behaviour with Lua scripts (or C# plugins), press Play to try them in the editor,
+and export a standalone game with one click. Every editor operation is also a command, so scripts, the
+command line and AI agents can build games with exactly the tools a person uses.
 
-- **Renderer**: Vulkan through NVRHI; physically based materials, image-based lighting from
-  HDRIs, soft (PCSS) shadow maps, GTAO ambient occlusion, HDR pipeline with bloom and tonemapping.
+![Prismfall, the sample game](Projects/Prismfall/Screenshots/12_gameplay_1080p.png)
+
+*Prismfall (`Projects/Prismfall`), a falling-blocks game made entirely through the editor's command
+layer.*
+
+## Features
+
+- **Renderer**: Vulkan through NVRHI; physically based materials, image-based lighting from HDRIs
+  (with a built-in Poly Haven browser), soft shadows, ambient occlusion, bloom and tonemapping.
 - **Editor**: hierarchy, inspector, project browser, console, scene and game views with gizmos,
-  undo/redo, play mode, prefabs, glTF import, one-click export of a standalone game.
-- **Gameplay**: entity-component scenes, Jolt physics, miniaudio 3D audio, Lua behaviours,
-  C# plugins.
-- **AI-controllable**: every editor operation is a command reachable over JSON-RPC, a CLI,
-  an MCP server and a headless batch mode.
+  undo/redo for everything, play mode, prefabs, glTF import, and one-click export of a standalone game.
+- **Gameplay**: entity-component scenes, Jolt physics, miniaudio 3D audio, Lua behaviours with
+  coroutines and Inspector properties, C# plugins.
+- **Built to be driven**: about 100 editor commands, reachable over JSON-RPC, the `melaphyre` CLI, an
+  MCP server for AI agents and headless batch files.
+- **Tested**: over 700 test cases (unit, integration, GPU with Vulkan validation), an all-features test
+  project and the sample game's self-test run on every change ([CI](Docs/CI.md)).
+
+Windows and Linux are supported; macOS is not verified yet.
 
 ## Quick start
 
+You need CMake 3.28+, Python 3.10+, a C++20 compiler (Visual Studio 2022+, GCC 13+ or Clang 17+) and
+the Vulkan SDK; [Getting Started](Docs/GettingStarted.md) lists the details per platform.
+
 ```sh
-python Scripts/build.py          # needs CMake, Python 3, a C++20 compiler and the Vulkan SDK
-python Scripts/test.py           # full test suite
+python Scripts/build.py      # configure and build (Debug); the first build takes a while
+python Scripts/test.py       # every test suite (optional)
 ```
 
-Then run `build/<preset>/bin/Debug/Melaphyre-Editor`.
+Then start the editor, `build/<preset>/bin/Debug/Melaphyre-Editor` (`<preset>` is `windows-msvc`,
+`linux-gcc` or `linux-clang`), create a project from the **3D Starter** template and press Play. Or run
+the sample game:
+
+```sh
+build/<preset>/bin/Debug/Melaphyre-Runtime --project Projects/Prismfall/Prismfall.mproj
+```
 
 ## Documentation
 
-- [Architecture](Docs/Architecture.md) · [Roadmap](Docs/Roadmap.md) · [Contributor and agent guide](AGENTS.md)
-- [Third-party code and licenses](Melaphyre/vendor/README.md)
+- [Getting Started](Docs/GettingStarted.md): build, open the editor, make your first scene, export a game.
+- [Lua scripting API](Docs/ScriptingAPI.md) · [Editor commands](Docs/EditorCommands.md)
+- [Architecture](Docs/Architecture.md) · [Designs](Docs/Design/) · [Roadmap](Docs/Roadmap.md) ·
+  [Continuous integration](Docs/CI.md)
+- [Contributing (for people and AI agents)](AGENTS.md)
+
+## License
+
+Melaphyre is released under the [MIT License](LICENSE). It includes third-party libraries, fonts and
+images under their own licences: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and
+[Melaphyre/vendor/README.md](Melaphyre/vendor/README.md).

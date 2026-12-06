@@ -99,6 +99,10 @@ namespace Melaphyre {
 	// nothing ("0" included); raises for values of other types.
 	std::optional<AssetHandle> ResolveAssetArgument(lua_State* L, int index, AssetType type, std::string_view what);
 
+	// The prefab an argument names (Scene.Instantiate, Network.Spawn): a prefab Asset, an id string, or a
+	// path the script asset provider resolves; raises (naming `what`) for anything else.
+	AssetHandle ResolvePrefabArgument(lua_State* L, int index, std::string_view what);
+
 	int sol_lua_push(sol::types<LuaEntityRef>, lua_State* L, const LuaEntityRef& entity);
 	int sol_lua_push(sol::types<LuaEntityList>, lua_State* L, const LuaEntityList& entities);
 

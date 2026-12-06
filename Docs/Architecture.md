@@ -340,6 +340,8 @@ not appear in "Add Component". Field names below are the serialized names.
 | `HorizontalLayoutGroupComponent`, `VerticalLayoutGroupComponent` | `Padding: vec4`, `Spacing: 0`, `ChildAlignment` (9 values), `ControlChildWidth/Height`, `ChildForceExpandWidth/Height`, `ReverseArrangement` | Unity's algorithm (min, preferred, flexible) |
 | `GridLayoutGroupComponent` | `Padding`, `CellSize: (100,100)`, `Spacing`, `StartCorner`, `StartAxis`, `ChildAlignment`, `Constraint: Flexible\|FixedColumnCount\|FixedRowCount`, `ConstraintCount: 2` | |
 | `LayoutElementComponent` | `IgnoreLayout`, `MinSize/PreferredSize/FlexibleSize: (-1,-1)` (negative = unset) | Sizes a layout group gives the element |
+| `NetworkIdentityComponent` | `NetworkId: 0`, `Owner: 0` (both run time, read-only), `DestroyWithOwner: true`, `ReplicateActive: true` | Makes an entity networked: spawned (`Network.Spawn`) or, placed in the scene, bound when a server starts; methods `IsOwner`, `SendToServer`, `SendToClients`, `SendToOwner`, `SetOwner` (§4.19) |
+| `NetworkTransformComponent` | `SyncPosition: true`, `SyncRotation: true`, `SyncScale: false`, `Interpolate: true` | Replicates the local transform from the server; clients interpolate `InterpolationDelay` behind (§4.19) |
 | `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |
 | `WorldTransformComponent` | `Matrix: mat4` | Hidden, runtime only |
 

@@ -1,0 +1,10 @@
+FileVersion: 1
+Prefab: NetworkCrate
+Entities:
+  - Entity: 9101
+    EntityInfo: { Name: Network Crate, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Cube, Materials: [Assets/Materials/Red.mat] }
+    NetworkIdentity: { DestroyWithOwner: true, ReplicateActive: true }
+    NetworkTransform: { SyncPosition: true, SyncRotation: true, SyncScale: false, Interpolate: true }

@@ -5,6 +5,7 @@
 
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/LogBuffer.h"
+#include "Melaphyre/Networking/NetworkComponents.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -135,6 +136,15 @@ namespace {
 		animator.Speed = 1.5f;
 		animator.RootMotion = AnimatorRootMotion::Apply;
 		animator.UpdateMode = AnimatorUpdateMode::UnscaledTime;
+		NetworkIdentityComponent& identity = character.AddComponent<NetworkIdentityComponent>();
+		identity.DestroyWithOwner = false;
+		identity.ReplicateActive = false;
+		// Run-time values are never written.
+		identity.NetworkId = 12;
+		identity.Owner = 3;
+		NetworkTransformComponent& networkTransform = character.AddComponent<NetworkTransformComponent>();
+		networkTransform.SyncScale = true;
+		networkTransform.Interpolate = false;
 		Entity hips = scene->CreateEntity("Hips", character);
 		Entity body = scene->CreateEntity("Body", character);
 		SkinnedMeshRendererComponent& skinned = body.AddComponent<SkinnedMeshRendererComponent>();
@@ -173,6 +183,12 @@ TEST_SUITE("Serialization")
 		REQUIRE(body);
 		CHECK(body.GetComponent<SkinnedMeshRendererComponent>().Bones == std::vector<UUID>{ scene2->FindEntityByName("Hips").GetUUID(), UUID(0) });
 		CHECK(scene2->FindEntityByName("Character").GetComponent<AnimatorComponent>().RootMotion == AnimatorRootMotion::Apply);
+		const NetworkIdentityComponent& loadedIdentity = scene2->FindEntityByName("Character").GetComponent<NetworkIdentityComponent>();
+		CHECK_FALSE(loadedIdentity.DestroyWithOwner);
+		CHECK_FALSE(loadedIdentity.ReplicateActive);
+		CHECK(loadedIdentity.NetworkId == 0);
+		CHECK(loadedIdentity.Owner == 0);
+		CHECK(scene2->FindEntityByName("Character").GetComponent<NetworkTransformComponent>().SyncScale);
 		Entity handle = scene2->FindEntityByName("Handle");
 		REQUIRE(handle);
 		CHECK(handle.GetParent() == crate);

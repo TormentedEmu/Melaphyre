@@ -1,0 +1,166 @@
+-- The Network namespace, the network callbacks and the NetworkIdentity methods. Every session binds
+-- 127.0.0.1 on a free port (never 0.0.0.0, which raises a firewall prompt); hosts deliver to their own
+-- client, so one scene covers both sides here. Two real peers: Melaphyre-Tests/src/Networking.
+
+local Loopback = "127.0.0.1"
+
+-- A networked prefab: NetworkIdentity and NetworkTransform on the root.
+local function MakeNetworkPrefab()
+	local template = Scene.CreateEntity("Network Template")
+	template:AddComponent("NetworkIdentity")
+	template:AddComponent("NetworkTransform")
+	local prefab = Test.MakePrefab(template)
+	template:Destroy()
+	return prefab
+end
+
+describe("Network", function()
+	afterEach(function()
+		Network.Disconnect()
+	end)
+
+	it("is offline until a role starts", function()
+		expect(Network.state):toBe("Offline")
+		expect(Network.isServer):toBe(false)
+		expect(Network.isClient):toBe(false)
+		expect(Network.isHost):toBe(false)
+		expect(Network.isConnected):toBe(false)
+		expect(Network.localPeer):toBeNil()
+		expect(Network.port):toBe(0)
+		expect(#Network.GetPeers()):toBe(0)
+		expect(Network.GetStats(0)):toBeNil()
+		expect(function() Network.Send(0, "Hello") end):toFail("not running")
+		expect(function() Network.Broadcast("Hello") end):toFail("not running")
+		expect(function() Network.Kick(1) end):toFail("not running")
+		expect(function() Network.Spawn(MakeNetworkPrefab()) end):toFail("only a server")
+	end)
+
+	it("hosts: its own client connects, hears what the server sends and owns what it is given", function()
+		local events = Scene.CreateEntity("Network Events"):AddScript("Assets/Scripts/NetworkProbe.lua")
+		local port = Network.StartHost(0, 4, Loopback)
+		expect(port > 0):toBe(true)
+		expect(Network.state):toBe("Host")
+		expect(Network.isServer):toBe(true)
+		expect(Network.isClient):toBe(true)
+		expect(Network.isHost):toBe(true)
+		expect(Network.isConnected):toBe(true)
+		expect(Network.localPeer):toBe(0)
+		expect(Network.port):toBe(port)
+		Test.StepFrames(2)
+		expect(events.connected):toEqual({ 0 })
+		expect(Network.GetPeers()):toEqual({ 0 })
+		expect(Network.tick > 0):toBe(true)
+		local stats = Network.GetStats(0)
+		expect(stats.rtt):toBe(0)
+		expect(stats.loss):toBe(0)
+		expect(stats.bytesSent):toBe(0)
+		expect(stats.bytesReceived):toBe(0)
+		expect(stats.messagesSent):toBe(0)
+		expect(stats.messagesReceived):toBe(0)
+		expect(stats.rejected):toBe(0)
+
+		-- Scene-wide messages reach every behaviour that listens.
+		Network.Send(0, "Hello", { n = 1, tags = { "a", "b" } })
+		Network.Broadcast("Position", Vec3(1, 2, 3), false)
+		Test.StepFrames(1)
+		expect(events:Names()):toEqual({ "Hello", "Position" })
+		expect(events.messages[1].peer):toBe(0)
+		expect(events.messages[1].data.n):toBe(1)
+		expect(events.messages[1].data.tags[2]):toBe("b")
+		expect(events.messages[2].data):toBeNear(Vec3(1, 2, 3), 1e-6)
+
+		-- Spawned entities: the host's own client owns what it is given, and entity messages reach only
+		-- that entity's behaviours.
+		local player = Network.Spawn(MakeNetworkPrefab(), Vec3(4, 0, 0), Quat.Euler(0, 90, 0), 0)
+		local playerEvents = player:AddScript("Assets/Scripts/NetworkProbe.lua")
+		local identity = player:GetComponent("NetworkIdentity")
+		expect(identity.networkId > 0):toBe(true)
+		expect(identity.owner):toBe(0)
+		expect(identity:IsOwner()):toBe(true)
+		expect(player.transform.position):toBeNear(Vec3(4, 0, 0), 1e-5)
+		identity:SendToServer("Jump", { height = 2 })
+		identity:SendToClients("Jumped")
+		identity:SendToOwner("Yours", nil, false)
+		Test.StepFrames(1)
+		expect(playerEvents:Names()):toEqual({ "Jump", "Jumped", "Yours" })
+		expect(playerEvents.messages[1].data.height):toBe(2)
+		expect(events:Names()):toEqual({ "Hello", "Position" })
+		-- An entity travels as itself.
+		Network.Send(0, "Who", player)
+		Test.StepFrames(1)
+		expect(events.messages[3].data):toBe(player)
+
+		identity:SetOwner(0)
+		expect(function() identity:SetOwner(9) end):toFail("not connected")
+		identity.destroyWithOwner = false
+		identity.replicateActive = false
+		expect(identity.destroyWithOwner):toBe(false)
+		expect(identity.replicateActive):toBe(false)
+		local sync = player:GetComponent("NetworkTransform")
+		sync.syncPosition = false
+		sync.syncRotation = false
+		sync.syncScale = true
+		sync.interpolate = false
+		expect(sync.syncPosition):toBe(false)
+		expect(sync.syncRotation):toBe(false)
+		expect(sync.syncScale):toBe(true)
+		expect(sync.interpolate):toBe(false)
+		expect(function() identity.networkId = 5 end):toFail("read-only")
+		expect(function() identity.owner = 5 end):toFail("read-only")
+
+		expect(function() Network.Kick(0) end):toFail("own client")
+		expect(function() Network.Kick(7) end):toFail("no connected peer 7")
+		Network.Disconnect()
+		expect(Network.state):toBe("Offline")
+		-- No callbacks for a session this side ended.
+		expect(#events.disconnected):toBe(0)
+	end)
+
+	it("starts a dedicated server, which is no client, and refuses a second role", function()
+		local port = Network.StartServer(0, 2, Loopback)
+		expect(Network.state):toBe("Server")
+		expect(Network.isClient):toBe(false)
+		expect(Network.localPeer):toBe(0)
+		expect(Network.port):toBe(port)
+		expect(function() Network.StartHost(0, 2, Loopback) end):toFail("already running as a Server")
+		expect(function() Network.Connect(Loopback, port) end):toFail("already running")
+		expect(function() Network.Send(0, "Self") end):toFail("this server itself")
+		local crate = Network.Spawn(MakeNetworkPrefab())
+		-- A dedicated server owns what no client does, and has no owner to send to.
+		local identity = crate:GetComponent("NetworkIdentity")
+		expect(identity:IsOwner()):toBe(true)
+		expect(function() identity:SendToOwner("X") end):toFail("belongs to the server itself")
+		expect(function() identity:SendToServer("X") end):toFail("only clients send to the server")
+		expect(function() Network.Spawn(MakeNetworkPrefab(), nil, nil, 3) end):toFail("peer 3 is not connected")
+	end)
+
+	it("connects asynchronously", function()
+		-- A port nobody listens on any more.
+		local port = Network.StartServer(0, 1, Loopback)
+		Network.Disconnect()
+		Network.Connect(Loopback, port)
+		expect(Network.state):toBe("Connecting")
+		expect(Network.isClient):toBe(true)
+		expect(Network.isConnected):toBe(false)
+		expect(Network.localPeer):toBeNil()
+		expect(Network.port):toBe(port)
+		expect(function() Network.Send(0, "Early") end):toFail("not connected yet")
+		expect(function() Network.Broadcast("Early") end):toFail("only a server broadcasts")
+	end)
+
+	it("checks its arguments", function()
+		expect(function() Network.StartServer(70000, 4, Loopback) end):toFail("the port must be 0 to 65535")
+		expect(function() Network.StartServer(0, 0, Loopback) end):toFail("maxClients must be 1 to 1024")
+		expect(function() Network.StartServer(0, 4, "localhost") end):toFail("not an IPv4 address")
+		expect(function() Network.Connect(Loopback, 0) end):toFail("the port must be 1 to 65535")
+		expect(function() Network.Kick(-1) end):toFail("not a peer ID")
+		Network.StartHost(0, 4, Loopback)
+		expect(function() Network.Send(0, "", 1) end):toFail("1 to 64 bytes")
+		expect(function() Network.Send(0, "Bad", function() end) end):toFail("cannot be sent")
+		expect(function() Network.Broadcast("Bad", Scene.CreateEntity("Local")) end):toFail("no network identity")
+		expect(function() Network.Spawn("Assets/Prefabs/Nowhere.prefab") end):toFail("no prefab at")
+		local plain = Test.MakePrefab(Scene.CreateEntity("Plain"))
+		expect(function() Network.Spawn(plain) end):toFail("has no NetworkIdentity")
+		expect(function() Network.Spawn(MakeNetworkPrefab(), Vec3(0 / 0, 0, 0)) end):toFail("not finite")
+	end)
+end)

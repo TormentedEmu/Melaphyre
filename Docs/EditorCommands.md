@@ -5886,6 +5886,9 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
     "LuaScript",
     "Font",
     "PluginAssembly",
+    "Skeleton",
+    "AnimationClip",
+    "AnimatorController",
     "Folder",
     "File"
   ],

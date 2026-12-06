@@ -75,6 +75,28 @@ Entities:
     Relationship: { Parent: 0, Children: [] }
     Transform: { Translation: [-6, 0.5, -3], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     MeshRenderer: { Mesh: Assets/Models/Box.glb, Materials: [] }
+  - Entity: 1040
+    EntityInfo: { Name: Animated Rig, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [1041] }
+    Transform: { Translation: [4, 0, -2], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    Animator: { Controller: 0, Speed: 1, RootMotion: Off, UpdateMode: Normal }
+  - Entity: 1041
+    EntityInfo: { Name: Rig, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1040, Children: [1042, 1044] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+  - Entity: 1042
+    EntityInfo: { Name: Root, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1041, Children: [1043] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+  - Entity: 1043
+    EntityInfo: { Name: Tip, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1042, Children: [] }
+    Transform: { Translation: [0, 1, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+  - Entity: 1044
+    EntityInfo: { Name: Bar, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1041, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    SkinnedMeshRenderer: { Mesh: Assets/Models/Rig.gltf#Mesh0, Skeleton: Assets/Models/Rig.gltf#Skeleton0, Materials: [], Bones: [1042, 1043], CastShadows: true, ReceiveShadows: true }
   - Entity: 1016
     EntityInfo: { Name: Trigger Zone, Tag: Finish, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }
@@ -128,5 +150,6 @@ Entities:
               - Scripts.FeatureTest.Suites.Physics
               - Scripts.FeatureTest.Suites.Audio
               - Scripts.FeatureTest.Suites.Rendering
+              - Scripts.FeatureTest.Suites.Animation
               - Scripts.FeatureTest.Suites.Assets
               - Scripts.FeatureTest.Suites.Plugins

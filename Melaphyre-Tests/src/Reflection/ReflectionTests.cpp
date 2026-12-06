@@ -208,8 +208,8 @@ TEST_SUITE("Reflection")
 	TEST_CASE("ComponentRegistry: every component is registered once with consistent metadata")
 	{
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
-			"MeshRenderer", "SkyLight", "PostProcess", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider",
-			"CharacterController", "AudioSource", "AudioListener", "Script", "TextRenderer" };
+			"MeshRenderer", "SkinnedMeshRenderer", "SkyLight", "PostProcess", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider",
+			"CharacterController", "AudioSource", "AudioListener", "Animator", "Script", "TextRenderer" };
 		for (const char* name : expected)
 		{
 			const ComponentInfo* info = ComponentRegistry::Find(name);
@@ -248,6 +248,13 @@ TEST_SUITE("Reflection")
 		CHECK(text.Anchor == TextAnchor::TopLeft);
 		const EntityInfoComponent info;
 		CHECK(info.Tag == "Untagged");
+		const SkinnedMeshRendererComponent skinned;
+		CHECK(skinned.CastShadows);
+		CHECK(skinned.Bones.empty());
+		const AnimatorComponent animator;
+		CHECK(animator.Speed == 1.0f);
+		CHECK(animator.RootMotion == AnimatorRootMotion::Off);
+		CHECK(animator.UpdateMode == AnimatorUpdateMode::Normal);
 
 		// Reflection reports the same defaults.
 		const ComponentInfo* lightInfo = ComponentRegistry::Find("Light");

@@ -16,6 +16,14 @@ struct cgltf_image;
 
 namespace Melaphyre {
 
+	// Which optional sub-asset kinds a model's table lists (the glTF importer's settings).
+	struct GltfSubAssetOptions
+	{
+		bool ImportMaterials = true;
+		bool ImportSkins = true;
+		bool ImportAnimations = true;
+	};
+
 	// A parsed glTF 2.0 / GLB file with its buffers loaded and validated (Docs/Design/Assets.md
 	// §11.1-11.3). Files are read through the engine's file system (UTF-8 paths on every platform),
 	// never outside `allowedRoot`, and every external file read is recorded as a dependency.
@@ -48,10 +56,11 @@ namespace Melaphyre {
 		Result<std::vector<uint8_t>> ReadImage(const cgltf_texture& texture, std::vector<std::filesystem::path>& dependencies) const;
 
 		// The sub-asset table of the file's current structure (Docs/Design/Assets.md §6): one Mesh<i>
-		// per mesh, Material<i> per material (when `importMaterials`), Texture<t> per texture in the
-		// colour space of its first use, and Texture<t>@sRGB / @Linear for textures used both ways.
-		// Handles are left 0.
-		std::vector<SubAssetEntry> BuildSubAssetTable(bool importMaterials) const;
+		// per mesh, Material<i> per material, Texture<t> per texture in the colour space of its first
+		// use, Texture<t>@sRGB / @Linear for textures used both ways, Skeleton<i> per skin and
+		// Animation<i> per animation (Docs/Design/Animation.md §3); materials, skins and animations only
+		// when `options` asks for them. Handles are left 0.
+		std::vector<SubAssetEntry> BuildSubAssetTable(const GltfSubAssetOptions& options) const;
 		// The sub-asset key for texture `index` sampled as colour (sRGB) or data (linear).
 		std::string GetTextureKey(size_t index, bool srgb) const;
 		// The colour space of each texture's first use (true = sRGB); unused textures are sRGB.

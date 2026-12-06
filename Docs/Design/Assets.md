@@ -38,9 +38,9 @@ Goals
 5. Text formats (YAML), stable key order, diff-friendly; atomic writes.
 
 Non-goals for 1.0 (each needs a `Docs/Roadmap.md` *Known gaps* entry if referenced by code):
-skeletal animation, morph targets, KTX2/BasisU, WebP, Draco, meshopt decoding, EXR, CFF-outline
+morph targets, KTX2/BasisU, WebP, Draco, meshopt decoding, EXR, CFF-outline
 fonts (§12.2), compressed GPU texture formats (BCn), an on-disk import-artifact cache
-(`Library/Artifacts`), asynchronous imports.
+(`Library/Artifacts`), asynchronous imports. glTF skins and animations: [`Animation.md`](Animation.md) §3.
 
 ---
 

@@ -127,8 +127,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 (Every `TODO` in code must reference an entry here.)
 
-- Skeletal animation, terrain, networking, D3D12 backend, multi-viewport editor windows: out of
-  scope for 1.0 (see Architecture §1).
+- Terrain, networking, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see
+  Architecture §1).
 - Linux: builds and passes every suite on Ubuntu 26.04 under WSL 2 (GCC 15 Debug and Release, Clang 21
   Debug; GPU suites on Mesa's lavapipe). Not verified there: a hardware Vulkan driver, audio output
   (the distribution had no PulseAudio/ALSA library, so miniaudio used its Null backend), a native
@@ -157,8 +157,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets: imports are synchronous on the main thread (no async queue) and there is no import-artifact
   cache (`Library/Artifacts`): every editor session imports from source files.
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,
-  WebP, Draco and meshopt glTF data, BCn texture compression and skeletal animation / morph targets in
-  glTF are not supported (ignored or reported).
+  WebP, Draco and meshopt glTF data, BCn texture compression and morph targets in glTF are not supported
+  (ignored or reported).
 - Assets: model instances are plain entities (no prefab-like link to their model for apply/revert);
   "Extract Material" (writing `MaterialRemaps`) waits for the editor command layer.
 - Assets: plugin assemblies are a placeholder type (memory assets created by code): C# plugins live in

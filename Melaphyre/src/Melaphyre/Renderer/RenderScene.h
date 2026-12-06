@@ -163,6 +163,8 @@ namespace Melaphyre {
 
 		uint32_t AddPickEntry(UUID uuid);
 		void AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources);
+		void AddSkinnedMeshRenderer(entt::entity entity, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources);
+		void AddSubmeshes(entt::entity entity, const GpuMesh& mesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources);
 		void SelectLights(const RenderSceneSettings& settings);
 		void BuildDrawOrders(const RenderCamera& camera);
 	private:

@@ -169,11 +169,12 @@ namespace Melaphyre {
 			const glm::mat4& world = transform->Matrix;
 			const uint32_t entityOrder = order++;
 			const MeshRendererComponent* meshRenderer = registry.try_get<MeshRendererComponent>(handle);
+			const SkinnedMeshRendererComponent* skinnedRenderer = registry.try_get<SkinnedMeshRendererComponent>(handle);
 			const LightComponent* light = registry.try_get<LightComponent>(handle);
 			const TextRendererComponent* text = registry.try_get<TextRendererComponent>(handle);
 			const bool editorItems = settings.CollectEditorItems;
 			const bool hasIcon = editorItems && (light || registry.all_of<CameraComponent>(handle) || registry.all_of<AudioSourceComponent>(handle));
-			if (!meshRenderer && !light && !text && !hasIcon)
+			if (!meshRenderer && !skinnedRenderer && !light && !text && !hasIcon)
 				continue;
 
 			if (!IsFiniteMatrix(world))
@@ -185,16 +186,16 @@ namespace Melaphyre {
 			}
 
 			uint32_t pickID = 0;
+			const size_t before = m_DrawItems.size();
 			if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
-			{
-				const size_t before = m_DrawItems.size();
 				AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources);
-				if (m_DrawItems.size() > before)
-				{
-					pickID = AddPickEntry(uuid);
-					for (size_t i = before; i < m_DrawItems.size(); i++)
-						m_DrawItems[i].PickID = pickID;
-				}
+			if (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0)
+				AddSkinnedMeshRenderer(handle, *skinnedRenderer, world, entityOrder, resources);
+			if (m_DrawItems.size() > before)
+			{
+				pickID = AddPickEntry(uuid);
+				for (size_t i = before; i < m_DrawItems.size(); i++)
+					m_DrawItems[i].PickID = pickID;
 			}
 
 			if (light)
@@ -263,13 +264,30 @@ namespace Melaphyre {
 			m_Stats.SkippedRenderers++;
 			return;
 		}
+		AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources);
+	}
+
+	void RenderScene::AddSkinnedMeshRenderer(entt::entity entity, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources)
+	{
+		const GpuMesh* mesh = resources.GetMesh(renderer.Mesh);
+		if (!mesh)
+		{
+			m_Stats.SkippedRenderers++;
+			return;
+		}
+		AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources);
+	}
+
+	void RenderScene::AddSubmeshes(entt::entity entity, const GpuMesh& gpuMesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources)
+	{
+		const GpuMesh* mesh = &gpuMesh;
 		const bool mirrored = glm::determinant(glm::mat3(world)) < 0.0f;
 		for (uint32_t index = 0; index < mesh->Submeshes.size(); index++)
 		{
 			const GpuSubmesh& submesh = mesh->Submeshes[index];
 			if (submesh.IndexCount == 0)
 				continue;
-			const AssetHandle materialHandle = index < renderer.Materials.size() ? renderer.Materials[index] : AssetHandle(0);
+			const AssetHandle materialHandle = index < materials.size() ? materials[index] : AssetHandle(0);
 			const GpuMaterial* material = resources.GetMaterial(materialHandle);
 			if (!material)
 				continue;
@@ -289,8 +307,8 @@ namespace Melaphyre {
 			item.EntityOrder = order;
 			item.Entity = entity;
 			item.Mirrored = mirrored;
-			item.CastShadows = renderer.CastShadows;
-			item.ReceiveShadows = renderer.ReceiveShadows;
+			item.CastShadows = castShadows;
+			item.ReceiveShadows = receiveShadows;
 			m_DrawItems.push_back(item);
 			m_Stats.Renderables++;
 		}

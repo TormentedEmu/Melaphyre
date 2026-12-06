@@ -729,6 +729,19 @@ Draws a mesh with one material per submesh.
 | `GetMaterialInstance` | method | `MeshRenderer:GetMaterialInstance(slot?: integer): Material` | This renderer's own copy of a slot's material (Unity's renderer.material): made on first use from the slot's material (or the default material) and assigned to the slot, so changes affect only this renderer. |
 | `SetMaterial` | method | `MeshRenderer:SetMaterial(slot: integer, material: Material\|string\|nil)` | Assigns a material (a Material, an asset path or id) to a slot; nil empties it (the default material). |
 
+### SkinnedMeshRenderer (component)
+
+Draws a mesh deformed by bones: each skeleton joint's entity moves the vertices weighted to it.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `mesh` | property | `Asset\|nil` | A mesh with joint weights. |
+| `skeleton` | property | `Asset\|nil` | The inverse bind matrices, one per joint. |
+| `materials` | property | `(Material\|nil)[]` | Materials (Materials). |
+| `bones` | property | `(Entity\|nil)[]` | The entity of each skeleton joint, in the skeleton's order. |
+| `castShadows` | property | `boolean` | Cast Shadows (CastShadows). |
+| `receiveShadows` | property | `boolean` | Receive Shadows (ReceiveShadows). |
+
 ### SkyLight (component)
 
 Image-based lighting and skybox from an HDR environment.
@@ -883,6 +896,17 @@ The position the scene is heard from.
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `volume` | property | `number` | Volume (Volume). Range [0, 10]. |
+
+### Animator (component)
+
+Plays an animator controller (states, parameters and crossfades) on the entity's bones.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `controller` | property | `Asset\|nil` | Controller (Controller). |
+| `speed` | property | `number` | Multiplies the speed of every state. Range [0, 100]. |
+| `rootMotion` | property | `"Off"\|"Apply"\|"Manual"` | Off: the root bone keeps its motion. Apply: the motion moves the entity (or its CharacterController). Manual: scripts read it with GetDeltaPosition/GetDeltaRotation. |
+| `updateMode` | property | `"Normal"\|"UnscaledTime"` | UnscaledTime keeps animating while the time scale is 0. |
 
 ### Script (component)
 

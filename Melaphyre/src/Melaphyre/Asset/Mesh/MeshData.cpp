@@ -21,6 +21,32 @@ namespace Melaphyre {
 			UV1 = UV0;
 		if (Colors.size() != count)
 			Colors.resize(count, glm::vec4(1.0f));
+		if (IsSkinned())
+		{
+			if (Joints.size() != count)
+				Joints.resize(count, glm::u16vec4(0));
+			if (Weights.size() != count)
+				Weights.resize(count, glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+		}
+	}
+
+	void MeshData::ComputeJointBounds()
+	{
+		JointBounds.clear();
+		if (!IsSkinned() || Joints.size() != Positions.size() || Weights.size() != Positions.size())
+			return;
+		for (size_t vertex = 0; vertex < Positions.size(); vertex++)
+		{
+			for (int influence = 0; influence < 4; influence++)
+			{
+				if (!(Weights[vertex][influence] > 0.0f))
+					continue;
+				const size_t joint = Joints[vertex][influence];
+				if (JointBounds.size() <= joint)
+					JointBounds.resize(joint + 1);
+				JointBounds[joint].Expand(Positions[vertex]);
+			}
+		}
 	}
 
 	void MeshData::ComputeBounds()
@@ -46,6 +72,28 @@ namespace Melaphyre {
 			return Error("attribute arrays differ in length from the {} positions", count);
 		if (Indices.size() % 3 != 0)
 			return Error("{} indices is not a whole number of triangles", Indices.size());
+		if (IsSkinned())
+		{
+			if (Joints.size() != count || Weights.size() != count)
+				return Error("skin arrays ({} joints, {} weights) differ in length from the {} positions", Joints.size(), Weights.size(), count);
+			for (size_t vertex = 0; vertex < count; vertex++)
+			{
+				float sum = 0.0f;
+				for (int influence = 0; influence < 4; influence++)
+				{
+					const float weight = Weights[vertex][influence];
+					if (!std::isfinite(weight) || weight < 0.0f || weight > 1.0f)
+						return Error("vertex {}: skin weight {} is outside [0, 1]", vertex, weight);
+					if (weight > 0.0f && Joints[vertex][influence] >= JointBounds.size())
+						return Error("vertex {}: joint {} has no bounds ({} joints)", vertex, Joints[vertex][influence], JointBounds.size());
+					sum += weight;
+				}
+				if (std::abs(sum - 1.0f) > 1e-3f)
+					return Error("vertex {}: skin weights sum to {}, not 1", vertex, sum);
+			}
+		}
+		else if (!Weights.empty() || !JointBounds.empty())
+			return Error("skin weights or joint bounds without joint indices");
 
 		for (size_t s = 0; s < Submeshes.size(); s++)
 		{

@@ -23,6 +23,7 @@ namespace Melaphyre {
 				case AssetType::StaticMesh: return "Mesh";
 				case AssetType::Material: return "Material";
 				case AssetType::Texture2D: return "Texture";
+				case AssetType::AnimationClip: return "Animation";
 				default: return AssetTypeToString(type);
 			}
 		}

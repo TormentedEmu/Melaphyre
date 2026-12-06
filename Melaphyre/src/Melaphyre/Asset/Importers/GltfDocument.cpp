@@ -257,7 +257,7 @@ namespace Melaphyre {
 			m_TextureSrgb[t] = firstUse[t] != 0;
 	}
 
-	std::vector<SubAssetEntry> GltfDocument::BuildSubAssetTable(bool importMaterials) const
+	std::vector<SubAssetEntry> GltfDocument::BuildSubAssetTable(const GltfSubAssetOptions& options) const
 	{
 		const cgltf_data& data = *m_Data;
 		std::vector<SubAssetEntry> entries;
@@ -269,7 +269,7 @@ namespace Melaphyre {
 			entries.push_back({ key, name.empty() ? key : name, AssetType::StaticMesh, 0 });
 		}
 
-		if (importMaterials)
+		if (options.ImportMaterials)
 		{
 			for (cgltf_size i = 0; i < data.materials_count; i++)
 			{
@@ -291,6 +291,26 @@ namespace Melaphyre {
 			entries.push_back({ key, name, AssetType::Texture2D, 0 });
 			if (m_TextureUsedBothWays[i])
 				entries.push_back({ GetTextureKey(i, !m_TextureSrgb[i]), name, AssetType::Texture2D, 0 });
+		}
+
+		if (options.ImportSkins)
+		{
+			for (cgltf_size i = 0; i < data.skins_count; i++)
+			{
+				const std::string key = fmt::format("Skeleton{}", i);
+				const std::string name = DecodeName(data.skins[i].name);
+				entries.push_back({ key, name.empty() ? key : name, AssetType::Skeleton, 0 });
+			}
+		}
+
+		if (options.ImportAnimations)
+		{
+			for (cgltf_size i = 0; i < data.animations_count; i++)
+			{
+				const std::string key = fmt::format("Animation{}", i);
+				const std::string name = DecodeName(data.animations[i].name);
+				entries.push_back({ key, name.empty() ? key : name, AssetType::AnimationClip, 0 });
+			}
 		}
 
 		std::sort(entries.begin(), entries.end(), [](const SubAssetEntry& left, const SubAssetEntry& right) { return left.Key < right.Key; });

@@ -27,8 +27,9 @@ if (handle)
 - Keep handles, not `Ref`s, in components. Re-imports replace the object and bump
   `GetAssetVersion(handle)`; compare versions (or listen with `AddListener`) to rebuild derived data.
 - Text references accepted everywhere a handle is read from YAML/JSON: `Builtin/Cube`,
-  `Assets/Materials/Red.mat`, `Assets/Models/Helmet.glb#Mesh0` (key), `...#Material:Visor` (kind and
-  name: `Mesh`, `Material`, `Texture`). Pass the manager as the resolver:
+  `Assets/Materials/Red.mat`, `Assets/Models/Helmet.glb#Mesh0` (key), `...#Animation:Walk_Loop`,
+  `...#Skeleton:Armature`, `...#Material:Visor` (kind and
+  name: `Mesh`, `Material`, `Texture`, `Skeleton`, `Animation`). Pass the manager as the resolver:
   `SceneLoadOptions options; options.Resolver = &AssetManager::GetActive();`.
 - Run-time assets (material instances): `AssetManager::AddMemoryAsset(asset)` → a handle with bit 63
   set, never serialized. After editing a shared material in place call `MarkAssetModified(handle)`.

@@ -22,9 +22,8 @@ Progress: [`Roadmap.md`](Roadmap.md).
 - **Cross-platform from day one**: no OS calls outside `Platform/`; Vulkan everywhere
   (MoltenVK on macOS).
 
-Non-goals for 1.0 (documented extension points, not implemented): skeletal animation,
-terrain, networking, D3D12 backend, console platforms, multi-viewport (floating OS windows)
-editor.
+Non-goals for 1.0 (documented extension points, not implemented): terrain, networking, D3D12
+backend, console platforms, multi-viewport (floating OS windows) editor.
 
 ## 2. Repository layout
 
@@ -312,6 +311,8 @@ not appear in "Add Component". Field names below are the serialized names.
 | `CameraComponent` | `Primary: true`, `Projection: Perspective\|Orthographic`, `FieldOfView: 60` (vertical degrees), `OrthographicSize: 5` (half height), `NearClip: 0.1`, `FarClip: 1000`, `ClearMode: Skybox\|SolidColor`, `BackgroundColor: (0.19,0.30,0.47,1)`, `Depth: 0` | Highest-priority active primary camera renders the Game view |
 | `LightComponent` | `Type: Directional\|Point\|Spot`, `Color: (1,1,1)`, `Intensity: 1` (directional: lux-like multiplier; point/spot: candela-like), `Range: 10`, `InnerConeAngle: 25`, `OuterConeAngle: 35` (degrees), `CastShadows: true`, `ShadowSoftness: 1` (light size for PCSS), `ShadowBias: 0.002`, `ShadowNormalBias: 0.02` | Directional lights face their forward (−Z) |
 | `MeshRendererComponent` | `Mesh: Asset<StaticMesh>`, `Materials: [Asset<Material>]` (one per submesh; empty slot = default material), `CastShadows: true`, `ReceiveShadows: true` | Unity's MeshFilter + MeshRenderer in one |
+| `SkinnedMeshRendererComponent` | `Mesh: Asset<StaticMesh>` (with joint weights), `Skeleton: Asset<Skeleton>`, `Materials: [Asset<Material>]`, `Bones: [Entity]` (one per skeleton joint), `CastShadows: true`, `ReceiveShadows: true` | GPU-skinned in every pass; its own transform cancels out (glTF); `Docs/Design/Animation.md` |
+| `AnimatorComponent` | `Controller: Asset<AnimatorController>`, `Speed: 1` (0–100), `RootMotion: Off\|Apply\|Manual`, `UpdateMode: Normal\|UnscaledTime` | State machine over the entity's bones; methods `Play`, `CrossFade`, `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `GetBone`, `Attach`, ... (§4.17) |
 | `SkyLightComponent` | `Environment: Asset<EnvironmentMap>` (an HDR texture), `Intensity: 1`, `Rotation: 0` (degrees about Y), `ShowSkybox: true`, `SkyboxBlur: 0` (0–1) | First active one lights the scene (IBL + skybox) |
 | `PostProcessComponent` | `Exposure: 0` (EV compensation), `AutoExposure: false`, `Tonemapper: ACES\|AgX\|PBRNeutral\|Reinhard\|None`, `BloomEnabled: true`, `BloomIntensity: 0.04`, `BloomThreshold: 1`, `SSAOEnabled: true`, `SSAORadius: 0.5`, `SSAOIntensity: 1`, `FXAAEnabled: true`, `Gamma: 2.2` | First active one applies to every camera |
 | `RigidbodyComponent` | `Mass: 1`, `LinearDamping: 0.05`, `AngularDamping: 0.05`, `UseGravity: true`, `IsKinematic: false`, `Interpolate: true`, `ContinuousCollision: false`, `FreezePosition: bvec3`, `FreezeRotation: bvec3` | Unity semantics: a collider without a rigidbody is static |
@@ -338,7 +339,8 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
 - **Identity** (`AssetTypes.h`, `Asset.h`, usable by Reflection and Scene without the rest of the
   module): `AssetHandle` = `UUID`; 0 = none, `1..1023` built-in, `>= 1024` project assets and
   sub-assets, bit 63 = memory asset (never serialized). `AssetType`: `Scene, Prefab, Model,
-  StaticMesh, Material, Texture2D, EnvironmentMap, AudioClip, LuaScript, Font, PluginAssembly`.
+  StaticMesh, Material, Texture2D, EnvironmentMap, AudioClip, LuaScript, Font, PluginAssembly,
+  Skeleton, AnimationClip, AnimatorController`.
   `Asset` is the base class (`GetHandle()`, `GetAssetType()`, `MP_ASSET_TYPE(Type)`); `Prefab`
   (in Scene) derives from it. Assets are CPU data only, immutable once handed out (a re-import
   replaces the object; materials and memory assets may be edited and then bumped with
@@ -346,8 +348,9 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
 - Every importable file under a project's `Assets/` has a sidecar **`.meta`** (YAML: `FileVersion`,
   `Handle`, `Type`, `Importer { Name, Version }`, `Settings`, `SubAssets`), exactly like Unity, so
   references survive renames. Models (glTF/GLB) expose **sub-assets** with stable keys (`Mesh<i>`,
-  `Material<i>`, `Texture<t>`, `Texture<t>@sRGB|@Linear` for a texture used both ways) whose handles
-  are stored in the model's `.meta` and re-matched by name, then key, on re-import.
+  `Material<i>`, `Texture<t>`, `Texture<t>@sRGB|@Linear` for a texture used both ways, `Skeleton<i>`,
+  `Animation<i>`) whose handles are stored in the model's `.meta` and re-matched by name, then key,
+  on re-import.
 - **Managers** (`AssetManager.h`): `AssetManagerBase` (implements `IAssetReferenceResolver`):
   `GetAsset<T>(handle)` imports lazily and caches; `GetAssetType`, `GetAssetState` (`Unloaded,
   Loaded, Missing, Failed`), `GetMetadata`, `GetAssetVersion` (bumps on every reload; the renderer
@@ -386,13 +389,15 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   converted, sparse and normalized/quantized accessors, MikkTSpace tangents when absent,
   metallic-roughness materials with emissive strength, texture transform, alpha modes and
   double-sided, embedded/external/data-URI images, node hierarchy, optional cameras and
-  `KHR_lights_punctual`), `.mat` materials, TrueType fonts (signed-distance atlas, kerning; `FontValidator` bounds-checks
+  `KHR_lights_punctual`, skins (skeletons, four joint influences per vertex) and animations
+  (translation/rotation/scale, step/linear/cubic-spline; `Docs/Design/Animation.md` §3)), `.mat` materials, TrueType fonts (signed-distance atlas, kerning; `FontValidator` bounds-checks
   everything stb_truetype reads first), Lua
   scripts, scenes (`SceneAsset`, a reference loaded on demand), prefabs, and a `PluginAssembly`
   placeholder (registered by code as a memory asset until the plugin system owns it).
 - `ModelInstantiator::Instantiate(scene, model, parent)` creates a root entity named after the
   model and one entity per node (transforms as in the file, `MeshRenderer` with the mesh and
-  material sub-assets, `MaterialRemaps` applied, imported cameras never primary).
+  material sub-assets, `MaterialRemaps` applied, imported cameras never primary; skinned meshes get a
+  `SkinnedMeshRenderer` whose `Bones` are the joint nodes' entities, and the root an `Animator`).
 - GPU resources are created lazily by the renderer from CPU data through its
   `RenderResourceCache`, keyed by handle and version, so asset code runs in headless tests.
 - References in YAML are written as the handle (`Mesh: 1234`); **a string path is accepted

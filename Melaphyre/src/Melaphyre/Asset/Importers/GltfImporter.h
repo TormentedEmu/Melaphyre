@@ -5,14 +5,15 @@
 namespace Melaphyre {
 
 	// glTF 2.0 (.gltf with external or embedded buffers, .glb) as a Model asset with Mesh<i>,
-	// Material<i> and Texture<t> sub-assets (Docs/Design/Assets.md §6, §11). Sub-assets import
+	// Material<i>, Texture<t>, Skeleton<i> and Animation<i> sub-assets (Docs/Design/Assets.md §6, §11;
+	// skins and animations: Docs/Design/Animation.md §3). Sub-assets import
 	// lazily: loading one mesh processes only that mesh; the parsed file is shared through the
 	// ImportCache. Partial failures (one primitive, one image) are reported and the rest imports.
 	class GltfImporter : public AssetImporter
 	{
 	public:
 		std::string_view GetName() const override { return "glTF"; }
-		uint32_t GetVersion() const override { return 1; }
+		uint32_t GetVersion() const override { return 2; }
 		AssetType GetAssetType() const override { return AssetType::Model; }
 		std::vector<std::string> GetExtensions() const override { return { ".gltf", ".glb" }; }
 		const ImportSettingsSchema& GetSettingsSchema() const override;

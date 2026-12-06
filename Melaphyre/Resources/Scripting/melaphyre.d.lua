@@ -822,6 +822,7 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "Camera"): CameraComponent|nil
 ---@overload fun(self: Entity, name: "Light"): Light|nil
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer|nil
+---@overload fun(self: Entity, name: "SkinnedMeshRenderer"): SkinnedMeshRenderer|nil
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight|nil
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess|nil
 ---@overload fun(self: Entity, name: "Rigidbody"): Rigidbody|nil
@@ -832,6 +833,7 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "CharacterController"): CharacterController|nil
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource|nil
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener|nil
+---@overload fun(self: Entity, name: "Animator"): Animator|nil
 ---@overload fun(self: Entity, name: "Script"): Script|nil
 ---@overload fun(self: Entity, name: "TextRenderer"): TextRenderer|nil
 function Entity:GetComponent(name) end
@@ -843,6 +845,7 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "Camera"): CameraComponent
 ---@overload fun(self: Entity, name: "Light"): Light
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer
+---@overload fun(self: Entity, name: "SkinnedMeshRenderer"): SkinnedMeshRenderer
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess
 ---@overload fun(self: Entity, name: "Rigidbody"): Rigidbody
@@ -853,6 +856,7 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "CharacterController"): CharacterController
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener
+---@overload fun(self: Entity, name: "Animator"): Animator
 ---@overload fun(self: Entity, name: "Script"): Script
 ---@overload fun(self: Entity, name: "TextRenderer"): TextRenderer
 function Entity:AddComponent(name) end
@@ -1080,6 +1084,16 @@ function MeshRenderer:GetMaterialInstance(slot) end
 ---@param material Material|string|nil
 function MeshRenderer:SetMaterial(slot, material) end
 
+---Draws a mesh deformed by bones: each skeleton joint's entity moves the vertices weighted to it.
+---@class SkinnedMeshRenderer : Component
+---@field mesh Asset|nil A mesh with joint weights.
+---@field skeleton Asset|nil The inverse bind matrices, one per joint.
+---@field materials (Material|nil)[] Materials (Materials).
+---@field bones (Entity|nil)[] The entity of each skeleton joint, in the skeleton's order.
+---@field castShadows boolean Cast Shadows (CastShadows).
+---@field receiveShadows boolean Receive Shadows (ReceiveShadows).
+local SkinnedMeshRenderer = {}
+
 ---Image-based lighting and skybox from an HDR environment.
 ---@class SkyLight : Component
 ---@field environment Asset|nil Environment (Environment).
@@ -1274,6 +1288,14 @@ function AudioSource:SetTime(Seconds) end
 ---@class AudioListener : Component
 ---@field volume number Volume (Volume). Range [0, 10].
 local AudioListener = {}
+
+---Plays an animator controller (states, parameters and crossfades) on the entity's bones.
+---@class Animator : Component
+---@field controller Asset|nil Controller (Controller).
+---@field speed number Multiplies the speed of every state. Range [0, 100].
+---@field rootMotion "Off"|"Apply"|"Manual" Off: the root bone keeps its motion. Apply: the motion moves the entity (or its CharacterController). Manual: scripts read it with GetDeltaPosition/GetDeltaRotation.
+---@field updateMode "Normal"|"UnscaledTime" UnscaledTime keeps animating while the time scale is 0.
+local Animator = {}
 
 ---Lua behaviours attached to the entity.
 ---@class Script : Component

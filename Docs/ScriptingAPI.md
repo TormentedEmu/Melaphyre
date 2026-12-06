@@ -919,6 +919,7 @@ The root of a screen-space UI, laid out at the screen's size and scaled from a r
 | `screenMatchMode` | property | `"MatchWidthOrHeight"\|"Expand"\|"Shrink"` | Expand keeps the whole reference resolution visible; Shrink fills the screen with it. |
 | `matchWidthOrHeight` | property | `number` | 0 follows the screen's width, 1 its height. Range [0, 1]. |
 | `scaleFactor` | property | `number` | ConstantPixelSize: screen pixels per canvas unit. Range [0.001, 1000]. |
+| `firstSelected` | property | `Entity\|nil` | Focused when keyboard or gamepad navigation starts with nothing focused (empty: the first selectable). |
 
 ### RectTransform (component)
 
@@ -959,6 +960,89 @@ Clips the element's children to its rect.
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `padding` | property | `Vec4` | Inset of the clip rect: left, top, right, bottom. |
+
+### Button (component)
+
+Sends Click when pressed and released over it, or submitted while focused.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `interactable` | property | `boolean` | Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color. |
+| `targetGraphic` | property | `Entity\|nil` | The Image or text tinted by the state colours. Empty: this element's own. |
+| `normalColor` | property | `Color` | Normal Color (NormalColor). |
+| `highlightedColor` | property | `Color` | While the pointer is over it. |
+| `pressedColor` | property | `Color` | Pressed Color (PressedColor). |
+| `selectedColor` | property | `Color` | While it has the keyboard and gamepad focus. |
+| `disabledColor` | property | `Color` | While not interactable. |
+| `fadeDuration` | property | `number` | Seconds of a colour change (unscaled time). Range [0, 10]. |
+| `navigation` | property | `"Automatic"\|"Horizontal"\|"Vertical"\|"Explicit"\|"None"` | How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all. |
+| `selectOnUp` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnDown` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnLeft` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
+
+### Toggle (component)
+
+An on/off switch: a click or submit flips IsOn and sends ValueChanged.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `interactable` | property | `boolean` | Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color. |
+| `targetGraphic` | property | `Entity\|nil` | The Image or text tinted by the state colours. Empty: this element's own. |
+| `normalColor` | property | `Color` | Normal Color (NormalColor). |
+| `highlightedColor` | property | `Color` | While the pointer is over it. |
+| `pressedColor` | property | `Color` | Pressed Color (PressedColor). |
+| `selectedColor` | property | `Color` | While it has the keyboard and gamepad focus. |
+| `disabledColor` | property | `Color` | While not interactable. |
+| `fadeDuration` | property | `number` | Seconds of a colour change (unscaled time). Range [0, 10]. |
+| `navigation` | property | `"Automatic"\|"Horizontal"\|"Vertical"\|"Explicit"\|"None"` | How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all. |
+| `selectOnUp` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnDown` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnLeft` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
+| `isOn` | property | `boolean` | Is On (IsOn). |
+| `graphic` | property | `Entity\|nil` | Shown while on (the checkmark). |
+
+### Slider (component)
+
+A value between two limits, set by dragging, clicking or the arrow keys; sends ValueChanged.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `interactable` | property | `boolean` | Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color. |
+| `targetGraphic` | property | `Entity\|nil` | The Image or text tinted by the state colours. Empty: this element's own. |
+| `normalColor` | property | `Color` | Normal Color (NormalColor). |
+| `highlightedColor` | property | `Color` | While the pointer is over it. |
+| `pressedColor` | property | `Color` | Pressed Color (PressedColor). |
+| `selectedColor` | property | `Color` | While it has the keyboard and gamepad focus. |
+| `disabledColor` | property | `Color` | While not interactable. |
+| `fadeDuration` | property | `number` | Seconds of a colour change (unscaled time). Range [0, 10]. |
+| `navigation` | property | `"Automatic"\|"Horizontal"\|"Vertical"\|"Explicit"\|"None"` | How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all. |
+| `selectOnUp` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnDown` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnLeft` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
+| `value` | property | `number` | Value (Value). |
+| `minValue` | property | `number` | Min Value (MinValue). |
+| `maxValue` | property | `number` | Max Value (MaxValue). |
+| `wholeNumbers` | property | `boolean` | The value is rounded to integers. |
+| `direction` | property | `"LeftToRight"\|"RightToLeft"\|"BottomToTop"\|"TopToBottom"` | Direction (Direction). |
+| `fillRect` | property | `Entity\|nil` | Its anchors stretch from the start edge to the value. |
+| `handleRect` | property | `Entity\|nil` | Its anchors sit at the value. |
+
+### ScrollRect (component)
+
+Scrolls its Content inside its Viewport by dragging and the mouse wheel.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `content` | property | `Entity\|nil` | The element that moves: a child of the viewport. |
+| `viewport` | property | `Entity\|nil` | The visible area (with a Rect Mask). Empty: this element. |
+| `horizontal` | property | `boolean` | Horizontal (Horizontal). |
+| `vertical` | property | `boolean` | Vertical (Vertical). |
+| `inertia` | property | `boolean` | The content keeps moving after a drag, slowing down. |
+| `decelerationRate` | property | `number` | Share of the speed kept per second. Range [0, 1]. |
+| `scrollSensitivity` | property | `number` | Wheel notches times 40 canvas units. Range [-100, 100]. |
 
 ### HorizontalLayoutGroup (component)
 

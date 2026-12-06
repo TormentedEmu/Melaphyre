@@ -115,9 +115,9 @@ Entities:
     SpriteRenderer: { Sprite: Assets/Textures/Sprites.png#Sprite0, Color: [1, 1, 1, 1], FlipX: false, FlipY: false, DrawMode: Simple, Size: [1, 1], SortingLayer: 0, OrderInLayer: 0 }
   - Entity: 1040
     EntityInfo: { Name: HUD Canvas, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 0, Children: [1041, 1044] }
+    Relationship: { Parent: 0, Children: [1041, 1044, 1047, 1048, 1049, 1050] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
-    Canvas: { SortOrder: 0, ScaleMode: ScaleWithScreenSize, ReferenceResolution: [1280, 720], ScreenMatchMode: MatchWidthOrHeight, MatchWidthOrHeight: 1, ScaleFactor: 1 }
+    Canvas: { SortOrder: 0, ScaleMode: ScaleWithScreenSize, ReferenceResolution: [1280, 720], ScreenMatchMode: MatchWidthOrHeight, MatchWidthOrHeight: 1, ScaleFactor: 1, FirstSelected: 1047 }
     RectTransform: { AnchorMin: [0, 0], AnchorMax: [1, 1], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [0, 0], Rotation: 0, Scale: [1, 1] }
   - Entity: 1041
     EntityInfo: { Name: HUD Panel, Tag: Untagged, Layer: 5, Active: true }
@@ -159,6 +159,58 @@ Entities:
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0.5, 0.5], AnchorMax: [0.5, 0.5], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [48, 48], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Assets/Textures/Sprites.png#Sprite1, Texture: 0, Color: [1, 1, 1, 1], Type: Filled, PreserveAspect: false, FillCenter: true, FillMethod: Radial360, FillOrigin: Top, FillAmount: 0.6, FillClockwise: true, RaycastTarget: true }
+  - Entity: 1047
+    EntityInfo: { Name: Menu Button, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 1040, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    RectTransform: { AnchorMin: [0, 0.5], AnchorMax: [0, 0.5], Pivot: [0, 0.5], AnchoredPosition: [16, -60], SizeDelta: [200, 48], Rotation: 0, Scale: [1, 1] }
+    Image: { Sprite: Builtin/RoundedRect, Color: [0.27, 0.48, 0.96, 1], Type: Sliced }
+    Button: { Interactable: true, Navigation: Explicit, SelectOnDown: 1048 }
+  - Entity: 1048
+    EntityInfo: { Name: Menu Toggle, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 1040, Children: [1052] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    RectTransform: { AnchorMin: [0, 0.5], AnchorMax: [0, 0.5], Pivot: [0, 0.5], AnchoredPosition: [16, 0], SizeDelta: [48, 48], Rotation: 0, Scale: [1, 1] }
+    Image: { Sprite: Builtin/RoundedRect, Color: [0.18, 0.2, 0.25, 1], Type: Sliced }
+    Toggle: { IsOn: true, Graphic: 1052 }
+  - Entity: 1052
+    EntityInfo: { Name: Menu Check, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 1048, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    RectTransform: { AnchorMin: [0, 0], AnchorMax: [1, 1], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [-12, -12], Rotation: 0, Scale: [1, 1] }
+    Image: { Sprite: Builtin/Checkmark, Color: [0.27, 0.48, 0.96, 1], RaycastTarget: false }
+  - Entity: 1049
+    EntityInfo: { Name: Menu Slider, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 1040, Children: [1053, 1054] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    RectTransform: { AnchorMin: [0, 0.5], AnchorMax: [0, 0.5], Pivot: [0, 0.5], AnchoredPosition: [16, 60], SizeDelta: [240, 32], Rotation: 0, Scale: [1, 1] }
+    Slider: { Value: 0.6, MinValue: 0, MaxValue: 1, FillRect: 1053, HandleRect: 1054 }
+  - Entity: 1053
+    EntityInfo: { Name: Menu Fill, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 1049, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    RectTransform: { AnchorMin: [0, 0.25], AnchorMax: [0, 0.75], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [0, 0], Rotation: 0, Scale: [1, 1] }
+    Image: { Sprite: Builtin/RoundedRect, Color: [0.27, 0.48, 0.96, 1], Type: Sliced, RaycastTarget: false }
+  - Entity: 1054
+    EntityInfo: { Name: Menu Handle, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 1049, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    RectTransform: { AnchorMin: [0, 0], AnchorMax: [0, 1], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [32, 0], Rotation: 0, Scale: [1, 1] }
+    Image: { Sprite: Builtin/Circle, Color: [1, 1, 1, 1] }
+  - Entity: 1050
+    EntityInfo: { Name: Menu Scroll, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 1040, Children: [1055] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    RectTransform: { AnchorMin: [1, 1], AnchorMax: [1, 1], Pivot: [1, 1], AnchoredPosition: [-16, -16], SizeDelta: [200, 120], Rotation: 0, Scale: [1, 1] }
+    Image: { Sprite: Builtin/RoundedRect, Color: [0.09, 0.1, 0.13, 0.9], Type: Sliced }
+    RectMask: { Padding: [4, 4, 4, 4] }
+    ScrollRect: { Content: 1055, Viewport: 0, Horizontal: false, Vertical: true }
+  - Entity: 1055
+    EntityInfo: { Name: Menu Content, Tag: Untagged, Layer: 5, Active: true }
+    Relationship: { Parent: 1050, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    RectTransform: { AnchorMin: [0, 0], AnchorMax: [1, 0], Pivot: [0.5, 0], AnchoredPosition: [0, 0], SizeDelta: [0, 400], Rotation: 0, Scale: [1, 1] }
+    TextRenderer: { Text: "Scrolling text that is taller than its view.", FontSize: 20, Alignment: Left, VerticalAlignment: Top, Wrap: true }
   - Entity: 1030
     EntityInfo: { Name: Test Runner, Tag: GameController, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }

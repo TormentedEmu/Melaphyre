@@ -1,5 +1,6 @@
--- UI: the canvas components and their fields (Canvas, RectTransform, Image, RectMask, the layout groups,
--- LayoutElement and UI text). The authored HUD canvas of the scene is drawn every frame these tests run.
+-- UI: the canvas components and their fields (Canvas, RectTransform, Image, RectMask, Button, Toggle, Slider,
+-- ScrollRect, the layout groups, LayoutElement and UI text). The authored HUD canvas of the scene is drawn
+-- and runs its event system every frame these tests run.
 local T = require("Scripts.FeatureTest.Harness")
 local describe, it, expect, afterEach = T.describe, T.it, T.expect, T.afterEach
 
@@ -21,8 +22,95 @@ local function DestroyMade()
 	Coroutine.WaitForFrames(1)
 end
 
+-- Reads and writes the fields every selectable (Button, Toggle, Slider) shares.
+local function CheckSelectableFields(selectable, target)
+	selectable.interactable = false
+	selectable.targetGraphic = target
+	selectable.normalColor = Color(0.9, 0.9, 0.9, 1)
+	selectable.highlightedColor = Color(1, 1, 1, 1)
+	selectable.pressedColor = Color(0.5, 0.5, 0.5, 1)
+	selectable.selectedColor = Color(0.95, 0.95, 1, 1)
+	selectable.disabledColor = Color(0.4, 0.4, 0.4, 0.5)
+	selectable.fadeDuration = 0.25
+	selectable.navigation = "Explicit"
+	selectable.selectOnUp = target
+	selectable.selectOnDown = target
+	selectable.selectOnLeft = target
+	selectable.selectOnRight = target
+	expect(selectable.interactable):toBe(false)
+	expect(selectable.targetGraphic):toBe(target)
+	expect(selectable.normalColor):toBeNear(Color(0.9, 0.9, 0.9, 1), 1e-6)
+	expect(selectable.highlightedColor):toBeNear(Color(1, 1, 1, 1), 1e-6)
+	expect(selectable.pressedColor):toBeNear(Color(0.5, 0.5, 0.5, 1), 1e-6)
+	expect(selectable.selectedColor):toBeNear(Color(0.95, 0.95, 1, 1), 1e-6)
+	expect(selectable.disabledColor):toBeNear(Color(0.4, 0.4, 0.4, 0.5), 1e-6)
+	expect(selectable.fadeDuration):toBeNear(0.25, 1e-6)
+	expect(selectable.navigation):toBe("Explicit")
+	expect(selectable.selectOnUp):toBe(target)
+	expect(selectable.selectOnDown):toBe(target)
+	expect(selectable.selectOnLeft):toBe(target)
+	expect(selectable.selectOnRight):toBe(target)
+end
+
 describe("UI components", function()
 	afterEach(DestroyMade)
+
+	it("Button, Toggle, Slider and ScrollRect read and write every field", function()
+		local canvas = Scene.FindEntityByName("HUD Canvas")
+		local target = Make("Spare Target", canvas)
+		target:AddComponent("RectTransform")
+		target:AddComponent("Image")
+
+		CheckSelectableFields(Make("Spare Button", canvas):AddComponent("Button"), target)
+
+		local toggleEntity = Make("Spare Toggle", canvas)
+		local toggle = toggleEntity:AddComponent("Toggle")
+		CheckSelectableFields(toggle, target)
+		toggle.isOn = false
+		toggle.graphic = target
+		expect(toggle.isOn):toBe(false)
+		expect(toggle.graphic):toBe(target)
+
+		local slider = Make("Spare Slider", canvas):AddComponent("Slider")
+		CheckSelectableFields(slider, target)
+		slider.minValue = 1
+		slider.maxValue = 5
+		slider.wholeNumbers = true
+		slider.value = 3
+		slider.direction = "BottomToTop"
+		slider.fillRect = target
+		slider.handleRect = target
+		expect(slider.minValue):toBe(1)
+		expect(slider.maxValue):toBe(5)
+		expect(slider.wholeNumbers):toBe(true)
+		expect(slider.value):toBe(3)
+		expect(slider.direction):toBe("BottomToTop")
+		expect(slider.fillRect):toBe(target)
+		expect(slider.handleRect):toBe(target)
+
+		local scroll = Make("Spare Scroll", canvas):AddComponent("ScrollRect")
+		scroll.content = target
+		scroll.viewport = target
+		scroll.horizontal = false
+		scroll.vertical = false
+		scroll.inertia = false
+		scroll.decelerationRate = 0.5
+		scroll.scrollSensitivity = 2
+		expect(scroll.content):toBe(target)
+		expect(scroll.viewport):toBe(target)
+		expect(scroll.horizontal):toBe(false)
+		expect(scroll.vertical):toBe(false)
+		expect(scroll.inertia):toBe(false)
+		expect(scroll.decelerationRate):toBe(0.5)
+		expect(scroll.scrollSensitivity):toBe(2)
+
+		local hud = canvas:GetComponent("Canvas")
+		expect(hud.firstSelected):toBe(Scene.FindEntityByName("Menu Button"))
+		hud.firstSelected = toggleEntity
+		expect(hud.firstSelected):toBe(toggleEntity)
+		Coroutine.WaitForFrames(1)
+		hud.firstSelected = Scene.FindEntityByName("Menu Button")
+	end)
 
 	it("Canvas and RectTransform read and write every field", function()
 		local entity = Make("Spare Canvas")

@@ -4,19 +4,31 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/Texture2D.h"
 #include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/UI/UIControls.h"
 #include "Melaphyre/UI/UILayout.h"
 
 namespace Melaphyre {
 
 	namespace {
 
-		glm::vec4 SanitizeColor(const glm::vec4& color)
+		// The colour times the graphic's tint, clamped to [0, 1].
+		glm::vec4 TintedColor(const glm::vec4& color, const UIGraphicTints& tints, entt::entity entity)
 		{
+			const auto found = tints.find(entity);
+			const glm::vec4 tinted = found != tints.end() ? color * found->second : color;
 			glm::vec4 result;
 			for (int i = 0; i < 4; i++)
-				result[i] = std::isfinite(color[i]) ? std::clamp(color[i], 0.0f, 1.0f) : 0.0f;
+				result[i] = std::isfinite(tinted[i]) ? std::clamp(tinted[i], 0.0f, 1.0f) : 0.0f;
 			return result;
+		}
+
+		void AddRestingTint(Scene& scene, entt::entity entity, const SelectableSettings& selectable, UIGraphicTints& tints)
+		{
+			const Entity graphic = static_cast<uint64_t>(selectable.TargetGraphic) != 0 ? scene.GetEntityByUUID(selectable.TargetGraphic) : Entity(entity, &scene);
+			if (graphic)
+				tints[graphic.GetHandle()] = selectable.Interactable ? selectable.NormalColor : selectable.DisabledColor;
 		}
 
 		// What an Image samples: its sprite, else its texture, else white.
@@ -53,11 +65,35 @@ namespace Melaphyre {
 		m_Quads.clear();
 	}
 
-	void UIDrawList::Build(Scene& scene, const UILayout& layout)
+	void UIDrawList::ComputeRestingTints(Scene& scene, UIGraphicTints& tints)
+	{
+		tints.clear();
+		const entt::registry& registry = scene.GetRegistry();
+		for (const auto [entity, button] : registry.view<ButtonComponent>().each())
+			AddRestingTint(scene, entity, button, tints);
+		for (const auto [entity, slider] : registry.view<SliderComponent>().each())
+			AddRestingTint(scene, entity, slider, tints);
+		for (const auto [entity, toggle] : registry.view<ToggleComponent>().each())
+		{
+			AddRestingTint(scene, entity, toggle, tints);
+			if (const Entity graphic = scene.GetEntityByUUID(toggle.Graphic))
+			{
+				const auto [entry, inserted] = tints.try_emplace(graphic.GetHandle(), glm::vec4(1.0f));
+				entry->second.a *= toggle.IsOn ? 1.0f : 0.0f;
+			}
+		}
+	}
+
+	void UIDrawList::Build(Scene& scene, const UILayout& layout, const UIGraphicTints* tints)
 	{
 		MP_PROFILE_FUNCTION();
 
 		Clear();
+		if (!tints)
+		{
+			ComputeRestingTints(scene, m_RestingTints);
+			tints = &m_RestingTints;
+		}
 		const entt::registry& registry = scene.GetRegistry();
 		for (const UIElement& element : layout.GetElements())
 		{
@@ -78,7 +114,7 @@ namespace Melaphyre {
 			if (image)
 			{
 				command.Kind = UIDrawKind::Image;
-				command.Color = SanitizeColor(image->Color);
+				command.Color = TintedColor(image->Color, *tints, element.Entity);
 				if (command.Color.a > 0.0f)
 				{
 					const RectTransformComponent* rect = registry.try_get<RectTransformComponent>(element.Entity);
@@ -104,7 +140,7 @@ namespace Melaphyre {
 			{
 				UIDrawCommand label = command;
 				label.Kind = UIDrawKind::Text;
-				label.Color = SanitizeColor(text->Color);
+				label.Color = TintedColor(text->Color, *tints, element.Entity);
 				label.Texture = text->Font;
 				label.FirstQuad = 0;
 				label.QuadCount = 0;

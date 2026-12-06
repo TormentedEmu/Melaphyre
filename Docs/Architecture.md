@@ -325,10 +325,12 @@ not appear in "Add Component". Field names below are the serialized names.
 | `AudioListenerComponent` | `Volume: 1` (0–10, scales the scene) | First active one is the listener (else the primary camera) |
 | `ScriptComponent` | `Scripts: [{ Script: Asset<LuaScript>, Enabled: true, Properties: Map }]` | Several Lua behaviours per entity, like MonoBehaviours |
 | `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, canvas units in UI text, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values: the screen point and the same point of the text block, so also the block's pivot), `Offset: vec2` (screen pixels added after anchoring, +x right, +y down for every anchor), `Alignment: Left\|Center\|Right` (lines inside the block; UI text: inside the rect), `VerticalAlignment: Top\|Middle\|Bottom`, `Wrap: true` (UI text only) | Screen-space text, 3D text (ScriptingAPI.md "Screen text"), or with a `RectTransform` UI text laid out in its rect by its canvas (never by the screen-text pass) |
-| `CanvasComponent` | `SortOrder: 0`, `ScaleMode: ConstantPixelSize\|ScaleWithScreenSize`, `ReferenceResolution: (1920,1080)`, `ScreenMatchMode: MatchWidthOrHeight\|Expand\|Shrink`, `MatchWidthOrHeight: 0.5`, `ScaleFactor: 1` | Root of a screen-space UI (§4.17); nested canvases are plain elements |
+| `CanvasComponent` | `SortOrder: 0`, `ScaleMode: ConstantPixelSize\|ScaleWithScreenSize`, `ReferenceResolution: (1920,1080)`, `ScreenMatchMode: MatchWidthOrHeight\|Expand\|Shrink`, `MatchWidthOrHeight: 0.5`, `ScaleFactor: 1`, `FirstSelected: Entity` | Root of a screen-space UI (§4.17); nested canvases are plain elements |
 | `RectTransformComponent` | `AnchorMin/AnchorMax: (0.5,0.5)`, `Pivot: (0.5,0.5)`, `AnchoredPosition: (0,0)`, `SizeDelta: (100,100)`, `Rotation: 0` (degrees, clockwise), `Scale: (1,1)` | Unity's RectTransform with y down: (0,0) is the parent's top-left; replaces the Transform of UI elements |
 | `ImageComponent` | `Sprite: Asset<Sprite>`, `Texture: Asset<Texture2D>`, `Color`, `Type: Simple\|Sliced\|Filled`, `PreserveAspect`, `FillCenter`, `FillMethod: Horizontal\|Vertical\|Radial360`, `FillOrigin: Left\|Right\|Top\|Bottom`, `FillAmount: 1`, `FillClockwise`, `RaycastTarget: true` | Without a sprite or texture a solid rectangle |
 | `RectMaskComponent` | `Padding: vec4` (left, top, right, bottom) | Clips its subtree (drawing and pointer) to its rect |
+| `ButtonComponent`, `ToggleComponent`, `SliderComponent` | shared: `Interactable: true`, `TargetGraphic: Entity`, `Normal/Highlighted/Pressed/Selected/DisabledColor`, `FadeDuration: 0.1`, `Navigation: Automatic\|Horizontal\|Vertical\|Explicit\|None`, `SelectOnUp/Down/Left/Right: Entity`; Toggle: `IsOn: true`, `Graphic: Entity`; Slider: `Value: 0`, `MinValue: 0`, `MaxValue: 1`, `WholeNumbers`, `Direction: LeftToRight\|RightToLeft\|BottomToTop\|TopToBottom`, `FillRect`, `HandleRect` | Selectables of the event system (§4.17); a slider drives its fill's and handle's anchors |
+| `ScrollRectComponent` | `Content: Entity` (a child of the viewport), `Viewport: Entity` (empty = self), `Horizontal: true`, `Vertical: true`, `Inertia: true`, `DecelerationRate: 0.135`, `ScrollSensitivity: 1` | Drag and wheel scrolling, clamped |
 | `HorizontalLayoutGroupComponent`, `VerticalLayoutGroupComponent` | `Padding: vec4`, `Spacing: 0`, `ChildAlignment` (9 values), `ControlChildWidth/Height`, `ChildForceExpandWidth/Height`, `ReverseArrangement` | Unity's algorithm (min, preferred, flexible) |
 | `GridLayoutGroupComponent` | `Padding`, `CellSize: (100,100)`, `Spacing`, `StartCorner`, `StartAxis`, `ChildAlignment`, `Constraint: Flexible\|FixedColumnCount\|FixedRowCount`, `ConstraintCount: 2` | |
 | `LayoutElementComponent` | `IgnoreLayout`, `MinSize/PreferredSize/FlexibleSize: (-1,-1)` (negative = unset) | Sizes a layout group gives the element |
@@ -1049,7 +1051,22 @@ and Core only: the renderer draws what it resolves.
   the scene and the size, so every renderer, the event system and the editor agree.
 - `UIGeometry` (image quads: simple, preserve aspect at the pivot, 9-sliced at one canvas unit per sprite
   pixel at 100 pixels per unit, linear and radial fills) and `UIDrawList` (commands in paint order and
-  `ComputeBatchOrder`).
+  `ComputeBatchOrder`; selectables are tinted by the event system while playing, by their resting colour
+  otherwise).
+- `UIEventSystem` (device-independent, unit-tested with synthetic `UIInputFrame`s): hit testing (top
+  canvas first, reverse paint order, inside masks and rotated rects; images with `RaycastTarget`,
+  selectables, scroll rects), hover and press bubbling to the nearest selectable, clicks, a 10-pixel drag
+  threshold (a drag of a scroll view under a button cancels its click), slider dragging in the handle's
+  area, wheel scrolling, inertia and clamping, keyboard/gamepad navigation (arrows, D-pad, left stick;
+  0.5 s repeat delay then 0.1 s; explicit neighbours or Unity's automatic search inside the focused
+  element's canvas; nothing focused: the first move or submit focuses the top canvas's `FirstSelected`,
+  else its first selectable), submit (click, toggle flip) and cancel, value tracking (one `ValueChanged`
+  per change by any path, `WithoutNotify` setters) and colour transitions over `FadeDuration`.
+- `UISystem` (`ISceneSystem` "UI", order −200: before scripts; not in Simulate) reads `Input` (unscaled
+  time, so pause menus at time scale 0 work), resolves the layout at `UISystem::GetScreenSize()` (Engine
+  wires `ScriptEngine::GetScreenSize`: the window or the Game view), dispatches `UIEvent`s to
+  `IUIEventHandler`s and advances transitions in `OnPostUpdate`. `UIFactory` builds the standard elements
+  (Canvas, Panel, Image, Text, Button, Toggle, Slider, ScrollView) from built-in sprites.
 
 ## 5. File formats
 

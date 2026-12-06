@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Melaphyre/Asset/AssetTypes.h"
+#include "Melaphyre/Core/UUID.h"
 
 #include <glm/glm.hpp>
 
@@ -39,6 +40,7 @@ namespace Melaphyre {
 		CanvasScreenMatchMode ScreenMatchMode = CanvasScreenMatchMode::MatchWidthOrHeight;
 		float MatchWidthOrHeight = 0.5f;
 		float ScaleFactor = 1.0f; // ConstantPixelSize
+		UUID FirstSelected = 0;   // focused when navigation starts with nothing focused
 	};
 
 	// Where a UI element sits in its parent's rect (Unity's RectTransform).
@@ -96,6 +98,76 @@ namespace Melaphyre {
 	struct RectMaskComponent
 	{
 		glm::vec4 Padding = glm::vec4(0.0f);
+	};
+
+	// --- Interaction -----------------------------------------------------------------------------------
+
+	enum class NavigationMode
+	{
+		Automatic = 0, // the nearest selectable in each direction
+		Horizontal,    // left and right only
+		Vertical,      // up and down only
+		Explicit,      // SelectOnUp/Down/Left/Right
+		None
+	};
+
+	// The fields every interactive element shares (Docs/Design/UI.md §7.3).
+	struct SelectableSettings
+	{
+		bool Interactable = true;
+		UUID TargetGraphic = 0; // the Image or text tinted by the state; 0: the element's own
+		glm::vec4 NormalColor = glm::vec4(1.0f);
+		glm::vec4 HighlightedColor = glm::vec4(0.96f, 0.96f, 0.96f, 1.0f);
+		glm::vec4 PressedColor = glm::vec4(0.78f, 0.78f, 0.78f, 1.0f);
+		glm::vec4 SelectedColor = glm::vec4(0.96f, 0.96f, 0.96f, 1.0f);
+		glm::vec4 DisabledColor = glm::vec4(0.78f, 0.78f, 0.78f, 0.5f);
+		float FadeDuration = 0.1f; // seconds of unscaled time
+		NavigationMode Navigation = NavigationMode::Automatic;
+		UUID SelectOnUp = 0;
+		UUID SelectOnDown = 0;
+		UUID SelectOnLeft = 0;
+		UUID SelectOnRight = 0;
+	};
+
+	struct ButtonComponent : SelectableSettings
+	{
+	};
+
+	struct ToggleComponent : SelectableSettings
+	{
+		bool IsOn = true;
+		UUID Graphic = 0; // shown while on (the checkmark)
+	};
+
+	enum class SliderDirection
+	{
+		LeftToRight = 0,
+		RightToLeft,
+		BottomToTop,
+		TopToBottom
+	};
+
+	struct SliderComponent : SelectableSettings
+	{
+		float Value = 0.0f;
+		float MinValue = 0.0f;
+		float MaxValue = 1.0f;
+		bool WholeNumbers = false;
+		SliderDirection Direction = SliderDirection::LeftToRight;
+		UUID FillRect = 0;   // anchors driven from the start edge to the value
+		UUID HandleRect = 0; // anchors driven to the value
+	};
+
+	// Scrolls its Content (a child of its Viewport) by dragging and the mouse wheel.
+	struct ScrollRectComponent
+	{
+		UUID Content = 0;
+		UUID Viewport = 0; // 0: the scroll rect itself
+		bool Horizontal = true;
+		bool Vertical = true;
+		bool Inertia = true;
+		float DecelerationRate = 0.135f; // velocity kept per second
+		float ScrollSensitivity = 1.0f;  // wheel notches times 40 canvas units
 	};
 
 	// --- Layout ----------------------------------------------------------------------------------------

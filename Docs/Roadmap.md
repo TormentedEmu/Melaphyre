@@ -139,6 +139,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   one batch-ordered pass; the Game view lays them out at its resolution in edit mode too, which fixes the
   review's "screen UI only lines up while a script runs" for UI built on canvases.
 
+- 2026-12-06 — UI elements and events (`feature/ui`): `Button`, `Toggle`, `Slider` (driven fill and
+  handle) and `ScrollRect` with shared selectable settings (state colours with fades, explicit or automatic
+  navigation), the device-independent `UIEventSystem` (hit testing in canvas space, hover, press, click,
+  drag threshold, slider drags, wheel scrolling with inertia, keyboard and gamepad focus navigation with
+  repeat, submit, cancel, value tracking) and the `UISystem` scene system that feeds it from `Input` on
+  unscaled time and hands events to handlers; `UIFactory` builds standard elements from built-in sprites.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -293,5 +300,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   sizes such as text's preferred size, no `ContentSizeFitter` or aspect fitter); text has no overflow
   modes (ellipsis, truncate), best fit, rich text or text input; masks clip to rectangles (the bounding box
   of a rotated mask), not to sprite shapes; a scene without a camera draws nothing, canvases included.
+- UI events: no toggle groups, dropdowns or input fields; a slider jumps to the pointer (no grab offset on
+  its handle); a scroll rect's content must be a direct child of its viewport and is not driven by a layout
+  group; scroll views clamp (no elastic movement) and do not scroll to reveal the focused element; one
+  pointer (no multi-touch); the pointer counts only after the mouse moved or clicked; arrows along a
+  focused slider always change its value.
 - Remote control: project files outside `Assets/` are listed, read, written and deleted, but `asset.info`,
   `asset.rename`, `asset.move` and `asset.duplicate` stay asset-only.

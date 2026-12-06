@@ -4,6 +4,7 @@
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/UI/UIControls.h"
 
 namespace Melaphyre {
 
@@ -41,6 +42,7 @@ namespace Melaphyre {
 		m_Elements.clear();
 		m_ChildClips.clear();
 		m_Index.clear();
+		m_DrivenAnchors.clear();
 	}
 
 	const UIElement* UILayout::Find(entt::entity entity) const
@@ -86,8 +88,27 @@ namespace Melaphyre {
 		m_ScreenSize = screenSize;
 		if (screenSize.x == 0 || screenSize.y == 0)
 			return;
+		CollectDrivenAnchors(scene);
 		for (const entt::entity canvas : FindRootCanvases(scene))
 			ResolveCanvas(scene, canvas);
+	}
+
+	void UILayout::CollectDrivenAnchors(Scene& scene)
+	{
+		const entt::registry& registry = scene.GetRegistry();
+		for (const auto [handle, slider] : registry.view<SliderComponent>().each())
+		{
+			const float t = UIControls::GetNormalizedValue(slider);
+			const int axis = UIControls::GetAxis(slider.Direction);
+			const bool reversed = UIControls::IsReversed(slider.Direction);
+			if (const Entity fill = scene.GetEntityByUUID(slider.FillRect))
+				m_DrivenAnchors[fill.GetHandle()] = reversed ? DrivenAnchors{ 1.0f - t, 1.0f, axis } : DrivenAnchors{ 0.0f, t, axis };
+			if (const Entity handleEntity = scene.GetEntityByUUID(slider.HandleRect))
+			{
+				const float position = reversed ? 1.0f - t : t;
+				m_DrivenAnchors[handleEntity.GetHandle()] = DrivenAnchors{ position, position, axis };
+			}
+		}
 	}
 
 	void UILayout::ResolveCanvas(Scene& scene, entt::entity canvasEntity)
@@ -122,7 +143,12 @@ namespace Melaphyre {
 			const PendingChild pending = m_Stack.back();
 			m_Stack.pop_back();
 			// The child list only holds active entities with a RectTransform.
-			const RectTransformComponent rect = RectLayout::Sanitize(registry.get<RectTransformComponent>(pending.Entity));
+			RectTransformComponent rect = RectLayout::Sanitize(registry.get<RectTransformComponent>(pending.Entity));
+			if (const auto driven = m_DrivenAnchors.find(pending.Entity); driven != m_DrivenAnchors.end())
+			{
+				rect.AnchorMin[driven->second.Axis] = driven->second.Min;
+				rect.AnchorMax[driven->second.Axis] = driven->second.Max;
+			}
 
 			const UIElement& parent = m_Elements[static_cast<size_t>(pending.Parent)];
 			UIElement element;

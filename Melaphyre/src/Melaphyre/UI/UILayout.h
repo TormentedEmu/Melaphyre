@@ -69,8 +69,16 @@ namespace Melaphyre {
 			bool HasOverride = false;
 			UIRect Override;
 		};
+		// Slider parts: the anchors along the slider's axis that its value gives them.
+		struct DrivenAnchors
+		{
+			float Min = 0.0f;
+			float Max = 0.0f;
+			int Axis = 0;
+		};
 
 		void ResolveCanvas(Scene& scene, entt::entity canvasEntity);
+		void CollectDrivenAnchors(Scene& scene);
 		void QueueChildren(Scene& scene, uint32_t elementIndex);
 	private:
 		glm::uvec2 m_ScreenSize = glm::uvec2(0);
@@ -78,6 +86,7 @@ namespace Melaphyre {
 		std::vector<UIElement> m_Elements;
 		std::unordered_map<entt::entity, uint32_t> m_Index;
 		std::vector<UIRect> m_ChildClips; // per element: the clip of its children (its mask applied)
+		std::unordered_map<entt::entity, DrivenAnchors> m_DrivenAnchors;
 		std::vector<PendingChild> m_Stack;
 		std::vector<PendingChild> m_Children;
 		std::vector<RectLayout::ChildSizes> m_ChildSizes;

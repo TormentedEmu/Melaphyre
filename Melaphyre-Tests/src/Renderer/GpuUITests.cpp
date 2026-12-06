@@ -3,6 +3,7 @@
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/UI/UIComponents.h"
+#include "Melaphyre/UI/UIFactory.h"
 #include "Renderer/GpuTestEnvironment.h"
 #include "Renderer/SceneRendererTestUtils.h"
 
@@ -208,5 +209,53 @@ TEST_SUITE("GPU")
 		options.UI = UIRenderMode::None;
 		REQUIRE(RenderImage(renderer, *scene, options));
 		CHECK(renderer.GetStats().Renderer2D.UIBatches == 0);
+	}
+
+	TEST_CASE("GPU UI: sliders show their value, toggles their state and disabled buttons dim, outside Play")
+	{
+		GpuTestScope gpu;
+		Ref<Scene> scene = MakeScene();
+		Entity canvas = AddCanvas(*scene);
+		UIElementOptions options;
+		options.Value = 0.5f;
+		Entity slider = UIFactory::Create(*scene, UIElementKind::Slider, canvas, options);
+		RectTransformComponent& sliderRect = slider.GetComponent<RectTransformComponent>();
+		sliderRect.AnchorMin = glm::vec2(0.0f);
+		sliderRect.AnchorMax = glm::vec2(0.0f);
+		sliderRect.Pivot = glm::vec2(0.0f);
+		sliderRect.AnchoredPosition = glm::vec2(20.0f, 20.0f);
+		sliderRect.SizeDelta = glm::vec2(240.0f, 40.0f); // track x 20 .. 260 at y 40
+		Entity toggle = UIFactory::Create(*scene, UIElementKind::Toggle, canvas);
+		RectTransformComponent& toggleRect = toggle.GetComponent<RectTransformComponent>();
+		toggleRect.AnchorMin = glm::vec2(0.0f);
+		toggleRect.AnchorMax = glm::vec2(0.0f);
+		toggleRect.Pivot = glm::vec2(0.0f);
+		toggleRect.AnchoredPosition = glm::vec2(20.0f, 100.0f); // box 20 .. 68 x 104 .. 152
+		toggleRect.SizeDelta = glm::vec2(200.0f, 56.0f);
+		Entity button = UIFactory::Create(*scene, UIElementKind::Button, canvas);
+		RectTransformComponent& buttonRect = button.GetComponent<RectTransformComponent>();
+		buttonRect.AnchorMin = glm::vec2(0.0f);
+		buttonRect.AnchorMax = glm::vec2(0.0f);
+		buttonRect.Pivot = glm::vec2(0.0f);
+		buttonRect.AnchoredPosition = glm::vec2(300.0f, 120.0f);
+		buttonRect.SizeDelta = glm::vec2(90.0f, 60.0f); // x 300 .. 390, y 120 .. 180
+		button.GetChildren()[0].GetComponent<TextRendererComponent>().Text.clear();
+
+		SceneRenderer renderer({ .Width = 400, .Height = 200 });
+		std::optional<Image> image = RenderImage(renderer, *scene, {}, "UIControls");
+		REQUIRE(image);
+		// The fill (accent blue) reaches the middle of the track; the right half is the dark track.
+		CHECK(image->GetPixel(70, 40).b > 0.7f);
+		CHECK(image->GetPixel(230, 40).b < 0.4f);
+		// The checkmark shows on the box while the toggle is on.
+		const float checked = image->MeanLuma(30, 114, 58, 142);
+		toggle.GetComponent<ToggleComponent>().IsOn = false;
+		const glm::vec4 enabled = image->GetPixel(310, 172);
+		button.GetComponent<ButtonComponent>().Interactable = false;
+		image = RenderImage(renderer, *scene, {}, "UIControlsOff");
+		REQUIRE(image);
+		CHECK(image->MeanLuma(30, 114, 58, 142) < checked);
+		// Disabled: dimmer and half transparent over the black background.
+		CHECK(image->GetPixel(310, 172).b < enabled.b);
 	}
 }

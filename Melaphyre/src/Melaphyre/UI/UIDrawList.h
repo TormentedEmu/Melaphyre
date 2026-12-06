@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace Melaphyre {
@@ -40,17 +41,26 @@ namespace Melaphyre {
 		UIRadialFill Radial;        // Image
 	};
 
+	// Colour multipliers of graphics: selectable transitions and toggle checkmarks. Graphics without an entry
+	// are drawn with their own colour.
+	using UIGraphicTints = std::unordered_map<entt::entity, glm::vec4>;
+
 	// The draw commands of a resolved layout. Containers keep their capacity between builds.
 	class UIDrawList
 	{
 	public:
-		// Images and texts of every element in paint order.
-		void Build(Scene& scene, const UILayout& layout);
+		// Images and texts of every element in paint order. `tints` come from the event system while the
+		// scene plays; without them the resting look (ComputeRestingTints) is used.
+		void Build(Scene& scene, const UILayout& layout, const UIGraphicTints* tints = nullptr);
 		void Clear();
 
 		std::span<const UIDrawCommand> GetCommands() const { return m_Commands; }
 		std::span<UIDrawCommand> GetCommands() { return m_Commands; }
 		std::span<const SpriteQuad> GetQuads() const { return m_Quads; }
+
+		// What selectables look like outside Play: Normal, or Disabled when not interactable; toggle graphics
+		// shown while on, hidden while off.
+		static void ComputeRestingTints(Scene& scene, UIGraphicTints& tints);
 
 		// The batch order of commands (Unity's canvas algorithm): every command gets a depth one more than
 		// the deepest earlier command it overlaps with another key (equal for the same key), then commands
@@ -60,6 +70,7 @@ namespace Melaphyre {
 	private:
 		std::vector<UIDrawCommand> m_Commands;
 		std::vector<SpriteQuad> m_Quads;
+		UIGraphicTints m_RestingTints;
 	};
 
 }

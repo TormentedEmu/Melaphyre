@@ -13,6 +13,7 @@
 #include "Melaphyre/Renderer/ShaderLibrary.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/UI/UISystem.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <nvrhi/utils.h>
@@ -527,7 +528,9 @@ namespace Melaphyre {
 			return;
 
 		m_UILayout.Resolve(scene, screenSize);
-		m_UIDrawList.Build(scene, m_UILayout);
+		// While the scene plays, the event system's transitions tint the selectables.
+		const UISystem* system = UISystem::Get(scene);
+		m_UIDrawList.Build(scene, m_UILayout, system ? &system->GetTints() : nullptr);
 		RenderResourceCache& resources = m_Context.GetResources();
 		const std::span<UIDrawCommand> commands = m_UIDrawList.GetCommands();
 		for (UIDrawCommand& command : commands)

@@ -210,7 +210,7 @@ TEST_SUITE("Reflection")
 	{
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
 			"MeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider",
-			"CharacterController", "AudioSource", "AudioListener", "Script", "Canvas", "RectTransform", "Image", "RectMask", "HorizontalLayoutGroup", "VerticalLayoutGroup",
+			"CharacterController", "AudioSource", "AudioListener", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button", "Toggle", "Slider", "ScrollRect", "HorizontalLayoutGroup", "VerticalLayoutGroup",
 			"GridLayoutGroup", "LayoutElement", "TextRenderer" };
 		for (const char* name : expected)
 		{
@@ -260,6 +260,17 @@ TEST_SUITE("Reflection")
 		const ImageComponent image;
 		CHECK(image.Type == ImageType::Simple);
 		CHECK(image.RaycastTarget);
+		const SliderComponent slider;
+		CHECK(slider.Interactable);
+		CHECK(slider.MaxValue == 1.0f);
+		CHECK(slider.Navigation == NavigationMode::Automatic);
+		CHECK(slider.FadeDuration == doctest::Approx(0.1f));
+		const ToggleComponent toggle;
+		CHECK(toggle.IsOn);
+		const ScrollRectComponent scroll;
+		CHECK(scroll.DecelerationRate == doctest::Approx(0.135f));
+		CHECK(ComponentRegistry::Find("Button")->FindField("SelectOnUp")->Type == ValueType::Entity);
+		CHECK(ComponentRegistry::Find("Slider")->FindField("Interactable") != nullptr);
 		const LayoutElementComponent layout;
 		CHECK(layout.PreferredSize == glm::vec2(-1.0f));
 		CHECK(ComponentRegistry::Find("Image")->FindField("Sprite")->AssetFilter == AssetType::Sprite);

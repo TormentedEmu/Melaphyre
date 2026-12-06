@@ -838,6 +838,10 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "RectTransform"): RectTransform|nil
 ---@overload fun(self: Entity, name: "Image"): Image|nil
 ---@overload fun(self: Entity, name: "RectMask"): RectMask|nil
+---@overload fun(self: Entity, name: "Button"): Button|nil
+---@overload fun(self: Entity, name: "Toggle"): Toggle|nil
+---@overload fun(self: Entity, name: "Slider"): Slider|nil
+---@overload fun(self: Entity, name: "ScrollRect"): ScrollRect|nil
 ---@overload fun(self: Entity, name: "HorizontalLayoutGroup"): HorizontalLayoutGroup|nil
 ---@overload fun(self: Entity, name: "VerticalLayoutGroup"): VerticalLayoutGroup|nil
 ---@overload fun(self: Entity, name: "GridLayoutGroup"): GridLayoutGroup|nil
@@ -868,6 +872,10 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "RectTransform"): RectTransform
 ---@overload fun(self: Entity, name: "Image"): Image
 ---@overload fun(self: Entity, name: "RectMask"): RectMask
+---@overload fun(self: Entity, name: "Button"): Button
+---@overload fun(self: Entity, name: "Toggle"): Toggle
+---@overload fun(self: Entity, name: "Slider"): Slider
+---@overload fun(self: Entity, name: "ScrollRect"): ScrollRect
 ---@overload fun(self: Entity, name: "HorizontalLayoutGroup"): HorizontalLayoutGroup
 ---@overload fun(self: Entity, name: "VerticalLayoutGroup"): VerticalLayoutGroup
 ---@overload fun(self: Entity, name: "GridLayoutGroup"): GridLayoutGroup
@@ -1318,6 +1326,7 @@ local Script = {}
 ---@field screenMatchMode "MatchWidthOrHeight"|"Expand"|"Shrink" Expand keeps the whole reference resolution visible; Shrink fills the screen with it.
 ---@field matchWidthOrHeight number 0 follows the screen's width, 1 its height. Range [0, 1].
 ---@field scaleFactor number ConstantPixelSize: screen pixels per canvas unit. Range [0.001, 1000].
+---@field firstSelected Entity|nil Focused when keyboard or gamepad navigation starts with nothing focused (empty: the first selectable).
 local Canvas = {}
 
 ---Places a UI element in its parent's rect with anchors, a pivot, a position and a size.
@@ -1350,6 +1359,77 @@ local Image = {}
 ---@class RectMask : Component
 ---@field padding Vec4 Inset of the clip rect: left, top, right, bottom.
 local RectMask = {}
+
+---Sends Click when pressed and released over it, or submitted while focused.
+---@class Button : Component
+---@field interactable boolean Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color.
+---@field targetGraphic Entity|nil The Image or text tinted by the state colours. Empty: this element's own.
+---@field normalColor Color Normal Color (NormalColor).
+---@field highlightedColor Color While the pointer is over it.
+---@field pressedColor Color Pressed Color (PressedColor).
+---@field selectedColor Color While it has the keyboard and gamepad focus.
+---@field disabledColor Color While not interactable.
+---@field fadeDuration number Seconds of a colour change (unscaled time). Range [0, 10].
+---@field navigation "Automatic"|"Horizontal"|"Vertical"|"Explicit"|"None" How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all.
+---@field selectOnUp Entity|nil Explicit navigation.
+---@field selectOnDown Entity|nil Explicit navigation.
+---@field selectOnLeft Entity|nil Explicit navigation.
+---@field selectOnRight Entity|nil Explicit navigation.
+local Button = {}
+
+---An on/off switch: a click or submit flips IsOn and sends ValueChanged.
+---@class Toggle : Component
+---@field interactable boolean Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color.
+---@field targetGraphic Entity|nil The Image or text tinted by the state colours. Empty: this element's own.
+---@field normalColor Color Normal Color (NormalColor).
+---@field highlightedColor Color While the pointer is over it.
+---@field pressedColor Color Pressed Color (PressedColor).
+---@field selectedColor Color While it has the keyboard and gamepad focus.
+---@field disabledColor Color While not interactable.
+---@field fadeDuration number Seconds of a colour change (unscaled time). Range [0, 10].
+---@field navigation "Automatic"|"Horizontal"|"Vertical"|"Explicit"|"None" How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all.
+---@field selectOnUp Entity|nil Explicit navigation.
+---@field selectOnDown Entity|nil Explicit navigation.
+---@field selectOnLeft Entity|nil Explicit navigation.
+---@field selectOnRight Entity|nil Explicit navigation.
+---@field isOn boolean Is On (IsOn).
+---@field graphic Entity|nil Shown while on (the checkmark).
+local Toggle = {}
+
+---A value between two limits, set by dragging, clicking or the arrow keys; sends ValueChanged.
+---@class Slider : Component
+---@field interactable boolean Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color.
+---@field targetGraphic Entity|nil The Image or text tinted by the state colours. Empty: this element's own.
+---@field normalColor Color Normal Color (NormalColor).
+---@field highlightedColor Color While the pointer is over it.
+---@field pressedColor Color Pressed Color (PressedColor).
+---@field selectedColor Color While it has the keyboard and gamepad focus.
+---@field disabledColor Color While not interactable.
+---@field fadeDuration number Seconds of a colour change (unscaled time). Range [0, 10].
+---@field navigation "Automatic"|"Horizontal"|"Vertical"|"Explicit"|"None" How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all.
+---@field selectOnUp Entity|nil Explicit navigation.
+---@field selectOnDown Entity|nil Explicit navigation.
+---@field selectOnLeft Entity|nil Explicit navigation.
+---@field selectOnRight Entity|nil Explicit navigation.
+---@field value number Value (Value).
+---@field minValue number Min Value (MinValue).
+---@field maxValue number Max Value (MaxValue).
+---@field wholeNumbers boolean The value is rounded to integers.
+---@field direction "LeftToRight"|"RightToLeft"|"BottomToTop"|"TopToBottom" Direction (Direction).
+---@field fillRect Entity|nil Its anchors stretch from the start edge to the value.
+---@field handleRect Entity|nil Its anchors sit at the value.
+local Slider = {}
+
+---Scrolls its Content inside its Viewport by dragging and the mouse wheel.
+---@class ScrollRect : Component
+---@field content Entity|nil The element that moves: a child of the viewport.
+---@field viewport Entity|nil The visible area (with a Rect Mask). Empty: this element.
+---@field horizontal boolean Horizontal (Horizontal).
+---@field vertical boolean Vertical (Vertical).
+---@field inertia boolean The content keeps moving after a drag, slowing down.
+---@field decelerationRate number Share of the speed kept per second. Range [0, 1].
+---@field scrollSensitivity number Wheel notches times 40 canvas units. Range [-100, 100].
+local ScrollRect = {}
 
 ---Places its children in a row.
 ---@class HorizontalLayoutGroup : Component

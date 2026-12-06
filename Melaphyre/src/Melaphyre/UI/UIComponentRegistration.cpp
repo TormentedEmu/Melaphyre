@@ -27,6 +27,28 @@ namespace Melaphyre {
 			builder.template Field<bool>("ReverseArrangement", &T::ReverseArrangement).Tooltip("The last child comes first");
 		}
 
+
+		// The fields of Button, Toggle and Slider (SelectableSettings, a base of each).
+		template<typename T>
+		void AddSelectableFields(ComponentBuilder<T>& builder)
+		{
+			builder.template Field<bool>("Interactable", &T::Interactable).Tooltip("Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color");
+			builder.template Field<UUID>("TargetGraphic", &T::TargetGraphic).Entity().Tooltip("The Image or text tinted by the state colours. Empty: this element's own");
+			builder.template Field<glm::vec4>("NormalColor", &T::NormalColor).Color();
+			builder.template Field<glm::vec4>("HighlightedColor", &T::HighlightedColor).Color().Tooltip("While the pointer is over it");
+			builder.template Field<glm::vec4>("PressedColor", &T::PressedColor).Color();
+			builder.template Field<glm::vec4>("SelectedColor", &T::SelectedColor).Color().Tooltip("While it has the keyboard and gamepad focus");
+			builder.template Field<glm::vec4>("DisabledColor", &T::DisabledColor).Color().Tooltip("While not interactable");
+			builder.template Field<float>("FadeDuration", &T::FadeDuration).Range(0.0, 10.0).Tooltip("Seconds of a colour change (unscaled time)");
+			builder.template Field<NavigationMode>("Navigation", &T::Navigation)
+				.Enum({ "Automatic", "Horizontal", "Vertical", "Explicit", "None" })
+				.Tooltip("How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all");
+			builder.template Field<UUID>("SelectOnUp", &T::SelectOnUp).Entity().Tooltip("Explicit navigation");
+			builder.template Field<UUID>("SelectOnDown", &T::SelectOnDown).Entity().Tooltip("Explicit navigation");
+			builder.template Field<UUID>("SelectOnLeft", &T::SelectOnLeft).Entity().Tooltip("Explicit navigation");
+			builder.template Field<UUID>("SelectOnRight", &T::SelectOnRight).Entity().Tooltip("Explicit navigation");
+		}
+
 	}
 
 	void RegisterUIComponents()
@@ -41,6 +63,7 @@ namespace Melaphyre {
 				.Tooltip("Expand keeps the whole reference resolution visible; Shrink fills the screen with it");
 			builder.Field("MatchWidthOrHeight", &CanvasComponent::MatchWidthOrHeight).Range(0.0, 1.0).Tooltip("0 follows the screen's width, 1 its height");
 			builder.Field("ScaleFactor", &CanvasComponent::ScaleFactor).Range(0.001, 1000.0).Tooltip("ConstantPixelSize: screen pixels per canvas unit");
+			builder.Field("FirstSelected", &CanvasComponent::FirstSelected).Entity().Tooltip("Focused when keyboard or gamepad navigation starts with nothing focused (empty: the first selectable)");
 			builder.Register();
 		}
 		{
@@ -74,6 +97,42 @@ namespace Melaphyre {
 			ComponentBuilder<RectMaskComponent> builder("RectMask", "UI", "Clips the element's children to its rect.");
 			builder.DisplayName("Rect Mask");
 			builder.Field("Padding", &RectMaskComponent::Padding).Tooltip("Inset of the clip rect: left, top, right, bottom");
+			builder.Register();
+		}
+		{
+			ComponentBuilder<ButtonComponent> builder("Button", "UI", "Sends Click when pressed and released over it, or submitted while focused.");
+			AddSelectableFields(builder);
+			builder.Register();
+		}
+		{
+			ComponentBuilder<ToggleComponent> builder("Toggle", "UI", "An on/off switch: a click or submit flips IsOn and sends ValueChanged.");
+			AddSelectableFields(builder);
+			builder.Field("IsOn", &ToggleComponent::IsOn);
+			builder.Field("Graphic", &ToggleComponent::Graphic).Entity().Tooltip("Shown while on (the checkmark)");
+			builder.Register();
+		}
+		{
+			ComponentBuilder<SliderComponent> builder("Slider", "UI", "A value between two limits, set by dragging, clicking or the arrow keys; sends ValueChanged.");
+			AddSelectableFields(builder);
+			builder.Field("Value", &SliderComponent::Value);
+			builder.Field("MinValue", &SliderComponent::MinValue);
+			builder.Field("MaxValue", &SliderComponent::MaxValue);
+			builder.Field("WholeNumbers", &SliderComponent::WholeNumbers).Tooltip("The value is rounded to integers");
+			builder.Field("Direction", &SliderComponent::Direction).Enum({ "LeftToRight", "RightToLeft", "BottomToTop", "TopToBottom" });
+			builder.Field("FillRect", &SliderComponent::FillRect).Entity().Tooltip("Its anchors stretch from the start edge to the value");
+			builder.Field("HandleRect", &SliderComponent::HandleRect).Entity().Tooltip("Its anchors sit at the value");
+			builder.Register();
+		}
+		{
+			ComponentBuilder<ScrollRectComponent> builder("ScrollRect", "UI", "Scrolls its Content inside its Viewport by dragging and the mouse wheel.");
+			builder.DisplayName("Scroll Rect");
+			builder.Field("Content", &ScrollRectComponent::Content).Entity().Tooltip("The element that moves: a child of the viewport");
+			builder.Field("Viewport", &ScrollRectComponent::Viewport).Entity().Tooltip("The visible area (with a Rect Mask). Empty: this element");
+			builder.Field("Horizontal", &ScrollRectComponent::Horizontal);
+			builder.Field("Vertical", &ScrollRectComponent::Vertical);
+			builder.Field("Inertia", &ScrollRectComponent::Inertia).Tooltip("The content keeps moving after a drag, slowing down");
+			builder.Field("DecelerationRate", &ScrollRectComponent::DecelerationRate).Range(0.0, 1.0).Tooltip("Share of the speed kept per second");
+			builder.Field("ScrollSensitivity", &ScrollRectComponent::ScrollSensitivity).Range(-100.0, 100.0).Tooltip("Wheel notches times 40 canvas units");
 			builder.Register();
 		}
 		{

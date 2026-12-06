@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 #include "Melaphyre/Scene/Components.h"
@@ -240,7 +241,7 @@ TEST_SUITE("Reflection")
 	{
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
 			"MeshRenderer", "SkinnedMeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider",
-			"MeshCollider", "CharacterController", "AudioSource", "AudioListener", "Animator", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button",
+			"MeshCollider", "CharacterController", "AudioSource", "AudioListener", "Animator", "ParticleSystem", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button",
 			"Toggle", "Slider", "ScrollRect", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup", "LayoutElement", "TextRenderer" };
 		for (const char* name : expected)
 		{
@@ -320,6 +321,34 @@ TEST_SUITE("Reflection")
 		CHECK(animator.Speed == 1.0f);
 		CHECK(animator.RootMotion == AnimatorRootMotion::Off);
 		CHECK(animator.UpdateMode == AnimatorUpdateMode::Normal);
+		const ParticleSystemComponent particles;
+		CHECK(particles.Duration == 5.0f);
+		CHECK(particles.Looping);
+		CHECK(particles.StartLifetime == glm::vec2(5.0f));
+		CHECK(particles.StartSpeed == glm::vec2(5.0f));
+		CHECK(particles.StartSize == glm::vec2(1.0f));
+		CHECK(particles.MaxParticles == 1000);
+		CHECK(particles.Seed == 0);
+		CHECK(particles.PlayOnAwake);
+		CHECK(particles.RateOverTime == 10.0f);
+		CHECK(particles.Shape == ParticleShape::Cone);
+		CHECK(particles.ShapeAngle == 25.0f);
+		CHECK(particles.ShapeArc == 360.0f);
+		CHECK(particles.RenderMode == ParticleRenderMode::Billboard);
+		CHECK(particles.BlendMode == ParticleBlendMode::Alpha);
+		CHECK(particles.SortMode == ParticleSortMode::ByDistance);
+		CHECK(particles.Texture == BuiltinAssets::ParticleTexture);
+		CHECK(particles.SizeOverLifetime.Evaluate(0.0f) == 1.0f);
+		CHECK(particles.SizeOverLifetime.Evaluate(1.0f) == 0.0f);
+		CHECK(particles.ColorOverLifetime.Evaluate(1.0f).a == 0.0f);
+		const ComponentInfo* particleInfo = ComponentRegistry::Find("ParticleSystem");
+		CHECK(particleInfo->FindField("ParticleCount")->HasFlag(FieldFlags::RuntimeOnly));
+		CHECK(particleInfo->FindField("StartLifetime")->Presentation == FieldPresentation::RandomRange);
+		CHECK(particleInfo->FindField("SizeOverLifetime")->Presentation == FieldPresentation::Curve);
+		CHECK(particleInfo->FindField("ColorOverLifetime")->Presentation == FieldPresentation::Gradient);
+		CHECK(particleInfo->FindField("NoiseEnabled")->Presentation == FieldPresentation::GroupToggle);
+		CHECK(particleInfo->FindField("NoiseStrength")->Group == "Noise");
+		CHECK(particleInfo->FindField("Bursts")->ElementFields.size() == 5);
 
 		// Reflection reports the same defaults.
 		const ComponentInfo* lightInfo = ComponentRegistry::Find("Light");

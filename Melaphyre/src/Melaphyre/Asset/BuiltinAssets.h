@@ -44,6 +44,8 @@ namespace Melaphyre {
 		static constexpr AssetHandle RoundedRectTexture = 40;
 		static constexpr AssetHandle CircleTexture = 41;
 		static constexpr AssetHandle CheckmarkTexture = 42;
+		// A soft disc (alpha falls off smoothly from the centre): the default particle image.
+		static constexpr AssetHandle ParticleTexture = 43;
 		static constexpr AssetHandle Square = 48;      // White at 1 pixel per unit: a 1 x 1 unit square
 		static constexpr AssetHandle RoundedRect = 49; // 64 x 64, corner radius 16, 9-slice border 16
 		static constexpr AssetHandle Circle = 50;      // 64 x 64 disc

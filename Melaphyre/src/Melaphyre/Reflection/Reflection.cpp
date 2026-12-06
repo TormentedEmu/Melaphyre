@@ -1,7 +1,9 @@
 #include "mppch.h"
 #include "Reflection.h"
 
+#include <algorithm>
 #include <charconv>
+#include <cmath>
 
 namespace Melaphyre {
 
@@ -52,6 +54,50 @@ namespace Melaphyre {
 					break;
 			}
 			return value;
+		}
+
+		// A vector with every component clamped to the field's range (non-finite components are errors).
+		Result<Value> ClampVector(const Value& value, const FieldInfo& field)
+		{
+			int size = 4;
+			glm::vec4 clamped(0.0f);
+			if (field.Type == ValueType::Vec2)
+			{
+				Result<glm::vec2> vector = value.ToVec2();
+				if (vector.IsError())
+					return Error(vector.GetError());
+				clamped = glm::vec4(*vector, 0.0f, 0.0f);
+				size = 2;
+			}
+			else if (field.Type == ValueType::Vec3)
+			{
+				Result<glm::vec3> vector = value.ToVec3();
+				if (vector.IsError())
+					return Error(vector.GetError());
+				clamped = glm::vec4(*vector, 0.0f);
+				size = 3;
+			}
+			else
+			{
+				Result<glm::vec4> vector = value.ToVec4();
+				if (vector.IsError())
+					return Error(vector.GetError());
+				clamped = *vector;
+			}
+			for (int i = 0; i < size; i++)
+			{
+				if (!std::isfinite(clamped[i]))
+					return Error("component {} is not a finite number", i);
+				if (field.Min)
+					clamped[i] = std::max(clamped[i], static_cast<float>(*field.Min));
+				if (field.Max)
+					clamped[i] = std::min(clamped[i], static_cast<float>(*field.Max));
+			}
+			if (size == 2)
+				return Value::Vec2(glm::vec2(clamped));
+			if (size == 3)
+				return Value::Vec3(glm::vec3(clamped));
+			return Value::Vec4(clamped);
 		}
 
 		// Brings an incoming value into the shape the raw setter expects: enum names become
@@ -106,6 +152,12 @@ namespace Melaphyre {
 						clamped = std::min(clamped, *field.Max);
 					return Value::Float(clamped);
 				}
+				case ValueType::Vec2:
+				case ValueType::Vec3:
+				case ValueType::Vec4:
+					if (field.Min || field.Max)
+						return ClampVector(value, field);
+					return value;
 				case ValueType::Asset:
 				{
 					if (value.GetType() == ValueType::Asset)
@@ -122,6 +174,19 @@ namespace Melaphyre {
 			}
 		}
 
+	}
+
+	std::string_view FieldPresentationToString(FieldPresentation presentation)
+	{
+		switch (presentation)
+		{
+			case FieldPresentation::Default: return "Default";
+			case FieldPresentation::GroupToggle: return "GroupToggle";
+			case FieldPresentation::RandomRange: return "RandomRange";
+			case FieldPresentation::Curve: return "Curve";
+			case FieldPresentation::Gradient: return "Gradient";
+		}
+		return "Default";
 	}
 
 	Value FieldInfo::Get(const void* component) const
@@ -280,6 +345,190 @@ namespace Melaphyre {
 			}
 		}
 
+		Result<RecordReader> RecordReader::Open(const Value& value, std::initializer_list<std::string_view> keys)
+		{
+			if (value.GetType() != ValueType::Map)
+				return Error("expected a record (a map), got {}", ValueTypeToString(value.GetType()));
+			for (const auto& [key, element] : value.GetMap())
+			{
+				if (std::find(keys.begin(), keys.end(), std::string_view(key)) == keys.end())
+					return Error("unknown key '{}'", key);
+			}
+			return RecordReader(value.GetMap());
+		}
+
+		bool RecordReader::Has(std::string_view key) const
+		{
+			return std::any_of(m_Map->begin(), m_Map->end(), [key](const auto& entry) { return entry.first == key; });
+		}
+
+		Result<float> RecordReader::ReadFloat(std::string_view key) const
+		{
+			if (!Has(key))
+				return Error("missing '{}'", key);
+			return ReadFloat(key, 0.0f);
+		}
+
+		Result<float> RecordReader::ReadFloat(std::string_view key, float fallback) const
+		{
+			for (const auto& [name, element] : *m_Map)
+			{
+				if (name != key)
+					continue;
+				Result<float> number = FieldTraits<float>::FromValue(element);
+				if (number.IsError())
+					return Error("{}: {}", key, number.GetError());
+				return *number;
+			}
+			return fallback;
+		}
+
+		Result<int64_t> RecordReader::ReadInt(std::string_view key, int64_t fallback) const
+		{
+			for (const auto& [name, element] : *m_Map)
+			{
+				if (name != key)
+					continue;
+				Result<int64_t> number = element.ToInt();
+				if (number.IsError())
+					return Error("{}: {}", key, number.GetError());
+				return *number;
+			}
+			return fallback;
+		}
+
+		Result<glm::vec4> RecordReader::ReadColor(std::string_view key) const
+		{
+			for (const auto& [name, element] : *m_Map)
+			{
+				if (name != key)
+					continue;
+				const bool rgb = element.GetType() == ValueType::Color3 || element.GetType() == ValueType::Vec3 || (element.GetType() == ValueType::Array && element.GetArray().size() == 3);
+				if (rgb)
+				{
+					Result<glm::vec3> color = RequireFinite(element.ToVec3());
+					if (color.IsError())
+						return Error("{}: {}", key, color.GetError());
+					return glm::vec4(*color, 1.0f);
+				}
+				Result<glm::vec4> color = RequireFinite(element.ToVec4());
+				if (color.IsError())
+					return Error("{}: {}", key, color.GetError());
+				return *color;
+			}
+			return Error("missing '{}'", key);
+		}
+
+		Value FieldTraits<Curve>::ToValue(const Curve& curve)
+		{
+			ValueArray keys;
+			keys.reserve(curve.GetKeys().size());
+			for (const CurveKey& key : curve.GetKeys())
+				keys.push_back(Value::Map({ { "Time", Value::Float(key.Time) }, { "Value", Value::Float(key.Value) } }));
+			return Value::Array(std::move(keys));
+		}
+
+		Result<Curve> FieldTraits<Curve>::FromValue(const Value& value)
+		{
+			if (value.GetType() != ValueType::Array)
+				return Error("expected an array of {{ Time, Value }} keys, got {}", ValueTypeToString(value.GetType()));
+			const ValueArray& elements = value.GetArray();
+			if (elements.size() > Curve::MaxKeys)
+				return Error("a curve has at most {} keys (got {})", Curve::MaxKeys, elements.size());
+			std::vector<CurveKey> keys;
+			keys.reserve(elements.size());
+			for (size_t i = 0; i < elements.size(); i++)
+			{
+				Result<RecordReader> record = RecordReader::Open(elements[i], { "Time", "Value" });
+				if (record.IsError())
+					return Error("key {}: {}", i, record.GetError());
+				Result<float> time = record->ReadFloat("Time");
+				if (time.IsError())
+					return Error("key {}: {}", i, time.GetError());
+				Result<float> number = record->ReadFloat("Value");
+				if (number.IsError())
+					return Error("key {}: {}", i, number.GetError());
+				keys.push_back({ *time, *number });
+			}
+			Curve curve;
+			if (Result<void> set = curve.SetKeys(std::move(keys)); set.IsError())
+				return Error(set.GetError());
+			return curve;
+		}
+
+		void FieldTraits<Curve>::Describe(FieldInfo& field)
+		{
+			field.ElementType = ValueType::Map;
+			field.Presentation = FieldPresentation::Curve;
+			field.ElementFields.clear();
+			FieldInfo& time = field.ElementFields.emplace_back();
+			time.Name = "Time";
+			time.DisplayName = "Time";
+			time.Type = ValueType::Float;
+			time.Min = 0.0;
+			time.Max = 1.0;
+			time.Tooltip = "Normalized time (0 = start, 1 = end)";
+			FieldInfo& number = field.ElementFields.emplace_back();
+			number.Name = "Value";
+			number.DisplayName = "Value";
+			number.Type = ValueType::Float;
+		}
+
+		Value FieldTraits<Gradient>::ToValue(const Gradient& gradient)
+		{
+			ValueArray keys;
+			keys.reserve(gradient.GetKeys().size());
+			for (const GradientKey& key : gradient.GetKeys())
+				keys.push_back(Value::Map({ { "Time", Value::Float(key.Time) }, { "Color", Value::Color4(key.Color) } }));
+			return Value::Array(std::move(keys));
+		}
+
+		Result<Gradient> FieldTraits<Gradient>::FromValue(const Value& value)
+		{
+			if (value.GetType() != ValueType::Array)
+				return Error("expected an array of {{ Time, Color }} keys, got {}", ValueTypeToString(value.GetType()));
+			const ValueArray& elements = value.GetArray();
+			if (elements.size() > Gradient::MaxKeys)
+				return Error("a gradient has at most {} keys (got {})", Gradient::MaxKeys, elements.size());
+			std::vector<GradientKey> keys;
+			keys.reserve(elements.size());
+			for (size_t i = 0; i < elements.size(); i++)
+			{
+				Result<RecordReader> record = RecordReader::Open(elements[i], { "Time", "Color" });
+				if (record.IsError())
+					return Error("key {}: {}", i, record.GetError());
+				Result<float> time = record->ReadFloat("Time");
+				if (time.IsError())
+					return Error("key {}: {}", i, time.GetError());
+				Result<glm::vec4> color = record->ReadColor("Color");
+				if (color.IsError())
+					return Error("key {}: {}", i, color.GetError());
+				keys.push_back({ *time, *color });
+			}
+			Gradient gradient;
+			if (Result<void> set = gradient.SetKeys(std::move(keys)); set.IsError())
+				return Error(set.GetError());
+			return gradient;
+		}
+
+		void FieldTraits<Gradient>::Describe(FieldInfo& field)
+		{
+			field.ElementType = ValueType::Map;
+			field.Presentation = FieldPresentation::Gradient;
+			field.ElementFields.clear();
+			FieldInfo& time = field.ElementFields.emplace_back();
+			time.Name = "Time";
+			time.DisplayName = "Time";
+			time.Type = ValueType::Float;
+			time.Min = 0.0;
+			time.Max = 1.0;
+			time.Tooltip = "Normalized time (0 = start, 1 = end)";
+			FieldInfo& color = field.ElementFields.emplace_back();
+			color.Name = "Color";
+			color.DisplayName = "Color";
+			color.Type = ValueType::Color4;
+		}
+
 		Result<glm::bvec3> FieldTraits<glm::bvec3>::FromValue(const Value& value)
 		{
 			if (value.GetType() != ValueType::Array || value.GetArray().size() != 3)
@@ -378,6 +627,37 @@ namespace Melaphyre {
 	{
 		m_Field.Flags |= static_cast<uint32_t>(FieldFlags::RuntimeOnly);
 		return *this;
+	}
+
+	FieldBuilder& FieldBuilder::Group(std::string group)
+	{
+		m_Field.Group = std::move(group);
+		return *this;
+	}
+
+	FieldBuilder& FieldBuilder::GroupToggle()
+	{
+		MP_CORE_ASSERT(m_Field.Type == ValueType::Bool, "Field '{}' cannot toggle a group", m_Field.Name);
+		m_Field.Presentation = FieldPresentation::GroupToggle;
+		return *this;
+	}
+
+	FieldBuilder& FieldBuilder::RandomRange()
+	{
+		MP_CORE_ASSERT(m_Field.Type == ValueType::Vec2, "Field '{}' cannot be a random range", m_Field.Name);
+		m_Field.Presentation = FieldPresentation::RandomRange;
+		return *this;
+	}
+
+	FieldBuilder FieldBuilder::Element(std::string name, ValueType type)
+	{
+		MP_CORE_ASSERT(m_Field.Type == ValueType::Array, "Field '{}' has no elements", m_Field.Name);
+		m_Field.ElementType = ValueType::Map;
+		FieldInfo& element = m_Field.ElementFields.emplace_back();
+		element.DisplayName = name;
+		element.Name = std::move(name);
+		element.Type = type;
+		return FieldBuilder(element);
 	}
 
 }

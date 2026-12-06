@@ -278,7 +278,7 @@ namespace Melaphyre {
 			{
 				const FieldInfo& field = info.Fields[i];
 				const std::string name = ToLuaFieldName(field.Name);
-				const std::string type = LuaTypeOfField(field.Type, field.ElementType, field.AssetFilter, field.EnumNames.empty() ? nullptr : &field.EnumNames);
+				const std::string type = LuaTypeOfField(field);
 				const size_t member = binder.RecordMember(typeName, name, LuaApiKind::Property, {}, type, FieldDescription(info, field), IsReadOnly(info, field));
 				const LuaApiMember& recorded = registry.GetMembers()[member];
 				lua_pushinteger(L, static_cast<lua_Integer>(i));
@@ -472,6 +472,19 @@ namespace Melaphyre {
 			case ValueType::Map: return "table<string, any>";
 		}
 		return "any";
+	}
+
+	std::string LuaTypeOfField(const FieldInfo& field)
+	{
+		if (field.Type != ValueType::Array || field.ElementType != ValueType::Map || field.ElementFields.empty())
+			return LuaTypeOfField(field.Type, field.ElementType, field.AssetFilter, field.EnumNames.empty() ? nullptr : &field.EnumNames);
+		std::string record = "{ ";
+		for (size_t i = 0; i < field.ElementFields.size(); i++)
+		{
+			const FieldInfo& key = field.ElementFields[i];
+			record += fmt::format("{}{}: {}", i > 0 ? ", " : "", key.Name, LuaTypeOfField(key));
+		}
+		return record + " }[]";
 	}
 
 	void RegisterComponentBindings(LuaApiBinder& binder)

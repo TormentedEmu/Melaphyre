@@ -319,6 +319,19 @@ TEST_SUITE("Asset")
 			else
 				CHECK(alpha(27, 45) == 255);
 		}
+
+		// The soft particle disc: opaque in the middle, half way out a quarter, nothing at the edge.
+		Result<Ref<Asset>> particle = BuiltinAssets::Create(BuiltinAssets::ParticleTexture, resources);
+		REQUIRE(particle.IsOk());
+		const auto& disc = static_cast<const Texture2D&>(**particle);
+		REQUIRE(disc.GetWidth() == 64);
+		CHECK(BuiltinAssets::GetReference(BuiltinAssets::ParticleTexture) == "Builtin/ParticleTexture");
+		const auto discAlpha = [&](uint32_t x, uint32_t y) { return disc.GetPixels()[(static_cast<size_t>(y) * 64 + x) * 4 + 3]; };
+		CHECK(discAlpha(32, 32) >= 250);
+		CHECK(discAlpha(48, 32) > 40);
+		CHECK(discAlpha(48, 32) < 90);
+		CHECK(discAlpha(63, 32) <= 1);
+		CHECK(discAlpha(0, 0) == 0);
 	}
 
 	TEST_CASE("Sprites: references name a texture's sprites by key, by name or by the file")

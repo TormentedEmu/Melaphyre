@@ -30,6 +30,7 @@ namespace Melaphyre {
 			{ BuiltinAssets::RoundedRectTexture, "RoundedRectTexture", AssetType::Texture2D, "" },
 			{ BuiltinAssets::CircleTexture, "CircleTexture", AssetType::Texture2D, "" },
 			{ BuiltinAssets::CheckmarkTexture, "CheckmarkTexture", AssetType::Texture2D, "" },
+			{ BuiltinAssets::ParticleTexture, "ParticleTexture", AssetType::Texture2D, "" },
 			{ BuiltinAssets::Square, "Square", AssetType::Sprite, "" },
 			{ BuiltinAssets::RoundedRect, "RoundedRect", AssetType::Sprite, "" },
 			{ BuiltinAssets::Circle, "Circle", AssetType::Sprite, "" },
@@ -87,6 +88,16 @@ namespace Melaphyre {
 			return std::min(DistanceToSegment(point, left, bottom), DistanceToSegment(point, bottom, right)) - 3.5f;
 		}
 
+		// The alpha of the soft particle disc at a pixel centre: 1 in the middle, falling smoothly (a squared
+		// smoothstep, no visible rim) to exactly 0 at the edge of the inscribed circle.
+		float ParticleCoverage(const glm::vec2& point)
+		{
+			const float radius = static_cast<float>(SpriteImageSize) * 0.5f;
+			const float distance = std::min(glm::length(point - glm::vec2(radius)) / radius, 1.0f);
+			const float falloff = 1.0f - distance * distance * (3.0f - 2.0f * distance);
+			return falloff * falloff;
+		}
+
 		// White with the shape's coverage in alpha (one pixel of anti-aliasing), sRGB, clamped edges.
 		Ref<Texture2D> CreateSpriteTexture(AssetHandle handle)
 		{
@@ -105,7 +116,7 @@ namespace Melaphyre {
 				for (uint32_t x = 0; x < SpriteImageSize; x++)
 				{
 					const glm::vec2 point(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
-					const float coverage = std::clamp(0.5f - SpriteShapeDistance(handle, point), 0.0f, 1.0f);
+					const float coverage = handle == BuiltinAssets::ParticleTexture ? ParticleCoverage(point) : std::clamp(0.5f - SpriteShapeDistance(handle, point), 0.0f, 1.0f);
 					uint8_t* pixel = pixels.Data() + (static_cast<size_t>(y) * SpriteImageSize + x) * 4;
 					pixel[0] = 255;
 					pixel[1] = 255;

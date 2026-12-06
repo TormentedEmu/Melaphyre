@@ -835,6 +835,7 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource|nil
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener|nil
 ---@overload fun(self: Entity, name: "Animator"): Animator|nil
+---@overload fun(self: Entity, name: "ParticleSystem"): ParticleSystem|nil
 ---@overload fun(self: Entity, name: "Script"): Script|nil
 ---@overload fun(self: Entity, name: "Canvas"): Canvas|nil
 ---@overload fun(self: Entity, name: "RectTransform"): RectTransform|nil
@@ -871,6 +872,7 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener
 ---@overload fun(self: Entity, name: "Animator"): Animator
+---@overload fun(self: Entity, name: "ParticleSystem"): ParticleSystem
 ---@overload fun(self: Entity, name: "Script"): Script
 ---@overload fun(self: Entity, name: "Canvas"): Canvas
 ---@overload fun(self: Entity, name: "RectTransform"): RectTransform
@@ -1422,6 +1424,109 @@ function Animator:GetDeltaPosition() end
 ---The root rotation of the last update about the entity's up axis (identity with RootMotion Off).
 ---@return Quat
 function Animator:GetDeltaRotation() end
+
+---Emits, simulates and draws particles (fire, smoke, sparks, magic).
+---@class ParticleSystem : Component
+---@field duration number Seconds of one cycle. Range [0.05000000074505806, 100000].
+---@field looping boolean Restart the cycle at its end.
+---@field prewarm boolean A looping system starts as if one cycle had already run.
+---@field startDelay Vec2 Seconds before emission starts after Play. Range [0, 100000].
+---@field startLifetime Vec2 Seconds a particle lives. Range [0, 100000].
+---@field startSpeed Vec2 Units per second along the shape's direction. Range [-100000, 100000].
+---@field startSize Vec2 Width of a particle in world units. Range [0, 100000].
+---@field startRotation Vec2 Degrees about the view axis. Range [-100000, 100000].
+---@field startColor Color Tint at birth.
+---@field randomStartColor boolean Each particle starts with a random mix of Start Color and Start Color 2.
+---@field startColor2 Color The second colour of Random Start Color.
+---@field gravityModifier number Multiplies the scene's gravity. Range [-100, 100].
+---@field simulationSpace "Local"|"World" Local: particles move with the entity. World: they stay where they were emitted.
+---@field simulationSpeed number Multiplies the time step. Range [0, 100].
+---@field updateMode "Normal"|"UnscaledTime" UnscaledTime keeps simulating while the time scale is 0.
+---@field playOnAwake boolean Start when the scene starts or the entity appears.
+---@field maxParticles integer Live particles at most; emission beyond it is dropped. Range [1, 1000000].
+---@field seed integer Random seed; 0 derives one from the entity's ID. The same seed, calls and frame times replay the same particles.
+---@field stopAction "None"|"Disable"|"Destroy" What happens to the entity once the system stopped and its last particle died (play mode).
+---@field particleCount integer Live particles. (read-only)
+---@field rateOverTime number Particles per second. Range [0, 1000000].
+---@field rateOverDistance number Particles per unit the entity moves. Range [0, 1000000].
+---@field bursts { Time: number, Count: integer, Cycles: integer, Interval: number, Probability: number }[] Count particles at Time seconds into the cycle, then every Interval seconds, Cycles times in total (0 = until the cycle ends), each with Probability.
+---@field shape "Point"|"Sphere"|"Hemisphere"|"Cone"|"Box"|"Circle" Where particles are born; the axis is the entity's +Y.
+---@field shapeEmitFrom "Volume"|"Surface" Surface: the sphere's skin, the box's faces, the rim of a cone's base or circle.
+---@field shapeRadius number Radius (ShapeRadius). Range [0, 100000].
+---@field shapeAngle number Cone half angle in degrees. Range [0, 90].
+---@field shapeArc number Degrees around the axis that emit. Range [0, 360].
+---@field shapeBoxSize Vec3 Box Size (ShapeBoxSize). Range [0, 100000].
+---@field shapeRandomizeDirection number 0: the shape's direction; 1: a random direction. Range [0, 1].
+---@field velocityOverLifetimeEnabled boolean Turns the Velocity over Lifetime module on.
+---@field velocityOverLifetimeLinear Vec3 Units per second added to every particle's motion. Range [-100000, 100000].
+---@field velocityOverLifetimeSpace "Local"|"World" The space of Linear.
+---@field velocityOverLifetimeDrag number Velocity loses this fraction per second (exponentially). Range [0, 1000].
+---@field colorOverLifetimeEnabled boolean Turns the Color over Lifetime module on.
+---@field colorOverLifetime { Time: number, Color: Color }[] Multiplies the start colour over a particle's life.
+---@field sizeOverLifetimeEnabled boolean Turns the Size over Lifetime module on.
+---@field sizeOverLifetime { Time: number, Value: number }[] Multiplies the start size over a particle's life.
+---@field rotationOverLifetimeEnabled boolean Turns the Rotation over Lifetime module on.
+---@field rotationOverLifetime Vec2 Degrees per second. Range [-100000, 100000].
+---@field noiseEnabled boolean Turns the Noise module on.
+---@field noiseStrength number Units per second of turbulent motion. Range [0, 10000].
+---@field noiseFrequency number Features per unit. Range [0.0001, 1000].
+---@field noiseScrollSpeed number How fast the noise changes over time. Range [-1000, 1000].
+---@field textureSheetEnabled boolean Turns the Texture Sheet Animation module on.
+---@field textureSheetStartFrame integer The first frame (a sprite of the texture's grid). Range [0, 65535].
+---@field textureSheetFrameCount integer Frames used; 0 = every frame from the start frame. Range [0, 65535].
+---@field textureSheetTimeMode "Lifetime"|"FPS" Time Mode (TextureSheetTimeMode).
+---@field textureSheetCycles number Plays of the animation over a particle's life (Lifetime mode). Range [0.0001, 10000].
+---@field textureSheetFPS number Frames per second (FPS mode). Range [0, 1000].
+---@field textureSheetRandomStartFrame boolean Random Start Frame (TextureSheetRandomStartFrame).
+---@field renderMode "Billboard"|"StretchedBillboard"|"HorizontalBillboard"|"VerticalBillboard" Billboards face the camera; stretched ones follow the velocity; horizontal ones lie flat; vertical ones stay upright.
+---@field texture Asset|nil The particle image (none: plain squares); grid sprites are the texture sheet's frames.
+---@field blendMode "Alpha"|"Additive" Blend Mode (BlendMode).
+---@field intensity number Multiplies the colour (above 1: HDR glow for bloom). Range [0, 1000].
+---@field sortMode "ByDistance"|"OldestInFront"|"YoungestInFront" Draw order of alpha-blended particles (additive ones need none).
+---@field lengthScale number Stretched billboards: length = size x Length Scale + speed x Speed Scale. Range [0, 1000].
+---@field speedScale number Stretched billboards: seconds of motion added to the length. Range [0, 1000].
+local ParticleSystem = {}
+
+---Starts the system (from the beginning when stopped) or resumes it when paused.
+function ParticleSystem:Play() end
+
+---Freezes the system and its particles until Play.
+function ParticleSystem:Pause() end
+
+---Stops emitting; live particles finish their lives unless Clear is true.
+---@param Clear boolean
+function ParticleSystem:Stop(Clear) end
+
+---Stops, clears, restarts the random stream from the seed and plays: the same seed replays the same effect.
+function ParticleSystem:Restart() end
+
+---Removes every live particle.
+function ParticleSystem:Clear() end
+
+---Emits Count particles now from the shape (0 to MaxParticles), whatever the playback state; returns how many fitted.
+---@param Count integer
+---@return integer
+function ParticleSystem:Emit(Count) end
+
+---Fast-forwards the system by Seconds in steps of at most 1/30 s (also while paused).
+---@param Seconds number
+function ParticleSystem:Simulate(Seconds) end
+
+---Whether the system plays (a finished non-looping cycle plays until its last particle is gone).
+---@return boolean
+function ParticleSystem:IsPlaying() end
+
+---Whether the system is paused.
+---@return boolean
+function ParticleSystem:IsPaused() end
+
+---Whether the system emits now (playing, not paused, in its cycle).
+---@return boolean
+function ParticleSystem:IsEmitting() end
+
+---Whether the system plays or still has particles.
+---@return boolean
+function ParticleSystem:IsAlive() end
 
 ---Lua behaviours attached to the entity.
 ---@class Script : Component

@@ -17,5 +17,7 @@ namespace Melaphyre {
 	void RegisterUIComponents();
 	// Defined in Animation/AnimationComponentRegistration.cpp (with the Animator methods).
 	void RegisterAnimationComponents();
+	// Defined in Particles/ParticleComponentRegistration.cpp (with the ParticleSystem methods).
+	void RegisterParticleComponents();
 
 }

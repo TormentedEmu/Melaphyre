@@ -1003,6 +1003,82 @@ Plays an animator controller (states, parameters and crossfades) on the entity's
 | `GetDeltaPosition` | method | `Animator:GetDeltaPosition(): Vec3` | The root motion of the last update in world space (zero with RootMotion Off). |
 | `GetDeltaRotation` | method | `Animator:GetDeltaRotation(): Quat` | The root rotation of the last update about the entity's up axis (identity with RootMotion Off). |
 
+### ParticleSystem (component)
+
+Emits, simulates and draws particles (fire, smoke, sparks, magic).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `duration` | property | `number` | Seconds of one cycle. Range [0.05000000074505806, 100000]. |
+| `looping` | property | `boolean` | Restart the cycle at its end. |
+| `prewarm` | property | `boolean` | A looping system starts as if one cycle had already run. |
+| `startDelay` | property | `Vec2` | Seconds before emission starts after Play. Range [0, 100000]. |
+| `startLifetime` | property | `Vec2` | Seconds a particle lives. Range [0, 100000]. |
+| `startSpeed` | property | `Vec2` | Units per second along the shape's direction. Range [-100000, 100000]. |
+| `startSize` | property | `Vec2` | Width of a particle in world units. Range [0, 100000]. |
+| `startRotation` | property | `Vec2` | Degrees about the view axis. Range [-100000, 100000]. |
+| `startColor` | property | `Color` | Tint at birth. |
+| `randomStartColor` | property | `boolean` | Each particle starts with a random mix of Start Color and Start Color 2. |
+| `startColor2` | property | `Color` | The second colour of Random Start Color. |
+| `gravityModifier` | property | `number` | Multiplies the scene's gravity. Range [-100, 100]. |
+| `simulationSpace` | property | `"Local"\|"World"` | Local: particles move with the entity. World: they stay where they were emitted. |
+| `simulationSpeed` | property | `number` | Multiplies the time step. Range [0, 100]. |
+| `updateMode` | property | `"Normal"\|"UnscaledTime"` | UnscaledTime keeps simulating while the time scale is 0. |
+| `playOnAwake` | property | `boolean` | Start when the scene starts or the entity appears. |
+| `maxParticles` | property | `integer` | Live particles at most; emission beyond it is dropped. Range [1, 1000000]. |
+| `seed` | property | `integer` | Random seed; 0 derives one from the entity's ID. The same seed, calls and frame times replay the same particles. |
+| `stopAction` | property | `"None"\|"Disable"\|"Destroy"` | What happens to the entity once the system stopped and its last particle died (play mode). |
+| `particleCount` | property (read-only) | `integer` | Live particles. |
+| `rateOverTime` | property | `number` | Particles per second. Range [0, 1000000]. |
+| `rateOverDistance` | property | `number` | Particles per unit the entity moves. Range [0, 1000000]. |
+| `bursts` | property | `{ Time: number, Count: integer, Cycles: integer, Interval: number, Probability: number }[]` | Count particles at Time seconds into the cycle, then every Interval seconds, Cycles times in total (0 = until the cycle ends), each with Probability. |
+| `shape` | property | `"Point"\|"Sphere"\|"Hemisphere"\|"Cone"\|"Box"\|"Circle"` | Where particles are born; the axis is the entity's +Y. |
+| `shapeEmitFrom` | property | `"Volume"\|"Surface"` | Surface: the sphere's skin, the box's faces, the rim of a cone's base or circle. |
+| `shapeRadius` | property | `number` | Radius (ShapeRadius). Range [0, 100000]. |
+| `shapeAngle` | property | `number` | Cone half angle in degrees. Range [0, 90]. |
+| `shapeArc` | property | `number` | Degrees around the axis that emit. Range [0, 360]. |
+| `shapeBoxSize` | property | `Vec3` | Box Size (ShapeBoxSize). Range [0, 100000]. |
+| `shapeRandomizeDirection` | property | `number` | 0: the shape's direction; 1: a random direction. Range [0, 1]. |
+| `velocityOverLifetimeEnabled` | property | `boolean` | Turns the Velocity over Lifetime module on. |
+| `velocityOverLifetimeLinear` | property | `Vec3` | Units per second added to every particle's motion. Range [-100000, 100000]. |
+| `velocityOverLifetimeSpace` | property | `"Local"\|"World"` | The space of Linear. |
+| `velocityOverLifetimeDrag` | property | `number` | Velocity loses this fraction per second (exponentially). Range [0, 1000]. |
+| `colorOverLifetimeEnabled` | property | `boolean` | Turns the Color over Lifetime module on. |
+| `colorOverLifetime` | property | `{ Time: number, Color: Color }[]` | Multiplies the start colour over a particle's life. |
+| `sizeOverLifetimeEnabled` | property | `boolean` | Turns the Size over Lifetime module on. |
+| `sizeOverLifetime` | property | `{ Time: number, Value: number }[]` | Multiplies the start size over a particle's life. |
+| `rotationOverLifetimeEnabled` | property | `boolean` | Turns the Rotation over Lifetime module on. |
+| `rotationOverLifetime` | property | `Vec2` | Degrees per second. Range [-100000, 100000]. |
+| `noiseEnabled` | property | `boolean` | Turns the Noise module on. |
+| `noiseStrength` | property | `number` | Units per second of turbulent motion. Range [0, 10000]. |
+| `noiseFrequency` | property | `number` | Features per unit. Range [0.0001, 1000]. |
+| `noiseScrollSpeed` | property | `number` | How fast the noise changes over time. Range [-1000, 1000]. |
+| `textureSheetEnabled` | property | `boolean` | Turns the Texture Sheet Animation module on. |
+| `textureSheetStartFrame` | property | `integer` | The first frame (a sprite of the texture's grid). Range [0, 65535]. |
+| `textureSheetFrameCount` | property | `integer` | Frames used; 0 = every frame from the start frame. Range [0, 65535]. |
+| `textureSheetTimeMode` | property | `"Lifetime"\|"FPS"` | Time Mode (TextureSheetTimeMode). |
+| `textureSheetCycles` | property | `number` | Plays of the animation over a particle's life (Lifetime mode). Range [0.0001, 10000]. |
+| `textureSheetFPS` | property | `number` | Frames per second (FPS mode). Range [0, 1000]. |
+| `textureSheetRandomStartFrame` | property | `boolean` | Random Start Frame (TextureSheetRandomStartFrame). |
+| `renderMode` | property | `"Billboard"\|"StretchedBillboard"\|"HorizontalBillboard"\|"VerticalBillboard"` | Billboards face the camera; stretched ones follow the velocity; horizontal ones lie flat; vertical ones stay upright. |
+| `texture` | property | `Asset\|nil` | The particle image (none: plain squares); grid sprites are the texture sheet's frames. |
+| `blendMode` | property | `"Alpha"\|"Additive"` | Blend Mode (BlendMode). |
+| `intensity` | property | `number` | Multiplies the colour (above 1: HDR glow for bloom). Range [0, 1000]. |
+| `sortMode` | property | `"ByDistance"\|"OldestInFront"\|"YoungestInFront"` | Draw order of alpha-blended particles (additive ones need none). |
+| `lengthScale` | property | `number` | Stretched billboards: length = size x Length Scale + speed x Speed Scale. Range [0, 1000]. |
+| `speedScale` | property | `number` | Stretched billboards: seconds of motion added to the length. Range [0, 1000]. |
+| `Play` | method | `ParticleSystem:Play()` | Starts the system (from the beginning when stopped) or resumes it when paused. |
+| `Pause` | method | `ParticleSystem:Pause()` | Freezes the system and its particles until Play. |
+| `Stop` | method | `ParticleSystem:Stop(Clear: boolean)` | Stops emitting; live particles finish their lives unless Clear is true. |
+| `Restart` | method | `ParticleSystem:Restart()` | Stops, clears, restarts the random stream from the seed and plays: the same seed replays the same effect. |
+| `Clear` | method | `ParticleSystem:Clear()` | Removes every live particle. |
+| `Emit` | method | `ParticleSystem:Emit(Count: integer): integer` | Emits Count particles now from the shape (0 to MaxParticles), whatever the playback state; returns how many fitted. |
+| `Simulate` | method | `ParticleSystem:Simulate(Seconds: number)` | Fast-forwards the system by Seconds in steps of at most 1/30 s (also while paused). |
+| `IsPlaying` | method | `ParticleSystem:IsPlaying(): boolean` | Whether the system plays (a finished non-looping cycle plays until its last particle is gone). |
+| `IsPaused` | method | `ParticleSystem:IsPaused(): boolean` | Whether the system is paused. |
+| `IsEmitting` | method | `ParticleSystem:IsEmitting(): boolean` | Whether the system emits now (playing, not paused, in its cycle). |
+| `IsAlive` | method | `ParticleSystem:IsAlive(): boolean` | Whether the system plays or still has particles. |
+
 ### Script (component)
 
 Lua behaviours attached to the entity.

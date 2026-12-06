@@ -178,9 +178,13 @@ function Hero:OnUpdate(dt)
 	if Input.GetKeyDown(Key.F) then
 		self.animator:CrossFade("Attack", 0.15)               -- or Play("Attack") without blending
 	end
-	-- RootMotion "Manual": move the CharacterController yourself (gravity included).
+end
+
+function Hero:OnLateUpdate(dt)
+	-- RootMotion "Manual": this frame's root motion (the Animator ran after OnUpdate); move the
+	-- CharacterController yourself, gravity included.
 	local controller = self.entity:GetComponent("CharacterController")
-	controller:Move(self.animator:GetDeltaPosition() + Vec3(0, -9.81 * dt, 0))
+	controller:Move(self.animator:GetDeltaPosition() + Vec3(0, -9.81 * dt, 0), dt)
 end
 
 -- Tweens: eased property animation of numbers, vectors, colours and rotations.

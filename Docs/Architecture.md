@@ -821,7 +821,8 @@ Unity 6–style dark editor built with ImGui docking:
 - Inspector: entity header (active, name, tag, layer), component cards (collapse, enable,
   context menu: Reset, Remove, Copy/Paste values), Add Component (searchable, categorized),
   script properties, asset inspectors (material editor with preview, texture and model
-  import settings, audio clip preview).
+  import settings, audio clip preview, animator controllers), the Animator's preview (edit mode) and
+  live state machine (play mode).
 - Project window: folder tree + asset grid with thumbnails, create menu (Folder, Scene,
   Material, Lua Script, Prefab), rename/delete/duplicate, reveal in file browser, drag into
   scene/inspector fields, search.
@@ -916,9 +917,10 @@ the tests share it; the UI only runs in the windowed editor.
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (113 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (126 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
-  `material.*`, `prefab.*`, `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
+  `material.*`, `prefab.*`, `animation.*` (animator controllers, play-mode Animators, the edit-mode
+  preview; Design/Animation.md §11), `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
   mouse, scroll, gamepad, frame-scheduled sequences), `log.*`, `lua.*` (exec in the edit or play
   context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera, frame, options, Game resolution, pick),
   `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export) and the

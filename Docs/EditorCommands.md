@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 113 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 126 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -15,6 +15,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 
 | Family | Commands |
 |---|---|
+| [animation](#animation) | `animation.addParameter`, `animation.addState`, `animation.addTransition`, `animation.createController`, `animation.getController`, `animation.getState`, `animation.play`, `animation.preview`, `animation.removeParameter`, `animation.removeState`, `animation.removeTransition`, `animation.setController`, `animation.setParameter` |
 | [asset](#asset) | `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.write` |
 | [build](#build) | `build.export`, `build.run` |
 | [component](#component) | `component.add`, `component.call`, `component.copy`, `component.get`, `component.list`, `component.remove`, `component.reset`, `component.set`, `component.setField` |
@@ -30,6 +31,520 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
 | [scene](#scene) | `scene.get`, `scene.info`, `scene.list`, `scene.new`, `scene.open`, `scene.save` |
 | [view](#view) | `view.frame`, `view.getCamera`, `view.pick`, `view.screenshot`, `view.setCamera`, `view.setGameResolution`, `view.setOptions` |
+
+## animation
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `animation.addParameter` | Adds a Float, Int, Bool or Trigger parameter that transitions test and scripts set. | undoable, requiresProject | editOnly |
+| `animation.addState` | Adds a state that plays a clip. | undoable, requiresProject | editOnly |
+| `animation.addTransition` | Adds a transition from a state (or any state) to another, with conditions, exit time and crossfade duration. | undoable, requiresProject | editOnly |
+| `animation.createController` | Creates a .controller file (states, parameters and transitions of Animators), optionally with contents. | undoable, requiresProject | editOnly |
+| `animation.getController` | Returns a controller's parameters, states, default state and transitions. | readOnly, idempotent, requiresProject | any |
+| `animation.getState` | Returns a playing Animator's current and next state, normalized time and parameter values. | readOnly | playOnly |
+| `animation.play` | Switches a playing Animator to a state, at once or with a crossfade. |  | playOnly |
+| `animation.preview` | Poses an Animator in edit mode with one of its controller's states (playing or at a time) without changing the scene; stop ends it. |  | editOnly |
+| `animation.removeParameter` | Removes a parameter, its conditions, and transitions left without conditions or exit time. | undoable, requiresProject | editOnly |
+| `animation.removeState` | Removes a state and the transitions from and to it. | undoable, requiresProject | editOnly |
+| `animation.removeTransition` | Removes the transition at an index of the controller's list. | undoable, requiresProject | editOnly |
+| `animation.setController` | Replaces sections of a controller (Parameters, States, DefaultState, Transitions) and saves it. | undoable, idempotent, requiresProject | editOnly |
+| `animation.setParameter` | Sets a parameter of a playing Animator: a number (Float, Int), a boolean (Bool), or true / false to set or reset a Trigger. |  | playOnly |
+
+### animation.addParameter
+
+**Add an animator parameter.** Adds a Float, Int, Bool or Trigger parameter that transitions test and scripts set.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `name` | string [1..] | yes |  |  |
+| `type` | "Float" \| "Int" \| "Bool" \| "Trigger" | yes |  |  |
+| `default` | number |  |  | Float and Int values; Bool 0 or 1. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "controller",
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError` (and `InvalidParams`).
+
+### animation.addState
+
+**Add an animator state.** Adds a state that plays a clip.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `name` | string [1..] | yes |  |  |
+| `clip` | AssetRef |  |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `speed` | number [0..100] |  | `1.0` |  |
+| `loop` | boolean |  | `true` |  |
+| `speedParameter` | string |  |  |  |
+| `default` | boolean |  | `false` | Make it the state the Animator starts in. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "controller",
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError` (and `InvalidParams`).
+
+### animation.addTransition
+
+**Add an animator transition.** Adds a transition from a state (or any state) to another, with conditions, exit time and crossfade duration.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `to` | string | yes |  |  |
+| `from` | string |  |  |  |
+| `anyState` | boolean |  | `false` |  |
+| `duration` | number [0..60] |  | `0.25` | Crossfade seconds. |
+| `hasExitTime` | boolean |  | `false` |  |
+| `exitTime` | number [0..1000000] |  | `1.0` | Normalized time of the source state. |
+| `offset` | number [0..1] |  | `0.0` |  |
+| `conditions` | object[] [..64] |  |  | [{Parameter, Mode: If\|IfNot\|Greater\|Less\|Equals\|NotEqual, Threshold}] |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    },
+    "index": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "controller",
+    "values",
+    "index"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError` (and `InvalidParams`).
+
+Example — Jump from anywhere:
+
+```json
+{"controller":"Assets/Animation/Hero.controller","anyState":true,"to":"Jump","duration":0.1,"conditions":[{"Parameter":"Jump","Mode":"If"}]}
+```
+
+### animation.createController
+
+**Create an animator controller.** Creates a .controller file (states, parameters and transitions of Animators), optionally with contents.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `values` | object |  |  | Controller sections (each optional, replaced whole): Parameters [{Name, Type: Float\|Int\|Bool\|Trigger, Default}], States [{Name, Clip: AssetRef, Speed, Loop, SpeedParameter}], DefaultState, Transitions [{From \| AnyState: true, To, Duration, HasExitTime, ExitTime, Offset, Conditions [{Parameter, Mode: If\|IfNot\|Greater\|Less\|Equals\|NotEqual, Threshold}]}]. |
+| `overwrite` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "controller",
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AlreadyExists`, `InvalidValue`, `AssetNotFound`, `TypeMismatch`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError` (and `InvalidParams`).
+
+Example — Idle and walk:
+
+```json
+{"path":"Assets/Animation/Hero.controller","values":{"Parameters":[{"Name":"Speed","Type":"Float"}],"States":[{"Name":"Idle","Clip":"Assets/Models/Hero.glb#Animation:Idle"},{"Name":"Walk","Clip":"Assets/Models/Hero.glb#Animation:Walk"}],"Transitions":[{"From":"Idle","To":"Walk","Duration":0.2,"Conditions":[{"Parameter":"Speed","Mode":"Greater","Threshold":0.1}]},{"From":"Walk","To":"Idle","Duration":0.2,"Conditions":[{"Parameter":"Speed","Mode":"Less","Threshold":0.1}]}]}}
+```
+
+### animation.getController
+
+**Get an animator controller.** Returns a controller's parameters, states, default state and transitions.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "controller",
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile` (and `InvalidParams`).
+
+### animation.getState
+
+**Get an animator's state.** Returns a playing Animator's current and next state, normalized time and parameter values.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string"
+    },
+    "nextState": {
+      "type": "string"
+    },
+    "normalizedTime": {
+      "type": "number"
+    },
+    "inTransition": {
+      "type": "boolean"
+    },
+    "parameters": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "state",
+    "nextState",
+    "normalizedTime",
+    "inTransition",
+    "parameters"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (and `InvalidParams`).
+
+### animation.play
+
+**Play an animator state.** Switches a playing Animator to a state, at once or with a crossfade.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `state` | string | yes |  |  |
+| `crossFade` | number [0..60] |  | `0.0` | Crossfade seconds (0: at once). |
+| `normalizedTime` | number [0..1000000] |  | `0.0` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string"
+    },
+    "inTransition": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "state",
+    "inTransition"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (and `InvalidParams`).
+
+### animation.preview
+
+**Preview an animator state.** Poses an Animator in edit mode with one of its controller's states (playing or at a time) without changing the scene; stop ends it.
+
+The preview writes only the bones' cached world matrices: the scene, its files and the undo history stay as they are, and the pose disappears with the preview (also on play, or when the entity goes away). Scene and Game views and screenshots show it.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `state` | string |  |  | Default: the controller's default state. |
+| `time` | number [0..1000000] |  |  | Seconds into the state (its speed applies). |
+| `playing` | boolean |  |  | Advance the time with the editor's frames. |
+| `stop` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "active": {
+      "type": "boolean"
+    },
+    "entity": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "state": {
+      "type": "string"
+    },
+    "time": {
+      "type": "number"
+    },
+    "length": {
+      "type": "number"
+    },
+    "playing": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "active"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
+
+Example — Show the walk cycle halfway:
+
+```json
+{"entity":"Hero","state":"Walk","time":0.5}
+```
+
+### animation.removeParameter
+
+**Remove an animator parameter.** Removes a parameter, its conditions, and transitions left without conditions or exit time.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `name` | string | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    },
+    "removedTransitions": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "controller",
+    "values",
+    "removedTransitions"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+
+### animation.removeState
+
+**Remove an animator state.** Removes a state and the transitions from and to it.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `name` | string | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    },
+    "removedTransitions": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "controller",
+    "values",
+    "removedTransitions"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+
+### animation.removeTransition
+
+**Remove an animator transition.** Removes the transition at an index of the controller's list.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `index` | integer [0..4095] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "controller",
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+
+### animation.setController
+
+**Set animator controller sections.** Replaces sections of a controller (Parameters, States, DefaultState, Transitions) and saves it.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `values` | object | yes |  | Controller sections (each optional, replaced whole): Parameters [{Name, Type: Float\|Int\|Bool\|Trigger, Default}], States [{Name, Clip: AssetRef, Speed, Loop, SpeedParameter}], DefaultState, Transitions [{From \| AnyState: true, To, Duration, HasExitTime, ExitTime, Offset, Conditions [{Parameter, Mode: If\|IfNot\|Greater\|Less\|Equals\|NotEqual, Threshold}]}]. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "controller",
+    "values"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError` (and `InvalidParams`).
+
+Example — Make walking faster:
+
+```json
+{"controller":"Assets/Animation/Hero.controller","values":{"States":[{"Name":"Idle","Clip":"Assets/Models/Hero.glb#Animation:Idle"},{"Name":"Walk","Clip":"Assets/Models/Hero.glb#Animation:Walk","Speed":1.4}]}}
+```
+
+### animation.setParameter
+
+**Set an animator parameter.** Sets a parameter of a playing Animator: a number (Float, Int), a boolean (Bool), or true / false to set or reset a Trigger.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `name` | string | yes |  |  |
+| `value` | number \| boolean | yes |  | A number (Float, Int) or a boolean (Bool, Trigger). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (and `InvalidParams`).
 
 ## asset
 

@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "AnimationSystem.h"
 
+#include "Melaphyre/Animation/AnimationPreview.h"
 #include "Melaphyre/Animation/AnimationSampler.h"
 #include "Melaphyre/Asset/AnimationClip.h"
 #include "Melaphyre/Asset/AnimatorController.h"
@@ -31,18 +32,6 @@ namespace Melaphyre {
 		uint8_t PropertyBit(AnimationProperty property)
 		{
 			return static_cast<uint8_t>(1u << static_cast<uint32_t>(property));
-		}
-
-		// The child of `parent` named `name` (the first in sibling order), or an invalid entity.
-		Entity FindChild(Scene& scene, Entity parent, std::string_view name)
-		{
-			for (UUID child : parent.GetComponent<RelationshipComponent>().Children)
-			{
-				Entity entity = scene.GetEntityByUUID(child);
-				if (entity && entity.GetName() == name)
-					return entity;
-			}
-			return {};
 		}
 
 		// The rotation of an affine matrix's upper 3x3 (scale removed); identity when degenerate.
@@ -295,44 +284,7 @@ namespace Melaphyre {
 
 		instance.Slots.clear();
 		std::unordered_map<entt::entity, int32_t> slotOf;
-		// Names of the Animator's descendants, for paths that do not resolve from the Animator (clips of
-		// another file of the same rig): a unique name is enough.
-		std::unordered_map<std::string, entt::entity> byName;
-		std::unordered_set<std::string> ambiguous;
-		bool namesCollected = false;
-		const auto collectNames = [&]() {
-			namesCollected = true;
-			std::vector<UUID> queue = entity.GetComponent<RelationshipComponent>().Children;
-			for (size_t head = 0; head < queue.size() && head <= m_Scene.GetEntityCount(); head++)
-			{
-				Entity descendant = m_Scene.GetEntityByUUID(queue[head]);
-				if (!descendant)
-					continue;
-				if (!byName.try_emplace(descendant.GetName(), descendant.GetHandle()).second)
-					ambiguous.insert(descendant.GetName());
-				const std::vector<UUID>& children = descendant.GetComponent<RelationshipComponent>().Children;
-				queue.insert(queue.end(), children.begin(), children.end());
-			}
-		};
-		const auto resolve = [&](const std::vector<std::string>& path) -> Entity {
-			if (path.empty())
-				return {};
-			Entity current = entity;
-			for (const std::string& name : path)
-			{
-				current = FindChild(m_Scene, current, name);
-				if (!current)
-					break;
-			}
-			if (current)
-				return current;
-			if (!namesCollected)
-				collectNames();
-			const auto found = byName.find(path.back());
-			if (found != byName.end() && !ambiguous.contains(path.back()))
-				return Entity(found->second, &m_Scene);
-			return {};
-		};
+		AnimationTargetResolver resolver(m_Scene, entity);
 		const auto slotFor = [&](Entity target) -> int32_t {
 			const auto [it, inserted] = slotOf.try_emplace(target.GetHandle(), static_cast<int32_t>(instance.Slots.size()));
 			if (inserted)
@@ -359,7 +311,7 @@ namespace Melaphyre {
 			std::string firstUnresolved;
 			for (size_t c = 0; c < channels.size(); c++)
 			{
-				Entity target = resolve(channels[c].TargetPath);
+				Entity target = resolver.Resolve(channels[c].TargetPath);
 				if (target)
 					binding.ChannelSlots[c] = slotFor(target);
 				else if (unresolved++ == 0)
@@ -367,7 +319,7 @@ namespace Melaphyre {
 			}
 			if (unresolved > 0 && instance.WarnedPaths.insert(binding.Asset->GetName()).second)
 				MP_CORE_WARN("Animator on '{}': {} channels of clip '{}' target nodes that are not under it (first: '{}'); they are skipped", entity.GetName(), unresolved, binding.Asset->GetName(), firstUnresolved);
-			if (Entity root = resolve(binding.Asset->GetRootMotionPath()))
+			if (Entity root = resolver.Resolve(binding.Asset->GetRootMotionPath()))
 				binding.RootSlot = slotFor(root);
 		}
 

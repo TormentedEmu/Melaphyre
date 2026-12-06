@@ -116,7 +116,7 @@ struct AnimatorComponent // Animation/AnimatorComponent.h
 `Bones` is an entity array, so `Scene::Copy`, `DuplicateEntity`, prefab instantiation and
 `CopyEntityFrom` remap it to the copies like every entity reference.
 
-## 3. Import (`GltfImporter`, version 3)
+## 3. Import (`GltfImporter`, version 2)
 
 Settings added to the glTF schema: `ImportSkins` (bool, true: off imports skinned meshes as static
 meshes), `ImportAnimations` (bool, true), `RootMotionNode` (string, empty = automatic, §6).
@@ -339,16 +339,26 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
 
 ## 11. Editor
 
-- Inspector: the generic drawers cover both components (`Bones` is a read-only entity list); the
-  Animator card adds the controller summary, the preview controls in edit mode, and in play mode the
-  live state, normalized time and editable parameters. Selecting a `.controller` asset shows its
-  parameters, states and transitions, edited through the commands below.
-- Scene view: skinned meshes render deformed by their bones in every view mode; the selected
-  character's bones are drawn as lines from each bone to its parent.
-- Commands (`animation.*`, all undoable edits of `.controller` files go through `TouchFile`):
-  `createController`, `getController`, `setController`, `addState`, `setState`, `removeState`,
-  `addParameter`, `removeParameter`, `addTransition`, `setTransition`, `removeTransition`; play mode:
-  `play`, `setParameter`, `getState`; edit mode: `preview`.
+- Inspector (`Panels/AnimatorInspector`): the generic drawers cover both components (`Bones` is an
+  entity list). Below the Animator card, edit mode shows the preview (state, Play/Pause, Stop, a time
+  slider; `animation.preview`), play mode the live state (with the crossfade's destination), the
+  normalized time and the parameters, edited through `animation.setParameter` (a Trigger is a Set
+  button). Selecting a `.controller` asset shows its parameters (defaults, add, remove), states
+  (default state, clip picker over every clip of the project, speed, loop, add, remove) and transitions
+  (crossfade, exit time, conditions whose modes follow the parameter's type, add, remove); every
+  change is one of the commands below (a drag is one undo entry), and the view reads the file again
+  when its asset version changes (undo, redo, external edits). A graph editor is out of scope.
+- Scene view: skinned meshes render deformed by their bones in every view mode; selecting a skinned
+  renderer, or an Animator above skinned renderers, draws its bones as lines from each bone to its
+  parent (on top, like the other gizmos).
+- Commands (`animation.*`; edits of `.controller` files record the file with `TouchFile` first, so
+  each is one undo entry, and re-import it): `createController`, `getController`, `setController`
+  (replaces whole sections: `Parameters`, `States`, `DefaultState`, `Transitions`; `getController`'s
+  output goes back unchanged), `addState`, `removeState` (and its transitions), `addParameter`,
+  `removeParameter` (its conditions, and transitions left with no condition and no exit time),
+  `addTransition`, `removeTransition`; edits that `Normalize` would repair (unknown states or
+  parameters, invalid condition modes, Int defaults that are not whole) fail with `InvalidValue`
+  instead. Play mode: `play`, `setParameter`, `getState`. Edit mode: `preview`.
 
 ## 12. Errors and limits
 

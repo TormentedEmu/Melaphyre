@@ -228,8 +228,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - CI: Linux and Windows pass every suite on GitHub (since 70b279c). macOS builds completely, but its
   unit tests fail at "Base64: RFC 4648 vectors and invalid input" (building a `std::string` from the
   decoded bytes throws libc++'s `basic_string` error, which nothing explains on reading the code)
-  and then hang until the 90-minute job timeout. The macOS port needs a bring-up on a Mac or with
-  per-test durations in CI (`--duration=true`) to find the hanging test.
+  and then hang until the 90-minute job timeout. The macOS job now also runs the unit tests with
+  per-test durations (`--duration=true`) to find the hanging test; the port needs that bring-up.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

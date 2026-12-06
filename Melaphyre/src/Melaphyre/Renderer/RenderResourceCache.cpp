@@ -216,6 +216,11 @@ namespace Melaphyre {
 		m_FailedBuilds.clear();
 	}
 
+	bool RenderResourceCache::IsImporting(AssetHandle handle)
+	{
+		return AssetManager::GetActive().GetAssetState(handle) == AssetState::Importing;
+	}
+
 	bool RenderResourceCache::ReportOnce(AssetHandle handle)
 	{
 		return m_Reported.insert(handle).second;
@@ -292,10 +297,11 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		const Ref<StaticMesh> asset = AssetManager::GetAsset<StaticMesh>(handle);
+		// Requested: in the editor the mesh may still be importing on a worker; it is skipped until then.
+		const Ref<StaticMesh> asset = AssetManager::GetActive().RequestAsset<StaticMesh>(handle);
 		if (!asset)
 		{
-			if (ReportOnce(handle))
+			if (!IsImporting(handle) && ReportOnce(handle))
 				MP_CORE_WARN("Mesh {} is missing or failed to load; renderers using it are skipped", handle);
 			return false;
 		}
@@ -445,10 +451,11 @@ namespace Melaphyre {
 			return true;
 		}
 
-		const Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle);
+		// While a texture imports on a worker its slot keeps the material's default (a placeholder).
+		const Ref<Texture2D> texture = AssetManager::GetActive().RequestAsset<Texture2D>(handle);
 		if (!texture)
 		{
-			if (ReportOnce(handle))
+			if (!IsImporting(handle) && ReportOnce(handle))
 				MP_CORE_WARN("Texture {} is missing or failed to load; materials use a default texture instead", handle);
 			return false;
 		}
@@ -533,13 +540,14 @@ namespace Melaphyre {
 		if (const auto found = m_Materials.find(handle); found != m_Materials.end() && found->second->Version == version && IsMaterialCurrent(*found->second))
 			return found->second.get();
 
-		const Ref<Material> material = AssetManager::GetAsset<Material>(handle);
+		const Ref<Material> material = AssetManager::GetActive().RequestAsset<Material>(handle);
 		if (material)
 			return GetOrBuildMaterial(handle, material->GetProperties());
 
 		if (handle != BuiltinAssets::DefaultMaterial)
 		{
-			if (ReportOnce(handle))
+			// Still importing: the default material stands in, and the material is asked for again.
+			if (!IsImporting(handle) && ReportOnce(handle))
 				MP_CORE_WARN("Material {} is missing or failed to load; the default material is used instead", handle);
 			return GetDefaultMaterial();
 		}

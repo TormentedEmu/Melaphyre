@@ -58,4 +58,33 @@ TEST_SUITE("Editor")
 		// Loaded assets stay loaded.
 		CHECK(AssetManager::GetActive().IsAssetLoaded(wood));
 	}
+
+	TEST_CASE("Editor: asset.importStatus and asset.waitForImports report and wait for background imports")
+	{
+		Tests::EditorFixture fixture;
+		// Headless editors import at once; the windowed editor has workers.
+		CHECK(fixture.Call("asset.importStatus")["threads"] == 0);
+		AssetManagerBase& assets = AssetManager::GetActive();
+		assets.SetImportThreads(2);
+
+		const AssetHandle wood = CopyTexture(fixture, "Assets/Textures/Wood.png");
+		const AssetHandle gradient = CopyTexture(fixture, "Assets/Textures/Gradient.png");
+		CHECK(assets.RequestAsset(wood) == nullptr);
+		CHECK(assets.RequestAsset(gradient) == nullptr);
+		Json status = fixture.Call("asset.importStatus");
+		CHECK(status["threads"] == 2);
+		CHECK(status["pending"] == true);
+		CHECK(status["requested"] == 2);
+		CHECK(status["files"] == Json::array({ "Assets/Textures/Wood.png", "Assets/Textures/Gradient.png" }));
+
+		status = fixture.Call("asset.waitForImports", Json{ { "timeout", 120 } });
+		CHECK(status["timedOut"] == false);
+		CHECK(status["pending"] == false);
+		CHECK(status["completed"] == 2);
+		CHECK(status["files"].empty());
+		CHECK(assets.IsAssetLoaded(wood));
+		CHECK(assets.IsAssetLoaded(gradient));
+		CHECK(fixture.Call("asset.waitForImports", Json{ { "timeout", 0 } })["timedOut"] == false);
+		assets.SetImportThreads(0);
+	}
 }

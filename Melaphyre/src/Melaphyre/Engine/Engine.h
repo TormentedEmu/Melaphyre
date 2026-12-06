@@ -48,6 +48,9 @@ namespace Melaphyre {
 		// C# plugins of the active project: built (editor asset mode) or prebuilt (runtime asset mode)
 		// and loaded at Initialize(). The .NET runtime starts only when the project has plugins.
 		bool Plugins = true;
+		// Import worker threads of the editor asset manager (Docs/Design/AssetPipeline.md §3): 0 imports
+		// everything on the main thread when it is needed (tests, headless tools, games).
+		uint32_t AssetImportThreads = 0;
 		// Used when a project is active at Initialize() (built-in assets are always available).
 		AssetDatabaseMode Assets = AssetDatabaseMode::Auto;
 

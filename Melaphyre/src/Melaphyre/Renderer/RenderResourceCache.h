@@ -175,6 +175,8 @@ namespace Melaphyre {
 		void AttachToActiveManager();
 		void Invalidate(AssetHandle handle);
 		bool ReportOnce(AssetHandle handle);
+		// The asset's first import runs on an import worker (a placeholder is used meanwhile).
+		static bool IsImporting(AssetHandle handle);
 		bool HasFailed(AssetHandle handle, uint64_t version) const;
 		void RecordFailure(AssetHandle handle);
 		nvrhi::ICommandList* GetUploadList();

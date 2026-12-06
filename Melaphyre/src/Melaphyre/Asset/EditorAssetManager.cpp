@@ -823,6 +823,8 @@ namespace Melaphyre {
 			return Error("cannot move '{}' to '{}': {}", oldPath, newPath, added.GetError());
 		m_Dependencies.Rename(oldPath, newPath);
 		m_Cache.Rename(oldPath, newPath);
+		// Jobs in flight read the old path: ask again with the new one.
+		CancelImports(handle, true);
 		if (const auto known = m_KnownMetaHashes.find(AssetPath::GetMetaPath(oldPath)); known != m_KnownMetaHashes.end())
 		{
 			const uint64_t hash = known->second;
@@ -880,6 +882,7 @@ namespace Melaphyre {
 		if (!found)
 			return;
 		const AssetRecord record = *found;
+		CancelImports(handle, false);
 		m_Registry.Remove(handle);
 		m_Dependencies.RemoveDependent(record.Path);
 		m_Cache.Remove(record.Path);
@@ -894,6 +897,7 @@ namespace Melaphyre {
 		if (!record)
 			return;
 		MP_CORE_WARN("'{}' was deleted; references to it are missing", record->Path);
+		CancelImports(handle, false);
 		for (AssetHandle assetHandle : GetRecordHandles(*record))
 		{
 			SetAssetState(assetHandle, AssetState::Missing);
@@ -929,16 +933,26 @@ namespace Melaphyre {
 		UpdateCacheEntry(record.Path);
 		m_CacheDirty = true;
 
+		// Background imports (Docs/Design/AssetPipeline.md §3.2): a job in flight read the old file, so it
+		// is cancelled and its first loads asked for again; loaded assets re-import on a worker and keep
+		// their current object until the swap.
+		CancelImports(record.Handle, true);
+		const bool background = CanImportInBackground(record);
 		for (AssetHandle assetHandle : GetRecordHandles(record))
 		{
 			const AssetState state = GetAssetState(assetHandle);
-			if (state == AssetState::Unloaded)
+			if (state == AssetState::Unloaded || state == AssetState::Importing)
 				continue;
 			if (state != AssetState::Loaded)
 			{
 				// Failed or missing before: let the next GetAsset() try again.
 				UnloadAsset(assetHandle);
 				Notify(AssetEvent::Reloaded, assetHandle);
+				continue;
+			}
+			if (background)
+			{
+				QueueImport(assetHandle);
 				continue;
 			}
 			Result<Ref<Asset>> asset = ImportAssetObject(assetHandle);
@@ -949,7 +963,10 @@ namespace Melaphyre {
 			}
 			ReplaceLoadedAsset(assetHandle, *asset);
 		}
-		MP_CORE_INFO("Re-imported '{}'", record.Path);
+		if (background)
+			MP_CORE_INFO("Re-importing '{}' in the background", record.Path);
+		else
+			MP_CORE_INFO("Re-imported '{}'", record.Path);
 	}
 
 	void EditorAssetManager::UpdateCacheEntry(const std::string& path)

@@ -263,6 +263,9 @@ namespace Melaphyre {
 
 		// Modules shut down here, in reverse order of initialization.
 		PluginManager::Shutdown();
+		// Import workers use the registered importers: they stop before anything else (the manager itself
+		// may outlive this function in other owners' hands).
+		AssetManager::GetActive().SetImportThreads(0);
 		AssetManager::SetActive(nullptr);
 		ScriptEngine::SetAssetProvider(nullptr);
 		s_ScriptAssets.reset();
@@ -333,6 +336,7 @@ namespace Melaphyre {
 		assets.AssetDirectory = project->GetSettings().AssetDirectory;
 		Ref<EditorAssetManager> manager = CreateRef<EditorAssetManager>(assets);
 		manager->Scan();
+		manager->SetImportThreads(s_Specification.AssetImportThreads);
 		AssetManager::SetActive(manager);
 		ConnectAssetEvents();
 		return {};

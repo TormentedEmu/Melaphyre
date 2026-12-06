@@ -195,6 +195,8 @@ namespace Melaphyre {
 		void SetRemoteActivity(RemoteActivity activity);
 		// Whether a remote command ran within the last second of UI time (and activity is shown).
 		bool HasRecentRemoteActivity() const;
+		// The status bar showed background imports in its last frame.
+		bool IsShowingImportProgress() const { return m_ImportsRunning; }
 		bool IsRemotePaused() const { return m_RemotePaused; }
 		// Global shortcuts skip the next frame: the Preferences window calls it every frame while it
 		// captures keys for a shortcut.
@@ -235,6 +237,8 @@ namespace Melaphyre {
 		void DrawMainMenu();
 		void DrawToolbar();
 		void DrawStatusBar();
+		// Background imports (Docs/Design/AssetPipeline.md §3.4): files left and a progress bar.
+		void DrawImportProgress();
 		void DrawNotifications();
 		void DrawPrompts();
 		void DrawAbout();
@@ -328,6 +332,9 @@ namespace Melaphyre {
 		RemoteActivity m_Remote;
 		double m_RemoteCommandTime = -1000.0; // m_Time of the last remote command seen
 		bool m_RemotePaused = false;
+		// Imports completed when the current run of background imports began (the progress bar's zero).
+		uint64_t m_ImportProgressStart = 0;
+		bool m_ImportsRunning = false;
 		uint32_t m_CursorClients = 0; // a bit per CursorClient holding the capture
 	};
 

@@ -15,7 +15,8 @@ namespace Melaphyre {
 		Unloaded = 0, // known, not imported yet
 		Loaded,
 		Missing, // the source file is gone (references show as missing until the next scan)
-		Failed   // the last import failed; the error was logged
+		Failed,  // the last import failed; the error was logged
+		Importing // a first import runs on an import worker (RequestAsset); a placeholder is used until then
 	};
 
 	std::string_view AssetStateToString(AssetState state);

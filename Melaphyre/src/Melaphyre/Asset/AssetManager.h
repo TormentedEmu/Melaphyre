@@ -3,6 +3,7 @@
 #include "Melaphyre/Asset/Asset.h"
 #include "Melaphyre/Asset/AssetHandleGenerator.h"
 #include "Melaphyre/Asset/AssetMetadata.h"
+#include "Melaphyre/Asset/AssetImportQueue.h"
 #include "Melaphyre/Asset/AssetRegistry.h"
 #include "Melaphyre/Asset/Cache/ImportArtifactCache.h"
 #include "Melaphyre/Asset/Cache/ImportPipeline.h"
@@ -12,8 +13,10 @@
 #include "Melaphyre/Core/Result.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,6 +32,18 @@ namespace Melaphyre {
 	};
 
 	using AssetEventCallback = std::function<void(AssetEvent, AssetHandle)>;
+
+	struct AssetImportStatus
+	{
+		uint32_t Threads = 0;
+		uint32_t Requested = 0; // asked for this frame, queued at the next Update()
+		uint32_t Queued = 0;    // jobs waiting for a worker
+		uint32_t Running = 0;   // jobs on a worker
+		uint32_t Finished = 0;  // jobs done, applied at the next Update()
+		uint64_t Completed = 0; // assets swapped in since the project opened
+		uint64_t Failed = 0;    // background imports that failed since the project opened
+		std::vector<std::string> Files; // files of requested, queued and running jobs
+	};
 
 	// What every asset manager offers (Docs/Architecture.md §4.7): loading by handle with lazy import,
 	// built-in and memory assets, reference resolution, versions and change events. The editor
@@ -64,6 +79,43 @@ namespace Melaphyre {
 			}
 			return std::static_pointer_cast<T>(asset);
 		}
+
+		// The asset when it is loaded. Otherwise starts its import: on an import worker when the manager
+		// has import threads and the importer supports it (the state becomes Importing and nullptr comes
+		// back until a later Update() swaps the object in; callers draw a placeholder meanwhile), else at
+		// once like GetAsset (Docs/Design/AssetPipeline.md §3.3).
+		Ref<Asset> RequestAsset(AssetHandle handle);
+
+		template<typename T>
+		Ref<T> RequestAsset(AssetHandle handle)
+		{
+			// Loaded by now when not null: GetAsset<T> only checks (and reports) the type.
+			return RequestAsset(handle) ? GetAsset<T>(handle) : nullptr;
+		}
+
+		// Import worker threads (0: none, every import runs on the main thread). Changing the count
+		// cancels the imports in flight; their assets import again when next requested.
+		void SetImportThreads(uint32_t count);
+		uint32_t GetImportThreads() const;
+		// Imports requested, queued, running or finished but not yet applied.
+		bool HasPendingImports() const;
+		AssetImportStatus GetImportStatus() const;
+		// Applies finished background imports and waits for the rest, up to `timeout`; true when none is
+		// left. Applying sends the usual events (AssetEvent::Reloaded for re-imports).
+		bool WaitForImports(std::chrono::milliseconds timeout);
+
+		// While one exists, RequestAsset imports on the main thread and waits for imports in flight
+		// (exact renders: screenshots, thumbnails).
+		class ScopedSynchronousImports
+		{
+		public:
+			explicit ScopedSynchronousImports(AssetManagerBase& manager);
+			~ScopedSynchronousImports();
+			ScopedSynchronousImports(const ScopedSynchronousImports&) = delete;
+			ScopedSynchronousImports& operator=(const ScopedSynchronousImports&) = delete;
+		private:
+			AssetManagerBase& m_Manager;
+		};
 
 		// Known to this manager (built-in, memory or registered), loaded or not.
 		bool IsAssetHandleValid(AssetHandle handle) const;
@@ -145,6 +197,15 @@ namespace Melaphyre {
 
 		AssetHandleGenerator& GetHandleGenerator() { return m_Handles; }
 		bool IsHandleInUse(AssetHandle handle) const;
+
+		// Background imports (§3). Whether `record`'s assets may import on a worker now.
+		bool CanImportInBackground(const AssetRecord& record) const;
+		// Asks for a background import of `handle` (a re-import when it is loaded: the old object stays
+		// until the swap); requests of one file in a frame become one job.
+		void QueueImport(AssetHandle handle);
+		// Cancels the jobs of a file (it changed again, moved or went away). Assets whose first import
+		// was cancelled go back to Unloaded unless `requeue`, which asks for them again.
+		void CancelImports(AssetHandle recordHandle, bool requeue);
 	protected:
 		AssetRegistry m_Registry;
 		std::filesystem::path m_ProjectDirectory;
@@ -156,8 +217,22 @@ namespace Melaphyre {
 			AssetState State = AssetState::Unloaded;
 		};
 
+		// A background import job in flight.
+		struct PendingImport
+		{
+			AssetHandle Record = 0;
+			std::vector<AssetHandle> Handles;
+			std::shared_ptr<std::atomic<bool>> Cancelled;
+		};
+
 		// True the first time `handle` is asked for as an `expected` it is not (until it is replaced).
 		bool IsFirstTypeMismatch(AssetHandle handle, AssetType expected);
+		// Background imports: queues this frame's requests (one job per file), applies finished jobs in
+		// submission order, and forgets a request of one asset.
+		void SubmitImportRequests();
+		void ApplyCompletedImports();
+		void ApplyImport(ImportJob& job, ImportJob::Item& item);
+		void DropImportRequest(AssetHandle handle);
 
 		std::unordered_map<AssetHandle, LoadedAsset> m_Loaded; // project and built-in assets
 		std::unordered_map<AssetHandle, uint64_t> m_Versions;  // survives unloads so versions only grow
@@ -168,6 +243,16 @@ namespace Melaphyre {
 		ImportCache m_ImportCache;
 		FileHashMemo m_FileHashes;
 		Ref<ImportArtifactCache> m_ArtifactCache; // the project's Library/ImportCache (editor only)
+		// Background imports: requests of this frame (by file), jobs in flight, and which job each asset
+		// waits for.
+		Scope<AssetImportQueue> m_ImportQueue;
+		// Files in the order of their first request (jobs are submitted, and applied, in that order).
+		std::vector<std::pair<AssetHandle, std::vector<AssetHandle>>> m_ImportRequests;
+		std::map<uint64_t, PendingImport> m_PendingImports;
+		std::unordered_map<AssetHandle, uint64_t> m_ImportingHandles; // 0 = requested, not yet submitted
+		uint32_t m_SynchronousImports = 0;
+		uint64_t m_ImportsCompleted = 0;
+		uint64_t m_ImportsFailed = 0;
 		std::vector<std::pair<uint64_t, AssetEventCallback>> m_Listeners;
 		uint64_t m_NextListenerID = 1;
 		uint64_t m_Generation = 0;

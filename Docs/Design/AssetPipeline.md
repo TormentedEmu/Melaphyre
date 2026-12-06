@@ -1,6 +1,6 @@
 # Asset pipeline: import cache, background imports, texture compression, archives, FBX
 
-Status: stage 1 implemented; stages 2–5 designed (each lands with its own commit). Extends [Assets.md](Assets.md) (handles, `.meta` files,
+Status: stages 1–2 implemented; stages 3–5 designed (each lands with its own commit). Extends [Assets.md](Assets.md) (handles, `.meta` files,
 importers, hot reload) and [Architecture §4.7](../Architecture.md#47-assets-melaphyreasset). Each stage
 below is one commit with its tests; §8 lists the measurements and §9 the limits.
 
@@ -146,8 +146,8 @@ environment map) run on workers; the rest import synchronously.
 
 ### 3.2 Queue, ordering, cancellation
 
-- Workers: `EditorAssetManagerSpecification::ImportThreads` (0 = none; the windowed editor uses
-  `clamp(hardware threads / 2, 1, 4)`). The worker queue holds at most 64 jobs; more requests wait in a
+- Workers: `AssetManagerBase::SetImportThreads` (0 = none, the default); the windowed editor sets
+  `EngineSpecification::AssetImportThreads = clamp(hardware threads / 2, 1, 4)`. The worker queue holds at most 64 jobs; more requests wait in a
   main-thread backlog and are submitted as slots free, so the main thread never blocks on submission.
 - One job per file and frame: requests for several assets of one file in a frame are merged, so a
   model's sub-assets parse the file once.
@@ -172,8 +172,12 @@ environment map) run on workers; the rest import synchronously.
   object usable until the new one is swapped in; a failed re-import keeps it for good (as before).
 - `GetAsset` stays synchronous: for an asset whose first import is in flight it waits for that job
   (pumping results in order), otherwise it imports at once.
-- Renders that must be exact (`view.screenshot`, thumbnails) use `ScopedSynchronousImports`, which makes
-  `RequestAsset` behave like `GetAsset` on the main thread.
+- Renders that must be exact (`view.screenshot`) use `ScopedSynchronousImports`: it waits for imports in
+  flight and makes `RequestAsset` behave like `GetAsset`. Material thumbnails, which are kept until the
+  material changes, are retried later while the material or one of its textures imports.
+- Requests keep the order of their first call (an insertion-ordered list, not a map keyed by handle), so
+  the jobs, and the swaps, follow the order in which assets were asked for.
+- `Engine::Shutdown` sets the active manager's import threads to 0 before the importers are unregistered.
 
 ### 3.4 Commands and UI
 

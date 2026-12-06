@@ -315,7 +315,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   MSVC; there LeakSanitizer is on by default and may need suppressions for vendored libraries.
 - Physics: collision Stay events carry no impulse (Jolt exposes no solved impulses); joints, soft
   bodies, vehicles and ragdolls are out of scope for 1.0 (`Docs/Design/Physics.md` §1).
-- Assets: imports are synchronous on the main thread (no async queue). The import cache keeps audio
+- Assets: background imports run only in the windowed editor and only for importers without text
+  references (textures, glTF, fonts, environment maps; scenes, prefabs, `.mat`, scripts and audio stay on
+  the main thread); skeletons are still loaded synchronously by the renderer. The import cache keeps audio
   clips, scripts, scenes, prefabs, `.mat` and `.controller` files out (cheap or source-backed), and
   remembers file hashes by size and modification time within one frame only.
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,

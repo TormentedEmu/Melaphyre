@@ -90,6 +90,21 @@ Design: `Docs/Design/AssetPipeline.md` §2. Code: `Asset/Cache/` (`ImportPipelin
   `EditorAssetManagerSpecification::UseImportCache = false` when a test must watch an importer run.
 - Commands: `asset.cache` (artifacts, bytes, limit, hits/misses/rejected), `asset.clearCache`.
 
+## Background imports
+
+Design: `Docs/Design/AssetPipeline.md` §3. Code: `Asset/AssetImportQueue.*`, the background part of
+`AssetManager.cpp`.
+
+- `GetAsset` is always synchronous. `RequestAsset` (the renderer, thumbnails) returns `nullptr` with state
+  `Importing` while a worker imports the asset, when the manager has import threads (the windowed editor:
+  `EngineSpecification::AssetImportThreads`); draw a placeholder and ask again next frame. Re-imports of
+  loaded assets keep the old object until `Update()` swaps the new one in (in submission order).
+- An importer runs on workers only with `SupportsBackgroundImport()`: no `context.Resolver`, no handle
+  allocation, nothing global; check `context.IsCancelled()` between expensive steps.
+- Tests: `manager->SetImportThreads(n)`, then `WaitForImports(timeout)`; never sleep. Exact renders use
+  `AssetManagerBase::ScopedSynchronousImports` (`view.screenshot` does). Commands: `asset.importStatus`,
+  `asset.waitForImports`.
+
 ## Gotchas
 
 - cgltf 1.15's `cgltf_accessor_unpack_floats` reads sparse values with the base view's stride and

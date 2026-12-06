@@ -434,6 +434,14 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   (replayed on a hit) and the object (`AssetCodecs`). Artifacts are length-, checksum- and
   structure-checked, deleted when damaged, trimmed least-recently-used above
   `ImportCacheMaxBytes` (4 GiB); `asset.cache`/`asset.clearCache`.
+- **Background imports** (`AssetImportQueue`, `Design/AssetPipeline.md` §3): with import threads (the
+  windowed editor: `EngineSpecification::AssetImportThreads`), `RequestAsset` queues importers that
+  `SupportsBackgroundImport()` on workers (one self-contained job per file and frame, a bounded queue
+  and a main-thread backlog) and returns `nullptr` (state `Importing`) until `Update()` swaps the result
+  in; finished jobs are applied in submission order, re-imports keep the old object until then, a file
+  that changes again cancels its job, and closing the project cancels and joins. `GetAsset` stays
+  synchronous; `ScopedSynchronousImports` makes exact renders (`view.screenshot`) wait.
+  `asset.importStatus`, `asset.waitForImports`; the status bar shows the progress.
 - `ModelInstantiator::Instantiate(scene, model, parent)` creates a root entity named after the
   model and one entity per node (transforms as in the file, `MeshRenderer` with the mesh and
   material sub-assets, `MaterialRemaps` applied, imported cameras never primary; skinned meshes get a

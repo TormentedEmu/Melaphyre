@@ -672,6 +672,10 @@ changes.
   content, and the stale artifact then hits forever. Importers read through `ImportContext::ReadFile`,
   which hashes exactly the bytes it returns; results whose source hash differs from the key's are not
   stored.
+- **"Deterministic" is not "in request order" with random keys**: background import requests kept in a
+  `std::map` keyed by asset handle were submitted in handle order, so a test that opened its first file's
+  gate first waited forever behind the second. Keep requests in an insertion-ordered vector when the order
+  people expect is the order of their calls.
 - **A window's screen coordinates are not its back buffer's pixels on HiDPI displays**: `Input.mousePosition`
   and `Screen.width` are in screen coordinates. Anything laid out for the pointer (canvases) is laid out at
   that size and stretched over the viewport (`SceneRendererOptions::UIScreenSize`), never laid out at the

@@ -13,6 +13,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows and Linux verified; macOS written but unverified (no Mac available) |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ✅ Prismfall built through the AI-control tools alone; all ten gaps fixed |
 | 7. Game UI | Sprites and a batched 2D renderer · canvases, rect layout, layout groups, images, text, buttons, toggles, sliders, scroll views · event system with keyboard and gamepad navigation · Lua API · editor (Inspector, ui.* commands, Scene view) · UIDemo sample | ✅ on `feature/ui` |
+| 8. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
 
 ## Log
 
@@ -209,6 +210,19 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `Scripts/test.py` "Sample games" and CTest; screenshots at 1280 x 720, 3840 x 2160 and 4:3. The
   standard elements' focus colour is now clearly brighter than their resting colour (gamepad players).
 
+- 2026-12-07 — Particles (`feature/particles`, `Docs/Design/Particles.md`): the `ParticleSystem` component
+  through reflection (main settings with random ranges, emission by rate, distance and bursts, point, sphere,
+  hemisphere, cone, box and circle shapes from the volume or surface, velocity with drag, colour gradient, size
+  curve, rotation, noise, texture sheets from sprite grids, billboard, stretched, horizontal and vertical
+  rendering, alpha and additive with an HDR intensity, stop actions); a structure-of-arrays CPU simulation that
+  repeats exactly for a seed (PCG32), with exact birth times, prewarm and `Simulate`; the "Particles" scene
+  system; one instanced draw per emitter merged with the transparent meshes back to front (stable radix sort
+  per view); reusable `Curve` and `Gradient` types and reflection metadata for inspector sections, toggles,
+  random ranges, curves, gradients and record lists; an edit-mode preview that never touches the scene or its
+  history, a shape gizmo and a pickable icon; `particles.*` commands; Lua methods and fields, the C#
+  `ParticleSystem` wrapper; the `Projects/EffectsDemo` sample with a self-test. Release, one thread: 100,000
+  live particles update in 2.9 ms and render (sorted) in 8.2 ms of CPU time per frame.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -251,6 +265,17 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,
   WebP, Draco and meshopt glTF data, BCn texture compression and morph targets in glTF are not supported
   (ignored or reported).
+- Particles: CPU simulation on the main thread only (no GPU simulation, no worker threads); unlit, hard-edged
+  billboards (no lit or soft particles, no mesh particles, trails/ribbons, collision, sub-emitters, lights,
+  external force fields or inherited emitter velocity); start values and rates are constants or random
+  ranges (no curves over the system's duration), start size and rotation are uniform (no 3D); shapes have no
+  position/rotation offsets and no mesh or edge shapes; gradients blend combined colour-and-alpha keys
+  linearly (no separate alpha keys, no fixed mode); curves are linear key lists (no tangents, no graphical
+  curve editor); texture sheets take the texture's grid sprites (no explicit sprite list); there is no
+  particle material type (a texture, a blend mode and an intensity). Blended particles sort per emitter and
+  emitters sort by their bounds' centre, so effects that interpenetrate can draw in the wrong order.
+  Systems with `Seed: 0` spawned at run time get random entity IDs and so different patterns per run.
+  Noise costs about three times the plain update.
 - Animation: no blend trees, layers or avatar masks; no IK, no retargeting between skeletons (clips
   bind to bones by name), no animation events and no `KHR_animation_pointer`; state speeds are not
   negative; root motion is horizontal translation and yaw only; controllers are edited as lists in the

@@ -53,7 +53,8 @@ namespace Spawner
 		}
 
 		public override void OnFixedUpdate(float fixedDeltaTime) { }   // before physics steps
-		// Typed component wrappers over ComponentProxy.Invoke: Animator.Of(entity)?.CrossFade("Run", 0.2f)
+		// Typed component wrappers over ComponentProxy.Invoke: Animator.Of(entity)?.CrossFade("Run", 0.2f),
+		// ParticleSystem.Of(entity)?.Emit(30)
 		public override void OnUpdate(float deltaTime) { }
 		public override void OnUnload() { }        // stop threads, unhook static events
 	}

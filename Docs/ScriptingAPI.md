@@ -332,6 +332,18 @@ calls a function instead. Values are numbers, `Vec2`, `Vec3`, `Vec4`, `Color` an
 an easing name or `{ ease, delay, loops, yoyo, unscaled, onComplete }`. Tweens update after `OnUpdate`
 and the coroutines and end with the scene.
 
+## Particle systems
+
+`entity:GetComponent("ParticleSystem")` controls an effect (`Docs/Design/Particles.md`): `Play()`, `Pause()`,
+`Stop(clear?)`, `Restart()` (the same seed replays the same effect), `Emit(count)`, `Clear()`,
+`Simulate(seconds)`, and `IsPlaying()`, `IsPaused()`, `IsEmitting()`, `IsAlive()`; `particleCount` is
+read-only. Every field is a property (`ps.rateOverTime = 40`, `ps.startSize = Vec2(0.5, 1)` for a random
+range); curves, gradients and bursts are lists of tables (`{ { Time = 0, Value = 1 }, { Time = 1, Value = 0 } }`,
+`{ { Time = 0, Color = Color(1, 1, 1, 1) } }`, `{ { Time = 0, Count = 30 } }`). Systems simulate after every
+script's `OnLateUpdate` and the frame's last transform update (so they use where scripts moved them), which
+makes a count read in `OnUpdate` or a coroutine the previous frame's. The methods fail while the scene is not
+playing.
+
 ## Quitting and test runs
 
 `Application.Quit(exitCode)` ends an exported game after the current frame with that process exit

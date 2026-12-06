@@ -75,7 +75,7 @@ live. The same commands are reachable four ways:
 ```jsonc
 // An entity from a preset with component values (presets: Empty, Cube, Sphere, Capsule, Cylinder,
 // Plane, Quad, Cone, Torus, Camera, DirectionalLight, PointLight, SpotLight, SkyLight, AudioSource,
-// AudioListener, TextScreen, TextWorld, PostProcess, Sprite)
+// AudioListener, TextScreen, TextWorld, PostProcess, Sprite, ParticleSystem)
 entity.create {"name": "Crate", "preset": "Cube", "position": [0, 5, 0], "components": {"Rigidbody": {"Mass": 2}}}
 component.set {"entities": ["Crate"], "component": "BoxCollider", "values": {"Restitution": 0.6}}
 component.setField {"entities": ["Crate"], "component": "Transform", "field": "Translation/1", "value": 3}
@@ -87,6 +87,14 @@ prefab.create {"entity": "Crate", "path": "Assets/Prefabs/Crate.prefab"}
 prefab.instantiate {"prefab": "Assets/Prefabs/Crate.prefab", "position": [2, 5, 0]}
 project.setSettings {"settings": {"Player": {"Width": 800, "Height": 600}, "Tags": ["Untagged", "Enemy"]}}
 hdri.apply {"id": "kloofendal_48d_partly_cloudy_puresky"}   // Poly Haven sky (downloads with curl)
+```
+
+Particle effects (the `particles` skill has the recipes): edit mode previews them without changing the scene.
+
+```jsonc
+entity.create {"name": "Sparks", "preset": "ParticleSystem", "components": {"ParticleSystem": {"RateOverTime": 40, "BlendMode": "Additive"}}}
+particles.restart {"entities": ["Sparks"], "time": 1.0, "paused": true}   // a deterministic moment for view.screenshot
+particles.state {"entities": ["Sparks"]}                                   // playing, count, time, world bounds
 ```
 
 Game UI (canvases; the `game-ui` skill has the recipes):

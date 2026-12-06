@@ -302,6 +302,7 @@ changes.
 | `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |
 | `runtime-and-export` | run games with `Melaphyre-Runtime` (test runs, exit codes), export and verify them, maintain the FeatureTest |
 | `animation` | skinned characters: glTF skins and clips, animator controllers, root motion, attachments, GPU skinning, `animation.*` commands, tweens |
+| `particles` | particle effects: the ParticleSystem component, bursts, shapes, curves and gradients, texture sheets, the edit-mode preview, `particles.*` commands, deterministic effect tests |
 
 ## Known gotchas
 
@@ -621,7 +622,17 @@ changes.
   the short lines' comments far right (and a second `--fix` may still move them). Put such comments on their
   own line above the member.
 - **ImGui 1.92.8 swapped `ImDrawList::AddRect`'s last two parameters**: it is `(min, max, colour, rounding,
-  thickness, flags)` now, and the old order with a flags argument is a deleted overload (C2280).
+  thickness, flags)` now, and the old order with a flags argument is a deleted overload (C2280). `AddPolyline`
+  likewise takes `(points, count, colour, thickness, flags)`.
+- **Literal braces in fmt format strings fail to compile as C7595** ("call to immediate function is not a
+  constant expression") on MSVC: fmt checks format strings at compile time, so `"{ Time, Value }"` in an
+  `Error(...)` message must be written `"{{ Time, Value }}"`.
+- **`TestProject::CreateManager()` does not scan the project**: references resolve on demand, but the registry
+  (`FindRecord`, sub-asset lists such as a texture's grid sprites) stays empty until the test calls
+  `manager->Scan()`.
+- **The UI harness display is 900 pixels high**: Inspector rows of a long component lie below it and ignore
+  clicks. Scroll the panel first (move the mouse over it, `ImGui::GetIO().AddMouseWheelEvent`, a frame) and
+  read the row's rectangle again (`ParticleInspectorTests.cpp`).
 - **A window's screen coordinates are not its back buffer's pixels on HiDPI displays**: `Input.mousePosition`
   and `Screen.width` are in screen coordinates. Anything laid out for the pointer (canvases) is laid out at
   that size and stretched over the viewport (`SceneRendererOptions::UIScreenSize`), never laid out at the

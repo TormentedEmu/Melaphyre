@@ -120,7 +120,8 @@ Result<ExportReport> report = GameExporter::Export(*Project::GetActive(), option
 - `Plugins/FeatureTestPlugin` provides `FeatureTest.*` functions for `Suites/Plugins.lua`; without .NET
   (or with `--no-plugins`) those checks are skipped, while a plugin that fails to build or load is an
   engine error.
-- Sample games (`Projects/Prismfall`, `Projects/AnimationDemo`): `Scripts/test.py`'s "Sample games"
+- Sample games (`Projects/Prismfall`, `Projects/AnimationDemo`, `Projects/UIDemo`, `Projects/EffectsDemo`):
+  `Scripts/test.py`'s "Sample games"
   suite and the CTest entries `Sample games: <name>` run their self-tests (`--test --headless --scene
   Assets/Scenes/SelfTest.scene`);
   add a game to `SAMPLE_GAMES` in `Scripts/test.py` and to `Melaphyre-Tests/CMakeLists.txt`.

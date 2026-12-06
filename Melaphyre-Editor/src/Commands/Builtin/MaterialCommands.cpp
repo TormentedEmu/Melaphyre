@@ -54,7 +54,10 @@ namespace Melaphyre::BuiltinCommands {
 
 		Schema MaterialValuesParam()
 		{
-			return Schema::Object().AnyProperties().Description("Material properties (.mat keys): BaseColor, BaseColorMap, Metallic, Roughness, NormalMap, NormalScale, Emissive, EmissiveIntensity, AlphaMode (Opaque|Mask|Blend), AlphaCutoff, DoubleSided, Tiling, Offset, UVRotation, ... Textures take an AssetRef or null.");
+			return Schema::Object().AnyProperties().Description(
+				"Material properties (.mat keys): ShadingModel (Lit|Unlit), VertexColor, Shader (a SurfaceShader .hlsl or null), BaseColor, BaseColorMap, Metallic, Roughness, NormalMap, NormalScale, Emissive, "
+				"EmissiveIntensity, AlphaMode (Opaque|Mask|Blend), AlphaCutoff, DoubleSided, Tiling, Offset, UVRotation, ... Textures take an AssetRef or null. "
+				"Parameters: an object of the surface shader's property values ({\"Progress\": 0.5, \"EdgeColor\": \"#FF8000\", \"NoiseMap\": \"Assets/Textures/Noise.png\"}); null resets one to its default.");
 		}
 
 	}
@@ -67,7 +70,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Required("path", Schema::Ref("ProjectPath"))
 					.Property("values", MaterialValuesParam())
 					.Property("overwrite", Schema::Boolean().Default(false)))
-			.Result(Schema::Object().Required("handle", Schema::String().Nullable()).Required("path", Schema::String()).Required("type", Schema::Ref("AssetType")))
+			.Result(Schema::Object().Required("handle", Schema::String().Nullable()).Required("path", Schema::String()).Required("type", Schema::Ref("AssetType")).Property("shader", Schema::Object().AnyProperties().Nullable()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
 			.Errors({ ErrorCode::AlreadyExists, ErrorCode::FieldNotFound, ErrorCode::InvalidValue, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath })
@@ -82,7 +85,11 @@ namespace Melaphyre::BuiltinCommands {
 		CommandBuilder(registry, "material.get", "Get material properties")
 			.Summary("Returns a material's properties (also of built-in and model materials, which are read-only).")
 			.Params(Schema::Object().Required("material", Schema::Ref("AssetRef")))
-			.Result(Schema::Object().Required("material", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()).Required("readOnly", Schema::Boolean()))
+			.Result(Schema::Object()
+					.Required("material", Schema::Ref("AssetInfo"))
+					.Required("values", Schema::Object().AnyProperties())
+					.Required("readOnly", Schema::Boolean())
+					.Required("shader", Schema::Object().AnyProperties().Nullable().Description("The surface shader: compiled, properties (name, type, default, min, max, line) and errors (file:line: message); null without one.")))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent)
 			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::InvalidFile })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
@@ -92,7 +99,11 @@ namespace Melaphyre::BuiltinCommands {
 			Expected<MaterialProperties> properties = LoadProperties(context, *target);
 			if (!properties)
 				return properties.GetError();
-			return Json{ { "material", context.AssetInfo(target->Handle) }, { "values", MaterialJson::ToWire(*properties) }, { "readOnly", target->ReadOnly } };
+			const Ref<SurfaceShader> shader = MaterialParameters::FindShader(properties->Shader);
+			return Json{ { "material", context.AssetInfo(target->Handle) },
+				{ "values", MaterialJson::ToWire(*properties, shader.get()) },
+				{ "readOnly", target->ReadOnly },
+				{ "shader", shader ? MaterialJson::DescribeShader(*shader) : Json() } };
 		});
 
 		CommandBuilder(registry, "material.set", "Set material properties")
@@ -103,6 +114,7 @@ namespace Melaphyre::BuiltinCommands {
 			.PlayMode(PlayModePolicy::EditOnly)
 			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::FieldNotFound, ErrorCode::InvalidValue })
 			.Example("Rougher and blue", Json::parse(R"({"material":"Assets/Materials/Floor.mat","values":{"BaseColor":"#3050FF","Roughness":0.9}})"))
+			.Example("A surface shader and its parameters", Json::parse(R"({"material":"Assets/Materials/Dissolve.mat","values":{"Shader":"Assets/Shaders/Dissolve.hlsl","AlphaMode":"Mask","Parameters":{"Progress":0.3}}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Expected<MaterialTarget> target = ResolveMaterial(context, params["material"]);
 			if (!target)
@@ -124,7 +136,8 @@ namespace Melaphyre::BuiltinCommands {
 				if (Result<void> reimported = assets->ReimportAsset(target->Handle); reimported.IsError())
 					return CommandError::Make(ErrorCode::ImportFailed, reimported.GetError());
 			}
-			return Json{ { "values", MaterialJson::ToWire(*properties) } };
+			const Ref<SurfaceShader> shader = MaterialParameters::FindShader(properties->Shader);
+			return Json{ { "values", MaterialJson::ToWire(*properties, shader.get()) } };
 		});
 
 		CommandBuilder(registry, "material.assign", "Assign a material")

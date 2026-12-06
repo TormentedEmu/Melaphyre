@@ -16,6 +16,7 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/Material.h"
+#include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Particles/ParticleSceneSystem.h"
@@ -866,6 +867,7 @@ namespace Melaphyre {
 		switch (metadata->Type)
 		{
 			case AssetType::Material: DrawMaterial(handle); break;
+			case AssetType::SurfaceShader: DrawSurfaceShader(handle); break;
 			case AssetType::LuaScript: DrawScriptAsset(handle); break;
 			case AssetType::AnimatorController: m_Animator.DrawController(handle); break;
 			case AssetType::Scene:
@@ -917,19 +919,25 @@ namespace Melaphyre {
 		}
 		m_MaterialDrawn = handle;
 		const ComponentInfo& fields = MaterialJson::GetFields();
+		// Unlit materials ignore lighting inputs: their fields are hidden.
+		constexpr std::string_view LitOnly[] = { "Metallic", "Roughness", "MetallicRoughnessMap", "MetallicRoughnessMapUVSet", "NormalMap", "NormalMapUVSet", "NormalScale", "OcclusionMap", "OcclusionMapUVSet", "OcclusionStrength" };
+		const bool unlit = material->GetProperties().ShadingModel == MaterialShadingModel::Unlit;
+		const bool editable = !readOnly && !GetUI().GetEditor().IsPlaying();
 		if (Widgets::BeginProperties("material"))
 		{
 			for (const FieldInfo& field : fields.Fields)
 			{
 				if (field.HasFlag(FieldFlags::Hidden))
 					continue;
+				if (unlit && std::find(std::begin(LitOnly), std::end(LitOnly), field.Name) != std::end(LitOnly))
+					continue;
 				Value value = field.Get(&material->GetProperties());
-				if (m_MaterialEdit.Pending && m_MaterialEdit.Material == handle && m_MaterialEdit.Field == field.Name)
+				if (m_MaterialEdit.Pending && m_MaterialEdit.Material == handle && !m_MaterialEdit.Parameter && m_MaterialEdit.Field == field.Name)
 				{
 					if (std::optional<Value> held = HeldValue(field, m_MaterialEdit.Value))
 						value = std::move(*held);
 				}
-				const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, std::span<const Value>(&value, 1), readOnly || GetUI().GetEditor().IsPlaying());
+				const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, std::span<const Value>(&value, 1), !editable);
 				RecordRect(PathKey({ "Material", field.Name }), m_Fields.GetLastRowRect());
 				if (!edit)
 					continue;
@@ -939,16 +947,107 @@ namespace Melaphyre {
 			}
 			Widgets::EndProperties();
 		}
+		if (static_cast<uint64_t>(material->GetProperties().Shader) != 0)
+			DrawMaterialParameters(handle, material->GetProperties(), !editable);
 		if (GetUI().GetEditor().IsPlaying())
 			ImGui::TextDisabled("Materials are edited in edit mode.");
 	}
 
-	void InspectorPanel::SubmitMaterialEdit(AssetHandle material, const FieldInfo& field, Json value, const std::string& mergeKey)
+	void InspectorPanel::DrawMaterialParameters(AssetHandle handle, const MaterialProperties& properties, bool readOnly)
+	{
+		ImGui::Spacing();
+		Widgets::SectionTitle("Surface Shader");
+		const Ref<SurfaceShader> shader = MaterialParameters::FindShader(properties.Shader);
+		if (!shader)
+		{
+			ImGui::TextColored(Theme::Error, "%s The shader is missing or not a surface shader: the material draws magenta.", Icons::Error);
+			return;
+		}
+		if (shader->GetProperties().empty())
+			ImGui::TextDisabled("The shader declares no properties (#pragma property).");
+		ImGui::PushID("Parameters");
+		if (!shader->GetProperties().empty() && Widgets::BeginProperties("parameters"))
+		{
+			for (const SurfaceProperty& property : shader->GetProperties())
+			{
+				const FieldInfo field = MaterialJson::MakeParameterField(property);
+				Value value = property.GetDefaultValue();
+				if (const Value* stored = properties.FindParameter(property.Name))
+				{
+					if (Result<Value> valid = property.Validate(*stored); valid.IsOk())
+						value = std::move(*valid);
+				}
+				if (m_MaterialEdit.Pending && m_MaterialEdit.Material == handle && m_MaterialEdit.Parameter && m_MaterialEdit.Field == field.Name)
+				{
+					if (std::optional<Value> held = HeldValue(field, m_MaterialEdit.Value))
+						value = std::move(*held);
+				}
+				const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, std::span<const Value>(&value, 1), readOnly);
+				RecordRect(PathKey({ "Material", "Parameters", field.Name }), m_Fields.GetLastRowRect());
+				if (!edit)
+					continue;
+				if (std::optional<Json> whole = InspectorModel::ApplyPointerEdit(ValueJson::ToWire(value, &field), edit->Pointer, edit->Value))
+					SubmitMaterialEdit(handle, field, std::move(*whole), edit->MergeKey, true);
+			}
+			Widgets::EndProperties();
+		}
+		ImGui::PopID();
+		for (const std::string& error : shader->FormatErrors())
+			ImGui::TextColored(Theme::Error, "%s %s", Icons::Error, error.c_str());
+		if (!shader->GetErrors().empty())
+			ImGui::TextDisabled("The material draws magenta until the shader compiles.");
+	}
+
+	void InspectorPanel::DrawSurfaceShader(AssetHandle handle)
+	{
+		const Ref<SurfaceShader> shader = AssetManager::GetAsset<SurfaceShader>(handle);
+		if (!shader)
+		{
+			ImGui::TextColored(Theme::Error, "%s The shader could not be read (see the Console).", Icons::Error);
+			return;
+		}
+		const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(handle);
+		const Ref<Project>& project = Project::GetActive();
+		if (metadata && project && ImGui::Button(fmt::format("{}  Open in External Editor", Icons::External).c_str()))
+			GetUI().OpenScriptEditor(AssetPath::ToAbsolute(project->GetProjectDirectory(), metadata->Path), 1);
+		if (metadata)
+		{
+			ImGui::SameLine();
+			ImGui::BeginDisabled(GetUI().GetEditor().IsPlaying());
+			const bool create = ImGui::Button(fmt::format("{}  Create Material", Icons::Material).c_str());
+			ImGui::EndDisabled();
+			if (create)
+			{
+				const std::string& browserFolder = GetUI().GetState().BrowserFolder;
+				const std::string folder = ProjectBrowserModel::IsAssetFolderPath(browserFolder) ? browserFolder : std::string("Assets");
+				const std::string path = ProjectBrowserModel::MakeUniquePath(GetUI().GetEditor().GetProjectDirectory(), folder, AssetPath::GetStem(metadata->Path), ".mat");
+				GetUI().Enqueue("material.create", Json{ { "path", path }, { "values", Json{ { "Shader", std::to_string(static_cast<uint64_t>(handle)) } } } });
+			}
+		}
+		ImGui::Spacing();
+		if (shader->IsCompiled())
+			ImGui::TextColored(Theme::Success, "%s Compiled (%zu programs)", Icons::Success, SurfaceProgramCount);
+		for (const std::string& error : shader->FormatErrors())
+			ImGui::TextColored(Theme::Error, "%s %s", Icons::Error, error.c_str());
+		ImGui::Spacing();
+		Widgets::SectionTitle("Properties");
+		if (shader->GetProperties().empty())
+			ImGui::TextDisabled("None: declare them with #pragma property <type> <Name> [= <default>] [range(<min>, <max>)].");
+		for (const SurfaceProperty& property : shader->GetProperties())
+		{
+			std::string detail = std::string(SurfacePropertyTypeToString(property.Type));
+			if (property.Range)
+				detail += fmt::format(", {} to {}", property.Range->x, property.Range->y);
+			ImGui::BulletText("%s  (%s, line %u)", property.Name.c_str(), detail.c_str(), property.Line);
+		}
+	}
+
+	void InspectorPanel::SubmitMaterialEdit(AssetHandle material, const FieldInfo& field, Json value, const std::string& mergeKey, bool parameter)
 	{
 		// Another gesture (field or material) sends what the previous one held back first.
-		if (m_MaterialEdit.Pending && (m_MaterialEdit.MergeKey != mergeKey || m_MaterialEdit.Material != material || m_MaterialEdit.Field != field.Name))
+		if (m_MaterialEdit.Pending && (m_MaterialEdit.MergeKey != mergeKey || m_MaterialEdit.Material != material || m_MaterialEdit.Field != field.Name || m_MaterialEdit.Parameter != parameter))
 			FlushMaterialEdit(true);
-		m_MaterialEdit = MaterialEdit{ material, field.Name, std::move(value), mergeKey, true };
+		m_MaterialEdit = MaterialEdit{ material, field.Name, std::move(value), mergeKey, true, parameter };
 		// Single edits (checkbox, combo, text) go at once; a drag at most every MaterialSendInterval.
 		FlushMaterialEdit(mergeKey.empty());
 	}
@@ -964,7 +1063,10 @@ namespace Melaphyre {
 			return;
 		// The merge key joins the gesture's undo entry; its session closes after this frame's queue ran.
 		Json values = Json::object();
-		values[m_MaterialEdit.Field] = std::move(m_MaterialEdit.Value);
+		if (m_MaterialEdit.Parameter)
+			values["Parameters"] = Json{ { m_MaterialEdit.Field, std::move(m_MaterialEdit.Value) } };
+		else
+			values[m_MaterialEdit.Field] = std::move(m_MaterialEdit.Value);
 		GetUI().Enqueue("material.set", Json{ { "material", std::to_string(static_cast<uint64_t>(m_MaterialEdit.Material)) }, { "values", std::move(values) } }, m_MaterialEdit.MergeKey);
 		m_MaterialEdit.Pending = false;
 		m_MaterialEdit.Value = Json();

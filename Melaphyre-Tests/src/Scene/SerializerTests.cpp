@@ -139,9 +139,6 @@ namespace {
 		NetworkIdentityComponent& identity = character.AddComponent<NetworkIdentityComponent>();
 		identity.DestroyWithOwner = false;
 		identity.ReplicateActive = false;
-		// Run-time values are never written.
-		identity.NetworkId = 12;
-		identity.Owner = 3;
 		NetworkTransformComponent& networkTransform = character.AddComponent<NetworkTransformComponent>();
 		networkTransform.SyncScale = true;
 		networkTransform.Interpolate = false;
@@ -186,8 +183,6 @@ TEST_SUITE("Serialization")
 		const NetworkIdentityComponent& loadedIdentity = scene2->FindEntityByName("Character").GetComponent<NetworkIdentityComponent>();
 		CHECK_FALSE(loadedIdentity.DestroyWithOwner);
 		CHECK_FALSE(loadedIdentity.ReplicateActive);
-		CHECK(loadedIdentity.NetworkId == 0);
-		CHECK(loadedIdentity.Owner == 0);
 		CHECK(scene2->FindEntityByName("Character").GetComponent<NetworkTransformComponent>().SyncScale);
 		Entity handle = scene2->FindEntityByName("Handle");
 		REQUIRE(handle);

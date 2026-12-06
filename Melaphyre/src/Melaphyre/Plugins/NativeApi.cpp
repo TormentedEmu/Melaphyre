@@ -6,6 +6,7 @@
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Physics/PhysicsScene.h"
 #include "Melaphyre/Plugins/PluginManager.h"
+#include "Melaphyre/Plugins/PluginNetworkBridge.h"
 #include "Melaphyre/Plugins/PluginRegistry.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -493,6 +494,26 @@ namespace Melaphyre::Interop {
 			return StatusOk;
 		}
 
+		int32_t NativeInvokeNetworkJson(InteropString function, InteropString argumentsJson, void* context, WriteStringFn writeResult)
+		{
+			CountCall(NativeApiEntry::InvokeNetworkJson);
+			Scene* scene = ContextScene();
+			if (!scene)
+				return Fail(context, writeResult, StatusNoScene, "no scene is active (or the call did not come from the main thread)");
+			std::string_view name;
+			std::string_view text;
+			if (!TryView(function, name) || !TryView(argumentsJson, text))
+				return Fail(context, writeResult, StatusInvalidArgument, "the function name or the arguments are not a valid string");
+			const nlohmann::json json = text.empty() ? nlohmann::json::array() : nlohmann::json::parse(text, nullptr, false);
+			if (json.is_discarded() || !json.is_array())
+				return Fail(context, writeResult, StatusInvalidArgument, "the arguments must be a JSON array");
+			Result<nlohmann::json> result = InvokeNetworkFunction(*scene, name, json);
+			if (result.IsError())
+				return Fail(context, writeResult, StatusFailed, "{}", result.GetError());
+			Write(context, writeResult, Dump(*result));
+			return StatusOk;
+		}
+
 		NativeApi CreateNativeApi()
 		{
 			NativeApi api;
@@ -518,6 +539,7 @@ namespace Melaphyre::Interop {
 			api.RegisterEditorCommand = &NativeRegisterEditorCommand;
 			api.RegisterScriptFunction = &NativeRegisterScriptFunction;
 			api.UnregisterPlugin = &NativeUnregisterPlugin;
+			api.InvokeNetworkJson = &NativeInvokeNetworkJson;
 			return api;
 		}
 
@@ -544,6 +566,7 @@ namespace Melaphyre::Interop {
 			"RegisterEditorCommand",
 			"RegisterScriptFunction",
 			"UnregisterPlugin",
+			"InvokeNetworkJson",
 		};
 
 	}

@@ -241,7 +241,7 @@ Limits (decoding and encoding): depth 16, 4,096 Values per message, strings up t
 
 | Component | Fields (defaults) | Notes |
 |-----------|-------------------|-------|
-| `NetworkIdentity` | `NetworkId` (runtime, read-only), `Owner` (runtime, read-only; 0 = server), `DestroyWithOwner: true`, `ReplicateActive: true` | Methods `IsOwner()`, `SendToServer(Name, Data, Reliable)`, `SendToClients(...)`, `SendToOwner(...)`, `SetOwner(Peer)` |
+| `NetworkIdentity` | `NetworkId`, `Owner` (read-only, set while a session runs; 0 = not networked, the server), `DestroyWithOwner: true`, `ReplicateActive: true` | Methods `IsOwner()`, `SendToServer(Name, Data, Reliable)`, `SendToClients(...)`, `SendToOwner(...)`, `SetOwner(Peer)` |
 | `NetworkTransform` | `SyncPosition: true`, `SyncRotation: true`, `SyncScale: false`, `Interpolate: true` | Needs a `NetworkIdentity` on the same entity; replicates the local transform |
 
 Both live in the Networking module (`NetworkComponents.h`), registered through reflection: scene files,

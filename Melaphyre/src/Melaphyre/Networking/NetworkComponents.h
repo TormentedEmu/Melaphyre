@@ -6,7 +6,7 @@ namespace Melaphyre {
 
 	// Makes an entity networked (Docs/Design/Networking.md §6.1): the server spawns it on clients
 	// (Network.Spawn), or binds it when the scene already holds it, and owns it unless it gives it to a
-	// client. NetworkId and Owner are set at run time by the network system.
+	// client. NetworkId and Owner are set by the network system while a session runs (read-only fields).
 	struct NetworkIdentityComponent
 	{
 		uint32_t NetworkId = 0; // 0: not networked (yet)

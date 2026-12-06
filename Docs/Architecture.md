@@ -340,7 +340,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `HorizontalLayoutGroupComponent`, `VerticalLayoutGroupComponent` | `Padding: vec4`, `Spacing: 0`, `ChildAlignment` (9 values), `ControlChildWidth/Height`, `ChildForceExpandWidth/Height`, `ReverseArrangement` | Unity's algorithm (min, preferred, flexible) |
 | `GridLayoutGroupComponent` | `Padding`, `CellSize: (100,100)`, `Spacing`, `StartCorner`, `StartAxis`, `ChildAlignment`, `Constraint: Flexible\|FixedColumnCount\|FixedRowCount`, `ConstraintCount: 2` | |
 | `LayoutElementComponent` | `IgnoreLayout`, `MinSize/PreferredSize/FlexibleSize: (-1,-1)` (negative = unset) | Sizes a layout group gives the element |
-| `NetworkIdentityComponent` | `NetworkId: 0`, `Owner: 0` (both run time, read-only), `DestroyWithOwner: true`, `ReplicateActive: true` | Makes an entity networked: spawned (`Network.Spawn`) or, placed in the scene, bound when a server starts; methods `IsOwner`, `SendToServer`, `SendToClients`, `SendToOwner`, `SetOwner` (§4.19) |
+| `NetworkIdentityComponent` | `NetworkId: 0`, `Owner: 0` (read-only: set while a session runs), `DestroyWithOwner: true`, `ReplicateActive: true` | Makes an entity networked: spawned (`Network.Spawn`) or, placed in the scene, bound when a server starts; methods `IsOwner`, `SendToServer`, `SendToClients`, `SendToOwner`, `SetOwner` (§4.19) |
 | `NetworkTransformComponent` | `SyncPosition: true`, `SyncRotation: true`, `SyncScale: false`, `Interpolate: true` | Replicates the local transform from the server; clients interpolate `InterpolationDelay` behind (§4.19) |
 | `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |
 | `WorldTransformComponent` | `Matrix: mat4` | Hidden, runtime only |
@@ -793,8 +793,9 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
   writer into the log, and fails with a clear error (missing runtime, files, framework) instead of
   crashing.
 - Interop: two blittable C function tables, `NativeApi` (engine functions plugins call: log, entities,
-  world transforms, reflection-driven component JSON and methods, input, time, raycasts, registration)
-  and `ManagedApi` (load/unload plugins, scene lifecycle, handler invocation). UTF-8 strings with
+  world transforms, reflection-driven component JSON and methods, input, time, raycasts, registration,
+  the scene's network through `InvokeNetworkJson`) and `ManagedApi` (load/unload plugins, scene
+  lifecycle, handler invocation, network events: `PluginNetworkBridge` → `OnNetworkEvent`). UTF-8 strings with
   lengths; results through `WriteStringFn` callbacks; status codes, never exceptions. Every native
   function validates its input; every managed entry point catches every exception. The NativeApi is
   main-thread only (logging excepted; ScriptCore throws on other threads).

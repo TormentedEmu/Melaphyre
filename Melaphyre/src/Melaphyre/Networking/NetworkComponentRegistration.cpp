@@ -124,8 +124,10 @@ namespace Melaphyre {
 		{
 			ComponentBuilder<NetworkIdentityComponent> builder("NetworkIdentity", "Networking", "Makes the entity networked: the server spawns it on clients (or binds it when the scene holds it) and decides who owns it.");
 			builder.DisplayName("Network Identity");
-			builder.Field("NetworkId", &NetworkIdentityComponent::NetworkId).ReadOnly().RuntimeOnly().Tooltip("Set while a session runs; 0 = not networked");
-			builder.Field("Owner", &NetworkIdentityComponent::Owner).ReadOnly().RuntimeOnly().Tooltip("The peer that speaks for it; 0 = the server");
+			// Set by the network system while a session runs (read-only, so scene files only ever hold 0; kept as
+			// fields so the Inspector, remote control and C# see them).
+			builder.Field("NetworkId", &NetworkIdentityComponent::NetworkId).ReadOnly().Tooltip("Set while a session runs; 0 = not networked");
+			builder.Field("Owner", &NetworkIdentityComponent::Owner).ReadOnly().Tooltip("The peer that speaks for it; 0 = the server");
 			builder.Field("DestroyWithOwner", &NetworkIdentityComponent::DestroyWithOwner).Tooltip("The server destroys it when its owner disconnects (else the server takes it over)");
 			builder.Field("ReplicateActive", &NetworkIdentityComponent::ReplicateActive).Tooltip("Snapshots carry its active state");
 			ComponentInfo& info = builder.Register();

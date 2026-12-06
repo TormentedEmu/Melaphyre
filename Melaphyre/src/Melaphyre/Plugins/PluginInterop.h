@@ -17,7 +17,7 @@
 
 namespace Melaphyre::Interop {
 
-	inline constexpr uint32_t InteropVersion = 1;
+	inline constexpr uint32_t InteropVersion = 2;
 
 	// UTF-8 text, not null-terminated. Length is in bytes; Data may be null when Length is 0.
 	struct InteropString
@@ -36,6 +36,11 @@ namespace Melaphyre::Interop {
 	inline constexpr int32_t StatusUnknownComponent = -2; // no component type with that name that plugins may use
 	inline constexpr int32_t StatusNoScene = -3;          // no context scene, or (Raycast) the scene runs without physics
 	inline constexpr int32_t StatusInvalidArgument = -4;  // malformed string, null pointer, out-of-range value
+
+	// The `kind` values of ManagedApi::OnNetworkEvent.
+	inline constexpr int32_t NetworkEventPeerConnected = 0;
+	inline constexpr int32_t NetworkEventPeerDisconnected = 1; // name: the reason ("ServerShutdown", ...)
+	inline constexpr int32_t NetworkEventMessage = 2;          // name and JSON data; target: an entity or 0
 
 	// The `query` values of NativeApi::GetKey.
 	inline constexpr int32_t KeyQueryDown = 0;
@@ -98,6 +103,12 @@ namespace Melaphyre::Interop {
 		int32_t (*RegisterScriptFunction)(int32_t pluginId, InteropString name, InteropString description, int32_t handlerId, void* context, WriteStringFn writeError);
 		// Drops every command and function of the plugin (when it unloads or fails to load).
 		int32_t (*UnregisterPlugin)(int32_t pluginId);
+
+		// --- Networking (Docs/Design/Networking.md §8.2) ------------------------------------------------
+		// Calls a function of the context scene's network ("State", "StartServer", "StartHost", "Connect",
+		// "Disconnect", "Kick", "Send", "Broadcast", "Spawn", "GetPeers", "GetStats") with a JSON array of
+		// arguments; on success writes the JSON result, on failure the error.
+		int32_t (*InvokeNetworkJson)(InteropString function, InteropString argumentsJson, void* context, WriteStringFn writeResult);
 	};
 
 	// Indices of the NativeApi functions, for call statistics (NativeApi.h).
@@ -125,6 +136,7 @@ namespace Melaphyre::Interop {
 		RegisterEditorCommand,
 		RegisterScriptFunction,
 		UnregisterPlugin,
+		InvokeNetworkJson,
 		Count
 	};
 
@@ -156,6 +168,8 @@ namespace Melaphyre::Interop {
 		// script functions). 1: the JSON result was written. 0 (the handler failed) and -1 (unknown
 		// handler): the JSON object {"exception": "<type name or empty>", "message": "..."} was written.
 		int32_t (*InvokeHandler)(int32_t handlerId, InteropString argumentsJson, void* context, WriteStringFn writeResult);
+		// A network event of the context scene (NetworkEvent... kinds), forwarded to every plugin.
+		void (*OnNetworkEvent)(int32_t kind, uint32_t peer, InteropString name, InteropString dataJson, uint64_t target);
 	};
 
 	// ScriptCore's entry point (Melaphyre.Interop.Host.Initialize): validates the native table, keeps a

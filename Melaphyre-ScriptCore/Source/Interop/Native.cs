@@ -171,6 +171,18 @@ namespace Melaphyre.Interop
 			return result.Value;
 		}
 
+		// --- Networking --------------------------------------------------------------------------------
+
+		/// <summary>Calls a network function of the context scene; returns its JSON result.</summary>
+		public static string InvokeNetworkJson(string function, string argumentsJson)
+		{
+			using var name = new Utf8Buffer(function);
+			using var arguments = new Utf8Buffer(argumentsJson);
+			using var result = new StringReceiver();
+			Check(Api.InvokeNetworkJson(name.Value, arguments.Value, result.Context, StringReceiver.Writer), $"Network.{function}", result.IsEmpty ? null : result.Value);
+			return result.Value;
+		}
+
 		// --- Input, time, physics -----------------------------------------------------------------------
 
 		public static bool GetKey(Key key, int query)

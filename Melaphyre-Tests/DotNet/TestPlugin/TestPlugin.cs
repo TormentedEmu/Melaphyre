@@ -24,6 +24,7 @@ namespace TestPlugin
 			""";
 
 		private static readonly List<string> s_Events = new();
+		private static readonly List<string> s_NetworkEvents = new();
 		private static string s_ThrowIn = string.Empty;
 
 		public override void OnLoad()
@@ -55,6 +56,9 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.BadResult", "Returns a value JSON cannot represent.", _ => float.NaN);
 			EditorCommands.Register("spawn", "Creates an entity, optionally at a position.", SpawnSchema, Spawn);
 			EditorCommands.Register("describe", "Describes the plugin.", _ => new { Name, Events = s_Events.Count });
+			ScriptBridge.Register("TestPlugin.NetworkHost", "Starts a host on 127.0.0.1 and reports the state.", _ => NetworkHost());
+			ScriptBridge.Register("TestPlugin.NetworkTalk", "Sends, broadcasts and spawns (the prefab's ID), then uses the identity.", NetworkTalk);
+			ScriptBridge.Register("TestPlugin.NetworkEvents", "The network callbacks so far.", _ => s_NetworkEvents.ToArray());
 		}
 
 		public override void OnUnload()
@@ -70,6 +74,13 @@ namespace TestPlugin
 		public override void OnUpdate(float deltaTime) => Record("OnUpdate");
 
 		public override void OnFixedUpdate(float fixedDeltaTime) => Record("OnFixedUpdate");
+
+		public override void OnPeerConnected(uint peer) => s_NetworkEvents.Add($"connected:{peer}");
+
+		public override void OnPeerDisconnected(uint peer, string reason) => s_NetworkEvents.Add($"disconnected:{peer}:{reason}");
+
+		public override void OnNetworkMessage(uint peer, string name, JsonElement data, Entity? target) =>
+			s_NetworkEvents.Add($"message:{peer}:{name}:{data.GetRawText()}:{(target is null ? "scene" : "entity")}");
 
 		private static void Record(string callback)
 		{
@@ -133,6 +144,49 @@ namespace TestPlugin
 			if (parameters.TryGetProperty("position", out JsonElement position))
 				entity.Position = PluginJson.Deserialize<Vector3>(position);
 			return new { Id = entity };
+		}
+
+		private static object NetworkHost()
+		{
+			int port = Network.StartHost(0, 4, "127.0.0.1");
+			return new { Port = port, Network.State, Network.IsServer, Network.IsClient, Network.IsHost, Network.IsConnected, Network.LocalPeer, ReportedPort = Network.Port };
+		}
+
+		private static object NetworkTalk(JsonElement[] arguments)
+		{
+			var report = new Dictionary<string, object?>();
+			Network.Send(0, "Ping", new { N = 1 });
+			Network.Broadcast("All", 5, false);
+			Entity crate = Network.Spawn(arguments[0].GetString() ?? "0", new Vector3(1, 2, 3), null, 0);
+			NetworkIdentity identity = NetworkIdentity.Of(crate) ?? throw new InvalidOperationException("the spawned entity has no NetworkIdentity");
+			report["networkId"] = identity.NetworkId;
+			report["owner"] = identity.Owner;
+			report["isOwner"] = identity.IsOwner;
+			identity.SendToServer("Jump", new[] { 1, 2 });
+			identity.SendToClients("Jumped");
+			identity.SendToOwner("Yours", null, false);
+			identity.SetOwner(0);
+			report["peers"] = Network.GetPeers();
+			report["stats"] = Network.GetStats(0);
+			report["noStats"] = Network.GetStats(9) is null;
+			report["tick"] = Network.Tick;
+			try
+			{
+				Network.Kick(9);
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["kick"] = exception.Message;
+			}
+			try
+			{
+				Network.Connect("127.0.0.1", 1);
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["connect"] = exception.Message;
+			}
+			return report;
 		}
 
 		// Every NativeApi function at least once; the test checks the results and the call counts.
@@ -210,6 +264,15 @@ namespace TestPlugin
 			catch (InvalidOperationException exception)
 			{
 				report["raycast"] = exception.Message;
+			}
+
+			try
+			{
+				report["networkState"] = Network.State;
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["networkState"] = exception.Message;
 			}
 
 			child.Destroy();

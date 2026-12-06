@@ -2,7 +2,9 @@
 #include "PluginSystem.h"
 
 #include "Melaphyre/Plugins/DotNetHost.h"
+#include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Plugins/PluginManager.h"
+#include "Melaphyre/Plugins/PluginNetworkBridge.h"
 
 namespace Melaphyre {
 
@@ -32,6 +34,12 @@ namespace Melaphyre {
 		MP_PROFILE_FUNCTION();
 		PluginManager::OnSceneStarted(m_Scene);
 		m_Started = true;
+		// Network events reach the plugins too (the network system stops after this one).
+		if (NetworkSystem* network = NetworkSystem::Get(m_Scene))
+		{
+			m_NetworkBridge = CreateScope<PluginNetworkBridge>(m_Scene);
+			network->AddEventHandler(*m_NetworkBridge);
+		}
 		// Also without loaded plugins: the managed side counts playing scenes, and a plugin that loads
 		// while this one plays joins it with OnSceneStart.
 		if (!DotNetHost::IsRunning())
@@ -45,6 +53,12 @@ namespace Melaphyre {
 		MP_PROFILE_FUNCTION();
 		if (!m_Started)
 			return;
+		if (m_NetworkBridge)
+		{
+			if (NetworkSystem* network = NetworkSystem::Get(m_Scene))
+				network->RemoveEventHandler(*m_NetworkBridge);
+			m_NetworkBridge.reset();
+		}
 		// Plugins see the scene for the last time; they only get OnSceneStop if they got OnSceneStart.
 		if (DotNetHost::IsRunning())
 		{

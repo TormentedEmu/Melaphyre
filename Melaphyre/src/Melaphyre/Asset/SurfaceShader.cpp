@@ -319,9 +319,14 @@ namespace Melaphyre {
 			{
 				std::string_view line = lines[index];
 				const uint32_t number = static_cast<uint32_t>(index + 1);
-				const bool spliced = line.ends_with('\\') && index + 1 < lines.size();
+				// Clang (and so dxc) also splices a backslash followed by blanks before the newline; it only
+				// warns about the blanks.
+				std::string_view trimmed = line;
+				while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\t' || trimmed.back() == '\v' || trimmed.back() == '\f'))
+					trimmed.remove_suffix(1);
+				const bool spliced = trimmed.ends_with('\\') && index + 1 < lines.size();
 				if (spliced)
-					line.remove_suffix(1);
+					line = trimmed.substr(0, trimmed.size() - 1);
 				joined.append(line);
 				lineOf.insert(lineOf.end(), line.size(), number);
 				if (!spliced)
@@ -807,6 +812,18 @@ namespace Melaphyre {
 				continue;
 			const size_t at = clean.find(probe);
 			addError(normalized.LineOf[at], 0, fmt::format("{} is not supported: a surface shader reads no other files", probe));
+		}
+
+		// The trigraphs for '#' and '\' could spell a directive or a splice the scan above does not see
+		// (whether dxc replaces trigraphs is its own choice), so neither is accepted anywhere. The '\?'
+		// escapes keep the C++ compiler from seeing a trigraph here.
+		for (const std::string_view trigraph : { std::string_view("\?\?="), std::string_view("\?\?/") })
+		{
+			const size_t at = text.find(trigraph);
+			if (at == std::string_view::npos)
+				continue;
+			const uint32_t line = static_cast<uint32_t>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(at), '\n') + 1);
+			addError(line, 0, fmt::format("the trigraph {} is not supported: write {} instead", trigraph, trigraph[2] == '=' ? "#" : "\\"));
 		}
 
 		// The code dxc compiles: the file with its directive lines blanked, so line numbers stay.

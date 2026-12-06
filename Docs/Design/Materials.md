@@ -123,13 +123,16 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
   function is reported by the compiler at the declaration's line.
 - The file defines `void Surface(SurfaceInput input, inout SurfaceOutput output)`; the properties are
   globals inside it (`Progress`, `NoiseMap`).
-- Directives that read other files are refused in every spelling the preprocessor accepts: the parser
-  looks at the source as the preprocessor does (backslash-newline splices joined, comments replaced by
-  spaces, string and character literals respected) and refuses a logical line whose first token is `#`
-  or the digraph `%:` followed by `include`, `include_next`, `import` or `embed`, and `__has_include` or
-  `__has_include_next` anywhere (they probe whether files exist). The file is the whole shader: an
-  included file would be neither in the cache key nor watched for hot reload. Directives inside
-  comments are not directives.
+- Directives that read other files are refused: the parser looks at the source as the preprocessor
+  does (backslash-newline splices joined, also with blanks between the backslash and the newline as
+  Clang accepts them; comments replaced by spaces; string and character literals respected) and
+  refuses a logical line whose first token is `#` or the digraph `%:` followed by `include`,
+  `include_next`, `import` or `embed`, and `__has_include` or `__has_include_next` anywhere (they probe
+  whether files exist). The trigraphs for `#` and `\` (`??=`, `??/`) are refused anywhere. The file is
+  the whole shader: an included file would be neither in the cache key nor watched for hot reload.
+  Directives inside comments are not directives. This keeps shaders one file; it is not a sandbox
+  (macro tricks inside `#if` are not chased): a surface shader is project code, trusted like the
+  project's scripts and plugins (§9).
 - Coverage comes from `output.Alpha` with AlphaMode `Mask` (or `Blend`), never from `discard` or
   `clip()`: the depth prepass runs the surface only for masked materials, so an opaque material that
   discards leaves holes of background colour where the prepass kept its depth.

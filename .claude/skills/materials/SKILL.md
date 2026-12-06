@@ -48,8 +48,8 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
   the background shows through as a hole of clear colour.
 - `MP_SHADING_MODEL` has the same value in every pass (the masked depth and shadow programs exist per
   shading model), so alpha may depend on it.
-- No `#include` in any spelling (`# include`, `%:include`, splices, `include_next`, `import`, `embed`)
-  and no `__has_include`; write helpers in the file (engine helpers such as `InterleavedGradientNoise` and
+- No `#include` in any spelling (`# include`, `%:include`, splices, `include_next`, `import`, `embed`),
+  no `__has_include` and no `??=` or `??/` trigraphs; write helpers in the file (engine helpers such as `InterleavedGradientNoise` and
   `SrgbToLinear` are in scope). Property names start with an upper-case letter. Limits: 32 value
   properties, 4 textures, 256 KiB.
 

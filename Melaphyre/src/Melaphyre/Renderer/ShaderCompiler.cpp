@@ -160,12 +160,16 @@ namespace Melaphyre {
 		if (MatchesEngineSources(folder))
 			return folder;
 
-		// A folder that does not match (an older engine wrote it, or it was changed) is moved aside under a
-		// name of this process and only then deleted: whoever renamed it into place is done with it.
+		// A folder that does not match (it was changed or damaged) is moved aside under a name of this
+		// process and only then deleted: whoever renamed it into place is done with it. It is checked
+		// again first: another process may have renamed its finished folder into place since the check
+		// above (the folder did not exist yet), and may be compiling from it now.
 		std::error_code error;
 		const ProcessID process = Process::GetCurrentProcessID();
 		if (std::filesystem::exists(folder, error))
 		{
+			if (MatchesEngineSources(folder))
+				return folder;
 			const std::filesystem::path trash = engine / fmt::format("{}.trash.{}.{}", hash, process, s_TrashCounter++);
 			std::filesystem::rename(folder, trash, error);
 			if (!error)

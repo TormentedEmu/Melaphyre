@@ -180,6 +180,10 @@ void NotSurface(SurfaceInput input, inout SurfaceOutput output) {}
 		CHECK(refused("  #  include <A.hlsli>\n"));
 		CHECK(refused("#\\\ninclude \"C:/x\"\n"));        // a line splice between # and the name
 		CHECK(refused("#inc\\\nlude \"x\"\n"));            // a splice inside the name
+		CHECK(refused("#\\  \t\ninclude \"x\"\n"));        // a splice with blanks after the backslash
+		CHECK(refused("\?\?=include \"x\"\n"));            // the trigraph for # ('\?': no C++ trigraph)
+		CHECK(refused("#\?\?/\ninclude \"x\"\n"));         // the trigraph for a backslash
+		CHECK(refused("// a comment \?\?/\n"));            // refused anywhere, comments included
 		CHECK(refused("/**/#include \"x\"\n"));            // a comment before the #
 		CHECK(refused("/*\n*/ #include \"x\"\n"));        // after a block comment closes on the line
 		CHECK(refused("# /* c */ include \"x\"\n"));       // a comment between # and the name

@@ -293,9 +293,12 @@ namespace Melaphyre {
 				p.OverlayMeshLayout && p.GridLayout && p.LineLayout && p.TextLayout && p.IconLayout && p.HistogramPipeline && p.ExposurePipeline && p.ExposureSet && m_FrameSet && m_ShadowSet && m_ViewLiteSet && m_OverlayViewSet && m_GridViewSet &&
 				m_IconViewSet && picksCreated;
 		});
-		// A 2D renderer that fails is logged and draws nothing; the 3D scene still renders.
+		// A 2D or particle renderer that fails is logged and draws nothing; the 3D scene still renders.
 		if (created)
+		{
 			m_Renderer2D = CreateScope<Renderer2D>(*m_Context, m_ViewBuffer, name);
+			m_Particles = CreateScope<ParticleRenderer>(*m_Context, m_ViewBuffer, name);
+		}
 		return created;
 	}
 
@@ -726,6 +729,8 @@ namespace Melaphyre {
 				m_Renderer2D->ClearUI();
 			}
 		}
+		if (m_Particles)
+			m_Particles->Prepare(scene, m_RenderScene, camera);
 
 		// Uploads of assets used this frame run before the frame's commands.
 		resources.Flush();
@@ -774,6 +779,11 @@ namespace Melaphyre {
 		{
 			m_Stats.Renderer2D = m_Renderer2D->GetStats();
 			m_Stats.DrawCalls += m_Stats.Renderer2D.SpriteBatches + m_Stats.Renderer2D.UIBatches;
+		}
+		if (m_Particles)
+		{
+			m_Stats.Particles = m_Particles->GetStats();
+			m_Stats.DrawCalls += m_Stats.Particles.Draws;
 		}
 		m_Stats.Scene = m_RenderScene.GetStats();
 		m_Stats.Lights = m_Stats.Scene.Lights;

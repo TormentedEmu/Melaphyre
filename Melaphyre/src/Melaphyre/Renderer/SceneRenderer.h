@@ -5,6 +5,7 @@
 #include "Melaphyre/Core/UUID.h"
 #include "Melaphyre/Renderer/DebugDraw.h"
 #include "Melaphyre/Renderer/RenderCamera.h"
+#include "Melaphyre/Renderer/ParticleRenderer.h"
 #include "Melaphyre/Renderer/Renderer2D.h"
 #include "Melaphyre/Renderer/RenderScene.h"
 #include "Melaphyre/Renderer/TextLayout.h"
@@ -128,6 +129,7 @@ namespace Melaphyre {
 		uint32_t DebugLines = 0;
 		RenderSceneStats Scene;
 		Renderer2DStats Renderer2D; // sprites (their draw calls count in DrawCalls too)
+		ParticleRendererStats Particles; // particle systems (their draw calls count in DrawCalls too)
 	};
 
 	using PickCallback = std::function<void(std::optional<UUID> entity)>;
@@ -203,6 +205,8 @@ namespace Melaphyre {
 		uint32_t GetPendingPickCount() const;
 
 		const SceneRendererStats& GetStats() const { return m_Stats; }
+		// The particle batches and instances of the last Render() (tests); null when it could not be created.
+		const ParticleRenderer* GetParticleRenderer() const { return m_Particles.get(); }
 		const RenderScene& GetRenderScene() const { return m_RenderScene; }
 	private:
 		struct Targets;
@@ -271,6 +275,7 @@ namespace Melaphyre {
 		void ForwardPass();
 		void SkyboxPass();
 		void TransparentPass();
+		void DrawTransparentItem(const DrawItem& item, uint32_t burley, const nvrhi::Viewport& viewport);
 		void ExposurePass(const SceneRendererOptions& options);
 		void BloomPass();
 		void CompositePass();
@@ -363,6 +368,7 @@ namespace Melaphyre {
 		// GPU skinning (Docs/Design/Animation.md §8); null when its pipeline could not be created.
 		Scope<SkinnedMeshCache> m_Skinning;
 		Scope<Renderer2D> m_Renderer2D; // sprites and canvases (Docs/Design/UI.md §9)
+		Scope<ParticleRenderer> m_Particles; // particle systems (Docs/Design/Particles.md §6)
 	};
 
 }

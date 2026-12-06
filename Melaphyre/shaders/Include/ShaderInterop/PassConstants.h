@@ -21,6 +21,7 @@ MP_INTEROP_CONSTANT(uint, TextFlagWorldSpace, 1u << 0)
 MP_INTEROP_CONSTANT(uint, IconLight, 0)
 MP_INTEROP_CONSTANT(uint, IconCamera, 1)
 MP_INTEROP_CONSTANT(uint, IconAudio, 2)
+MP_INTEROP_CONSTANT(uint, IconParticles, 3)
 
 MP_INTEROP_BEGIN
 

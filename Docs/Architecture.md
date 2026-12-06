@@ -482,7 +482,8 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
      cubemap + BRDF LUT + diffuse irradiance as SH9) with energy compensation; directional,
      point and spot lights from a structured buffer.
   5. Skybox (HDRI cubemap, rotation, intensity, blur via prefiltered mips).
-  6. Transparent pass (sorted back to front).
+  6. Transparent pass: blended meshes and particle emitters merged back to front by view depth
+     (`ParticleRenderer`, §4.19).
   7. Post: bloom (13-tap down/up-sample chain), exposure (manual or histogram auto-exposure),
      tonemapping (ACES fitted, AgX, Khronos PBR Neutral, Reinhard), FXAA, output encoding.
   8. Overlays: screen-space text (SDF font atlas), debug lines (`Debug.DrawLine`), and in the
@@ -1172,6 +1173,18 @@ Asset (handles only); the renderer reads its simulations, scripting reaches it t
 - Methods (`MethodInfo`s, so Lua, C# and remote control share them): `Play`, `Pause`, `Stop(Clear)`,
   `Restart`, `Clear`, `Emit(Count)`, `Simulate(Seconds)`, `IsPlaying`, `IsPaused`, `IsEmitting`,
   `IsAlive`; they need a playing scene.
+- Rendering (`Renderer/ParticleRenderer`, one per SceneRenderer): `RenderScene` collects active systems
+  (`ParticleItem`) and gives them an editor icon (`EditorIcon::Particles`, pickable); per view, emitters
+  outside the frustum are culled by their bounds, and each visible emitter's particles become 48-byte
+  instances (`ShaderInterop/Particles.h`: world position, size, world velocity, rotation, RGBA8 sRGB colour,
+  the texture-sheet frame's UVs) in one structured buffer per frame, in emission order, reversed
+  (`OldestInFront`) or back to front (alpha-blended `ByDistance`: a stable radix sort on view depth;
+  additive systems are not sorted). One instanced draw per emitter (`Particles.hlsl`: camera-facing,
+  stretched along the velocity, horizontal or vertical quads; straight alpha or additive; depth tested,
+  not written; `Intensity` as an HDR multiplier) is merged into the transparent stage by the emitter's
+  view depth. Texture sheet frames are the texture's grid sprites (`FindSheetFrames`, cached per
+  texture and asset generation). Stats: `SceneRendererStats::Particles`. Without graphics nothing is
+  drawn; the simulation runs anyway.
 
 ## 5. File formats
 

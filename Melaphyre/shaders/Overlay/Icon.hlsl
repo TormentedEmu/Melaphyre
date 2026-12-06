@@ -79,6 +79,15 @@ float IconDistance(float2 p)
 		const float lens = max(max(-(p.x - 0.32), p.x - 0.86), abs(p.y) - (0.12 + (p.x - 0.32) * 0.5));
 		return min(body, lens);
 	}
+	if (g_Icon.Icon == IconParticles)
+	{
+		// A burst: a dot and three sparks flying out of it.
+		float d = Circle(p, float2(-0.28, -0.28), 0.26);
+		d = min(d, Circle(p, float2(0.5, 0.0), 0.16));
+		d = min(d, Circle(p, float2(0.0, 0.5), 0.16));
+		d = min(d, Circle(p, float2(0.42, 0.42), 0.13));
+		return min(d, Segment(p, float2(-0.28, -0.28), float2(0.62, 0.62), 0.05));
+	}
 	// Audio: a speaker and two sound waves.
 	const float box = Box(p, float2(-0.62, 0.0), float2(0.16, 0.22));
 	const float cone = max(max(-(p.x + 0.46), p.x + 0.06), abs(p.y) - (0.22 + (p.x + 0.46) * 0.9));

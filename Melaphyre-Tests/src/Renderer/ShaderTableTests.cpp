@@ -67,9 +67,9 @@ TEST_SUITE("Renderer")
 	TEST_CASE("Shaders: every manifest entry is embedded")
 	{
 		const std::span<const ShaderTableEntry> engine = GetEngineShaderTable();
-		// ImGui and mips (6) plus the scene renderer's 56 permutations (with the skinning shader) and the 2D
-		// renderer's 4.
-		CHECK(engine.size() == 66);
+		// ImGui and mips (6) plus the scene renderer's 56 permutations (with the skinning shader), the 2D
+		// renderer's 4 and the particle renderer's 2.
+		CHECK(engine.size() == 68);
 		CHECK(Contains(engine, "ImGui", nvrhi::ShaderType::Vertex, ""));
 		CHECK(Contains(engine, "ImGui", nvrhi::ShaderType::Pixel, ""));
 		CHECK(Contains(engine, "ImGui", nvrhi::ShaderType::Pixel, "MP_IMGUI_SRGB_TARGET=1"));
@@ -88,6 +88,8 @@ TEST_SUITE("Renderer")
 		CHECK(Contains(engine, "Sprite", nvrhi::ShaderType::Pixel, ""));
 		CHECK(Contains(engine, "UI", nvrhi::ShaderType::Vertex, ""));
 		CHECK(Contains(engine, "UI", nvrhi::ShaderType::Pixel, ""));
+		CHECK(Contains(engine, "Particles", nvrhi::ShaderType::Vertex, ""));
+		CHECK(Contains(engine, "Particles", nvrhi::ShaderType::Pixel, ""));
 
 		const std::span<const ShaderTableEntry> tests = GetTestShaderTable();
 		CHECK(Contains(tests, "TestFill", nvrhi::ShaderType::Compute, ""));

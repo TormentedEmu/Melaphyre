@@ -45,7 +45,7 @@ sudo apt-get install g++ cmake ninja-build python3 pkg-config \
 
 ### macOS
 
-Not supported yet: the macOS build has never been verified, and the macOS CI job (run by hand, see
+Not supported yet: the macOS build has never been verified, and the weekly macOS CI job (see
 [CI.md](CI.md)) exists to find what is missing. If you try it, you need Xcode's command-line tools,
 CMake, Ninja, Python 3 and the LunarG Vulkan SDK.
 

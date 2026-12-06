@@ -2,13 +2,14 @@
 
 Three GitHub Actions workflows in `.github/workflows/` build Melaphyre and run `Scripts/test.py`, the
 same script you run locally. They use only GitHub's own actions (`actions/checkout`,
-`actions/setup-python`, `actions/setup-dotnet`, `actions/cache`) and no secrets.
+`actions/setup-python`, `actions/setup-dotnet`, `actions/cache`) and no secrets, so pull requests from
+forks run them safely (with a read-only token).
 
-| Workflow | Runner | Runs on | What it does | Billing rate |
-|----------|--------|---------|--------------|--------------|
-| **Linux** (`linux.yml`) | `ubuntu-latest`, GCC | every push to `main`, every pull request, or by hand | Debug build, then every suite: unit, C# plugins, GPU (on Mesa's lavapipe, required), smoke tests, FeatureTest and its export, Prismfall's self-test, format check | 1× |
-| **Windows** (`windows.yml`) | `windows-latest`, MSVC | by hand | Debug build, then every suite except the format check; the GPU suites report SKIP (no GPU on the runner) | 2× |
-| **macOS** (`macos.yml`) | `macos-latest` (Apple Silicon), Apple Clang | by hand | configures and compiles everything it can (`--keep-going`: every compile error in one run), then runs the suites and reports them in the job summary without failing the job | 10× |
+| Workflow | Runner | Runs on | What it does |
+|----------|--------|---------|--------------|
+| **Linux** (`linux.yml`) | `ubuntu-latest`, GCC | every push to `main`, every pull request, or by hand | Debug build, then every suite: unit, C# plugins, GPU (on Mesa's lavapipe, required), smoke tests, FeatureTest and its export, Prismfall's self-test, format check |
+| **Windows** (`windows.yml`) | `windows-latest`, MSVC | Mondays 05:00 UTC, or by hand | Debug build, then every suite except the format check; the GPU suites report SKIP (no GPU on the runner) |
+| **macOS** (`macos.yml`) | `macos-latest` (Apple Silicon), Apple Clang | Mondays 06:00 UTC, or by hand | configures and compiles everything it can (`--keep-going`: every compile error in one run), then runs the suites and reports them in the job summary without failing the job |
 
 A newer run on the same branch or pull request cancels the one it supersedes. Pushes that change only
 documentation no test reads (Markdown files other than `Docs/EditorCommands.md` and
@@ -51,34 +52,29 @@ test does not lose it. Precompiled headers are switched off there (`CMAKE_DISABL
 so that every file can be cached; each source still includes `mppch.h` first. A warm cache turns the
 build from the longest step into a few minutes.
 
-Windows and macOS keep no cache: they run rarely, and GitHub evicts caches that are not used for 7
-days, so each run would pay for uploading a cache that the next run no longer finds.
+Windows and macOS keep no cache: they run weekly, and GitHub evicts caches that are not used for 7
+days, so the next run would rarely find one.
 
-## Cost
+## Runner time
 
-The repository is private, so runs use the account's included Actions minutes (2,000 a month on GitHub
-Free, 3,000 on Pro or Team), with Windows minutes counted twice and macOS minutes ten times. Rough
-figures for the standard hosted runners (2 to 4 cores; the first runs will show the real numbers):
+The repository is public, and GitHub's standard hosted runners are free for public repositories, so
+no run uses Actions minutes. Durations on those runners:
 
-| Workflow | Duration per run | Counted minutes per run | Per month |
-|----------|------------------|-------------------------|-----------|
-| Linux | 20–30 min (40–50 with a cold cache) | 20–50 | depends on pushes and pull requests: about 25 per push |
-| Windows | 60–90 min | 120–180 | only the runs started by hand (weekly would be 500–800) |
-| macOS | 35–60 min | 350–600 | only the runs started by hand (weekly would be 1,400–2,400) |
+| Workflow | Duration per run |
+|----------|------------------|
+| Linux | 29 min with a cold cache (the first run); less with a warm one |
+| Windows | 60–90 min (estimated; no run yet) |
+| macOS | 35–60 min (estimated; no run yet) |
 
-That is why Windows and macOS run only when started by hand: a weekly macOS run alone would use most
-of a Free plan's minutes. To run one on a schedule anyway, add a `schedule:` trigger under `on:` in
-its workflow, for example monthly (`cron: "0 6 1 * *"`) or weekly on Mondays (`cron: "0 6 * * 1"`):
+Windows runs weekly rather than on every push because every merge into `main` is tested on Windows
+locally first: the weekly run checks a clean machine and the runner image's updates. macOS runs weekly
+while it is unsupported, because its expected failures would mark every push red. To run either on
+every push as well, copy the `push:` and `pull_request:` triggers of `linux.yml`.
 
-```yaml
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: "0 6 1 * *" # the 1st of every month, 06:00 UTC
-```
-
-Every job has a timeout (Linux 120, Windows 150, macOS 90 minutes), so a hung run cannot burn more than that. See
-GitHub's page *About billing for GitHub Actions* for the current rates.
+If the repository becomes private again, runs use the account's included minutes (2,000 a month on
+GitHub Free), with Windows minutes counted twice and macOS minutes ten times: a weekly macOS run alone
+would use most of them, so delete the `schedule:` blocks then. Every job has a timeout (Linux 120,
+Windows 150, macOS 90 minutes), so a hung run cannot run longer than that.
 
 ## When a run fails
 

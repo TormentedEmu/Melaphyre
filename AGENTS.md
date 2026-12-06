@@ -14,8 +14,8 @@ every human and AI developer. Read it fully before changing anything.
 
 ## Hard rules
 
-1. **Work only inside this repository** (`J:/MyGameEngine`). Do not read, copy or use other code
-   on this computer as a reference. Upstream documentation on the internet is fine.
+1. **Work only inside this repository** (the folder that holds this file). Do not read, copy or use
+   other code on this computer as a reference. Upstream documentation on the internet is fine.
 2. **Work autonomously.** Ask the user only when a decision is genuinely theirs to make.
 3. **Testing comes first.** Every change ships with unit tests; every bug fix with a regression
    test. Tests must pass before a commit.
@@ -95,8 +95,8 @@ GitHub Actions run the same scripts (`.github/workflows/`; triggers, pins and co
   `MP_GPU_TESTS=require`, ccache) runs on every push to `main` and on every pull request, except
   documentation-only changes.
 - **Windows** (MSVC) and **macOS** (Apple Clang, `build.py --keep-going`, test results reported without
-  failing the job) run only by hand (`gh workflow run windows.yml --ref <branch>`): their minutes
-  cost 2× and 10× Linux's (a schedule is the user's call, `Docs/CI.md` "Cost").
+  failing the job) run weekly (Mondays) and by hand (`gh workflow run windows.yml --ref <branch>`);
+  the repository is public, so GitHub's hosted runners cost nothing.
 - A red run reproduces locally with `python Scripts/build.py` / `python Scripts/test.py`. When the
   build or the tests start to need something new (a package, a tool version, a suite, a flag), update
   the workflows and `Docs/CI.md` in the same commit, and keep the dxc and clang-format pins at the
@@ -256,10 +256,11 @@ uses PascalCase for engine namespaces/functions and camelCase for locals and pro
 - Feature branches stay local until reviewed. Merge reviewed branches into `main`
   (`git merge --no-ff`), re-run the full tests on `main`, then push `main` to both remotes:
   `git push origin main` and `git push local main`.
-- Remotes: `origin` is the private GitHub repository `git@github.com:TormentedEmu/Melaphyre.git`
+- Remotes: `origin` is the public GitHub repository `git@github.com:TormentedEmu/Melaphyre.git`
   (SSH through the Windows OpenSSH agent, `core.sshCommand`; the GitHub CLI is logged in for
   `gh`), `local` is the bare backup repository `Remote/Melaphyre.git` inside this folder (ignored).
-  Both use SHA-1 object IDs. Only push what the user asked to publish: `main` after local tests.
+  Both use SHA-1 object IDs. Only push what the user asked to publish (everything pushed to `origin`
+  is public): `main` after local tests.
 
 ## Review checklist (before every commit)
 

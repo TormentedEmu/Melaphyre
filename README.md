@@ -1,5 +1,7 @@
 # Melaphyre
 
+[![Linux](https://github.com/TormentedEmu/Melaphyre/actions/workflows/linux.yml/badge.svg)](https://github.com/TormentedEmu/Melaphyre/actions/workflows/linux.yml)
+
 Melaphyre is a 3D game engine with a Unity-style editor. You build scenes from entities and
 components, give them behaviour with Lua scripts (or C# plugins), press Play to try them in the editor,
 and export a standalone game with one click. Every editor operation is also a command, so scripts, the

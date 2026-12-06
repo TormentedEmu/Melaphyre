@@ -1,6 +1,6 @@
 # Linux CI (Docs/CI.md): builds Melaphyre with GCC (Debug) and runs every suite of Scripts/test.py,
 # the GPU suites on Mesa's lavapipe (a software Vulkan device, so no GPU is needed). Runs on every
-# push to main and on pull requests; Linux minutes are billed at 1x.
+# push to main and on pull requests.
 name: Linux
 
 on:

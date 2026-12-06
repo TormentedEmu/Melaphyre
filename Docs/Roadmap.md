@@ -137,6 +137,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   per file. Added `LICENSE` (MIT), `THIRD-PARTY-NOTICES.md`, `Docs/GettingStarted.md`, a new README,
   GitHub Actions workflows for Linux (every push and pull request; GPU suites on lavapipe, ccache),
   Windows and macOS (by hand), `Docs/CI.md`, and `Scripts/build.py --keep-going`.
+- 2026-12-06 — The GitHub repository (`origin`) becomes public; GitHub's standard hosted runners are
+  free for public repositories, so the Windows and macOS workflows run weekly again (Mondays) besides
+  by hand. `LICENSE` names the copyright holder, the README shows the Linux workflow's status, and
+  the docs no longer name this machine's folders.
 
 ## Known gaps
 
@@ -152,12 +156,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `RevealInFileBrowser`), ARM64, and distributions other than Ubuntu. Exported games link the build
   machine's glibc and libstdc++ dynamically (no portable runtime bundle).
 - macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
-  build and test them on macOS before declaring it supported. The macOS workflow (run by hand)
-  compiles them.
+  build and test them on macOS before declaring it supported. The weekly macOS workflow compiles
+  them.
 - CI: the Linux workflow passes every suite on GitHub (its first run took 29 minutes with a cold
-  compiler cache). The Windows and macOS workflows (`Docs/CI.md`, run by hand) have not run on GitHub
-  yet; likely trouble spots are the .NET 10 `nethost.dll` path on Windows and the LunarG SDK install
-  on macOS.
+  compiler cache). The Windows and macOS workflows (`Docs/CI.md`, weekly and by hand) have not run on
+  GitHub yet; likely trouble spots are the .NET 10 `nethost.dll` path on Windows and the LunarG SDK
+  install on macOS.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

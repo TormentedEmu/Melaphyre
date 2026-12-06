@@ -5,8 +5,8 @@ description: Configure, build and test Melaphyre (CMake presets via Scripts/buil
 
 # Build and test Melaphyre
 
-All commands run from the repository root (`J:/MyGameEngine`). They work from any shell: on
-Windows the scripts import the Visual Studio developer environment themselves.
+All commands run from the repository root (the folder with `AGENTS.md`). They work from any shell:
+on Windows the scripts import the Visual Studio developer environment themselves.
 
 ## Build
 
@@ -159,8 +159,8 @@ costs.
 | Workflow | When | Command |
 |----------|------|---------|
 | `linux.yml` (GCC Debug) | every push to `main`, every pull request (not documentation-only ones) | `build.py` with ccache and `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`, then `test.py --no-build` with `MP_GPU_TESTS=require` (GPU suites on lavapipe) |
-| `windows.yml` (MSVC Debug) | by hand | `build.py`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
-| `macos.yml` (Apple Clang Debug) | by hand | `build.py --keep-going`, then `test.py --no-build --no-format`, reported but not failing the job |
+| `windows.yml` (MSVC Debug) | weekly, by hand | `build.py`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
+| `macos.yml` (Apple Clang Debug) | weekly, by hand | `build.py --keep-going`, then `test.py --no-build --no-format`, reported but not failing the job |
 
 ```sh
 gh workflow run windows.yml --ref feature/<topic>    # start one by hand (or macos.yml, linux.yml)

@@ -29,7 +29,7 @@ editor.
 ## 2. Repository layout
 
 ```
-J:/MyGameEngine/                      repository root (git); `origin` = GitHub (private), `local` = Remote/Melaphyre.git (bare backup, ignored)
+Melaphyre/                            repository root (git); `origin` = GitHub (public), `local` = Remote/Melaphyre.git (bare backup, ignored)
 ├─ GameEngineDoc.md                   the user's requirements
 ├─ AGENTS.md, CLAUDE.md               agent/developer guidelines
 ├─ README.md, LICENSE                 overview; the engine's licence (MIT)
@@ -37,7 +37,7 @@ J:/MyGameEngine/                      repository root (git); `origin` = GitHub (
 ├─ CMakeLists.txt, CMakePresets.json  build entry points
 ├─ cmake/                             CMake helper modules (warnings, shaders, dotnet, resources)
 ├─ Scripts/                           build.py, test.py, format.py (cross-platform helpers)
-├─ .github/workflows/                 CI: linux.yml (every push/PR), windows.yml, macos.yml (by hand)
+├─ .github/workflows/                 CI: linux.yml (every push/PR), windows.yml, macos.yml (weekly, by hand)
 ├─ Docs/                              GettingStarted.md, Architecture.md, Roadmap.md, CI.md, ScriptingAPI.md,
 │                                     EditorCommands.md, Design/
 ├─ Melaphyre/                         core engine — static library `Melaphyre`

@@ -1,12 +1,13 @@
 # macOS CI (Docs/CI.md): Apple Clang (Debug). The macOS code paths had never been compiled before this
 # job, so it configures and compiles everything it can (--keep-going: every compile error in one run),
-# then runs Scripts/test.py and reports the results without failing the job on them. macOS minutes are
-# billed at ten times the Linux rate: it runs only when started by hand (Actions > macOS > Run
-# workflow; Docs/CI.md "Cost" shows how to add a schedule).
+# then runs Scripts/test.py and reports the results without failing the job on them. It runs weekly and
+# when started by hand (Actions > macOS > Run workflow), not on every push while macOS is unsupported.
 name: macOS
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays, 06:00 UTC
 
 permissions:
   contents: read

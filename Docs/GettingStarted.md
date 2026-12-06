@@ -45,9 +45,10 @@ sudo apt-get install g++ cmake ninja-build python3 pkg-config \
 
 ### macOS
 
-Not supported yet: the macOS build has never been verified, and the weekly macOS CI job (see
-[CI.md](CI.md)) exists to find what is missing. If you try it, you need Xcode's command-line tools,
-CMake, Ninja, Python 3 and the LunarG Vulkan SDK.
+macOS 13 or newer builds and passes the test suites in CI on every change (see [CI.md](CI.md)), but
+rendering through MoltenVK and the editor's window on a Mac display have not been tried by a person
+yet: reports are welcome. You need Xcode's command-line tools, CMake, Ninja, Python 3 and the LunarG
+Vulkan SDK (for its `dxc` and the Vulkan loader with MoltenVK).
 
 ## 2. Get the code and build it
 

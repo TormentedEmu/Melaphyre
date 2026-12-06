@@ -141,6 +141,12 @@ namespace Melaphyre {
 		void EndMergeSession(const std::string& key);
 		// Selects entities (replacing the selection), or clears it.
 		void SelectEntities(const std::vector<UUID>& entities, std::string_view mode = "replace");
+		// The "2D Object" and "UI" create menus of the main menu and the Hierarchy. UI elements go under
+		// `parent` when it is a canvas or a UI element, else into the scene's first canvas (ui.create).
+		void DrawCreateUIMenus(UUID parent);
+		// The ui.create parameters of those menus: the element is selected; `parent` is passed on only when
+		// it can hold UI.
+		Json MakeCreateUIParams(std::string_view kind, UUID parent) const;
 		void SelectAssets(const std::vector<UUID>& assets);
 
 		// Changes when the active scene object changes (Play/Stop, scene open): drag payloads from another

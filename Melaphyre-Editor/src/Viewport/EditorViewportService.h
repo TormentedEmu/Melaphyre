@@ -77,7 +77,9 @@ namespace Melaphyre {
 		Result<void> SetSceneCamera(const SceneCameraState& camera) override;
 		Result<void> FrameEntities(std::span<const UUID> entities, bool animate) override;
 		const SceneViewOptions& GetSceneViewOptions() const override { return m_SceneOptions; }
-		void SetSceneViewOptions(const SceneViewOptions& options) override { m_SceneOptions = options; }
+		// Turning Mode2D on remembers the camera's angle and projection and looks down -Z orthographically;
+		// turning it off restores them.
+		void SetSceneViewOptions(const SceneViewOptions& options) override;
 		const GameViewResolution& GetGameResolution() const override { return m_GameResolution; }
 		void SetGameResolution(const GameViewResolution& resolution) override;
 		Result<std::optional<UUID>> Pick(ViewportKind view, const glm::vec2& pixel) override;
@@ -89,6 +91,8 @@ namespace Melaphyre {
 		static SceneRendererOptions MakeGameOptions(const ViewportFrame& frame);
 		// Selected cameras' frustums and lights' ranges (Unity draws them for the selection only).
 		void AddSelectionGizmos(Scene& scene, SceneRenderer& renderer) const;
+		// The canvases' screens and the selected UI elements' rects where the Scene view draws the canvases.
+		void AddUIGizmos(Scene& scene, SceneRenderer& renderer) const;
 		bool RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame);
 		bool RenderGame(SceneRenderer& renderer, glm::uvec2 size, const ViewportFrame& frame);
 		SceneRenderer* EnsureRenderer(Scope<SceneRenderer>& renderer, const char* name);
@@ -96,6 +100,8 @@ namespace Melaphyre {
 		EditorContext& m_Editor;
 		EditorCamera m_Camera;
 		SceneViewOptions m_SceneOptions;
+		// The 3D view's camera while the 2D mode is on.
+		std::optional<SceneCameraState> m_Camera3D;
 		GameViewResolution m_GameResolution;
 		Scope<SceneRenderer> m_SceneView;
 		Scope<SceneRenderer> m_GameView;

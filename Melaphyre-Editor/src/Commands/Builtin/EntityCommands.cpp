@@ -21,7 +21,7 @@ namespace Melaphyre::BuiltinCommands {
 	namespace {
 
 		constexpr std::string_view PresetNames[] = { "Empty", "Cube", "Sphere", "Capsule", "Cylinder", "Plane", "Quad", "Cone", "Torus", "Camera", "DirectionalLight",
-			"PointLight", "SpotLight", "SkyLight", "AudioSource", "AudioListener", "TextScreen", "TextWorld", "PostProcess" };
+			"PointLight", "SpotLight", "SkyLight", "AudioSource", "AudioListener", "TextScreen", "TextWorld", "PostProcess", "Sprite" };
 
 		std::string DefaultName(std::string_view preset)
 		{
@@ -96,6 +96,8 @@ namespace Melaphyre::BuiltinCommands {
 			}
 			else if (preset == "PostProcess")
 				entity.AddComponent<PostProcessComponent>();
+			else if (preset == "Sprite")
+				entity.AddComponent<SpriteRendererComponent>().Sprite = BuiltinAssets::Square;
 		}
 
 		Expected<glm::vec3> ReadVector(const Json& json, std::string_view name)
@@ -317,7 +319,7 @@ namespace Melaphyre::BuiltinCommands {
 			presets.emplace_back(preset);
 
 		CommandBuilder(registry, "entity.create", "Create entity")
-			.Summary("Creates an entity: empty, a primitive (Cube, Sphere, ...) or a preset (Camera, PointLight, TextScreen, ...), optionally with component values.")
+			.Summary("Creates an entity: empty, a primitive (Cube, Sphere, ...) or a preset (Camera, PointLight, TextScreen, Sprite, ...), optionally with component values.")
 			.Description(
 				"Primitives get a MeshRenderer with the built-in mesh and a collider (Cube: BoxCollider, Sphere: SphereCollider, Capsule/Cylinder: CapsuleCollider, others: MeshCollider). "
 				"`components` adds components or updates the preset's ones: `{\"Light\": {\"Intensity\": 3}, \"Rigidbody\": {}}` (component.list shows the fields). "

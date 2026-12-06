@@ -595,3 +595,5 @@ changes.
 - **clang-format aligns consecutive trailing comments into one column**: a long line next to short ones pushes
   the short lines' comments far right (and a second `--fix` may still move them). Put such comments on their
   own line above the member.
+- **ImGui 1.92.8 swapped `ImDrawList::AddRect`'s last two parameters**: it is `(min, max, colour, rounding,
+  thickness, flags)` now, and the old order with a flags argument is a deleted overload (C2280).

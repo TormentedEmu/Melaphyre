@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Inspector/FieldDrawer.h"
+#include "Inspector/RectTransformDrawer.h"
 #include "Panels/EditorPanel.h"
 
 #include "Commands/Json.h"
@@ -42,6 +43,8 @@ namespace Melaphyre {
 		// "AddComponent", "Transform/Translation", "Scripts/0/speed", "Material/Roughness",
 		// "Import/MaxSize", "Import/Apply", "Import/Revert"; nullopt when it was not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetRowRect(std::string_view path) const;
+		// The RectTransform card's drawer (tests: its rows and preset grid).
+		const RectTransformDrawer& GetRectTransformDrawer() const { return m_RectTransform; }
 	protected:
 		void OnDraw() override;
 		// Hidden or closed: a held-back material edit is sent and the drags' merge sessions end.
@@ -86,6 +89,7 @@ namespace Melaphyre {
 		};
 	private:
 		FieldDrawer m_Fields;
+		RectTransformDrawer m_RectTransform;
 		bool m_Locked = false;
 		std::vector<UUID> m_LockedEntities;
 		bool m_DebugMode = false;

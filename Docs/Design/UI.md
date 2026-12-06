@@ -404,17 +404,25 @@ Events are collected while processing and dispatched afterwards, in order, to th
 
 ## 12. Editor
 
-- Inspector: a RectTransform drawer (anchor preset grid with Shift = also pivot, Alt = also position;
-  Pos X/Y + Width/Height, or Left/Top/Right/Bottom for stretched axes; anchors, pivot, rotation,
-  scale; "driven by" notes for canvas roots, layout children and slider parts); every other
-  component through the generic drawers; the Transform card is hidden for UI elements.
-- Commands: `ui.create` (Canvas, Panel, Image, Text, Button, Toggle, Slider, ScrollView; creates a
-  canvas when none exists), `ui.setAnchors` (preset or values, optionally keeping the rect in place),
-  `ui.layout` (resolved rects at a resolution, for agents). All undoable through the CommandRegistry.
-- Hierarchy: "UI ▸ ..." and "2D Object ▸ Sprite" menus.
-- Scene view: canvases drawn in world space (§9) with element outlines for the selection; a "2D" toggle
-  (orthographic, looking down −Z, rotation locked, drags pan); clicks pick UI elements and sprites on
-  the CPU before the GPU ID buffer.
+- Inspector (`Inspector/RectTransformDrawer`, maths in `Panels/Models/RectTransformModel`): the anchor
+  preset grid (Shift = also the pivot, Alt = also the position), Pos X/Y + Width/Height per axis, or
+  Left/Top/Right/Bottom when every target stretches along it, Anchor Min/Max and Pivot (changed keeping
+  the rect), Rotation and Scale; values that depend on the parent are read at the Game view's
+  resolution; position and size are read-only for children of layout groups. Every other UI component
+  uses the generic drawers; the Transform card is hidden when every target is a UI element.
+- Commands: `ui.create` (Canvas, Panel, Image, Text, Button, Toggle, Slider, ScrollView; without a
+  parent the scene's first canvas, created when there is none), `ui.setAnchors` (a preset with
+  `setPivot`/`setPosition`, or anchors and pivot, one axis or both, keeping the rect unless `keepRect`
+  is false), `ui.setRect` (x, y, width, height, left, top, right, bottom), `ui.layout` (canvas scales
+  and element rects at the Game view's or a given resolution). All but `ui.layout` are undoable; every
+  Inspector edit goes through them or `component.setField`. `entity.create` has a `Sprite` preset.
+- Menus (main Entity menu and Hierarchy): "2D Object ▸ Sprite" and "UI ▸ Canvas, Panel, Image, Text,
+  Button, Toggle, Slider, Scroll View", plus the canvas-less screen and world text.
+- Scene view: canvases drawn in world space (§9) at the Game view's resolution, with each canvas's
+  screen outlined and the selected elements' rects in blue (`ui` option); a "2D" toggle (`mode2D`:
+  orthographic, looking down −Z, every drag pans, the orientation gizmo hidden; turning it off gives the
+  3D angle and projection back). Picking in the Scene view still uses the GPU ID buffer, which sprites
+  and UI quads do not write: select them in the Hierarchy (Roadmap, Known gaps).
 - Game view: the SceneRenderer lays out canvases at the Game view's resolution in every mode, so it
   shows screen UI correctly outside Play too.
 

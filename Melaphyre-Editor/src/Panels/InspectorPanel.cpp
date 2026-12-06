@@ -25,6 +25,7 @@
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scripting/ScriptDefinitionCache.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
+#include "Melaphyre/UI/UIComponents.h"
 
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
@@ -99,6 +100,14 @@ namespace Melaphyre {
 				return Icons::Script;
 			if (name == "TextRenderer")
 				return Icons::Text;
+			if (name == "RectTransform")
+				return Icons::Transform;
+			if (name == "SpriteRenderer" || name == "Image")
+				return Icons::Sprite;
+			if (name == "Canvas" || name.ends_with("LayoutGroup") || name == "LayoutElement" || name == "RectMask")
+				return Icons::Layout;
+			if (name == "Button" || name == "Toggle" || name == "Slider" || name == "ScrollRect")
+				return Icons::Sliders;
 			if (name == "Rigidbody" || name.ends_with("Collider") || name == "CharacterController")
 				return Icons::Physics;
 			return Icons::Component;
@@ -154,7 +163,7 @@ namespace Melaphyre {
 	}
 
 	InspectorPanel::InspectorPanel(EditorUI& ui)
-		: EditorPanel(ui, "Inspector", "Inspector", Icons::Inspector), m_Fields(ui)
+		: EditorPanel(ui, "Inspector", "Inspector", Icons::Inspector), m_Fields(ui), m_RectTransform(ui, m_Fields)
 	{
 	}
 
@@ -269,9 +278,11 @@ namespace Melaphyre {
 		DrawHeader(entities);
 
 		const entt::registry& registry = scene.GetRegistry();
+		// UI elements are placed by their RectTransform; their Transform does nothing (Unity shows only the former).
+		const bool uiElements = std::all_of(entities.begin(), entities.end(), [&](const Entity& entity) { return registry.all_of<RectTransformComponent>(entity.GetHandle()); });
 		for (const ComponentInfo* info : ComponentRegistry::GetAll())
 		{
-			if (IsStructural(*info) || info->Name == "WorldTransform")
+			if (IsStructural(*info) || info->Name == "WorldTransform" || (uiElements && info->Name == "Transform"))
 				continue;
 			if (info->HasFlag(ComponentFlags::Hidden) && !m_DebugMode)
 				continue;
@@ -282,6 +293,12 @@ namespace Melaphyre {
 			{
 				if (entities.size() == 1)
 					DrawScripts(entities.front());
+				continue;
+			}
+			if (info->Name == "RectTransform" && !m_DebugMode)
+			{
+				if (ComponentHeader(*info, entities, ComponentIcon(info->Name)))
+					m_RectTransform.Draw(*info, entities);
 				continue;
 			}
 			DrawComponent(*info, entities);

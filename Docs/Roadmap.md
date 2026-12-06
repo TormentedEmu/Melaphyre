@@ -171,6 +171,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   component methods through reflection (screen rectangles, canvas scale and size, `WithoutNotify` setters,
   scroll positions) and `Screen.fullScreen`; Lua tests, C++ reflection tests and FeatureTest coverage.
 
+- 2026-12-06 — UI in the editor (`feature/ui`): the Inspector's RectTransform card (Unity's anchor preset
+  grid with Shift/Alt, position and size or edge distances per axis, anchors and pivot that keep the
+  rect), `ui.create`, `ui.setAnchors`, `ui.setRect` and `ui.layout`, an `entity.create` Sprite preset,
+  "2D Object" and "UI" create menus, and the Scene view drawing canvases at the Game view's resolution
+  with their outlines and a 2D mode; command, model and UI harness tests.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -335,6 +341,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   group; scroll views clamp (no elastic movement) and do not scroll to reveal the focused element; one
   pointer (no multi-touch); the pointer counts only after the mouse moved or clicked; arrows along a
   focused slider always change its value.
+- UI editing: Scene view clicks do not pick sprites or UI elements (the GPU ID buffer has only meshes and
+  icons; select them in the Hierarchy), and there is no rect tool (handles that move and size UI elements
+  in the Scene view): the Inspector and `ui.setRect` do that.
 - UI scripting: C# plugins reach the UI components' fields and methods through `ComponentProxy` only (no
   managed `UI` class: focus, listeners and the factories are Lua-only); listeners belong to their element,
   not to the behaviour that added them (a listener whose closure uses a destroyed entity fails once and is

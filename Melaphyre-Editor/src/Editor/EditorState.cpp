@@ -104,6 +104,8 @@ namespace Melaphyre {
 		out << YAML::Key << "LightGizmos" << YAML::Value << SceneOptions.LightGizmos;
 		out << YAML::Key << "Gizmos" << YAML::Value << SceneOptions.Gizmos;
 		out << YAML::Key << "CameraPreview" << YAML::Value << SceneOptions.CameraPreview;
+		out << YAML::Key << "UI" << YAML::Value << SceneOptions.UI;
+		out << YAML::Key << "Mode2D" << YAML::Value << SceneOptions.Mode2D;
 		out << YAML::EndMap;
 		out << YAML::Key << "GameView" << YAML::Value << YAML::BeginMap;
 		out << YAML::Key << "Aspect" << YAML::Value << static_cast<int>(GameResolution.Aspect);
@@ -190,6 +192,8 @@ namespace Melaphyre {
 				Read(scene, "LightGizmos", state.SceneOptions.LightGizmos, warnings);
 				Read(scene, "Gizmos", state.SceneOptions.Gizmos, warnings);
 				Read(scene, "CameraPreview", state.SceneOptions.CameraPreview, warnings);
+				Read(scene, "UI", state.SceneOptions.UI, warnings);
+				Read(scene, "Mode2D", state.SceneOptions.Mode2D, warnings);
 			}
 			if (const YAML::Node game = root["GameView"]; game && game.IsMap())
 			{

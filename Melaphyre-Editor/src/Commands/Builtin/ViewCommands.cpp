@@ -52,7 +52,9 @@ namespace Melaphyre::BuiltinCommands {
 				{ "cameraFrustums", options.CameraFrustums },
 				{ "lightGizmos", options.LightGizmos },
 				{ "gizmos", options.Gizmos },
-				{ "cameraPreview", options.CameraPreview } };
+				{ "cameraPreview", options.CameraPreview },
+				{ "ui", options.UI },
+				{ "mode2D", options.Mode2D } };
 		}
 
 		Schema OptionsSchema()
@@ -65,7 +67,9 @@ namespace Melaphyre::BuiltinCommands {
 				.Required("cameraFrustums", Schema::Boolean())
 				.Required("lightGizmos", Schema::Boolean())
 				.Required("gizmos", Schema::Boolean())
-				.Required("cameraPreview", Schema::Boolean());
+				.Required("cameraPreview", Schema::Boolean())
+				.Required("ui", Schema::Boolean())
+				.Required("mode2D", Schema::Boolean());
 		}
 
 		std::optional<CommandError> ReadVector(const Json& params, std::string_view key, glm::vec3& target)
@@ -239,8 +243,10 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "view.setOptions", "Set Scene view options")
-			.Summary("Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview); returns them all.")
-			.Description("Call it without parameters to read the options. They also apply to Scene view screenshots with `overlays: true`. Camera frustums and light gizmos are drawn for the selected entities, like in Unity.")
+			.Summary("Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all.")
+			.Description("Call it without parameters to read the options. They also apply to Scene view screenshots with `overlays: true`. Camera frustums and light gizmos are drawn for the selected entities, like in Unity. "
+						 "`ui` shows the canvases in the scene (centred on the origin at 0.01 units per pixel, laid out at the Game view's resolution) with their bounds and the selected elements' rects. "
+						 "`mode2D` turns the camera to look down -Z orthographically (2D games and UI); dragging then pans, and turning it off restores the 3D view's angle and projection.")
 			.Params(Schema::Object()
 					.Property("shading", Schema::Enum(GetSceneShadingNames()))
 					.Property("grid", Schema::Boolean())
@@ -249,7 +255,9 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("cameraFrustums", Schema::Boolean())
 					.Property("lightGizmos", Schema::Boolean())
 					.Property("gizmos", Schema::Boolean())
-					.Property("cameraPreview", Schema::Boolean()))
+					.Property("cameraPreview", Schema::Boolean())
+					.Property("ui", Schema::Boolean())
+					.Property("mode2D", Schema::Boolean()))
 			.Result(Schema::Object().Required("options", OptionsSchema()))
 			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport)
 			.Errors({ ErrorCode::ViewUnavailable })
@@ -261,7 +269,7 @@ namespace Melaphyre::BuiltinCommands {
 			if (params.contains("shading"))
 				options.Shading = SceneShadingFromName(context.GetString("shading")).value_or(options.Shading);
 			const std::pair<std::string_view, bool*> toggles[] = { { "grid", &options.Grid }, { "icons", &options.Icons }, { "colliders", &options.Colliders }, { "cameraFrustums", &options.CameraFrustums },
-				{ "lightGizmos", &options.LightGizmos }, { "gizmos", &options.Gizmos }, { "cameraPreview", &options.CameraPreview } };
+				{ "lightGizmos", &options.LightGizmos }, { "gizmos", &options.Gizmos }, { "cameraPreview", &options.CameraPreview }, { "ui", &options.UI }, { "mode2D", &options.Mode2D } };
 			for (const auto& [key, target] : toggles)
 			{
 				if (params.contains(key))

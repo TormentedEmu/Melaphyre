@@ -891,7 +891,7 @@ Root:
 | File | New Scene (Ctrl+N), Open Scene… (Ctrl+O), Open Recent ▸, Save (Ctrl+S), Save As… (Ctrl+Shift+S), New Project…, Open Project…, Recent Projects ▸, Build Settings… (Ctrl+Shift+B), Build And Run (Ctrl+B), Exit (Alt+F4; Cmd+Q on macOS) |
 | Edit | Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z), Undo History, Cut/Copy/Paste (Ctrl+X/C/V), Duplicate (Ctrl+D), Rename (F2), Delete (Delete), Select All (Ctrl+A), Deselect All (Ctrl+Shift+D), Find (Ctrl+F), Frame Selected (F), Lock View to Selected (Shift+F), Play (Ctrl+P), Pause (Ctrl+Shift+P), Step (Ctrl+Alt+P), Project Settings…, Preferences… (Ctrl+,) |
 | Assets | Create ▸ (Folder, Scene, Material, Lua Script), Show in Explorer/Finder/File Manager, Open, Rename, Duplicate, Delete, Import New Asset…, Refresh (Ctrl+R), Reimport, Reimport All |
-| Entity | Create Empty (Ctrl+Shift+N), Create Empty Child (Alt+Shift+N), 3D Object ▸, Light ▸, Camera, Audio ▸, UI ▸ Text (Screen) / Text (World), Effects ▸ Post-processing, Move To View (Ctrl+Alt+F), Align With View (Ctrl+Shift+F), Align View to Selected, Toggle Active State (Alt+Shift+A), Create Prefab, Unpack Prefab |
+| Entity | Create Empty (Ctrl+Shift+N), Create Empty Child (Alt+Shift+N), 3D Object ▸, Light ▸, Camera, Audio ▸, 2D Object ▸ Sprite, UI ▸ Canvas / Panel / Image / Text / Button / Toggle / Slider / Scroll View / Text (Screen, no canvas) / Text (World), Effects ▸ Post-processing, Move To View (Ctrl+Alt+F), Align With View (Ctrl+Shift+F), Align View to Selected, Toggle Active State (Alt+Shift+A), Create Prefab, Unpack Prefab |
 | Component | Add… (Ctrl+Shift+A), then one submenu per category from `ComponentInfo::Category` |
 | Window | General ▸ Scene (Ctrl+1), Game (Ctrl+2), Inspector (Ctrl+3), Hierarchy (Ctrl+4), Project (Ctrl+5), Console (Ctrl+Shift+C), Undo History; Rendering ▸ Lighting; Poly Haven HDRIs; Layouts ▸ presets, Save Layout…, Delete Layout ▸, Reset to Default |
 | Help | About Melaphyre, Keyboard Shortcuts, Scripting API (opens `Docs/ScriptingAPI.md`), Editor Commands (opens `Docs/EditorCommands.md`) |
@@ -989,7 +989,7 @@ range source submitted (imgui.h clipper comments) **[V]**.
 | Delete (Cmd+Backspace on macOS) | `entity.destroy` on selection roots |
 | Ctrl+D, Ctrl+C/X/V | `entity.duplicate`, `entity.copy`, copy then destroy, `entity.paste` under the selected entity's parent |
 | ←/→ on a row | collapse/expand (`ImGuiTreeNodeFlags_NavLeftJumpsToParent`) |
-| Right-click | context menu (select first): Create Empty, 3D Object ▸ (Cube, Sphere, Capsule, Cylinder, Plane, Quad, Cone, Torus), Light ▸ (Directional, Point, Spot, Sky Light), Camera, Audio ▸ (Audio Source, Audio Listener), UI ▸ Text (Screen), Text (World), Effects ▸ Post-processing; Rename, Duplicate, Delete; Create Prefab…, Unpack Prefab, Select Prefab Asset; Copy/Paste; Frame |
+| Right-click | context menu (select first): Create Empty, 3D Object ▸ (Cube, Sphere, Capsule, Cylinder, Plane, Quad, Cone, Torus), Light ▸ (Directional, Point, Spot, Sky Light), Camera, Audio ▸ (Audio Source, Audio Listener), 2D Object ▸ Sprite, UI ▸ (Canvas, Panel, Image, Text, Button, Toggle, Slider, Scroll View; screen and world text), Effects ▸ Post-processing; Rename, Duplicate, Delete; Create Prefab…, Unpack Prefab, Select Prefab Asset; Copy/Paste; Frame |
 
 Creating from the menu calls `entity.create { preset, parent: <selected or none>, position: <scene
 camera pivot> }` and selects the result; Unity places new objects at the Scene view pivot.

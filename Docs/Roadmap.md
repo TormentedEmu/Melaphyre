@@ -129,14 +129,14 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   too small to show anything and Undo History too narrow for its title; they now open at a default size
   per panel, cascaded from the centre so each title bar stays in view, keep a minimum size, and the
   layout ini remembers where the user moves them. Inspector vector fields cut values at the default
-  width (-38.000 showed as "-38.00("); when the value column is too narrow, a vector's numbers now take a
+  width (-38.000 showed as "-38.00"); when the value column is too narrow, a vector's numbers now take a
   line of their own under the label, so -1234.567 shows whole. `melaphyre start --gui` no longer says it
   started a headless editor. Scene and prefab files end with an `EntityCount` (`FileVersion: 2`): a file
   cut short at a line end used to load as a smaller scene and is now an error naming the file;
   version 1 files (the sample projects' scenes among them, left as they are) still load, with one note
   per file. Added `LICENSE` (MIT), `THIRD-PARTY-NOTICES.md`, `Docs/GettingStarted.md`, a new README,
   GitHub Actions workflows for Linux (every push and pull request; GPU suites on lavapipe, ccache),
-  Windows and macOS (by hand and weekly), `Docs/CI.md`, and `Scripts/build.py --keep-going`.
+  Windows and macOS (by hand), `Docs/CI.md`, and `Scripts/build.py --keep-going`.
 
 ## Known gaps
 
@@ -152,7 +152,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   interop; Ubuntu does not package dxc), ARM64, and distributions other than Ubuntu. Exported games
   link the build machine's glibc and libstdc++ dynamically (no portable runtime bundle).
 - macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
-  build and test them on macOS before declaring it supported. The weekly macOS workflow compiles them.
+  build and test them on macOS before declaring it supported. The macOS workflow (run by hand) compiles them.
 - CI: the workflows (`Docs/CI.md`) were only validated locally (YAML, shell syntax, pinned downloads);
   their first GitHub runs are still to show durations and runner-specific problems (Ubuntu 24.04's
   GCC 13 and older validation layers on lavapipe, the .NET 10 `nethost.dll` path on Windows, the

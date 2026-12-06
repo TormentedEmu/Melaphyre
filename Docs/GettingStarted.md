@@ -45,7 +45,7 @@ sudo apt-get install g++ cmake ninja-build python3 pkg-config \
 
 ### macOS
 
-Not supported yet: the macOS build has never been verified, and the weekly macOS CI job (see
+Not supported yet: the macOS build has never been verified, and the macOS CI job (run by hand, see
 [CI.md](CI.md)) exists to find what is missing. If you try it, you need Xcode's command-line tools,
 CMake, Ninja, Python 3 and the LunarG Vulkan SDK.
 
@@ -258,7 +258,7 @@ window title, size and other player options are in the **Player** page there.
 
 - [ScriptingAPI.md](ScriptingAPI.md): every Lua function, property and callback, with examples.
 - [Architecture.md](Architecture.md): how the engine is organised, its modules and file formats.
-- [EditorCommands.md](EditorCommands.md): the editor's ~100 commands, which the `melaphyre` CLI, batch
+- [EditorCommands.md](EditorCommands.md): the editor's more than 100 commands, which the `melaphyre` CLI, batch
   files and AI agents (through MCP) use to drive the editor.
 - [Design/](Design/): in-depth designs of the editor, renderer, physics, audio, assets, scripting and
   C# plugins.

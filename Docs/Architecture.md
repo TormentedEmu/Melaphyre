@@ -37,7 +37,7 @@ J:/MyGameEngine/                      repository root (git); `origin` = GitHub (
 ├─ CMakeLists.txt, CMakePresets.json  build entry points
 ├─ cmake/                             CMake helper modules (warnings, shaders, dotnet, resources)
 ├─ Scripts/                           build.py, test.py, format.py (cross-platform helpers)
-├─ .github/workflows/                 CI: linux.yml (every push/PR), windows.yml, macos.yml (by hand, weekly)
+├─ .github/workflows/                 CI: linux.yml (every push/PR), windows.yml, macos.yml (by hand)
 ├─ Docs/                              GettingStarted.md, Architecture.md, Roadmap.md, CI.md, ScriptingAPI.md,
 │                                     EditorCommands.md, Design/
 ├─ Melaphyre/                         core engine — static library `Melaphyre`

@@ -95,8 +95,8 @@ GitHub Actions run the same scripts (`.github/workflows/`; triggers, pins and co
   `MP_GPU_TESTS=require`, ccache) runs on every push to `main` and on every pull request, except
   documentation-only changes.
 - **Windows** (MSVC) and **macOS** (Apple Clang, `build.py --keep-going`, test results reported without
-  failing the job) run by hand (`gh workflow run windows.yml --ref <branch>`) and weekly: their minutes
-  cost 2× and 10× Linux's.
+  failing the job) run only by hand (`gh workflow run windows.yml --ref <branch>`): their minutes
+  cost 2× and 10× Linux's (a schedule is the user's call, `Docs/CI.md` "Cost").
 - A red run reproduces locally with `python Scripts/build.py` / `python Scripts/test.py`. When the
   build or the tests start to need something new (a package, a tool version, a suite, a flag), update
   the workflows and `Docs/CI.md` in the same commit, and keep the dxc and clang-format pins at the

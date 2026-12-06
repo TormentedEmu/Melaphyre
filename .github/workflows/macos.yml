@@ -2,13 +2,11 @@
 # job, so it configures and compiles everything it can (--keep-going: every compile error in one run),
 # then runs Scripts/test.py and reports the results without failing the job on them. macOS minutes are
 # billed at ten times the Linux rate: it runs only when started by hand (Actions > macOS > Run
-# workflow) and once a week.
+# workflow; Docs/CI.md "Cost" shows how to add a schedule).
 name: macOS
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 6 * * 1" # Mondays, 06:00 UTC
 
 permissions:
   contents: read

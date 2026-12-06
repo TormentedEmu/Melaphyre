@@ -7,8 +7,8 @@ same script you run locally. They use only GitHub's own actions (`actions/checko
 | Workflow | Runner | Runs on | What it does | Billing rate |
 |----------|--------|---------|--------------|--------------|
 | **Linux** (`linux.yml`) | `ubuntu-latest`, GCC | every push to `main`, every pull request, or by hand | Debug build, then every suite: unit, C# plugins, GPU (on Mesa's lavapipe, required), smoke tests, FeatureTest and its export, Prismfall's self-test, format check | 1× |
-| **Windows** (`windows.yml`) | `windows-latest`, MSVC | by hand, and Mondays 05:00 UTC | Debug build, then every suite except the format check; the GPU suites report SKIP (no GPU on the runner) | 2× |
-| **macOS** (`macos.yml`) | `macos-latest` (Apple Silicon), Apple Clang | by hand, and Mondays 06:00 UTC | configures and compiles everything it can (`--keep-going`: every compile error in one run), then runs the suites and reports them in the job summary without failing the job | 10× |
+| **Windows** (`windows.yml`) | `windows-latest`, MSVC | by hand | Debug build, then every suite except the format check; the GPU suites report SKIP (no GPU on the runner) | 2× |
+| **macOS** (`macos.yml`) | `macos-latest` (Apple Silicon), Apple Clang | by hand | configures and compiles everything it can (`--keep-going`: every compile error in one run), then runs the suites and reports them in the job summary without failing the job | 10× |
 
 A newer run on the same branch or pull request cancels the one it supersedes. Pushes that change only
 documentation no test reads (Markdown files other than `Docs/EditorCommands.md` and
@@ -51,8 +51,8 @@ test does not lose it. Precompiled headers are switched off there (`CMAKE_DISABL
 so that every file can be cached; each source still includes `mppch.h` first. A warm cache turns the
 build from the longest step into a few minutes.
 
-Windows and macOS keep no cache: GitHub evicts caches that are not used for 7 days, so a weekly job
-would find its cache gone (or about to go) and pay for uploading it every time.
+Windows and macOS keep no cache: they run rarely, and GitHub evicts caches that are not used for 7
+days, so each run would pay for uploading a cache that the next run no longer finds.
 
 ## Cost
 
@@ -63,12 +63,21 @@ figures for the standard hosted runners (2 to 4 cores; the first runs will show 
 | Workflow | Duration per run | Counted minutes per run | Per month |
 |----------|------------------|-------------------------|-----------|
 | Linux | 20–30 min (40–50 with a cold cache) | 20–50 | depends on pushes and pull requests: about 25 per push |
-| Windows | 60–90 min | 120–180 | about 4 scheduled runs: 500–800 |
-| macOS | 35–60 min | 350–600 | about 4 scheduled runs: 1,400–2,400 |
+| Windows | 60–90 min | 120–180 | only the runs started by hand (weekly would be 500–800) |
+| macOS | 35–60 min | 350–600 | only the runs started by hand (weekly would be 1,400–2,400) |
 
-The weekly macOS run alone can use most of a Free plan's minutes. To spend less, run it monthly
-(`cron: "0 6 1 * *"` in `macos.yml`) or only by hand (delete its `schedule:` block). Every job has a
-timeout (Linux 120, Windows 150, macOS 90 minutes), so a hung run cannot burn more than that. See
+That is why Windows and macOS run only when started by hand: a weekly macOS run alone would use most
+of a Free plan's minutes. To run one on a schedule anyway, add a `schedule:` trigger under `on:` in
+its workflow, for example monthly (`cron: "0 6 1 * *"`) or weekly on Mondays (`cron: "0 6 * * 1"`):
+
+```yaml
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 1 * *" # the 1st of every month, 06:00 UTC
+```
+
+Every job has a timeout (Linux 120, Windows 150, macOS 90 minutes), so a hung run cannot burn more than that. See
 GitHub's page *About billing for GitHub Actions* for the current rates.
 
 ## When a run fails

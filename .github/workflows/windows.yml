@@ -1,12 +1,11 @@
 # Windows CI (Docs/CI.md): builds Melaphyre with MSVC (Debug) and runs Scripts/test.py. Windows minutes
 # are billed at twice the Linux rate, so it runs only when started by hand (Actions > Windows > Run
-# workflow) and once a week. The hosted runners have no GPU: the GPU suites report SKIP.
+# workflow; Docs/CI.md "Cost" shows how to add a schedule). The hosted runners have no GPU: the GPU
+# suites report SKIP.
 name: Windows
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 5 * * 1" # Mondays, 05:00 UTC
 
 permissions:
   contents: read

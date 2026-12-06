@@ -40,6 +40,16 @@ libraries and `Resources/` (fonts, HDRIs), so keep these notices with a game you
 | [Font Awesome Free](https://github.com/FortAwesome/Font-Awesome) (solid icon font, editor only) | SIL Open Font License 1.1 (font) | `Melaphyre-Editor/Resources/Fonts/FontAwesome/LICENSE.txt` |
 | [Poly Haven](https://polyhaven.com) HDRIs | CC0 1.0 (public domain) | `Melaphyre/Resources/HDRI/README.md`, `Projects/Prismfall/Assets/HDRI/Credits.txt` |
 
+## Sample projects and test data
+
+| Data | Licence | Credits |
+|------|---------|---------|
+| [Khronos glTF sample models](https://github.com/KhronosGroup/glTF-Sample-Assets) in `Melaphyre-Tests/Assets/glTF/` (tests only) | CC-BY 4.0 or CC0 1.0, per model | `Melaphyre-Tests/Assets/README.md` and each model's `LICENSE.md` |
+| `Projects/FeatureTest/Assets/Models/Box.glb` (the Khronos `Box` model; FeatureTest exports contain it) | CC-BY 4.0, © 2017 Cesium | `Projects/FeatureTest/README.md` |
+
+The other sounds, images and models of the sample projects and tests were generated for Melaphyre
+and contain no third-party material.
+
 ## Linked from the system or an SDK (not vendored)
 
 - **.NET hosting library** (`nethost`, from the .NET SDK's host pack, MIT, the .NET Foundation): linked

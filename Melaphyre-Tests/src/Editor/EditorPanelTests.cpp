@@ -209,6 +209,9 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(InspectorModel::GetVectorFieldLayout(3, 210.0f, 0.0f, metrics).OwnLine);
 		CHECK_FALSE(InspectorModel::GetVectorFieldLayout(3, 210.0f, 210.0f, metrics).OwnLine);
 		CHECK(InspectorModel::GetVectorFieldLayout(3, 210.0f, 0.0f, metrics).FieldWidth == doctest::Approx((210.0f - 60.0f - 8.0f) / 3.0f));
+		// Not even when a very narrow Inspector leaves the cell a negative width (an array element then
+		// started a table row in the middle of its array).
+		CHECK_FALSE(InspectorModel::GetVectorFieldLayout(3, -40.0f, 0.0f, metrics).OwnLine);
 
 		// Never narrower than the minimum, also on the first frames (zero-size regions) and for NaN widths.
 		CHECK(InspectorModel::GetVectorFieldLayout(3, 0.0f, 0.0f, metrics).FieldWidth == 20.0f);

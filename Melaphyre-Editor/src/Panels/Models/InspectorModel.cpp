@@ -110,8 +110,10 @@ namespace Melaphyre {
 		};
 		VectorFieldLayout layout;
 		layout.FieldWidth = fieldWidth(valueWidth);
-		// A line of its own only helps when it is wider than the value column.
-		if (layout.FieldWidth < metrics.NumberWidth && lineWidth > valueWidth)
+		// A line of its own only helps when it is wider than the value column. A value that cannot have
+		// one (0: array elements) never takes one, also when a very narrow Inspector leaves its cell a
+		// negative width.
+		if (layout.FieldWidth < metrics.NumberWidth && lineWidth > 0.0f && lineWidth > valueWidth)
 		{
 			layout.OwnLine = true;
 			layout.FieldWidth = fieldWidth(lineWidth);

@@ -159,8 +159,8 @@ costs.
 | Workflow | When | Command |
 |----------|------|---------|
 | `linux.yml` (GCC Debug) | every push to `main`, every pull request (not documentation-only ones) | `build.py` with ccache and `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`, then `test.py --no-build` with `MP_GPU_TESTS=require` (GPU suites on lavapipe) |
-| `windows.yml` (MSVC Debug) | by hand, weekly | `build.py`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
-| `macos.yml` (Apple Clang Debug) | by hand, weekly | `build.py --keep-going`, then `test.py --no-build --no-format`, reported but not failing the job |
+| `windows.yml` (MSVC Debug) | by hand | `build.py`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
+| `macos.yml` (Apple Clang Debug) | by hand | `build.py --keep-going`, then `test.py --no-build --no-format`, reported but not failing the job |
 
 ```sh
 gh workflow run windows.yml --ref feature/<topic>    # start one by hand (or macos.yml, linux.yml)

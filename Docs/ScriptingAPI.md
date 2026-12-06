@@ -43,6 +43,7 @@ function Player:OnCollisionExit(collision) end
 function Player:OnTriggerEnter(other) end           -- the other Entity
 function Player:OnTriggerStay(other) end
 function Player:OnTriggerExit(other) end
+function Player:OnClick() end                       -- UI events of the entity's element (see Game UI)
 
 return Player
 ```
@@ -199,7 +200,9 @@ local world = Camera.ScreenToWorldPoint(Vec3(Screen.width / 2, Screen.height / 2
 - `Screen.width`/`Screen.height` come from the host: the runtime player's window size (in the same
   units as `Input.mousePosition`), the render size in headless runs, the project's player resolution
   in tests. `Screen.cursorVisible` and `Screen.cursorLockMode` (`"None"`, `"Locked"` for mouse
-  look, `"Confined"`) are requests to the host; they last across scene switches.
+  look, `"Confined"`) are requests to the host; they last across scene switches. So does
+  `Screen.fullScreen`: an exported game switches its window, the editor's Game view and headless runs
+  only record the request.
 
 ## Screen text (TextRenderer)
 
@@ -236,6 +239,49 @@ text.text = "Score 1200\nLines 8"
 With `space = "World"` the block hangs at the entity's position with the anchor as its pivot
 (`"Center"` centers it on the entity), `fontSize` is in hundredths of a world unit and `offset` is not
 used.
+
+A `TextRenderer` on an entity with a `RectTransform` is UI text instead: it lays out inside its rect
+on a canvas (next section) and ignores `space`, `anchor` and `offset`.
+
+## Game UI
+
+Menus and HUDs are **canvases** (Docs/Design/UI.md): an entity with a `Canvas` and a `RectTransform`
+lays out its children (each with a `RectTransform`: anchors, pivot, position, size) at the screen's
+size, scaled from a reference resolution, and draws them over the 3D scene in `sortOrder`. Elements:
+`Image` (a sprite or texture; simple, sliced or filled), `TextRenderer` (text in its rect: `alignment`,
+`verticalAlignment`, `wrap`), `Button`, `Toggle`, `Slider`, `ScrollRect`, `RectMask`, the layout groups
+and `LayoutElement`. Build them in the editor or from scripts:
+
+```lua
+local canvas = UI.CreateCanvas()                    -- fills the screen; 1920 x 1080 reference
+local menu = UI.CreatePanel(canvas)
+local play = UI.CreateButton(menu, "Play")
+play:GetComponent("RectTransform").anchoredPosition = Vec2(0, -60)
+local volume = UI.CreateSlider(menu, 0, 1, Audio.masterVolume)
+volume:GetComponent("RectTransform").anchoredPosition = Vec2(0, 60)
+UI.AddListener(play, "Click", function() Scene.Load("Level1") end)
+UI.AddListener(volume, "ValueChanged", function(_, value) Audio.masterVolume = value end)
+UI.focused = play                                   -- keyboard and gamepad navigation start here
+```
+
+- **Events.** Elements send `PointerEnter`, `PointerExit`, `PointerDown`, `PointerUp`, `Click`,
+  `Select`, `Deselect`, `Submit`, `Cancel` and `ValueChanged` (a slider's number, a toggle's boolean, a
+  scroll view's Vec2) to their own behaviours as methods (`function Menu:OnClick() end`,
+  `OnValueChanged(value)`) and to listeners added with `UI.AddListener(entity, event, fn)`
+  (`fn(entity, value)`, removed with `UI.RemoveListener(id)` or with the entity). `OnCancel` also
+  reaches the ancestors, so a panel's script can close the panel on Escape or B. UI callbacks run
+  before `OnUpdate` in the same frame and keep working while `Time.timeScale` is 0.
+- **Input.** The mouse hovers, presses, clicks and drags (sliders, scroll views; the wheel scrolls).
+  The arrow keys, the D-pad and the left stick move the focus between buttons, toggles and sliders (by
+  position, or `navigation = "Explicit"` with `selectOnUp` and friends); Enter, Space or gamepad A
+  submit, Escape or B cancel. `canvas.firstSelected` is focused when navigation starts with nothing
+  focused. `UI.IsPointerOverUI()` tells gameplay code to ignore a click that landed on the UI.
+- Setting `slider.value` or `toggle.isOn` sends `ValueChanged` like a player's change;
+  `slider:SetValueWithoutNotify(v)` and `toggle:SetIsOnWithoutNotify(b)` do not.
+- `rect:GetScreenRect()` and `rect:ContainsScreenPoint(Input.mousePosition)` answer in screen pixels;
+  `canvas:GetScaleFactor()` and `canvas:GetSize()` give the canvas's scale and size right now.
+- Anchors keep elements in place at every resolution and aspect ratio: a health bar anchored to the
+  top-left corner stays there, a menu anchored to the centre stays centred.
 
 ## Materials
 
@@ -920,6 +966,8 @@ The root of a screen-space UI, laid out at the screen's size and scaled from a r
 | `matchWidthOrHeight` | property | `number` | 0 follows the screen's width, 1 its height. Range [0, 1]. |
 | `scaleFactor` | property | `number` | ConstantPixelSize: screen pixels per canvas unit. Range [0.001, 1000]. |
 | `firstSelected` | property | `Entity\|nil` | Focused when keyboard or gamepad navigation starts with nothing focused (empty: the first selectable). |
+| `GetScaleFactor` | method | `Canvas:GetScaleFactor(): number` | Screen pixels per canvas unit at the current screen size, or nil for a nested or inactive canvas. |
+| `GetSize` | method | `Canvas:GetSize(): Vec2` | The canvas's size in canvas units at the current screen size, or nil for a nested or inactive canvas. |
 
 ### RectTransform (component)
 
@@ -934,6 +982,8 @@ Places a UI element in its parent's rect with anchors, a pivot, a position and a
 | `sizeDelta` | property | `Vec2` | The size minus the anchors' size: the size itself when the anchors meet. |
 | `rotation` | property | `number` | Degrees, clockwise, about the pivot. |
 | `scale` | property | `Vec2` | About the pivot; the layout ignores it. |
+| `GetScreenRect` | method | `RectTransform:GetScreenRect(): Vec4` | The element's screen rectangle (x, y, width, height in pixels from the top-left; the bounding box when rotated), or nil when it is not part of an active canvas. |
+| `ContainsScreenPoint` | method | `RectTransform:ContainsScreenPoint(point: Vec2): boolean` | Whether a screen point (pixels, like Input.mousePosition) lies inside the element's rect and its masks. |
 
 ### Image (component)
 
@@ -1002,6 +1052,7 @@ An on/off switch: a click or submit flips IsOn and sends ValueChanged.
 | `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
 | `isOn` | property | `boolean` | Is On (IsOn). |
 | `graphic` | property | `Entity\|nil` | Shown while on (the checkmark). |
+| `SetIsOnWithoutNotify` | method | `Toggle:SetIsOnWithoutNotify(isOn: boolean)` | Turns the toggle on or off without sending ValueChanged. |
 
 ### Slider (component)
 
@@ -1029,6 +1080,7 @@ A value between two limits, set by dragging, clicking or the arrow keys; sends V
 | `direction` | property | `"LeftToRight"\|"RightToLeft"\|"BottomToTop"\|"TopToBottom"` | Direction (Direction). |
 | `fillRect` | property | `Entity\|nil` | Its anchors stretch from the start edge to the value. |
 | `handleRect` | property | `Entity\|nil` | Its anchors sit at the value. |
+| `SetValueWithoutNotify` | method | `Slider:SetValueWithoutNotify(value: number)` | Sets the value (clamped) without sending ValueChanged. |
 
 ### ScrollRect (component)
 
@@ -1043,6 +1095,8 @@ Scrolls its Content inside its Viewport by dragging and the mouse wheel.
 | `inertia` | property | `boolean` | The content keeps moving after a drag, slowing down. |
 | `decelerationRate` | property | `number` | Share of the speed kept per second. Range [0, 1]. |
 | `scrollSensitivity` | property | `number` | Wheel notches times 40 canvas units. Range [-100, 100]. |
+| `GetNormalizedPosition` | method | `ScrollRect:GetNormalizedPosition(): Vec2` | Where the content is scrolled to: (0, 0) at the left and top, (1, 1) at the right and bottom. |
+| `SetNormalizedPosition` | method | `ScrollRect:SetNormalizedPosition(position: Vec2)` | Scrolls the content to a normalized position (0 to 1 per axis; clamped). |
 
 ### HorizontalLayoutGroup (component)
 
@@ -1206,8 +1260,29 @@ The view the game draws into (the window, or the editor's Game view) and the mou
 |--------|------|-------------------|-------------|
 | `width` | property (read-only) | `integer` | Width of the view in pixels (0 while it has no area, for example when minimized). |
 | `height` | property (read-only) | `integer` | Height of the view in pixels. |
+| `fullScreen` | property | `boolean` | Whether the game's window covers the screen (borderless). Setting it switches the window of an exported game; the editor's Game view and headless runs only record it. |
 | `cursorVisible` | property | `boolean` | Whether the mouse cursor is shown over the view (Unity's Cursor.visible). |
 | `cursorLockMode` | property | `"None"\|"Locked"\|"Confined"` | None: the cursor moves freely; Locked: it stays at the centre and Input.mouseDelta keeps reporting movement (mouse look); Confined: it cannot leave the view. |
+
+### UI (namespace)
+
+The running scene's game UI: keyboard and gamepad focus, the element under the pointer, event listeners and the standard elements. Elements also send their events to their own behaviours as methods: OnClick(), OnValueChanged(value), OnSelect(), OnDeselect(), OnSubmit(), OnCancel() (also sent to the ancestors), OnPointerEnter(), OnPointerExit(), OnPointerDown(), OnPointerUp().
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `focused` | property | `Entity\|nil` | The Button, Toggle or Slider with the keyboard and gamepad focus, or nil. Setting it moves the focus (nil clears it); OnSelect and OnDeselect follow at the next frame. |
+| `hovered` | property (read-only) | `Entity\|nil` | The element under the mouse pointer: the Button, Toggle, Slider or scroll view the pointer is over (also over one of its children), else the Image with raycastTarget it is over; nil over nothing. |
+| `IsPointerOverUI` | function | `UI.IsPointerOverUI(): boolean` | Whether the mouse pointer is over an element that takes pointer input (Images with raycastTarget, Buttons, Toggles, Sliders, scroll views): gameplay clicks there should be ignored. |
+| `AddListener` | function | `UI.AddListener(entity: Entity, event: "PointerEnter"\|"PointerExit"\|"PointerDown"\|"PointerUp"\|"Click"\|"Select"\|"Deselect"\|"Submit"\|"Cancel"\|"ValueChanged", listener: fun(entity: Entity, value: any)): integer` | Calls listener(entity, value) whenever the element sends the event (value: the slider's number, the toggle's boolean or the scroll view's Vec2 for ValueChanged; nil otherwise). Returns an id for RemoveListener. A listener that raises an error is logged and removed; listeners go away with their entity. |
+| `RemoveListener` | function | `UI.RemoveListener(id: integer): boolean` | Removes a listener added with AddListener; false when there is none with that id. |
+| `CreateCanvas` | function | `UI.CreateCanvas(sortOrder?: integer): Entity` | Creates a screen-space canvas that fills the screen (reference resolution 1920 x 1080, scaled with the screen size); canvases with a higher sortOrder draw on top. |
+| `CreatePanel` | function | `UI.CreatePanel(parent: Entity): Entity` | Creates a panel (a rounded dark background) that fills parent, a canvas or UI element. |
+| `CreateImage` | function | `UI.CreateImage(parent: Entity, sprite?: Asset\|string): Entity` | Creates a 100 x 100 image centred in parent showing sprite (a white rectangle without one). |
+| `CreateText` | function | `UI.CreateText(parent: Entity, text?: string): Entity` | Creates a 400 x 80 centred text element. |
+| `CreateButton` | function | `UI.CreateButton(parent: Entity, text?: string): Entity` | Creates a 320 x 72 button with a label child ("Label"). Its OnClick and "Click" listeners run when it is clicked or submitted. |
+| `CreateToggle` | function | `UI.CreateToggle(parent: Entity, text?: string, isOn?: boolean): Entity` | Creates a toggle (a check box with a label; on by default). Its value is the Toggle's isOn. |
+| `CreateSlider` | function | `UI.CreateSlider(parent: Entity, minValue?: number, maxValue?: number, value?: number): Entity` | Creates a horizontal slider from minValue (default 0) to maxValue (default 1) at value (default minValue). |
+| `CreateScrollView` | function | `UI.CreateScrollView(parent: Entity): Entity` | Creates a vertical scroll view; add the scrolled elements under its "Viewport/Content" child, which stacks them. |
 
 ### RaycastHit (table)
 

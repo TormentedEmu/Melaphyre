@@ -36,6 +36,7 @@ namespace Melaphyre::Tests {
 		// Host services a test may have installed or changed.
 		ScriptEngine::SetSceneLoadHandler({});
 		ScriptEngine::SetCursorHandler({});
+		ScriptEngine::SetFullscreenHandler({});
 		ScriptEngine::ResetHostRequests();
 		ScriptEngine::SetScreenSize(std::nullopt);
 		ScriptEngine::SetSettings(m_PreviousSettings);

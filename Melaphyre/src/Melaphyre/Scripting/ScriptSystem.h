@@ -23,6 +23,7 @@ struct lua_State;
 namespace Melaphyre {
 
 	class ScriptPhysicsBridge;
+	class ScriptUIBridge;
 
 	class IScriptAssetProvider;
 	class LuaContext;
@@ -133,6 +134,12 @@ namespace Melaphyre {
 		// order, on the main thread after the step).
 		void DispatchCollision(const ScriptCollision& collision);
 		void DispatchTrigger(const ScriptTrigger& trigger);
+		// The bridge that delivers UI events to the behaviours and UI.AddListener listeners while the scene
+		// runs with a UI system; null otherwise.
+		ScriptUIBridge* GetUIBridge() { return m_UIBridge.get(); }
+		// Stops scripting for the scene after a LuaPanic escaped a protected call (an engine bug): one
+		// critical log line, and the Lua state is closed.
+		void HandlePanic(const std::exception& exception);
 
 		// Live property values of a running instance (the inspector during Play): the instance of
 		// ScriptComponent.Scripts[scriptIndex] on `entity`.
@@ -234,11 +241,11 @@ namespace Melaphyre {
 		const Instance* FindInstance(uint32_t instanceId) const;
 		Instance* FindInstanceByEntry(entt::entity handle, size_t scriptIndex);
 		const Instance* FindInstanceByEntry(entt::entity handle, size_t scriptIndex) const;
-		void HandlePanic(const std::exception& exception);
 	private:
 		Scene& m_Scene;
 		Ref<IScriptAssetProvider> m_Assets;
 		Scope<ScriptPhysicsBridge> m_PhysicsBridge; // physics contacts -> Lua callbacks while running
+		Scope<ScriptUIBridge> m_UIBridge;           // UI events -> Lua callbacks while running
 		Scope<LuaContext> m_Context;
 		Scope<LuaCoroutineScheduler> m_Coroutines;
 		std::unordered_map<AssetHandle, Scope<ScriptClass>> m_Classes; // null entry: failed to load

@@ -28,6 +28,8 @@ namespace Melaphyre {
 			std::optional<ScriptScreenSize> ScreenSize;
 			CursorState Cursor;
 			std::function<void(const CursorState&)> CursorHandler;
+			bool Fullscreen = false;
+			std::function<void(bool)> FullscreenHandler;
 			std::function<Result<void>(const SceneLoadRequest&)> SceneLoadHandler;
 			int32_t TargetFrameRate = UncappedFrameRate;
 			ScriptPrefs Prefs;
@@ -216,6 +218,31 @@ namespace Melaphyre {
 			data.CursorHandler(state);
 	}
 
+	void ScriptEngine::SetFullscreenHandler(std::function<void(bool fullscreen)> handler)
+	{
+		GetData().FullscreenHandler = std::move(handler);
+	}
+
+	bool ScriptEngine::IsFullscreen()
+	{
+		return GetData().Fullscreen;
+	}
+
+	void ScriptEngine::RequestFullscreen(bool fullscreen)
+	{
+		ScriptEngineData& data = GetData();
+		if (data.Fullscreen == fullscreen)
+			return;
+		data.Fullscreen = fullscreen;
+		if (data.FullscreenHandler)
+			data.FullscreenHandler(fullscreen);
+	}
+
+	void ScriptEngine::SetFullscreenState(bool fullscreen)
+	{
+		GetData().Fullscreen = fullscreen;
+	}
+
 	void ScriptEngine::SetSceneLoadHandler(std::function<Result<void>(const SceneLoadRequest&)> handler)
 	{
 		GetData().SceneLoadHandler = std::move(handler);
@@ -248,6 +275,7 @@ namespace Melaphyre {
 	{
 		RequestCursorState(CursorState());
 		GetData().TargetFrameRate = UncappedFrameRate;
+		GetData().Fullscreen = false;
 	}
 
 	ScriptPrefs& ScriptEngine::GetPrefs()

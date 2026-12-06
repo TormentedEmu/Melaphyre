@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Melaphyre/Asset/AssetTypes.h"
+#include "Melaphyre/Core/Result.h"
 #include "Melaphyre/Scene/Entity.h"
 
 #include <cstdint>
@@ -47,8 +48,11 @@ namespace Melaphyre {
 		static std::optional<UIElementKind> ParseKind(std::string_view name);
 		static std::string_view GetKindName(UIElementKind kind);
 
-		// Creates the element and its children under `parent` and returns the element. A Canvas may have no
-		// parent; every other kind needs a parent inside a canvas (a canvas or a UI element).
+		// Whether an element of `kind` may go under `parent`: a canvas anywhere (no parent: a root canvas),
+		// every other kind under a canvas or a UI element (an entity with a RectTransform).
+		static Result<void> CheckParent(UIElementKind kind, Entity parent);
+		// Creates the element and its children under `parent` and returns the element. Check the parent
+		// with CheckParent first: an element outside every canvas is not drawn.
 		static Entity Create(Scene& scene, UIElementKind kind, Entity parent, const UIElementOptions& options = {});
 	};
 

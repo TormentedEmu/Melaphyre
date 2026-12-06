@@ -1,15 +1,19 @@
 -- UI: the canvas components and their fields (Canvas, RectTransform, Image, RectMask, Button, Toggle, Slider,
--- ScrollRect, the layout groups, LayoutElement and UI text). The authored HUD canvas of the scene is drawn
--- and runs its event system every frame these tests run.
+-- ScrollRect, the layout groups, LayoutElement and UI text), their methods, the UI namespace and
+-- Screen.fullScreen. The authored HUD canvas of the scene is drawn and runs its event system every frame
+-- these tests run.
 local T = require("Scripts.FeatureTest.Harness")
 local describe, it, expect, afterEach = T.describe, T.it, T.expect, T.afterEach
 
 local made = {}
 
-local function Make(name, parent)
-	local entity = Scene.CreateEntity(name, parent)
+local function Track(entity)
 	made[#made + 1] = entity
 	return entity
+end
+
+local function Make(name, parent)
+	return Track(Scene.CreateEntity(name, parent))
 end
 
 local function DestroyMade()
@@ -229,6 +233,69 @@ describe("UI components", function()
 		expect(element.preferredSize):toEqual(Vec2(100, -1))
 		expect(element.flexibleSize):toEqual(Vec2(1, 2))
 		Coroutine.WaitForFrames(1)
+	end)
+
+	it("the UI namespace moves the focus, calls listeners and creates the standard elements", function()
+		local button = Scene.FindEntityByName("Menu Button")
+		local slider = Scene.FindEntityByName("Menu Slider")
+		local selected, values = {}, {}
+		local selectId = UI.AddListener(button, "Select", function(entity)
+			selected[#selected + 1] = entity
+		end)
+		local valueId = UI.AddListener(slider, "ValueChanged", function(_, value)
+			values[#values + 1] = value
+		end)
+		UI.focused = button
+		Coroutine.WaitForFrames(1)
+		expect(UI.focused):toBe(button)
+		expect(selected[1]):toBe(button)
+		local sliderComponent = slider:GetComponent("Slider")
+		sliderComponent.value = 0.25
+		Coroutine.WaitForFrames(1)
+		expect(values[1]):toBeNear(0.25, 1e-6)
+		sliderComponent:SetValueWithoutNotify(0.6)
+		Coroutine.WaitForFrames(1)
+		expect(#values):toBe(1)
+		expect(UI.RemoveListener(selectId)):toBe(true)
+		expect(UI.RemoveListener(valueId)):toBe(true)
+		expect(UI.RemoveListener(valueId)):toBe(false)
+		UI.focused = nil
+		-- The mouse of a test run rests where it is: whatever is hovered is a live element.
+		local hovered = UI.hovered
+		expect(hovered == nil or hovered.isValid):toBe(true)
+		expect(UI.IsPointerOverUI()):toHaveType("boolean")
+
+		local toggle = Scene.FindEntityByName("Menu Toggle"):GetComponent("Toggle")
+		toggle:SetIsOnWithoutNotify(false)
+		expect(toggle.isOn):toBe(false)
+		toggle:SetIsOnWithoutNotify(true)
+		local scroll = Scene.FindEntityByName("Menu Scroll"):GetComponent("ScrollRect")
+		scroll:SetNormalizedPosition(Vec2(0, 1))
+		expect(scroll:GetNormalizedPosition().y):toBeNear(1, 1e-4)
+		scroll:SetNormalizedPosition(Vec2(0, 0))
+
+		local rect = button:GetComponent("RectTransform")
+		local screenRect = rect:GetScreenRect()
+		expect(screenRect.z > 0 and screenRect.w > 0):toBe(true)
+		expect(rect:ContainsScreenPoint(Vec2(screenRect.x + screenRect.z / 2, screenRect.y + screenRect.w / 2))):toBe(true)
+		-- The HUD scales from 1280 x 720, following the screen's height.
+		local hud = Scene.FindEntityByName("HUD Canvas"):GetComponent("Canvas")
+		expect(hud:GetScaleFactor()):toBeNear(Screen.height / 720, 1e-4)
+		expect(hud:GetSize().y):toBeNear(720, 1e-3)
+
+		local canvas = Track(UI.CreateCanvas(5))
+		expect(canvas:GetComponent("Canvas").sortOrder):toBe(5)
+		local panel = UI.CreatePanel(canvas)
+		expect(UI.CreateImage(panel, "Builtin/Circle"):GetComponent("Image").sprite.path):toBe("Builtin/Circle")
+		expect(UI.CreateText(panel, "Hello"):GetComponent("TextRenderer").text):toBe("Hello")
+		expect(UI.CreateButton(panel, "OK"):HasComponent("Button")):toBe(true)
+		expect(UI.CreateToggle(panel, "On", false):GetComponent("Toggle").isOn):toBe(false)
+		expect(UI.CreateSlider(panel, 0, 10, 5):GetComponent("Slider").value):toBe(5)
+		expect(UI.CreateScrollView(panel):HasComponent("ScrollRect")):toBe(true)
+
+		-- Writing the current state requests nothing, so a windowed test run stays as it is.
+		Screen.fullScreen = Screen.fullScreen
+		expect(Screen.fullScreen):toHaveType("boolean")
 	end)
 
 	it("UI text aligns vertically and wraps in its rect", function()

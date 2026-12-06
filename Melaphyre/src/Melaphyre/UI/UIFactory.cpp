@@ -188,6 +188,17 @@ namespace Melaphyre {
 		return index < std::size(KindNames) ? KindNames[index] : std::string_view("Image");
 	}
 
+	Result<void> UIFactory::CheckParent(UIElementKind kind, Entity parent)
+	{
+		if (kind == UIElementKind::Canvas)
+			return {};
+		if (!parent)
+			return Error("a {} needs a parent: a canvas or a UI element", GetKindName(kind));
+		if (!parent.HasComponent<CanvasComponent>() && !parent.HasComponent<RectTransformComponent>())
+			return Error("'{}' is neither a canvas nor a UI element (an entity with a RectTransform)", parent.GetName());
+		return {};
+	}
+
 	Entity UIFactory::Create(Scene& scene, UIElementKind kind, Entity parent, const UIElementOptions& options)
 	{
 		switch (kind)

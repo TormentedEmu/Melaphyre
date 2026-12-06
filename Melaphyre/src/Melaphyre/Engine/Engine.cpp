@@ -25,6 +25,7 @@
 #include "Melaphyre/Scripting/AssetScriptProvider.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
+#include "Melaphyre/UI/UIMethods.h"
 #include "Melaphyre/UI/UISystem.h"
 
 namespace Melaphyre {
@@ -159,6 +160,7 @@ namespace Melaphyre {
 		s_Specification = specification;
 		RegisterAllComponents();
 		RegisterPhysicsMethods();
+		RegisterUIMethods();
 		AssetImporterRegistry::RegisterBuiltinImporters();
 		// Importers of asset types owned by other modules (before the project's assets are scanned).
 		AssetImporterRegistry::Register(CreateScope<AudioClipImporter>());

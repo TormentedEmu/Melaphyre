@@ -146,6 +146,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   repeat, submit, cancel, value tracking) and the `UISystem` scene system that feeds it from `Input` on
   unscaled time and hands events to handlers; `UIFactory` builds standard elements from built-in sprites.
 
+- 2026-12-06 — UI scripting (`feature/ui`): behaviours receive their element's events (`OnClick`,
+  `OnValueChanged(value)`, `OnSelect`, `OnCancel` bubbling to ancestors, ...), the `UI` namespace (focus,
+  hover, `IsPointerOverUI`, `AddListener`/`RemoveListener`, factories for the standard elements), UI
+  component methods through reflection (screen rectangles, canvas scale and size, `WithoutNotify` setters,
+  scroll positions) and `Screen.fullScreen`; Lua tests, C++ reflection tests and FeatureTest coverage.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -305,5 +311,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   group; scroll views clamp (no elastic movement) and do not scroll to reveal the focused element; one
   pointer (no multi-touch); the pointer counts only after the mouse moved or clicked; arrows along a
   focused slider always change its value.
+- UI scripting: C# plugins reach the UI components' fields and methods through `ComponentProxy` only (no
+  managed `UI` class: focus, listeners and the factories are Lua-only); listeners belong to their element,
+  not to the behaviour that added them (a listener whose closure uses a destroyed entity fails once and is
+  removed); `Screen.fullScreen` switches between a window and borderless fullscreen (no exclusive
+  fullscreen or resolution changes).
 - Remote control: project files outside `Assets/` are listed, read, written and deleted, but `asset.info`,
   `asset.rename`, `asset.move` and `asset.duplicate` stay asset-only.

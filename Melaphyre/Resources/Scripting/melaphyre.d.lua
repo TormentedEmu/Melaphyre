@@ -1329,6 +1329,14 @@ local Script = {}
 ---@field firstSelected Entity|nil Focused when keyboard or gamepad navigation starts with nothing focused (empty: the first selectable).
 local Canvas = {}
 
+---Screen pixels per canvas unit at the current screen size, or nil for a nested or inactive canvas.
+---@return number
+function Canvas:GetScaleFactor() end
+
+---The canvas's size in canvas units at the current screen size, or nil for a nested or inactive canvas.
+---@return Vec2
+function Canvas:GetSize() end
+
 ---Places a UI element in its parent's rect with anchors, a pivot, a position and a size.
 ---@class RectTransform : Component
 ---@field anchorMin Vec2 Fraction of the parent's rect for the top-left anchor: (0, 0) top-left, (1, 1) bottom-right.
@@ -1339,6 +1347,15 @@ local Canvas = {}
 ---@field rotation number Degrees, clockwise, about the pivot.
 ---@field scale Vec2 About the pivot; the layout ignores it.
 local RectTransform = {}
+
+---The element's screen rectangle (x, y, width, height in pixels from the top-left; the bounding box when rotated), or nil when it is not part of an active canvas.
+---@return Vec4
+function RectTransform:GetScreenRect() end
+
+---Whether a screen point (pixels, like Input.mousePosition) lies inside the element's rect and its masks.
+---@param point Vec2
+---@return boolean
+function RectTransform:ContainsScreenPoint(point) end
 
 ---Draws a sprite, a texture or a solid colour in the element's rect.
 ---@class Image : Component
@@ -1396,6 +1413,10 @@ local Button = {}
 ---@field graphic Entity|nil Shown while on (the checkmark).
 local Toggle = {}
 
+---Turns the toggle on or off without sending ValueChanged.
+---@param isOn boolean
+function Toggle:SetIsOnWithoutNotify(isOn) end
+
 ---A value between two limits, set by dragging, clicking or the arrow keys; sends ValueChanged.
 ---@class Slider : Component
 ---@field interactable boolean Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color.
@@ -1420,6 +1441,10 @@ local Toggle = {}
 ---@field handleRect Entity|nil Its anchors sit at the value.
 local Slider = {}
 
+---Sets the value (clamped) without sending ValueChanged.
+---@param value number
+function Slider:SetValueWithoutNotify(value) end
+
 ---Scrolls its Content inside its Viewport by dragging and the mouse wheel.
 ---@class ScrollRect : Component
 ---@field content Entity|nil The element that moves: a child of the viewport.
@@ -1430,6 +1455,14 @@ local Slider = {}
 ---@field decelerationRate number Share of the speed kept per second. Range [0, 1].
 ---@field scrollSensitivity number Wheel notches times 40 canvas units. Range [-100, 100].
 local ScrollRect = {}
+
+---Where the content is scrolled to: (0, 0) at the left and top, (1, 1) at the right and bottom.
+---@return Vec2
+function ScrollRect:GetNormalizedPosition() end
+
+---Scrolls the content to a normalized position (0 to 1 per axis; clamped).
+---@param position Vec2
+function ScrollRect:SetNormalizedPosition(position) end
 
 ---Places its children in a row.
 ---@class HorizontalLayoutGroup : Component
@@ -1625,9 +1658,80 @@ function Prefs.Save() end
 ---@class ScreenNamespace
 ---@field width integer Width of the view in pixels (0 while it has no area, for example when minimized). (read-only)
 ---@field height integer Height of the view in pixels. (read-only)
+---@field fullScreen boolean Whether the game's window covers the screen (borderless). Setting it switches the window of an exported game; the editor's Game view and headless runs only record it.
 ---@field cursorVisible boolean Whether the mouse cursor is shown over the view (Unity's Cursor.visible).
 ---@field cursorLockMode "None"|"Locked"|"Confined" None: the cursor moves freely; Locked: it stays at the centre and Input.mouseDelta keeps reporting movement (mouse look); Confined: it cannot leave the view.
 Screen = {}
+
+---The running scene's game UI: keyboard and gamepad focus, the element under the pointer, event listeners and the standard elements. Elements also send their events to their own behaviours as methods: OnClick(), OnValueChanged(value), OnSelect(), OnDeselect(), OnSubmit(), OnCancel() (also sent to the ancestors), OnPointerEnter(), OnPointerExit(), OnPointerDown(), OnPointerUp().
+---@class UINamespace
+---@field focused Entity|nil The Button, Toggle or Slider with the keyboard and gamepad focus, or nil. Setting it moves the focus (nil clears it); OnSelect and OnDeselect follow at the next frame.
+---@field hovered Entity|nil The element under the mouse pointer: the Button, Toggle, Slider or scroll view the pointer is over (also over one of its children), else the Image with raycastTarget it is over; nil over nothing. (read-only)
+UI = {}
+
+---Whether the mouse pointer is over an element that takes pointer input (Images with raycastTarget, Buttons, Toggles, Sliders, scroll views): gameplay clicks there should be ignored.
+---@return boolean
+function UI.IsPointerOverUI() end
+
+---Calls listener(entity, value) whenever the element sends the event (value: the slider's number, the toggle's boolean or the scroll view's Vec2 for ValueChanged; nil otherwise). Returns an id for RemoveListener. A listener that raises an error is logged and removed; listeners go away with their entity.
+---@param entity Entity
+---@param event "PointerEnter"|"PointerExit"|"PointerDown"|"PointerUp"|"Click"|"Select"|"Deselect"|"Submit"|"Cancel"|"ValueChanged"
+---@param listener fun(entity: Entity, value: any)
+---@return integer
+function UI.AddListener(entity, event, listener) end
+
+---Removes a listener added with AddListener; false when there is none with that id.
+---@param id integer
+---@return boolean
+function UI.RemoveListener(id) end
+
+---Creates a screen-space canvas that fills the screen (reference resolution 1920 x 1080, scaled with the screen size); canvases with a higher sortOrder draw on top.
+---@param sortOrder? integer
+---@return Entity
+function UI.CreateCanvas(sortOrder) end
+
+---Creates a panel (a rounded dark background) that fills parent, a canvas or UI element.
+---@param parent Entity
+---@return Entity
+function UI.CreatePanel(parent) end
+
+---Creates a 100 x 100 image centred in parent showing sprite (a white rectangle without one).
+---@param parent Entity
+---@param sprite? Asset|string
+---@return Entity
+function UI.CreateImage(parent, sprite) end
+
+---Creates a 400 x 80 centred text element.
+---@param parent Entity
+---@param text? string
+---@return Entity
+function UI.CreateText(parent, text) end
+
+---Creates a 320 x 72 button with a label child ("Label"). Its OnClick and "Click" listeners run when it is clicked or submitted.
+---@param parent Entity
+---@param text? string
+---@return Entity
+function UI.CreateButton(parent, text) end
+
+---Creates a toggle (a check box with a label; on by default). Its value is the Toggle's isOn.
+---@param parent Entity
+---@param text? string
+---@param isOn? boolean
+---@return Entity
+function UI.CreateToggle(parent, text, isOn) end
+
+---Creates a horizontal slider from minValue (default 0) to maxValue (default 1) at value (default minValue).
+---@param parent Entity
+---@param minValue? number
+---@param maxValue? number
+---@param value? number
+---@return Entity
+function UI.CreateSlider(parent, minValue, maxValue, value) end
+
+---Creates a vertical scroll view; add the scrolled elements under its "Viewport/Content" child, which stacks them.
+---@param parent Entity
+---@return Entity
+function UI.CreateScrollView(parent) end
 
 ---What a physics query hit (a new table per hit).
 ---@class RaycastHit

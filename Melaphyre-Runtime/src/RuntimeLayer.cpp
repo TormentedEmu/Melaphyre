@@ -186,6 +186,8 @@ namespace Melaphyre {
 		{
 			auto onCursor = [this](const CursorState& state) { ApplyCursorState(state); };
 			ScriptEngine::SetCursorHandler(onCursor);
+			auto onFullscreen = [](bool fullscreen) { Application::Get().GetWindow().SetFullscreen(fullscreen); };
+			ScriptEngine::SetFullscreenHandler(onFullscreen);
 		}
 		UpdateScreenSize();
 	}
@@ -197,6 +199,7 @@ namespace Melaphyre {
 		ScriptEngine::SetQuitHandler({});
 		ScriptEngine::SetSceneLoadHandler({});
 		ScriptEngine::SetCursorHandler({});
+		ScriptEngine::SetFullscreenHandler({});
 		ScriptEngine::SetScreenSize(std::nullopt);
 	}
 
@@ -294,7 +297,11 @@ namespace Melaphyre {
 		Application& application = Application::Get();
 		ScriptScreenSize size;
 		if (application.HasWindow())
+		{
 			size = { application.GetWindow().GetWidth(), application.GetWindow().GetHeight() };
+			// Screen.fullScreen reads what the window is (the player settings start it fullscreen).
+			ScriptEngine::SetFullscreenState(application.GetWindow().IsFullscreen());
+		}
 		else if (m_Renderer)
 			size = { m_Renderer->GetWidth(), m_Renderer->GetHeight() };
 		else

@@ -1067,6 +1067,14 @@ and Core only: the renderer draws what it resolves.
   wires `ScriptEngine::GetScreenSize`: the window or the Game view), dispatches `UIEvent`s to
   `IUIEventHandler`s and advances transitions in `OnPostUpdate`. `UIFactory` builds the standard elements
   (Canvas, Panel, Image, Text, Button, Toggle, Slider, ScrollView) from built-in sprites.
+- Scripting: `ScriptUIBridge` (Scripting module, an `IUIEventHandler` the `ScriptSystem` installs while
+  the scene runs with a UI system) sends each event to the element's behaviours as `On<Event>(value)`
+  (`OnCancel` also to the ancestors), then to the `UI.AddListener` listeners, which are removed when they
+  raise an error or their entity is destroyed. The `UI` namespace (`UIBindings.cpp`) covers focus, hover
+  and the factories; `RegisterUIMethods` adds component methods (`RectTransform.GetScreenRect`,
+  `ContainsScreenPoint`, `Canvas.GetScaleFactor`, `GetSize`, the `WithoutNotify` setters, `ScrollRect`
+  positions) that Lua, C# and remote control reach through reflection. `Screen.fullScreen` is a
+  `ScriptEngine` host service: the runtime switches its window, the editor and headless runs record it.
 
 ## 5. File formats
 

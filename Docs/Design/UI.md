@@ -384,17 +384,23 @@ Events are collected while processing and dispatched afterwards, in order, to th
 - Behaviour methods on the element's own scripts: `OnClick()`, `OnValueChanged(value)`, `OnSelect()`,
   `OnDeselect()`, `OnSubmit()`, `OnCancel()`, `OnPointerEnter()`, `OnPointerExit()`, `OnPointerDown()`,
   `OnPointerUp()`. `OnCancel` also reaches the focused element's ancestors (a menu panel can close).
-- `UI` namespace: `focused` (get/set), `hovered`, `IsPointerOverUI()`, `AddListener(entity, event, fn)`
-  → id (`fn(entity, value)`), `RemoveListener(id)`, factories `CreateCanvas`, `CreatePanel`,
-  `CreateImage`, `CreateText`, `CreateButton`, `CreateToggle`, `CreateSlider`, `CreateScrollView`.
-  A listener that raises an error is logged (an engine error) and removed; listeners of destroyed
-  entities are dropped.
+- `UI` namespace: `focused` (get/set; only Buttons, Toggles and Sliders take the focus), `hovered`,
+  `IsPointerOverUI()`, `AddListener(entity, event, fn)` → id (`fn(entity, value)`), `RemoveListener(id)`,
+  factories `CreateCanvas(sortOrder?)`, `CreatePanel(parent)`, `CreateImage(parent, sprite?)`,
+  `CreateText(parent, text?)`, `CreateButton(parent, text?)`, `CreateToggle(parent, text?, isOn?)`,
+  `CreateSlider(parent, min?, max?, value?)`, `CreateScrollView(parent)`. Elements other than canvases
+  need a canvas or UI element as parent (`UIFactory::CheckParent`). Names are set afterwards
+  (`entity.name`). The events reach the behaviours first, then the listeners in the order they were
+  added; a listener that raises an error is logged (an engine error) and removed; listeners of destroyed
+  entities are dropped. `ScriptUIBridge` implements this as the `ScriptSystem`'s `IUIEventHandler`.
 - Component methods: `RectTransform:GetScreenRect()`, `RectTransform:ContainsScreenPoint(p)`,
   `Canvas:GetScaleFactor()`, `Canvas:GetSize()`, `Slider:SetValueWithoutNotify(v)`,
   `Toggle:SetIsOnWithoutNotify(b)`, `ScrollRect:GetNormalizedPosition()`,
   `ScrollRect:SetNormalizedPosition(p)` (also RPC and C# through reflection).
 - `Screen.fullScreen` (host service): the runtime switches the window, the editor and headless runs
   record the request.
+- C#: plugins read and write every UI field and call the component methods through `ComponentProxy`
+  (reflection); a managed `UI` class (focus, listeners, factories) is not built (Roadmap, Known gaps).
 
 ## 12. Editor
 

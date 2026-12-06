@@ -2,6 +2,8 @@
 
 // VK_NO_PROTOTYPES is set for every target that uses Vulkan-Headers: Vulkan functions are reached
 // through the vulkan.hpp dispatcher (VULKAN_HPP_DEFAULT_DISPATCHER), never linked statically.
+#include "Melaphyre/Core/Result.h"
+
 #include <vulkan/vulkan.h>
 
 namespace Melaphyre {
@@ -17,9 +19,10 @@ namespace Melaphyre {
 	class VulkanLoader
 	{
 	public:
-		// Loads the library and the global functions; idempotent. False (with an error logged) when no
-		// Vulkan loader is installed.
-		static bool Load();
+		// Loads the library and the global functions; idempotent. The error says why when no usable
+		// Vulkan loader is installed. Nothing is logged: a missing loader is fatal only to callers that
+		// need graphics (a window), while headless runs go on without them (macOS runners have none).
+		static Result<void> Load();
 		static bool IsLoaded();
 		// Null until Load() succeeded.
 		static PFN_vkGetInstanceProcAddr GetInstanceProcAddr();

@@ -18,10 +18,10 @@ namespace Melaphyre {
 
 	}
 
-	bool VulkanLoader::Load()
+	Result<void> VulkanLoader::Load()
 	{
 		if (s_Library)
-			return true;
+			return {};
 
 		try
 		{
@@ -31,20 +31,18 @@ namespace Melaphyre {
 		}
 		catch (const std::runtime_error& error)
 		{
-			MP_CORE_ERROR("The Vulkan loader library was not found (install a Vulkan driver): {}", error.what());
-			return false;
+			return Error("the Vulkan loader library was not found ({})", error.what());
 		}
 
 		const auto getInstanceProcAddr = s_Library->getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
 		if (!getInstanceProcAddr)
 		{
-			MP_CORE_ERROR("The Vulkan loader library does not export vkGetInstanceProcAddr");
 			s_Library.reset();
-			return false;
+			return Error("the Vulkan loader library does not export vkGetInstanceProcAddr");
 		}
 
 		VULKAN_HPP_DEFAULT_DISPATCHER.init(getInstanceProcAddr);
-		return true;
+		return {};
 	}
 
 	bool VulkanLoader::IsLoaded()

@@ -40,7 +40,7 @@ namespace Melaphyre {
 
 				// GLFW uses the engine's Vulkan loader, so both see the same loader instance. Without a
 				// Vulkan loader windows still open; the graphics device reports the missing loader.
-				if (VulkanLoader::Load())
+				if (VulkanLoader::Load().IsOk())
 					glfwInitVulkanLoader(VulkanLoader::GetInstanceProcAddr());
 
 				if (glfwInit() != GLFW_TRUE)

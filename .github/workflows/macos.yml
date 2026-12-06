@@ -64,28 +64,49 @@ jobs:
       - name: Build
         run: python3 Scripts/build.py --keep-going --jobs "$(sysctl -n hw.ncpu)" "--cmake-arg=-DMP_DXC_EXECUTABLE=${DXC_EXECUTABLE}"
 
-      # Diagnostics while macOS is unsupported: the unit tests hung there (after a failure in the Base64
-      # test) until the job timed out, and doctest prints nothing per test by default. --duration=true
-      # prints each test case as it finishes, so the log's last line names the test before the hang.
-      - name: Unit tests with durations (diagnostics)
+      # Diagnostics while macOS is unsupported (Docs/Roadmap.md, Known gaps): the Base64 test throws
+      # libc++'s "basic_string" length error and then never finishes. lldb shows where the exception is
+      # thrown and, when the test is still running after a minute, every thread's stack; the rest of the
+      # unit tests run with per-test durations and without Base64, to list what else fails.
+      - name: Base64 test under lldb (diagnostics)
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set +e
+          bin=build/macos-clang/bin/Debug/Melaphyre-Tests
+          echo "=== Where the exception is thrown"
+          lldb --batch -o "breakpoint set -n __cxa_throw" -o run -o "bt 40" -o kill -- "$bin" -tc="Base64*" 2>&1 | tail -n 80 || true
+          echo "=== The test alone; thread stacks if it still runs after 60 s"
+          "$bin" -tc="Base64*" --duration=true > "$RUNNER_TEMP/base64.log" 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+          if kill -0 "$pid" 2>/dev/null; then
+            sudo lldb -p "$pid" --batch -o "thread backtrace all" 2>&1 | head -n 300 || true
+            kill -9 "$pid" || true
+          else
+            wait "$pid"; echo "exit code: $?"
+          fi
+          cat "$RUNNER_TEMP/base64.log"
+
+      - name: Unit tests without Base64, with durations (diagnostics)
         continue-on-error: true
         timeout-minutes: 20
         run: |
-          build/macos-clang/bin/Debug/Melaphyre-Tests --test-suite-exclude=GPU*,DotNet*,FeatureTest* --duration=true > "$RUNNER_TEMP/unit-durations.log" 2>&1
+          build/macos-clang/bin/Debug/Melaphyre-Tests --test-suite-exclude=GPU*,DotNet*,FeatureTest* --test-case-exclude="Base64*" --duration=true > "$RUNNER_TEMP/unit-durations.log" 2>&1
 
       - name: Show where the unit tests stopped
         if: always()
         run: |
           if [ ! -f "$RUNNER_TEMP/unit-durations.log" ]; then echo "No log: the diagnostics step did not run."; exit 0; fi
           echo "Lines: $(wc -l < "$RUNNER_TEMP/unit-durations.log")"
-          grep -n -E 'ERROR|FATAL|THREW|SIGNAL' "$RUNNER_TEMP/unit-durations.log" | head -n 40 || true
+          grep -n -E 'ERROR|FATAL|THREW|SIGNAL|test cases:' "$RUNNER_TEMP/unit-durations.log" | head -n 60 || true
           echo '--- last lines:'
           tail -n 40 "$RUNNER_TEMP/unit-durations.log"
 
       - name: Test
         # Reported in the job summary; a failure does not fail the job while macOS is unsupported.
         continue-on-error: true
-        timeout-minutes: 30
+        timeout-minutes: 15
         run: |
           set +e
           python3 Scripts/test.py --no-build --no-format 2>&1 | tee "$RUNNER_TEMP/test.log"

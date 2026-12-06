@@ -48,6 +48,7 @@ namespace Melaphyre::Icons {
 	inline constexpr const char* Mesh = ICON_FA_DRAW_POLYGON;
 	inline constexpr const char* Material = ICON_FA_CIRCLE_HALF_STROKE;
 	inline constexpr const char* Texture = ICON_FA_IMAGE;
+	inline constexpr const char* Sprite = ICON_FA_CROP_SIMPLE;
 	inline constexpr const char* Hdri = ICON_FA_MOUNTAIN_SUN;
 	inline constexpr const char* AudioClip = ICON_FA_FILE_AUDIO;
 	inline constexpr const char* LuaScript = ICON_FA_FILE_CODE;

@@ -51,7 +51,8 @@ namespace Melaphyre {
 		AudioClip,
 		LuaScript,
 		Font,
-		PluginAssembly
+		PluginAssembly,
+		Sprite
 	};
 
 	// "Scene", "Prefab", ... ; "None" for AssetType::None and unknown values.

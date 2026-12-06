@@ -285,6 +285,9 @@ namespace Melaphyre {
 				p.OverlayMeshLayout && p.GridLayout && p.LineLayout && p.TextLayout && p.IconLayout && p.HistogramPipeline && p.ExposurePipeline && p.ExposureSet && m_FrameSet && m_ShadowSet && m_ViewLiteSet && m_OverlayViewSet && m_GridViewSet &&
 				m_IconViewSet && picksCreated;
 		});
+		// A 2D renderer that fails is logged and draws nothing; the 3D scene still renders.
+		if (created)
+			m_Renderer2D = CreateScope<Renderer2D>(*m_Context, m_ViewBuffer, name);
 		return created;
 	}
 
@@ -654,6 +657,8 @@ namespace Melaphyre {
 		PrepareViewConstants(camera, options, m_Environment);
 		PrepareText(scene, options);
 		PrepareLines(scene, options);
+		if (m_Renderer2D)
+			m_Renderer2D->PrepareSprites(scene, m_RenderScene, camera);
 
 		// Uploads of assets used this frame run before the frame's commands.
 		resources.Flush();
@@ -675,6 +680,8 @@ namespace Melaphyre {
 			ForwardPass();
 			SkyboxPass();
 			TransparentPass();
+			if (m_Renderer2D)
+				m_Renderer2D->RenderSprites(m_CommandList, m_Targets->ForwardFramebuffer);
 			ExposurePass(options);
 			BloomPass();
 			CompositePass();
@@ -693,6 +700,11 @@ namespace Melaphyre {
 			callback(std::nullopt);
 
 		m_DebugDrawList.Clear();
+		if (m_Renderer2D)
+		{
+			m_Stats.Renderer2D = m_Renderer2D->GetStats();
+			m_Stats.DrawCalls += m_Stats.Renderer2D.SpriteBatches;
+		}
 		m_Stats.Scene = m_RenderScene.GetStats();
 		m_Stats.Lights = m_Stats.Scene.Lights;
 		m_FrameIndex++;

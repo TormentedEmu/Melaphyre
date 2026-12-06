@@ -44,6 +44,12 @@ namespace {
 		Entity sun = scene->CreateEntity("Sun");
 		sun.AddComponent<LightComponent>().Intensity = 3.5f;
 		sun.AddComponent<SkyLightComponent>().Environment = UUID(31);
+		auto& sprite = sun.AddComponent<SpriteRendererComponent>();
+		sprite.Sprite = UUID(49);
+		sprite.FlipX = true;
+		sprite.DrawMode = SpriteDrawMode::Sliced;
+		sprite.Size = { 3.0f, 2.0f };
+		sprite.OrderInLayer = -4;
 
 		Entity crate = scene->CreateEntity("Crate");
 		crate.GetTransform().Scale = { 1, 2, 0.5f };

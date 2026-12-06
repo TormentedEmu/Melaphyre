@@ -109,6 +109,7 @@ namespace Melaphyre {
 		m_LocalShadows.clear();
 		m_ShadowData.clear();
 		m_TextItems.clear();
+		m_SpriteItems.clear();
 		m_IconItems.clear();
 		m_CameraItems.clear();
 		m_PickTable.clear();
@@ -171,9 +172,10 @@ namespace Melaphyre {
 			const MeshRendererComponent* meshRenderer = registry.try_get<MeshRendererComponent>(handle);
 			const LightComponent* light = registry.try_get<LightComponent>(handle);
 			const TextRendererComponent* text = registry.try_get<TextRendererComponent>(handle);
+			const SpriteRendererComponent* sprite = registry.try_get<SpriteRendererComponent>(handle);
 			const bool editorItems = settings.CollectEditorItems;
 			const bool hasIcon = editorItems && (light || registry.all_of<CameraComponent>(handle) || registry.all_of<AudioSourceComponent>(handle));
-			if (!meshRenderer && !light && !text && !hasIcon)
+			if (!meshRenderer && !light && !text && !sprite && !hasIcon)
 				continue;
 
 			if (!IsFiniteMatrix(world))
@@ -221,6 +223,9 @@ namespace Melaphyre {
 				item.ViewDepth = glm::dot(glm::vec3(world[3]) - camera.Position, camera.Forward);
 				m_TextItems.push_back(item);
 			}
+
+			if (sprite && static_cast<uint64_t>(sprite->Sprite) != 0)
+				m_SpriteItems.push_back({ handle, world, entityOrder, glm::dot(glm::vec3(world[3]) - camera.Position, camera.Forward) });
 
 			if (hasIcon)
 			{

@@ -1,0 +1,33 @@
+FileVersion: 1
+Handle: 4710032955872193101
+Type: Texture2D
+Importer:
+  Name: Texture
+  Version: 2
+Settings:
+  Usage: Color
+  FlipGreen: false
+  GenerateMipmaps: false
+  Filter: Bilinear
+  Anisotropy: 8
+  WrapU: Clamp
+  WrapV: Clamp
+  MaxSize: 8192
+  ReadWrite: false
+  SpriteMode: Grid
+  PixelsPerUnit: 32
+  SpritePivotX: 0.5
+  SpritePivotY: 0.5
+  SpriteBorderLeft: 0
+  SpriteBorderTop: 0
+  SpriteBorderRight: 0
+  SpriteBorderBottom: 0
+  GridCellWidth: 32
+  GridCellHeight: 32
+  GridOffsetX: 0
+  GridOffsetY: 0
+  GridSpacingX: 0
+  GridSpacingY: 0
+SubAssets:
+  - {Key: Sprite0, Name: "Sprites_0", Type: Sprite, Handle: 5832610294870160411}
+  - {Key: Sprite1, Name: "Sprites_1", Type: Sprite, Handle: 2205961083117498842}

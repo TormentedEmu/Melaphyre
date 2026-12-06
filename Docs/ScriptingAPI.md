@@ -759,6 +759,21 @@ Exposure, tonemapping, bloom, ambient occlusion and anti-aliasing.
 | `fxaaEnabled` | property | `boolean` | FXAA Enabled (FXAAEnabled). |
 | `gamma` | property | `number` | Gamma (Gamma). Range [1, 3]. |
 
+### SpriteRenderer (component)
+
+Draws a 2D sprite in the entity's XY plane, sorted by layer and order.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `sprite` | property | `Asset\|nil` | Sprite (Sprite). |
+| `color` | property | `Color` | Tint multiplied with the sprite. |
+| `flipX` | property | `boolean` | Mirrors the image about its pivot. |
+| `flipY` | property | `boolean` | Mirrors the image about its pivot. |
+| `drawMode` | property | `"Simple"\|"Sliced"` | Simple: the sprite's own size. Sliced: 9-sliced to Size. |
+| `size` | property | `Vec2` | World size of a sliced sprite. |
+| `sortingLayer` | property | `integer` | Lower layers draw first. Range [-32768, 32767]. |
+| `orderInLayer` | property | `integer` | Within a layer, lower orders draw first. Range [-32768, 32767]. |
+
 ### Rigidbody (component)
 
 Simulates the entity as a dynamic or kinematic body.

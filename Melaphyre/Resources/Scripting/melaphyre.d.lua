@@ -824,6 +824,7 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer|nil
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight|nil
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess|nil
+---@overload fun(self: Entity, name: "SpriteRenderer"): SpriteRenderer|nil
 ---@overload fun(self: Entity, name: "Rigidbody"): Rigidbody|nil
 ---@overload fun(self: Entity, name: "BoxCollider"): BoxCollider|nil
 ---@overload fun(self: Entity, name: "SphereCollider"): SphereCollider|nil
@@ -845,6 +846,7 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess
+---@overload fun(self: Entity, name: "SpriteRenderer"): SpriteRenderer
 ---@overload fun(self: Entity, name: "Rigidbody"): Rigidbody
 ---@overload fun(self: Entity, name: "BoxCollider"): BoxCollider
 ---@overload fun(self: Entity, name: "SphereCollider"): SphereCollider
@@ -1103,6 +1105,18 @@ local SkyLight = {}
 ---@field fxaaEnabled boolean FXAA Enabled (FXAAEnabled).
 ---@field gamma number Gamma (Gamma). Range [1, 3].
 local PostProcess = {}
+
+---Draws a 2D sprite in the entity's XY plane, sorted by layer and order.
+---@class SpriteRenderer : Component
+---@field sprite Asset|nil Sprite (Sprite).
+---@field color Color Tint multiplied with the sprite.
+---@field flipX boolean Mirrors the image about its pivot.
+---@field flipY boolean Mirrors the image about its pivot.
+---@field drawMode "Simple"|"Sliced" Simple: the sprite's own size. Sliced: 9-sliced to Size.
+---@field size Vec2 World size of a sliced sprite.
+---@field sortingLayer integer Lower layers draw first. Range [-32768, 32767].
+---@field orderInLayer integer Within a layer, lower orders draw first. Range [-32768, 32767].
+local SpriteRenderer = {}
 
 ---Simulates the entity as a dynamic or kinematic body.
 ---@class Rigidbody : Component

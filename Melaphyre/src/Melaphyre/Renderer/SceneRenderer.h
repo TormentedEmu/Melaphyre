@@ -5,6 +5,7 @@
 #include "Melaphyre/Core/UUID.h"
 #include "Melaphyre/Renderer/DebugDraw.h"
 #include "Melaphyre/Renderer/RenderCamera.h"
+#include "Melaphyre/Renderer/Renderer2D.h"
 #include "Melaphyre/Renderer/RenderScene.h"
 #include "Melaphyre/Renderer/TextLayout.h"
 
@@ -112,6 +113,7 @@ namespace Melaphyre {
 		uint32_t TextGlyphs = 0;
 		uint32_t DebugLines = 0;
 		RenderSceneStats Scene;
+		Renderer2DStats Renderer2D; // sprites (their draw calls count in DrawCalls too)
 	};
 
 	using PickCallback = std::function<void(std::optional<UUID> entity)>;
@@ -341,6 +343,7 @@ namespace Melaphyre {
 
 		SceneRendererStats m_Stats;
 		bool m_WireframeWarned = false;
+		Scope<Renderer2D> m_Renderer2D; // sprites (Docs/Design/UI.md §9)
 	};
 
 }

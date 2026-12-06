@@ -163,6 +163,7 @@ namespace Melaphyre {
 				case AssetType::LuaScript: return Icons::LuaScript;
 				case AssetType::Font: return Icons::Font;
 				case AssetType::PluginAssembly: return Icons::Plugin;
+				case AssetType::Sprite: return Icons::Sprite;
 				case AssetType::None: return Icons::File;
 			}
 			return Icons::File;

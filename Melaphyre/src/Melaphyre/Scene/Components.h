@@ -154,6 +154,26 @@ namespace Melaphyre {
 		float Gamma = 2.2f;
 	};
 
+	enum class SpriteDrawMode
+	{
+		Simple = 0, // the sprite at its own size (pixels / PixelsPerUnit)
+		Sliced      // 9-sliced to Size
+	};
+
+	// A 2D image in the entity's local XY plane, facing +Z (Docs/Design/UI.md §4.4). Unlit, blended, drawn
+	// after the transparent meshes in SortingLayer, OrderInLayer, then back-to-front order.
+	struct SpriteRendererComponent
+	{
+		AssetHandle Sprite = 0;
+		glm::vec4 Color = glm::vec4(1.0f); // tint, sRGB
+		bool FlipX = false;                // mirrors the image about the pivot
+		bool FlipY = false;
+		SpriteDrawMode DrawMode = SpriteDrawMode::Simple;
+		glm::vec2 Size = glm::vec2(1.0f); // world units (Sliced)
+		int32_t SortingLayer = 0;         // lower layers draw first
+		int32_t OrderInLayer = 0;         // within a layer, lower orders draw first
+	};
+
 	// --- Physics --------------------------------------------------------------------------------
 
 	struct RigidbodyComponent

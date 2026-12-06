@@ -73,6 +73,15 @@ namespace Melaphyre {
 		float ViewDepth = 0.0f;
 	};
 
+	// An active SpriteRenderer (Renderer2D culls, sorts and batches them).
+	struct SpriteItem
+	{
+		entt::entity Entity = entt::null;
+		glm::mat4 World = glm::mat4(1.0f);
+		uint32_t EntityOrder = 0;
+		float ViewDepth = 0.0f;
+	};
+
 	enum class EditorIcon : uint8_t
 	{
 		Light = 0,
@@ -140,6 +149,7 @@ namespace Melaphyre {
 		std::span<const Interop::ShadowData> GetShadowData() const { return m_ShadowData; }
 
 		std::span<const TextItem> GetTextItems() const { return m_TextItems; }
+		std::span<const SpriteItem> GetSpriteItems() const { return m_SpriteItems; }
 		std::span<const IconItem> GetIconItems() const { return m_IconItems; }
 		std::span<const CameraItem> GetCameraItems() const { return m_CameraItems; }
 		// UUID of PickID i + 1.
@@ -181,6 +191,7 @@ namespace Melaphyre {
 		std::vector<Interop::ShadowData> m_ShadowData;
 
 		std::vector<TextItem> m_TextItems;
+		std::vector<SpriteItem> m_SpriteItems;
 		std::vector<IconItem> m_IconItems;
 		std::vector<CameraItem> m_CameraItems;
 		std::vector<UUID> m_PickTable;

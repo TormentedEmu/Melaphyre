@@ -108,6 +108,11 @@ Entities:
     Relationship: { Parent: 0, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     TextRenderer: { Text: FeatureTest, Font: Builtin/JetBrainsMono, FontSize: 32, Color: [1, 0.85, 0.3, 1], Space: Screen, Anchor: TopLeft, Offset: [16, 16], Alignment: Left }
+  - Entity: 1022
+    EntityInfo: { Name: Sprite, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-3, 1.5, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    SpriteRenderer: { Sprite: Assets/Textures/Sprites.png#Sprite0, Color: [1, 1, 1, 1], FlipX: false, FlipY: false, DrawMode: Simple, Size: [1, 1], SortingLayer: 0, OrderInLayer: 0 }
   - Entity: 1030
     EntityInfo: { Name: Test Runner, Tag: GameController, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }

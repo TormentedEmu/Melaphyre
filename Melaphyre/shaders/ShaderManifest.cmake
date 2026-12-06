@@ -50,3 +50,7 @@ mp_shader(EquirectToCube SOURCE IBL/EquirectToCube.hlsl STAGE PS ENTRY MainPS)
 mp_shader(PrefilterEnvironment SOURCE IBL/PrefilterEnvironment.hlsl STAGE PS ENTRY MainPS)
 mp_shader(SHProject SOURCE IBL/SHProject.hlsl STAGE CS ENTRY CSProject)
 mp_shader(SHReduce SOURCE IBL/SHProject.hlsl STAGE CS ENTRY CSReduce)
+
+# 2D: world sprites (Docs/Design/UI.md §9).
+mp_shader(Sprite SOURCE 2D/Sprite.hlsl STAGE VS ENTRY MainVS)
+mp_shader(Sprite SOURCE 2D/Sprite.hlsl STAGE PS ENTRY MainPS)

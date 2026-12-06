@@ -123,6 +123,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   dxc, GPU suites on lavapipe: 665 unit, the batch-file case being Windows-only). macOS remains
   unverified.
 
+- 2026-12-06 — 2D sprites (`feature/ui`, Docs/Design/UI.md): `Sprite` assets as texture sub-assets
+  (`SpriteMode` Single or Grid sheets with pixels per unit, pivot and 9-slice border), generated built-in
+  sprites (`Builtin/Square`, `RoundedRect`, `Circle`, `Checkmark`), the `SpriteRenderer` component (tint,
+  flips, simple or sliced, sorting layer and order) and `Renderer2D`, which draws sprites after the
+  transparent pass sorted by layer, order and depth and batched by texture: 10,000 sprites of four textures
+  take four draw calls and 7 ms per whole frame in Release (92 ms when every sprite needs its own draw).
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -267,5 +274,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Build identity: without git (or outside a git checkout) every build is `<version>+unknown` and an
   export can only match the runtime by version (it warns); files ignored by `.gitignore` inside the engine
   folders do not count towards the changes digest.
+- 2D sprites: unlit only (no lit or normal-mapped sprites), no sprite animation (flipbooks are scripts
+  changing `sprite`), no packing sprite atlas (sheets are cut on a grid; arbitrary rectangles per sprite are
+  not supported), no tiled draw mode; sprites draw after transparent meshes instead of being sorted with
+  them by depth; the 2D renderer samples sprite textures clamped, point or linear by their `Filter` (their
+  wrap and anisotropy settings are ignored).
 - Remote control: project files outside `Assets/` are listed, read, written and deleted, but `asset.info`,
   `asset.rename`, `asset.move` and `asset.duplicate` stay asset-only.

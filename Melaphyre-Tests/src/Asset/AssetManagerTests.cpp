@@ -88,7 +88,7 @@ TEST_SUITE("Asset")
 		CHECK_FALSE(project.Exists("Assets/Notes.txt.meta"));
 
 		const std::string textureMeta = project.ReadText("Assets/Textures/Wood.png.meta");
-		CHECK(textureMeta.find("Type: Texture2D\nImporter:\n  Name: Texture\n  Version: 1\nSettings:\n  Usage: Color\n") != std::string::npos);
+		CHECK(textureMeta.find("Type: Texture2D\nImporter:\n  Name: Texture\n  Version: 2\nSettings:\n  Usage: Color\n") != std::string::npos);
 		const std::string modelMeta = project.ReadText("Assets/Models/Coords.gltf.meta");
 		CHECK(modelMeta.find("Key: Mesh0") != std::string::npos);
 		CHECK(modelMeta.find("Key: Texture0") != std::string::npos);

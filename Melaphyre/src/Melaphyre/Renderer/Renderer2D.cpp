@@ -1,0 +1,341 @@
+#include "mppch.h"
+#include "Renderer2D.h"
+
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/ColorSpace.h"
+#include "Melaphyre/Math/Geometry.h"
+#include "Melaphyre/Renderer/GpuGuard.h"
+#include "Melaphyre/Renderer/GraphicsDevice.h"
+#include "Melaphyre/Renderer/GraphicsResources.h"
+#include "Melaphyre/Renderer/RenderScene.h"
+#include "Melaphyre/Renderer/RendererContext.h"
+#include "Melaphyre/Renderer/ShaderLibrary.h"
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Scene.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <nvrhi/utils.h>
+
+#include <cstddef>
+#include <type_traits>
+
+namespace Melaphyre {
+
+	namespace Interop {
+
+		static_assert(sizeof(SpriteInstance) == 80 && std::is_trivially_copyable_v<SpriteInstance>);
+		static_assert(offsetof(SpriteInstance, UVRect) == 48 && offsetof(SpriteInstance, Color) == 64);
+		static_assert(sizeof(SpriteDrawConstants) == 16);
+
+	}
+
+	namespace {
+
+		// Binding sets unused for this many frames are released (they keep their textures alive).
+		constexpr uint64_t BindingSetLifetimeFrames = 120;
+
+		bool IsFiniteMatrix(const glm::mat4& matrix)
+		{
+			for (int column = 0; column < 4; column++)
+			{
+				for (int row = 0; row < 4; row++)
+				{
+					if (!std::isfinite(matrix[column][row]))
+						return false;
+				}
+			}
+			return true;
+		}
+
+		glm::vec4 LinearColor(const glm::vec4& color)
+		{
+			const auto channel = [](float value) { return ColorSpace::SrgbToLinear(std::clamp(std::isfinite(value) ? value : 0.0f, 0.0f, 1.0f)); };
+			const float alpha = std::isfinite(color.a) ? std::clamp(color.a, 0.0f, 1.0f) : 1.0f;
+			return glm::vec4(channel(color.r), channel(color.g), channel(color.b), alpha);
+		}
+
+		// The quad (x0, y0, x1, y1) of image space (y down, units relative to the pivot) as an instance:
+		// the unit square mapped into the world by `world`. Image y down becomes local y up.
+		Interop::SpriteInstance MakeSpriteInstance(const glm::mat4& world, const glm::vec4& rect, const glm::vec4& uvRect, const glm::vec4& color)
+		{
+			glm::mat4 local(1.0f);
+			local[0] = glm::vec4(rect.z - rect.x, 0.0f, 0.0f, 0.0f);
+			local[1] = glm::vec4(0.0f, -(rect.w - rect.y), 0.0f, 0.0f);
+			local[3] = glm::vec4(rect.x, -rect.y, 0.0f, 1.0f);
+			const glm::mat4 quad = world * local;
+			Interop::SpriteInstance instance;
+			instance.Row0 = glm::vec4(quad[0][0], quad[1][0], quad[2][0], quad[3][0]);
+			instance.Row1 = glm::vec4(quad[0][1], quad[1][1], quad[2][1], quad[3][1]);
+			instance.Row2 = glm::vec4(quad[0][2], quad[1][2], quad[2][2], quad[3][2]);
+			instance.UVRect = uvRect;
+			instance.Color = color;
+			return instance;
+		}
+
+		uint64_t BindingSetKey(const GpuTextureView& texture)
+		{
+			return (texture.Generation << 1) | (texture.PointFilter ? 1u : 0u);
+		}
+
+	}
+
+	bool SpriteSortKey::Before(const SpriteSortKey& a, const SpriteSortKey& b)
+	{
+		if (a.SortingLayer != b.SortingLayer)
+			return a.SortingLayer < b.SortingLayer;
+		if (a.OrderInLayer != b.OrderInLayer)
+			return a.OrderInLayer < b.OrderInLayer;
+		if (a.ViewDepth != b.ViewDepth)
+			return a.ViewDepth > b.ViewDepth;
+		if (a.Texture != b.Texture)
+			return a.Texture < b.Texture;
+		return a.EntityOrder < b.EntityOrder;
+	}
+
+	Renderer2D::Renderer2D(RendererContext& context, nvrhi::IBuffer* viewConstants, std::string debugName)
+		: m_Context(context), m_ViewConstants(viewConstants), m_DebugName(std::move(debugName))
+	{
+		m_Ready = CreateDeviceObjects();
+		if (!m_Ready)
+			MP_CORE_ERROR("{}: the 2D renderer's GPU objects could not be created; sprites are not drawn", m_DebugName);
+	}
+
+	Renderer2D::~Renderer2D()
+	{
+		// Pipelines built with this renderer's layouts would otherwise live as long as the context.
+		if (m_SpriteLayout)
+			m_Context.GetPipelines().EvictUsing(m_SpriteLayout);
+	}
+
+	bool Renderer2D::CreateDeviceObjects()
+	{
+		ShaderLibrary& shaders = m_Context.GetShaders();
+		m_SpriteVS = shaders.GetShader("Sprite", nvrhi::ShaderType::Vertex, {});
+		m_SpritePS = shaders.GetShader("Sprite", nvrhi::ShaderType::Pixel, {});
+		if (!m_SpriteVS || !m_SpritePS || !m_ViewConstants)
+			return false;
+
+		RunGpuWork(m_Context.GetDevice(), "Renderer2D::CreateDeviceObjects", [&]() {
+			using Item = nvrhi::BindingLayoutItem;
+			m_SpriteLayout = m_Context.GetNvrhiDevice()->createBindingLayout(nvrhi::BindingLayoutDesc()
+					.setVisibility(nvrhi::ShaderType::AllGraphics)
+					.setRegisterSpaceAndDescriptorSet(1)
+					.addItem(Item::ConstantBuffer(0))
+					.addItem(Item::StructuredBuffer_SRV(0))
+					.addItem(Item::Texture_SRV(1))
+					.addItem(Item::Sampler(0))
+					.addItem(Item::PushConstants(PushConstantSlotWithCB, sizeof(Interop::SpriteDrawConstants))));
+		});
+		return m_SpriteLayout != nullptr;
+	}
+
+	bool Renderer2D::EnsureInstanceCapacity(nvrhi::BufferHandle& buffer, uint32_t& capacity, uint32_t required, uint32_t stride, const char* label)
+	{
+		if (buffer && capacity >= required)
+			return true;
+		uint32_t newCapacity = std::max(capacity, 256u);
+		while (newCapacity < required)
+			newCapacity *= 2;
+		nvrhi::BufferHandle created = m_Context.GetDevice().CreateBuffer(GraphicsResources::StructuredBuffer(fmt::format("{} {}", m_DebugName, label), stride, newCapacity));
+		if (!created)
+			return false;
+		buffer = created;
+		capacity = newCapacity;
+		return true;
+	}
+
+	void Renderer2D::PrepareSprites(Scene& scene, const RenderScene& renderScene, const RenderCamera& camera)
+	{
+		MP_PROFILE_FUNCTION();
+
+		m_FrameIndex++;
+		m_Stats = {};
+		m_SpriteDraws.clear();
+		m_SpriteQuads.clear();
+		m_SpriteInstances.clear();
+		m_SpriteBatches.clear();
+		m_ResolvedSprites.clear();
+		if (!m_Ready)
+			return;
+
+		const entt::registry& registry = scene.GetRegistry();
+		const Frustum frustum = camera.GetCullingFrustum();
+		for (const SpriteItem& item : renderScene.GetSpriteItems())
+		{
+			const SpriteRendererComponent* renderer = registry.try_get<SpriteRendererComponent>(item.Entity);
+			if (!renderer || !IsFiniteMatrix(item.World))
+				continue;
+			const ResolvedSprite* resolved = ResolveSprite(renderer->Sprite);
+			if (!resolved)
+				continue;
+			const Sprite* sprite = resolved->Asset.get();
+			const glm::vec4 color = LinearColor(renderer->Color);
+			if (color.a <= 0.0f)
+				continue;
+
+			// The image's rectangle in world units around the pivot, image space (y down).
+			const SpriteSpecification& specification = sprite->GetSpecification();
+			const bool sliced = renderer->DrawMode == SpriteDrawMode::Sliced;
+			glm::vec2 size = sliced ? renderer->Size : sprite->GetWorldSize();
+			size = glm::vec2(std::isfinite(size.x) ? std::abs(size.x) : 0.0f, std::isfinite(size.y) ? std::abs(size.y) : 0.0f);
+			if (size.x <= 0.0f || size.y <= 0.0f)
+				continue;
+			const glm::vec2 origin = -specification.Pivot * size;
+			const glm::vec4 rect(origin.x, origin.y, origin.x + size.x, origin.y + size.y);
+
+			// Flips mirror about the pivot (the entity's origin), Unity-style.
+			const glm::mat4 world = glm::scale(item.World, glm::vec3(renderer->FlipX ? -1.0f : 1.0f, renderer->FlipY ? -1.0f : 1.0f, 1.0f));
+			AABB bounds;
+			for (int corner = 0; corner < 4; corner++)
+			{
+				const glm::vec2 point((corner & 1) ? rect.z : rect.x, (corner & 2) ? rect.w : rect.y);
+				bounds.Expand(glm::vec3(world * glm::vec4(point.x, -point.y, 0.0f, 1.0f)));
+			}
+			if (!frustum.Intersects(bounds))
+			{
+				m_Stats.CulledSprites++;
+				continue;
+			}
+
+			const GpuTextureView& texture = resolved->Texture;
+			SpriteDraw draw;
+			draw.Key.SortingLayer = renderer->SortingLayer;
+			draw.Key.OrderInLayer = renderer->OrderInLayer;
+			draw.Key.ViewDepth = item.ViewDepth;
+			draw.Key.Texture = texture.Generation;
+			draw.Key.EntityOrder = item.EntityOrder;
+			draw.Texture = texture;
+			draw.FirstQuad = static_cast<uint32_t>(m_SpriteQuads.size());
+			const glm::vec4 uvRect = sprite->GetUVRect();
+			if (sliced && sprite->HasBorder())
+			{
+				m_SliceScratch.clear();
+				SpriteGeometry::AppendSliced(rect, uvRect, specification.Border, specification.TextureSize, 1.0f / specification.PixelsPerUnit, true, m_SliceScratch);
+				for (const SpriteQuad& quad : m_SliceScratch)
+					m_SpriteQuads.push_back(MakeSpriteInstance(world, quad.Rect, quad.UVRect, color));
+			}
+			else
+			{
+				m_SpriteQuads.push_back(MakeSpriteInstance(world, rect, uvRect, color));
+			}
+			draw.QuadCount = static_cast<uint32_t>(m_SpriteQuads.size()) - draw.FirstQuad;
+			m_SpriteDraws.push_back(draw);
+		}
+
+		std::sort(m_SpriteDraws.begin(), m_SpriteDraws.end(), [](const SpriteDraw& a, const SpriteDraw& b) { return SpriteSortKey::Before(a.Key, b.Key); });
+		for (const SpriteDraw& draw : m_SpriteDraws)
+		{
+			const bool sameTexture = !m_SpriteBatches.empty() && BindingSetKey(m_SpriteBatches.back().Texture) == BindingSetKey(draw.Texture);
+			if (!sameTexture)
+				m_SpriteBatches.push_back({ draw.Texture, static_cast<uint32_t>(m_SpriteInstances.size()), 0 });
+			m_SpriteInstances.insert(m_SpriteInstances.end(), m_SpriteQuads.begin() + draw.FirstQuad, m_SpriteQuads.begin() + draw.FirstQuad + draw.QuadCount);
+			m_SpriteBatches.back().InstanceCount += draw.QuadCount;
+		}
+		m_Stats.Sprites = static_cast<uint32_t>(m_SpriteDraws.size());
+		m_Stats.SpriteQuads = static_cast<uint32_t>(m_SpriteInstances.size());
+		m_Stats.SpriteBatches = static_cast<uint32_t>(m_SpriteBatches.size());
+
+		if (!m_SpriteInstances.empty())
+		{
+			const nvrhi::IBuffer* previous = m_SpriteBuffer;
+			if (!EnsureInstanceCapacity(m_SpriteBuffer, m_SpriteCapacity, static_cast<uint32_t>(m_SpriteInstances.size()), sizeof(Interop::SpriteInstance), "Sprite Instances"))
+			{
+				m_SpriteInstances.clear();
+				m_SpriteBatches.clear();
+			}
+			else if (m_SpriteBuffer.Get() != previous)
+			{
+				m_SpriteSets.clear();
+			}
+		}
+		PruneBindingSets();
+	}
+
+	const Renderer2D::ResolvedSprite* Renderer2D::ResolveSprite(AssetHandle handle)
+	{
+		auto [entry, inserted] = m_ResolvedSprites.try_emplace(handle);
+		if (inserted)
+		{
+			entry->second.Asset = AssetManager::GetAsset<Sprite>(handle);
+			if (entry->second.Asset)
+			{
+				entry->second.Texture = m_Context.GetResources().GetTextureView(entry->second.Asset->GetTexture());
+				// A missing texture was reported by the cache: the sprite keeps its shape in white.
+				if (!entry->second.Texture.Texture)
+					entry->second.Texture = { m_Context.GetWhiteTexture(), true, 0 };
+			}
+		}
+		return entry->second.Asset ? &entry->second : nullptr;
+	}
+
+	void Renderer2D::Upload(nvrhi::ICommandList* commandList)
+	{
+		if (!m_SpriteInstances.empty())
+			commandList->writeBuffer(m_SpriteBuffer, m_SpriteInstances.data(), m_SpriteInstances.size() * sizeof(Interop::SpriteInstance));
+	}
+
+	nvrhi::IBindingSet* Renderer2D::GetSpriteBindingSet(const GpuTextureView& texture)
+	{
+		const uint64_t key = BindingSetKey(texture);
+		if (const auto found = m_SpriteSets.find(key); found != m_SpriteSets.end())
+		{
+			found->second.LastUsedFrame = m_FrameIndex;
+			return found->second.Set;
+		}
+		nvrhi::ISampler* sampler = texture.PointFilter ? m_Context.GetPointClampSampler() : m_Context.GetLinearClampSampler();
+		nvrhi::BindingSetHandle set;
+		RunGpuWork(m_Context.GetDevice(), "Renderer2D::GetSpriteBindingSet", [&]() {
+			set = m_Context.GetNvrhiDevice()->createBindingSet(nvrhi::BindingSetDesc()
+																   .addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_ViewConstants))
+																   .addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(0, m_SpriteBuffer))
+																   .addItem(nvrhi::BindingSetItem::Texture_SRV(1, texture.Texture))
+																   .addItem(nvrhi::BindingSetItem::Sampler(0, sampler))
+																   .addItem(nvrhi::BindingSetItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::SpriteDrawConstants))),
+				m_SpriteLayout);
+		});
+		if (set)
+			m_SpriteSets.emplace(key, CachedBindingSet{ set, m_FrameIndex });
+		return set;
+	}
+
+	void Renderer2D::PruneBindingSets()
+	{
+		std::erase_if(m_SpriteSets, [this](const auto& entry) { return entry.second.LastUsedFrame + BindingSetLifetimeFrames < m_FrameIndex; });
+	}
+
+	void Renderer2D::RenderSprites(nvrhi::ICommandList* commandList, nvrhi::IFramebuffer* framebuffer)
+	{
+		if (m_SpriteBatches.empty() || !framebuffer)
+			return;
+		nvrhi::utils::ScopedMarker marker(commandList, "Sprites");
+		const nvrhi::FramebufferInfoEx& info = framebuffer->getFramebufferInfo();
+		PipelineKey key;
+		key.VertexShader = m_SpriteVS;
+		key.PixelShader = m_SpritePS;
+		key.BindingLayouts[0] = m_SpriteLayout;
+		key.Cull = nvrhi::RasterCullMode::None;
+		key.Depth = info.depthFormat != nvrhi::Format::UNKNOWN ? DepthMode::TestOnly : DepthMode::None;
+		key.Blend[0] = BlendPreset::AlphaBlend;
+		key.ColorFormats[0] = info.colorFormats.empty() ? nvrhi::Format::UNKNOWN : info.colorFormats[0];
+		key.DepthFormat = info.depthFormat;
+		nvrhi::IGraphicsPipeline* pipeline = m_Context.GetPipelines().Get(key);
+		if (!pipeline)
+			return;
+		const nvrhi::Viewport viewport(static_cast<float>(info.width), static_cast<float>(info.height));
+		for (const Batch& batch : m_SpriteBatches)
+		{
+			nvrhi::IBindingSet* bindings = GetSpriteBindingSet(batch.Texture);
+			if (!bindings)
+				continue;
+			nvrhi::GraphicsState state;
+			state.setPipeline(pipeline).setFramebuffer(framebuffer).addBindingSet(bindings);
+			state.viewport.addViewportAndScissorRect(viewport);
+			commandList->setGraphicsState(state);
+			Interop::SpriteDrawConstants constants = {};
+			constants.FirstInstance = batch.FirstInstance;
+			commandList->setPushConstants(&constants, sizeof(constants));
+			commandList->draw(nvrhi::DrawArguments().setVertexCount(6).setInstanceCount(batch.InstanceCount));
+		}
+	}
+
+}

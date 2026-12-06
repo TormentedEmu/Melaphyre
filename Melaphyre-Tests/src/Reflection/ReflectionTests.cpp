@@ -208,7 +208,7 @@ TEST_SUITE("Reflection")
 	TEST_CASE("ComponentRegistry: every component is registered once with consistent metadata")
 	{
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
-			"MeshRenderer", "SkyLight", "PostProcess", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider",
+			"MeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider",
 			"CharacterController", "AudioSource", "AudioListener", "Script", "TextRenderer" };
 		for (const char* name : expected)
 		{
@@ -246,6 +246,12 @@ TEST_SUITE("Reflection")
 		const TextRendererComponent text;
 		CHECK(text.FontSize == 32.0f);
 		CHECK(text.Anchor == TextAnchor::TopLeft);
+		const SpriteRendererComponent sprite;
+		CHECK(sprite.Color == glm::vec4(1.0f));
+		CHECK(sprite.DrawMode == SpriteDrawMode::Simple);
+		CHECK(sprite.Size == glm::vec2(1.0f));
+		CHECK(sprite.SortingLayer == 0);
+		CHECK(ComponentRegistry::Find("SpriteRenderer")->FindField("Sprite")->AssetFilter == AssetType::Sprite);
 		const EntityInfoComponent info;
 		CHECK(info.Tag == "Untagged");
 

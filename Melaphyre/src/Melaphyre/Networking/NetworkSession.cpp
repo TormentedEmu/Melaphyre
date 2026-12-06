@@ -441,6 +441,12 @@ namespace Melaphyre {
 			m_Transport->Flush();
 	}
 
+	void NetworkSession::KeepAlive()
+	{
+		if (!IsOffline())
+			m_Transport->KeepAlive();
+	}
+
 	std::vector<NetworkSessionEvent> NetworkSession::Update(double now, uint32_t waitMilliseconds)
 	{
 		std::vector<NetworkSessionEvent> events = std::move(m_LocalEvents);

@@ -260,6 +260,14 @@ namespace Melaphyre {
 				return peer ? FormatAddress(peer->address) : std::string();
 			}
 
+			void KeepAlive() override
+			{
+				// Without an event ENet receives, acknowledges and checks timeouts, and keeps what arrived
+				// (connections, packets, disconnections) for the next Poll.
+				if (m_Host)
+					enet_host_service(m_Host, nullptr, 0);
+			}
+
 			std::string GetLocalAddress() const override
 			{
 				ENetAddress address = {};

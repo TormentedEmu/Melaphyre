@@ -129,6 +129,10 @@ namespace Melaphyre {
 		void AddEventHandler(INetworkEventHandler& handler);
 		void RemoveEventHandler(INetworkEventHandler& handler);
 
+		// While the scene is paused (the editor's Play mode): answers the peers without running the game, so
+		// they do not time out; what they send waits for the next frame.
+		void KeepAlive();
+
 		// Tests: each tick's first poll waits up to this long for a datagram instead of returning at once.
 		void SetPollWait(uint32_t milliseconds) { m_PollWait = milliseconds; }
 		// Tests: the real-time clock (seconds) of the session's handshake deadlines and rate limits; null

@@ -162,6 +162,9 @@ namespace Melaphyre {
 		// a monotonic time in seconds for handshake deadlines and rate limits (NetworkSystem: real time).
 		std::vector<NetworkSessionEvent> Update(double now, uint32_t waitMilliseconds = 0);
 		void Flush();
+		// Keeps the connections alive between updates (NetworkTransport::KeepAlive); events wait for the
+		// next Update.
+		void KeepAlive();
 	private:
 		enum class PeerState : uint8_t
 		{

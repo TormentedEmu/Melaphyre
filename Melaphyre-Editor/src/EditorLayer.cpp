@@ -43,6 +43,8 @@ namespace Melaphyre {
 
 		constexpr std::chrono::microseconds HeadlessFrame{ 16667 }; // 1/60 s while playing
 		constexpr std::chrono::seconds LifetimeCheckInterval{ 1 };
+		// A paused game with a network session answers its peers at least this often.
+		constexpr std::chrono::milliseconds NetworkKeepAliveInterval{ 50 };
 		constexpr std::chrono::milliseconds GuiPumpBudget{ 4 };
 
 	}
@@ -296,6 +298,8 @@ namespace Melaphyre {
 				return;
 			timeout = std::chrono::ceil<std::chrono::milliseconds>(m_NextFrame - now);
 		}
+		else if (m_Editor->HasNetworkSession())
+			timeout = NetworkKeepAliveInterval;
 		m_Remote->GetServer().WaitForWork(timeout);
 	}
 

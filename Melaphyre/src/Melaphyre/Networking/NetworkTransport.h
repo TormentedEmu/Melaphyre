@@ -87,6 +87,9 @@ namespace Melaphyre {
 		virtual std::optional<TransportEvent> Poll(uint32_t waitMilliseconds) = 0;
 		// Sends the queued packets now.
 		virtual void Flush() = 0;
+		// Answers the other side (acknowledgements, pings) without delivering events, which wait for the
+		// next Poll: connections survive while the game runs no frames (a paused editor).
+		virtual void KeepAlive() = 0;
 		virtual std::optional<TransportStatistics> GetStatistics(TransportConnection connection) const = 0;
 		// "address:port" of the other side, for log messages; empty for an unknown connection.
 		virtual std::string GetAddress(TransportConnection connection) const = 0;

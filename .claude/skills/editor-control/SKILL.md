@@ -183,8 +183,10 @@ network.disconnect {}                           // or play.stop
 Sessions belong to the play scene (the `networking` skill). Use `127.0.0.1` in tests and on this
 machine: `0.0.0.0` accepts other machines and may raise a firewall prompt. `play.wait` runs frames back
 to back, so seconds of game time pass while the client process starts: bound such waits generously (the
-handshake deadline and rate limits run on real time, so they are not hit early). The client's log is
-`logFile` (`Library/Logs/NetworkClient-*.log`); it ends by itself when the session ends.
+handshake deadline and rate limits run on real time, so they are not hit early). A paused Play mode
+keeps the session: the editor answers the peers between commands, and what they send waits for the
+next frame. The client's log is `logFile` (`Library/Logs/NetworkClient-*.log`); it ends by itself when
+the session ends.
 
 ## 6. Screenshots and the views
 

@@ -89,7 +89,8 @@ and the runtime depend on Networking; Networking depends on none of them (events
 A message-oriented connection layer: `Listen(address, port, maxConnections, limits)`,
 `Connect(address, port, connectData)`, `Send(connection, channel, bytes, reliable)`,
 `Disconnect(connection, reason, mode: Now|AfterQueued)`, `Poll(event)`, `Flush()`, `GetPort()`,
-`GetStatistics(connection)`, `GetAddress(connection)`, `GetLocalAddress()`. Events: `Connected(connection, connectData)`, `Disconnected(connection,
+`GetStatistics(connection)`, `GetAddress(connection)`, `GetLocalAddress()`, `KeepAlive()` (acknowledge
+and answer pings, events wait for the next `Poll`; ENet: `enet_host_service` without an event). Events: `Connected(connection, connectData)`, `Disconnected(connection,
 reasonData)`, `Received(connection, channel, bytes)`. Connections are opaque 32-bit handles; the transport
 never interprets payloads. `CreateUdpTransport()` returns the ENet implementation;
 `Melaphyre-Tests` has `MemoryTransport` pairs (deterministic, can inject any bytes).
@@ -131,7 +132,10 @@ until a script, command or command-line option starts a role. Per frame:
    are flushed.
 
 Unscaled time keeps a session alive while the game's time scale is 0. A paused editor Play session runs
-no frames, so peers time out after `Network.Timeout` seconds of pause.
+no frames; the editor calls `NetworkSystem::KeepAlive()` each editor frame instead (a paused headless
+editor wakes every 50 ms while a session runs), which lets the transport acknowledge and answer pings
+without delivering anything: what peers send waits for the next frame (bounded by ENet's waiting-data
+limit), and nobody times out while an agent inspects a paused game.
 
 ### 3.4 Sessions and scenes
 
@@ -439,6 +443,5 @@ created without `SO_REUSEADDR`, so a second server on a port fails to bind inste
 
 No encryption or authentication; IPv4 only; sessions end with their scene (no networked `Scene.Load`); no
 client-side prediction, lag compensation or rollback; no interest management or delta compression; host
-names resolve synchronously in `Connect` (use IP addresses for no stall); a paused editor Play session
-times peers out; `network.launchClient` runs the project from source without C# plugins; at most 1,024
+names resolve synchronously in `Connect` (use IP addresses for no stall); `network.launchClient` runs the project from source without C# plugins; at most 1,024
 clients per server.

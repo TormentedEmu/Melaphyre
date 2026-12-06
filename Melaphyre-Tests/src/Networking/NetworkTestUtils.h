@@ -50,6 +50,7 @@ namespace Melaphyre::Tests {
 		void Disconnect(TransportConnection connection, uint32_t reason, TransportDisconnect mode) override;
 		std::optional<TransportEvent> Poll(uint32_t waitMilliseconds) override;
 		void Flush() override {}
+		void KeepAlive() override {}
 		std::optional<TransportStatistics> GetStatistics(TransportConnection connection) const override;
 		std::string GetAddress(TransportConnection connection) const override;
 		std::string GetLocalAddress() const override { return m_Open ? "memory:" + std::to_string(m_Port) : std::string(); }

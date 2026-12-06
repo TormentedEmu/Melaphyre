@@ -4,7 +4,11 @@
 
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Core/Timestep.h"
+#include "Melaphyre/Networking/NetworkSession.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
+#include "Melaphyre/Networking/NetworkTransport.h"
+#include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Scene/Scene.h"
 
 #include <spdlog/fmt/fmt.h>
@@ -13,6 +17,7 @@
 #include <functional>
 #include <string>
 #include <thread>
+#include <vector>
 
 // network.*: the play scene's session through the command layer, and a second game process that joins
 // it (Docs/Design/Networking.md §8.3). Sessions bind 127.0.0.1 on free ports.
@@ -34,6 +39,16 @@ namespace {
 		}
 		return done();
 	}
+
+	class MessageRecorder final : public INetworkEventHandler
+	{
+	public:
+		void OnPeerConnected(NetworkPeerId) override {}
+		void OnPeerDisconnected(NetworkPeerId, NetworkDisconnectReason) override {}
+		void OnNetworkMessage(NetworkPeerId, const std::string& name, const Value&, entt::entity) override { Names.push_back(name); }
+
+		std::vector<std::string> Names;
+	};
 
 }
 
@@ -72,6 +87,53 @@ TEST_SUITE("Editor")
 		CHECK(status["state"] == "Connecting");
 		fixture.Call("play.stop");
 		CHECK(fixture.Call("network.status")["state"] == "Offline");
+	}
+
+	TEST_CASE("Editor: a paused play scene keeps its network session, and what arrives waits for the next frame")
+	{
+		// Agents run Play mode paused between commands; the other processes must not time out meanwhile.
+		Tests::EditorFixture fixture;
+		fixture.Call("play.start", Json{ { "paused", true } });
+		const Json server = fixture.Call("network.start", Json{ { "mode", "server" }, { "port", 0 }, { "address", "127.0.0.1" } });
+		NetworkSystem* network = NetworkSystem::Get(fixture.GetEditor().GetActiveScene());
+		REQUIRE(network);
+		MessageRecorder recorder;
+		network->AddEventHandler(recorder);
+
+		// A client that gives up after one second without an answer.
+		NetworkSessionSettings settings;
+		settings.GameName = fixture.GetEditor().GetProject()->GetSettings().Name;
+		settings.GameVersion = fixture.GetEditor().GetProject()->GetSettings().Version;
+		settings.TimeoutSeconds = 1;
+		NetworkSession client(CreateUdpTransport());
+		REQUIRE(client.Connect("127.0.0.1", static_cast<uint16_t>(server["port"].get<int>()), settings).IsOk());
+		REQUIRE(StepUntil(fixture, [&]() {
+			client.Update(0.0, 1);
+			return client.IsConnected();
+		}, 2000));
+		REQUIRE(client.Send(ServerPeerId, UserMessage{ 0, "Hello", Value::Int(1) }, true).IsOk());
+		client.Flush();
+
+		// Three seconds (at least) of editor frames without a play frame: the editor only answers.
+		const uint64_t frame = fixture.GetEditor().GetPlayFrame();
+		const auto start = std::chrono::steady_clock::now();
+		while (std::chrono::steady_clock::now() - start < std::chrono::seconds(3))
+		{
+			client.Update(0.0, 1);
+			fixture.GetEditor().Update(Timestep(1.0f / 60.0f));
+		}
+		CHECK(client.IsConnected());
+		CHECK(fixture.GetEditor().GetPlayFrame() == frame);
+		CHECK(recorder.Names.empty());
+		CHECK(fixture.GetEditor().HasNetworkSession());
+
+		// The message waited for the next frame.
+		CHECK(StepUntil(fixture, [&]() { return !recorder.Names.empty(); }, 100));
+		CHECK(recorder.Names == std::vector<std::string>{ "Hello" });
+		network->RemoveEventHandler(recorder);
+		client.Stop(NetworkDisconnectReason::Disconnected);
+		fixture.Call("play.stop");
+		CHECK_FALSE(fixture.GetEditor().HasNetworkSession());
 	}
 
 	TEST_CASE("Editor: network.launchClient starts a game process that joins the play scene's server")

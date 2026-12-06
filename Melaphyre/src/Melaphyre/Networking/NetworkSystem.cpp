@@ -545,6 +545,12 @@ namespace Melaphyre {
 		m_Session->Flush();
 	}
 
+	void NetworkSystem::KeepAlive()
+	{
+		if (m_Session)
+			m_Session->KeepAlive();
+	}
+
 	void NetworkSystem::Tick()
 	{
 		NetworkSession* session = m_Session.get();

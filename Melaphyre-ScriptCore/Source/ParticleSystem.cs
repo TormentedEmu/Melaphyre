@@ -56,9 +56,9 @@ namespace Melaphyre
 		}
 
 		/// <summary>The random seed (0: derived from the entity's ID).</summary>
-		public long Seed
+		public uint Seed
 		{
-			get => Component.Get<long>("Seed");
+			get => Component.Get<uint>("Seed");
 			set => Component.Set("Seed", value);
 		}
 
@@ -77,10 +77,13 @@ namespace Melaphyre
 		/// <summary>Removes every live particle.</summary>
 		public void Clear() => Component.Invoke("Clear");
 
-		/// <summary>Emits <paramref name="count"/> particles now; returns how many fitted under MaxParticles.</summary>
+		/// <summary>Emits <paramref name="count"/> particles now; returns how many were added (fewer when the system is full).</summary>
 		public long Emit(long count) => Component.Invoke<long>("Emit", count);
 
-		/// <summary>Fast-forwards the system by <paramref name="seconds"/> (steps of at most 1/30 s).</summary>
+		/// <summary>
+		/// Fast-forwards the system by <paramref name="seconds"/>: only the last two lifetimes are simulated, in 1/30 s
+		/// steps, coarser for very large MaxParticles; a finish on the way runs the stop action at the next frame.
+		/// </summary>
 		public void Simulate(float seconds) => Component.Invoke("Simulate", seconds);
 
 		/// <summary>Whether the system plays.</summary>

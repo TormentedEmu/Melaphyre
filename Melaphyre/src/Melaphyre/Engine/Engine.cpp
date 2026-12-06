@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "Engine.h"
 
+#include "Melaphyre/Animation/AnimationSystem.h"
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Asset/Importers/AssetImporter.h"
@@ -174,6 +175,7 @@ namespace Melaphyre {
 			MP_CORE_ERROR("Audio is unavailable: {}", audioInitialized.GetError());
 		AudioSystem::Register();
 		AudioEngine::SetClipProvider(CreateRef<AssetAudioClipProvider>());
+		AnimationSystem::Register();
 
 		if (specification.Physics)
 		{
@@ -223,6 +225,8 @@ namespace Melaphyre {
 		ScriptEngine::SetAssetProvider(nullptr);
 		s_ScriptAssets.reset();
 		ScriptEngine::Shutdown();
+
+		AnimationSystem::Unregister();
 
 		PhysicsSystem::UnregisterSceneSystem();
 		PhysicsSystem::Shutdown();

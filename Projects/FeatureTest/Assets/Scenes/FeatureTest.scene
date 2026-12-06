@@ -79,7 +79,7 @@ Entities:
     EntityInfo: { Name: Animated Rig, Tag: Untagged, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [1041] }
     Transform: { Translation: [4, 0, -2], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
-    Animator: { Controller: 0, Speed: 1, RootMotion: Off, UpdateMode: Normal }
+    Animator: { Controller: Assets/Animation/Rig.controller, Speed: 1, RootMotion: Off, UpdateMode: Normal }
   - Entity: 1041
     EntityInfo: { Name: Rig, Tag: Untagged, Layer: 0, Active: true }
     Relationship: { Parent: 1040, Children: [1042, 1044] }

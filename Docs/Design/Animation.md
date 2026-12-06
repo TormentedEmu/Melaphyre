@@ -46,7 +46,7 @@ of the scene.
 |------|-------|--------|---------|
 | `Skeleton` | `Asset/Skeleton.h` | glTF skin, sub-asset `Skeleton<i>` | joints: name, parent joint (-1 for roots), rest translation/rotation/scale, inverse bind matrix |
 | `AnimationClip` | `Asset/AnimationClip.h` | glTF animation, sub-asset `Animation<i>` | duration, channels, root-motion channels |
-| `AnimatorController` | `Animation/AnimatorController.h` | `.controller` file (YAML) | parameters, states, default state, transitions |
+| `AnimatorController` | `Asset/AnimatorController.h` | `.controller` file (YAML) | parameters, states, default state, transitions |
 | skinned mesh | `Asset/StaticMesh.h` (`MeshData`) | glTF mesh used by a skinned node, `Mesh<i>` | per-vertex `Joints` (4 × u16) and `Weights` (4 × float, sum 1), per-joint bind-space bounds |
 
 `AssetType` gains `Skeleton`, `AnimationClip` and `AnimatorController` (appended; names are written to
@@ -171,13 +171,15 @@ matrices by UUID. An internal-pose mode (Unity's "Optimize Game Objects") is a d
 
 `Animation` depends on Scene, Asset and Physics (root motion moves character controllers); the
 renderer does not depend on it (it reads `SkinnedMeshRendererComponent`, `Skeleton` and bone
-transforms only). Scripting binds the Animator through reflection methods and owns the tweens.
+transforms only). Scripting binds the Animator through reflection methods and owns the tweens. The
+assets are CPU data in the Asset module, so the glTF importer can create clips and the controller
+(`Asset/AnimatorController.h`: data, `AnimatorControllerSerializer`, and
+`Asset/Importers/AnimatorControllerImporter`, a built-in importer) is available to every tool.
 
 | File | Role |
 |------|------|
-| `AnimationSampler` | channel sampling, clip sampling into a pose, quaternion and Hermite helpers |
+| `AnimationSampler` | channel sampling, clip times, quaternion and Hermite helpers (`AnimationMath`) |
 | `AnimationPose` | `TransformPose` (T, R, S), blending |
-| `AnimatorController`, `AnimatorControllerSerializer`, `AnimatorControllerImporter` | the asset, YAML reading/writing (validation), the importer |
 | `AnimatorStateMachine` | parameters, states, transitions, crossfades; pure logic (no scene) |
 | `AnimationSystem` | the `ISceneSystem` "Animation" (`Order` 200): binding, evaluation, writing transforms, root motion |
 | `AnimatorComponent`, `AnimationComponentRegistration` | the component, its reflection and methods |
@@ -209,7 +211,9 @@ weights `1 - w` and `w` (translation and scale lerped, rotation nlerp along the 
 exact at the end points and monotonic in between). An interrupted crossfade blends from a **frozen
 snapshot** of the last evaluated pose. Only properties animated by an active clip are written
 (`TransformComponent` directly, `SetRotation` keeps the Euler hint consistent): bones nobody animates
-stay free for scripts.
+stay free for scripts. A property that an earlier state animated and the active states do not is
+written once more with its rest value, so nothing freezes mid-blend when a crossfade ends (Unity's
+"write defaults").
 
 ### 5.5 State machine semantics
 
@@ -229,7 +233,8 @@ stay free for scripts.
 - `Play(state, normalizedTime)` switches at once; `CrossFade(state, duration, normalizedTime)` starts a
   crossfade (from a snapshot when one is running).
 - Normalized time = state time / clip duration, not wrapped (1.5 = halfway through the second loop).
-  A state without a (loadable) clip lasts one second and outputs the rest pose.
+  A state without a (loadable) clip lasts one second and moves no bones (in a crossfade it blends
+  towards the rest pose).
 
 ## 6. Root motion
 

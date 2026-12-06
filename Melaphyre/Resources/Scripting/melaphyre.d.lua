@@ -1297,6 +1297,94 @@ local AudioListener = {}
 ---@field updateMode "Normal"|"UnscaledTime" UnscaledTime keeps animating while the time scale is 0.
 local Animator = {}
 
+---Switches to a state at once, at NormalizedTime (default 0).
+---@param State string
+---@param NormalizedTime number
+function Animator:Play(State, NormalizedTime) end
+
+---Blends to a state over Duration seconds, starting it at NormalizedTime (default 0).
+---@param State string
+---@param Duration number
+---@param NormalizedTime number
+function Animator:CrossFade(State, Duration, NormalizedTime) end
+
+---Sets a Float parameter.
+---@param Name string
+---@param Value number
+function Animator:SetFloat(Name, Value) end
+
+---The value of a Float parameter.
+---@param Name string
+---@return number
+function Animator:GetFloat(Name) end
+
+---Sets an Int parameter.
+---@param Name string
+---@param Value integer
+function Animator:SetInteger(Name, Value) end
+
+---The value of an Int parameter.
+---@param Name string
+---@return integer
+function Animator:GetInteger(Name) end
+
+---Sets a Bool parameter.
+---@param Name string
+---@param Value boolean
+function Animator:SetBool(Name, Value) end
+
+---The value of a Bool parameter.
+---@param Name string
+---@return boolean
+function Animator:GetBool(Name) end
+
+---Sets a Trigger parameter; the next transition that tests it consumes it.
+---@param Name string
+function Animator:SetTrigger(Name) end
+
+---Clears a Trigger parameter that no transition consumed.
+---@param Name string
+function Animator:ResetTrigger(Name) end
+
+---The name of the current state (a crossfade's source).
+---@return string
+function Animator:GetCurrentState() end
+
+---The name of a running crossfade's destination, or "".
+---@return string
+function Animator:GetNextState() end
+
+---Whether a crossfade is running.
+---@return boolean
+function Animator:IsInTransition() end
+
+---The current state's time in clip lengths (1.5 = halfway through the second loop).
+---@return number
+function Animator:GetNormalizedTime() end
+
+---Whether the controller has a state of that name.
+---@param State string
+---@return boolean
+function Animator:HasState(State) end
+
+---The first entity named Name below the Animator (a bone), or nil.
+---@param Name string
+---@return Entity|nil
+function Animator:GetBone(Name) end
+
+---Parents Entity to the bone named Bone, keeping its local transform as the offset (a sword in a hand).
+---@param Entity Entity|nil
+---@param Bone string
+function Animator:Attach(Entity, Bone) end
+
+---The root motion of the last update in world space (zero with RootMotion Off).
+---@return Vec3
+function Animator:GetDeltaPosition() end
+
+---The root rotation of the last update about the entity's up axis (identity with RootMotion Off).
+---@return Quat
+function Animator:GetDeltaRotation() end
+
 ---Lua behaviours attached to the entity.
 ---@class Script : Component
 ---@field scripts any[] Scripts (Scripts). Read-only from scripts: use Entity:AddScript and behaviour:SetEnabled. (read-only)

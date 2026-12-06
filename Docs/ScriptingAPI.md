@@ -907,6 +907,25 @@ Plays an animator controller (states, parameters and crossfades) on the entity's
 | `speed` | property | `number` | Multiplies the speed of every state. Range [0, 100]. |
 | `rootMotion` | property | `"Off"\|"Apply"\|"Manual"` | Off: the root bone keeps its motion. Apply: the motion moves the entity (or its CharacterController). Manual: scripts read it with GetDeltaPosition/GetDeltaRotation. |
 | `updateMode` | property | `"Normal"\|"UnscaledTime"` | UnscaledTime keeps animating while the time scale is 0. |
+| `Play` | method | `Animator:Play(State: string, NormalizedTime: number)` | Switches to a state at once, at NormalizedTime (default 0). |
+| `CrossFade` | method | `Animator:CrossFade(State: string, Duration: number, NormalizedTime: number)` | Blends to a state over Duration seconds, starting it at NormalizedTime (default 0). |
+| `SetFloat` | method | `Animator:SetFloat(Name: string, Value: number)` | Sets a Float parameter. |
+| `GetFloat` | method | `Animator:GetFloat(Name: string): number` | The value of a Float parameter. |
+| `SetInteger` | method | `Animator:SetInteger(Name: string, Value: integer)` | Sets an Int parameter. |
+| `GetInteger` | method | `Animator:GetInteger(Name: string): integer` | The value of an Int parameter. |
+| `SetBool` | method | `Animator:SetBool(Name: string, Value: boolean)` | Sets a Bool parameter. |
+| `GetBool` | method | `Animator:GetBool(Name: string): boolean` | The value of a Bool parameter. |
+| `SetTrigger` | method | `Animator:SetTrigger(Name: string)` | Sets a Trigger parameter; the next transition that tests it consumes it. |
+| `ResetTrigger` | method | `Animator:ResetTrigger(Name: string)` | Clears a Trigger parameter that no transition consumed. |
+| `GetCurrentState` | method | `Animator:GetCurrentState(): string` | The name of the current state (a crossfade's source). |
+| `GetNextState` | method | `Animator:GetNextState(): string` | The name of a running crossfade's destination, or "". |
+| `IsInTransition` | method | `Animator:IsInTransition(): boolean` | Whether a crossfade is running. |
+| `GetNormalizedTime` | method | `Animator:GetNormalizedTime(): number` | The current state's time in clip lengths (1.5 = halfway through the second loop). |
+| `HasState` | method | `Animator:HasState(State: string): boolean` | Whether the controller has a state of that name. |
+| `GetBone` | method | `Animator:GetBone(Name: string): Entity\|nil` | The first entity named Name below the Animator (a bone), or nil. |
+| `Attach` | method | `Animator:Attach(Entity: Entity\|nil, Bone: string)` | Parents Entity to the bone named Bone, keeping its local transform as the offset (a sword in a hand). |
+| `GetDeltaPosition` | method | `Animator:GetDeltaPosition(): Vec3` | The root motion of the last update in world space (zero with RootMotion Off). |
+| `GetDeltaRotation` | method | `Animator:GetDeltaRotation(): Quat` | The root rotation of the last update about the entity's up axis (identity with RootMotion Off). |
 
 ### Script (component)
 

@@ -1,0 +1,14 @@
+FileVersion: 1
+Parameters:
+  - { Name: Speed, Type: Float, Default: 0 }
+  - { Name: Count, Type: Int, Default: 0 }
+  - { Name: Ready, Type: Bool, Default: false }
+  - { Name: Go, Type: Trigger }
+DefaultState: Bend
+States:
+  - { Name: Bend, Clip: Assets/Models/Rig.gltf#Animation:Bend, Speed: 1, Loop: true }
+  - { Name: Cubic, Clip: Assets/Models/Rig.gltf#Animation:Cubic, Speed: 1, Loop: true }
+  - { Name: Late, Clip: Assets/Models/Rig.gltf#Animation:Late, Speed: 1, Loop: false }
+Transitions:
+  - { From: Bend, To: Cubic, Duration: 0.25, Conditions: [{ Parameter: Go, Mode: If }] }
+  - { AnyState: true, To: Late, Duration: 0.1, Conditions: [{ Parameter: Count, Mode: Greater, Threshold: 2 }] }

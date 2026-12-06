@@ -107,10 +107,10 @@ run from anywhere.
 Core ─┬─ Events, Math, Debug (profiling)
       ├─ Reflection ── Scene ──┬─ Asset ──┬─ Renderer ── ImGui
       │                        │          ├─ Audio
-      │                        │          └─ Physics
+      │                        │          └─ Physics ── Animation (root motion moves characters)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services)
-Scripting (Lua)  → Scene, Asset, Physics, Audio, Renderer (read-only queries), Input
+Scripting (Lua)  → Scene, Asset, Physics, Audio, Animation, Renderer (read-only queries), Input
 Plugins (C#)     → Scene, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
@@ -289,7 +289,7 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 2. Pending "Start" calls for scripts created last frame.
 3. Fixed loop (accumulator, `FixedTimestep` default 1/60 s, max 8 steps per frame):
    scripts `OnFixedUpdate` → physics step → contact/trigger callbacks.
-4. Scripts `OnUpdate`, then coroutines resume.
+4. Scripts `OnUpdate`, then coroutines resume; then Animators (state machines, poses, root motion).
 5. Scripts `OnLateUpdate`.
 6. Transform propagation; physics interpolation for rendering (if enabled per body).
 7. Audio listener/source updates.
@@ -1011,6 +1011,36 @@ the tests share it; the UI only runs in the windowed editor.
   option) fails. `RunGame` returns the game's printed output and, with `CaptureLog`, its log file
   (`GameRunResult::Log`): Dist games print nothing, so the log is the evidence `build.export` and
   `build.run` return.
+
+### 4.17 Animation (`Melaphyre/Animation`)
+
+Design: [`Design/Animation.md`](Design/Animation.md). Recipe: the `animation` skill.
+
+- **Data** (Asset module, CPU only): `Skeleton` and `AnimationClip` are sub-assets of glTF models
+  (§4.7); `AnimatorController` is a `.controller` YAML file (`AnimatorControllerSerializer`,
+  `AnimatorControllerImporter`): parameters (Float, Int, Bool, Trigger), states (clip, speed, loop,
+  optional speed parameter), a default state and transitions (from a state or any state, conditions,
+  exit time, crossfade duration, offset). Loading normalizes it: invalid references are dropped with
+  warnings; duplicate names fail.
+- **Bones are entities** (the model's node hierarchy): attachments are parenting, scripts read and
+  override bones in `OnLateUpdate`, copies remap `SkinnedMeshRenderer.Bones`.
+- `AnimationSampler`: glTF sampling (step, linear with shortest-arc slerp, cubic spline);
+  `AnimationMath` (nlerp blending, swing-twist yaw); `AnimatorStateMachine`: the controller logic
+  without scenes (Unity semantics: any-state transitions first and also during crossfades, exit-time
+  crossings per loop, triggers consumed by the transition that fires, interrupted crossfades blend from
+  a frozen snapshot).
+- `AnimationSystem` (`ISceneSystem` "Animation", `Order` 200, not in Simulate mode): binds each
+  controller's clips to entities by name path from the Animator (falling back to a unique descendant
+  name), keeps each bound entity's first pose as its rest pose, advances the machine by the scaled (or
+  unscaled) frame time × `Speed`, blends up to two states, writes the animated properties of the bones
+  (properties that stop being animated return to rest), and extracts root motion: the root node's
+  horizontal motion and yaw in the Animator's space, pinned in the pose and applied through
+  `PhysicsScene::MoveCharacter` or the transform (`RootMotion: Apply`), or reported (`Manual`).
+  Missing controllers, clips and bones are warned once per Animator.
+- Methods (`MethodInfo` on `Animator`, so Lua, C# and RPC share them): `Play`, `CrossFade`,
+  `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `ResetTrigger`, `GetCurrentState`, `GetNextState`,
+  `IsInTransition`, `GetNormalizedTime`, `HasState`, `GetBone`, `Attach`, `GetDeltaPosition`,
+  `GetDeltaRotation`. Edit mode does not run Animators (the editor previews poses, §4.14).
 
 ## 5. File formats
 

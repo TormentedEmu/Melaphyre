@@ -2,6 +2,7 @@
 #include "AssetImporter.h"
 
 #include "Melaphyre/Asset/AssetPath.h"
+#include "Melaphyre/Asset/Importers/AnimatorControllerImporter.h"
 #include "Melaphyre/Asset/Importers/EnvironmentMapImporter.h"
 #include "Melaphyre/Asset/Importers/FontImporter.h"
 #include "Melaphyre/Asset/Importers/GltfImporter.h"
@@ -153,6 +154,7 @@ namespace Melaphyre {
 		Register(CreateScope<SceneImporter>());
 		Register(CreateScope<PrefabImporter>());
 		Register(CreateScope<PluginAssemblyImporter>());
+		Register(CreateScope<AnimatorControllerImporter>());
 	}
 
 	void AssetImporterRegistry::Clear()

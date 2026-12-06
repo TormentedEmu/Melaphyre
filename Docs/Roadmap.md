@@ -145,18 +145,19 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Skeletal animation, terrain, networking, D3D12 backend, multi-viewport editor windows: out of
   scope for 1.0 (see Architecture §1).
 - Linux: builds and passes every suite on Ubuntu 26.04 under WSL 2 (GCC 15 Debug and Release, Clang 21
-  Debug; GPU suites on Mesa's lavapipe). Not verified there: a hardware Vulkan driver, audio output
-  (the distribution had no PulseAudio/ALSA library, so miniaudio used its Null backend), a native
-  desktop session (one windowed run under WSLg worked), `xdg-open` (`OpenURL`, `RevealInFileBrowser`),
-  a native Linux `dxc` (the shaders were compiled by the Windows Vulkan SDK's `dxc` through WSL
-  interop; Ubuntu does not package dxc), ARM64, and distributions other than Ubuntu. Exported games
-  link the build machine's glibc and libstdc++ dynamically (no portable runtime bundle).
+  Debug) and on GitHub's Ubuntu 24.04 runners (GCC 13 Debug, `linux.yml`): GPU suites on Mesa's
+  lavapipe, shaders compiled by Microsoft's Linux `dxc` release. Not verified there: a hardware Vulkan
+  driver, audio output (the distribution had no PulseAudio/ALSA library, so miniaudio used its Null
+  backend), a native desktop session (one windowed run under WSLg worked), `xdg-open` (`OpenURL`,
+  `RevealInFileBrowser`), ARM64, and distributions other than Ubuntu. Exported games link the build
+  machine's glibc and libstdc++ dynamically (no portable runtime bundle).
 - macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
-  build and test them on macOS before declaring it supported. The macOS workflow (run by hand) compiles them.
-- CI: the workflows (`Docs/CI.md`) were only validated locally (YAML, shell syntax, pinned downloads);
-  their first GitHub runs are still to show durations and runner-specific problems (Ubuntu 24.04's
-  GCC 13 and older validation layers on lavapipe, the .NET 10 `nethost.dll` path on Windows, the
-  LunarG SDK install on macOS).
+  build and test them on macOS before declaring it supported. The macOS workflow (run by hand)
+  compiles them.
+- CI: the Linux workflow passes every suite on GitHub (its first run took 29 minutes with a cold
+  compiler cache). The Windows and macOS workflows (`Docs/CI.md`, run by hand) have not run on GitHub
+  yet; likely trouble spots are the .NET 10 `nethost.dll` path on Windows and the LunarG SDK install
+  on macOS.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

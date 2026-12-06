@@ -9,7 +9,9 @@ the wrong type. The editor's Melaphyre::Base64 (whose Decode returned a std::str
 
 The check compares demangled names with their ABI tags removed, across every object file of every
 libMelaphyre*.a in the given directory. Only strong definitions count: inline functions and template
-instantiations are weak, and the linker merges those by design. Needs nm (binutils or LLVM).
+instantiations are weak, and the linker merges those by design. Needs nm (binutils or LLVM) on ELF
+libraries, so it runs on Linux: macOS nm prints Mach-O weak definitions as T (every inline function
+would count), and the Linux build compiles the same names.
 
     python3 Scripts/check_symbols.py build/linux-gcc/bin/Debug
 """

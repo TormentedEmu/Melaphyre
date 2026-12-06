@@ -64,10 +64,6 @@ jobs:
       - name: Build
         run: python3 Scripts/build.py --keep-going --jobs "$(sysctl -n hw.ncpu)" "--cmake-arg=-DMP_DXC_EXECUTABLE=${DXC_EXECUTABLE}"
 
-      - name: Check that no name is defined twice
-        # One definition per name (AGENTS.md): libc++ links same-named functions as one.
-        run: python3 Scripts/check_symbols.py build/macos-clang/bin/Debug
-
       # Diagnostics while macOS is unsupported (Docs/Roadmap.md, Known gaps): the Base64 test throws
       # libc++'s "basic_string" length error and then never finishes. lldb shows where the exception is
       # thrown and, when the test is still running after a minute, every thread's stack; the rest of the

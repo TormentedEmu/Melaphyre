@@ -607,8 +607,8 @@ changes.
   into symbol names and libstdc++ tags `std::string` returns (`[abi:cxx11]`), so Windows and Linux
   linked both; libc++ (macOS) gave both one symbol, the linker kept the editor's, and the engine's
   callers read a string as a vector (the macOS unit tests hung). Reuse the engine's utilities
-  instead of adding a same-named class in the editor; `Scripts/check_symbols.py` (Linux and macOS
-  CI) fails on any name defined twice.
+  instead of adding a same-named class in the editor; `Scripts/check_symbols.py` (Linux CI; run it
+  on a Linux build) fails on any name defined twice.
 - **Preset primitives come with colliders**: a sword built from Cube/Cylinder/Sphere entities and
   attached to a hand bone overlapped its owner's CharacterController, which slid away at 7 m/s and
   fell through the ground. Remove the colliders of attached props (or make them triggers).

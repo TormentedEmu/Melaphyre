@@ -1,9 +1,12 @@
 #include "CliEditor.h"
 
+#include "Remote/CliMessages.h"
+
 #include "Melaphyre/Core/FileSystem.h"
 
 #include <spdlog/fmt/fmt.h>
 
+#include <string>
 #include <thread>
 
 namespace Melaphyre::Cli {
@@ -143,7 +146,7 @@ namespace Melaphyre::Cli {
 			return CliFailure{ ExitCode::NoEditor, fmt::format("The editor executable '{}' does not exist. Build it with: python Scripts/build.py (or pass --editor)", FileSystem::ToUTF8(editor)) };
 
 		if (!options.Gui)
-			arguments.insert(arguments.end(), { "--headless", "--serve", "--idle-timeout", "900" });
+			arguments.insert(arguments.end(), { "--headless", "--serve", "--idle-timeout", std::to_string(CliMessages::HeadlessIdleTimeoutSeconds) });
 		if (options.ParentPid)
 			arguments.insert(arguments.end(), { "--parent-pid", std::to_string(*options.ParentPid) });
 		arguments.insert(arguments.end(), options.ExtraEditorArguments.begin(), options.ExtraEditorArguments.end());

@@ -1025,9 +1025,11 @@ needs a project:
    `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` (and `CREATE_BREAKAWAY_FROM_JOB` when allowed
    **[U]**); POSIX a new session (`setsid`) so Ctrl+C in the terminal does not reach it.
 3. Wait for a session file whose `pid` is the child and a successful authentication (poll every
-   50 ms, up to `--startup-timeout`, default 300 s: first imports can be slow); print
-   `Started headless editor (pid N); it exits after 15 minutes idle. Stop it with: melaphyre stop`
-   on stderr.
+   50 ms, up to `--startup-timeout`, default 300 s: first imports can be slow); print on stderr
+   `Started a headless editor (pid N); it exits after 15 minutes without requests. Stop it with:
+   melaphyre stop`, or with `--gui` `Started the editor window (pid N); it runs until its window is
+   closed. Stop it from here with: melaphyre stop` (`CliMessages::DescribeStartedEditor`; `new` says
+   "Created the project and ..." and names the project in the stop hint).
 
 The editor executable is found next to `melaphyre` (`build/<preset>/bin/<Config>/`), or from
 `--editor` / `MELAPHYRE_EDITOR`.

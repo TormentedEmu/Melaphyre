@@ -59,6 +59,9 @@ namespace Melaphyre {
 			for (Entity entity : entities)
 				WriteEntity(out, entity);
 			out << YAML::EndSeq;
+			// Last, after the entities: a file cut short at any line lacks it (or, cut inside the number,
+			// disagrees with the entities), so the loader can tell (FileVersion 2).
+			out << YAML::Key << "EntityCount" << YAML::Value << static_cast<uint64_t>(entities.size());
 			out << YAML::EndMap;
 
 			std::string text = out.c_str();
@@ -233,7 +236,37 @@ namespace Melaphyre {
 		{
 			YAML::Node Root;
 			std::string Name;
+			int Version = 1;
+			// The file ends with an EntityCount that matches its entities (always so from FileVersion 2 on);
+			// false for version 1 files without one, which cannot tell when they were cut short.
+			bool Counted = false;
 		};
+
+		// The entities a document lists, checked against its EntityCount: FileVersion 2 files write the
+		// count last, so a file cut short at any line has none, or a wrong one when cut inside the number.
+		Result<void> CheckEntityCount(ParsedDocument& document)
+		{
+			const YAML::Node& root = document.Root;
+			const YAML::Node entities = root["Entities"];
+			// Anything but a list (or nothing) is reported by the entity reader.
+			if (entities && !entities.IsNull() && !entities.IsSequence())
+				return {};
+			const uint64_t listed = entities && entities.IsSequence() ? static_cast<uint64_t>(entities.size()) : 0;
+			const YAML::Node count = root["EntityCount"];
+			if (!count)
+			{
+				if (document.Version >= 2)
+					return Error("the file is incomplete: it has no EntityCount after its entities (FileVersion {} files end with one), so it was probably cut short", document.Version);
+				return {};
+			}
+			uint64_t expected = 0;
+			if (!count.IsScalar() || !YAML::convert<uint64_t>::decode(count, expected))
+				return Error("invalid EntityCount '{}'", count.IsScalar() ? count.Scalar() : std::string("?"));
+			if (expected != listed)
+				return Error("the file is incomplete or was edited by hand: it lists {} entities, but its EntityCount is {}", listed, expected);
+			document.Counted = true;
+			return {};
+		}
 
 		Result<ParsedDocument> ParseDocument(std::string_view yaml, std::string_view kind, const SceneLoadOptions& options)
 		{
@@ -260,11 +293,71 @@ namespace Melaphyre {
 					return Error("invalid FileVersion '{}'", version.IsScalar() ? version.Scalar() : std::string("?"));
 				if (fileVersion > SceneSerializer::CurrentFileVersion)
 					return Error("the file was written by a newer engine (FileVersion {}, this engine reads up to {})", fileVersion, SceneSerializer::CurrentFileVersion);
+				document.Version = fileVersion;
 			}
+			if (Result<void> counted = CheckEntityCount(document); counted.IsError())
+				return Error(counted.GetError());
 
 			const YAML::Node name = document.Root[std::string(kind)];
 			document.Name = name.IsScalar() ? name.Scalar() : std::string("Untitled");
 			return document;
+		}
+
+		Result<Ref<Scene>> ReadScene(std::string_view yaml, const SceneLoadOptions& options, bool& counted)
+		{
+			Result<ParsedDocument> document = ParseDocument(yaml, "Scene", options);
+			if (document.IsError())
+				return Error(document.GetError());
+			counted = document->Counted;
+
+			try
+			{
+				Ref<Scene> scene = CreateRef<Scene>(document->Name);
+				if (Result<void> read = SceneDocumentReader::ReadEntities(*scene, document->Root["Entities"], options); read.IsError())
+					return Error(read.GetError());
+				return scene;
+			}
+			catch (const YAML::Exception& exception)
+			{
+				return Error("invalid scene data: {}", exception.what());
+			}
+		}
+
+		Result<Ref<Prefab>> ReadPrefab(std::string_view yaml, const SceneLoadOptions& options, bool& counted)
+		{
+			Result<ParsedDocument> document = ParseDocument(yaml, "Prefab", options);
+			if (document.IsError())
+				return Error(document.GetError());
+			counted = document->Counted;
+
+			try
+			{
+				Ref<Scene> scene = CreateRef<Scene>(document->Name);
+				if (Result<void> read = SceneDocumentReader::ReadEntities(*scene, document->Root["Entities"], options); read.IsError())
+					return Error(read.GetError());
+				if (scene->GetRootEntities().size() != 1)
+					return Error("a prefab needs exactly one root entity, found {}", scene->GetRootEntities().size());
+				return CreateRef<Prefab>(std::move(scene));
+			}
+			catch (const YAML::Exception& exception)
+			{
+				return Error("invalid prefab data: {}", exception.what());
+			}
+		}
+
+		// A file without an EntityCount (FileVersion 1) still loads, but cannot tell when it was cut short.
+		// Said once per file and process (a set of the files named so far), not at every load.
+		void NoteUncountedFile(const std::filesystem::path& path)
+		{
+			static std::mutex s_Mutex;
+			static std::unordered_set<std::string> s_Noted;
+			const std::string name = FileSystem::ToUTF8(path);
+			{
+				std::lock_guard lock(s_Mutex);
+				if (!s_Noted.insert(name).second)
+					return;
+			}
+			MP_CORE_INFO("'{}' has no EntityCount (FileVersion 1), so a copy of it cut short would load without an error; saving it writes FileVersion {}, which has one", name, SceneSerializer::CurrentFileVersion);
 		}
 
 	}
@@ -281,21 +374,8 @@ namespace Melaphyre {
 
 	Result<Ref<Scene>> SceneSerializer::Deserialize(std::string_view yaml, const SceneLoadOptions& options)
 	{
-		Result<ParsedDocument> document = ParseDocument(yaml, "Scene", options);
-		if (document.IsError())
-			return Error(document.GetError());
-
-		try
-		{
-			Ref<Scene> scene = CreateRef<Scene>(document->Name);
-			if (Result<void> read = SceneDocumentReader::ReadEntities(*scene, document->Root["Entities"], options); read.IsError())
-				return Error(read.GetError());
-			return scene;
-		}
-		catch (const YAML::Exception& exception)
-		{
-			return Error("invalid scene data: {}", exception.what());
-		}
+		bool counted = false;
+		return ReadScene(yaml, options, counted);
 	}
 
 	Result<Ref<Scene>> SceneSerializer::LoadFromFile(const std::filesystem::path& path, const SceneLoadOptions& options)
@@ -303,9 +383,12 @@ namespace Melaphyre {
 		Result<std::string> text = FileSystem::ReadText(path);
 		if (text.IsError())
 			return Error(text.GetError());
-		Result<Ref<Scene>> scene = Deserialize(*text, options);
+		bool counted = false;
+		Result<Ref<Scene>> scene = ReadScene(*text, options, counted);
 		if (scene.IsError())
 			return Error("{}: {}", FileSystem::ToUTF8(path), scene.GetError());
+		if (!counted)
+			NoteUncountedFile(path);
 		return scene;
 	}
 
@@ -322,23 +405,8 @@ namespace Melaphyre {
 
 	Result<Ref<Prefab>> SceneSerializer::DeserializePrefab(std::string_view yaml, const SceneLoadOptions& options)
 	{
-		Result<ParsedDocument> document = ParseDocument(yaml, "Prefab", options);
-		if (document.IsError())
-			return Error(document.GetError());
-
-		try
-		{
-			Ref<Scene> scene = CreateRef<Scene>(document->Name);
-			if (Result<void> read = SceneDocumentReader::ReadEntities(*scene, document->Root["Entities"], options); read.IsError())
-				return Error(read.GetError());
-			if (scene->GetRootEntities().size() != 1)
-				return Error("a prefab needs exactly one root entity, found {}", scene->GetRootEntities().size());
-			return CreateRef<Prefab>(std::move(scene));
-		}
-		catch (const YAML::Exception& exception)
-		{
-			return Error("invalid prefab data: {}", exception.what());
-		}
+		bool counted = false;
+		return ReadPrefab(yaml, options, counted);
 	}
 
 	Result<Ref<Prefab>> SceneSerializer::LoadPrefabFromFile(const std::filesystem::path& path, const SceneLoadOptions& options)
@@ -346,9 +414,12 @@ namespace Melaphyre {
 		Result<std::string> text = FileSystem::ReadText(path);
 		if (text.IsError())
 			return Error(text.GetError());
-		Result<Ref<Prefab>> prefab = DeserializePrefab(*text, options);
+		bool counted = false;
+		Result<Ref<Prefab>> prefab = ReadPrefab(*text, options, counted);
 		if (prefab.IsError())
 			return Error("{}: {}", FileSystem::ToUTF8(path), prefab.GetError());
+		if (!counted)
+			NoteUncountedFile(path);
 		return prefab;
 	}
 

@@ -31,7 +31,8 @@ namespace Melaphyre {
 	};
 
 	// Reflection-driven widgets for every ValueType (Docs/Design/Editor.md §13.2): checkboxes, drags with
-	// the field's step and range, per-axis vector drags with coloured X/Y/Z labels, Euler angles for
+	// the field's step and range, per-axis vector drags with coloured X/Y/Z labels (on a line of their
+	// own under the label when the value column is too narrow for them), Euler angles for
 	// quaternions, colour editors, enum combos, single-validation text fields, entity and asset object
 	// fields (drop targets, pickers, pings) and arrays. Several targets with different values show
 	// ImGui's mixed state and write only the edited axis. Widgets never write: they return an edit for
@@ -48,7 +49,8 @@ namespace Melaphyre {
 		std::optional<FieldEdit> DrawRow(const FieldInfo& field, std::span<const Value> values, bool readOnly);
 		// The widget only (full width).
 		std::optional<FieldEdit> DrawValue(const char* id, const FieldInfo& field, std::span<const Value> values, bool readOnly);
-		// The screen rectangle of the value cell of the last row DrawRow drew (tests).
+		// The screen rectangle of the value of the last row DrawRow drew: its value cell, or the line of a
+		// vector's numbers under the label (tests).
 		const std::pair<ImVec2, ImVec2>& GetLastRowRect() const { return m_LastRowRect; }
 		// Whether a merge session a widget started is still open (callers that hold back edits of a
 		// gesture send the last one when it closes).
@@ -73,7 +75,8 @@ namespace Melaphyre {
 		};
 	private:
 		std::optional<FieldEdit> DrawScalar(const FieldInfo& field, std::span<const Value> values);
-		std::optional<FieldEdit> DrawVector(const FieldInfo& field, std::span<const Value> values, int components);
+		// `rowValue`: the value of a DrawRow row, which may put its numbers on a line of their own.
+		std::optional<FieldEdit> DrawVector(const FieldInfo& field, std::span<const Value> values, int components, bool rowValue);
 		std::optional<FieldEdit> DrawColor(const FieldInfo& field, std::span<const Value> values);
 		std::optional<FieldEdit> DrawEnum(const FieldInfo& field, std::span<const Value> values);
 		std::optional<FieldEdit> DrawString(std::span<const Value> values);
@@ -88,6 +91,10 @@ namespace Melaphyre {
 		EditorUI& m_UI;
 		std::unordered_map<ImGuiID, Session> m_Sessions;
 		std::pair<ImVec2, ImVec2> m_LastRowRect;
+		// Set by DrawRow for the DrawValue call of its own value; nested values see it cleared.
+		bool m_RowValuePending = false;
+		// Where the numbers of the current row's vector start when they moved to a line of their own.
+		std::optional<ImVec2> m_OwnLineStart;
 		// The open picker's filtered rows, rebuilt when it opens or when its filter or inputs change
 		// (formatting every candidate each frame is slow in large scenes and projects).
 		std::string m_PickerFilter;

@@ -3,6 +3,7 @@
 #include "TestUtils.h"
 
 #include "Remote/BatchFile.h"
+#include "Remote/CliMessages.h"
 #include "Remote/CliParams.h"
 #include "Remote/JsonRpc.h"
 #include "Remote/LineFramer.h"
@@ -17,7 +18,7 @@
 #include <thread>
 
 // The pure parts of the remote protocol: line framing, JSON-RPC parsing, the session file, CLI
-// parameters and batch files; and the platform services they rely on.
+// parameters and messages, and batch files; and the platform services they rely on.
 
 using namespace Melaphyre;
 
@@ -224,6 +225,25 @@ TEST_SUITE("Remote")
 		CHECK(CliParams::Parse({ "a=1", "a=2" }, readFile, readStdin).IsError());
 		CHECK(CliParams::Parse({ "a=1", "a.b=2" }, readFile, readStdin).IsError());
 		CHECK(CliParams::Parse({ "a..b=1" }, readFile, readStdin).IsError());
+	}
+
+	TEST_CASE("Remote: the CLI says whether the editor it started is headless or a window")
+	{
+		CliMessages::StartedEditor started;
+		started.Pid = 42;
+		CHECK(CliMessages::DescribeStartedEditor(started) == "Started a headless editor (pid 42); it exits after 15 minutes without requests. Stop it with: melaphyre stop");
+
+		// `start --gui` used to say "Started a headless editor" too; a window has no idle timeout.
+		started.Windowed = true;
+		CHECK(CliMessages::DescribeStartedEditor(started) == "Started the editor window (pid 42); it runs until its window is closed. Stop it from here with: melaphyre stop");
+
+		// `new` names the project in the stop hint (the shell is usually outside it).
+		started.CreatedProject = true;
+		started.Project = "Games/My Game";
+		CHECK(CliMessages::DescribeStartedEditor(started) == "Created the project and opened it in the editor window (pid 42); it runs until its window is closed. Stop it from here with: melaphyre stop --project \"Games/My Game\"");
+		started.Windowed = false;
+		CHECK(CliMessages::DescribeStartedEditor(started) == "Created the project and started a headless editor (pid 42); it exits after 15 minutes without requests. Stop it with: melaphyre stop --project \"Games/My Game\"");
+		CHECK(CliMessages::HeadlessIdleTimeoutSeconds == 15 * 60);
 	}
 
 	TEST_CASE("Remote: batch files are editor.batch parameters with a version")

@@ -18,6 +18,9 @@ namespace Melaphyre {
 	{
 	public:
 		explicit ProjectSettingsPanel(EditorUI& ui);
+
+		ImVec2 GetDefaultFloatingSize() const override { return ImVec2(760.0f, 560.0f); }
+		ImVec2 GetMinimumFloatingSize() const override { return ImVec2(560.0f, 320.0f); }
 	protected:
 		void OnDraw() override;
 	private:

@@ -1,0 +1,80 @@
+# macOS CI (Docs/CI.md): Apple Clang (Debug). The macOS code paths had never been compiled before this
+# job, so it configures and compiles everything it can (--keep-going: every compile error in one run),
+# then runs Scripts/test.py and reports the results without failing the job on them. It runs weekly and
+# when started by hand (Actions > macOS > Run workflow), not on every push while macOS is unsupported.
+name: macOS
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays, 06:00 UTC
+
+permissions:
+  contents: read
+
+# A newer run on the same branch cancels the one it supersedes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Microsoft publishes no macOS dxc; the LunarG Vulkan SDK for macOS includes one (with the Vulkan
+  # loader and MoltenVK).
+  VULKAN_SDK_VERSION: "1.4.363.1"
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  clang-debug:
+    name: Apple Clang, Debug
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install Ninja
+        run: brew install ninja
+
+      - name: Install the Vulkan SDK
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/vulkansdk.zip" "https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/mac/vulkansdk-macos-${VULKAN_SDK_VERSION}.zip"
+          unzip -q "$RUNNER_TEMP/vulkansdk.zip" -d "$RUNNER_TEMP/vulkansdk"
+          app="$(find "$RUNNER_TEMP/vulkansdk" -maxdepth 1 -name '*.app' | head -n 1)"
+          if [ -z "$app" ]; then echo "::error::no installer app in the Vulkan SDK archive"; exit 1; fi
+          root="$HOME/VulkanSDK/${VULKAN_SDK_VERSION}"
+          sudo "$app/Contents/MacOS/$(basename "$app" .app)" --root "$root" --accept-licenses --default-answer --confirm-command install
+          dxc="$(find "$root" -name dxc \( -type f -o -type l \) -path '*/bin/*' | head -n 1)"
+          if [ -z "$dxc" ] || [ ! -x "$dxc" ]; then echo "::error::the Vulkan SDK installed no dxc under $root"; exit 1; fi
+          "$dxc" --version
+          echo "DXC_EXECUTABLE=$dxc" >> "$GITHUB_ENV"
+          echo "VULKAN_SDK=$(dirname "$(dirname "$dxc")")" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: python3 Scripts/build.py --keep-going --jobs "$(sysctl -n hw.ncpu)" "--cmake-arg=-DMP_DXC_EXECUTABLE=${DXC_EXECUTABLE}"
+
+      - name: Test
+        # Reported in the job summary; a failure does not fail the job while macOS is unsupported.
+        continue-on-error: true
+        run: |
+          set +e
+          python3 Scripts/test.py --no-build --no-format 2>&1 | tee "$RUNNER_TEMP/test.log"
+          status=${PIPESTATUS[0]}
+          {
+            echo '### Scripts/test.py (macOS, Apple Clang, Debug)'
+            echo '```text'
+            sed -n '/^=== Summary ===/,$p' "$RUNNER_TEMP/test.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

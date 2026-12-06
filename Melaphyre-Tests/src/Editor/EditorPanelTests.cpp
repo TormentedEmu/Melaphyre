@@ -184,6 +184,43 @@ TEST_SUITE("Editor")
 		CHECK(FieldDrawer::MakeLabel("Intensity") == "Intensity");
 	}
 
+	TEST_CASE("Editor: the Inspector model puts a vector's numbers on a line of their own when the value column is too narrow")
+	{
+		VectorFieldMetrics metrics;
+		metrics.AxisLabelWidth = 20.0f;
+		metrics.Spacing = 4.0f;
+		metrics.NumberWidth = 76.0f;
+		metrics.MinFieldWidth = 20.0f;
+
+		// Three numbers beside the label need 3 * (20 + 76) + 2 * 4 = 296 px of value column.
+		VectorFieldLayout layout = InspectorModel::GetVectorFieldLayout(3, 296.0f, 500.0f, metrics);
+		CHECK_FALSE(layout.OwnLine);
+		CHECK(layout.FieldWidth == doctest::Approx(76.0f));
+		// The default Inspector's value column is narrower: the numbers take the whole row under the label.
+		layout = InspectorModel::GetVectorFieldLayout(3, 210.0f, 350.0f, metrics);
+		CHECK(layout.OwnLine);
+		CHECK(layout.FieldWidth == doctest::Approx((350.0f - 60.0f - 8.0f) / 3.0f));
+		// Two numbers still fit beside the label there.
+		layout = InspectorModel::GetVectorFieldLayout(2, 210.0f, 350.0f, metrics);
+		CHECK_FALSE(layout.OwnLine);
+		CHECK(layout.FieldWidth == doctest::Approx((210.0f - 40.0f - 4.0f) / 2.0f));
+
+		// Without a row of their own (array elements) or a wider one, they stay beside the label.
+		CHECK_FALSE(InspectorModel::GetVectorFieldLayout(3, 210.0f, 0.0f, metrics).OwnLine);
+		CHECK_FALSE(InspectorModel::GetVectorFieldLayout(3, 210.0f, 210.0f, metrics).OwnLine);
+		CHECK(InspectorModel::GetVectorFieldLayout(3, 210.0f, 0.0f, metrics).FieldWidth == doctest::Approx((210.0f - 60.0f - 8.0f) / 3.0f));
+		// Not even when a very narrow Inspector leaves the cell a negative width (an array element then
+		// started a table row in the middle of its array).
+		CHECK_FALSE(InspectorModel::GetVectorFieldLayout(3, -40.0f, 0.0f, metrics).OwnLine);
+
+		// Never narrower than the minimum, also on the first frames (zero-size regions) and for NaN widths.
+		CHECK(InspectorModel::GetVectorFieldLayout(3, 0.0f, 0.0f, metrics).FieldWidth == 20.0f);
+		layout = InspectorModel::GetVectorFieldLayout(3, std::numeric_limits<float>::quiet_NaN(), 350.0f, metrics);
+		CHECK_FALSE(layout.OwnLine);
+		CHECK(layout.FieldWidth == 20.0f);
+		CHECK(InspectorModel::GetVectorFieldLayout(0, 100.0f, 0.0f, metrics).FieldWidth == doctest::Approx(80.0f)); // one number at least
+	}
+
 	TEST_CASE("Editor: the Inspector model completes import settings, sends only changes and rebases pending edits")
 	{
 		const Json schema = Json::parse(R"([{"name":"Usage","kind":"Choice","default":"Color"},{"name":"MaxSize","kind":"Int","default":8192},{"name":"Flip","kind":"Bool"},{"kind":"Bool"}])");
@@ -524,6 +561,39 @@ TEST_SUITE("Editor")
 		CHECK(leftTranslation[1].get<double>() > 0.0);
 		CHECK(leftTranslation[1] == rightTranslation[1]);
 		CHECK(fixture.GetEditor().GetUndo().GetHistory().size() == entries + 1);
+	}
+
+	TEST_CASE("Editor UI harness: the Inspector shows numbers like -1234.567 whole at its default width")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string box = fixture.CreateEntity(Json{ { "name", "Box" }, { "position", Json::array({ -1234.567, 2, 8 }) }, { "rotation", Json::array({ -38, 12.5, 0 }) } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ box }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = GetPanel<InspectorPanel>(harness, "Inspector");
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float axisLabel = ImGui::CalcTextSize("X").x + style.FramePadding.x * 2.0f;
+		const float spacing = style.ItemInnerSpacing.x;
+		REQUIRE(inspector.GetRowRect("Name"));
+		const float nameTop = inspector.GetRowRect("Name")->first.y;
+		float previousTop = nameTop;
+		for (const char* row : { "Transform/Translation", "Transform/Rotation", "Transform/Scale" })
+		{
+			INFO(row);
+			REQUIRE(inspector.GetRowRect(row));
+			const Rect rect = *inspector.GetRowRect(row);
+			CHECK(rect.first.y > previousTop);
+			previousTop = rect.first.y;
+			// The row holds three axis labels and three number fields of equal width: each number shows
+			// whole (the default width used to cut -38.000 to "-38.00").
+			const float field = (rect.second.x - rect.first.x - 3.0f * axisLabel - 2.0f * spacing) / 3.0f;
+			for (const char* number : { "-1234.567", "-38.000", "12.500" })
+			{
+				INFO(number);
+				CHECK(ImGui::CalcTextSize(number).x + style.FramePadding.x * 2.0f <= field);
+			}
+		}
+		harness.SweepMouse();
 	}
 
 	TEST_CASE("Editor UI harness: script properties: an unbounded Int drags, array elements are added and edited")

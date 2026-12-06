@@ -94,9 +94,11 @@ GitHub Actions run the same scripts (`.github/workflows/`; triggers, pins and co
 - **Linux** (`ubuntu-latest`, GCC Debug, every suite; GPU suites on lavapipe with
   `MP_GPU_TESTS=require`, ccache) runs on every push to `main` and on every pull request, except
   documentation-only changes.
-- **Windows** (MSVC) and **macOS** (Apple Clang, `build.py --keep-going`, test results reported without
-  failing the job) run weekly (Mondays) and by hand (`gh workflow run windows.yml --ref <branch>`);
-  the repository is public, so GitHub's hosted runners cost nothing.
+- **Windows** (MSVC, about 11 minutes; GPU suites skip: the runner has no Vulkan driver) runs like
+  Linux on every push to `main` and pull request, plus weekly. **macOS** (Apple Clang,
+  `build.py --keep-going`, test results reported without failing the job) runs weekly and by hand
+  (`gh workflow run macos.yml --ref <branch>`) until it builds. The repository is public, so
+  GitHub's hosted runners cost nothing.
 - A red run reproduces locally with `python Scripts/build.py` / `python Scripts/test.py`. When the
   build or the tests start to need something new (a package, a tool version, a suite, a flag), update
   the workflows and `Docs/CI.md` in the same commit, and keep the dxc and clang-format pins at the
@@ -588,6 +590,16 @@ changes.
 - **ImGui table cells clip to their column**: a widget that must span the label and value columns (a
   vector's numbers on their own line) goes through `Widgets::BeginFullRow` (the table's background
   channel, clipped to the whole table).
+- **Apple's libc++ has no floating-point `std::from_chars` before macOS 26** (the engine targets
+  13.0): parse floating-point text with the vendored `fast_float::from_chars` (same rules, every
+  platform); `std::from_chars` stays for integers.
+- **Timing tests check lower bounds only, counted from the first limited frame**: `FrameLimiter`'s
+  first frame only starts its clock, so frame N after setting `Application.targetFrameRate` comes
+  at least N−2 periods later. A bound that needs a slow first frame passed with graphics and failed
+  on CI runners without a Vulkan driver (headless frames take a millisecond).
+- **No Vulkan driver often means no validation layer either** (GitHub's Windows runners): the layer
+  is checked first, so the GPU test environment retries without validation before calling a
+  missing layer a broken setup (`ClassifyDeviceFailure`).
 - **Component fields count as API members in the FeatureTest**: `--api-coverage` lists every reflected field of
   a new component (read and write) as unused until a FeatureTest suite reads and writes it, while the unit
   tests' Lua coverage test only covers bindings. Add a field test to a suite (`Suites/UI.lua`) with the

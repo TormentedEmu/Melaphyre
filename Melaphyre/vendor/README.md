@@ -32,6 +32,7 @@ fresh clone builds offline and reproducibly. Only the files the engine needs wer
 | [nlohmann/json](https://github.com/nlohmann/json) | v3.12.0 | `55f93686c015` | MIT | Editor remote-control protocol (JSON-RPC) |
 | [MikkTSpace](https://github.com/mmikk/MikkTSpace) | master | `3e895b49d05e` | Zlib-style (see header) | Tangent generation |
 | [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) | master | `210b5a399a64` | Zlib | Font Awesome 6 code points for the editor |
+| [fast_float](https://github.com/fastfloat/fast_float) | v8.3.3 | `dbeabeeb3e67` | MIT OR Apache-2.0 OR BSL-1.0 | Floating-point text parsing with `from_chars` rules on every platform (macOS 13 has no floating-point `std::from_chars`) |
 
 Fonts and other data live outside `vendor/`:
 
@@ -44,6 +45,9 @@ Fonts and other data live outside `vendor/`:
 
 ## Trimming notes
 
+- **fast_float**: the release's single-header `fast_float.h` (SHA-256
+  `2a8d07368d7d7280741db8de9dbdc69ea3c2955afbcdd54b8165e67fea02cc04`, as published with the
+  release) in `include/fast_float/`, and the three licence files; nothing else.
 - **GLFW**: kept `CMake/`, `deps/`, `include/`, `src/`; dropped docs, examples, tests.
 - **NVRHI**: kept `include/`, `src/`, `cmake/`, `doc/`; dropped tests and CI. NVRHI no longer has
   submodules; it fetches Vulkan-Headers at configure time unless a `Vulkan::Headers` target

@@ -19,9 +19,11 @@
 
 namespace Melaphyre {
 
+#if !defined(MP_PLATFORM_MACOS)
 	namespace {
 
-		// An XDG base directory: $variable when it is an absolute path, else $HOME/fallback.
+		// An XDG base directory: $variable when it is an absolute path, else $HOME/fallback. Not on macOS,
+		// whose folders are under ~/Library (and an unused function is an error there).
 		Result<std::filesystem::path> GetXdgDirectory(std::string_view variable, const std::filesystem::path& fallback)
 		{
 			if (std::optional<std::string> value = Platform::GetEnv(variable); value && !value->empty())
@@ -38,6 +40,7 @@ namespace Melaphyre {
 		}
 
 	}
+#endif
 
 	Result<std::filesystem::path> FileSystem::GetExecutablePath()
 	{

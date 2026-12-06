@@ -141,6 +141,16 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   free for public repositories, so the Windows and macOS workflows run weekly again (Mondays) besides
   by hand. `LICENSE` names the copyright holder, the README shows the Linux workflow's status, and
   the docs no longer name this machine's folders.
+- 2026-12-06 — First Windows and macOS CI runs (`feature/ci-fixes`). Windows built and failed two
+  suites, both fixed with regression tests: the GPU suite failed instead of skipping, because the
+  runner has a Vulkan loader but neither a driver nor the validation layer and the layer is checked
+  first (the environment now retries without validation before calling it a broken setup); and
+  `Application.targetFrameRate`'s test bound needed a slow first frame, which only graphics give
+  (the limiter guarantees nine periods before frame eleven, not ten). macOS compiled 609 of 727
+  build steps and stopped at three errors, fixed: floating-point `std::from_chars` is unavailable
+  before macOS 26 (the engine targets 13.0), so float text is parsed with the vendored fast_float
+  v8.3.3 everywhere (a characterization test pins the rules), and an XDG helper unused on macOS.
+  Windows now runs on every push and pull request (11 minutes); macOS stays weekly and by hand.
 
 - 2026-12-06 — 2D sprites (`feature/ui`, Docs/Design/UI.md): `Sprite` assets as texture sub-assets
   (`SpriteMode` Single or Grid sheets with pixels per unit, pivot and 9-slice border), generated built-in
@@ -193,10 +203,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
   build and test them on macOS before declaring it supported. The weekly macOS workflow compiles
   them.
-- CI: the Linux workflow passes every suite on GitHub (its first run took 29 minutes with a cold
-  compiler cache). The Windows and macOS workflows (`Docs/CI.md`, weekly and by hand) have not run on
-  GitHub yet; likely trouble spots are the .NET 10 `nethost.dll` path on Windows and the LunarG SDK
-  install on macOS.
+- CI: Linux passes every suite on GitHub (29 minutes with a cold compiler cache). Windows builds;
+  its two failing suites are fixed (`feature/ci-fixes`), pending its next run.
+  macOS fails to build: its first run fixed three compile errors, and the steps those blocked
+  (linking, the rest of the targets) have not been compiled on macOS yet.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

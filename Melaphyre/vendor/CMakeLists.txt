@@ -264,6 +264,14 @@ target_include_directories(nlohmann_json INTERFACE "${MP_VENDOR_DIR}/json/single
 target_compile_definitions(nlohmann_json INTERFACE JSON_USE_IMPLICIT_CONVERSIONS=0)
 mp_configure_vendor_target(nlohmann_json)
 
+# --- fast_float ----------------------------------------------------------------------------------
+# Floating-point from_chars with the standard's rules on every platform: Apple's libc++ only offers
+# the floating-point std::from_chars from macOS 26, and the engine targets macOS 13.
+add_library(fast_float INTERFACE)
+add_library(FastFloat::fast_float ALIAS fast_float)
+target_include_directories(fast_float INTERFACE "${MP_VENDOR_DIR}/fast_float/include")
+mp_configure_vendor_target(fast_float)
+
 # --- IconFontCppHeaders --------------------------------------------------------------------------
 add_library(IconFontCppHeaders INTERFACE)
 target_include_directories(IconFontCppHeaders INTERFACE "${MP_VENDOR_DIR}/IconFontCppHeaders")

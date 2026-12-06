@@ -37,7 +37,7 @@ Melaphyre/                            repository root (git); `origin` = GitHub (
 ├─ CMakeLists.txt, CMakePresets.json  build entry points
 ├─ cmake/                             CMake helper modules (warnings, shaders, dotnet, resources)
 ├─ Scripts/                           build.py, test.py, format.py (cross-platform helpers)
-├─ .github/workflows/                 CI: linux.yml (every push/PR), windows.yml, macos.yml (weekly, by hand)
+├─ .github/workflows/                 CI: linux.yml, windows.yml (every push/PR), macos.yml (weekly, by hand)
 ├─ Docs/                              GettingStarted.md, Architecture.md, Roadmap.md, CI.md, ScriptingAPI.md,
 │                                     EditorCommands.md, Design/
 ├─ Melaphyre/                         core engine — static library `Melaphyre`
@@ -1182,7 +1182,8 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
   (required), synchronization validation and NVRHI's validation wrapper; they **fail on any
   validation message**, including objects still alive when the device is destroyed. Without a
   Vulkan loader, driver or suitable device they are excluded and reported as skipped (never
-  silently passed); a broken setup (no validation layer) fails; `MP_GPU_TESTS=require` turns
+  silently passed), even when the validation layer is missing as well; a GPU without the layer is
+  a broken setup and fails; `MP_GPU_TESTS=require` turns
   skipping into failure. Runs whose filters exclude the suite never create a device. Window
   tests (`GPU-Window`) are opt-in (`--no-skip`, `Scripts/test.py --windowed`).
 - **Lua API tests**: `Melaphyre-Tests/Lua/*.lua` run inside a scene through a small test

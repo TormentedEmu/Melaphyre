@@ -176,4 +176,22 @@ TEST_SUITE("Renderer")
 		CHECK(specification.RequireValidation);
 		CHECK(specification.EnableSyncValidation);
 	}
+
+	TEST_CASE("GPU test selection: a missing validation layer skips on machines without a GPU, fails on machines with one")
+	{
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::NoVulkanDriver, std::nullopt, false) == GpuAvailability::Skipped);
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::NoVulkanDriver, std::nullopt, true) == GpuAvailability::Failed);
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::DeviceCreationFailed, std::nullopt, false) == GpuAvailability::Failed);
+
+		// GitHub's Windows runners have a Vulkan loader but no driver and no validation layer. The layer is
+		// checked first, so only the attempt without it shows there is no GPU at all (the suite failed).
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::ValidationLayerMissing, GraphicsDeviceError::NoVulkanDriver, false) == GpuAvailability::Skipped);
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::ValidationLayerMissing, GraphicsDeviceError::LoaderNotFound, false) == GpuAvailability::Skipped);
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::ValidationLayerMissing, GraphicsDeviceError::NoVulkanDriver, true) == GpuAvailability::Failed);
+
+		// A GPU without the layer is a broken setup: the tests would run unvalidated.
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::ValidationLayerMissing, GraphicsDeviceError::None, false) == GpuAvailability::Failed);
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::ValidationLayerMissing, GraphicsDeviceError::DeviceCreationFailed, false) == GpuAvailability::Failed);
+		CHECK(ClassifyDeviceFailure(GraphicsDeviceError::ValidationLayerMissing, std::nullopt, false) == GpuAvailability::Failed);
+	}
 }

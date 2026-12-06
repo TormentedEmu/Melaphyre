@@ -8,6 +8,9 @@
 #include <nlohmann/json.hpp>
 #include <yaml-cpp/yaml.h>
 
+#include <cmath>
+#include <limits>
+
 using namespace Melaphyre;
 
 namespace {
@@ -155,6 +158,33 @@ TEST_SUITE("Reflection")
 		CHECK(FromYaml("123456", assetContext)->GetAsset().Handle == UUID(123456));
 		CHECK(FromYaml("Assets/Missing.mat", assetContext)->GetAsset().Handle == UUID(0));
 		CHECK(warnings.size() == 1);
+	}
+
+	TEST_CASE("ValueSerialization: floating-point text follows the std::from_chars rules on every platform")
+	{
+		// fast_float parses it (Apple's libc++ has no floating-point std::from_chars before macOS 26),
+		// by the rules std::from_chars has elsewhere: none of these results may depend on the platform.
+		ValueReadContext floats;
+		floats.ExpectedType = ValueType::Float;
+		CHECK(FromYaml("1.5", floats)->GetFloat() == 1.5);
+		CHECK(FromYaml("-2.5e-3", floats)->GetFloat() == -2.5e-3);
+		CHECK(FromYaml("0.1", floats)->GetFloat() == 0.1); // the nearest double: correctly rounded
+		CHECK(FromYaml("4.9406564584124654e-324", floats)->GetFloat() == std::numeric_limits<double>::denorm_min());
+		CHECK(std::isinf(FromYaml("inf", floats)->GetFloat()));
+		CHECK(std::isnan(FromYaml("nan", floats)->GetFloat()));
+		CHECK(FromYaml("1e400", floats).IsError()); // out of range
+		CHECK(FromYaml("+1.5", floats).IsError());  // no leading plus
+		CHECK(FromYaml("0x1p3", floats).IsError()); // no hexadecimal floats
+		CHECK(FromYaml("1.5f", floats).IsError());
+		CHECK(FromYaml("1,5", floats).IsError()); // never the user's locale
+
+		// Untyped scalars are floats only when the whole text parses; anything else stays a string, and
+		// a string that would read back as a number is quoted when written.
+		CHECK(FromYaml("2.25")->GetType() == ValueType::Float);
+		CHECK(FromYaml("1e400")->GetType() == ValueType::String);
+		CHECK(FromYaml("+1.5")->GetType() == ValueType::String);
+		CHECK(ToYaml(Value::String("2.25")) == "\"2.25\"");
+		CHECK(ToYaml(Value::String("1e400")) == "1e400");
 	}
 
 	TEST_CASE("ValueSerialization: inferred YAML values keep quoted strings as strings")

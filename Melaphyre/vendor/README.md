@@ -33,6 +33,7 @@ fresh clone builds offline and reproducibly. Only the files the engine needs wer
 | [MikkTSpace](https://github.com/mmikk/MikkTSpace) | master | `3e895b49d05e` | Zlib-style (see header) | Tangent generation |
 | [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) | master | `210b5a399a64` | Zlib | Font Awesome 6 code points for the editor |
 | [fast_float](https://github.com/fastfloat/fast_float) | v8.3.3 | `dbeabeeb3e67` | MIT OR Apache-2.0 OR BSL-1.0 | Floating-point text parsing with `from_chars` rules on every platform (macOS 13 has no floating-point `std::from_chars`) |
+| [ENet](https://github.com/lsalzman/enet) | 1.3.18 | `2662c0de09e3` | MIT | Reliable UDP transport of the networking module (`Platform/ENet`) |
 
 Fonts and other data live outside `vendor/`:
 
@@ -48,6 +49,15 @@ Fonts and other data live outside `vendor/`:
 - **fast_float**: the release's single-header `fast_float.h` (SHA-256
   `2a8d07368d7d7280741db8de9dbdc69ea3c2955afbcdd54b8165e67fea02cc04`, as published with the
   release) in `include/fast_float/`, and the three licence files; nothing else.
+- **ENet**: the sources of release 1.3.18 (`callbacks.c`, `host.c`, `list.c`, `packet.c`, `peer.c`,
+  `protocol.c`, `unix.c`, `win32.c`, `include/enet/*.h`), `LICENSE`, `README` and `ChangeLog`. Dropped:
+  the range coder `compress.c` (packet compression is unused), the build scripts (CMake, autotools,
+  premake; `CMakeLists.txt` here builds the target), the documentation and the prebuilt Windows
+  libraries of the release tarball. Upstream publishes no checksums: the release tarball from
+  `http://enet.bespin.org/download/enet-1.3.18.tar.gz` (SHA-256
+  `2a8a0c5360d68bb4fcd11f2e4c47c69976e8d2c85b109dd7d60b1181a4f85d36`) and GitHub's archive of the
+  tag's commit `2662c0de09e36f2a2030ccc2c528a3e4c9e8138a` were downloaded separately and every vendored
+  file is byte-identical in both. Reviewed for the networking design (`Docs/Design/Networking.md` §9.1).
 - **GLFW**: kept `CMake/`, `deps/`, `include/`, `src/`; dropped docs, examples, tests.
 - **NVRHI**: kept `include/`, `src/`, `cmake/`, `doc/`; dropped tests and CI. NVRHI no longer has
   submodules; it fetches Vulkan-Headers at configure time unless a `Vulkan::Headers` target

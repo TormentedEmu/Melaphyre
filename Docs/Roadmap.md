@@ -182,10 +182,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
   build and test them on macOS before declaring it supported. The weekly macOS workflow compiles
   them.
-- CI: Linux passes every suite on GitHub (29 minutes with a cold compiler cache). Windows builds;
-  its two failing suites are fixed (`feature/ci-fixes`), pending its next run.
-  macOS fails to build: its first run fixed three compile errors, and the steps those blocked
-  (linking, the rest of the targets) have not been compiled on macOS yet.
+- CI: Linux and Windows pass every suite on GitHub (since 70b279c). macOS builds completely, but its
+  unit tests fail at "Base64: RFC 4648 vectors and invalid input" (building a `std::string` from the
+  decoded bytes throws libc++'s `basic_string` error, which nothing explains on reading the code)
+  and then hang until the 90-minute job timeout. The macOS port needs a bring-up on a Mac or with
+  per-test durations in CI (`--duration=true`) to find the hanging test.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

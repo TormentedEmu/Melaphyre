@@ -59,7 +59,10 @@ namespace Melaphyre {
 	struct UIInputFrame
 	{
 		glm::vec2 PointerPosition = glm::vec2(0.0f); // screen pixels from the top-left
-		bool PointerMoved = false;                   // the mouse moved this frame
+		// False while the cursor is locked (mouse look reports a virtual, unbounded position): the pointer
+		// is over nothing and presses nothing; keyboard and gamepad navigation go on.
+		bool PointerAvailable = true;
+		bool PointerMoved = false; // the mouse moved this frame
 		bool PointerHeld = false;                    // the left button is down
 		bool PointerPressed = false;                 // ... went down this frame
 		bool PointerReleased = false;                // ... went up this frame

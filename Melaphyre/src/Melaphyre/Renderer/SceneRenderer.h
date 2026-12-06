@@ -93,7 +93,10 @@ namespace Melaphyre {
 	{
 		bool ScreenText = true;   // screen-space TextRenderers (Game view, runtime); Scene views turn it off
 		UIRenderMode UI = UIRenderMode::Screen;
-		glm::uvec2 UIScreenSize = glm::uvec2(0); // World: the game's screen size (0: the viewport's)
+		// The game's screen size canvases are laid out at, in the units the UI hit-tests with (0: the
+		// viewport's). Screen: stretched over the viewport (a HiDPI window's back buffer has more pixels
+		// than its screen coordinates); World: the canvas size in the scene.
+		glm::uvec2 UIScreenSize = glm::uvec2(0);
 		bool DebugLines = true;   // DebugDraw, GetDebugDrawList() and scripts' Debug.Draw* lines
 		// Editor overlays.
 		bool Grid = false;
@@ -161,8 +164,9 @@ namespace Melaphyre {
 		void SetSettings(const SceneRendererSettings& settings);
 		const SceneRendererSettings& GetSettings() const { return m_Specification.Settings; }
 
-		// Renders from the scene's primary camera. Without one the output is cleared to black and the
-		// result is false. Uses the cached world transforms (update them first).
+		// Renders from the scene's primary camera. Without one the output is cleared to black with only the
+		// screen canvases on it (they need no camera; the UI takes input for them), and the result is false
+		// when there are none. Uses the cached world transforms (update them first).
 		bool Render(Scene& scene, const SceneRendererOptions& options = {});
 		// Renders from an explicit camera (the editor camera); its aspect ratio follows the viewport.
 		bool Render(Scene& scene, const RenderCamera& camera, const SceneRendererOptions& options = {});
@@ -243,6 +247,8 @@ namespace Melaphyre {
 		void ReleaseTargets();
 		bool RenderInternal(Scene& scene, const RenderCamera& camera, const SceneRendererOptions& options);
 		void ClearOutput();
+		// The camera-less frame: black with the screen canvases; false when there are none.
+		bool RenderCanvasesOnly(Scene& scene, const SceneRendererOptions& options);
 
 		// Per-frame CPU preparation.
 		void PrepareViewConstants(const RenderCamera& camera, const SceneRendererOptions& options, const GpuEnvironment* environment);

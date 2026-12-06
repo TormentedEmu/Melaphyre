@@ -307,4 +307,49 @@ TEST_SUITE("UI")
 		CHECK(std::isfinite(placed[4].Min.x));
 		CHECK(RectLayout::GetAlignmentFraction(UIAlignment::LowerRight) == glm::vec2(1.0f));
 	}
+
+	TEST_CASE("RectLayout: 1e30-class values in components stay finite")
+	{
+		// Anchors and pivots far beyond any parent are clamped; the rect stays finite.
+		RectTransformComponent rect;
+		rect.AnchorMin = glm::vec2(1e36f, 0.5f);
+		rect.AnchorMax = glm::vec2(1e36f, 0.5f);
+		rect.Pivot = glm::vec2(-1e30f, 0.5f);
+		rect.SizeDelta = glm::vec2(1e30f, 10.0f);
+		const RectTransformComponent sanitized = RectLayout::Sanitize(rect);
+		CHECK(sanitized.AnchorMin.x == RectLayout::MaxAnchor);
+		CHECK(sanitized.Pivot.x == -RectLayout::MaxAnchor);
+		CHECK(sanitized.SizeDelta.x == RectLayout::MaxCoordinate);
+		CHECK(RectLayout::ResolveRect(sanitized, UIRect{ glm::vec2(0.0f), glm::vec2(1920.0f, 1080.0f) }).IsFinite());
+
+		// Spacings and cell sizes of 1e38 and more.
+		const UIRect area{ glm::vec2(0.0f), glm::vec2(400.0f, 300.0f) };
+		std::vector<RectLayout::ChildSizes> children(3);
+		for (RectLayout::ChildSizes& child : children)
+			child.OwnSize = child.Preferred = glm::vec2(50.0f);
+		std::vector<UIRect> placed(3);
+		LayoutGroupSettings group;
+		group.Spacing = 3e38f;
+		RectLayout::ArrangeLinear(false, group, area, children, placed);
+		for (const UIRect& child : placed)
+			CHECK(child.IsFinite());
+		GridLayoutGroupComponent grid;
+		grid.CellSize = glm::vec2(1e38f);
+		grid.Spacing = glm::vec2(3e38f);
+		RectLayout::ArrangeGrid(grid, area, placed);
+		for (const UIRect& child : placed)
+			CHECK(child.IsFinite());
+		// Tiny cells make about 1e22 fit: the count is clamped before it becomes an integer.
+		grid.CellSize = glm::vec2(1e-20f);
+		grid.Spacing = glm::vec2(0.0f);
+		RectLayout::ArrangeGrid(grid, area, placed);
+		for (const UIRect& child : placed)
+			CHECK(child.IsFinite());
+		CHECK(placed[2].Min.x > placed[1].Min.x);
+
+		// NaN rects are empty and finite checks see infinities.
+		const float nan = std::numeric_limits<float>::quiet_NaN();
+		CHECK(UIRect{ glm::vec2(0.0f), glm::vec2(nan, 1.0f) }.IsEmpty());
+		CHECK_FALSE(UIRect{ glm::vec2(0.0f), glm::vec2(std::numeric_limits<float>::infinity(), 1.0f) }.IsFinite());
+	}
 }

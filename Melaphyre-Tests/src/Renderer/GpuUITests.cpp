@@ -187,6 +187,59 @@ TEST_SUITE("GPU")
 		}
 	}
 
+	TEST_CASE("GPU UI: canvases are laid out at the host's screen size and stretched over a larger viewport")
+	{
+		// A HiDPI window: the UI hit-tests in 200 x 100 screen coordinates, the back buffer has 400 x 200 pixels.
+		GpuTestScope gpu;
+		Ref<Scene> scene = MakeScene();
+		Entity canvas = AddCanvas(*scene);
+		// 40 x 20 units, 10 in from the top-right corner of the 200 x 100 screen: x 150..190, y 10..30.
+		Entity box = scene->CreateEntity("Box", canvas);
+		RectTransformComponent& rect = box.AddComponent<RectTransformComponent>();
+		rect.AnchorMin = glm::vec2(1.0f, 0.0f);
+		rect.AnchorMax = glm::vec2(1.0f, 0.0f);
+		rect.Pivot = glm::vec2(1.0f, 0.0f);
+		rect.AnchoredPosition = glm::vec2(-10.0f, 10.0f);
+		rect.SizeDelta = glm::vec2(40.0f, 20.0f);
+		AddImage(box, glm::vec4(1.0f));
+
+		SceneRenderer renderer({ .Width = 400, .Height = 200 });
+		SceneRendererOptions options;
+		options.UIScreenSize = glm::uvec2(200, 100);
+		std::optional<Image> image = RenderImage(renderer, *scene, options, "UIHostSize");
+		REQUIRE(image);
+		// Twice the screen coordinates in pixels: x 300..380, y 20..60.
+		CHECK(Rgb(*image, 340, 40) == glm::uvec3(255, 255, 255));
+		CHECK(Rgb(*image, 302, 22) == glm::uvec3(255, 255, 255));
+		CHECK(Rgb(*image, 296, 40) == glm::uvec3(0, 0, 0));
+		CHECK(Rgb(*image, 384, 40) == glm::uvec3(0, 0, 0));
+		// Laid out at the viewport's size the box would sit at x 350..390, y 10..30.
+		CHECK(Rgb(*image, 385, 15) == glm::uvec3(0, 0, 0));
+	}
+
+	TEST_CASE("GPU UI: a scene without a camera still draws its screen canvases")
+	{
+		// The UI takes input for canvases whatever the camera: they are drawn without one too.
+		GpuTestScope gpu;
+		Scene scene("No Camera");
+		Entity canvas = AddCanvas(scene);
+		AddImage(AddElement(scene, canvas, "Box", { 20.0f, 20.0f }, { 40.0f, 30.0f }), glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+		SceneRenderer renderer({ .Width = 200, .Height = 100 });
+		CHECK(renderer.Render(scene));
+		const std::optional<std::vector<uint8_t>> pixels = renderer.ReadPixels();
+		REQUIRE(pixels);
+		const auto pixel = [&](uint32_t x, uint32_t y) {
+			const size_t offset = (static_cast<size_t>(y) * 200 + x) * 4;
+			return glm::uvec3((*pixels)[offset], (*pixels)[offset + 1], (*pixels)[offset + 2]);
+		};
+		CHECK(pixel(40, 35) == glm::uvec3(0, 255, 0));
+		CHECK(pixel(10, 10) == glm::uvec3(0, 0, 0));
+		CHECK(renderer.GetStats().Renderer2D.UIBatches == 1);
+		// No canvas, no picture: the host can say that nothing renders.
+		canvas.GetComponent<EntityInfoComponent>().Active = false;
+		CHECK_FALSE(renderer.Render(scene));
+	}
+
 	TEST_CASE("GPU UI: buttons of one sprite and one font draw in two batches")
 	{
 		GpuTestScope gpu;

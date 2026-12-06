@@ -69,6 +69,8 @@ namespace Melaphyre {
 		// False when the GPU objects could not be created (logged): nothing is drawn.
 		bool IsReady() const { return m_Ready; }
 
+		// Starts a frame without sprites (a view that only draws canvases); PrepareSprites does this too.
+		void BeginFrame();
 		// CPU work of a frame: the scene's sprites (from the extraction) culled, sorted and batched.
 		void PrepareSprites(Scene& scene, const RenderScene& renderScene, const RenderCamera& camera);
 		// Writes the frame's instances; call before any render pass of the frame's command list.

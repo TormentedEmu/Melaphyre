@@ -8,7 +8,7 @@ namespace Melaphyre {
 		// Canvas sizes outside this range are almost certainly mistakes; they would overflow layouts.
 		constexpr float MinScaleFactor = 1e-3f;
 		constexpr float MaxScaleFactor = 1e3f;
-		constexpr float MaxCoordinate = 1e7f;
+		constexpr float MaxCoordinate = RectLayout::MaxCoordinate;
 
 		float FiniteOr(float value, float fallback)
 		{
@@ -23,6 +23,16 @@ namespace Melaphyre {
 		glm::vec2 ClampCoordinates(const glm::vec2& value)
 		{
 			return glm::clamp(value, glm::vec2(-MaxCoordinate), glm::vec2(MaxCoordinate));
+		}
+
+		float ClampCoordinate(float value)
+		{
+			return std::clamp(FiniteOr(value, 0.0f), -MaxCoordinate, MaxCoordinate);
+		}
+
+		glm::vec2 ClampAnchor(const glm::vec2& value, const glm::vec2& fallback)
+		{
+			return glm::clamp(FiniteOr(value, fallback), glm::vec2(-RectLayout::MaxAnchor), glm::vec2(RectLayout::MaxAnchor));
 		}
 
 		glm::vec4 FinitePadding(const glm::vec4& padding)
@@ -123,9 +133,9 @@ namespace Melaphyre {
 	RectTransformComponent RectLayout::Sanitize(const RectTransformComponent& rect)
 	{
 		RectTransformComponent result;
-		result.AnchorMin = FiniteOr(rect.AnchorMin, glm::vec2(0.5f));
-		result.AnchorMax = FiniteOr(rect.AnchorMax, glm::vec2(0.5f));
-		result.Pivot = FiniteOr(rect.Pivot, glm::vec2(0.5f));
+		result.AnchorMin = ClampAnchor(rect.AnchorMin, glm::vec2(0.5f));
+		result.AnchorMax = ClampAnchor(rect.AnchorMax, glm::vec2(0.5f));
+		result.Pivot = ClampAnchor(rect.Pivot, glm::vec2(0.5f));
 		result.AnchoredPosition = ClampCoordinates(FiniteOr(rect.AnchoredPosition, glm::vec2(0.0f)));
 		result.SizeDelta = ClampCoordinates(FiniteOr(rect.SizeDelta, glm::vec2(0.0f)));
 		result.Rotation = FiniteOr(rect.Rotation, 0.0f);
@@ -228,7 +238,7 @@ namespace Melaphyre {
 		if (count == 0)
 			return;
 		const glm::vec4 padding = FinitePadding(settings.Padding);
-		const float spacing = FiniteOr(settings.Spacing, 0.0f);
+		const float spacing = ClampCoordinate(settings.Spacing);
 		const glm::vec2 alignment = GetAlignmentFraction(settings.ChildAlignment);
 		const int mainAxis = vertical ? 1 : 0;
 
@@ -327,8 +337,8 @@ namespace Melaphyre {
 		if (count == 0)
 			return;
 		const glm::vec4 padding = FinitePadding(grid.Padding);
-		const glm::vec2 cellSize = glm::max(FiniteOr(grid.CellSize, glm::vec2(100.0f)), glm::vec2(0.0f));
-		const glm::vec2 spacing = FiniteOr(grid.Spacing, glm::vec2(0.0f));
+		const glm::vec2 cellSize = glm::clamp(FiniteOr(grid.CellSize, glm::vec2(100.0f)), glm::vec2(0.0f), glm::vec2(MaxCoordinate));
+		const glm::vec2 spacing = ClampCoordinates(FiniteOr(grid.Spacing, glm::vec2(0.0f)));
 		const glm::vec2 size = rect.GetSize();
 		const int64_t childCount = static_cast<int64_t>(count);
 		const int64_t constraint = std::max<int64_t>(grid.ConstraintCount, 1);
@@ -338,7 +348,10 @@ namespace Melaphyre {
 			if (stride <= 0.0f)
 				return childCount;
 			const float cells = std::floor((size[axis] - PaddingTotal(padding, axis) + spacing[axis] + 0.001f) / stride);
-			return std::isfinite(cells) ? std::clamp<int64_t>(static_cast<int64_t>(cells), 1, childCount) : int64_t(1);
+			// Clamped as a float first: converting a float beyond int64_t's range is undefined.
+			if (!std::isfinite(cells))
+				return int64_t(1);
+			return static_cast<int64_t>(std::clamp(cells, 1.0f, static_cast<float>(childCount)));
 		};
 		int64_t cellsX = 1;
 		int64_t cellsY = 1;

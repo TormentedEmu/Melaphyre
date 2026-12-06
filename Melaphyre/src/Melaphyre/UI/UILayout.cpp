@@ -31,7 +31,14 @@ namespace Melaphyre {
 
 		glm::vec2 GetLayoutElementValue(const glm::vec2& value, const glm::vec2& fallback)
 		{
-			return glm::vec2(std::isfinite(value.x) && value.x >= 0.0f ? value.x : fallback.x, std::isfinite(value.y) && value.y >= 0.0f ? value.y : fallback.y);
+			const glm::vec2 given(std::isfinite(value.x) && value.x >= 0.0f ? value.x : fallback.x, std::isfinite(value.y) && value.y >= 0.0f ? value.y : fallback.y);
+			return glm::min(given, glm::vec2(RectLayout::MaxCoordinate));
+		}
+
+		bool IsFinite(const UIAffine& affine)
+		{
+			return std::isfinite(affine.Column0.x) && std::isfinite(affine.Column0.y) && std::isfinite(affine.Column1.x) && std::isfinite(affine.Column1.y) && std::isfinite(affine.Translation.x) &&
+				std::isfinite(affine.Translation.y);
 		}
 
 	}
@@ -158,6 +165,10 @@ namespace Melaphyre {
 			element.Depth = parent.Depth + 1;
 			element.Rect = pending.HasOverride ? pending.Override : RectLayout::ResolveRect(rect, parent.Rect);
 			element.ToScreen = parent.ToScreen * RectLayout::GetLocalTransform(rect, element.Rect);
+			// Extreme (finite) values multiplied through the hierarchy can overflow: such an element and its
+			// subtree are left out rather than drawn or hit-tested with infinities.
+			if (!element.Rect.IsFinite() || !IsFinite(element.ToScreen))
+				continue;
 			element.Clip = m_ChildClips[static_cast<size_t>(pending.Parent)];
 			element.DrivenByLayoutGroup = pending.HasOverride;
 

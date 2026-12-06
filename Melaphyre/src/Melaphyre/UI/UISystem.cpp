@@ -5,6 +5,8 @@
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 
+#include <algorithm>
+
 namespace Melaphyre {
 
 	namespace {
@@ -16,6 +18,12 @@ namespace Melaphyre {
 		std::function<glm::uvec2()>& GetScreenSizeProvider()
 		{
 			static std::function<glm::uvec2()> s_Provider;
+			return s_Provider;
+		}
+
+		std::function<bool()>& GetPointerLockedProvider()
+		{
+			static std::function<bool()> s_Provider;
 			return s_Provider;
 		}
 
@@ -47,6 +55,17 @@ namespace Melaphyre {
 		return provider ? provider() : DefaultScreenSize;
 	}
 
+	void UISystem::SetPointerLockedProvider(std::function<bool()> provider)
+	{
+		GetPointerLockedProvider() = std::move(provider);
+	}
+
+	bool UISystem::IsPointerLocked()
+	{
+		const std::function<bool()>& provider = GetPointerLockedProvider();
+		return provider && provider();
+	}
+
 	UISystem* UISystem::Get(Scene& scene)
 	{
 		return dynamic_cast<UISystem*>(scene.GetSystem(SystemName));
@@ -61,13 +80,28 @@ namespace Melaphyre {
 	{
 		m_Events.Reset();
 		m_Layout.Clear();
+		InvalidateLayout();
 	}
 
 	void UISystem::OnRuntimeStop()
 	{
 		m_Events.Reset();
 		m_Layout.Clear();
+		m_CurrentLayout.Clear();
+		InvalidateLayout();
 		m_FrameEvents.clear();
+	}
+
+	const UILayout& UISystem::GetCurrentLayout()
+	{
+		const glm::uvec2 size = GetScreenSize();
+		if (!m_CurrentLayoutValid || size != m_CurrentLayoutSize)
+		{
+			m_CurrentLayout.Resolve(m_Scene, size);
+			m_CurrentLayoutSize = size;
+			m_CurrentLayoutValid = true;
+		}
+		return m_CurrentLayout;
 	}
 
 	UIInputFrame UISystem::ReadInput(float deltaTime)
@@ -76,6 +110,7 @@ namespace Melaphyre {
 		frame.DeltaTime = deltaTime;
 		if (!Input::GetActiveState())
 			return frame;
+		frame.PointerAvailable = !IsPointerLocked();
 		frame.PointerPosition = Input::GetMousePosition();
 		const glm::vec2 delta = Input::GetMouseDelta();
 		frame.PointerMoved = delta.x != 0.0f || delta.y != 0.0f;
@@ -119,14 +154,21 @@ namespace Melaphyre {
 		m_Layout.Resolve(m_Scene, GetScreenSize());
 		m_FrameEvents.clear();
 		m_Events.Process(m_Scene, m_Layout, input, m_FrameEvents);
-		// Handlers run scripts, which may add or remove handlers: each event goes to the handlers that are
-		// still registered when it is delivered.
+		// Handlers run scripts, which may add or remove handlers: each event goes to the handlers registered
+		// when its delivery starts that are still registered at their turn (a handler that removes itself
+		// does not make the next one miss the event; one added during the delivery gets the next event).
 		for (const UIEvent& event : m_FrameEvents)
 		{
-			for (size_t index = 0; index < m_Handlers.size(); index++)
-				m_Handlers[index]->OnUIEvent(event);
+			m_DeliveryHandlers.assign(m_Handlers.begin(), m_Handlers.end());
+			for (IUIEventHandler* handler : m_DeliveryHandlers)
+			{
+				if (std::find(m_Handlers.begin(), m_Handlers.end(), handler) != m_Handlers.end())
+					handler->OnUIEvent(event);
+			}
 		}
 		m_FrameEvents.clear();
+		// The event system moved scroll content and slider values, and scripts ran.
+		InvalidateLayout();
 	}
 
 	void UISystem::OnPostUpdate(Timestep)
@@ -134,9 +176,40 @@ namespace Melaphyre {
 		m_Events.UpdateVisuals(m_Scene, m_Scene.GetLastUnscaledDeltaTime());
 	}
 
+	void UISystem::OnEntityCreated(Entity)
+	{
+		InvalidateLayout();
+	}
+
 	void UISystem::OnEntityDestroyed(Entity entity)
 	{
 		m_Events.Forget(entity.GetHandle());
+		InvalidateLayout();
+	}
+
+	void UISystem::OnComponentAdded(Entity, const ComponentInfo&)
+	{
+		InvalidateLayout();
+	}
+
+	void UISystem::OnComponentRemoved(Entity, const ComponentInfo&)
+	{
+		InvalidateLayout();
+	}
+
+	void UISystem::OnComponentChanged(Entity, const ComponentInfo&)
+	{
+		InvalidateLayout();
+	}
+
+	void UISystem::OnEntityActiveChanged(Entity)
+	{
+		InvalidateLayout();
+	}
+
+	void UISystem::OnEntityParentChanged(Entity)
+	{
+		InvalidateLayout();
 	}
 
 	void UISystem::AddEventHandler(IUIEventHandler& handler)
@@ -158,6 +231,8 @@ namespace Melaphyre {
 	void UISystem::SetSliderValueWithoutNotify(entt::entity entity, float value)
 	{
 		m_Events.SetSliderValueWithoutNotify(m_Scene, entity, value);
+		// The slider drives its fill's and handle's anchors.
+		InvalidateLayout();
 	}
 
 	void UISystem::SetToggleIsOnWithoutNotify(entt::entity entity, bool isOn)

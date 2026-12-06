@@ -12,6 +12,7 @@
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/UI/RectLayout.h"
 #include "Melaphyre/UI/UIComponents.h"
+#include "Melaphyre/UI/UISystem.h"
 
 #include <string>
 #include <utility>
@@ -245,6 +246,21 @@ TEST_SUITE("Editor")
 		const Json missing = fixture.Call("ui.layout", Json{ { "entities", Json::array({ "Plain" }) } });
 		CHECK(missing["elements"].empty());
 		CHECK(missing["missing"][0]["name"] == "Plain");
+	}
+
+	TEST_CASE("Editor: component methods lay canvases out at the Game view's size in edit mode, like ui.layout")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string canvas = MakeCanvas(fixture);
+		const std::string button = fixture.Call("ui.create", Json{ { "kind", "Button" }, { "parent", canvas } })["id"].get<std::string>();
+		// Not playing: the scripting host has no screen size, the UI host still uses the Game view's.
+		CHECK_FALSE(fixture.GetEditor().IsPlaying());
+		CHECK(UISystem::GetScreenSize() == glm::uvec2(1000, 500));
+		const Json rect = fixture.Call("component.call", Json{ { "entity", button }, { "component", "RectTransform" }, { "method", "GetScreenRect" } })["result"];
+		CHECK(rect == LayoutRect(fixture, button));
+		CHECK(rect == Json::array({ 340, 214, 320, 72 }));
+		fixture.GetEditor().SetGameViewSize(640, 480);
+		CHECK(fixture.Call("component.call", Json{ { "entity", canvas }, { "component", "Canvas" }, { "method", "GetSize" } })["result"] == Json::array({ 640, 480 }));
 	}
 
 	TEST_CASE("Editor: entity.create makes sprites and the UI menus pick their parent")

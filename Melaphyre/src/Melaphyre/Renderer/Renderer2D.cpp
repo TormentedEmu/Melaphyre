@@ -209,10 +209,8 @@ namespace Melaphyre {
 		return true;
 	}
 
-	void Renderer2D::PrepareSprites(Scene& scene, const RenderScene& renderScene, const RenderCamera& camera)
+	void Renderer2D::BeginFrame()
 	{
-		MP_PROFILE_FUNCTION();
-
 		m_FrameIndex++;
 		m_Stats = {};
 		m_SpriteDraws.clear();
@@ -220,6 +218,13 @@ namespace Melaphyre {
 		m_SpriteInstances.clear();
 		m_SpriteBatches.clear();
 		m_ResolvedSprites.clear();
+	}
+
+	void Renderer2D::PrepareSprites(Scene& scene, const RenderScene& renderScene, const RenderCamera& camera)
+	{
+		MP_PROFILE_FUNCTION();
+
+		BeginFrame();
 		if (!m_Ready)
 			return;
 

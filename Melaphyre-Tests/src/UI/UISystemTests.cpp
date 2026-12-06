@@ -28,6 +28,22 @@ namespace {
 		}
 	};
 
+	// Removes itself (and, when given, another handler) from the UI system when it receives an event.
+	struct LeavingHandler final : IUIEventHandler
+	{
+		UISystem* System = nullptr;
+		IUIEventHandler* Other = nullptr;
+		int Received = 0;
+
+		void OnUIEvent(const UIEvent&) override
+		{
+			Received++;
+			System->RemoveEventHandler(*this);
+			if (Other)
+				System->RemoveEventHandler(*Other);
+		}
+	};
+
 	// A playing scene with its own input state, at a screen of 800 x 600 pixels.
 	struct RunningUI
 	{
@@ -120,6 +136,41 @@ TEST_SUITE("UI")
 		CHECK((system->GetFocused() == entt::null));
 	}
 
+	TEST_CASE("UISystem: a handler that removes itself while an event is delivered leaves the others their event")
+	{
+		RunningUI ui;
+		Entity canvas = UIFactory::Create(ui.World, UIElementKind::Canvas, Entity());
+		Entity button = UIFactory::Create(ui.World, UIElementKind::Button, canvas);
+		ui.World.OnRuntimeStart();
+		UISystem* system = UISystem::Get(ui.World);
+		REQUIRE(system);
+
+		// First leaves; second still gets the event; third is removed by fourth before its turn.
+		LeavingHandler first;
+		first.System = system;
+		RecordingHandler second;
+		RecordingHandler third;
+		LeavingHandler fourth;
+		fourth.System = system;
+		fourth.Other = &third;
+		system->AddEventHandler(first);
+		system->AddEventHandler(second);
+		system->AddEventHandler(fourth);
+		system->AddEventHandler(third);
+		system->SetFocused(button.GetHandle());
+		ui.Frame();
+		CHECK(first.Received == 1);
+		CHECK(second.Has(UIEventType::Select, button));
+		CHECK(fourth.Received == 1);
+		CHECK(third.Events.empty());
+		// Removed handlers get nothing more.
+		system->SetFocused(entt::null);
+		ui.Frame();
+		CHECK(first.Received == 1);
+		CHECK(second.Has(UIEventType::Deselect, button));
+		system->RemoveEventHandler(second);
+	}
+
 	TEST_CASE("UISystem: without an input state the UI reads nothing and reports nothing")
 	{
 		InputState* previous = Input::GetActiveState();
@@ -128,6 +179,18 @@ TEST_SUITE("UI")
 		CHECK(frame.DeltaTime == 0.5f);
 		CHECK_FALSE(frame.PointerPressed);
 		CHECK(frame.Move == glm::ivec2(0));
+		Input::SetActiveState(previous);
+
+		// The host's cursor lock hides the pointer.
+		UISystem::SetPointerLockedProvider([] { return true; });
+		CHECK(UISystem::IsPointerLocked());
+		InputState lockedState;
+		Input::SetActiveState(&lockedState);
+		lockedState.BeginFrame();
+		CHECK_FALSE(UISystem::ReadInput(0.016f).PointerAvailable);
+		lockedState.EndFrame();
+		UISystem::SetPointerLockedProvider(nullptr);
+		CHECK_FALSE(UISystem::IsPointerLocked());
 		Input::SetActiveState(previous);
 
 		// The gamepad's D-pad and stick navigate; A submits, B cancels.

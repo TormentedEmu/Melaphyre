@@ -132,7 +132,9 @@ namespace Melaphyre {
 							covered.Max = glm::max(covered.Max, glm::vec2(m_Quads[index].Rect.z, m_Quads[index].Rect.w));
 						}
 						command.Bounds = element.ToScreen.TransformBounds(covered).Intersect(element.Clip);
-						m_Commands.push_back(command);
+						// Huge (finite) transforms can still overflow the corners: nothing infinite reaches the GPU.
+						if (command.Bounds.IsFinite())
+							m_Commands.push_back(command);
 					}
 				}
 			}
@@ -147,7 +149,7 @@ namespace Melaphyre {
 				label.Radial = UIRadialFill();
 				// The renderer widens the bounds to the laid-out glyphs (text may overflow its rect).
 				label.Bounds = element.ToScreen.TransformBounds(element.Rect).Intersect(element.Clip);
-				if (label.Color.a > 0.0f)
+				if (label.Color.a > 0.0f && label.Bounds.IsFinite())
 					m_Commands.push_back(label);
 			}
 		}
@@ -164,9 +166,10 @@ namespace Melaphyre {
 		if (count < 2)
 			return;
 
-		// Commands arrive grouped by canvas in paint order; each canvas is ordered on its own. Very large
-		// canvases keep their paint order (always correct) instead of the quadratic overlap search.
-		constexpr size_t MaxReorderedCommands = 4096;
+		// Commands arrive grouped by canvas in paint order; each canvas is ordered on its own. Large canvases
+		// keep their paint order (always correct, more draw calls) instead of the quadratic overlap search,
+		// which stays under about half a million overlap tests per canvas and frame.
+		constexpr size_t MaxReorderedCommands = 1024;
 		depths.assign(count, 0);
 		size_t canvasStart = 0;
 		while (canvasStart < count)

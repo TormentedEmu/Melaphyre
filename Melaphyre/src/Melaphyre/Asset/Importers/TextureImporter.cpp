@@ -159,6 +159,30 @@ namespace Melaphyre {
 		return rects;
 	}
 
+	std::optional<glm::vec4> SpriteImportOptions::ComputeRect(uint32_t imageWidth, uint32_t imageHeight, size_t index) const
+	{
+		if (Mode == SpriteMode::Single)
+		{
+			if (index != 0 || imageWidth == 0 || imageHeight == 0)
+				return std::nullopt;
+			return glm::vec4(0.0f, 0.0f, static_cast<float>(imageWidth), static_cast<float>(imageHeight));
+		}
+		if (Mode != SpriteMode::Grid || CellSize.x == 0 || CellSize.y == 0)
+			return std::nullopt;
+		// The cells ComputeRects visits, row by row, up to MaxSpritesPerTexture.
+		const auto cellsAlong = [](uint64_t offset, uint64_t cell, uint64_t gap, uint64_t extent) -> uint64_t {
+			return offset + cell > extent ? 0 : (extent - offset - cell) / (cell + gap) + 1;
+		};
+		const uint64_t columns = cellsAlong(Offset.x, CellSize.x, Spacing.x, imageWidth);
+		const uint64_t rows = cellsAlong(Offset.y, CellSize.y, Spacing.y, imageHeight);
+		const uint64_t count = std::min<uint64_t>(columns * rows, MaxSpritesPerTexture);
+		if (index >= count)
+			return std::nullopt;
+		const uint64_t x = Offset.x + (index % columns) * (static_cast<uint64_t>(CellSize.x) + Spacing.x);
+		const uint64_t y = Offset.y + (index / columns) * (static_cast<uint64_t>(CellSize.y) + Spacing.y);
+		return glm::vec4(static_cast<float>(x), static_cast<float>(y), static_cast<float>(CellSize.x), static_cast<float>(CellSize.y));
+	}
+
 	const ImportSettingsSchema& TextureImporter::GetSettingsSchema() const
 	{
 		static const ImportSettingsSchema s_Schema = [] {
@@ -224,14 +248,14 @@ namespace Melaphyre {
 			Result<std::pair<uint32_t, uint32_t>> size = ReadImageSize(context);
 			if (size.IsError())
 				return Error(size.GetError());
-			const std::vector<glm::vec4> rects = options.ComputeRects(size->first, size->second);
-			if (*index >= rects.size())
-				return Error("there is no sprite '{}': the image has {} sprite(s)", context.SubAssetKey, rects.size());
+			const std::optional<glm::vec4> rect = options.ComputeRect(size->first, size->second, *index);
+			if (!rect)
+				return Error("there is no sprite '{}': the image has {} sprite(s)", context.SubAssetKey, options.ComputeRects(size->first, size->second).size());
 
 			SpriteSpecification specification;
 			specification.Texture = context.Handle;
 			specification.TextureSize = glm::vec2(static_cast<float>(size->first), static_cast<float>(size->second));
-			specification.Rect = rects[*index];
+			specification.Rect = *rect;
 			specification.Pivot = options.Pivot;
 			specification.Border = options.Border;
 			specification.PixelsPerUnit = options.PixelsPerUnit;

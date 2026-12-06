@@ -38,19 +38,23 @@ namespace Melaphyre {
 			return {};
 		}
 
-		// A fresh layout of the scene's canvases at the host's screen size.
-		UILayout ResolveLayout(Scene& scene)
+		// The scene's canvases at the host's screen size as they are now: the running UI system's layout
+		// (resolved again only after changes), else a scratch layout resolved per call (edit mode; main
+		// thread only, like every component method).
+		const UILayout& ResolveLayout(Scene& scene)
 		{
-			UILayout layout;
-			layout.Resolve(scene, UISystem::GetScreenSize());
-			return layout;
+			if (UISystem* system = UISystem::Get(scene))
+				return system->GetCurrentLayout();
+			static UILayout s_Scratch;
+			s_Scratch.Resolve(scene, UISystem::GetScreenSize());
+			return s_Scratch;
 		}
 
 		Result<Value> InvokeGetScreenRect(Scene& scene, entt::entity entity, Arguments)
 		{
 			if (Result<void> valid = RequireEntity(scene, entity, "RectTransform.GetScreenRect"); valid.IsError())
 				return Error(valid.GetError());
-			const UILayout layout = ResolveLayout(scene);
+			const UILayout& layout = ResolveLayout(scene);
 			const UIElement* element = layout.Find(entity);
 			if (!element)
 				return Value();
@@ -68,7 +72,7 @@ namespace Melaphyre {
 			Result<glm::vec2> point = arguments[0].ToVec2();
 			if (point.IsError())
 				return Error("{}: point: {}", Method, point.GetError());
-			const UILayout layout = ResolveLayout(scene);
+			const UILayout& layout = ResolveLayout(scene);
 			const UIElement* element = layout.Find(entity);
 			if (!element || !element->Clip.Contains(*point))
 				return Value::Bool(false);
@@ -90,7 +94,7 @@ namespace Melaphyre {
 		{
 			if (Result<void> valid = RequireEntity(scene, entity, "Canvas.GetScaleFactor"); valid.IsError())
 				return Error(valid.GetError());
-			const UILayout layout = ResolveLayout(scene);
+			const UILayout& layout = ResolveLayout(scene);
 			const UICanvas* canvas = FindCanvas(layout, entity);
 			return canvas ? Value::Float(canvas->ScaleFactor) : Value();
 		}
@@ -99,7 +103,7 @@ namespace Melaphyre {
 		{
 			if (Result<void> valid = RequireEntity(scene, entity, "Canvas.GetSize"); valid.IsError())
 				return Error(valid.GetError());
-			const UILayout layout = ResolveLayout(scene);
+			const UILayout& layout = ResolveLayout(scene);
 			const UICanvas* canvas = FindCanvas(layout, entity);
 			return canvas ? Value::Vec2(canvas->Size) : Value();
 		}
@@ -146,7 +150,7 @@ namespace Melaphyre {
 		{
 			if (Result<void> valid = RequireEntity(scene, entity, "ScrollRect.GetNormalizedPosition"); valid.IsError())
 				return Error(valid.GetError());
-			const UILayout layout = ResolveLayout(scene);
+			const UILayout& layout = ResolveLayout(scene);
 			return Value::Vec2(UIEventSystem::GetScrollPosition(scene, layout, entity));
 		}
 
@@ -160,8 +164,11 @@ namespace Melaphyre {
 			Result<glm::vec2> position = arguments[0].ToVec2();
 			if (position.IsError() || !std::isfinite(position->x) || !std::isfinite(position->y))
 				return Error("{}: the position must be a finite Vec2", Method);
-			const UILayout layout = ResolveLayout(scene);
+			const UILayout& layout = ResolveLayout(scene);
 			UIEventSystem::SetScrollPosition(scene, layout, entity, *position);
+			// The content moved without a scene notification.
+			if (UISystem* system = UISystem::Get(scene))
+				system->InvalidateLayout();
 			return Value();
 		}
 

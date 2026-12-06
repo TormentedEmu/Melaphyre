@@ -341,20 +341,26 @@ A menu with one sprite sheet and one font draws in two or three batches.
   pixels to NDC; world mode (the editor's Scene view) maps canvas units through a canvas-to-world matrix
   and the camera with the depth test on. Clipping discards outside `ClipRect`.
 
-Per frame: `Prepare` (CPU: sprites from `RenderScene`, UI layout at the viewport size, text layout with a
-per-entity cache, batch ordering, instance arrays), `Upload` (in `UploadFrameData`, before any render
-pass), `RenderSprites` (after the transparent pass), `RenderUI` (in the overlay pass after legacy screen
-text, canvases in sort order). Binding sets are cached per texture and dropped when the instance buffer
-grows or the texture is unused for 120 frames. `SceneRendererOptions::UI` selects `Screen` (Game view,
-runtime), `World` (Scene view: canvases at the origin, 1 canvas unit = 0.01 world units, laid out at
-`UIScreenSize`) or `None`.
+Per frame: `Prepare` (CPU: sprites from `RenderScene`, UI layout at `UIScreenSize`, else the viewport
+size, text layout with a per-entity cache, batch ordering, instance arrays), `Upload` (in
+`UploadFrameData`, before any render pass), `RenderSprites` (after the transparent pass), `RenderUI` (in
+the overlay pass after legacy screen text, canvases in sort order). Binding sets are cached per texture
+and dropped when the instance buffer grows or the texture is unused for 120 frames.
+`SceneRendererOptions::UI` selects `Screen` (Game view, runtime: the layout stretched over the viewport;
+the runtime lays out at its window's screen coordinates, the units of `Input.mousePosition`, so a HiDPI
+back buffer magnifies the UI instead of moving it away from the pointer), `World` (Scene view: canvases
+at the origin, 1 canvas unit = 0.01 world units) or `None`. A scene without a camera still draws its
+screen canvases (on black), since the UI takes input for them. Batch ordering covers up to 1024 commands
+per canvas; larger canvases keep their paint order. Values that would overflow (anchors, positions,
+spacings, scales of 1e30 and more) are clamped or leave their element out of the layout.
 
 ## 10. Event system
 
 `UISystem` (an `ISceneSystem` named "UI", order −200: before scripts; not in Simulate) owns a
 `UIEventSystem`. Each frame in `OnUpdate`: resolve the layout at the host's screen size, then:
 
-1. **Pointer.** Hit-test the mouse position: canvases from the highest sort order, elements in reverse
+1. **Pointer.** Nothing while the host's cursor is locked (mouse look): hover ends, a press ends without
+   a click, and the pointer counts again once it moves. Otherwise hit-test the mouse position: canvases from the highest sort order, elements in reverse
    paint order, inside the clip rect and the inverse-transformed rect; candidates are raycast-target
    images, selectables and scroll rects. The handler is the nearest selectable/scroll rect at or above
    the hit (events bubble like Unity's). Hover changes send `PointerExit`/`PointerEnter`. Left press:
@@ -377,7 +383,13 @@ runtime), `World` (Scene view: canvases at the origin, 1 canvas unit = 0.01 worl
    `SetIsOnWithoutNotify` update the record too.
 
 Events are collected while processing and dispatched afterwards, in order, to the registered
-`IUIEventHandler`s (the scripting bridge); each dispatch re-checks that the entity still exists.
+`IUIEventHandler`s (the scripting bridge): each event goes to the handlers registered when its delivery
+starts that are still registered at their turn, and each dispatch re-checks that the entity still
+exists. Listeners may destroy elements (destruction waits for the end of the frame), add or remove
+listeners (an added one hears the next event) and load scenes (after the frame).
+
+Component methods answer from `UISystem::GetCurrentLayout()`: the layout as the scene is now, resolved
+again only after a scene notification, the event system's own changes or `InvalidateLayout`.
 
 ## 11. Scripting
 

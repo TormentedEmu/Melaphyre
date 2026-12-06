@@ -18,6 +18,7 @@
 #include "Melaphyre/Scene/SceneSerializer.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
+#include "Melaphyre/UI/UISystem.h"
 
 #include <spdlog/fmt/fmt.h>
 
@@ -57,6 +58,18 @@ namespace Melaphyre {
 		// the editor flag stays on while any context lives (tests create several).
 		EditorContext* s_QuitHandlerOwner = nullptr;
 		uint32_t s_LiveContexts = 0;
+		// The newest context also owns the UI host size: canvases are laid out at its Game view's size in
+		// edit mode as in Play, so component methods (RectTransform.GetScreenRect, ScrollRect positions)
+		// agree with ui.layout and the Inspector. Without a context: the scripting host's size.
+		EditorContext* s_UIHostOwner = nullptr;
+
+		glm::uvec2 GetEditorUIScreenSize()
+		{
+			if (s_UIHostOwner)
+				return s_UIHostOwner->GetGameViewSize();
+			const ScriptScreenSize size = ScriptEngine::GetScreenSize();
+			return glm::uvec2(size.Width, size.Height);
+		}
 
 		std::string RecoveryStem(const std::string& scenePath)
 		{
@@ -72,6 +85,8 @@ namespace Melaphyre {
 		ScriptEngine::SetEditor(true);
 		s_LiveContexts++;
 		ConnectScriptQuitHandler();
+		s_UIHostOwner = this;
+		UISystem::SetScreenSizeProvider(GetEditorUIScreenSize);
 		if (PluginManager::IsInitialized())
 			PluginManager::SetEditScene(m_EditScene);
 	}
@@ -87,6 +102,8 @@ namespace Melaphyre {
 			ScriptEngine::SetQuitHandler(nullptr);
 			s_QuitHandlerOwner = nullptr;
 		}
+		if (s_UIHostOwner == this)
+			s_UIHostOwner = nullptr;
 		if (--s_LiveContexts == 0)
 			ScriptEngine::SetEditor(false);
 	}

@@ -4,13 +4,14 @@
 
 #include <glm/glm.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <span>
 
 namespace Melaphyre {
 
-	// An axis-aligned rectangle (y down). Empty when Max < Min on an axis.
+	// An axis-aligned rectangle (y down). Empty when Max <= Min on an axis or a coordinate is NaN.
 	struct UIRect
 	{
 		glm::vec2 Min = glm::vec2(0.0f);
@@ -19,7 +20,8 @@ namespace Melaphyre {
 		glm::vec2 GetSize() const { return Max - Min; }
 		glm::vec2 GetCenter() const { return (Min + Max) * 0.5f; }
 		bool Contains(const glm::vec2& point) const { return point.x >= Min.x && point.y >= Min.y && point.x < Max.x && point.y < Max.y; }
-		bool IsEmpty() const { return Max.x <= Min.x || Max.y <= Min.y; }
+		bool IsEmpty() const { return !(Max.x > Min.x && Max.y > Min.y); }
+		bool IsFinite() const { return std::isfinite(Min.x) && std::isfinite(Min.y) && std::isfinite(Max.x) && std::isfinite(Max.y); }
 		bool Overlaps(const UIRect& other) const { return Min.x < other.Max.x && other.Min.x < Max.x && Min.y < other.Max.y && other.Min.y < Max.y; }
 		UIRect Intersect(const UIRect& other) const { return { glm::max(Min, other.Min), glm::min(Max, other.Max) }; }
 		bool operator==(const UIRect&) const = default;
@@ -54,6 +56,11 @@ namespace Melaphyre {
 	class RectLayout
 	{
 	public:
+		// Limits for untrusted component data, so layouts stay finite: positions, sizes, spacings and
+		// scales are clamped to +-MaxCoordinate canvas units, anchors and pivots to +-MaxAnchor.
+		static constexpr float MaxCoordinate = 1e7f;
+		static constexpr float MaxAnchor = 1e3f;
+
 		// The rect of an element inside its parent's rect (Unity's RectTransform maths).
 		static UIRect ResolveRect(const RectTransformComponent& rect, const UIRect& parent);
 		// The element's rotation and scale about its pivot inside its resolved rect.

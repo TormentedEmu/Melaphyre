@@ -587,10 +587,7 @@ namespace Melaphyre {
 		const Entity cameraEntity = scene.GetPrimaryCameraEntity();
 		const WorldTransformComponent* world = cameraEntity ? cameraEntity.TryGetComponent<WorldTransformComponent>() : nullptr;
 		if (!world)
-		{
-			ClearOutput();
-			return false;
-		}
+			return RenderCanvasesOnly(scene, options);
 		const float aspect = m_Specification.Height > 0 ? static_cast<float>(m_Specification.Width) / static_cast<float>(m_Specification.Height) : 1.0f;
 		return Render(scene, RenderCamera::FromComponent(cameraEntity.GetComponent<CameraComponent>(), world->Matrix, aspect), options);
 	}
@@ -632,6 +629,46 @@ namespace Melaphyre {
 		m_RenderScene.Clear();
 	}
 
+	bool SceneRenderer::RenderCanvasesOnly(Scene& scene, const SceneRendererOptions& options)
+	{
+		MP_PROFILE_FUNCTION();
+		if (!m_Renderer2D || options.UI != UIRenderMode::Screen || !m_Ready || m_Specification.Width == 0 || m_Specification.Height == 0 || !EnsureTargets())
+		{
+			ClearOutput();
+			return false;
+		}
+		RenderResourceCache& resources = m_Context->GetResources();
+		resources.BeginFrame();
+		m_RenderScene.Clear();
+		m_Stats = {};
+		m_Stats.FrameIndex = m_FrameIndex;
+		const glm::uvec2 viewport(m_Specification.Width, m_Specification.Height);
+		const glm::uvec2 screen = options.UIScreenSize.x > 0 && options.UIScreenSize.y > 0 ? options.UIScreenSize : viewport;
+		m_Renderer2D->BeginFrame();
+		m_Renderer2D->PrepareUI(scene, screen, Renderer2D::MakeScreenToClip(screen));
+		resources.Flush();
+
+		GraphicsDevice& device = m_Context->GetDevice();
+		const bool recorded = RunGpuWork(device, "SceneRenderer::RenderCanvasesOnly", [&]() {
+			m_CommandList->open();
+			m_CommandList->beginMarker(m_Specification.DebugName.c_str());
+			m_CommandList->clearTextureFloat(m_Targets->Output, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
+			if (m_Targets->EntityID)
+				m_CommandList->clearTextureUInt(m_Targets->EntityID, nvrhi::AllSubresources, 0);
+			m_Renderer2D->Upload(m_CommandList);
+			m_Renderer2D->RenderUI(m_CommandList, m_Targets->OutputFramebuffer);
+			m_CommandList->endMarker();
+			m_CommandList->close();
+		});
+		if (!recorded)
+			return false;
+		device.ExecuteCommandList(m_CommandList);
+		m_Stats.Renderer2D = m_Renderer2D->GetStats();
+		m_Stats.DrawCalls = m_Stats.Renderer2D.UIBatches;
+		m_FrameIndex++;
+		return m_Renderer2D->HasUI();
+	}
+
 	bool SceneRenderer::RenderInternal(Scene& scene, const RenderCamera& camera, const SceneRendererOptions& options)
 	{
 		RenderResourceCache& resources = m_Context->GetResources();
@@ -661,13 +698,15 @@ namespace Melaphyre {
 		{
 			m_Renderer2D->PrepareSprites(scene, m_RenderScene, camera);
 			const glm::uvec2 viewport(m_Specification.Width, m_Specification.Height);
+			const glm::uvec2 screen = options.UIScreenSize.x > 0 && options.UIScreenSize.y > 0 ? options.UIScreenSize : viewport;
 			if (options.UI == UIRenderMode::Screen)
 			{
-				m_Renderer2D->PrepareUI(scene, viewport, Renderer2D::MakeScreenToClip(viewport));
+				// Laid out at the size the UI hit-tests at and stretched over the viewport: on HiDPI displays
+				// the window's screen coordinates (Input.mousePosition) are not its back buffer's pixels.
+				m_Renderer2D->PrepareUI(scene, screen, Renderer2D::MakeScreenToClip(screen));
 			}
 			else if (options.UI == UIRenderMode::World)
 			{
-				const glm::uvec2 screen = options.UIScreenSize.x > 0 && options.UIScreenSize.y > 0 ? options.UIScreenSize : viewport;
 				m_Renderer2D->PrepareUI(scene, screen, camera.GetViewProjection() * Renderer2D::MakeCanvasToWorld(screen));
 			}
 			else

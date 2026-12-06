@@ -212,6 +212,36 @@ TEST_SUITE("Asset")
 		CHECK(options.ComputeRects(100, 100).empty());
 	}
 
+	TEST_CASE("Sprites: one rect of a sheet is the rect ComputeRects lists at its index")
+	{
+		// Offsets and gaps, a partial last column and row, and the sprite limit.
+		SpriteImportOptions options;
+		options.Mode = SpriteMode::Grid;
+		options.CellSize = glm::uvec2(7, 5);
+		options.Offset = glm::uvec2(3, 2);
+		options.Spacing = glm::uvec2(2, 1);
+		const std::vector<glm::vec4> rects = options.ComputeRects(64, 40);
+		REQUIRE(rects.size() == 42);
+		for (size_t index = 0; index < rects.size(); index++)
+		{
+			const std::optional<glm::vec4> rect = options.ComputeRect(64, 40, index);
+			REQUIRE(rect);
+			CHECK(*rect == rects[index]);
+		}
+		CHECK_FALSE(options.ComputeRect(64, 40, rects.size()));
+		options.CellSize = glm::uvec2(1);
+		options.Offset = glm::uvec2(0);
+		options.Spacing = glm::uvec2(0);
+		CHECK(options.ComputeRect(100, 100, SpriteImportOptions::MaxSpritesPerTexture - 1) == options.ComputeRects(100, 100).back());
+		CHECK_FALSE(options.ComputeRect(100, 100, SpriteImportOptions::MaxSpritesPerTexture));
+		options.Offset = glm::uvec2(32768);
+		CHECK_FALSE(options.ComputeRect(100, 100, 0));
+		options.Mode = SpriteMode::Single;
+		CHECK(options.ComputeRect(10, 6, 0) == glm::vec4(0.0f, 0.0f, 10.0f, 6.0f));
+		CHECK_FALSE(options.ComputeRect(10, 6, 1));
+		CHECK_FALSE(options.ComputeRect(0, 6, 0));
+	}
+
 	TEST_CASE("Sprites: specifications are sanitized")
 	{
 		SpriteSpecification specification;

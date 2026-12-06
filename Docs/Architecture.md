@@ -481,12 +481,14 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   by sorting layer, order in layer, view depth (back to front), texture and hierarchy order, as
   instanced quads in one structured buffer with one draw call per run of a texture
   (`SceneRendererStats::Renderer2D`). It also draws the canvases (§4.17) after the screen text, in sort
-  order: `SceneRendererOptions::UI` = `Screen` (laid out at the viewport's size: the Game view in every
-  mode, so outside Play too, and the runtime), `World` (centred on the origin at 0.01 units per pixel,
-  depth tested, laid out at `UIScreenSize`: the Scene view) or `None`. Images and texts become quads of
-  one `UI.hlsl` pipeline (SDF text and radial fills by per-instance flags, masks by per-instance clip
-  rectangles), batch-ordered by Unity's overlap-depth algorithm so a menu of one sprite sheet and one
-  font draws in two or three batches. A scene needs a camera for anything, canvases included, to draw.
+  order, laid out at `SceneRendererOptions::UIScreenSize` (the size the UI hit-tests at; 0: the viewport's):
+  `SceneRendererOptions::UI` = `Screen` (stretched over the viewport: the Game view at its size in every
+  mode, so outside Play too; the runtime at its window's screen coordinates, which a HiDPI back buffer only
+  magnifies), `World` (centred on the origin at 0.01 units per pixel, depth tested: the Scene view) or
+  `None`. Images and texts become quads of one `UI.hlsl` pipeline (SDF text and radial fills by
+  per-instance flags, masks by per-instance clip rectangles), batch-ordered by Unity's overlap-depth
+  algorithm (up to 1024 commands per canvas) so a menu of one sprite sheet and one font draws in two or
+  three batches. Without a camera nothing of the world is drawn, but the screen canvases still are.
 
   As built (design: [`Design/SceneRenderer.md`](Design/SceneRenderer.md)):
   - `Renderer::Init(device)` (called by `Engine::Initialize` after the device, and by the GPU test
@@ -1069,9 +1071,17 @@ module depends on Scene, Asset and Core only: the renderer draws what it resolve
   per change by any path, `WithoutNotify` setters) and colour transitions over `FadeDuration`.
 - `UISystem` (`ISceneSystem` "UI", order −200: before scripts; not in Simulate) reads `Input` (unscaled
   time, so pause menus at time scale 0 work), resolves the layout at `UISystem::GetScreenSize()` (Engine
-  wires `ScriptEngine::GetScreenSize`: the window or the Game view), dispatches `UIEvent`s to
-  `IUIEventHandler`s and advances transitions in `OnPostUpdate`. `UIFactory` builds the standard elements
-  (Canvas, Panel, Image, Text, Button, Toggle, Slider, ScrollView) from built-in sprites.
+  wires `ScriptEngine::GetScreenSize`: the window in screen coordinates; the editor its Game view's size,
+  in edit mode too), dispatches `UIEvent`s to `IUIEventHandler`s (a handler removed during a delivery
+  never makes another miss the event) and advances transitions in `OnPostUpdate`. While the host's cursor
+  is locked (`UISystem::IsPointerLocked`, Engine wires `Screen.cursorLockMode == "Locked"`) the pointer
+  hovers and presses nothing; keys and gamepads still navigate. `GetCurrentLayout()` answers component
+  methods from one layout until a scene notification, the event system or `InvalidateLayout` changes
+  it. `UIFactory` builds the standard elements (Canvas, Panel, Image, Text, Button, Toggle, Slider,
+  ScrollView) from built-in sprites.
+- Hardening: `RectLayout::Sanitize` clamps anchors and pivots to ±`MaxAnchor` and positions, sizes,
+  spacings and scales to ±`MaxCoordinate`; an element whose rect or transform still overflows is left out
+  of the layout with its subtree, so nothing infinite reaches the GPU, `GetScreenRect` or `ui.layout`.
 - Scripting: `ScriptUIBridge` (Scripting module, an `IUIEventHandler` the `ScriptSystem` installs while
   the scene runs with a UI system) sends each event to the element's behaviours as `On<Event>(value)`
   (`OnCancel` also to the ancestors), then to the `UI.AddListener` listeners, which are removed when they

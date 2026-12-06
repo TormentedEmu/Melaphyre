@@ -251,6 +251,113 @@ describe("UI", function()
 		expect(scroll:GetNormalizedPosition()):toBeNear(Vec2(0, 0.5), 1e-5)
 	end)
 
+	it("lets listeners destroy their element, its canvas or the focused element while events are delivered", function()
+		-- Its own element: the listener and the element's other listeners are dropped with it.
+		local canvas = MakeCanvas()
+		local button = UI.CreateButton(canvas)
+		local after = 0
+		UI.AddListener(button, "Click", function(entity)
+			entity:Destroy()
+		end)
+		local laterId = UI.AddListener(button, "Click", function()
+			after = after + 1
+		end)
+		PointAt(400, 300)
+		Click()
+		expect(button.isValid):toBe(false)
+		expect(after):toBe(1)
+		expect(UI.RemoveListener(laterId)):toBe(false)
+		expect(UI.hovered):toBeNil()
+		expect(UI.focused):toBeNil()
+
+		-- The whole canvas, from the element's own behaviour while it has the focus.
+		local other = MakeCanvas()
+		local ok = UI.CreateButton(other)
+		ok:AddScript("Assets/Scripts/UIRecorder.lua", { label = "K" })
+		UI.AddListener(ok, "Submit", function()
+			other:Destroy()
+		end)
+		UI.focused = ok
+		Test.StepFrames(1)
+		Press(Key.Enter)
+		expect(other.isValid):toBe(false)
+		expect(ok.isValid):toBe(false)
+		expect(UI.focused):toBeNil()
+		expect(string.find(Shared.Joined("K:"), "K:Submit", 1, true) ~= nil):toBe(true)
+
+		-- Another element, the one with the focus (hovering the first destroys the focused second).
+		local third = MakeCanvas()
+		local first = UI.CreateButton(third)
+		local second = UI.CreateButton(third)
+		second:GetComponent("RectTransform").anchoredPosition = Vec2(0, 150)
+		UI.focused = second
+		Test.StepFrames(1)
+		UI.AddListener(first, "PointerEnter", function()
+			second:Destroy()
+		end)
+		PointAt(400, 300)
+		Test.StepFrames(1)
+		expect(second.isValid):toBe(false)
+		expect(UI.focused):toBeNil()
+	end)
+
+	it("lets listeners add and remove listeners of the same event, focus destroyed elements and load scenes", function()
+		local canvas = MakeCanvas()
+		local button = UI.CreateButton(canvas)
+		local calls = {}
+		local secondId
+		-- The first adds a listener (it hears the next event, not this one) and removes the second, which
+		-- then hears nothing; the third still hears this event.
+		UI.AddListener(button, "Click", function()
+			calls[#calls + 1] = "first"
+			UI.AddListener(button, "Click", function()
+				calls[#calls + 1] = "added"
+			end)
+			if secondId then
+				UI.RemoveListener(secondId)
+				secondId = nil
+			end
+		end)
+		secondId = UI.AddListener(button, "Click", function()
+			calls[#calls + 1] = "second"
+		end)
+		UI.AddListener(button, "Click", function()
+			calls[#calls + 1] = "third"
+		end)
+		PointAt(400, 300)
+		Click()
+		expect(table.concat(calls, " ")):toBe("first third")
+		calls = {}
+		Click()
+		expect(table.concat(calls, " ")):toBe("first third added")
+
+		-- Focusing an element destroyed in the same frame focuses nothing.
+		local doomed = UI.CreateButton(canvas)
+		doomed:GetComponent("RectTransform").anchoredPosition = Vec2(0, 150)
+		UI.AddListener(button, "PointerDown", function()
+			doomed:Destroy()
+			UI.focused = doomed
+		end)
+		Click()
+		Test.StepFrames(1)
+		expect(doomed.isValid):toBe(false)
+		expect(UI.focused ~= doomed):toBe(true)
+
+		-- Scene.Load from a listener asks the host after the frame, like from any script.
+		local level = Test.MakeScene()
+		Test.SetSceneHost(true)
+		local loads = Test.SceneLoads()
+		local loadButton = UI.CreateButton(MakeCanvas())
+		UI.AddListener(loadButton, "Submit", function()
+			Scene.Load(level)
+		end)
+		UI.focused = loadButton
+		Test.StepFrames(1)
+		Press(Key.Enter)
+		expect(Test.SceneLoads()):toBe(loads + 1)
+		Test.SetSceneHost(false)
+	end)
+
 	it("records fullscreen requests without a window", function()
 		expect(Screen.fullScreen):toBe(false)
 		Screen.fullScreen = true

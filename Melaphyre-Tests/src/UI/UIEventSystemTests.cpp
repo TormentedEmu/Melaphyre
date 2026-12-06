@@ -343,6 +343,11 @@ TEST_SUITE("UI")
 		// Nothing above: the focus stays.
 		CHECK(ui.Navigate({ 0, -1 }).empty());
 		ui.Navigate({ 0, 0 });
+		// Right reaches the button beside it, left comes back.
+		CHECK(Has(ui.Navigate({ 1, 0 }), UIEventType::Select, topRight));
+		ui.Navigate({ 0, 0 });
+		CHECK(Has(ui.Navigate({ -1, 0 }), UIEventType::Select, topLeft));
+		ui.Navigate({ 0, 0 });
 
 		// Explicit neighbours replace the search; Horizontal mode ignores up and down.
 		ButtonComponent& button = topLeft.GetComponent<ButtonComponent>();
@@ -370,6 +375,49 @@ TEST_SUITE("UI")
 		ui.Events.SetFocused(ui.World, bottomRight.GetHandle());
 		ui.Step();
 		CHECK(ui.Navigate({ 1, 0 }).empty());
+	}
+
+	TEST_CASE("UIEventSystem: a locked cursor hovers and presses nothing while keys still navigate")
+	{
+		UIFixture ui;
+		Entity play = ui.AddButton("Play", { 100.0f, 100.0f });
+		Entity quit = ui.AddButton("Quit", { 100.0f, 200.0f });
+		ui.MoveTo({ 150.0f, 120.0f });
+		ui.Press();
+		CHECK(ui.Events.GetHovered() == play.GetHandle());
+
+		// Mouse look starts during a press: hover and the press end, without a click.
+		UIInputFrame locked;
+		locked.PointerAvailable = false;
+		locked.PointerHeld = true;
+		std::vector<UIEvent>& lockedEvents = ui.Step(locked);
+		CHECK(Has(lockedEvents, UIEventType::PointerExit, play));
+		CHECK(Has(lockedEvents, UIEventType::PointerUp, play));
+		CHECK_FALSE(ui.Events.IsPointerOverUI());
+		locked.PointerHeld = false;
+		locked.PointerReleased = true;
+		CHECK_FALSE(Has(ui.Step(locked), UIEventType::Click, play));
+
+		// The virtual position of a locked cursor moves over buttons and clicks: nothing happens.
+		locked = {};
+		locked.PointerAvailable = false;
+		locked.PointerMoved = true;
+		locked.PointerPressed = true;
+		ui.Pointer = glm::vec2(150.0f, 220.0f);
+		CHECK(ui.Step(locked).empty());
+		CHECK((ui.Events.GetHovered() == entt::null));
+		CHECK_FALSE(ui.Events.IsPointerOverUI());
+		CHECK(ui.Events.GetFocused() == play.GetHandle());
+
+		// Keys and gamepads still move the focus.
+		locked = {};
+		locked.PointerAvailable = false;
+		locked.Move = { 0, 1 };
+		CHECK(Has(ui.Step(locked), UIEventType::Select, quit));
+
+		// Unlocked, the pointer counts again once it moves.
+		CHECK(ui.Step().empty());
+		CHECK(Has(ui.MoveTo({ 150.0f, 230.0f }), UIEventType::PointerEnter, quit));
 	}
 
 	TEST_CASE("UIEventSystem: submit clicks and flips, cancel reaches the focused element")

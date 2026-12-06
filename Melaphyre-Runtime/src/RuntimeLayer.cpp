@@ -20,6 +20,7 @@
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
+#include "Melaphyre/UI/UISystem.h"
 
 #include <algorithm>
 #include <system_error>
@@ -330,6 +331,8 @@ namespace Melaphyre {
 			options.Time = m_Time;
 			options.DeltaTime = timestep;
 			options.ContentScale = application.HasWindow() ? application.GetWindow().GetContentScale().x : 1.0f;
+			// Canvases at the size the UI hit-tests Input.mousePosition at (the window's screen coordinates).
+			options.UIScreenSize = UISystem::GetScreenSize();
 			m_Renderer->Render(*m_Scene, options);
 		}
 		Present();

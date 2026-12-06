@@ -610,3 +610,7 @@ changes.
   own line above the member.
 - **ImGui 1.92.8 swapped `ImDrawList::AddRect`'s last two parameters**: it is `(min, max, colour, rounding,
   thickness, flags)` now, and the old order with a flags argument is a deleted overload (C2280).
+- **A window's screen coordinates are not its back buffer's pixels on HiDPI displays**: `Input.mousePosition`
+  and `Screen.width` are in screen coordinates. Anything laid out for the pointer (canvases) is laid out at
+  that size and stretched over the viewport (`SceneRendererOptions::UIScreenSize`), never laid out at the
+  back buffer's size.

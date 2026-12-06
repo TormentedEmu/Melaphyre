@@ -10,7 +10,7 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr std::pair<UIEventType, std::string_view> s_EventNames[] = {
+		constexpr std::pair<UIEventType, std::string_view> EventNames[] = {
 			{ UIEventType::PointerEnter, "PointerEnter" },
 			{ UIEventType::PointerExit, "PointerExit" },
 			{ UIEventType::PointerDown, "PointerDown" },
@@ -98,7 +98,7 @@ namespace Melaphyre {
 
 	std::string_view UIEventTypeName(UIEventType type)
 	{
-		for (const auto& [value, name] : s_EventNames)
+		for (const auto& [value, name] : EventNames)
 		{
 			if (value == type)
 				return name;
@@ -108,7 +108,7 @@ namespace Melaphyre {
 
 	std::optional<UIEventType> UIEventTypeFromName(std::string_view name)
 	{
-		for (const auto& [value, eventName] : s_EventNames)
+		for (const auto& [value, eventName] : EventNames)
 		{
 			if (eventName == name)
 				return value;
@@ -276,6 +276,22 @@ namespace Melaphyre {
 	void UIEventSystem::ProcessPointer(Scene& scene, const UILayout& layout, const UIInputFrame& input, std::vector<UIEvent>& events)
 	{
 		entt::registry& registry = scene.GetRegistry();
+		if (!input.PointerAvailable)
+		{
+			// A locked cursor: hover ends, a press ends without a click, and the pointer counts again only
+			// once it moves after the lock.
+			m_PointerActive = false;
+			m_PointerOverUI = false;
+			if (registry.valid(m_Hovered))
+				Emit(events, UIEventType::PointerExit, m_Hovered, scene);
+			m_Hovered = entt::null;
+			if (registry.valid(m_Pressed))
+				Emit(events, UIEventType::PointerUp, m_Pressed, scene);
+			m_Pressed = entt::null;
+			m_Dragging = false;
+			m_DragTarget = entt::null;
+			return;
+		}
 		// Until the mouse moves or clicks its position means nothing (a gamepad player's mouse rests at 0, 0).
 		if (input.PointerMoved || input.PointerPressed)
 			m_PointerActive = true;

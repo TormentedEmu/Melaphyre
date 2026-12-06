@@ -4,7 +4,9 @@
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace Melaphyre {
@@ -36,6 +38,8 @@ namespace Melaphyre {
 		// The rects (x, y, width, height in pixels) of the sprites of an image of the given size: the
 		// whole image (Single), the cells that fit entirely (Grid, at most MaxSpritesPerTexture), or none.
 		std::vector<glm::vec4> ComputeRects(uint32_t imageWidth, uint32_t imageHeight) const;
+		// ComputeRects(...)[index] without making the others (one sprite of a large sheet); nullopt past the end.
+		std::optional<glm::vec4> ComputeRect(uint32_t imageWidth, uint32_t imageHeight, size_t index) const;
 	};
 
 	// PNG, JPEG, TGA and BMP files (8 or 16 bits per channel) as Texture2D assets, with their sprites as

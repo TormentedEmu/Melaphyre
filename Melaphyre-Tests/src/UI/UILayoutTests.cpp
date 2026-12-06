@@ -3,7 +3,11 @@
 #include "Melaphyre/Scene/ComponentRegistration.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/UI/UIDrawList.h"
 #include "Melaphyre/UI/UILayout.h"
+
+#include <string>
+#include <vector>
 
 using namespace Melaphyre;
 
@@ -195,5 +199,57 @@ TEST_SUITE("UI")
 		viewport.GetComponent<RectTransformComponent>().Scale = { 2.0f, 2.0f };
 		layout.Resolve(scene, { 800, 600 });
 		CHECK(layout.Find(content.GetHandle())->ToScreen.GetUniformScale() == doctest::Approx(2.0f));
+	}
+
+	TEST_CASE("UILayout: values that would overflow leave their element out instead of drawing infinities")
+	{
+		RegisterAllComponents();
+		Scene scene("Overflow");
+		Entity canvas = AddCanvas(scene, "Canvas");
+		canvas.GetComponent<CanvasComponent>().ScaleMode = CanvasScaleMode::ConstantPixelSize;
+		Entity far = AddElement(scene, canvas, "Far", { 1e36f, 0.5f }, { 1e36f, 0.5f }, { 0.5f, 0.5f }, { 0.0f, 0.0f }, { 100.0f, 100.0f });
+		far.AddComponent<ImageComponent>();
+
+		// Six levels scaled by 1e7 overflow a float: the deep levels are left out with their children.
+		Entity parent = canvas;
+		std::vector<Entity> levels;
+		for (int level = 0; level < 6; level++)
+		{
+			Entity entity = AddElement(scene, parent, "Level " + std::to_string(level), { 0.5f, 0.5f }, { 0.5f, 0.5f }, { 0.5f, 0.5f }, { 10.0f, 10.0f }, { 100.0f, 100.0f });
+			entity.GetComponent<RectTransformComponent>().Scale = glm::vec2(1e7f);
+			entity.AddComponent<ImageComponent>();
+			levels.push_back(entity);
+			parent = entity;
+		}
+		Entity leaf = AddElement(scene, parent, "Leaf", { 0.0f, 0.0f }, { 1.0f, 1.0f }, { 0.5f, 0.5f }, { 0.0f, 0.0f }, { 0.0f, 0.0f });
+		leaf.AddComponent<ImageComponent>();
+
+		// A layout group with a huge preferred size and spacing.
+		Entity row = AddElement(scene, canvas, "Row", { 0.0f, 0.0f }, { 1.0f, 1.0f }, { 0.5f, 0.5f }, { 0.0f, 0.0f }, { 0.0f, 0.0f });
+		HorizontalLayoutGroupComponent& group = row.AddComponent<HorizontalLayoutGroupComponent>();
+		group.Spacing = 3e38f;
+		group.ControlChildWidth = true;
+		Entity wide = AddElement(scene, row, "Wide", { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.5f, 0.5f }, { 0.0f, 0.0f }, { 10.0f, 10.0f });
+		wide.AddComponent<LayoutElementComponent>().PreferredSize = glm::vec2(1e30f, 10.0f);
+		wide.AddComponent<ImageComponent>();
+		AddElement(scene, row, "Next", { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.5f, 0.5f }, { 0.0f, 0.0f }, { 10.0f, 10.0f }).AddComponent<ImageComponent>();
+
+		UILayout layout;
+		layout.Resolve(scene, { 800, 600 });
+		CHECK(layout.Find(far.GetHandle()) != nullptr);
+		CHECK(layout.Find(levels[0].GetHandle()) != nullptr);
+		CHECK(layout.Find(levels[5].GetHandle()) == nullptr);
+		CHECK(layout.Find(leaf.GetHandle()) == nullptr);
+		for (const UIElement& element : layout.GetElements())
+		{
+			CHECK(element.Rect.IsFinite());
+			CHECK(layout.GetScreenBounds(element).IsFinite());
+		}
+
+		// Nothing infinite becomes a draw command.
+		UIDrawList list;
+		list.Build(scene, layout, nullptr);
+		for (const UIDrawCommand& command : list.GetCommands())
+			CHECK(command.Bounds.IsFinite());
 	}
 }

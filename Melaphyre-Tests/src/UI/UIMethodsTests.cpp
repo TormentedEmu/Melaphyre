@@ -8,6 +8,7 @@
 #include "Melaphyre/UI/UIComponents.h"
 #include "Melaphyre/UI/UIFactory.h"
 #include "Melaphyre/UI/UIMethods.h"
+#include "Melaphyre/UI/UISystem.h"
 
 #include <cmath>
 #include <limits>
@@ -164,6 +165,45 @@ TEST_SUITE("UI")
 		Result<Value> destroyed = Invoke(slider, "Slider", "SetValueWithoutNotify", { Value::Float(1.0) });
 		REQUIRE(destroyed.IsError());
 		CHECK(destroyed.GetError().find("not valid") != std::string::npos);
+	}
+
+	TEST_CASE("UI methods: a running scene answers from one layout until the scene changes")
+	{
+		RegisterAllComponents();
+		RegisterUIMethods();
+		ScreenSizeScope screen(800, 600);
+		Scene scene("UI Cache");
+		Entity canvas = UIFactory::Create(scene, UIElementKind::Canvas, Entity());
+		canvas.GetComponent<CanvasComponent>().ScaleMode = CanvasScaleMode::ConstantPixelSize;
+		Entity button = UIFactory::Create(scene, UIElementKind::Button, canvas);
+		scene.OnRuntimeStart();
+		UISystem* system = UISystem::Get(scene);
+		REQUIRE(system);
+
+		// Many questions in a frame share one layout.
+		const UILayout* layout = &system->GetCurrentLayout();
+		for (int call = 0; call < 3; call++)
+			CHECK(Invoke(button, "RectTransform", "GetScreenRect")->GetVec4().x == doctest::Approx(240.0f));
+		CHECK(&system->GetCurrentLayout() == layout);
+
+		// Changes the scene reports are seen at once: a field written through the scene, deactivation.
+		const ComponentInfo* rect = ComponentRegistry::Find<RectTransformComponent>();
+		REQUIRE(rect);
+		REQUIRE(scene.SetComponentField(button, *rect, *rect->FindField("AnchoredPosition"), Value::Vec2(glm::vec2(100.0f, 0.0f))).IsOk());
+		CHECK(Invoke(button, "RectTransform", "GetScreenRect")->GetVec4().x == doctest::Approx(340.0f));
+		button.SetActive(false);
+		CHECK(Invoke(button, "RectTransform", "GetScreenRect")->GetType() == ValueType::None);
+		button.SetActive(true);
+		CHECK(Invoke(button, "RectTransform", "GetScreenRect")->GetVec4().x == doctest::Approx(340.0f));
+		// Writes straight into a component wait for InvalidateLayout (or the next update).
+		button.GetComponent<RectTransformComponent>().AnchoredPosition = glm::vec2(0.0f);
+		CHECK(Invoke(button, "RectTransform", "GetScreenRect")->GetVec4().x == doctest::Approx(340.0f));
+		system->InvalidateLayout();
+		CHECK(Invoke(button, "RectTransform", "GetScreenRect")->GetVec4().x == doctest::Approx(240.0f));
+		// A new screen size is a new layout.
+		ScriptEngine::SetScreenSize(ScriptScreenSize{ 1000, 600 });
+		CHECK(Invoke(button, "RectTransform", "GetScreenRect")->GetVec4().x == doctest::Approx(340.0f));
+		scene.OnRuntimeStop();
 	}
 
 	TEST_CASE("UIFactory: elements go under canvases and UI elements, canvases anywhere")

@@ -435,7 +435,18 @@ namespace Melaphyre {
 		asset->SetHandle(handle);
 		m_Loaded[handle] = { std::move(asset), AssetState::Loaded };
 		m_Versions[handle]++;
+		// A re-imported asset may have another type: mismatches are reported again.
+		m_ReportedTypeMismatches.erase(handle);
 		Notify(AssetEvent::Reloaded, handle);
+	}
+
+	bool AssetManagerBase::IsFirstTypeMismatch(AssetHandle handle, AssetType expected)
+	{
+		const uint64_t bit = uint64_t(1) << (static_cast<uint32_t>(expected) % 64u);
+		uint64_t& reported = m_ReportedTypeMismatches[handle];
+		const bool first = (reported & bit) == 0;
+		reported |= bit;
+		return first;
 	}
 
 	void AssetManagerBase::UnloadAsset(AssetHandle handle)
@@ -446,6 +457,7 @@ namespace Melaphyre {
 	void AssetManagerBase::ForgetAsset(AssetHandle handle)
 	{
 		m_Loaded.erase(handle);
+		m_ReportedTypeMismatches.erase(handle);
 		Notify(AssetEvent::Removed, handle);
 	}
 

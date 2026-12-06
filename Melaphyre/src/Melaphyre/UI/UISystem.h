@@ -39,6 +39,10 @@ namespace Melaphyre {
 		// provider 1280 x 720.
 		static void SetScreenSizeProvider(std::function<glm::uvec2()> provider);
 		static glm::uvec2 GetScreenSize();
+		// Whether the host's cursor is locked (mouse look): the UI then ignores the pointer. Engine wires the
+		// scripting host's cursor state; without a provider the pointer is never locked.
+		static void SetPointerLockedProvider(std::function<bool()> provider);
+		static bool IsPointerLocked();
 		// The running UI system of a scene, or null.
 		static UISystem* Get(Scene& scene);
 
@@ -48,7 +52,13 @@ namespace Melaphyre {
 		void OnRuntimeStop() override;
 		void OnUpdate(Timestep timestep) override;
 		void OnPostUpdate(Timestep timestep) override;
+		void OnEntityCreated(Entity entity) override;
 		void OnEntityDestroyed(Entity entity) override;
+		void OnComponentAdded(Entity entity, const ComponentInfo& component) override;
+		void OnComponentRemoved(Entity entity, const ComponentInfo& component) override;
+		void OnComponentChanged(Entity entity, const ComponentInfo& component) override;
+		void OnEntityActiveChanged(Entity entity) override;
+		void OnEntityParentChanged(Entity entity) override;
 
 		void AddEventHandler(IUIEventHandler& handler);
 		void RemoveEventHandler(IUIEventHandler& handler);
@@ -61,6 +71,12 @@ namespace Melaphyre {
 		const UIGraphicTints& GetTints() const { return m_Events.GetTints(); }
 		// The layout of the last update (at GetScreenSize()).
 		const UILayout& GetLayout() const { return m_Layout; }
+		// The layout as the scene is now, at GetScreenSize(), for component methods (GetScreenRect, ...):
+		// resolved again only after the scene changed (scene notifications, the event system's own changes,
+		// InvalidateLayout), so a script asking about many elements in a frame lays them out once.
+		const UILayout& GetCurrentLayout();
+		// For changes the scene does not notify (written straight into components).
+		void InvalidateLayout() { m_CurrentLayoutValid = false; }
 		void SetSliderValueWithoutNotify(entt::entity entity, float value);
 		void SetToggleIsOnWithoutNotify(entt::entity entity, bool isOn);
 		// Reads the frame's input from the active InputState (none: an empty frame).
@@ -69,8 +85,12 @@ namespace Melaphyre {
 		Scene& m_Scene;
 		UIEventSystem m_Events;
 		UILayout m_Layout;
+		UILayout m_CurrentLayout;
+		glm::uvec2 m_CurrentLayoutSize = glm::uvec2(0);
+		bool m_CurrentLayoutValid = false;
 		std::vector<UIEvent> m_FrameEvents;
 		std::vector<IUIEventHandler*> m_Handlers;
+		std::vector<IUIEventHandler*> m_DeliveryHandlers; // the handlers of the event being delivered
 	};
 
 }

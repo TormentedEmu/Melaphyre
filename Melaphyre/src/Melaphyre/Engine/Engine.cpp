@@ -120,6 +120,12 @@ namespace Melaphyre {
 			return glm::uvec2(size.Width, size.Height);
 		}
 
+		// Mouse look (Screen.cursorLockMode = "Locked") hides the pointer from the UI.
+		bool IsGamePointerLocked()
+		{
+			return ScriptEngine::GetCursorState().LockMode == CursorLockMode::Locked;
+		}
+
 		std::string_view GetGraphicsMode()
 		{
 			if (!s_GraphicsDevice)
@@ -198,6 +204,7 @@ namespace Melaphyre {
 
 		UISystem::Register();
 		UISystem::SetScreenSizeProvider(GetGameScreenSize);
+		UISystem::SetPointerLockedProvider(IsGamePointerLocked);
 
 		if (specification.Scripting)
 		{
@@ -238,6 +245,7 @@ namespace Melaphyre {
 		ScriptEngine::Shutdown();
 
 		UISystem::SetScreenSizeProvider(nullptr);
+		UISystem::SetPointerLockedProvider(nullptr);
 		UISystem::Unregister();
 
 		PhysicsSystem::UnregisterSceneSystem();

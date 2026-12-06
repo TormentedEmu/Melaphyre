@@ -353,7 +353,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   own sort order); layout groups size children from their own size or `LayoutElement` (no content-driven
   sizes such as text's preferred size, no `ContentSizeFitter` or aspect fitter); text has no overflow
   modes (ellipsis, truncate), best fit, rich text or text input; masks clip to rectangles (the bounding box
-  of a rotated mask), not to sprite shapes; a scene without a camera draws nothing, canvases included.
+  of a rotated mask), not to sprite shapes; a scene without a camera draws only its screen canvases (no
+  screen-space `TextRenderer`s); canvases with more than 1024 draw commands keep their paint order (more
+  draw calls) instead of being batch-ordered.
 - UI events: no toggle groups, dropdowns or input fields; a slider jumps to the pointer (no grab offset on
   its handle); a scroll rect's content must be a direct child of its viewport and is not driven by a layout
   group; scroll views clamp (no elastic movement) and do not scroll to reveal the focused element; one

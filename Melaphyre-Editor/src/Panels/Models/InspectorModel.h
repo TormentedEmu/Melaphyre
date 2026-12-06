@@ -20,9 +20,27 @@ namespace Melaphyre {
 		bool UseSlider = false;
 	};
 
+	// What a vector field's row needs to know to place its numbers, in pixels.
+	struct VectorFieldMetrics
+	{
+		float AxisLabelWidth = 0.0f; // the coloured X/Y/Z box in front of each number
+		float Spacing = 0.0f;        // between one axis and the next
+		float NumberWidth = 0.0f;    // a number field that shows a value like -1234.567 whole
+		float MinFieldWidth = 0.0f;  // no number field is narrower
+	};
+
+	// Where a vector field's numbers go: beside the label, or on a line of their own under it across the
+	// whole row when the value column is too narrow for them (like Unity's narrow Inspector).
+	struct VectorFieldLayout
+	{
+		bool OwnLine = false;
+		float FieldWidth = 0.0f; // one number field, without its axis label
+	};
+
 	// The Inspector's logic without ImGui (Docs/Design/Editor.md §13.2): fuzzy matching for Add Component,
 	// field ranges from untrusted metadata, whole values from element edits, import settings on a pending
-	// copy and the key that scopes widget state to the inspected target. Pure: tested without a window.
+	// copy, vector field layout and the key that scopes widget state to the inspected target. Pure:
+	// tested without a window.
 	class InspectorModel
 	{
 	public:
@@ -35,6 +53,10 @@ namespace Melaphyre {
 		static IntFieldRange GetIntRange(std::optional<double> min, std::optional<double> max);
 		// A finite bound as a float (clamped to +-FLT_MAX), or none.
 		static std::optional<float> GetFloatBound(std::optional<double> bound);
+		// The layout of a vector field with `components` numbers: beside its label when each number field
+		// gets metrics.NumberWidth in the value column (`valueWidth`), else on a line of its own of
+		// `lineWidth` (0 when the row cannot have one) when that line is wider.
+		static VectorFieldLayout GetVectorFieldLayout(int components, float valueWidth, float lineWidth, const VectorFieldMetrics& metrics);
 
 		// Applies an element edit to a field's whole value on the wire: "-" appends, "2" replaces element
 		// 2, "2/1" replaces element 2's second component. Nullopt when the pointer does not fit the value.

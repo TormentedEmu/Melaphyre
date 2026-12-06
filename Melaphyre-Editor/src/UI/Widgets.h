@@ -2,6 +2,7 @@
 
 #include <imgui.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -28,6 +29,14 @@ namespace Melaphyre {
 		void EndProperties();
 		// Starts a property row with a label (and tooltip); the value widget follows with full width.
 		void PropertyLabel(std::string_view label, std::string_view tooltip = {});
+		// The width a full row of the current property table gives its widgets (from just inside the label
+		// column to the end of the value column); 0 outside a table.
+		float GetFullRowWidth();
+		// Starts a row without a label whose widgets span every column of the current property table (a
+		// vector field's numbers on a line of their own) and returns where they start; EndFullRow after
+		// them. Outside a table it does nothing and returns nothing (no EndFullRow then).
+		std::optional<ImVec2> BeginFullRow();
+		void EndFullRow();
 		// A centred, dimmed message for empty states ("Nothing selected").
 		void EmptyState(const char* icon, std::string_view title, std::string_view detail = {});
 		// A thin separator line with the separator colour.

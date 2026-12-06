@@ -37,6 +37,16 @@ namespace Melaphyre {
 		void Focus();
 		bool IsFocused() const { return m_Focused; }
 		bool IsVisible() const { return m_Visible; }
+		// Drawn last frame as a floating (undocked) window.
+		bool IsFloating() const { return m_Floating; }
+
+		// Utility windows that no layout preset docks open floating: the first time (the project's layout
+		// has no place for them yet) at this size, cascaded around the centre of the work area; afterwards
+		// where the user left them (EditorLayout.ini). Unscaled pixels; zero: ImGui's auto-fit.
+		virtual ImVec2 GetDefaultFloatingSize() const { return ImVec2(0.0f, 0.0f); }
+		// The smallest floating size that still shows the contents (unscaled pixels); docked windows
+		// follow their dock node.
+		virtual ImVec2 GetMinimumFloatingSize() const { return ImVec2(0.0f, 0.0f); }
 	protected:
 		virtual void OnDraw() = 0;
 		// Every frame OnDraw does not run (closed, collapsed or a hidden tab): panels end what only lasts
@@ -49,6 +59,9 @@ namespace Melaphyre {
 		virtual bool IsUnsaved() const { return false; }
 		EditorUI& GetUI() { return m_UI; }
 	private:
+		// The first-use place and the minimum size of a floating window (before Begin).
+		void PrepareFloatingWindow();
+	private:
 		EditorUI& m_UI;
 		std::string m_ID;
 		std::string m_Title;
@@ -59,6 +72,7 @@ namespace Melaphyre {
 		bool m_FocusRequested = false;
 		bool m_Focused = false;
 		bool m_Visible = false;
+		bool m_Floating = false;
 	};
 
 }

@@ -844,6 +844,16 @@ and Console tabbed with Hierarchy on the left), **Wide** (Inspector and Hierarch
 Project/Console bottom across the full width), **2 by 3** (Scene above Game on the left, Hierarchy
 and Project in the middle column, Inspector right), each a `BuildX()` function like the above.
 
+Utility windows that no preset docks (Lighting, Project Settings, Build, Poly Haven HDRIs,
+Preferences, Undo History, Keyboard Shortcuts) open floating. The first time a project shows one (no
+window and no ini entry yet), it gets the panel's default size (`EditorPanel::GetDefaultFloatingSize`,
+times the UI scale), centred across the work area with its top a tenth of the way down, one cascade step
+(two frame heights) down and to the right for every window already floating or placed earlier that
+frame (`EditorUI::TakeCascadeSlot`, `LayoutManager::GetCascadeRect`), so windows opened together each
+keep their title bar in view. From then on the ini keeps where the user left it. A minimum size
+(`GetMinimumFloatingSize`) keeps every floating window large enough to show its contents; ImGui drops
+it while the window is docked.
+
 ### 10.3 Persistence
 
 | What | Where | How |
@@ -1039,7 +1049,7 @@ transform).
 | Bool | `Checkbox` | MixedValue shows the indeterminate state **[V]** (1.93.0) |
 | Int | `DragScalar(S64)`; `SliderScalar` when `Min` and `Max` are both set | `ImGuiSliderFlags_AlwaysClamp` with Min/Max |
 | Float | `DragFloat`, speed = `Step` or `max(abs(v) * 0.01, 0.01)` | format `%.3f`, `AlwaysClamp` |
-| Vec2/3/4 | per-component `DragFloat` with coloured X/Y/Z/W labels (`AxisX/Y/Z`) | per-axis MixedValue and `setField` pointer |
+| Vec2/3/4 | per-component `DragFloat` with coloured X/Y/Z/W labels (`AxisX/Y/Z`); when the value column cannot give each number the width of `-1234.567` (the default Inspector width, three numbers), they move to a line of their own under the label, across both columns (`InspectorModel::GetVectorFieldLayout`, `Widgets::BeginFullRow`), like Unity's narrow Inspector | per-axis MixedValue and `setField` pointer |
 | Quat | Euler degrees, per component | continuity via Euler hints (§13.2.1) |
 | Color3/Color4 | `ColorEdit3/4` with `ImGuiColorEditFlags_Float`; `HDR` when the field metadata says so | one merge session per picker popup |
 | Enum | `BeginCombo` over `EnumNames` | |

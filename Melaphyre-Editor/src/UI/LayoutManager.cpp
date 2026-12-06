@@ -21,6 +21,9 @@ namespace Melaphyre {
 		// Marks the layout format in the ini, so a file written by another version builds Default.
 		constexpr const char* LayoutSectionVersion = "Version=1";
 
+		// Where utility windows open, as a fraction of the work area's height: the top of the first one.
+		constexpr float CascadeTop = 0.1f;
+
 		// Whether windows are docked in a dock node: the live ones, or the loaded settings of windows
 		// that were not created yet (windows dock into their saved node when they first begin).
 		bool HasDockedWindows(const ImGuiDockNode& node)
@@ -59,6 +62,21 @@ namespace Melaphyre {
 		if (preset == "2 by 3")
 			return { "Scene", "Game", "Hierarchy", "Project", "Inspector", "Console" };
 		return { "Scene", "Game", "Hierarchy", "Inspector", "Project", "Console" };
+	}
+
+	FloatingWindowRect LayoutManager::GetCascadeRect(ImVec2 workPos, ImVec2 workSize, ImVec2 size, int slot, float step)
+	{
+		// The work area is zero-sized on a window's first frames: every size stays at least a pixel.
+		const ImVec2 area(std::max(workSize.x, 1.0f), std::max(workSize.y, 1.0f));
+		FloatingWindowRect rect;
+		rect.Size = ImVec2(std::min(std::max(size.x, 1.0f), area.x), std::min(std::max(size.y, 1.0f), area.y));
+		const float offset = std::max(step, 0.0f) * static_cast<float>(std::max(slot, 0));
+		const ImVec2 last(workPos.x + area.x - rect.Size.x, workPos.y + area.y - rect.Size.y);
+		// Centred across; down, every window starts on the same line whatever its height, so each step of
+		// the cascade leaves the title bars above it in view.
+		rect.Position.x = std::min(workPos.x + (area.x - rect.Size.x) * 0.5f + offset, last.x);
+		rect.Position.y = std::min(workPos.y + area.y * CascadeTop + offset, last.y);
+		return rect;
 	}
 
 	Result<void> LayoutManager::RequestPreset(std::string_view name)

@@ -6,6 +6,7 @@
 #include "Commands/CommandRegistry.h"
 #include "Editor/EditorContext.h"
 #include "Remote/BatchFile.h"
+#include "Remote/CliMessages.h"
 #include "Remote/CliParams.h"
 #include "Remote/LineFramer.h"
 #include "Remote/McpServer.h"
@@ -144,7 +145,12 @@ On Windows PowerShell 5, pass parameters as key=value, @file.json or stdin (it s
 			options.Connect.AllowStart = allowStart && options.Connect.AllowStart;
 			std::variant<Connection, CliFailure> connection = ConnectToEditor(options.Connect);
 			if (const Connection* connected = std::get_if<Connection>(&connection); connected && connected->Started && !options.Quiet)
-				std::fprintf(stderr, "Started a headless editor (pid %u); it exits after 15 minutes without requests. Stop it with: melaphyre stop\n", connected->Session.Pid);
+			{
+				CliMessages::StartedEditor started;
+				started.Pid = connected->Session.Pid;
+				started.Windowed = options.Connect.Gui;
+				std::fprintf(stderr, "%s\n", CliMessages::DescribeStartedEditor(started).c_str());
+			}
 			return connection;
 		}
 
@@ -235,7 +241,14 @@ On Windows PowerShell 5, pass parameters as key=value, @file.json or stdin (it s
 				return Fail(*failure);
 			Connection& connected = std::get<Connection>(connection);
 			if (connected.Started && !options.Quiet)
-				std::fprintf(stderr, "Created the project and started a headless editor (pid %u); it exits after 15 minutes without requests. Stop it with: melaphyre stop --project \"%s\"\n", connected.Session.Pid, FileSystem::ToUTF8(directory).c_str());
+			{
+				CliMessages::StartedEditor started;
+				started.Pid = connected.Session.Pid;
+				started.Windowed = options.Connect.Gui;
+				started.CreatedProject = true;
+				started.Project = directory;
+				std::fprintf(stderr, "%s\n", CliMessages::DescribeStartedEditor(started).c_str());
+			}
 			return Call(options, connected.Client, "project.info", Json::object());
 		}
 

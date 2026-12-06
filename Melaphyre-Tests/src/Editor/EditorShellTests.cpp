@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -578,6 +579,31 @@ TEST_SUITE("Editor")
 		}
 	}
 
+	TEST_CASE("Editor: utility windows cascade from the centre of the work area and stay inside it")
+	{
+		const ImVec2 workPos(0.0f, 50.0f);
+		const ImVec2 workSize(1600.0f, 800.0f);
+		const ImVec2 size(400.0f, 300.0f);
+		auto check = [](const FloatingWindowRect& rect, ImVec2 position, ImVec2 expectedSize) {
+			CHECK(rect.Position.x == doctest::Approx(position.x));
+			CHECK(rect.Position.y == doctest::Approx(position.y));
+			CHECK(rect.Size.x == doctest::Approx(expectedSize.x));
+			CHECK(rect.Size.y == doctest::Approx(expectedSize.y));
+		};
+
+		// Centred across, the top a tenth of the way down whatever the height, then one step down and to
+		// the right per slot (so every title bar stays in view).
+		check(LayoutManager::GetCascadeRect(workPos, workSize, size, 0, 40.0f), ImVec2(600.0f, 130.0f), size);
+		check(LayoutManager::GetCascadeRect(workPos, workSize, ImVec2(400.0f, 600.0f), 0, 40.0f), ImVec2(600.0f, 130.0f), ImVec2(400.0f, 600.0f));
+		check(LayoutManager::GetCascadeRect(workPos, workSize, size, 2, 40.0f), ImVec2(680.0f, 210.0f), size);
+		// Far cascades stop at the far edges; larger windows shrink to the work area.
+		check(LayoutManager::GetCascadeRect(workPos, workSize, size, 50, 40.0f), ImVec2(1200.0f, 550.0f), size);
+		check(LayoutManager::GetCascadeRect(workPos, workSize, ImVec2(2000.0f, 1000.0f), 1, 40.0f), workPos, workSize);
+		// The first frames (no work area yet) and nonsense input still give a pixel inside it.
+		check(LayoutManager::GetCascadeRect(workPos, ImVec2(0.0f, 0.0f), size, -3, -1.0f), workPos, ImVec2(1.0f, 1.0f));
+		check(LayoutManager::GetCascadeRect(workPos, workSize, ImVec2(0.0f, -5.0f), 0, 40.0f), ImVec2(799.5f, 130.0f), ImVec2(1.0f, 1.0f));
+	}
+
 	// --- The UI harness -------------------------------------------------------------------------------------
 
 	TEST_CASE("Editor UI harness: quitting asks about unsaved changes and the host closes only after the answer")
@@ -991,6 +1017,71 @@ TEST_SUITE("Editor")
 		fixture.Call("project.create", Json{ { "path", FileSystem::ToUTF8(other) }, { "unsavedChanges", "discard" } });
 		harness.Frame(2);
 		CHECK(viewports.GetCamera().GetFlySpeed() == doctest::Approx(4.0f));
+	}
+
+	TEST_CASE("Editor UI harness: utility windows open cascaded at a size that shows them and stay where they were moved")
+	{
+		Tests::EditorFixture fixture(true, "3DStarter");
+		const char* utilities[] = { "Lighting", "ProjectSettings", "Build", "UndoHistory" };
+		auto windowOf = [](EditorUiHarness& harness, const char* id) {
+			EditorPanel* panel = harness.GetUI().FindPanel(id);
+			REQUIRE(panel);
+			ImGuiWindow* window = ImGui::FindWindowByName(panel->GetWindowName().c_str());
+			REQUIRE(window);
+			return window;
+		};
+		ImVec2 moved;
+		{
+			// A project without a saved layout, the windows opened by command (they all used to open at
+			// the same spot, Project Settings too small to show anything and Undo History cut its title).
+			EditorUiHarness harness(fixture);
+			harness.Frame(3);
+			for (const char* id : utilities)
+				fixture.Call("editor.openWindow", Json{ { "window", id } });
+			harness.Frame(3);
+			const ImGuiViewport* viewport = ImGui::GetMainViewport();
+			const ImGuiStyle& style = ImGui::GetStyle();
+			std::vector<ImVec2> corners;
+			for (const char* id : utilities)
+			{
+				INFO(id);
+				const EditorPanel* panel = harness.GetUI().FindPanel(id);
+				const ImGuiWindow* window = windowOf(harness, id);
+				CHECK(panel->IsFloating());
+				CHECK(window->Pos.x >= viewport->WorkPos.x);
+				CHECK(window->Pos.y >= viewport->WorkPos.y);
+				CHECK(window->Pos.x + window->Size.x <= viewport->WorkPos.x + viewport->WorkSize.x);
+				CHECK(window->Pos.y + window->Size.y <= viewport->WorkPos.y + viewport->WorkSize.y);
+				const ImVec2 minimum = panel->GetMinimumFloatingSize() * style.FontScaleDpi;
+				CHECK(window->Size.x >= minimum.x);
+				CHECK(window->Size.y >= minimum.y);
+				const float title = ImGui::CalcTextSize(panel->GetWindowName().c_str(), nullptr, true).x + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight();
+				CHECK(window->Size.x >= title);
+				// Each title bar on a row of its own, so none hides another.
+				for (const ImVec2& corner : corners)
+					CHECK(std::abs(corner.y - window->Pos.y) >= ImGui::GetFrameHeight());
+				corners.push_back(window->Pos);
+			}
+			// Project Settings has room for its category list and a page beside it.
+			CHECK(windowOf(harness, "ProjectSettings")->ContentRegionRect.GetWidth() >= 400.0f * style.FontScaleDpi);
+
+			// The user moves Lighting by its title bar (its left end: the cascade keeps it uncovered).
+			const ImVec2 start = windowOf(harness, "Lighting")->Pos;
+			const ImVec2 grab(start.x + ImGui::GetFrameHeight() * 2.0f, start.y + ImGui::GetFrameHeight() * 0.5f);
+			harness.Drag(grab, ImVec2(grab.x - 200.0f, grab.y + 30.0f));
+			harness.Frame(2);
+			moved = windowOf(harness, "Lighting")->Pos;
+			CHECK(moved.x == doctest::Approx(start.x - 200.0f));
+			CHECK(moved.y == doctest::Approx(start.y + 30.0f));
+		}
+
+		// The project's layout keeps where it was, instead of the first-use place.
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		REQUIRE(harness.GetUI().FindPanel("Lighting")->IsOpen());
+		const ImGuiWindow* lighting = windowOf(harness, "Lighting");
+		CHECK(lighting->Pos.x == doctest::Approx(moved.x));
+		CHECK(lighting->Pos.y == doctest::Approx(moved.y));
 	}
 
 	TEST_CASE("Editor UI harness: open windows and the dock layout persist per project")

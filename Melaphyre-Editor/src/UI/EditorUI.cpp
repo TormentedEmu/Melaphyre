@@ -1067,6 +1067,13 @@ namespace Melaphyre {
 			const bool shortcutsSuspended = std::exchange(m_ShortcutsSuspended, false);
 			if (!shortcutsSuspended && !IsModalOpen())
 				m_Shortcuts.ProcessGlobal();
+			// Utility windows opening for the first time cascade past the windows already floating.
+			m_CascadeSlot = 0;
+			for (const Scope<EditorPanel>& panel : m_Panels)
+			{
+				if (panel->IsVisible() && panel->IsFloating())
+					m_CascadeSlot++;
+			}
 			for (const Scope<EditorPanel>& panel : m_Panels)
 				panel->Draw();
 			DrawPrompts();

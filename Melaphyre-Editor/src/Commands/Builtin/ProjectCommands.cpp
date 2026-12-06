@@ -62,7 +62,8 @@ namespace Melaphyre::BuiltinCommands {
 				{ "Height", settings.Player.Height },
 				{ "Fullscreen", settings.Player.Fullscreen },
 				{ "VSync", settings.Player.VSync },
-				{ "Resizable", settings.Player.Resizable } };
+				{ "Resizable", settings.Player.Resizable },
+				{ "HeadlessFrameRate", settings.Player.HeadlessFrameRate } };
 			Json physics = Json::object();
 			physics["Gravity"] = Json::array({ JsonUtils::Number(settings.Physics.Gravity.x), JsonUtils::Number(settings.Physics.Gravity.y), JsonUtils::Number(settings.Physics.Gravity.z) });
 			physics["FixedTimestep"] = JsonUtils::Number(settings.Physics.FixedTimestep);
@@ -149,7 +150,7 @@ namespace Melaphyre::BuiltinCommands {
 			settings.StartScene = startScene;
 
 			const Json& player = Member(json, "Player");
-			if (std::optional<CommandError> keys = CheckKeys(player, "Player", { "WindowTitle", "Width", "Height", "Fullscreen", "VSync", "Resizable" }))
+			if (std::optional<CommandError> keys = CheckKeys(player, "Player", { "WindowTitle", "Width", "Height", "Fullscreen", "VSync", "Resizable", "HeadlessFrameRate" }))
 				return *keys;
 			if (!Member(player, "WindowTitle").is_string())
 				return BadValue("Player.WindowTitle", "expected a string");
@@ -169,6 +170,10 @@ namespace Melaphyre::BuiltinCommands {
 			settings.Player.Fullscreen = Member(player, "Fullscreen").get<bool>();
 			settings.Player.VSync = Member(player, "VSync").get<bool>();
 			settings.Player.Resizable = Member(player, "Resizable").get<bool>();
+			const std::optional<int64_t> headlessFrameRate = JsonUtils::GetInteger(player, "HeadlessFrameRate");
+			if (!headlessFrameRate || *headlessFrameRate < 0 || *headlessFrameRate > static_cast<int64_t>(MaxFrameRate))
+				return BadValue("Player.HeadlessFrameRate", fmt::format("expected a whole number of frames per second from 0 (as fast as possible) to {}", MaxFrameRate));
+			settings.Player.HeadlessFrameRate = static_cast<uint32_t>(*headlessFrameRate);
 
 			const Json& physics = Member(json, "Physics");
 			if (std::optional<CommandError> keys = CheckKeys(physics, "Physics", { "Gravity", "FixedTimestep", "Layers", "IgnoredCollisions" }))
@@ -328,7 +333,7 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "project.getSettings", "Get project settings")
 			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Tags) as stored in the .mproj file.")
-			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Physics.Layers` holds the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget).")
+			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget).")
 			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Tags" }).Description("Only this section.")))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent | CommandFlags::RequiresProject)

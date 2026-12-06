@@ -209,6 +209,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `Scripts/test.py` "Sample games" and CTest; screenshots at 1280 x 720, 3840 x 2160 and 4:3. The
   standard elements' focus colour is now clearly brighter than their resting colour (gamepad players).
 
+- 2026-12-06 — Dedicated-server flags (`feature/networking`): `Melaphyre-Runtime --no-graphics` (and
+  exported games) never create a GPU device, even on a machine with one, and render nothing (it implies
+  `--headless`; the log says `graphics: disabled`); headless runs are paced by the project's
+  `Player.HeadlessFrameRate` (default 60, 0 = as fast as possible, Project Settings ▸ Player) unless a
+  script sets `Application.targetFrameRate`, and `--frame-rate N` overrides it (test runs: only
+  `--frame-rate` paces them; export verification runs uncapped).
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)

@@ -193,6 +193,7 @@ namespace Melaphyre {
 		out << YAML::Key << "Fullscreen" << YAML::Value << settings.Player.Fullscreen;
 		out << YAML::Key << "VSync" << YAML::Value << settings.Player.VSync;
 		out << YAML::Key << "Resizable" << YAML::Value << settings.Player.Resizable;
+		out << YAML::Key << "HeadlessFrameRate" << YAML::Value << settings.Player.HeadlessFrameRate;
 		out << YAML::EndMap;
 
 		const PhysicsSettings& physics = settings.Physics;
@@ -281,13 +282,16 @@ namespace Melaphyre {
 						 ReadScalar(player, "Height", settings.Player.Height, "Player"),
 						 ReadScalar(player, "Fullscreen", settings.Player.Fullscreen, "Player"),
 						 ReadScalar(player, "VSync", settings.Player.VSync, "Player"),
-						 ReadScalar(player, "Resizable", settings.Player.Resizable, "Player") })
+						 ReadScalar(player, "Resizable", settings.Player.Resizable, "Player"),
+						 ReadScalar(player, "HeadlessFrameRate", settings.Player.HeadlessFrameRate, "Player") })
 				{
 					if (read.IsError())
 						return Error(read.GetError());
 				}
 				if (settings.Player.Width == 0 || settings.Player.Height == 0)
 					return Error("Player.Width and Player.Height must be positive");
+				if (settings.Player.HeadlessFrameRate > MaxFrameRate)
+					return Error("Player.HeadlessFrameRate must be 0 (no cap) to {} frames per second (got {})", MaxFrameRate, settings.Player.HeadlessFrameRate);
 			}
 
 			if (const YAML::Node physics = root["Physics"]; physics && physics.IsMap())

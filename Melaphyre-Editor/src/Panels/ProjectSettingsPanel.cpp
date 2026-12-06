@@ -156,6 +156,12 @@ namespace Melaphyre {
 				Patch(Json{ { "Player", Json{ { key, value } } } });
 			ImGui::PopID();
 		}
+		int headlessFrameRate = static_cast<int>(JsonUtils::GetInteger(player, "HeadlessFrameRate").value_or(PlayerSettings().HeadlessFrameRate));
+		Widgets::PropertyLabel("Headless Frame Rate", "Frames per second of headless runs (dedicated servers) when no script sets Application.targetFrameRate; 0 = as fast as possible");
+		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+		if (ImGui::InputInt("##headlessFrameRate", &headlessFrameRate, 0, 0))
+			Patch(Json{ { "Player", Json{ { "HeadlessFrameRate", std::clamp(headlessFrameRate, 0, static_cast<int>(MaxFrameRate)) } } } });
+		ImGui::PopItemFlag();
 		Widgets::EndProperties();
 	}
 

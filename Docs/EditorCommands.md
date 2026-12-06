@@ -5205,7 +5205,7 @@ Example — A new 3D project:
 
 **Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Tags) as stored in the .mproj file.
 
-Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget).
+Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|

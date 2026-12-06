@@ -834,8 +834,10 @@ MyGame/
 └─ Library/              machine-local cache, editor session file, imgui layout (ignored)
 ```
 
-`ProjectSettings`: `Player` (window title, width, height, fullscreen, vsync, resizable),
-`Physics` (gravity, fixed timestep, 32 layer names, collision matrix), `Tags`, `StartScene`.
+`ProjectSettings`: `Player` (window title, width, height, fullscreen, vsync, resizable,
+`HeadlessFrameRate`: the frame rate of headless runs, default 60, 0 = as fast as possible, at most
+`MaxFrameRate` = 1000), `Physics` (gravity, fixed timestep, 32 layer names, collision matrix), `Tags`,
+`StartScene`.
 
 ### 4.14 Editor (`Melaphyre-Editor`)
 
@@ -1029,6 +1031,19 @@ the tests share it; the UI only runs in the windowed editor.
   per Lua API member no script used. `--no-plugins` runs without the game's C# plugins (machines
   without .NET). `--physics-threads N` (every engine executable that calls
   `DeclareEngineCommandLineOptions`) sets the Jolt worker count (0 = main thread only).
+- Dedicated servers: `--no-graphics` implies `--headless` and sets `EngineSpecification::Graphics =
+  false`, so no GPU device exists even on a machine with one (the "Engine initialized" line says
+  `graphics: disabled`, the runtime "no graphics"; a machine without a GPU says `off`); no scene
+  renderer is made and nothing is rendered per frame. It cannot be combined with `--demo-scene` or
+  `--vk-validation`. Lua APIs that need graphics behave as on a machine without a GPU. Frame pacing:
+  `RuntimeSpecification::FrameRate` caps frames when no script sets `Application.targetFrameRate`
+  (the script wins): `--frame-rate N` (0 = no cap, at most 1000), else `PlayerSettings::HeadlessFrameRate`
+  in headless runs (default 60), else no cap (windowed runs are paced by VSync). Test runs ignore both
+  the project setting and scripts' requests and are paced only by `--frame-rate` (networked tests need
+  real time between frames); export verification passes `--frame-rate 0`. The scene's fixed steps
+  (physics, `OnFixedUpdate`) keep the project's `FixedTimestep` at any frame rate: a frame runs as many
+  steps as its time covers, at most `MaxFixedStepsPerFrame` (8), so a server slower than an eighth of
+  the physics rate loses simulation time. GettingStarted.md "Dedicated servers" is the user guide.
 - Export is the library `GameExporter::Export(project, ExportOptions) → Result<ExportReport>`
   (`Melaphyre-Editor/src/Export`, in `Melaphyre-EditorLib`); the `build.export` command
   (RemoteControl.md §5.14) uses `ExportJson` (parameter schema, `ParseOptions`, `Report`,

@@ -452,6 +452,7 @@ TEST_SUITE("Project")
 		settings.StartScene = "Assets/Scenes/Main.scene";
 		settings.Player.Width = 800;
 		settings.Player.Fullscreen = true;
+		settings.Player.HeadlessFrameRate = 30;
 		settings.Physics.Gravity = { 0, -20, 0 };
 		settings.Physics.FixedTimestep = 0.02f;
 		settings.Physics.LayerNames[8] = "Blocks";
@@ -471,6 +472,7 @@ TEST_SUITE("Project")
 		CHECK(loaded->StartScene == std::filesystem::path("Assets/Scenes/Main.scene"));
 		CHECK(loaded->Player.Width == 800);
 		CHECK(loaded->Player.Fullscreen);
+		CHECK(loaded->Player.HeadlessFrameRate == 30);
 		CHECK(loaded->Physics.Gravity == glm::vec3(0, -20, 0));
 		CHECK(loaded->Physics.FixedTimestep == doctest::Approx(0.02f));
 		CHECK(loaded->Physics.FindLayer("Blocks") == 8u);
@@ -490,6 +492,7 @@ TEST_SUITE("Project")
 		REQUIRE(loaded.IsOk());
 		const ScriptingSettings defaults;
 		CHECK(loaded->Version == "1.0");
+		CHECK(loaded->Player.HeadlessFrameRate == 60);
 		CHECK(loaded->Scripting.MemoryLimitMB == defaults.MemoryLimitMB);
 		CHECK(loaded->Scripting.InstructionBudget == defaults.InstructionBudget);
 		CHECK(loaded->Scripting.DefinitionBudget == defaults.DefinitionBudget);
@@ -505,6 +508,9 @@ TEST_SUITE("Project")
 		CHECK(ProjectSerializer::Deserialize("Name: x").IsError());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPhysics: { FixedTimestep: 0 }").IsError());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { Width: wide }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { HeadlessFrameRate: 1001 }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { HeadlessFrameRate: -1 }").IsError());
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { HeadlessFrameRate: 1000 }").IsOk());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, AssetDirectory: /abs }").IsError());
 		CHECK(ProjectSerializer::Deserialize("FileVersion: 7\nProject: { Name: x }").IsError());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, Version: '' }").IsError());

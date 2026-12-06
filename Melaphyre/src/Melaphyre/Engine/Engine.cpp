@@ -127,8 +127,12 @@ namespace Melaphyre {
 			return ScriptEngine::GetCursorState().LockMode == CursorLockMode::Locked;
 		}
 
+		// "disabled": the process asked for no GPU device (dedicated servers, --no-graphics); "off": it
+		// wanted one and the machine had none.
 		std::string_view GetGraphicsMode()
 		{
+			if (!s_Specification.Graphics)
+				return "disabled";
 			if (!s_GraphicsDevice)
 				return "off";
 			return s_GraphicsDevice->IsHeadless() ? "headless" : "windowed";

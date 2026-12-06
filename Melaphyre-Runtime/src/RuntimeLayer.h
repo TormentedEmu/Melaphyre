@@ -37,6 +37,11 @@ namespace Melaphyre {
 		uint64_t TimeoutFrames = 0; // Test: frames before an unfinished run ends (0: no limit)
 		// Count Lua API use in every scene; members no script used are failures.
 		bool ApiCoverage = false;
+		// Frames per second when no script sets Application.targetFrameRate (0: as fast as possible):
+		// --frame-rate, else the project's Player.HeadlessFrameRate in headless runs. Empty: no cap
+		// (windowed runs are paced by VSync). Test runs ignore scripts' requests and are paced only by
+		// --frame-rate (tests of networked games need real time between frames).
+		std::optional<int32_t> FrameRate;
 		// math.random seed of every scene (fixed in test runs); empty: from the clock.
 		std::optional<int64_t> RandomSeed;
 		// Prefs file for the run (test runs use a temporary one, deleted at the end); empty: the default.
@@ -83,6 +88,8 @@ namespace Melaphyre {
 
 		void Render(Timestep timestep);
 		void Present();
+		// The frame-rate cap for this frame (<= 0: none), see RuntimeSpecification::FrameRate.
+		int32_t GetFrameRateCap() const;
 
 		// Counts the engine's error messages logged since the last call.
 		void CountLoggedErrors();

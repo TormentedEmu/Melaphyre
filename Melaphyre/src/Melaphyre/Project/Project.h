@@ -22,6 +22,8 @@ namespace Melaphyre {
 	// The largest Scripting.MemoryLimitMB a project accepts (1 TiB): larger limits are typos, the value
 	// is in MiB. 0 means unlimited.
 	inline constexpr uint32_t MaxScriptMemoryLimitMB = 1024 * 1024;
+	// The highest frame rate a project or the command line may ask for (Application.targetFrameRate's limit).
+	inline constexpr uint32_t MaxFrameRate = 1000;
 
 	struct PlayerSettings
 	{
@@ -31,6 +33,9 @@ namespace Melaphyre {
 		bool Fullscreen = false;
 		bool VSync = true;
 		bool Resizable = true;
+		// Frames per second of headless runs (dedicated servers) when no script sets
+		// Application.targetFrameRate: 0 = as fast as possible, at most MaxFrameRate. Test runs ignore it.
+		uint32_t HeadlessFrameRate = 60;
 	};
 
 	struct PhysicsSettings

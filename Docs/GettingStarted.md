@@ -258,6 +258,25 @@ your game, the engine's resources, your assets and any C# plugins.
 The game opens with the scene set as **Start Scene** in **Edit ▸ Project Settings... ▸ Scenes**; the
 window title, size and other player options are in the **Player** page there.
 
+### Dedicated servers
+
+The same game player (or your exported game) runs as a dedicated server with `--no-graphics`: no
+window, no GPU device even on a machine that has one (the log says `graphics: disabled`), and no
+rendering. Scripts, physics, plugins and (silent) audio run as usual.
+
+```sh
+build/<preset>/bin/Release/Melaphyre-Runtime --project path/to/Game.mproj --no-graphics
+"<Your Game>.exe" --no-graphics --frame-rate 30
+```
+
+Headless runs are paced at the project's **Headless Frame Rate** (**Project Settings ▸ Player**,
+default 60 frames per second, 0 = as fast as possible) unless a script sets
+`Application.targetFrameRate`; `--frame-rate N` overrides the project's value for one run. Physics
+always steps at the project's **Fixed Timestep** (**Project Settings ▸ Physics**), whatever the frame
+rate: a 30 fps server with the default 1/60 s step runs two physics steps per frame, and a frame never
+runs more than eight, so keep the headless frame rate at least an eighth of the physics rate (matching
+it, 60 for 1/60 s, gives one step per frame).
+
 ## 7. Where to go next
 
 - [ScriptingAPI.md](ScriptingAPI.md): every Lua function, property and callback, with examples.

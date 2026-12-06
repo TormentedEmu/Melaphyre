@@ -6,6 +6,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Engine/VerificationReport.h"
 
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -220,6 +221,83 @@ return Capped
 		CHECK(result.ExitCode == 0);
 	}
 
+	TEST_CASE("Runtime: headless runs are paced by the project's HeadlessFrameRate or --frame-rate")
+	{
+		// The cap's first frame only starts its clock (see the targetFrameRate test): the eleventh frame
+		// comes at least nine periods (0.45 s at 20 fps) after the first, far later than eleven uncapped
+		// frames. Lower bounds only.
+		constexpr std::string_view PacedScript = R"(local Paced = {}
+function Paced:OnStart() self.frames = 0 end
+function Paced:OnUpdate(dt)
+	self.frames = self.frames + 1
+	if self.frames == 11 then Application.Quit(Time.unscaledTime >= 0.44 and 0 or 1) end
+end
+return Paced
+)";
+		// The test project file ends inside its Player section.
+		SUBCASE("the project's setting")
+		{
+			TestGameProject project("Paced", "  HeadlessFrameRate: 20\n");
+			project.Write("Assets/Scripts/Paced.lua", PacedScript);
+			project.WriteScriptScene("Main", "Assets/Scripts/Paced.lua");
+			const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "100" });
+			INFO(result.StdOut << result.StdErr);
+			CHECK(result.ExitCode == 0);
+		}
+		SUBCASE("--frame-rate overrides an uncapped project")
+		{
+			TestGameProject project("Uncapped", "  HeadlessFrameRate: 0\n");
+			project.Write("Assets/Scripts/Paced.lua", PacedScript);
+			project.WriteScriptScene("Main", "Assets/Scripts/Paced.lua");
+			const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--no-graphics", "--frames", "100", "--frame-rate", "20" });
+			INFO(result.StdOut << result.StdErr);
+			CHECK(result.ExitCode == 0);
+		}
+		SUBCASE("test runs: only --frame-rate paces them")
+		{
+			// Test runs have a fixed frame time, so the script cannot see the pacing: the process takes at least
+			// nine periods of 1/20 s for eleven frames (startup only adds to that).
+			TestGameProject project;
+			project.Write("Assets/Scripts/Quitter.lua", QuitScript);
+			project.WriteScriptScene("Main", "Assets/Scripts/Quitter.lua", "{ frames: 11, code: 0 }");
+			const auto start = std::chrono::steady_clock::now();
+			const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--headless", "--frame-rate", "20" });
+			const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+			INFO(result.StdOut << result.StdErr);
+			CHECK(result.ExitCode == 0);
+			CHECK(seconds >= 0.44);
+		}
+	}
+
+	TEST_CASE("Runtime: --no-graphics creates no GPU device, even on a machine with one")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Quitter.lua", QuitScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Quitter.lua", "{ frames: 3, code: 0 }");
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--test", "--no-graphics" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 0);
+		// --no-graphics implies --headless and is reported apart from a machine without a GPU ("off").
+		CHECK(Contains(result, "graphics: disabled"));
+		CHECK(Contains(result, "Runtime started (headless, no graphics)"));
+		CHECK_FALSE(Contains(result, "Vulkan"));
+
+		// A project whose headless frame rate is out of range cannot start.
+		TestGameProject invalid("Too Fast", "  HeadlessFrameRate: 5000\n");
+		const ProcessResult tooFast = RunRuntime({ "--project", invalid.GetDirectoryText(), "--no-graphics", "--frames", "2" });
+		CHECK(tooFast.ExitCode == 1);
+		CHECK(Contains(tooFast, "Player.HeadlessFrameRate must be 0 (no cap) to 1000"));
+	}
+
+	TEST_CASE("Runtime: --help lists the dedicated-server options")
+	{
+		const ProcessResult result = RunRuntime({ "--help" });
+		CHECK(result.ExitCode == 0);
+		CHECK(Contains(result, "--no-graphics"));
+		CHECK(Contains(result, "--frame-rate <N>"));
+		CHECK(Contains(result, "Player.HeadlessFrameRate"));
+	}
+
 	TEST_CASE("Runtime: --api-coverage counts the Lua API no script used")
 	{
 		TestGameProject project;
@@ -266,6 +344,12 @@ return Capped
 			{ "--demo-scene", "--verify-report", "report.json" },
 			{ "--project", project.GetDirectoryText(), "--verify-report=" },
 			{ "--demo-scene", "--log-file=" },
+			{ "--project", project.GetDirectoryText(), "--frame-rate", "-1" },
+			{ "--project", project.GetDirectoryText(), "--frame-rate", "1001" },
+			{ "--project", project.GetDirectoryText(), "--frame-rate", "fast" },
+			{ "--project", project.GetDirectoryText(), "--frame-rate=" },
+			{ "--demo-scene", "--no-graphics" },
+			{ "--project", project.GetDirectoryText(), "--no-graphics", "--vk-validation" },
 		};
 		for (const std::vector<std::string>& arguments : invalid)
 		{

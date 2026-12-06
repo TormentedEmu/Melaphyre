@@ -127,6 +127,8 @@ namespace Melaphyre {
 		commandLine.AddOption("timeout-frames", "N", fmt::format("With --test: frames after which a run that has not quit counts one failure and ends (default {})", DefaultTimeoutFrames));
 		commandLine.AddFlag("api-coverage", "Count Lua API use: every function or property no script used is a failure");
 		commandLine.AddFlag("no-plugins", "Run without the game's C# plugins (machines without .NET)");
+		commandLine.AddFlag("no-graphics", "Dedicated servers: no GPU device at all, even when the machine has one, and no rendering (implies --headless)");
+		commandLine.AddOption("frame-rate", "N", fmt::format("Frames per second when no script sets Application.targetFrameRate: 0 = as fast as possible, at most {} (default: the project's Player.HeadlessFrameRate in headless runs, no cap in windowed runs and test runs)", MaxFrameRate));
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("demo-scene", "Show the renderer's built-in demo scene instead of a game");
 		commandLine.AddOption("verify-report", "PATH", "When the run ends, write what it proved to PATH as JSON: build identity, game, start scene, frames, script faults, engine errors, validation messages");
@@ -175,8 +177,22 @@ namespace Melaphyre {
 			runtime.VerifyReportFile = std::filesystem::absolute(FileSystem::FromUTF8(*report), error).lexically_normal();
 			runtime.RequestedFrames = specification.FrameLimit.value_or(0);
 		}
+		const bool noGraphics = commandLine.Has("no-graphics");
+		if (noGraphics && (runtime.DemoScene || commandLine.Has("vk-validation")))
+			return { nullptr, ReportUsageError(commandLine, "--no-graphics creates no GPU device: it cannot be combined with --demo-scene or --vk-validation") };
+		if (std::optional<std::string> value = commandLine.GetValue("frame-rate"))
+		{
+			Result<uint32_t> rate = CommandLine::ParseInteger<uint32_t>(*value);
+			if (rate.IsError() || *rate > MaxFrameRate)
+				return { nullptr, ReportUsageError(commandLine, fmt::format("Invalid value for --frame-rate: {}", rate.IsError() ? rate.GetError() : fmt::format("must be 0 (no cap) to {} (got {})", MaxFrameRate, *rate))) };
+			runtime.FrameRate = static_cast<int32_t>(*rate);
+		}
 
+		// A dedicated server has no window and no GPU device, whatever the machine has.
+		if (noGraphics)
+			specification.Headless = true;
 		engine.Headless = specification.Headless;
+		engine.Graphics = !noGraphics;
 		// A window needs the GPU; headless runs (servers, tests, export verification) also work without one.
 		engine.GraphicsRequired = !specification.Headless;
 		if (commandLine.Has("vk-validation"))
@@ -208,6 +224,9 @@ namespace Melaphyre {
 			specification.WindowFullscreen = settings.Player.Fullscreen;
 			engine.VSync = settings.Player.VSync;
 			engine.Assets = game->Assets;
+			// Headless runs (servers) would otherwise spin a core; test runs are as fast as possible.
+			if (!runtime.FrameRate && specification.Headless && !runtime.Test)
+				runtime.FrameRate = static_cast<int32_t>(settings.Player.HeadlessFrameRate);
 			if (runtime.Test)
 			{
 				// One fixed step per frame: test runs repeat exactly, however fast the machine is.

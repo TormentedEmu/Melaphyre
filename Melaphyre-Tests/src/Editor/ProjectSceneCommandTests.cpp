@@ -93,6 +93,21 @@ TEST_SUITE("Editor")
 		CHECK(fixture.GetEditor().GetProject()->GetSettings().Player.Width == 800);
 	}
 
+	TEST_CASE("Editor: the headless frame rate is a Player setting from 0 to 1000")
+	{
+		Tests::EditorFixture fixture;
+		CHECK(fixture.Call("project.getSettings", Json{ { "section", "Player" } })["settings"]["Player"]["HeadlessFrameRate"] == 60);
+		CHECK(fixture.Call("project.setSettings", Json::parse(R"({"settings":{"Player":{"HeadlessFrameRate":0}}})"))["settings"]["Player"]["HeadlessFrameRate"] == 0);
+		CHECK(fixture.GetEditor().GetProject()->GetSettings().Player.HeadlessFrameRate == 0);
+		fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Player":{"HeadlessFrameRate":1001}}})"), ErrorCode::InvalidValue);
+		fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Player":{"HeadlessFrameRate":-5}}})"), ErrorCode::InvalidValue);
+		fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Player":{"HeadlessFrameRate":"fast"}}})"), ErrorCode::InvalidValue);
+		// null restores the default; undo goes back to the stored value.
+		CHECK(fixture.Call("project.setSettings", Json::parse(R"({"settings":{"Player":{"HeadlessFrameRate":null}}})"))["settings"]["Player"]["HeadlessFrameRate"] == 60);
+		fixture.Call("editor.undo");
+		CHECK(fixture.GetEditor().GetProject()->GetSettings().Player.HeadlessFrameRate == 0);
+	}
+
 	TEST_CASE("Editor: scenes are created, saved as, opened, listed and tracked as dirty")
 	{
 		Tests::EditorFixture fixture;

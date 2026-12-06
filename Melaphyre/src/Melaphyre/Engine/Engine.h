@@ -24,7 +24,10 @@ namespace Melaphyre {
 		// No operating-system devices: no audio output (a silent engine), no gamepads. Tests and
 		// headless tools set it; the GPU may still be used (headless rendering).
 		bool Headless = false;
-		bool Graphics = true; // GPU device (windowed when the application has a window, else headless)
+		// GPU device (windowed when the application has a window, else headless). False creates none even
+		// when the machine has a GPU (dedicated servers: Melaphyre-Runtime --no-graphics, the editor's
+		// --no-gpu); the "Engine initialized" line then says "graphics: disabled".
+		bool Graphics = true;
 		// Fail to start when the GPU device cannot be created. When false (headless runs), the engine
 		// starts without graphics and logs why.
 		bool GraphicsRequired = true;

@@ -165,16 +165,25 @@ namespace Melaphyre {
 		Render(timestep);
 		CountLoggedErrors();
 
-		// Test runs are as fast as possible (the frame time is fixed anyway) and end after the last
-		// frame they may run.
-		if (!m_Specification.Test)
-			m_FrameLimiter.EndFrame(ScriptEngine::GetTargetFrameRate());
-		else if (!m_QuitRequested && m_Specification.TimeoutFrames > 0 && Application::Get().GetFrameCount() + 1 >= m_Specification.TimeoutFrames)
+		m_FrameLimiter.EndFrame(GetFrameRateCap());
+		// Test runs end after the last frame they may run.
+		if (m_Specification.Test && !m_QuitRequested && m_Specification.TimeoutFrames > 0 && Application::Get().GetFrameCount() + 1 >= m_Specification.TimeoutFrames)
 		{
 			m_TimedOut = true;
 			MP_ERROR("The test run timed out: the game did not call Application.Quit within {} frames", m_Specification.TimeoutFrames);
 			Application::Get().Close();
 		}
+	}
+
+	int32_t RuntimeLayer::GetFrameRateCap() const
+	{
+		// Test runs are as fast as possible (the frame time is fixed anyway) unless --frame-rate paces them.
+		if (m_Specification.Test)
+			return m_Specification.FrameRate.value_or(0);
+		const int32_t requested = ScriptEngine::GetTargetFrameRate();
+		if (requested != UncappedFrameRate)
+			return requested;
+		return m_Specification.FrameRate.value_or(0);
 	}
 
 	void RuntimeLayer::InstallHostServices()

@@ -208,6 +208,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   time, a sprite world and a tiny 2D sprite scene; its self-test (30 checks, layout included) runs in
   `Scripts/test.py` "Sample games" and CTest; screenshots at 1280 x 720, 3840 x 2160 and 4:3. The
   standard elements' focus colour is now clearly brighter than their resting colour (gamepad players).
+- 2026-12-07 — The macOS unit tests' hang (`feature/base64-odr`): lldb on the CI runner showed the
+  Base64 test's `Result<std::vector<uint8_t>>` holding a corrupt vector. The editor had its own
+  `Melaphyre::Base64` whose `Decode` returned a `std::string`; libc++ mangles both `Decode`s to one
+  symbol (MSVC and libstdc++ do not), so on macOS the linker kept the editor's and the engine's
+  callers (the Base64 test, glTF data URIs in the editor) read a string as a vector. One `Base64`
+  now lives in `Core` (with the editor's `Encode`), and `Scripts/check_symbols.py` fails Linux and
+  macOS CI on any name defined twice in the libraries (it finds the old duplicate and nothing else).
 
 - 2026-12-06 — Dedicated-server flags (`feature/networking`): `Melaphyre-Runtime --no-graphics` (and
   exported games) never create a GPU device, even on a machine with one, and render nothing (it implies
@@ -232,11 +239,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
   build and test them on macOS before declaring it supported. The weekly macOS workflow compiles
   them.
-- CI: Linux and Windows pass every suite on GitHub (since 70b279c). macOS builds completely, but its
-  unit tests fail at "Base64: RFC 4648 vectors and invalid input" (building a `std::string` from the
-  decoded bytes throws libc++'s `basic_string` error, which nothing explains on reading the code)
-  and then hang until the 90-minute job timeout. The macOS job now also runs the unit tests with
-  per-test durations (`--duration=true`) to find the hanging test; the port needs that bring-up.
+- CI: Linux and Windows pass every suite on GitHub (since 70b279c). macOS builds completely; its
+  unit tests hung in the Base64 test, an ODR violation that is fixed (see the log). What macOS shows
+  past it is still to be seen; the job keeps its diagnostics until the suites pass there.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

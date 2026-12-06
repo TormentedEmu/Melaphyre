@@ -18,6 +18,8 @@
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Particles/ParticleSceneSystem.h"
+#include "Melaphyre/Particles/ParticleSimulation.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
@@ -114,6 +116,8 @@ namespace Melaphyre {
 				return Icons::AnimationClip;
 			if (name == "SkinnedMeshRenderer")
 				return Icons::Skeleton;
+			if (name == "ParticleSystem")
+				return Icons::Particles;
 			return Icons::Component;
 		}
 
@@ -529,27 +533,110 @@ namespace Melaphyre {
 		const bool playing = GetUI().GetEditor().IsPlaying();
 		const entt::registry& registry = GetUI().GetEditor().GetActiveScene().GetRegistry();
 		ImGui::PushID(info.Name.c_str());
-		if (Widgets::BeginProperties("fields"))
+		// Fields without a group come first, in a table of their own; each group of fields is a collapsible
+		// section (a module), whose GroupToggle field is the checkbox of its header.
+		bool tableOpen = Widgets::BeginProperties("fields");
+		bool groupOpen = true;
+		const std::string* group = nullptr;
+		for (const FieldInfo& field : info.Fields)
 		{
-			for (const FieldInfo& field : info.Fields)
+			if (field.HasFlag(FieldFlags::Hidden) || (field.HasFlag(FieldFlags::RuntimeOnly) && !playing))
+				continue;
+			std::vector<Value> values;
+			values.reserve(entities.size());
+			for (const Entity& entity : entities)
+				values.push_back(field.Get(info.GetConst(registry, entity.GetHandle())));
+			if (!field.Group.empty() && (!group || *group != field.Group))
 			{
-				if (field.HasFlag(FieldFlags::Hidden) || (field.HasFlag(FieldFlags::RuntimeOnly) && !playing))
-					continue;
-				std::vector<Value> values;
-				values.reserve(entities.size());
-				for (const Entity& entity : entities)
-					values.push_back(field.Get(info.GetConst(registry, entity.GetHandle())));
-				const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, values, readOnly || field.HasFlag(FieldFlags::RuntimeOnly));
-				RecordRect(PathKey({ info.Name, field.Name }), m_Fields.GetLastRowRect());
-				if (edit)
-					SubmitFieldEdit(info, field.Name, entities, *edit);
+				group = &field.Group;
+				if (tableOpen)
+					Widgets::EndProperties();
+				const FieldInfo* toggle = field.Presentation == FieldPresentation::GroupToggle ? &field : nullptr;
+				groupOpen = DrawFieldGroup(info, field.Group, toggle, values, entities, readOnly);
+				tableOpen = groupOpen && Widgets::BeginProperties(field.Group.c_str());
 			}
-			Widgets::EndProperties();
+			if (!groupOpen || !tableOpen || (field.Presentation == FieldPresentation::GroupToggle && !field.Group.empty()))
+				continue;
+			const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, values, readOnly || field.HasFlag(FieldFlags::RuntimeOnly));
+			RecordRect(PathKey({ info.Name, field.Name }), m_Fields.GetLastRowRect());
+			if (edit)
+				SubmitFieldEdit(info, field.Name, entities, *edit);
 		}
+		if (tableOpen)
+			Widgets::EndProperties();
 		if (info.Name == "Animator" && entities.size() == 1)
 			m_Animator.DrawAnimator(entities.front());
+		if (info.Name == "ParticleSystem" && entities.size() == 1)
+			DrawParticleControls(entities.front());
 		ImGui::PopID();
 		ImGui::Spacing();
+	}
+
+	bool InspectorPanel::DrawFieldGroup(const ComponentInfo& info, const std::string& group, const FieldInfo* toggle, std::span<const Value> toggleValues, std::span<const Entity> entities, bool readOnly)
+	{
+		ImGui::PushID(group.c_str());
+		// Open or closed per component type and group, whatever entity is inspected; modules with a toggle
+		// start closed (Unity), plain groups open.
+		ImGui::SetNextItemStorageID(ImHashStr(fmt::format("Inspector/Group/{}/{}", info.Name, group).c_str()));
+		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_FramePadding;
+		if (!toggle)
+			flags |= ImGuiTreeNodeFlags_DefaultOpen;
+		const bool open = ImGui::TreeNodeEx("##group", flags);
+		RecordItemRect(PathKey({ info.Name, "Group", group }));
+		ImGui::SameLine(ImGui::GetTreeNodeToLabelSpacing());
+		if (toggle)
+		{
+			bool enabled = !toggleValues.empty() && toggleValues[0].GetType() == ValueType::Bool && toggleValues[0].GetBool();
+			const bool mixed = std::any_of(toggleValues.begin(), toggleValues.end(), [&](const Value& value) { return !(value == toggleValues[0]); });
+			if (mixed)
+				ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
+			ImGui::BeginDisabled(readOnly || toggle->HasFlag(FieldFlags::ReadOnly));
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 0.0f));
+			if (ImGui::Checkbox("##enabled", &enabled))
+				SubmitFieldEdit(info, toggle->Name, entities, FieldEdit{ {}, Json(enabled), {} });
+			RecordItemRect(PathKey({ info.Name, toggle->Name }));
+			ImGui::PopStyleVar();
+			ImGui::EndDisabled();
+			if (mixed)
+				ImGui::PopItemFlag();
+			ImGui::SetItemTooltip("%s", toggle->Tooltip.empty() ? "Enabled" : toggle->Tooltip.c_str());
+			ImGui::SameLine();
+		}
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted(group.c_str());
+		ImGui::PopID();
+		return open;
+	}
+
+	void InspectorPanel::DrawParticleControls(const Entity& entity)
+	{
+		// The edit-mode preview, or the running system in play mode: the same particles.* commands either way.
+		const ParticleSimulation* simulation = ParticleSceneSystem::FindSimulation(entity);
+		const bool running = simulation && simulation->IsPlaying() && !simulation->IsPaused();
+		const Json target = Json{ { "entities", Json::array({ std::to_string(static_cast<uint64_t>(entity.GetUUID())) }) } };
+		ImGui::Spacing();
+		ImGui::PushID("ParticleControls");
+		if (Widgets::IconButton("play", running ? Icons::Pause : Icons::Play, running, running ? "Pause" : "Play"))
+			GetUI().Enqueue(running ? "particles.pause" : "particles.play", target);
+		ImGui::SameLine();
+		if (Widgets::IconButton("restart", Icons::Refresh, false, "Restart from the seed"))
+			GetUI().Enqueue("particles.restart", target);
+		ImGui::SameLine();
+		if (Widgets::IconButton("stop", Icons::Stop, false, "Stop and clear"))
+		{
+			Json stop = target;
+			stop["clear"] = true;
+			GetUI().Enqueue("particles.stop", std::move(stop));
+		}
+		ImGui::SameLine();
+		ImGui::AlignTextToFramePadding();
+		const char* mode = GetUI().GetEditor().IsPlaying() ? "Playing" : "Preview";
+		if (simulation)
+			ImGui::TextDisabled("%s  %.2f s  %u particles", mode, static_cast<double>(simulation->GetTime()), simulation->GetCount());
+		else
+			ImGui::TextDisabled("%s  stopped", mode);
+		RecordItemRect(PathKey({ "ParticleSystem", "Controls" }));
+		ImGui::PopID();
 	}
 
 	void InspectorPanel::DrawScripts(const Entity& entity)

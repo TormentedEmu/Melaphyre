@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 130 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 135 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -26,6 +26,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [log](#log) | `log.clear`, `log.read` |
 | [lua](#lua) | `lua.api`, `lua.attach`, `lua.check`, `lua.detach`, `lua.exec`, `lua.setProperty` |
 | [material](#material) | `material.assign`, `material.create`, `material.get`, `material.set` |
+| [particles](#particles) | `particles.pause`, `particles.play`, `particles.restart`, `particles.state`, `particles.stop` |
 | [play](#play) | `play.pause`, `play.start`, `play.state`, `play.step`, `play.stop`, `play.wait` |
 | [prefab](#prefab) | `prefab.apply`, `prefab.create`, `prefab.info`, `prefab.instantiate`, `prefab.revert`, `prefab.unpack` |
 | [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
@@ -2604,7 +2605,7 @@ Primitives get a MeshRenderer with the built-in mesh and a collider (Cube: BoxCo
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `name` | string [1..256] |  |  | Entity name. Default: the preset's name. |
-| `preset` | string (20 names) |  | `"Empty"` |  |
+| `preset` | string (21 names) |  | `"Empty"` |  |
 | `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
 | `siblingIndex` | integer [0..] |  |  |  |
 | `position` | Vec3 |  |  | Local position. Default [0, 0, 0]. |
@@ -4480,6 +4481,495 @@ Example — Rougher and blue:
 ```json
 {"material":"Assets/Materials/Floor.mat","values":{"BaseColor":"#3050FF","Roughness":0.9}}
 ```
+
+## particles
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `particles.pause` | Pauses particle systems (the edit-mode preview or the running systems); particles.play resumes them. |  | any |
+| `particles.play` | Plays particle systems: in edit mode the editor's preview (without changing the scene), in play mode the running systems. |  | any |
+| `particles.restart` | Stops, clears and plays particle systems from their seed, then simulates time seconds in fixed steps: the same call always gives the same particles. |  | any |
+| `particles.state` | Returns each particle system's playback state, time, particle count, capacity, seed and world bounds (edit-mode preview or play mode). | readOnly | any |
+| `particles.stop` | Stops emitting; live particles finish their lives unless clear is true (which also ends an edit-mode preview of an unselected system). |  | any |
+
+### particles.pause
+
+**Pause particle systems.** Pauses particle systems (the edit-mode preview or the running systems); particles.play resumes them.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1024] |  |  | Entities with a ParticleSystem (default: the selection). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "play"
+      ]
+    },
+    "systems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "previewing": {
+            "type": "boolean",
+            "description": "Edit mode: the editor's preview simulates it."
+          },
+          "playing": {
+            "type": "boolean"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "emitting": {
+            "type": "boolean"
+          },
+          "alive": {
+            "type": "boolean",
+            "description": "Playing or particles left."
+          },
+          "time": {
+            "type": "number",
+            "description": "Seconds into the current cycle."
+          },
+          "particleCount": {
+            "type": "integer"
+          },
+          "capacity": {
+            "type": "integer",
+            "description": "Particles the arrays hold without growing."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "The seed the random stream starts from."
+          },
+          "bounds": {
+            "type": "object",
+            "description": "{min, max}: the particles' world bounds (when there are particles)."
+          }
+        },
+        "required": [
+          "entity",
+          "previewing",
+          "playing",
+          "paused",
+          "emitting",
+          "alive",
+          "time",
+          "particleCount",
+          "capacity",
+          "seed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "mode",
+    "systems"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
+
+### particles.play
+
+**Play particle systems.** Plays particle systems: in edit mode the editor's preview (without changing the scene), in play mode the running systems.
+
+Edit mode: a system that is not previewed yet starts from the beginning with its seed; a paused or stopped one continues. The preview runs with the editor's frames and keeps running while the entity is unselected, until particles.stop with clear. Play mode: ParticleSystem.Play().
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1024] |  |  | Entities with a ParticleSystem (default: the selection). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "play"
+      ]
+    },
+    "systems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "previewing": {
+            "type": "boolean",
+            "description": "Edit mode: the editor's preview simulates it."
+          },
+          "playing": {
+            "type": "boolean"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "emitting": {
+            "type": "boolean"
+          },
+          "alive": {
+            "type": "boolean",
+            "description": "Playing or particles left."
+          },
+          "time": {
+            "type": "number",
+            "description": "Seconds into the current cycle."
+          },
+          "particleCount": {
+            "type": "integer"
+          },
+          "capacity": {
+            "type": "integer",
+            "description": "Particles the arrays hold without growing."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "The seed the random stream starts from."
+          },
+          "bounds": {
+            "type": "object",
+            "description": "{min, max}: the particles' world bounds (when there are particles)."
+          }
+        },
+        "required": [
+          "entity",
+          "previewing",
+          "playing",
+          "paused",
+          "emitting",
+          "alive",
+          "time",
+          "particleCount",
+          "capacity",
+          "seed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "mode",
+    "systems"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
+
+Example — Preview the fire:
+
+```json
+{"entities":["Fire"]}
+```
+
+### particles.restart
+
+**Restart particle systems.** Stops, clears and plays particle systems from their seed, then simulates time seconds in fixed steps: the same call always gives the same particles.
+
+Use it before view.screenshot to show an effect at a moment deterministically: {"time": 1.5, "paused": true} freezes it 1.5 s in. Edit mode drives the preview; play mode the running systems (ParticleSystem.Restart, Simulate and Pause).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1024] |  |  | Entities with a ParticleSystem (default: the selection). |
+| `time` | number [0..100000] |  | `0.0` | Seconds to simulate after restarting (steps of at most 1/30 s). |
+| `paused` | boolean |  | `false` | Pause there. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "play"
+      ]
+    },
+    "systems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "previewing": {
+            "type": "boolean",
+            "description": "Edit mode: the editor's preview simulates it."
+          },
+          "playing": {
+            "type": "boolean"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "emitting": {
+            "type": "boolean"
+          },
+          "alive": {
+            "type": "boolean",
+            "description": "Playing or particles left."
+          },
+          "time": {
+            "type": "number",
+            "description": "Seconds into the current cycle."
+          },
+          "particleCount": {
+            "type": "integer"
+          },
+          "capacity": {
+            "type": "integer",
+            "description": "Particles the arrays hold without growing."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "The seed the random stream starts from."
+          },
+          "bounds": {
+            "type": "object",
+            "description": "{min, max}: the particles' world bounds (when there are particles)."
+          }
+        },
+        "required": [
+          "entity",
+          "previewing",
+          "playing",
+          "paused",
+          "emitting",
+          "alive",
+          "time",
+          "particleCount",
+          "capacity",
+          "seed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "mode",
+    "systems"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
+
+Example — Freeze an explosion half a second in:
+
+```json
+{"entities":["Explosion"],"time":0.5,"paused":true}
+```
+
+### particles.state
+
+**Get particle system states.** Returns each particle system's playback state, time, particle count, capacity, seed and world bounds (edit-mode preview or play mode).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1024] |  |  | Entities with a ParticleSystem (default: the selection). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "play"
+      ]
+    },
+    "systems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "previewing": {
+            "type": "boolean",
+            "description": "Edit mode: the editor's preview simulates it."
+          },
+          "playing": {
+            "type": "boolean"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "emitting": {
+            "type": "boolean"
+          },
+          "alive": {
+            "type": "boolean",
+            "description": "Playing or particles left."
+          },
+          "time": {
+            "type": "number",
+            "description": "Seconds into the current cycle."
+          },
+          "particleCount": {
+            "type": "integer"
+          },
+          "capacity": {
+            "type": "integer",
+            "description": "Particles the arrays hold without growing."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "The seed the random stream starts from."
+          },
+          "bounds": {
+            "type": "object",
+            "description": "{min, max}: the particles' world bounds (when there are particles)."
+          }
+        },
+        "required": [
+          "entity",
+          "previewing",
+          "playing",
+          "paused",
+          "emitting",
+          "alive",
+          "time",
+          "particleCount",
+          "capacity",
+          "seed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "mode",
+    "systems"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
+
+### particles.stop
+
+**Stop particle systems.** Stops emitting; live particles finish their lives unless clear is true (which also ends an edit-mode preview of an unselected system).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1024] |  |  | Entities with a ParticleSystem (default: the selection). |
+| `clear` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "edit",
+        "play"
+      ]
+    },
+    "systems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "previewing": {
+            "type": "boolean",
+            "description": "Edit mode: the editor's preview simulates it."
+          },
+          "playing": {
+            "type": "boolean"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "emitting": {
+            "type": "boolean"
+          },
+          "alive": {
+            "type": "boolean",
+            "description": "Playing or particles left."
+          },
+          "time": {
+            "type": "number",
+            "description": "Seconds into the current cycle."
+          },
+          "particleCount": {
+            "type": "integer"
+          },
+          "capacity": {
+            "type": "integer",
+            "description": "Particles the arrays hold without growing."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "The seed the random stream starts from."
+          },
+          "bounds": {
+            "type": "object",
+            "description": "{min, max}: the particles' world bounds (when there are particles)."
+          }
+        },
+        "required": [
+          "entity",
+          "previewing",
+          "playing",
+          "paused",
+          "emitting",
+          "alive",
+          "time",
+          "particleCount",
+          "capacity",
+          "seed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "mode",
+    "systems"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
 
 ## play
 

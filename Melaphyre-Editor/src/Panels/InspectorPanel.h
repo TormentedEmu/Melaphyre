@@ -55,6 +55,11 @@ namespace Melaphyre {
 		void DrawEntities(const std::vector<UUID>& ids);
 		void DrawHeader(std::span<const Entity> entities);
 		void DrawComponent(const ComponentInfo& info, std::span<const Entity> entities);
+		// The header of a group of fields (an inspector section); `toggle` is the group's checkbox field (its
+		// values per target in `toggleValues`). Returns whether the section is open.
+		bool DrawFieldGroup(const ComponentInfo& info, const std::string& group, const FieldInfo* toggle, std::span<const Value> toggleValues, std::span<const Entity> entities, bool readOnly);
+		// Play/Pause, Restart and Stop for a particle system (the edit-mode preview or the running system).
+		void DrawParticleControls(const Entity& entity);
 		void DrawScripts(const Entity& entity);
 		void DrawAddComponent(std::span<const Entity> entities);
 		void DrawAsset(AssetHandle handle);

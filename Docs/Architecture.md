@@ -1185,6 +1185,15 @@ Asset (handles only); the renderer reads its simulations, scripting reaches it t
   view depth. Texture sheet frames are the texture's grid sprites (`FindSheetFrames`, cached per
   texture and asset generation). Stats: `SceneRendererStats::Particles`. Without graphics nothing is
   drawn; the simulation runs anyway.
+- Editor: `ParticlePreview` (Particles module, owned by the `EditorContext`) simulates the selected systems
+  (and systems below them) plus those started by commands in edit mode, with the editor's frames, adding and
+  removing only `ParticleSystemState` (the scene, its file, the dirty flag and the undo history never
+  change); play mode and scene changes end it. The Inspector draws the component through the generic
+  group/toggle/range/curve/gradient/record metadata plus Play/Pause, Restart and Stop; the Scene view
+  outlines selected systems' shapes (`ParticleGizmos`) and shows a pickable icon. Commands
+  `particles.play`, `pause`, `stop`, `restart` (`time`, `paused`: a deterministic moment for screenshots)
+  and `state` act on the preview in edit mode and on the running systems in play mode, without undo;
+  `entity.create` has a `ParticleSystem` preset ("Effects ▸ Particle System").
 
 ## 5. File formats
 

@@ -312,6 +312,7 @@ namespace Melaphyre {
 		m_SceneDirtyOverride = false; // a restored recovery file sets it again afterwards
 		m_Selection.Clear();
 		m_AnimationPreview.reset(); // it poses an entity of the previous scene
+		m_ParticlePreview.Reset();  // its particles went with the previous scene
 		m_StateVersion++;
 	}
 
@@ -458,6 +459,7 @@ namespace Melaphyre {
 		m_EditUndo.CloseAllMergeSessions();
 		m_SelectionBeforePlay = m_Selection.Get();
 		m_AnimationPreview.reset();
+		m_ParticlePreview.Clear(*m_EditScene);
 		m_RuntimeScene = Scene::Copy(*m_EditScene);
 		m_RuntimeScene->SetFixedTimestep(GetFixedTimestep());
 		m_PlayUndo.Clear();
@@ -539,6 +541,7 @@ namespace Melaphyre {
 			m_EditScene->OnUpdateEditor(timestep);
 			if (m_AnimationPreview && m_AnimationPreview->Playing)
 				m_AnimationPreview->Time += std::max(timestep.GetSeconds(), 0.0f);
+			m_ParticlePreview.Update(*m_EditScene, m_Selection.Get().Entities, timestep.GetSeconds());
 			return;
 		}
 		if (m_RuntimeScene->IsPaused())

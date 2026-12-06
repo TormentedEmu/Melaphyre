@@ -8,6 +8,7 @@
 #include "Commands/JsonSchema.h"
 #include "Remote/McpServer.h"
 
+#include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 
 #include <regex>
@@ -86,9 +87,9 @@ TEST_SUITE("Editor")
 		for (std::string_view text : { "", "f", "fo", "foo", "foob", "fooba", "foobar" })
 		{
 			const std::string encoded = Base64::Encode(text);
-			Result<std::string> decoded = Base64::Decode(encoded);
+			Result<std::vector<uint8_t>> decoded = Base64::Decode(encoded);
 			REQUIRE(decoded.IsOk());
-			CHECK(*decoded == text);
+			CHECK(std::string(decoded->begin(), decoded->end()) == text);
 		}
 		CHECK(Base64::Encode("foobar") == "Zm9vYmFy");
 		CHECK(Base64::Decode("Zm9v!mFy").IsError());

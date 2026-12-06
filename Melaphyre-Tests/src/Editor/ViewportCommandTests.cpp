@@ -6,12 +6,15 @@
 #include "Editor/ViewportService.h"
 #include "Viewport/EditorViewportService.h"
 
+#include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Renderer/Renderer.h"
 
 #include <stb_image.h>
 
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 // view.* and the GUI-only editor.* commands through the command registry with the scene-renderer
 // viewport service (Docs/Design/Editor.md §15, §16): camera state, Scene view options, the Game view
@@ -58,10 +61,10 @@ namespace {
 	DecodedImage Decode(const Json& image)
 	{
 		DecodedImage decoded;
-		Result<std::string> bytes = Base64::Decode(image.value("data", std::string()));
+		Result<std::vector<uint8_t>> bytes = Base64::Decode(image.value("data", std::string()));
 		REQUIRE(bytes.IsOk());
 		int channels = 0;
-		stbi_uc* pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes->data()), static_cast<int>(bytes->size()), &decoded.Width, &decoded.Height, &channels, 4);
+		stbi_uc* pixels = stbi_load_from_memory(bytes->data(), static_cast<int>(bytes->size()), &decoded.Width, &decoded.Height, &channels, 4);
 		REQUIRE(pixels != nullptr);
 		decoded.Pixels.assign(pixels, pixels + static_cast<size_t>(decoded.Width) * static_cast<size_t>(decoded.Height) * 4);
 		stbi_image_free(pixels);

@@ -114,6 +114,11 @@ jobs:
             --cmake-arg=-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           ccache --show-stats
 
+      - name: Check that no name is defined twice
+        # One definition per name (AGENTS.md): two same-named functions link apart here but as one on
+        # macOS, where the linker silently keeps one of them.
+        run: python3 Scripts/check_symbols.py build/linux-gcc/bin/Debug
+
       - name: Save the compiler cache
         if: (success() || failure()) && steps.ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6

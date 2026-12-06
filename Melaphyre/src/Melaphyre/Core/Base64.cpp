@@ -5,6 +5,8 @@ namespace Melaphyre {
 
 	namespace {
 
+		constexpr std::string_view Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
 		int DecodeCharacter(char character)
 		{
 			if (character >= 'A' && character <= 'Z')
@@ -25,6 +27,33 @@ namespace Melaphyre {
 			return character == ' ' || character == '\t' || character == '\r' || character == '\n';
 		}
 
+	}
+
+	std::string Base64::Encode(std::string_view bytes)
+	{
+		std::string encoded;
+		encoded.reserve((bytes.size() + 2) / 3 * 4);
+		size_t i = 0;
+		for (; i + 3 <= bytes.size(); i += 3)
+		{
+			const uint32_t triple = (static_cast<uint32_t>(static_cast<uint8_t>(bytes[i])) << 16) | (static_cast<uint32_t>(static_cast<uint8_t>(bytes[i + 1])) << 8) | static_cast<uint8_t>(bytes[i + 2]);
+			encoded.push_back(Alphabet[(triple >> 18) & 63]);
+			encoded.push_back(Alphabet[(triple >> 12) & 63]);
+			encoded.push_back(Alphabet[(triple >> 6) & 63]);
+			encoded.push_back(Alphabet[triple & 63]);
+		}
+		const size_t remaining = bytes.size() - i;
+		if (remaining > 0)
+		{
+			uint32_t triple = static_cast<uint32_t>(static_cast<uint8_t>(bytes[i])) << 16;
+			if (remaining == 2)
+				triple |= static_cast<uint32_t>(static_cast<uint8_t>(bytes[i + 1])) << 8;
+			encoded.push_back(Alphabet[(triple >> 18) & 63]);
+			encoded.push_back(Alphabet[(triple >> 12) & 63]);
+			encoded.push_back(remaining == 2 ? Alphabet[(triple >> 6) & 63] : '=');
+			encoded.push_back('=');
+		}
+		return encoded;
 	}
 
 	Result<std::vector<uint8_t>> Base64::Decode(std::string_view text)

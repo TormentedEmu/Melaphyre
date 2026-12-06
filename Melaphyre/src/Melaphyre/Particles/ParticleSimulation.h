@@ -6,6 +6,7 @@
 #include "Melaphyre/Math/Gradient.h"
 #include "Melaphyre/Math/Random.h"
 #include "Melaphyre/Particles/ParticleComponents.h"
+#include "Melaphyre/Particles/ParticleMath.h"
 
 #include <glm/glm.hpp>
 
@@ -106,6 +107,7 @@ namespace Melaphyre {
 			float RateOverTime = 0.0f;
 			float RateOverDistance = 0.0f;
 			std::span<const ParticleBurst> Bursts;
+			ParticleMath::ShapeSettings Shape;
 			float ShapeRandomizeDirection = 0.0f;
 			bool Velocity = false;
 			glm::vec3 Linear = glm::vec3(0.0f);
@@ -139,12 +141,12 @@ namespace Melaphyre {
 		static Settings Sanitize(const ParticleSystemComponent& component);
 		void Prepare(const ParticleSystemComponent& component, const Settings& settings, const glm::mat4& world);
 		StepContext MakeContext(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime) const;
-		bool Step(const ParticleSystemComponent& component, const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime);
+		bool Step(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime);
 		void AdvanceParticles(const Settings& settings, const StepContext& context);
-		void EmitStep(const Settings& settings, const ParticleSystemComponent& component, const StepContext& context);
+		void EmitStep(const Settings& settings, const StepContext& context);
 		// One birth `birthTime` seconds into the step (the particle starts deltaTime - birthTime along).
 		// False when MaxParticles is reached.
-		bool Spawn(const Settings& settings, const ParticleSystemComponent& component, const StepContext& context, float birthTime);
+		bool Spawn(const Settings& settings, const StepContext& context, float birthTime);
 		void EnsureCapacity(uint32_t required, uint32_t limit);
 		void ConvertSpace(ParticleSimulationSpace target, const glm::mat4& world);
 		void BakeTables(const ParticleSystemComponent& component);

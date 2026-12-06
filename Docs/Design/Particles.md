@@ -375,10 +375,22 @@ playing or the entity has no ParticleSystem; `Emit` refuses negative counts and 
 ## 10. Performance
 
 The update is one pass over the arrays (no virtual calls, no allocation), the rendering one pass per
-view plus the sort. Measured with the opt-in benchmark (`Melaphyre-Tests --no-skip
---test-case="Particles benchmark*"`, Release, Windows 11, MSVC, one emitter of 100,000 live particles
-with gravity, drag, colour and size over lifetime): see the Roadmap log entry for the numbers of the
-run that closed the feature.
+view plus the sort. The opt-in benchmarks (`Melaphyre-Tests --no-skip --test-case="Particles benchmark*"`,
+and with `--test-suite=GPU` for the renderer) run one emitter of 100,000 live particles in world space with
+gravity, drag, colour and size over lifetime (50,000 born and 50,000 dying per second). Release build,
+Windows 11, MSVC, one thread, RTX 3090 Ti; the best of several runs (the shared machine was also measured
+with its CPU saturated by other work, in brackets):
+
+| Work | Time |
+|------|------|
+| `Update` of 100,000 particles | 2.9 ms per frame (3.8–5.6 ms) |
+| the same with noise | 10.6 ms per frame (16–22 ms) |
+| `Emit(100000)` in one call | 17 ms (22–32 ms) |
+| `SceneRenderer::Render` CPU time with 100,000 sorted alpha particles (extraction, radix sort, 4.8 MB of instances, submission) | 8.2 ms per frame (18–26 ms) |
+
+A 60 Hz game can afford about 100,000 simulated and drawn particles on one core; noise costs three
+value-noise lookups per particle and is the module to use sparingly. Spreading emitters over threads, cheaper
+noise and GPU sorting are the next steps when budgets grow (Roadmap "Known gaps").
 
 ## 11. Test plan
 

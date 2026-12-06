@@ -169,6 +169,12 @@ namespace Melaphyre {
 		settings.RateOverTime = SanitizeFloat(component.RateOverTime, 0.0f, 0.0f, 1000000.0f);
 		settings.RateOverDistance = SanitizeFloat(component.RateOverDistance, 0.0f, 0.0f, 1000000.0f);
 		settings.Bursts = std::span<const ParticleBurst>(component.Bursts.data(), std::min(component.Bursts.size(), ParticleSystemComponent::MaxBursts));
+		settings.Shape.Shape = component.Shape;
+		settings.Shape.EmitFrom = component.ShapeEmitFrom;
+		settings.Shape.Radius = SanitizeFloat(component.ShapeRadius, 1.0f, 0.0f, Large);
+		settings.Shape.Angle = glm::radians(SanitizeFloat(component.ShapeAngle, 25.0f, 0.0f, 90.0f));
+		settings.Shape.Arc = glm::radians(SanitizeFloat(component.ShapeArc, 360.0f, 0.0f, 360.0f));
+		settings.Shape.BoxSize = glm::max(SanitizeVector(component.ShapeBoxSize, Large), glm::vec3(0.0f));
 		settings.ShapeRandomizeDirection = SanitizeFloat(component.ShapeRandomizeDirection, 0.0f, 0.0f, 1.0f);
 		settings.Velocity = component.VelocityOverLifetimeEnabled;
 		settings.Linear = SanitizeVector(component.VelocityOverLifetimeLinear, Large);
@@ -269,7 +275,7 @@ namespace Melaphyre {
 		StepContext context = MakeContext(settings, world, glm::vec3(0.0f), 0.0f);
 		context.Previous = context.Current;
 		uint32_t emitted = 0;
-		while (emitted < count && Spawn(settings, component, context, 0.0f))
+		while (emitted < count && Spawn(settings, context, 0.0f))
 			emitted++;
 		return emitted;
 	}
@@ -299,7 +305,7 @@ namespace Melaphyre {
 			return false;
 		}
 		const float step = std::clamp(std::isfinite(deltaTime) ? deltaTime : 0.0f, 0.0f, MaxStep);
-		return Step(component, settings, world, gravity, step);
+		return Step(settings, world, gravity, step);
 	}
 
 	bool ParticleSimulation::Simulate(const ParticleSystemComponent& component, const glm::mat4& world, const glm::vec3& gravity, float seconds)
@@ -313,11 +319,11 @@ namespace Melaphyre {
 		m_PrewarmPending = false;
 		bool finished = false;
 		for (uint32_t i = 0; i < steps; i++)
-			finished = Step(component, settings, world, gravity, step) || finished;
+			finished = Step(settings, world, gravity, step) || finished;
 		return finished;
 	}
 
-	bool ParticleSimulation::Step(const ParticleSystemComponent& component, const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime)
+	bool ParticleSimulation::Step(const Settings& settings, const glm::mat4& world, const glm::vec3& gravity, float deltaTime)
 	{
 		if (m_DelayPending)
 		{
@@ -329,7 +335,7 @@ namespace Melaphyre {
 		m_NoiseTime += deltaTime * settings.NoiseScrollSpeed;
 		AdvanceParticles(settings, context);
 		if (m_Playing && m_Emitting && deltaTime > 0.0f)
-			EmitStep(settings, component, context);
+			EmitStep(settings, context);
 		m_PreviousPosition = context.Current;
 		m_HasPrevious = true;
 
@@ -412,7 +418,7 @@ namespace Melaphyre {
 		m_Bounds.Expand(position + margin);
 	}
 
-	void ParticleSimulation::EmitStep(const Settings& settings, const ParticleSystemComponent& component, const StepContext& context)
+	void ParticleSimulation::EmitStep(const Settings& settings, const StepContext& context)
 	{
 		const float dt = context.DeltaTime;
 		float offset = 0.0f; // where emission starts inside the step (after the start delay)
@@ -441,7 +447,7 @@ namespace Melaphyre {
 				for (uint32_t j = 0; j < count; j++)
 				{
 					const float fraction = (static_cast<float>(j) + 0.5f) / static_cast<float>(count);
-					if (!Spawn(settings, component, context, offset + fraction * window))
+					if (!Spawn(settings, context, offset + fraction * window))
 						break;
 				}
 			}
@@ -463,7 +469,7 @@ namespace Melaphyre {
 				for (uint32_t j = 1; j <= count; j++)
 				{
 					const float into = std::min((static_cast<float>(j) - m_RateAccumulator) / settings.RateOverTime, segment);
-					if (!Spawn(settings, component, context, segmentStart + into))
+					if (!Spawn(settings, context, segmentStart + into))
 						break;
 				}
 				m_RateAccumulator = total - births;
@@ -488,7 +494,7 @@ namespace Melaphyre {
 					const float birth = segmentStart + (fireTime - m_Time);
 					for (uint32_t k = 0; k < count; k++)
 					{
-						if (!Spawn(settings, component, context, birth))
+						if (!Spawn(settings, context, birth))
 							break;
 					}
 				}
@@ -511,7 +517,7 @@ namespace Melaphyre {
 		}
 	}
 
-	bool ParticleSimulation::Spawn(const Settings& settings, const ParticleSystemComponent& component, const StepContext& context, float birthTime)
+	bool ParticleSimulation::Spawn(const Settings& settings, const StepContext& context, float birthTime)
 	{
 		if (m_Count >= settings.MaxParticles)
 			return false;
@@ -531,14 +537,7 @@ namespace Melaphyre {
 		const float spinRandom = m_Random.NextFloat();
 		const float particleRandom = m_Random.NextFloat();
 
-		ParticleMath::ShapeSettings shape;
-		shape.Shape = component.Shape;
-		shape.EmitFrom = component.ShapeEmitFrom;
-		shape.Radius = SanitizeFloat(component.ShapeRadius, 1.0f, 0.0f, 100000.0f);
-		shape.Angle = glm::radians(SanitizeFloat(component.ShapeAngle, 25.0f, 0.0f, 90.0f));
-		shape.Arc = glm::radians(SanitizeFloat(component.ShapeArc, 360.0f, 0.0f, 360.0f));
-		shape.BoxSize = glm::max(SanitizeVector(component.ShapeBoxSize, 100000.0f), glm::vec3(0.0f));
-		ParticleMath::ShapeSample sample = ParticleMath::SampleShape(shape, shapeRandom);
+		const ParticleMath::ShapeSample sample = ParticleMath::SampleShape(settings.Shape, shapeRandom);
 		glm::vec3 direction = sample.Direction;
 		if (settings.ShapeRandomizeDirection > 0.0f)
 			direction = SafeNormalize(glm::mix(direction, ParticleMath::RandomUnitVector(directionU, directionV), settings.ShapeRandomizeDirection), direction);

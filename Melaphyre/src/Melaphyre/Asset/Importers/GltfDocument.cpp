@@ -27,7 +27,7 @@ namespace Melaphyre {
 		{
 			std::filesystem::path AllowedRoot;
 			std::filesystem::path MainPath;
-			std::vector<std::filesystem::path>* Dependencies = nullptr;
+			std::vector<ImportFileRecord>* Files = nullptr;
 			std::string Error;
 		};
 
@@ -48,10 +48,7 @@ namespace Melaphyre {
 				context.Error = fmt::format("'{}' is outside the project", path);
 				return cgltf_result_file_not_found;
 			}
-			if (filePath != context.MainPath)
-				context.Dependencies->push_back(filePath);
-
-			Result<ScopedBuffer> bytes = FileSystem::ReadBinary(filePath);
+			Result<ScopedBuffer> bytes = ImportContext::ReadRecorded(filePath, *context.Files);
 			if (bytes.IsError())
 			{
 				context.Error = bytes.GetError();
@@ -115,7 +112,7 @@ namespace Melaphyre {
 		ReadContext readContext;
 		readContext.AllowedRoot = document->m_AllowedRoot;
 		readContext.MainPath = document->m_Path;
-		readContext.Dependencies = &document->m_Dependencies;
+		readContext.Files = &document->m_Files;
 
 		cgltf_options options = {};
 		options.file.read = &ReadFile;
@@ -238,7 +235,7 @@ namespace Melaphyre {
 		return text;
 	}
 
-	Result<std::vector<uint8_t>> GltfDocument::ReadImage(const cgltf_texture& texture, std::vector<std::filesystem::path>& dependencies) const
+	Result<std::vector<uint8_t>> GltfDocument::ReadImage(const cgltf_texture& texture, std::vector<ImportFileRecord>& files) const
 	{
 		const cgltf_image* image = texture.image;
 		if (!image)
@@ -286,9 +283,7 @@ namespace Melaphyre {
 		const std::filesystem::path imagePath = (m_Path.parent_path() / relative).lexically_normal();
 		if (!IsInside(m_AllowedRoot, imagePath))
 			return Error("image '{}' is outside the project", decoded);
-		dependencies.push_back(imagePath);
-
-		Result<ScopedBuffer> bytes = FileSystem::ReadBinary(imagePath);
+		Result<ScopedBuffer> bytes = ImportContext::ReadRecorded(imagePath, files);
 		if (bytes.IsError())
 			return Error(bytes.GetError());
 		const std::span<const uint8_t> span = bytes->GetSpan();

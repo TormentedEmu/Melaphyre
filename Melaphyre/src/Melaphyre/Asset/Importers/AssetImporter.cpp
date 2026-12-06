@@ -12,6 +12,8 @@
 #include "Melaphyre/Asset/Importers/PrefabImporter.h"
 #include "Melaphyre/Asset/Importers/SceneImporter.h"
 #include "Melaphyre/Asset/Importers/TextureImporter.h"
+#include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Hash.h"
 
 namespace Melaphyre {
 
@@ -72,6 +74,41 @@ namespace Melaphyre {
 		if (ProjectDirectory.empty())
 			return true;
 		return AssetPath::MakeRelative(ProjectDirectory, path.lexically_normal()).has_value();
+	}
+
+	Result<ScopedBuffer> ImportContext::ReadFile(const std::filesystem::path& path)
+	{
+		const std::filesystem::path normal = path.lexically_normal();
+		if (!IsPathAllowed(normal))
+			return Error("'{}' is outside the project", FileSystem::ToUTF8(normal));
+		std::vector<ImportFileRecord> records;
+		Result<ScopedBuffer> bytes = ReadRecorded(normal, records);
+		if (bytes.IsError())
+			return Error(bytes.GetError());
+		RecordFile(records.front());
+		return bytes;
+	}
+
+	void ImportContext::RecordFile(const ImportFileRecord& record)
+	{
+		const bool known = std::any_of(FilesRead.begin(), FilesRead.end(), [&](const ImportFileRecord& file) { return file.Path == record.Path; });
+		if (!known)
+			FilesRead.push_back(record);
+		if (record.Path != SourcePath.lexically_normal() && std::find(Dependencies.begin(), Dependencies.end(), record.Path) == Dependencies.end())
+			Dependencies.push_back(record.Path);
+	}
+
+	Result<ScopedBuffer> ImportContext::ReadRecorded(const std::filesystem::path& path, std::vector<ImportFileRecord>& records)
+	{
+		Result<ScopedBuffer> bytes = FileSystem::ReadBinary(path);
+		if (bytes.IsError())
+			return Error(bytes.GetError());
+		ImportFileRecord record;
+		record.Path = path.lexically_normal();
+		record.Size = bytes->Size();
+		record.Hash = Hash::XXH3(bytes->GetSpan());
+		records.push_back(std::move(record));
+		return bytes;
 	}
 
 	const ImportSettingsSchema& AssetImporter::GetSettingsSchema() const

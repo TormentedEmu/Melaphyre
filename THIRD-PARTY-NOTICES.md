@@ -31,6 +31,7 @@ libraries and `Resources/` (fonts, HDRIs), so keep these notices with a game you
 | [MikkTSpace](https://github.com/mmikk/MikkTSpace) | Zlib-style | header of `Melaphyre/vendor/MikkTSpace/mikktspace.h` |
 | [fast_float](https://github.com/fastfloat/fast_float) | MIT, Apache-2.0 or BSL-1.0 (Melaphyre uses it under MIT) | `Melaphyre/vendor/fast_float/LICENSE-MIT` (and `LICENSE-APACHE`, `LICENSE-BOOST`) |
 | [ENet](https://github.com/lsalzman/enet) | MIT | `Melaphyre/vendor/enet/LICENSE` |
+| [xxHash](https://github.com/Cyan4973/xxHash) | BSD 2-Clause | `Melaphyre/vendor/xxhash/LICENSE` |
 | [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) (editor only) | Zlib | `Melaphyre/vendor/IconFontCppHeaders/licence.txt` |
 
 ## Fonts and images

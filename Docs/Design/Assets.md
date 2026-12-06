@@ -39,8 +39,8 @@ Goals
 
 Non-goals for 1.0 (each needs a `Docs/Roadmap.md` *Known gaps* entry if referenced by code):
 morph targets, KTX2/BasisU, WebP, Draco, meshopt decoding, EXR, CFF-outline
-fonts (§12.2), compressed GPU texture formats (BCn), an on-disk import-artifact cache
-(`Library/Artifacts`), asynchronous imports. glTF skins and animations: [`Animation.md`](Animation.md) §3.
+fonts (§12.2). glTF skins and animations: [`Animation.md`](Animation.md) §3. The import cache,
+background imports, texture compression, archives and FBX came later: [`AssetPipeline.md`](AssetPipeline.md).
 
 ---
 

@@ -425,6 +425,15 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   everything stb_truetype reads first), Lua
   scripts, scenes (`SceneAsset`, a reference loaded on demand), prefabs, and a `PluginAssembly`
   placeholder (registered by code as a memory asset until the plugin system owns it).
+- **Import cache** (`Asset/Cache`, [`Design/AssetPipeline.md`](Design/AssetPipeline.md) §2): importers
+  that opt in (`UsesImportCache`: textures, glTF, fonts, environment maps) keep their results in
+  `Library/ImportCache/<xx>/<key>.mpa`. The key is the XXH3-64 of a text naming the artifact format
+  version, platform, importer and version, handle, type, sub-asset key, normalized settings, the
+  sub-asset table and the source's size and hash; the artifact stores that text (exact match), the
+  files the import read with their hashes (`ImportContext::ReadFile` records them), its messages
+  (replayed on a hit) and the object (`AssetCodecs`). Artifacts are length-, checksum- and
+  structure-checked, deleted when damaged, trimmed least-recently-used above
+  `ImportCacheMaxBytes` (4 GiB); `asset.cache`/`asset.clearCache`.
 - `ModelInstantiator::Instantiate(scene, model, parent)` creates a root entity named after the
   model and one entity per node (transforms as in the file, `MeshRenderer` with the mesh and
   material sub-assets, `MaterialRemaps` applied, imported cameras never primary; skinned meshes get a

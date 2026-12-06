@@ -774,7 +774,10 @@ namespace Melaphyre {
 				return Error("'Texture{}{}' is not a texture key", index, variant);
 
 			const cgltf_texture& texture = data.textures[index];
-			Result<std::vector<uint8_t>> bytes = document.ReadImage(texture, context.Dependencies);
+			std::vector<ImportFileRecord> files;
+			Result<std::vector<uint8_t>> bytes = document.ReadImage(texture, files);
+			for (const ImportFileRecord& file : files)
+				context.RecordFile(file);
 			if (bytes.IsError())
 				return Error("texture {}: {}", index, bytes.GetError());
 			Result<DecodedImage> image = ImageDecoding::Decode(*bytes);
@@ -1318,7 +1321,8 @@ namespace Melaphyre {
 				if (context.Cache)
 					context.Cache->Store(key, document);
 			}
-			context.Dependencies.insert(context.Dependencies.end(), document->GetDependencies().begin(), document->GetDependencies().end());
+			for (const ImportFileRecord& file : document->GetFiles())
+				context.RecordFile(file);
 			return document;
 		}
 

@@ -67,7 +67,8 @@ target_link_libraries(Melaphyre
 		miniaudio
 		mikktspace
 		fast_float
-		enet)
+		enet
+		xxhash)
 
 # C# plugins (Plugins/DotNetHost.cpp): nethost finds the .NET runtime. MP_HAS_DOTNET is public so the
 # tests and applications know whether plugins can run.

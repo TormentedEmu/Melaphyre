@@ -4,6 +4,8 @@
 #include "Melaphyre/Asset/AssetHandleGenerator.h"
 #include "Melaphyre/Asset/AssetMetadata.h"
 #include "Melaphyre/Asset/AssetRegistry.h"
+#include "Melaphyre/Asset/Cache/ImportArtifactCache.h"
+#include "Melaphyre/Asset/Cache/ImportPipeline.h"
 #include "Melaphyre/Asset/Importers/AssetImporter.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Log.h"
@@ -79,6 +81,8 @@ namespace Melaphyre {
 		std::vector<AssetHandle> GetAllAssets(AssetType type = AssetType::None) const;
 		const AssetRegistry& GetRegistry() const { return m_Registry; }
 		const std::filesystem::path& GetProjectDirectory() const { return m_ProjectDirectory; }
+		// The import cache (Docs/Design/AssetPipeline.md §2), or nullptr when the manager has none.
+		ImportArtifactCache* GetArtifactCache() const { return m_ArtifactCache.get(); }
 
 		// Resolves a text reference: "Builtin/Cube", "Assets/Materials/Red.mat",
 		// "Assets/Models/Helmet.glb#Mesh0" (key) or "...#Mesh:Visor" (kind and name). A path that
@@ -135,7 +139,9 @@ namespace Melaphyre {
 		// Drops a loaded asset and sends AssetEvent::Removed.
 		void ForgetAsset(AssetHandle handle);
 		void Notify(AssetEvent event, AssetHandle handle);
-		void ClearImportCache() { m_ImportCache.Clear(); }
+		// Drops the per-frame scratch (parsed documents, remembered file hashes): files may have changed.
+		void ClearImportCache();
+		void SetArtifactCache(Ref<ImportArtifactCache> cache) { m_ArtifactCache = std::move(cache); }
 
 		AssetHandleGenerator& GetHandleGenerator() { return m_Handles; }
 		bool IsHandleInUse(AssetHandle handle) const;
@@ -160,6 +166,8 @@ namespace Melaphyre {
 		std::unordered_map<AssetHandle, Ref<Asset>> m_MemoryAssets;
 		AssetHandleGenerator m_Handles;
 		ImportCache m_ImportCache;
+		FileHashMemo m_FileHashes;
+		Ref<ImportArtifactCache> m_ArtifactCache; // the project's Library/ImportCache (editor only)
 		std::vector<std::pair<uint64_t, AssetEventCallback>> m_Listeners;
 		uint64_t m_NextListenerID = 1;
 		uint64_t m_Generation = 0;

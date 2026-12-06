@@ -34,6 +34,7 @@ fresh clone builds offline and reproducibly. Only the files the engine needs wer
 | [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) | master | `210b5a399a64` | Zlib | Font Awesome 6 code points for the editor |
 | [fast_float](https://github.com/fastfloat/fast_float) | v8.3.3 | `dbeabeeb3e67` | MIT OR Apache-2.0 OR BSL-1.0 | Floating-point text parsing with `from_chars` rules on every platform (macOS 13 has no floating-point `std::from_chars`) |
 | [ENet](https://github.com/lsalzman/enet) | 1.3.18 | `2662c0de09e3` | MIT | Reliable UDP transport of the networking module (`Platform/ENet`) |
+| [xxHash](https://github.com/Cyan4973/xxHash) | v0.8.4 | `c87183a77d67` | BSD-2-Clause | XXH3-64 content hashes and checksums of the asset pipeline (import cache keys, artifacts, archives) |
 
 Fonts and other data live outside `vendor/`:
 
@@ -72,6 +73,13 @@ Fonts and other data live outside `vendor/`:
   and `docs/`. The renderer backend is our own (NVRHI), not upstream's.
 - **ImGuizmo**: `ImGuizmo.cpp/.h` only.
 - **miniaudio**: `miniaudio.h`, `miniaudio.c`, and `extras/stb_vorbis.c`.
+
+- **xxHash**: `xxhash.h` and `LICENSE` of release v0.8.4 (GitHub's archive of the tag, SHA-256
+  `5738270935e7c3d38a79b3adf7c9692566ce7895a25f67de43ad52ab504acd32`, the checksum Homebrew's
+  `xxhash` formula publishes for it); nothing else (the CLI, tests, `xxhash.c`, `xxh3.h` and the x86
+  dispatcher are not vendored). `Implementation/XxhashImplementation.c` compiles the header once with
+  `XXH_IMPLEMENTATION`. Reviewed: no I/O, no global state; `malloc` only for the streaming state, which
+  the engine does not use.
 
 ## Build configuration
 

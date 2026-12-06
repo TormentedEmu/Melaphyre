@@ -272,6 +272,13 @@ add_library(FastFloat::fast_float ALIAS fast_float)
 target_include_directories(fast_float INTERFACE "${MP_VENDOR_DIR}/fast_float/include")
 mp_configure_vendor_target(fast_float)
 
+# --- xxHash: fast non-cryptographic hashes (XXH3) --------------------------------------------------
+# Content hashes and checksums of the asset pipeline (import cache keys, artifact and archive
+# checksums). The header only; Implementation/XxhashImplementation.c compiles it once.
+add_library(xxhash STATIC "${MP_VENDOR_DIR}/Implementation/XxhashImplementation.c")
+target_include_directories(xxhash PUBLIC "${MP_VENDOR_DIR}/xxhash")
+mp_configure_vendor_target(xxhash)
+
 # --- ENet: reliable UDP for the networking module ------------------------------------------------
 # Built here rather than through its own CMakeLists.txt, which probes the system with
 # check_function_exists at every configure. unix.c compiles to nothing on Windows and win32.c to

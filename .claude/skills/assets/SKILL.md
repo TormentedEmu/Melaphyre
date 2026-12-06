@@ -73,6 +73,23 @@ if (handle)
    and licenses to its `README.md`), malformed input returns errors, `Tests::DirectImport` runs an
    importer without a manager.
 
+## Import cache (`Library/ImportCache`)
+
+Design: `Docs/Design/AssetPipeline.md` §2. Code: `Asset/Cache/` (`ImportPipeline`, `ImportArtifactCache`,
+`ImportArtifact`, `AssetCodecs`).
+
+- An importer opts in with `UsesImportCache()`; it must read **every** file through
+  `context.ReadFile(path)` (or `ImportContext::ReadRecorded` + `context.RecordFile` for a document shared
+  through the per-frame `ImportCache`), so the artifact knows each file's hash. A file read any other way
+  makes the result uncacheable (safe, just slow).
+- Every type it produces needs a codec in `AssetCodecs` (write all fields; read with `BinaryReader`,
+  bound every count, range-check enums, validate the object). **Changing an encoding or what an importer
+  produces?** Bump `ImportArtifactFormat::FormatVersion` (codecs) or the importer's `GetVersion()`.
+- A hit replays the import's messages and dependencies, so tests behave the same with a warm cache. Tests
+  get the cache by default (`TestProject::CreateManager`); turn it off with
+  `EditorAssetManagerSpecification::UseImportCache = false` when a test must watch an importer run.
+- Commands: `asset.cache` (artifacts, bytes, limit, hits/misses/rejected), `asset.clearCache`.
+
 ## Gotchas
 
 - cgltf 1.15's `cgltf_accessor_unpack_floats` reads sparse values with the base view's stride and

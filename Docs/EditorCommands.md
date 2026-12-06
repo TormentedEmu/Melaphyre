@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 140 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 142 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -16,7 +16,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | Family | Commands |
 |---|---|
 | [animation](#animation) | `animation.addParameter`, `animation.addState`, `animation.addTransition`, `animation.createController`, `animation.getController`, `animation.getState`, `animation.play`, `animation.preview`, `animation.removeParameter`, `animation.removeState`, `animation.removeTransition`, `animation.setController`, `animation.setParameter` |
-| [asset](#asset) | `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.write` |
+| [asset](#asset) | `asset.cache`, `asset.clearCache`, `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.write` |
 | [build](#build) | `build.export`, `build.run` |
 | [component](#component) | `component.add`, `component.call`, `component.copy`, `component.get`, `component.list`, `component.remove`, `component.reset`, `component.set`, `component.setField` |
 | [editor](#editor) | `editor.batch`, `editor.commands`, `editor.describe`, `editor.history`, `editor.info`, `editor.notify`, `editor.openWindow`, `editor.quit`, `editor.redo`, `editor.screenshot`, `editor.select`, `editor.selection`, `editor.setLayout`, `editor.undo` |
@@ -553,6 +553,8 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
+| `asset.cache` | Reports the project's import cache (Library/ImportCache): artifacts, size, limit and this session's hits, misses and rejected artifacts. | readOnly, idempotent, requiresProject | any |
+| `asset.clearCache` | Deletes every artifact of the import cache; assets import from their files on their next load. Loaded assets stay loaded. | idempotent, requiresProject, nonTransactional | any |
 | `asset.create` | Creates a folder, scene, material, Lua script or prefab, optionally with contents. | undoable, requiresProject | editOnly |
 | `asset.delete` | Deletes files or folders (with their .meta files); undo brings them back with the same handles. | undoable, destructive, requiresProject | editOnly |
 | `asset.dependencies` | Lists what uses an asset: assets whose files read it and entities of the open scene that reference it. | readOnly, idempotent | any |
@@ -568,6 +570,89 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 | `asset.rename` | Renames a file or folder in place (the extension is kept when the new name has none); handles and references stay valid. | undoable, requiresProject | editOnly |
 | `asset.setImportSettings` | Changes an asset's import settings (merge patch, PascalCase names from asset.getImportSettings) and re-imports it. | undoable, idempotent, requiresProject | editOnly |
 | `asset.write` | Writes a text or binary file in the project (a Lua script, a JSON data file, ...), registering or re-importing it. | undoable, idempotent, requiresProject | editOnly |
+
+### asset.cache
+
+**Import cache.** Reports the project's import cache (Library/ImportCache): artifacts, size, limit and this session's hits, misses and rejected artifacts.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "directory": {
+      "type": "string",
+      "description": "Project-relative folder (Library/ImportCache)."
+    },
+    "artifacts": {
+      "type": "integer"
+    },
+    "bytes": {
+      "type": "integer"
+    },
+    "maxBytes": {
+      "type": "integer",
+      "description": "Above this size the least recently used artifacts are deleted."
+    },
+    "hits": {
+      "type": "integer",
+      "description": "Imports answered from the cache this session."
+    },
+    "misses": {
+      "type": "integer"
+    },
+    "writes": {
+      "type": "integer"
+    },
+    "rejected": {
+      "type": "integer",
+      "description": "Damaged artifacts found and deleted (the assets were imported again)."
+    },
+    "writeFailures": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "enabled"
+  ],
+  "additionalProperties": false
+}
+```
+
+### asset.clearCache
+
+**Clear the import cache.** Deletes every artifact of the import cache; assets import from their files on their next load. Loaded assets stay loaded.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deletedArtifacts": {
+      "type": "integer"
+    },
+    "deletedBytes": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "deletedArtifacts",
+    "deletedBytes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `Unsupported`, `IoError` (and `InvalidParams`).
 
 ### asset.create
 

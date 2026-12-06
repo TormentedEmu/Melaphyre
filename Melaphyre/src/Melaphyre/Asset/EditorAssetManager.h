@@ -25,6 +25,10 @@ namespace Melaphyre {
 		// PollFileChanges() before Update() to look for changes.
 		bool WatchFiles = true;
 		std::chrono::milliseconds PollInterval = std::chrono::milliseconds(500);
+		// Keep import results in Library/ImportCache (Docs/Design/AssetPipeline.md §2), trimmed to
+		// ImportCacheMaxBytes (least recently used first).
+		bool UseImportCache = true;
+		uint64_t ImportCacheMaxBytes = ImportArtifactCache::DefaultMaxBytes;
 	};
 
 	struct AssetScanResult

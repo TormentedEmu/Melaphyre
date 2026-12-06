@@ -667,6 +667,11 @@ changes.
 - **The UI harness display is 900 pixels high**: Inspector rows of a long component lie below it and ignore
   clicks. Scroll the panel first (move the mouse over it, `ImGui::GetIO().AddMouseWheelEvent`, a frame) and
   read the row's rectangle again (`ParticleInspectorTests.cpp`).
+- **A cache must hash the bytes its producer read, not the file afterwards**: hashing an import's
+  dependencies after the import lets a file rewritten during the import pair new hashes with old
+  content, and the stale artifact then hits forever. Importers read through `ImportContext::ReadFile`,
+  which hashes exactly the bytes it returns; results whose source hash differs from the key's are not
+  stored.
 - **A window's screen coordinates are not its back buffer's pixels on HiDPI displays**: `Input.mousePosition`
   and `Screen.width` are in screen coordinates. Anything laid out for the pointer (canvases) is laid out at
   that size and stretched over the viewport (`SceneRendererOptions::UIScreenSize`), never laid out at the

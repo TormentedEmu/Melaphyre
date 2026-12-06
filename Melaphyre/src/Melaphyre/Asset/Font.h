@@ -56,6 +56,8 @@ namespace Melaphyre {
 		float GetKerning(uint32_t left, uint32_t right) const;
 		const std::vector<FontGlyph>& GetGlyphs() const { return m_Glyphs; }
 		size_t GetKerningPairCount() const { return m_Kerning.size(); }
+		// Kerning by MakeKerningKey(left, right), em units.
+		const std::unordered_map<uint64_t, float>& GetKerningPairs() const { return m_Kerning; }
 
 		std::span<const uint8_t> GetAtlas() const { return m_Atlas; }
 		uint32_t GetAtlasSize() const { return m_AtlasSize; }

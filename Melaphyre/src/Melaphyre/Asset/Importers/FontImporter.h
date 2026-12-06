@@ -23,6 +23,8 @@ namespace Melaphyre {
 		AssetType GetAssetType() const override { return AssetType::Font; }
 		std::vector<std::string> GetExtensions() const override { return { ".ttf", ".ttc", ".otf" }; }
 		const ImportSettingsSchema& GetSettingsSchema() const override;
+		bool UsesImportCache() const override { return true; }
+		bool SupportsBackgroundImport() const override { return true; }
 		Result<Ref<Asset>> Import(ImportContext& context) const override;
 
 		// The import itself, from bytes (the built-in fonts use it too). Warnings (missing glyphs) are

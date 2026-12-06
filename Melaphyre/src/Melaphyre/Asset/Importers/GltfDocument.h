@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Melaphyre/Asset/AssetMetadata.h"
+#include "Melaphyre/Asset/Importers/AssetImporter.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Result.h"
 
@@ -47,15 +48,16 @@ namespace Melaphyre {
 
 		const cgltf_data& GetData() const { return *m_Data; }
 		const std::filesystem::path& GetPath() const { return m_Path; }
-		const std::vector<std::filesystem::path>& GetDependencies() const { return m_Dependencies; }
+		// Every file the document read (the glTF file itself and its external buffers), with hashes.
+		const std::vector<ImportFileRecord>& GetFiles() const { return m_Files; }
 
 		// A glTF name with its JSON escapes decoded (cgltf keeps the raw token text); empty for null.
 		static std::string DecodeName(const char* name);
 
 		// The image bytes of a texture: from a buffer view, a base64 data URI or a relative file
-		// (percent- and JSON-decoded, never outside the allowed root). External files are added to
-		// `dependencies`.
-		Result<std::vector<uint8_t>> ReadImage(const cgltf_texture& texture, std::vector<std::filesystem::path>& dependencies) const;
+		// (percent- and JSON-decoded, never outside the allowed root). External files read are added to
+		// `files`.
+		Result<std::vector<uint8_t>> ReadImage(const cgltf_texture& texture, std::vector<ImportFileRecord>& files) const;
 
 		// The sub-asset table of the file's current structure (Docs/Design/Assets.md §6): one Mesh<i>
 		// per mesh, Material<i> per material, Texture<t> per texture in the colour space of its first
@@ -87,7 +89,7 @@ namespace Melaphyre {
 		cgltf_data* m_Data = nullptr;
 		std::filesystem::path m_Path;
 		std::filesystem::path m_AllowedRoot;
-		std::vector<std::filesystem::path> m_Dependencies;
+		std::vector<ImportFileRecord> m_Files;
 		std::vector<bool> m_TextureSrgb;
 		std::vector<bool> m_TextureUsedBothWays;
 		std::vector<const cgltf_node*> m_RootNodes;

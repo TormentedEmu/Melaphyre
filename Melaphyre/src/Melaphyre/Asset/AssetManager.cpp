@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/Cache/ImportPipeline.h"
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 
@@ -333,7 +334,13 @@ namespace Melaphyre {
 
 	void AssetManagerBase::Update()
 	{
+		ClearImportCache();
+	}
+
+	void AssetManagerBase::ClearImportCache()
+	{
 		m_ImportCache.Clear();
+		m_FileHashes.Clear();
 	}
 
 	Result<Ref<Asset>> AssetManagerBase::ImportAssetObject(AssetHandle handle)
@@ -355,7 +362,7 @@ namespace Melaphyre {
 			return Error("'{}': no importer is registered for {} assets", label, AssetTypeToString(record.Type));
 
 		ImportContext context = MakeImportContext(record, *importer, key);
-		Result<Ref<Asset>> result = importer->RunImport(context);
+		Result<Ref<Asset>> result = ImportPipeline::Run(*importer, context, expectedType, m_ArtifactCache.get(), m_FileHashes);
 		LogImportMessages(context);
 		OnImported(record, context);
 

@@ -13,6 +13,7 @@ namespace Melaphyre {
 	namespace {
 
 		constexpr std::string_view CacheFileName = "AssetDatabase.yaml";
+		constexpr std::string_view ImportCacheFolderName = "ImportCache";
 
 		uint64_t HashText(std::string_view text)
 		{
@@ -46,6 +47,8 @@ namespace Melaphyre {
 	{
 		Result<std::string> prefix = AssetPath::Normalize(AssetPath::ToGenericUTF8(specification.AssetDirectory));
 		m_AssetPrefix = (prefix ? *prefix : std::string("Assets")) + "/";
+		if (specification.UseImportCache)
+			SetArtifactCache(CreateRef<ImportArtifactCache>(m_ProjectDirectory / "Library" / ImportCacheFolderName, specification.ImportCacheMaxBytes));
 	}
 
 	EditorAssetManager::~EditorAssetManager()
@@ -279,6 +282,11 @@ namespace Melaphyre {
 		}
 
 		SaveCache();
+		if (ImportArtifactCache* artifacts = GetArtifactCache())
+		{
+			artifacts->Measure();
+			artifacts->TrimIfNeeded();
+		}
 		m_Watcher.Reset();
 		if (m_Specification.WatchFiles && !m_Watcher.IsRunning())
 			m_Watcher.Start(m_Specification.PollInterval);
@@ -293,9 +301,15 @@ namespace Melaphyre {
 
 		std::vector<FileChange> changes = m_Watcher.TakeChanges();
 		if (!changes.empty())
+		{
+			// Hashes and documents remembered earlier this frame may describe the old files.
+			ClearImportCache();
 			ProcessChanges(changes);
+		}
 		if (m_CacheDirty)
 			SaveCache();
+		if (ImportArtifactCache* artifacts = GetArtifactCache())
+			artifacts->TrimIfNeeded();
 		AssetManagerBase::Update();
 	}
 
@@ -898,6 +912,8 @@ namespace Melaphyre {
 		const AssetImporter* importer = AssetImporterRegistry::FindForFile(record.Path, record.Type);
 		if (!importer)
 			return;
+		// The file was just written: nothing remembered about it this frame holds.
+		ClearImportCache();
 
 		if (refreshSubAssets && importer->HasSubAssets())
 		{

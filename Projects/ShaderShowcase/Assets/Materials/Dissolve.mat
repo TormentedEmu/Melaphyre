@@ -1,0 +1,12 @@
+FileVersion: 2
+Material:
+  Shader: Assets/Shaders/Dissolve.hlsl
+  BaseColor: [0.75, 0.78, 0.82, 1]
+  Metallic: 0.8
+  Roughness: 0.3
+  AlphaMode: Mask
+  AlphaCutoff: 0
+  DoubleSided: true
+  Parameters:
+    EdgeColor: [1, 0.4, 0.05, 1]
+    Progress: 0.45

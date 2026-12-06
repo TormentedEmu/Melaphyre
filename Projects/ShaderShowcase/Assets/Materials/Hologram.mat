@@ -1,0 +1,8 @@
+FileVersion: 2
+Material:
+  ShadingModel: Unlit
+  Shader: Assets/Shaders/Hologram.hlsl
+  AlphaMode: Blend
+  DoubleSided: true
+  Parameters:
+    GlowColor: [0.25, 0.85, 1, 1]

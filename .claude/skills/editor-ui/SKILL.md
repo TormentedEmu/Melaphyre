@@ -63,6 +63,10 @@ step, enum names, asset filter, flags) and returns a `FieldEdit { Pointer, Value
 `lua.setProperty` or `material.set`. For a new value type: add a `Draw<Type>` branch in `DrawValue`, use
 `MixedScope` for multi-selection, `TrackSession()` after continuous widgets, and test it through the
 harness (see the float drag case). Prefer reflection metadata over per-component code.
+A widget too wide for the value column can take a row of its own across both columns
+(`Widgets::BeginFullRow` / `EndFullRow`, only for the row's own value: vectors do it when their numbers
+would be cut, `InspectorModel::GetVectorFieldLayout`); check values like -1234.567 at the default
+Inspector width.
 
 ## Add a shortcut or menu item
 

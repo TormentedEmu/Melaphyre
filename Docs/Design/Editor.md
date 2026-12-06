@@ -1049,7 +1049,7 @@ transform).
 | Bool | `Checkbox` | MixedValue shows the indeterminate state **[V]** (1.93.0) |
 | Int | `DragScalar(S64)`; `SliderScalar` when `Min` and `Max` are both set | `ImGuiSliderFlags_AlwaysClamp` with Min/Max |
 | Float | `DragFloat`, speed = `Step` or `max(abs(v) * 0.01, 0.01)` | format `%.3f`, `AlwaysClamp` |
-| Vec2/3/4 | per-component `DragFloat` with coloured X/Y/Z/W labels (`AxisX/Y/Z`) | per-axis MixedValue and `setField` pointer |
+| Vec2/3/4 | per-component `DragFloat` with coloured X/Y/Z/W labels (`AxisX/Y/Z`); when the value column cannot give each number the width of `-1234.567` (the default Inspector width, three numbers), they move to a line of their own under the label, across both columns (`InspectorModel::GetVectorFieldLayout`, `Widgets::BeginFullRow`), like Unity's narrow Inspector | per-axis MixedValue and `setField` pointer |
 | Quat | Euler degrees, per component | continuity via Euler hints (§13.2.1) |
 | Color3/Color4 | `ColorEdit3/4` with `ImGuiColorEditFlags_Float`; `HDR` when the field metadata says so | one merge session per picker popup |
 | Enum | `BeginCombo` over `EnumNames` | |

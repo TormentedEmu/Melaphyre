@@ -102,6 +102,25 @@ namespace Melaphyre {
 		return static_cast<float>(std::min(std::max(*bound, -static_cast<double>(FLT_MAX)), static_cast<double>(FLT_MAX)));
 	}
 
+	VectorFieldLayout InspectorModel::GetVectorFieldLayout(int components, float valueWidth, float lineWidth, const VectorFieldMetrics& metrics)
+	{
+		const float count = static_cast<float>(std::max(components, 1));
+		const auto fieldWidth = [&metrics, count](float width) {
+			return (width - metrics.AxisLabelWidth * count - metrics.Spacing * (count - 1.0f)) / count;
+		};
+		VectorFieldLayout layout;
+		layout.FieldWidth = fieldWidth(valueWidth);
+		// A line of its own only helps when it is wider than the value column.
+		if (layout.FieldWidth < metrics.NumberWidth && lineWidth > valueWidth)
+		{
+			layout.OwnLine = true;
+			layout.FieldWidth = fieldWidth(lineWidth);
+		}
+		// The minimum first: std::max keeps it when the width is NaN.
+		layout.FieldWidth = std::max(metrics.MinFieldWidth, layout.FieldWidth);
+		return layout;
+	}
+
 	std::optional<Json> InspectorModel::ApplyPointerEdit(const Json& whole, std::string_view pointer, const Json& value)
 	{
 		if (pointer.empty())

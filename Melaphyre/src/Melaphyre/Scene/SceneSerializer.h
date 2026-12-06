@@ -28,11 +28,13 @@ namespace Melaphyre {
 	// registry. Output is stable: saving, loading and saving again produces identical text.
 	//
 	// Loading never modifies an existing scene: a new scene is returned, or an error that names the
-	// entity, component and field at fault. Unknown components and fields are warnings.
+	// entity, component and field at fault. Unknown components and fields are warnings. Files end with
+	// an EntityCount (FileVersion 2), so a file cut short is an error rather than a smaller scene;
+	// FileVersion 1 files have none and load unchecked (the file loaders note that once per file).
 	class SceneSerializer
 	{
 	public:
-		static constexpr int CurrentFileVersion = 1;
+		static constexpr int CurrentFileVersion = 2;
 
 		static std::string Serialize(const Scene& scene);
 		static Result<void> SaveToFile(const Scene& scene, const std::filesystem::path& path);

@@ -278,7 +278,8 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
   so `Scene.cpp` never changes when a subsystem is added.
 - Serialization (`SceneSerializer`): YAML, fully reflection-driven, stable key order,
   entities written in hierarchy order. Unknown components/fields produce warnings, never
-  failures. Versioned (`FileVersion: 1`) with an upgrade hook.
+  failures. Versioned (`FileVersion: 2`, which ends with an `EntityCount` so a file cut short is an
+  error; version 1 files have none and still load) with an upgrade hook.
 - Prefabs (`Prefab` asset): a serialized entity subtree. `Scene::Instantiate(prefab,
   position, rotation, parent)` creates new UUIDs and **remaps every Entity-typed field inside
   the subtree** to the new copies. Instances carry `PrefabInstanceComponent { Prefab,
@@ -1010,11 +1011,12 @@ the tests share it; the UI only runs in the windowed editor.
 ## 5. File formats
 
 All text formats are YAML (UTF-8, LF, two-space indent), with PascalCase keys and a
-`FileVersion`. Examples:
+`FileVersion`. Loaders read every older version and refuse newer ones with a message naming the
+file; writers always write the current version, so saving upgrades a file. Examples:
 
 ```yaml
 # Assets/Scenes/Main.scene
-FileVersion: 1
+FileVersion: 2
 Scene: Main
 Entities:
   - Entity: 1795385630925148461
@@ -1032,10 +1034,19 @@ Entities:
     Script:
       Scripts:
         - { Script: !asset Assets/Scripts/Spin.lua, Enabled: true, Properties: { speed: 90 } }
+EntityCount: 2
 ```
 
 Values without a schema (script entries and their properties) mark references with tags: `!entity <id>`,
 `!asset <handle>`, or `!asset <reference text>` in hand-written files.
+
+Scene and prefab files (`.prefab`: `Prefab: <root name>` instead of `Scene:`, exactly one root
+entity) end with `EntityCount`, the number of entries in `Entities`, written last. A file cut short at
+any line has none, or a wrong one when cut inside the number: loading it fails with an error that names
+the file, instead of loading the entities that were left as a smaller scene. `FileVersion: 2` requires
+it. Version 1 files (written before it existed, or by hand with `FileVersion: 1`) need none: they load
+unchecked, the file loaders say so once per file and run, and saving writes version 2. A version 1 file
+that has an `EntityCount` is checked as well.
 
 ```yaml
 # Assets/Materials/Wood.mat

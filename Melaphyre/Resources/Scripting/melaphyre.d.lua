@@ -1648,19 +1648,19 @@ local NetworkIdentity = {}
 ---@return boolean
 function NetworkIdentity:IsOwner() end
 
----Clients: sends a message to this entity's scripts on the server (OnNetworkMessage). Only the owner may; Reliable defaults to true.
+---Clients: sends a message to this entity's scripts on the server (OnNetworkEntityMessage). Only the owner may; Reliable defaults to true.
 ---@param Name string
 ---@param Data any
 ---@param Reliable boolean
 function NetworkIdentity:SendToServer(Name, Data, Reliable) end
 
----Servers: sends a message to this entity's scripts on every client (a host's own client too).
+---Servers: sends a message to this entity's scripts on every client, a host's own client too (OnNetworkEntityMessage).
 ---@param Name string
 ---@param Data any
 ---@param Reliable boolean
 function NetworkIdentity:SendToClients(Name, Data, Reliable) end
 
----Servers: sends a message to this entity's scripts on its owner.
+---Servers: sends a message to this entity's scripts on its owner (OnNetworkEntityMessage).
 ---@param Name string
 ---@param Data any
 ---@param Reliable boolean
@@ -1984,7 +1984,7 @@ function Audio.PlayClipAtPoint(clip, position, volume) end
 ---@param volume? number
 function Audio.PlayOneShot(clip, volume) end
 
----Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason) and OnNetworkMessage(peer, name, data); entity messages and ownership are NetworkIdentity methods.
+---Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason), OnNetworkMessage(peer, name, data) for scene-wide messages (from any peer) and OnNetworkEntityMessage(peer, name, data) for their entity's messages (on the server only from its owner); entity messages and ownership are NetworkIdentity methods.
 ---@class NetworkNamespace
 ---@field state string "Offline", "Connecting", "Client", "Server" or "Host". (read-only)
 ---@field isServer boolean Whether this side is a server (or a host). (read-only)

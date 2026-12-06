@@ -86,7 +86,10 @@ namespace Melaphyre {
 			LuaValue::Push(L, data);
 			return 3;
 		};
-		Deliver(m_Scripts, "OnNetworkMessage", push, target);
+		if (target == entt::entity(entt::null))
+			Deliver(m_Scripts, "OnNetworkMessage", push, target);
+		else
+			Deliver(m_Scripts, "OnNetworkEntityMessage", push, target);
 	}
 
 }

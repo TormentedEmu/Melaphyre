@@ -180,8 +180,8 @@ network.status {}                               // state, port, peers with rtt/l
 network.disconnect {}                           // or play.stop
 ```
 
-Sessions belong to the play scene (the `networking` skill). Use `127.0.0.1` in tests and on this
-machine: `0.0.0.0` accepts other machines and may raise a firewall prompt. `play.wait` runs frames back
+Sessions belong to the play scene (the `networking` skill). The default address (`Network.BindAddress`,
+127.0.0.1) keeps them to this machine; `0.0.0.0` accepts other machines and may raise a firewall prompt. `play.wait` runs frames back
 to back, so seconds of game time pass while the client process starts: bound such waits generously (the
 handshake deadline and rate limits run on real time, so they are not hit early). A paused Play mode
 keeps the session: the editor answers the peers between commands, and what they send waits for the

@@ -46,7 +46,8 @@ function Player:OnTriggerExit(other) end
 function Player:OnClick() end                       -- UI events of the entity's element (see Game UI)
 function Player:OnPeerConnected(peer) end           -- network events (see Multiplayer)
 function Player:OnPeerDisconnected(peer, reason) end
-function Player:OnNetworkMessage(peer, name, data) end
+function Player:OnNetworkMessage(peer, name, data) end        -- scene-wide: from any peer
+function Player:OnNetworkEntityMessage(peer, name, data) end  -- for this entity: on the server, only from its owner
 
 return Player
 ```
@@ -356,12 +357,15 @@ end
 function Player:OnFixedUpdate(dt)                -- the local player sends its input
 	local identity = self.entity:GetComponent("NetworkIdentity")
 	if Network.isClient and identity:IsOwner() then
-		identity:SendToServer("Input", Vec2(Input.GetAxis("Horizontal"), Input.GetAxis("Vertical")), false)
+		identity:SendToServer("Input", { x = Input.GetAxis("Horizontal"), y = Input.GetAxis("Vertical") }, false)
 	end
 end
 
-function Player:OnNetworkMessage(peer, name, data) -- on the server: only from the entity's owner
-	if name == "Input" then self.input = data end
+function Player:OnNetworkEntityMessage(peer, name, data) -- on the server: only from the entity's owner
+	-- Still check what it sent: a client may send anything.
+	if name == "Input" and type(data) == "table" and type(data.x) == "number" and type(data.y) == "number" then
+		self.input = Vec2(Mathf.Clamp(data.x, -1, 1), Mathf.Clamp(data.y, -1, 1))
+	end
 end
 ```
 
@@ -369,7 +373,10 @@ end
   implements them (clients hear about peer 0, the server: connected once the server sent its world, or
   the reason a connection ended, such as `"ServerShutdown"`, `"Timeout"`, `"ConnectFailed"`,
   `"GameMismatch"`). `OnNetworkMessage(peer, name, data)` reaches every behaviour for `Network.Send` and
-  `Network.Broadcast`, and only the entity's behaviours for `NetworkIdentity` messages.
+  `Network.Broadcast`: any client may send those, so check `peer` before acting on one. `NetworkIdentity`
+  messages reach only the entity's behaviours, as `OnNetworkEntityMessage(peer, name, data)`; on the
+  server only its owner's get there (others are dropped and counted as `rejected`), so a scene-wide
+  message can never pass for an owner's. Check the data either way: a client may send anything.
 - Messages carry `nil`, booleans, numbers, strings, vectors, colors, assets, networked entities (they
   arrive as the receiver's own copy) and tables of them, at most `Network.MaxMessageSize` bytes; a
   value that cannot be sent raises at the call. Send at most once per fixed step: more than
@@ -1285,9 +1292,9 @@ Makes the entity networked: the server spawns it on clients (or binds it when th
 | `destroyWithOwner` | property | `boolean` | The server destroys it when its owner disconnects (else the server takes it over). |
 | `replicateActive` | property | `boolean` | Snapshots carry its active state. |
 | `IsOwner` | method | `NetworkIdentity:IsOwner(): boolean` | Whether this side owns the networked entity (its owner is the local peer; a server owns what no client does). |
-| `SendToServer` | method | `NetworkIdentity:SendToServer(Name: string, Data: any, Reliable: boolean)` | Clients: sends a message to this entity's scripts on the server (OnNetworkMessage). Only the owner may; Reliable defaults to true. |
-| `SendToClients` | method | `NetworkIdentity:SendToClients(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on every client (a host's own client too). |
-| `SendToOwner` | method | `NetworkIdentity:SendToOwner(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on its owner. |
+| `SendToServer` | method | `NetworkIdentity:SendToServer(Name: string, Data: any, Reliable: boolean)` | Clients: sends a message to this entity's scripts on the server (OnNetworkEntityMessage). Only the owner may; Reliable defaults to true. |
+| `SendToClients` | method | `NetworkIdentity:SendToClients(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on every client, a host's own client too (OnNetworkEntityMessage). |
+| `SendToOwner` | method | `NetworkIdentity:SendToOwner(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on its owner (OnNetworkEntityMessage). |
 | `SetOwner` | method | `NetworkIdentity:SetOwner(Peer: integer)` | Servers: gives the entity to a peer (0 = the server); every client learns it. |
 
 ### NetworkTransform (component)
@@ -1456,7 +1463,7 @@ Sounds owned by the running scene and the master volume. Sounds that follow an e
 
 ### Network (namespace)
 
-Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason) and OnNetworkMessage(peer, name, data); entity messages and ownership are NetworkIdentity methods.
+Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason), OnNetworkMessage(peer, name, data) for scene-wide messages (from any peer) and OnNetworkEntityMessage(peer, name, data) for their entity's messages (on the server only from its owner); entity messages and ownership are NetworkIdentity methods.
 
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|

@@ -63,7 +63,8 @@ namespace Melaphyre
 
 		/// <summary>
 		/// A message arrived: from a client (servers) or from the server (peer 0). <paramref name="target"/> is
-		/// the entity it was sent to (NetworkIdentity messages), or null for a scene-wide message.
+		/// the entity it was sent to (NetworkIdentity messages: on a server, only from the entity's owner), or
+		/// null for a scene-wide message, which any peer may send: check <paramref name="peer"/> before trusting it.
 		/// </summary>
 		public virtual void OnNetworkMessage(uint peer, string name, JsonElement data, Entity? target)
 		{

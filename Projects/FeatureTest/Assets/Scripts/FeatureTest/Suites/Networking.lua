@@ -76,8 +76,10 @@ describe("Networking", function()
 		identity:SendToClients("Pushed")
 		identity:SendToOwner("Yours")
 		Coroutine.WaitForFrames(1)
-		expect(#crateEvents.messages):toBe(3)
-		expect(crateEvents.messages[1].data):toBeNear(Vec3(1, 0, 0), 1e-6)
+		-- Entity messages reach the entity's behaviours as OnNetworkEntityMessage, never OnNetworkMessage.
+		expect(#crateEvents.entityMessages):toBe(3)
+		expect(#crateEvents.messages):toBe(0)
+		expect(crateEvents.entityMessages[1].data):toBeNear(Vec3(1, 0, 0), 1e-6)
 		expect(#events.messages):toBe(2)
 		identity:SetOwner(0)
 		identity.destroyWithOwner = false

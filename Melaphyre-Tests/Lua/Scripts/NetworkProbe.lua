@@ -5,6 +5,7 @@ function NetworkProbe:OnCreate()
 	self.connected = {}
 	self.disconnected = {}
 	self.messages = {}
+	self.entityMessages = {}
 end
 
 function NetworkProbe:OnPeerConnected(peer)
@@ -19,10 +20,14 @@ function NetworkProbe:OnNetworkMessage(peer, name, data)
 	table.insert(self.messages, { peer = peer, name = name, data = data })
 end
 
--- The names of the messages received, in order.
-function NetworkProbe:Names()
+function NetworkProbe:OnNetworkEntityMessage(peer, name, data)
+	table.insert(self.entityMessages, { peer = peer, name = name, data = data })
+end
+
+-- The names of the scene-wide messages received (or of the entity's: entity = true), in order.
+function NetworkProbe:Names(entity)
 	local names = {}
-	for _, message in ipairs(self.messages) do
+	for _, message in ipairs(entity and self.entityMessages or self.messages) do
 		table.insert(names, message.name)
 	end
 	return names

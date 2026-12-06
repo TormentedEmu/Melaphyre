@@ -7,7 +7,7 @@ clients all run the same project.
 
 ## Play
 
-On one machine (the project's **Network ▸ Bind Address** is 127.0.0.1, so nothing leaves it):
+On one machine (the project's **Network ▸ Bind Address** is 127.0.0.1, the default, so nothing leaves it):
 
 ```sh
 B=build/windows-msvc/bin/Debug
@@ -41,8 +41,10 @@ and join with `--connect <server address>`. There is no encryption or login: pla
   point to the first player within reach, destroys the coin (which despawns it everywhere) and sends the
   scores to every client with `Network.Broadcast("Scores", ...)`.
 - `Assets/Scripts/Player.lua`: the owner sends its input to the server (`NetworkIdentity:SendToServer`,
-  unreliable, when it changes and every few fixed steps while held); the server checks the values, moves
-  the player and the `NetworkTransform` shows the move on the clients, interpolated about 0.1 s behind.
+  unreliable, when it changes and every few fixed steps while held). The server reads it in the player's
+  `OnNetworkEntityMessage`, which only the owner's messages reach (a scene-wide `Network.Send` from another
+  client arrives as `OnNetworkMessage` and moves nobody), checks the values, moves the player, and the
+  `NetworkTransform` shows the move on the clients, interpolated about 0.1 s behind.
   Clients never move players themselves: the server decides.
 - `Assets/Scripts/Coin.lua`: the coin has a `NetworkIdentity` but no `NetworkTransform`: the spawn
   message places it and every side spins it on its own.

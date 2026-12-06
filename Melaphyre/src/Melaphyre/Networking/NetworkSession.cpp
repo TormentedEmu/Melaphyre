@@ -2,6 +2,7 @@
 #include "NetworkSession.h"
 
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Networking/NetworkIds.h"
 
 #include <algorithm>
 #include <set>
@@ -168,6 +169,8 @@ namespace Melaphyre {
 		m_PeerConnections.clear();
 		m_NextPeerId = 1;
 		m_LocalEvents.clear();
+		m_LastUpdate.reset();
+		m_BurstSeconds = 1.0;
 		m_Server = RemotePeer();
 		m_Welcomed = false;
 		m_Ready = false;
@@ -451,6 +454,11 @@ namespace Melaphyre {
 	{
 		std::vector<NetworkSessionEvent> events = std::move(m_LocalEvents);
 		m_LocalEvents.clear();
+		// What arrived during a stall (a paused editor answering with KeepAlive, a slow frame) is handled now
+		// in one go: a client sending steadily must not look like a flood, so the burst it may send covers
+		// the whole time since the last update. Over any longer span the rate stays MaxMessagesPerSecond.
+		m_BurstSeconds = m_LastUpdate ? std::max(1.0, now - *m_LastUpdate) : 1.0;
+		m_LastUpdate = now;
 		for (size_t handled = 0; handled < MaxEventsPerUpdate && !IsOffline(); handled++)
 		{
 			std::optional<TransportEvent> event = m_Transport->Poll(handled == 0 ? waitMilliseconds : 0);
@@ -562,9 +570,9 @@ namespace Melaphyre {
 			{
 				if (peer.State != PeerState::Connected)
 					return ReportMalformed(peer, "a message before its handshake completed", events);
-				// One second of burst, refilled at MaxMessagesPerSecond.
+				// A second of burst (or the stall just handled), refilled at MaxMessagesPerSecond.
 				const double rate = static_cast<double>(m_Settings.MaxMessagesPerSecond);
-				peer.Tokens = std::min(rate, peer.Tokens + std::max(0.0, now - peer.LastRefill) * rate);
+				peer.Tokens = std::min(rate * m_BurstSeconds, peer.Tokens + std::max(0.0, now - peer.LastRefill) * rate);
 				peer.LastRefill = now;
 				if (peer.Tokens < 1.0)
 				{
@@ -604,7 +612,15 @@ namespace Melaphyre {
 			MP_CORE_WARN("Network: refused {}: the server is full ({} clients)", address, m_Settings.MaxClients);
 			return DropPeer(peer, NetworkDisconnectReason::ServerFull, events);
 		}
-		peer.Id = m_NextPeerId++;
+		// Never 0 (the server: a client with that ID would pass for it) nor a peer that is still here, even
+		// after billions of handshakes wrapped the counter around.
+		const std::optional<NetworkPeerId> id = AllocateNetworkId(m_NextPeerId, m_PeerConnections.size(), [this](NetworkPeerId candidate) { return m_PeerConnections.contains(candidate); });
+		if (!id)
+		{
+			MP_CORE_WARN("Network: refused {}: no peer ID is free", address);
+			return DropPeer(peer, NetworkDisconnectReason::ServerFull, events);
+		}
+		peer.Id = *id;
 		peer.State = PeerState::Joining;
 		m_PeerConnections[peer.Id] = peer.Connection;
 		WelcomeMessage welcome;

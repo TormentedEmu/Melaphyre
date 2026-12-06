@@ -111,9 +111,9 @@ namespace Melaphyre {
 		{
 			const std::vector<MethodParameter> message = { { "Name", ValueType::String }, { "Data", ValueType::None }, { "Reliable", ValueType::Bool } };
 			info.Methods.push_back(MakeMethod("IsOwner", "Whether this side owns the networked entity (its owner is the local peer; a server owns what no client does).", {}, ValueType::Bool, InvokeIsOwner));
-			info.Methods.push_back(MakeMethod("SendToServer", "Clients: sends a message to this entity's scripts on the server (OnNetworkMessage). Only the owner may; Reliable defaults to true.", message, ValueType::None, InvokeSendToServer));
-			info.Methods.push_back(MakeMethod("SendToClients", "Servers: sends a message to this entity's scripts on every client (a host's own client too).", message, ValueType::None, InvokeSendToClients));
-			info.Methods.push_back(MakeMethod("SendToOwner", "Servers: sends a message to this entity's scripts on its owner.", message, ValueType::None, InvokeSendToOwner));
+			info.Methods.push_back(MakeMethod("SendToServer", "Clients: sends a message to this entity's scripts on the server (OnNetworkEntityMessage). Only the owner may; Reliable defaults to true.", message, ValueType::None, InvokeSendToServer));
+			info.Methods.push_back(MakeMethod("SendToClients", "Servers: sends a message to this entity's scripts on every client, a host's own client too (OnNetworkEntityMessage).", message, ValueType::None, InvokeSendToClients));
+			info.Methods.push_back(MakeMethod("SendToOwner", "Servers: sends a message to this entity's scripts on its owner (OnNetworkEntityMessage).", message, ValueType::None, InvokeSendToOwner));
 			info.Methods.push_back(MakeMethod("SetOwner", "Servers: gives the entity to a peer (0 = the server); every client learns it.", { { "Peer", ValueType::Int } }, ValueType::None, InvokeSetOwner));
 		}
 

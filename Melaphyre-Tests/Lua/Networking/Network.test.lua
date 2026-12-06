@@ -70,7 +70,7 @@ describe("Network", function()
 		expect(events.messages[2].data):toBeNear(Vec3(1, 2, 3), 1e-6)
 
 		-- Spawned entities: the host's own client owns what it is given, and entity messages reach only
-		-- that entity's behaviours.
+		-- that entity's behaviours, as OnNetworkEntityMessage.
 		local player = Network.Spawn(MakeNetworkPrefab(), Vec3(4, 0, 0), Quat.Euler(0, 90, 0), 0)
 		local playerEvents = player:AddScript("Assets/Scripts/NetworkProbe.lua")
 		local identity = player:GetComponent("NetworkIdentity")
@@ -82,13 +82,22 @@ describe("Network", function()
 		identity:SendToClients("Jumped")
 		identity:SendToOwner("Yours", nil, false)
 		Test.StepFrames(1)
-		expect(playerEvents:Names()):toEqual({ "Jump", "Jumped", "Yours" })
-		expect(playerEvents.messages[1].data.height):toBe(2)
+		expect(playerEvents:Names(true)):toEqual({ "Jump", "Jumped", "Yours" })
+		expect(playerEvents.entityMessages[1].data.height):toBe(2)
+		expect(playerEvents.entityMessages[1].peer):toBe(0)
+		expect(#playerEvents.messages):toBe(0)
 		expect(events:Names()):toEqual({ "Hello", "Position" })
+		expect(#events.entityMessages):toBe(0)
+		-- A scene-wide message with an entity message's name never reaches OnNetworkEntityMessage: any peer
+		-- may send it, so it cannot pass for one the server checked against the owner.
+		Network.Send(0, "Jump", { height = 9 })
+		Test.StepFrames(1)
+		expect(playerEvents:Names(true)):toEqual({ "Jump", "Jumped", "Yours" })
+		expect(playerEvents:Names()):toEqual({ "Jump" })
 		-- An entity travels as itself.
 		Network.Send(0, "Who", player)
 		Test.StepFrames(1)
-		expect(events.messages[3].data):toBe(player)
+		expect(events.messages[4].data):toBe(player)
 
 		identity:SetOwner(0)
 		expect(function() identity:SetOwner(9) end):toFail("not connected")

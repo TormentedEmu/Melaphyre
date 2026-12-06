@@ -8,6 +8,7 @@
 #include "Melaphyre/Networking/NetworkInterpolation.h"
 #include "Melaphyre/Networking/NetworkProtocol.h"
 #include "Melaphyre/Networking/NetworkSession.h"
+#include "Melaphyre/Networking/NetworkTransport.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Value.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -34,7 +35,9 @@ namespace Melaphyre {
 	class Scene;
 
 	// Receives a running scene's network events (the scripting and plugin modules' bridges). Called on the
-	// main thread during the network system's frame start, in arrival order.
+	// main thread during the network system's frame start, in arrival order. On a server, a client's
+	// OnPeerConnected comes only once it joined for good, and OnPeerDisconnected only for a client that was
+	// announced; on a client, OnPeerDisconnected(0) also reports a connection that never completed.
 	class INetworkEventHandler
 	{
 	public:
@@ -115,7 +118,7 @@ namespace Melaphyre {
 		bool IsConnected() const;
 		std::optional<NetworkPeerId> GetLocalPeer() const;
 		uint16_t GetPort() const;
-		uint32_t GetTick() const { return m_Tick; }
+		uint64_t GetTick() const { return m_Tick; }
 		std::vector<NetworkPeerId> GetPeers() const;
 		std::optional<NetworkPeerStats> GetStats(NetworkPeerId peer) const;
 		// The entity with a network ID (invalid when there is none).
@@ -138,6 +141,10 @@ namespace Melaphyre {
 		// Tests: the real-time clock (seconds) of the session's handshake deadlines and rate limits; null
 		// restores Platform::GetTime.
 		void SetSessionClock(std::function<double()> clock) { m_SessionClock = std::move(clock); }
+		// Tests: the transport of the next session (null restores CreateUdpTransport).
+		void SetTransportFactory(std::function<Scope<NetworkTransport>()> factory) { m_TransportFactory = std::move(factory); }
+		// Tests: the next network ID a server tries (wrap-around tests).
+		void SetNextNetworkId(uint32_t next) { m_NextNetworkId = next; }
 	private:
 		struct NetworkedEntity
 		{
@@ -168,12 +175,20 @@ namespace Melaphyre {
 		};
 
 		NetworkSessionSettings MakeSessionSettings(uint32_t maxClients) const;
+		// Makes a session (or none) current; anything holding the old one's generation stops.
+		void SetSession(Scope<NetworkSession> session);
+		std::optional<uint32_t> AllocateNetworkId();
+		// Whether `peer` was announced to the handlers and has since left, while the same frame's events are
+		// still being delivered: what is sent to it is dropped rather than failing the caller.
+		bool HasLeftThisFrame(NetworkPeerId peer) const;
 		void ResetState();
 		void EndSession(NetworkDisconnectReason reason);
 		uint32_t Register(Entity entity, uint32_t networkId, AssetHandle prefab);
 		void Unregister(uint32_t networkId);
 		// The entity's replicated state: what its NetworkTransform syncs, or (`everything`, for spawns and
 		// bindings) its whole local transform; plus its active state when the identity replicates it.
+		// Non-finite values are left out (with a warning) and coordinates clamped to NetworkMaxCoordinate,
+		// so one bad transform never disconnects every client.
 		NetworkTransformState CaptureState(Entity entity, bool everything) const;
 		void ApplyState(Entity entity, const NetworkTransformState& state);
 		void MakeKinematic(Entity entity);
@@ -206,14 +221,20 @@ namespace Melaphyre {
 		std::unordered_set<UUID> m_UnboundSceneEntities;   // clients: scene-placed entities the server has not bound yet
 		std::unordered_set<AssetHandle> m_WarnedPrefabs;   // clients: unknown prefabs already reported
 		std::vector<INetworkEventHandler*> m_Handlers;
+		std::unordered_set<NetworkPeerId> m_AnnouncedPeers; // heard OnPeerConnected, not yet OnPeerDisconnected
+		mutable std::unordered_set<UUID> m_WarnedStates;    // servers: entities whose transform was not finite
 		NetworkClock m_Clock;
 		double m_TickAccumulator = 0.0;
 		double m_SendAccumulator = 0.0;
-		uint32_t m_Tick = 0;
+		uint64_t m_Tick = 0;
 		uint32_t m_SnapshotSequence = 0;
 		uint32_t m_NextNetworkId = 1;
 		uint32_t m_PollWait = 0;
 		std::function<double()> m_SessionClock;
+		std::function<Scope<NetworkTransport>()> m_TransportFactory;
+		// Bumped whenever m_Session changes: work that runs scripts (instantiation, activation, handlers)
+		// checks it afterwards, because a script may have ended or replaced the session meanwhile.
+		uint64_t m_SessionGeneration = 0;
 		NetworkDisconnectReason m_LastDisconnect = NetworkDisconnectReason::None;
 		bool m_TickedThisFrame = false;
 		bool m_EverConnected = false;

@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
+#include "Melaphyre/Networking/NetworkIds.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Prefab.h"
@@ -49,6 +50,16 @@ namespace Melaphyre {
 			return project ? project->GetSettings().Network : NetworkSettings();
 		}
 
+		bool IsFiniteVector(const glm::vec3& value)
+		{
+			return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+		}
+
+		glm::vec3 ClampCoordinates(const glm::vec3& value)
+		{
+			return glm::clamp(value, glm::vec3(-NetworkMaxCoordinate), glm::vec3(NetworkMaxCoordinate));
+		}
+
 	}
 
 	std::optional<uint32_t> NetworkSystem::EntityMapper::ToNetworkId(UUID entity) const
@@ -91,6 +102,22 @@ namespace Melaphyre {
 			m_Session->Stop(NetworkDisconnectReason::ServerShutdown, 0);
 	}
 
+	void NetworkSystem::SetSession(Scope<NetworkSession> session)
+	{
+		m_Session = std::move(session);
+		m_SessionGeneration++;
+	}
+
+	std::optional<uint32_t> NetworkSystem::AllocateNetworkId()
+	{
+		return Melaphyre::AllocateNetworkId(m_NextNetworkId, m_Entities.size(), [this](uint32_t candidate) { return m_Entities.contains(candidate); });
+	}
+
+	bool NetworkSystem::HasLeftThisFrame(NetworkPeerId peer) const
+	{
+		return m_AnnouncedPeers.contains(peer) && !(m_Session && m_Session->IsPeerConnected(peer));
+	}
+
 	Result<void> NetworkSystem::SetSettings(const NetworkSettings& settings)
 	{
 		if (Result<void> valid = settings.Validate(); valid.IsError())
@@ -121,6 +148,8 @@ namespace Melaphyre {
 		m_NetworkIds.clear();
 		m_UnboundSceneEntities.clear();
 		m_WarnedPrefabs.clear();
+		m_WarnedStates.clear();
+		m_AnnouncedPeers.clear();
 		m_Clock.Reset();
 		m_TickAccumulator = 0.0;
 		m_SendAccumulator = 0.0;
@@ -141,21 +170,23 @@ namespace Melaphyre {
 		if (!NetworkSettings::IsIPv4Address(address))
 			return Error("'{}' is not an IPv4 address (0.0.0.0 listens on every network, 127.0.0.1 on this machine only)", address);
 		ResetState();
-		m_Session = CreateScope<NetworkSession>(CreateUdpTransport());
+		SetSession(CreateScope<NetworkSession>(m_TransportFactory ? m_TransportFactory() : CreateUdpTransport()));
 		m_Session->SetEntityMapper(&m_Mapper);
 		Result<uint16_t> bound = m_Session->StartServer(address, port, MakeSessionSettings(maxClients), host);
 		if (bound.IsError())
 		{
-			m_Session.reset();
+			SetSession(nullptr);
 			return Error(bound.GetError());
 		}
 		m_LastDisconnect = NetworkDisconnectReason::None;
 		// Networked entities the scene already holds exist on every side: they are bound by their UUID.
 		for (Entity entity : m_Scene.GetEntitiesInHierarchyOrder())
 		{
-			if (NetworkIdentityComponent* identity = entity.TryGetComponent<NetworkIdentityComponent>())
+			NetworkIdentityComponent* identity = entity.TryGetComponent<NetworkIdentityComponent>();
+			const std::optional<uint32_t> networkId = identity ? AllocateNetworkId() : std::nullopt;
+			if (identity && networkId)
 			{
-				identity->NetworkId = Register(entity, m_NextNetworkId++, 0);
+				identity->NetworkId = Register(entity, *networkId, 0);
 				identity->Owner = ServerPeerId;
 			}
 		}
@@ -173,11 +204,11 @@ namespace Melaphyre {
 		if (port == 0)
 			return Error("cannot connect to port 0");
 		ResetState();
-		m_Session = CreateScope<NetworkSession>(CreateUdpTransport());
+		SetSession(CreateScope<NetworkSession>(m_TransportFactory ? m_TransportFactory() : CreateUdpTransport()));
 		m_Session->SetEntityMapper(&m_Mapper);
 		if (Result<void> connecting = m_Session->Connect(address, port, MakeSessionSettings(1)); connecting.IsError())
 		{
-			m_Session.reset();
+			SetSession(nullptr);
 			return connecting;
 		}
 		m_LastDisconnect = NetworkDisconnectReason::None;
@@ -217,13 +248,16 @@ namespace Melaphyre {
 		if (!m_Session || m_Session->IsOffline())
 			return;
 		EndSession(NetworkDisconnectReason::Disconnected);
-		m_Session.reset();
+		SetSession(nullptr);
 	}
 
 	Result<void> NetworkSystem::Kick(NetworkPeerId peer)
 	{
 		if (!m_Session)
 			return Error("the network is not running");
+		// Already gone (it left earlier in this frame's events): nothing to do.
+		if (HasLeftThisFrame(peer))
+			return {};
 		return m_Session->Kick(peer);
 	}
 
@@ -231,6 +265,13 @@ namespace Melaphyre {
 	{
 		if (!m_Session)
 			return Error("the network is not running");
+		// A handler answering a message from a client that left in the same frame (or that the server
+		// dropped right after it): the answer has nobody to go to, which is not the handler's fault.
+		if (HasLeftThisFrame(peer))
+		{
+			MP_CORE_INFO("Network: '{}' for peer {} was dropped: it left", name, peer);
+			return {};
+		}
 		return m_Session->Send(peer, UserMessage{ 0, std::string(name), data }, reliable);
 	}
 
@@ -260,7 +301,12 @@ namespace Melaphyre {
 	Result<void> NetworkSystem::SendEntityMessage(Entity entity, NetworkEntityMessageTarget target, std::string_view name, const Value& data, bool reliable)
 	{
 		if (!m_Session || m_Session->IsOffline())
+		{
+			// A client whose server left earlier in this frame's events: nobody to send to.
+			if (HasLeftThisFrame(ServerPeerId))
+				return {};
 			return Error("the network is not running");
+		}
 		std::string error;
 		Entity networked = GetNetworked(entity, "NetworkIdentity", error);
 		if (!networked)
@@ -287,6 +333,8 @@ namespace Melaphyre {
 					return Error("SendToOwner: only the server sends to an owner (this side is a {})", GetStateName());
 				if (identity.Owner == ServerPeerId && !IsHost())
 					return Error("SendToOwner: '{}' belongs to the server itself", networked.GetName());
+				if (HasLeftThisFrame(identity.Owner))
+					return {};
 				return m_Session->Send(identity.Owner, message, reliable);
 		}
 		return Error("unknown message target");
@@ -296,18 +344,33 @@ namespace Melaphyre {
 	{
 		if (!IsServer())
 			return Error("only a server spawns networked entities (this side is {})", GetStateName());
-		if (owner != ServerPeerId && !m_Session->IsPeerConnected(owner))
+		// A peer that left during this frame's events may still be given an entity: its pending departure
+		// destroys it or hands it to the server, like everything else it owned.
+		if (owner != ServerPeerId && !m_Session->IsPeerConnected(owner) && !HasLeftThisFrame(owner))
 			return Error("peer {} is not connected", owner);
 		const Entity source = prefab.GetRootEntity();
 		if (!source || !source.HasComponent<NetworkIdentityComponent>())
 			return Error("the root of prefab {} has no NetworkIdentity component", prefabHandle);
+		const uint64_t generation = m_SessionGeneration;
 		Entity entity = m_Scene.Instantiate(prefab, position, rotation);
 		if (!entity)
 			return Error("prefab {} could not be instantiated (see the log)", prefabHandle);
-		NetworkIdentityComponent& identity = entity.GetComponent<NetworkIdentityComponent>();
-		identity.NetworkId = Register(entity, m_NextNetworkId++, prefabHandle);
-		identity.Owner = owner;
-		m_Session->BroadcastSpawn(SpawnMessage{ identity.NetworkId, prefabHandle, owner, CaptureState(entity, true) });
+		// Its scripts ran (OnCreate, OnEnable): they may have ended the session or removed the identity.
+		NetworkIdentityComponent* identity = m_Scene.IsValid(entity) ? entity.TryGetComponent<NetworkIdentityComponent>() : nullptr;
+		const std::optional<uint32_t> networkId = identity && m_SessionGeneration == generation && IsServer() ? AllocateNetworkId() : std::nullopt;
+		if (!networkId)
+		{
+			if (m_Scene.IsValid(entity))
+				m_Scene.DestroyEntity(entity);
+			if (m_SessionGeneration != generation || !IsServer())
+				return Error("the session ended while prefab {} was being spawned (by one of its scripts?)", prefabHandle);
+			if (!identity)
+				return Error("the NetworkIdentity of prefab {} was removed while it was created (by one of its scripts?)", prefabHandle);
+			return Error("no network ID is free");
+		}
+		identity->NetworkId = Register(entity, *networkId, prefabHandle);
+		identity->Owner = owner;
+		m_Session->BroadcastSpawn(SpawnMessage{ identity->NetworkId, prefabHandle, owner, CaptureState(entity, true) });
 		return entity;
 	}
 
@@ -319,7 +382,7 @@ namespace Melaphyre {
 		Entity networked = GetNetworked(entity, "SetOwner", error);
 		if (!networked)
 			return Error(error);
-		if (owner != ServerPeerId && !m_Session->IsPeerConnected(owner))
+		if (owner != ServerPeerId && !m_Session->IsPeerConnected(owner) && !HasLeftThisFrame(owner))
 			return Error("SetOwner: peer {} is not connected", owner);
 		NetworkIdentityComponent& identity = networked.GetComponent<NetworkIdentityComponent>();
 		identity.Owner = owner;
@@ -441,21 +504,34 @@ namespace Melaphyre {
 		NetworkTransformState state;
 		const TransformComponent& transform = entity.GetTransform();
 		const NetworkTransformComponent* sync = entity.TryGetComponent<NetworkTransformComponent>();
+		bool finite = true;
 		if (everything || (sync && sync->SyncPosition))
 		{
-			state.Mask |= NetworkTransformState::HasPosition;
-			state.Position = transform.Translation;
+			if (IsFiniteVector(transform.Translation))
+			{
+				state.Mask |= NetworkTransformState::HasPosition;
+				state.Position = ClampCoordinates(transform.Translation);
+			}
+			finite = finite && IsFiniteVector(transform.Translation);
 		}
 		if (everything || (sync && sync->SyncRotation))
 		{
+			// The encoder sends a rotation that is not finite as the identity.
 			state.Mask |= NetworkTransformState::HasRotation;
 			state.Rotation = transform.Rotation;
 		}
 		if (everything || (sync && sync->SyncScale))
 		{
-			state.Mask |= NetworkTransformState::HasScale;
-			state.Scale = transform.Scale;
+			if (IsFiniteVector(transform.Scale))
+			{
+				state.Mask |= NetworkTransformState::HasScale;
+				state.Scale = ClampCoordinates(transform.Scale);
+			}
+			finite = finite && IsFiniteVector(transform.Scale);
 		}
+		// Clients refuse such values as malformed: they keep the last good ones instead.
+		if (!finite && m_WarnedStates.insert(entity.GetUUID()).second)
+			MP_CORE_WARN("Network: '{}' has a position or scale that is not finite; it is not sent until it is", entity.GetName());
 		const NetworkIdentityComponent* identity = entity.TryGetComponent<NetworkIdentityComponent>();
 		if (identity && identity->ReplicateActive)
 		{
@@ -500,7 +576,7 @@ namespace Melaphyre {
 			const bool client = m_Session->GetRole() == NetworkRole::Client;
 			m_Session->Stop(client ? NetworkDisconnectReason::Disconnected : NetworkDisconnectReason::ServerShutdown);
 		}
-		m_Session.reset();
+		SetSession(nullptr);
 		ResetState();
 	}
 
@@ -553,17 +629,17 @@ namespace Melaphyre {
 
 	void NetworkSystem::Tick()
 	{
-		NetworkSession* session = m_Session.get();
 		if (IsServer())
-			session->SetTick(m_Tick);
+			m_Session->SetTick(m_Tick);
 		// Real time, not game time: the peers' handshake deadlines and message rates are real seconds even
 		// when the editor steps frames back to back (play.wait), faster than another process can answer.
 		const double now = m_SessionClock ? m_SessionClock() : Platform::GetTime();
-		std::vector<NetworkSessionEvent> events = session->Update(now, m_PollWait);
+		std::vector<NetworkSessionEvent> events = m_Session->Update(now, m_PollWait);
+		const uint64_t generation = m_SessionGeneration;
 		for (NetworkSessionEvent& event : events)
 		{
 			// A handler may have ended (or replaced) the session: what is left belongs to the old one.
-			if (m_Session.get() != session)
+			if (m_SessionGeneration != generation || !m_Session)
 				return;
 			HandleEvent(event);
 		}
@@ -583,6 +659,11 @@ namespace Melaphyre {
 				{
 					HandleReady();
 				}
+				// A peer dropped later in the same batch (a valid Hello followed by garbage) never joined:
+				// the handlers hear neither its arrival nor its departure.
+				if (!m_Session->IsPeerConnected(event.Peer))
+					return;
+				m_AnnouncedPeers.insert(event.Peer);
 				Deliver([&](INetworkEventHandler& handler) { handler.OnPeerConnected(event.Peer); });
 				return;
 			case NetworkSessionEventType::PeerDisconnected: return HandleLeave(event.Peer, event.Reason);
@@ -615,6 +696,9 @@ namespace Melaphyre {
 
 	void NetworkSystem::HandleLeave(NetworkPeerId peer, NetworkDisconnectReason reason)
 	{
+		// Clients always hear why their connection ended (also an attempt that never completed); a server's
+		// handlers hear only about clients they heard join.
+		const bool announced = m_AnnouncedPeers.erase(peer) > 0;
 		if (IsServer())
 		{
 			// What the peer owned is destroyed with it, or goes back to the server.
@@ -628,23 +712,27 @@ namespace Melaphyre {
 			for (uint32_t id : owned)
 			{
 				Entity entity = FindEntity(id);
-				NetworkIdentityComponent& identity = entity.GetComponent<NetworkIdentityComponent>();
-				if (identity.DestroyWithOwner)
+				NetworkIdentityComponent* identity = entity ? entity.TryGetComponent<NetworkIdentityComponent>() : nullptr;
+				if (!identity)
+					continue;
+				if (identity->DestroyWithOwner)
 				{
 					m_Scene.DestroyEntity(entity);
 				}
 				else
 				{
-					identity.Owner = ServerPeerId;
+					identity->Owner = ServerPeerId;
 					m_Session->BroadcastOwner(OwnerMessage{ id, ServerPeerId });
 				}
 			}
+			if (!announced)
+				return;
 		}
 		else
 		{
 			// The client's session is over: its copies go, then the scripts hear why.
 			EndSession(reason);
-			m_Session.reset();
+			SetSession(nullptr);
 		}
 		Deliver([&](INetworkEventHandler& handler) { handler.OnPeerDisconnected(peer, reason); });
 	}
@@ -690,12 +778,22 @@ namespace Melaphyre {
 		}
 		const std::optional<glm::vec3> position = spawn.Transform.Has(NetworkTransformState::HasPosition) ? std::optional<glm::vec3>(spawn.Transform.Position) : std::nullopt;
 		const std::optional<glm::quat> rotation = spawn.Transform.Has(NetworkTransformState::HasRotation) ? std::optional<glm::quat>(spawn.Transform.Rotation) : std::nullopt;
+		const uint64_t generation = m_SessionGeneration;
 		Entity entity = m_Scene.Instantiate(*prefab, position, rotation);
 		if (!entity)
 			return;
-		NetworkIdentityComponent& identity = entity.GetComponent<NetworkIdentityComponent>();
-		identity.NetworkId = Register(entity, spawn.NetworkId, spawn.Prefab);
-		identity.Owner = spawn.Owner;
+		// Its scripts ran (OnCreate, OnEnable): they may have ended the session or removed the identity.
+		NetworkIdentityComponent* identity = m_Scene.IsValid(entity) ? entity.TryGetComponent<NetworkIdentityComponent>() : nullptr;
+		if (!identity || m_SessionGeneration != generation || m_Entities.contains(spawn.NetworkId))
+		{
+			if (m_Scene.IsValid(entity))
+				m_Scene.DestroyEntity(entity);
+			if (!identity && m_SessionGeneration == generation)
+				MP_CORE_WARN("Network: a script removed the NetworkIdentity of '{}' while it was spawned; the copy is destroyed", entity.GetName());
+			return;
+		}
+		identity->NetworkId = Register(entity, spawn.NetworkId, spawn.Prefab);
+		identity->Owner = spawn.Owner;
 		ApplyState(entity, spawn.Transform);
 		MakeKinematic(entity);
 	}
@@ -734,16 +832,25 @@ namespace Melaphyre {
 	{
 		const double serverTime = static_cast<double>(snapshot.Tick) / static_cast<double>(m_Session->GetTickRate());
 		m_Clock.OnServerTime(serverTime, m_Scene.GetUnscaledTime());
+		const uint64_t generation = m_SessionGeneration;
 		for (const SnapshotEntry& entry : snapshot.Entries)
 		{
-			const auto it = m_Entities.find(entry.NetworkId);
+			auto it = m_Entities.find(entry.NetworkId);
 			if (it == m_Entities.end())
 				continue;
 			Entity entity(it->second.Handle, &m_Scene);
 			if (!m_Scene.IsValid(entity))
 				continue;
 			if (entry.State.Has(NetworkTransformState::HasActive) && entity.IsActive() != entry.State.IsActive())
+			{
 				entity.SetActive(entry.State.IsActive());
+				// OnEnable/OnDisable ran: the session may be over and the entity no longer networked.
+				if (m_SessionGeneration != generation)
+					return;
+				it = m_Entities.find(entry.NetworkId);
+				if (it == m_Entities.end() || !m_Scene.IsValid(entity))
+					continue;
+			}
 			if ((entry.State.Mask & TransformBits) != 0 && entity.HasComponent<NetworkTransformComponent>())
 				it->second.Samples.Push(TransformSample{ serverTime, entry.State.Position, entry.State.Rotation, entry.State.Scale, entry.State.Mask });
 		}

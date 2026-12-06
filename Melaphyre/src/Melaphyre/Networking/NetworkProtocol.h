@@ -30,8 +30,11 @@ namespace Melaphyre {
 	inline constexpr size_t MaxNetworkGameNameLength = 128;
 	inline constexpr size_t MaxNetworkGameVersionLength = 64;
 	inline constexpr size_t MaxNetworkMessageNameLength = 64;
-	// A snapshot packet stays inside one datagram (ENet drops a whole fragmented unreliable packet when
-	// one fragment is lost).
+	// Replicated positions and scales stay within ±this on every axis (the physics APIs' bound): a client
+	// refuses a transform beyond it as malformed, and a server never sends one.
+	inline constexpr float NetworkMaxCoordinate = 1e12f;
+	// A snapshot packet stays inside one datagram: a lost datagram loses only its entries (a fragmented
+	// unreliable packet is lost whole when one fragment is).
 	inline constexpr size_t MaxSnapshotPacketBytes = 1100;
 
 	enum class NetworkChannel : uint8_t
@@ -112,7 +115,7 @@ namespace Melaphyre {
 		NetworkPeerId Peer = 0;
 		uint32_t TickRate = 60;
 		uint32_t SendRate = 30;
-		uint32_t Tick = 0;
+		uint64_t Tick = 0;
 	};
 
 	struct SpawnMessage
@@ -145,7 +148,7 @@ namespace Melaphyre {
 
 	struct SnapshotMessage
 	{
-		uint32_t Tick = 0;
+		uint64_t Tick = 0;
 		std::vector<SnapshotEntry> Entries;
 	};
 
@@ -159,6 +162,9 @@ namespace Melaphyre {
 
 	// Message names: 1 to MaxNetworkMessageNameLength bytes of UTF-8 without control characters.
 	Result<void> ValidateNetworkMessageName(std::string_view name);
+	// Whether UTF-8 text holds a control character (C0, DEL or C1, such as the escapes of terminal colours):
+	// what a peer sends never reaches a log line with one.
+	bool HasNetworkControlCharacter(std::string_view text);
 
 	void EncodeHello(NetworkWriter& writer, const HelloMessage& message);
 	void EncodeWelcome(NetworkWriter& writer, const WelcomeMessage& message);
@@ -169,7 +175,7 @@ namespace Melaphyre {
 	void EncodeReady(NetworkWriter& writer);
 	Result<void> EncodeUserMessage(NetworkWriter& writer, const UserMessage& message, const INetworkEntityMapper* entities, const NetworkValueLimits& limits);
 	// Splits a snapshot into packets of at most `maxPacketBytes`, each a snapshot of the same tick.
-	std::vector<std::vector<uint8_t>> EncodeSnapshotPackets(uint32_t tick, std::span<const SnapshotEntry> entries, size_t maxPacketBytes = MaxSnapshotPacketBytes);
+	std::vector<std::vector<uint8_t>> EncodeSnapshotPackets(uint64_t tick, std::span<const SnapshotEntry> entries, size_t maxPacketBytes = MaxSnapshotPacketBytes);
 
 	bool DecodeHello(NetworkReader& reader, HelloMessage& message);
 	bool DecodeWelcome(NetworkReader& reader, WelcomeMessage& message);

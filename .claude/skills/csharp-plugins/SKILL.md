@@ -67,7 +67,8 @@ API: `Scene.CreateEntity/FindEntityByName`; `Entity` (`ID`, `IsValid`, `Name`, w
 of `Transform` as Euler degrees); `Input.GetKey/GetKeyDown/GetKeyUp(Key)`; `Time.Elapsed/DeltaTime/
 FixedDeltaTime`; `Physics.Raycast(..., out RaycastHit)`; `Network` (`StartServer`, `StartHost`, `Connect`,
 `Disconnect`, `Kick`, `Send`, `Broadcast`, `Spawn`, `GetPeers`, `GetStats`, `State`, `IsServer`, ...) with the
-`Plugin.OnPeerConnected/OnPeerDisconnected/OnNetworkMessage` callbacks and `NetworkIdentity.Of(entity)`
+`Plugin.OnPeerConnected/OnPeerDisconnected/OnNetworkMessage` callbacks (`target` null: a scene-wide
+message, which any peer may send; else an entity message, owner-checked on the server) and `NetworkIdentity.Of(entity)`
 (`IsOwner`, `SendToServer`, `SendToClients`, `SendToOwner`, `SetOwner`; message data is JSON, entities as ID
 strings that are not translated between peers); `Log.Trace…Critical` (prefixed `[Plugin]`, any
 thread); `PluginJson.Deserialize<T>/Serialize/CreateOptions`.

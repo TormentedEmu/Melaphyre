@@ -1201,13 +1201,19 @@ a dedicated server is `Melaphyre-Runtime --no-graphics --server`.
 - **Security**: everything a peer sends is untrusted; malformed data disconnects that peer with
   `MalformedData` and a warning naming it, a client checks a server the same way. ENet's packet-size and
   waiting-data limits, `MaxClients` (+4 slots to answer "server full"), the handshake deadline and the
-  message rate bound memory and CPU; messages carry data, never code. No encryption or authentication
-  (Roadmap, "Known gaps").
+  message rate (whose burst covers a stall) bound memory and CPU; messages carry data, never code. IDs
+  that wrap skip 0 and the live ones; replicated coordinates stay within ±10¹²; peer strings that reach
+  the log have no control characters; a client dropped in the batch of its Hello is never announced, and
+  sends to a peer that left in the same frame are dropped, not raised. Scripts that run in the middle
+  (instantiation, activation, handlers) may end the session: a session generation stops stale work.
+  Servers bind `Network.BindAddress`, 127.0.0.1 by default (`0.0.0.0` lets other machines join). No
+  encryption or authentication (Roadmap, "Known gaps").
 - **Sessions belong to their scene** and end with it (`ServerShutdown` for its clients). The runtime
   starts `--server`, `--host` or `--connect` in every scene (§4.16); the editor's `network.*` commands
   drive the play scene's session (§4.15), and a paused Play mode keeps it alive
   (`NetworkSystem::KeepAlive` from `EditorContext::Update`).
 - **APIs**: Lua `Network` and the callbacks `OnPeerConnected`, `OnPeerDisconnected`, `OnNetworkMessage`
+  (scene-wide, from any peer) and `OnNetworkEntityMessage` (the entity's own; owner-checked on the server)
   (ScriptingAPI.md "Multiplayer"); C# `Melaphyre.Network`, `NetworkIdentity` and the `Plugin` callbacks
   (interop version 2; §4.12, the `csharp-plugins` skill); the project's `Network` settings (§4.13).
 

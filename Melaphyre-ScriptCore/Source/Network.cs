@@ -71,7 +71,7 @@ namespace Melaphyre
 		public static int Port => GetState().GetProperty("port").GetInt32();
 
 		/// <summary>Network ticks since the session started.</summary>
-		public static uint Tick => GetState().GetProperty("tick").GetUInt32();
+		public static ulong Tick => GetState().GetProperty("tick").GetUInt64();
 
 		/// <summary>Listens for clients and returns the bound port (null arguments: the project's Network settings; port 0: a free one).</summary>
 		public static int StartServer(int? port = null, int? maxClients = null, string? address = null) => Invoke("StartServer", port, maxClients, address).GetInt32();

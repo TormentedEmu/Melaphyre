@@ -50,7 +50,7 @@ namespace Melaphyre::Tests {
 		void Disconnect(TransportConnection connection, uint32_t reason, TransportDisconnect mode) override;
 		std::optional<TransportEvent> Poll(uint32_t waitMilliseconds) override;
 		void Flush() override {}
-		void KeepAlive() override {}
+		void KeepAlive() override { m_KeepAlives++; }
 		std::optional<TransportStatistics> GetStatistics(TransportConnection connection) const override;
 		std::string GetAddress(TransportConnection connection) const override;
 		std::string GetLocalAddress() const override { return m_Open ? "memory:" + std::to_string(m_Port) : std::string(); }
@@ -63,6 +63,8 @@ namespace Melaphyre::Tests {
 		};
 		const std::vector<SentPacket>& GetSent() const { return m_Sent; }
 		size_t GetConnectionCount() const { return m_Links.size(); }
+		// How often KeepAlive was called (the editor answers peers while Play mode is paused).
+		size_t GetKeepAliveCount() const { return m_KeepAlives; }
 	private:
 		struct Peer
 		{
@@ -76,6 +78,7 @@ namespace Melaphyre::Tests {
 		std::map<TransportConnection, Peer> m_Links;
 		std::deque<TransportEvent> m_Queue;
 		std::vector<SentPacket> m_Sent;
+		size_t m_KeepAlives = 0;
 		uint32_t m_MaxConnections = 0;
 		size_t m_MaxPacketSize = 0;
 		uint16_t m_Port = 0;

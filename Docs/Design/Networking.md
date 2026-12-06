@@ -68,7 +68,7 @@ sessions, tools) never pay for it.
 ## 3. Architecture
 
 ```
-Scripting ─┐  Network namespace, OnPeerConnected/OnPeerDisconnected/OnNetworkMessage (ScriptNetworkBridge)
+Scripting ─┐  Network namespace, OnPeerConnected/OnPeerDisconnected/OnNetworkMessage/OnNetworkEntityMessage
 Plugins  ──┤  Melaphyre.Network (NativeApi.InvokeNetworkJson, ManagedApi.OnNetworkEvent)
 Editor   ──┤  network.* commands, launching client processes
 Runtime  ──┘  --server / --host / --connect / --port / --quit-on-disconnect
@@ -98,8 +98,9 @@ never interprets payloads. `CreateUdpTransport()` returns the ENet implementatio
 ENet configuration: channel 0 reliable ordered, 1 and 2 unreliable sequenced; `maximumPacketSize` =
 `MaxMessageSize` + 1 KiB (headers), `maximumWaitingData` = 4 × that (at least 256 KiB); peer timeouts
 from `Network.Timeout`; `peerCount` = `MaxClients` + 4 spare slots so a full server can still answer
-"server full" instead of staying silent. Servers bind the project's `BindAddress` (default `0.0.0.0`;
-tests and samples use `127.0.0.1`, which never raises a firewall prompt); clients bind an ephemeral port,
+"server full" instead of staying silent. Servers bind the project's `BindAddress`: by default `127.0.0.1`,
+this machine only, which never raises a firewall prompt; `0.0.0.0` accepts other machines. Clients bind an
+ephemeral port,
 on `127.0.0.1` when the server is on this machine (`127.x.x.x`).
 
 ### 3.2 `NetworkSession`
@@ -213,8 +214,10 @@ must be valid. A message that ends early, or has bytes left over, is malformed.
   present, active value) and the present fields: position and scale as 3 × f32 (local transform), rotation
   as 4 × i16 (unit quaternion × 32767, renormalized on receipt; under 0.01° error).
 - **Snapshots** are split into packets of at most 1,100 bytes (one MTU), each a valid snapshot of the
-  same tick, so a lost datagram loses only its entities (ENet drops a whole fragmented unreliable packet
-  when one fragment is lost).
+  same tick, so a lost datagram loses only its entities. Unreliable packets larger than a datagram (user
+  messages) travel as unreliable fragments (`ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT`): ENet drops the whole
+  packet when one fragment is lost; without the flag ENet 1.3 would send them as reliable fragments,
+  retransmitted and holding up the channel.
 - **Message** flags: bit 0 = entity-targeted (a network ID follows). The name is 1–64 bytes without
   control characters.
 - **Values** (the reflection `Value`, §5.1) are a `u8` type tag and its data.
@@ -279,7 +282,10 @@ in the peer's statistics) rather than disconnecting, because ownership may have 
 travelled. Messages for unknown network IDs are dropped silently (the entity may have just been destroyed).
 
 Scene messages (`Network.Send`, `Network.Broadcast`) reach every behaviour that implements
-`OnNetworkMessage(peer, name, data)`; entity messages reach only the behaviours of that entity. On a host
+`OnNetworkMessage(peer, name, data)`; any peer may send one, so a script checks `peer`. Entity messages
+reach only the behaviours of that entity, as `OnNetworkEntityMessage(peer, name, data)`: a separate
+callback, so a client's scene-wide message never reaches code written for owner-checked entity messages
+(C# plugins get one callback with the target entity, null for scene messages). On a host
 the local client receives what the server sends to every client or to peer 0, at the next tick, so the
 same client code serves hosts and remote players.
 
@@ -309,6 +315,24 @@ is interpolated too (no prediction; §12).
   pending slots), the Value limits, 32 samples per interpolated entity.
 - **CPU bounds**: `MaxMessagesPerSecond` per client (a token bucket with one second of burst, in real
   time; exceeded → `RateLimited`), at most 4,096 transport events per tick, at most 4 ticks per frame.
+  After a stall (a paused editor, a slow frame) the burst covers the time since the previous update, so a
+  steady stream that piled up is no flood; over any longer span the rate holds.
+- **Counters that cannot wrap into trouble**: peer IDs, network IDs and transport connection handles skip
+  0 and the IDs in use when they wrap (`AllocateNetworkId`): a client never becomes peer 0 (the server,
+  exempt from ownership checks and kicks) and a spawn never reuses a live ID. Ticks are 64-bit.
+- **Bounded transforms**: clients refuse positions and scales beyond ±10¹² (`NetworkMaxCoordinate`, the
+  physics APIs' bound) as malformed; servers leave non-finite values out of what they send (with one
+  warning per entity) and clamp the rest, so one bad transform never disconnects every client.
+- **Clean logs**: a Hello's game name and version, like message names, must not hold control characters
+  (C0, DEL, C1): no forged log lines or terminal escapes from a refused client.
+- **Consistent callbacks**: a client dropped in the same batch that accepted its Hello (a valid Hello
+  followed by garbage) is never announced, so `OnPeerConnected` never runs for a peer that is gone, and its
+  `OnPeerDisconnected` is not reported either. Sending to, spawning for or kicking a peer that left earlier
+  in the same frame's events is dropped instead of raising, so a handler answering a message from a client
+  that disconnected right after it is never faulted.
+- **Scripts in the middle**: instantiating (spawns), activating (snapshots, bindings) and event handlers
+  run scripts, which may end or replace the session or remove a `NetworkIdentity`; the system checks a
+  session generation and the components afterwards and stops or destroys the half-made entity.
 - **Never code over the wire**: messages carry data Values; spawns name prefab assets of the receiver's own
   project. Lua sources, bytecode and C# assemblies are never sent.
 - **Ownership** is enforced on the server (§6.3); only the server spawns, destroys, moves and changes owners.
@@ -336,8 +360,9 @@ is interpolated too (no prediction; §12).
 | `GetStats(peer): NetworkStats\|nil` | function | `rtt` (ms), `loss` (0–1), bytes and messages each way, `rejected` |
 | `state`, `isServer`, `isClient`, `isHost`, `isConnected`, `localPeer`, `port`, `tick` | read-only properties | |
 
-Behaviour callbacks: `OnPeerConnected(peer)`, `OnPeerDisconnected(peer, reason)` and
-`OnNetworkMessage(peer, name, data)`; `NetworkIdentity` methods through reflection (§6.1). Errors at the
+Behaviour callbacks: `OnPeerConnected(peer)`, `OnPeerDisconnected(peer, reason)`,
+`OnNetworkMessage(peer, name, data)` (scene-wide) and `OnNetworkEntityMessage(peer, name, data)` (the
+entity's own, §6.3); `NetworkIdentity` methods through reflection (§6.1). Errors at the
 call raise Lua errors (wrong role, unknown peer, a value that cannot be sent, a full limit).
 
 ### 8.2 C#
@@ -369,7 +394,7 @@ component JSON (`InteropVersion` 2).
 | Setting | Default | Range |
 |---------|---------|-------|
 | `Port` | 7777 | 0–65535 (0 = ephemeral) |
-| `BindAddress` | `0.0.0.0` | an IPv4 address |
+| `BindAddress` | `127.0.0.1` (this machine only; `0.0.0.0`: every network) | an IPv4 address |
 | `MaxClients` | 16 | 1–1024 |
 | `TickRate` | 60 | 1–240 Hz |
 | `SendRate` | 30 | 1–`TickRate` Hz |

@@ -125,7 +125,9 @@ namespace Melaphyre {
 		uint32_t GetTickRate() const { return m_TickRate; }
 		uint32_t GetSendRate() const { return m_SendRate; }
 		// Servers: the network tick that Welcome reports to joining clients.
-		void SetTick(uint32_t tick) { m_Tick = tick; }
+		void SetTick(uint64_t tick) { m_Tick = tick; }
+		// Tests: the next peer ID a server tries (wrap-around tests).
+		void SetNextPeerId(NetworkPeerId next) { m_NextPeerId = next; }
 
 		// Servers: the connected clients in ascending order (0 first on a host); clients: {0} once connected.
 		std::vector<NetworkPeerId> GetPeers() const;
@@ -211,6 +213,10 @@ namespace Melaphyre {
 		std::map<NetworkPeerId, TransportConnection> m_PeerConnections; // accepted peers, in ID order
 		NetworkPeerId m_NextPeerId = 1;
 		std::vector<NetworkSessionEvent> m_LocalEvents; // host: deliveries between the server and its local client
+		// When the last Update ran, and the burst a client may send: one second, or the whole time since the
+		// last Update after a stall (what arrived meanwhile is handled at once).
+		std::optional<double> m_LastUpdate;
+		double m_BurstSeconds = 1.0;
 		// Clients
 		RemotePeer m_Server;
 		bool m_Welcomed = false;
@@ -218,7 +224,7 @@ namespace Melaphyre {
 		std::optional<NetworkPeerId> m_LocalPeer;
 		uint32_t m_TickRate = 60;
 		uint32_t m_SendRate = 30;
-		uint32_t m_Tick = 0;
+		uint64_t m_Tick = 0;
 		uint16_t m_ServerPort = 0;
 	};
 

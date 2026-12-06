@@ -6,8 +6,10 @@
 #include "Melaphyre/Networking/NetworkCodec.h"
 #include "Melaphyre/Networking/NetworkProtocol.h"
 #include "Melaphyre/Networking/NetworkSession.h"
+#include "Melaphyre/Networking/NetworkTransport.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -457,6 +459,128 @@ TEST_SUITE("Networking")
 		CHECK(local != "127.0.0.1:0");
 		client->Close();
 		CHECK(client->GetLocalAddress().empty());
+	}
+
+	TEST_CASE("Network session: what piled up during a stall is not a flood")
+	{
+		// A client sending steadily while the server stalled (a paused editor answering with KeepAlive, a slow
+		// frame): its backlog is handled in one update and fits the burst of the stall's length.
+		ConnectedPair pair;
+		CHECK(Events{ pair.Server.Update(10.0) }.Count(NetworkSessionEventType::Message) == 0);
+		for (int i = 0; i < 300; i++)
+			REQUIRE(pair.Client.Send(ServerPeerId, MakeMessage("Step"), true).IsOk());
+		Events backlog{ pair.Server.Update(15.0) };
+		CHECK(backlog.Count(NetworkSessionEventType::Message) == 300);
+		CHECK_FALSE(backlog.Find(NetworkSessionEventType::PeerDisconnected));
+		// The rate still holds over time: the same backlog right afterwards is a flood.
+		for (int i = 0; i < 300; i++)
+			REQUIRE(pair.Client.Send(ServerPeerId, MakeMessage("Step"), true).IsOk());
+		LogCapture log;
+		Events flood{ pair.Server.Update(15.1) };
+		REQUIRE(flood.Find(NetworkSessionEventType::PeerDisconnected));
+		CHECK(flood.Find(NetworkSessionEventType::PeerDisconnected)->Reason == NetworkDisconnectReason::RateLimited);
+		CHECK(flood.Count(NetworkSessionEventType::Message) == 100);
+	}
+
+	TEST_CASE("Network session: peer IDs wrap around past 0 and the IDs in use")
+	{
+		MemoryNetwork network;
+		NetworkSession server(network.CreateTransport());
+		Result<uint16_t> port = server.StartServer("127.0.0.1", 0, TestSettings(), false);
+		REQUIRE(port.IsOk());
+		const auto join = [&](NetworkSession& client) {
+			REQUIRE(client.Connect("127.0.0.1", *port, TestSettings()).IsOk());
+			Pump(client);
+			Events joined = Pump(server);
+			REQUIRE(joined.Find(NetworkSessionEventType::PeerConnected));
+			const NetworkPeerId peer = joined.Find(NetworkSessionEventType::PeerConnected)->Peer;
+			server.CompleteJoin(peer);
+			return peer;
+		};
+		server.SetNextPeerId(UINT32_MAX);
+		NetworkSession first(network.CreateTransport());
+		CHECK(join(first) == UINT32_MAX);
+		// Then 1, never 0: a client with ID 0 would pass for the server (ownership, kicks).
+		NetworkSession second(network.CreateTransport());
+		CHECK(join(second) == 1u);
+		// IDs still in use are skipped.
+		server.SetNextPeerId(UINT32_MAX);
+		NetworkSession third(network.CreateTransport());
+		CHECK(join(third) == 2u);
+		CHECK(server.GetPeers() == std::vector<NetworkPeerId>{ 1u, 2u, UINT32_MAX });
+	}
+
+	TEST_CASE("Network transport: KeepAlive acknowledges and keeps the events for the next Poll")
+	{
+		// A paused game only calls KeepAlive: its peers' reliable data is acknowledged (so they never time
+		// out), and nothing they sent is lost or delivered early.
+		Scope<NetworkTransport> server = CreateUdpTransport();
+		REQUIRE(server->Listen("127.0.0.1", 0, 2, TransportLimits()).IsOk());
+		Scope<NetworkTransport> client = CreateUdpTransport();
+		Result<TransportConnection> connection = client->Connect("127.0.0.1", server->GetPort(), NetworkProtocolVersion, TransportLimits());
+		REQUIRE(connection.IsOk());
+		// Connected on both sides first: ENet takes data only from a connection whose event was delivered.
+		bool connected = false;
+		bool accepted = false;
+		REQUIRE(RunUntil([&]() { return connected && accepted; }, [&]() {
+			while (std::optional<TransportEvent> event = server->Poll(0))
+				accepted = accepted || event->Type == TransportEventType::Connected;
+			while (std::optional<TransportEvent> event = client->Poll(1))
+				connected = connected || event->Type == TransportEventType::Connected;
+		}, 2000));
+		REQUIRE(client->Send(*connection, 0, std::vector<uint8_t>(100, 7), true));
+		client->Flush();
+		CHECK(client->GetStatistics(*connection)->ReliableBytesInFlight == 100);
+		const auto acknowledged = [&]() { return client->GetStatistics(*connection)->ReliableBytesInFlight == 0; };
+		REQUIRE(RunUntil(acknowledged, [&]() {
+			server->KeepAlive();
+			while (client->Poll(1))
+			{
+			}
+		}, 2000));
+		std::optional<TransportEvent> kept;
+		REQUIRE(RunUntil([&]() { return kept.has_value(); }, [&]() { kept = server->Poll(1); }, 2000));
+		CHECK(kept->Type == TransportEventType::Received);
+		CHECK(kept->Payload == std::vector<uint8_t>(100, 7));
+	}
+
+	TEST_CASE("Network transport: large unreliable packets travel as unreliable fragments")
+	{
+		Scope<NetworkTransport> server = CreateUdpTransport();
+		REQUIRE(server->Listen("127.0.0.1", 0, 2, TransportLimits()).IsOk());
+		Scope<NetworkTransport> client = CreateUdpTransport();
+		Result<TransportConnection> connection = client->Connect("127.0.0.1", server->GetPort(), NetworkProtocolVersion, TransportLimits());
+		REQUIRE(connection.IsOk());
+		bool connected = false;
+		REQUIRE(RunUntil([&]() { return connected; }, [&]() {
+			while (server->Poll(0))
+			{
+			}
+			while (std::optional<TransportEvent> event = client->Poll(1))
+				connected = connected || event->Type == TransportEventType::Connected;
+		}, 2000));
+		// Larger than a datagram, unreliable: no fragment waits for an acknowledgement (as reliable fragments,
+		// ENet would retransmit them and hold up the channel), and the packet arrives whole.
+		const std::vector<uint8_t> big(8000, 3);
+		REQUIRE(client->Send(*connection, static_cast<uint8_t>(NetworkChannel::Unreliable), big, false));
+		client->Flush();
+		CHECK(client->GetStatistics(*connection)->ReliableBytesInFlight == 0);
+		std::optional<size_t> received;
+		REQUIRE(RunUntil([&]() { return received.has_value(); }, [&]() {
+			while (std::optional<TransportEvent> event = server->Poll(1))
+			{
+				if (event->Type == TransportEventType::Received)
+					received = event->Payload.size();
+			}
+			while (client->Poll(0))
+			{
+			}
+		}, 2000));
+		CHECK(*received == big.size());
+		// A reliable one stays on the books until it is acknowledged.
+		REQUIRE(client->Send(*connection, static_cast<uint8_t>(NetworkChannel::Reliable), big, true));
+		client->Flush();
+		CHECK(client->GetStatistics(*connection)->ReliableBytesInFlight > 0);
 	}
 
 	TEST_CASE("Network session: a server and a client talk over UDP on 127.0.0.1")

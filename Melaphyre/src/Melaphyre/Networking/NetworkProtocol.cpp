@@ -4,6 +4,7 @@
 #include "Melaphyre/Core/Unicode.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Melaphyre {
 
@@ -15,13 +16,12 @@ namespace Melaphyre {
 		constexpr size_t MinSnapshotEntryBytes = 2;
 		// The largest entry: a five-byte ID, the mask, position, rotation and scale.
 		constexpr size_t MaxSnapshotEntryBytes = 5 + 1 + 12 + 8 + 12;
-		// A tick and an entry count (both varints) before the entries.
-		constexpr size_t SnapshotHeaderBytes = 1 + 5 + 3;
+		// The type, a tick (a 64-bit varint) and an entry count before the entries.
+		constexpr size_t SnapshotHeaderBytes = 1 + 10 + 3;
 
-		bool IsControlCharacter(char character)
+		bool WithinCoordinates(const glm::vec3& value)
 		{
-			const auto byte = static_cast<unsigned char>(character);
-			return byte < 0x20 || byte == 0x7F;
+			return std::abs(value.x) <= NetworkMaxCoordinate && std::abs(value.y) <= NetworkMaxCoordinate && std::abs(value.z) <= NetworkMaxCoordinate;
 		}
 
 		void WriteType(NetworkWriter& writer, NetworkMessageType type)
@@ -66,9 +66,23 @@ namespace Melaphyre {
 			return Error("a message name must be 1 to {} bytes long (got {})", MaxNetworkMessageNameLength, name.size());
 		if (!Unicode::IsValidUTF8(name))
 			return Error("the message name is not valid UTF-8");
-		if (std::any_of(name.begin(), name.end(), IsControlCharacter))
+		if (HasNetworkControlCharacter(name))
 			return Error("the message name contains a control character");
 		return {};
+	}
+
+	bool HasNetworkControlCharacter(std::string_view text)
+	{
+		for (size_t i = 0; i < text.size(); i++)
+		{
+			const auto byte = static_cast<unsigned char>(text[i]);
+			if (byte < 0x20 || byte == 0x7F)
+				return true;
+			// U+0080 to U+009F (C1, such as CSI) are 0xC2 0x80 to 0xC2 0x9F in UTF-8.
+			if (byte == 0xC2 && i + 1 < text.size() && static_cast<unsigned char>(text[i + 1]) <= 0x9F)
+				return true;
+		}
+		return false;
 	}
 
 	void EncodeTransformState(NetworkWriter& writer, const NetworkTransformState& state)
@@ -96,6 +110,9 @@ namespace Melaphyre {
 			return false;
 		if (state.Has(NetworkTransformState::HasScale) && !reader.ReadVec3(state.Scale))
 			return false;
+		// Far beyond any game world, and enough to overflow a kinematic body's velocity.
+		if ((state.Has(NetworkTransformState::HasPosition) && !WithinCoordinates(state.Position)) || (state.Has(NetworkTransformState::HasScale) && !WithinCoordinates(state.Scale)))
+			return reader.Fail(fmt::format("a position or scale beyond ±{:g}", NetworkMaxCoordinate));
 		return true;
 	}
 
@@ -164,7 +181,7 @@ namespace Melaphyre {
 		return EncodeNetworkValue(writer, message.Data, entities, limits);
 	}
 
-	std::vector<std::vector<uint8_t>> EncodeSnapshotPackets(uint32_t tick, std::span<const SnapshotEntry> entries, size_t maxPacketBytes)
+	std::vector<std::vector<uint8_t>> EncodeSnapshotPackets(uint64_t tick, std::span<const SnapshotEntry> entries, size_t maxPacketBytes)
 	{
 		// Each packet holds as many entries as surely fit; the entry count is written once they are known.
 		const size_t perPacket = std::max<size_t>(1, (std::max(maxPacketBytes, SnapshotHeaderBytes + MaxSnapshotEntryBytes) - SnapshotHeaderBytes) / MaxSnapshotEntryBytes);
@@ -191,12 +208,17 @@ namespace Melaphyre {
 
 	bool DecodeHello(NetworkReader& reader, HelloMessage& message)
 	{
-		return reader.ReadVarint(message.Protocol, UINT32_MAX) && reader.ReadString(message.GameName, MaxNetworkGameNameLength) && reader.ReadString(message.GameVersion, MaxNetworkGameVersionLength) && reader.ExpectEnd();
+		if (!reader.ReadVarint(message.Protocol, UINT32_MAX) || !reader.ReadString(message.GameName, MaxNetworkGameNameLength) || !reader.ReadString(message.GameVersion, MaxNetworkGameVersionLength) || !reader.ExpectEnd())
+			return false;
+		// The server logs both when it refuses the client: no forged lines or terminal escapes.
+		if (HasNetworkControlCharacter(message.GameName) || HasNetworkControlCharacter(message.GameVersion))
+			return reader.Fail("a game name or version with a control character");
+		return true;
 	}
 
 	bool DecodeWelcome(NetworkReader& reader, WelcomeMessage& message)
 	{
-		if (!reader.ReadVarint(message.Peer, UINT32_MAX) || !reader.ReadVarint(message.TickRate, 1000) || !reader.ReadVarint(message.SendRate, 1000) || !reader.ReadVarint(message.Tick, UINT32_MAX) || !reader.ExpectEnd())
+		if (!reader.ReadVarint(message.Peer, UINT32_MAX) || !reader.ReadVarint(message.TickRate, 1000) || !reader.ReadVarint(message.SendRate, 1000) || !reader.ReadVarint(message.Tick) || !reader.ExpectEnd())
 			return false;
 		if (message.Peer == ServerPeerId)
 			return reader.Fail("a welcome for peer 0");
@@ -245,7 +267,7 @@ namespace Melaphyre {
 	bool DecodeSnapshot(NetworkReader& reader, SnapshotMessage& message)
 	{
 		uint32_t count = 0;
-		if (!reader.ReadVarint(message.Tick, UINT32_MAX) || !reader.ReadVarint(count, UINT32_MAX))
+		if (!reader.ReadVarint(message.Tick) || !reader.ReadVarint(count, UINT32_MAX))
 			return false;
 		message.Entries.clear();
 		// Every entry takes at least two bytes: a count beyond that is a lie, not a reason to allocate.

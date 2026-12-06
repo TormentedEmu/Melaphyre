@@ -4698,7 +4698,7 @@ Example — A client for the server of the play scene:
 
 **Start a server.** Starts a server (or a host: a server with the play scene as its own client) in the play scene.
 
-Defaults come from the project's Network settings (`project.getSettings {"section": "Network"}`); port 0 picks a free port, returned in `port`. Use address 127.0.0.1 for sessions on this machine (0.0.0.0 accepts other machines and may raise a firewall prompt). The session ends with play mode; scripts get OnPeerConnected for each client (a host also for itself, peer 0).
+Defaults come from the project's Network settings (`project.getSettings {"section": "Network"}`); port 0 picks a free port, returned in `port`. The default address, 127.0.0.1, keeps the session to this machine; 0.0.0.0 accepts other machines (the firewall may ask). The session ends with play mode; scripts get OnPeerConnected for each client (a host also for itself, peer 0).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|

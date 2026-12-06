@@ -628,6 +628,10 @@ changes.
   players in one test need a port both know (`ReserveLoopbackPort()`), one run first that writes the
   project's `.meta` files, and `--frame-rate 60` on both: test runs are uncapped, and a script's
   game-time timeout expires while the other process is still starting.
+- **Scripts run inside engine calls**: `Scene::Instantiate` runs OnCreate/OnEnable and `Entity::SetActive`
+  runs OnEnable/OnDisable at once, so a script can end the network session or remove a component while
+  NetworkSystem code is between two lines (a crash in Spawn, a dangling map iterator in snapshots). After
+  any call that may run scripts, re-check the session generation and look entities and components up again.
 - **Game time is not real time for peers**: `play.wait`/`play.step` run frames back to back, so seconds of
   game time pass in milliseconds. Anything about another process (handshake deadlines, message rates)
   runs on `Platform::GetTime()`; a paused Play mode still answers its peers (`NetworkSystem::KeepAlive`).

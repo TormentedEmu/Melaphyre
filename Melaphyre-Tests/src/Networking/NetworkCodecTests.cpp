@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "Melaphyre/Networking/NetworkCodec.h"
+#include "Melaphyre/Networking/NetworkIds.h"
 #include "Melaphyre/Networking/NetworkProtocol.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -10,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -465,6 +467,102 @@ TEST_SUITE("Networking")
 		CHECK(ids.back() == 100000);
 		// An empty snapshot is still one (valid) packet.
 		CHECK(EncodeSnapshotPackets(1, {}).size() == 1);
+	}
+
+	TEST_CASE("Network IDs: allocation skips 0 and the IDs in use, and wraps around")
+	{
+		const std::set<uint32_t> used = { 1, 3 };
+		const auto inUse = [&](uint32_t id) { return used.contains(id); };
+		uint32_t next = UINT32_MAX - 1;
+		CHECK(AllocateNetworkId(next, used.size(), inUse) == UINT32_MAX - 1);
+		CHECK(AllocateNetworkId(next, used.size(), inUse) == UINT32_MAX);
+		CHECK(AllocateNetworkId(next, used.size(), inUse) == 2u);
+		CHECK(AllocateNetworkId(next, used.size(), inUse) == 4u);
+		// Every ID taken: none, rather than a duplicate.
+		std::set<uint8_t> all;
+		for (int id = 1; id < 256; id++)
+			all.insert(static_cast<uint8_t>(id));
+		uint8_t small = 200;
+		CHECK_FALSE(AllocateNetworkId(small, all.size(), [&](uint8_t id) { return all.contains(id); }).has_value());
+	}
+
+	TEST_CASE("Network protocol: ticks are 64-bit")
+	{
+		const uint64_t tick = (uint64_t(1) << 40) + 7;
+		WelcomeMessage welcome;
+		welcome.Peer = 3;
+		welcome.Tick = tick;
+		NetworkWriter writer;
+		EncodeWelcome(writer, welcome);
+		NetworkReader reader(writer.GetData());
+		uint8_t type = 0;
+		REQUIRE(reader.ReadU8(type));
+		WelcomeMessage decoded;
+		REQUIRE(DecodeWelcome(reader, decoded));
+		CHECK(decoded.Tick == tick);
+
+		NetworkTransformState state;
+		state.Mask = NetworkTransformState::HasPosition;
+		const std::vector<SnapshotEntry> entries = { SnapshotEntry{ 1, state } };
+		const std::vector<std::vector<uint8_t>> packets = EncodeSnapshotPackets(tick, entries);
+		REQUIRE(packets.size() == 1);
+		NetworkReader snapshotReader(packets[0]);
+		REQUIRE(snapshotReader.ReadU8(type));
+		SnapshotMessage snapshot;
+		REQUIRE(DecodeSnapshot(snapshotReader, snapshot));
+		CHECK(snapshot.Tick == tick);
+	}
+
+	TEST_CASE("Network protocol: replicated positions and scales stay within 1e12")
+	{
+		const auto decodes = [](const glm::vec3& position, const glm::vec3& scale) {
+			NetworkTransformState state;
+			state.Mask = NetworkTransformState::HasPosition | NetworkTransformState::HasScale;
+			state.Position = position;
+			state.Scale = scale;
+			NetworkWriter writer;
+			EncodeTransformState(writer, state);
+			NetworkReader reader(writer.GetData());
+			NetworkTransformState decoded;
+			const bool ok = DecodeTransformState(reader, decoded);
+			CHECK((ok || reader.GetError().find("beyond") != std::string::npos));
+			return ok;
+		};
+		CHECK(decodes(glm::vec3(NetworkMaxCoordinate, -NetworkMaxCoordinate, 0.0f), glm::vec3(1.0f)));
+		// Enough to overflow a kinematic body's velocity, so a hostile server cannot send it.
+		CHECK_FALSE(decodes(glm::vec3(1e13f, 0.0f, 0.0f), glm::vec3(1.0f)));
+		CHECK_FALSE(decodes(glm::vec3(0.0f), glm::vec3(0.0f, -1e13f, 0.0f)));
+		CHECK_FALSE(decodes(glm::vec3(std::numeric_limits<float>::max()), glm::vec3(1.0f)));
+	}
+
+	TEST_CASE("Network protocol: a Hello's game name and version hold no control characters")
+	{
+		// The server logs both when it refuses a client: no forged log lines, no terminal escapes.
+		const auto decodes = [](const std::string& name, const std::string& version) {
+			HelloMessage hello;
+			hello.GameName = name;
+			hello.GameVersion = version;
+			NetworkWriter writer;
+			EncodeHello(writer, hello);
+			NetworkReader reader(writer.GetData());
+			uint8_t type = 0;
+			REQUIRE(reader.ReadU8(type));
+			HelloMessage decoded;
+			const bool ok = DecodeHello(reader, decoded);
+			CHECK((ok || reader.GetError().find("control character") != std::string::npos));
+			return ok;
+		};
+		CHECK(decodes("Caf\xc3\xa9 \xe2\x98\x95", "2.0-beta"));
+		CHECK_FALSE(decodes("Game\n[12:00:00] Core: forged", "1.0"));
+		CHECK_FALSE(decodes("\x1b[31mRed", "1.0"));
+		CHECK_FALSE(decodes("C1 \xc2\x9b"
+							"31m",
+			"1.0"));
+		CHECK_FALSE(decodes("Game", "1.0\x7f"));
+		CHECK_FALSE(decodes("Game", "1.0\t"));
+		CHECK(HasNetworkControlCharacter("\xc2\x85"));
+		CHECK_FALSE(HasNetworkControlCharacter("\xc2\xa0"));
+		CHECK(ValidateNetworkMessageName("Name\xc2\x9b").IsError());
 	}
 
 	TEST_CASE("Network protocol: disconnect reasons from the wire are never trusted beyond their names")

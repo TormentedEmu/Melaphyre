@@ -1,6 +1,8 @@
 #include "mppch.h"
 #include "Melaphyre/Networking/NetworkTransport.h"
 
+#include "Melaphyre/Networking/NetworkIds.h"
+
 #include <enet/enet.h>
 
 #include <algorithm>
@@ -130,7 +132,13 @@ namespace Melaphyre {
 				}
 				ApplyTimeout(peer, m_TimeoutMilliseconds);
 				m_RemotePort = port;
-				return Register(peer);
+				const TransportConnection connection = Register(peer);
+				if (connection == NoTransportConnection)
+				{
+					Close();
+					return Error("cannot start a connection to {}:{}", host, port);
+				}
+				return connection;
 			}
 
 			void Close() override
@@ -159,7 +167,10 @@ namespace Melaphyre {
 				ENetPeer* peer = FindPeer(connection);
 				if (!peer || channel >= peer->channelCount || data.size() > m_Host->maximumPacketSize)
 					return false;
-				ENetPacket* packet = enet_packet_create(data.data(), data.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
+				// Unreliable packets larger than a datagram travel as unreliable fragments (all or nothing):
+				// without the flag ENet 1.3 sends them as reliable fragments, retransmitted and holding up the
+				// channel.
+				ENetPacket* packet = enet_packet_create(data.data(), data.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
 				if (!packet)
 					return false;
 				if (enet_peer_send(peer, channel, packet) != 0)
@@ -205,7 +216,11 @@ namespace Melaphyre {
 						// A client's peer was registered by Connect(); a server learns of its peers here.
 						if (!event.peer->data)
 						{
-							Register(event.peer);
+							if (Register(event.peer) == NoTransportConnection)
+							{
+								enet_peer_disconnect_now(event.peer, 0);
+								return std::nullopt;
+							}
 							ApplyTimeout(event.peer, m_TimeoutMilliseconds);
 						}
 						result.Connection = FromPeerData(event.peer);
@@ -251,6 +266,7 @@ namespace Melaphyre {
 				statistics.RoundTripTime = peer->roundTripTime;
 				statistics.RoundTripTimeVariance = peer->roundTripTimeVariance;
 				statistics.PacketLoss = std::clamp(static_cast<float>(peer->packetLoss) / static_cast<float>(ENET_PEER_PACKET_LOSS_SCALE), 0.0f, 1.0f);
+				statistics.ReliableBytesInFlight = peer->reliableDataInTransit;
 				return statistics;
 			}
 
@@ -285,10 +301,13 @@ namespace Melaphyre {
 
 			TransportConnection Register(ENetPeer* peer)
 			{
-				const TransportConnection connection = m_NextConnection++;
-				peer->data = ToPeerData(connection);
-				m_Peers[connection] = peer;
-				return connection;
+				// Never 0 (NoTransportConnection) nor a live handle, also once the counter wrapped around.
+				const std::optional<TransportConnection> connection = AllocateNetworkId(m_NextConnection, m_Peers.size(), [this](TransportConnection candidate) { return m_Peers.contains(candidate); });
+				if (!connection)
+					return NoTransportConnection;
+				peer->data = ToPeerData(*connection);
+				m_Peers[*connection] = peer;
+				return *connection;
 			}
 
 			ENetPeer* FindPeer(TransportConnection connection) const

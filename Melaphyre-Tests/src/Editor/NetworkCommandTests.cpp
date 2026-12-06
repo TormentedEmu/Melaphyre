@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "Editor/EditorTestUtils.h"
+#include "Networking/NetworkTestUtils.h"
 
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
@@ -16,7 +17,6 @@
 #include <chrono>
 #include <functional>
 #include <string>
-#include <thread>
 #include <vector>
 
 // network.*: the play scene's session through the command layer, and a second game process that joins
@@ -91,49 +91,69 @@ TEST_SUITE("Editor")
 
 	TEST_CASE("Editor: a paused play scene keeps its network session, and what arrives waits for the next frame")
 	{
-		// Agents run Play mode paused between commands; the other processes must not time out meanwhile.
+		// Agents run Play mode paused between commands: the peers must not time out meanwhile, and a steady
+		// stream that piles up during the pause is no flood. (The UDP transport's KeepAlive acknowledges
+		// for real: Networking suite, "KeepAlive acknowledges".)
+		Tests::MemoryNetwork memory;
 		Tests::EditorFixture fixture;
 		fixture.Call("play.start", Json{ { "paused", true } });
-		const Json server = fixture.Call("network.start", Json{ { "mode", "server" }, { "port", 0 }, { "address", "127.0.0.1" } });
 		NetworkSystem* network = NetworkSystem::Get(fixture.GetEditor().GetActiveScene());
 		REQUIRE(network);
+		Tests::MemoryTransport* serverTransport = nullptr;
+		network->SetTransportFactory([&]() -> Scope<NetworkTransport> {
+			Scope<Tests::MemoryTransport> transport = memory.CreateTransport();
+			serverTransport = transport.get();
+			return transport;
+		});
+		double now = 100.0;
+		network->SetSessionClock([&now]() { return now; });
+		const Json server = fixture.Call("network.start", Json{ { "mode", "server" }, { "port", 0 }, { "address", "127.0.0.1" } });
+		REQUIRE(serverTransport);
 		MessageRecorder recorder;
 		network->AddEventHandler(recorder);
-
-		// A client that gives up after one second without an answer.
 		NetworkSessionSettings settings;
 		settings.GameName = fixture.GetEditor().GetProject()->GetSettings().Name;
 		settings.GameVersion = fixture.GetEditor().GetProject()->GetSettings().Version;
-		settings.TimeoutSeconds = 1;
-		NetworkSession client(CreateUdpTransport());
+		NetworkSession client(memory.CreateTransport());
 		REQUIRE(client.Connect("127.0.0.1", static_cast<uint16_t>(server["port"].get<int>()), settings).IsOk());
 		REQUIRE(StepUntil(fixture, [&]() {
-			client.Update(0.0, 1);
+			(void)client.Update(0.0);
 			return client.IsConnected();
-		}, 2000));
-		REQUIRE(client.Send(ServerPeerId, UserMessage{ 0, "Hello", Value::Int(1) }, true).IsOk());
-		client.Flush();
+		}, 20));
 
-		// Three seconds (at least) of editor frames without a play frame: the editor only answers.
+		// Five seconds of editor frames without a play frame, the client sending once a frame: the editor
+		// answers its peers and delivers nothing.
 		const uint64_t frame = fixture.GetEditor().GetPlayFrame();
-		const auto start = std::chrono::steady_clock::now();
-		while (std::chrono::steady_clock::now() - start < std::chrono::seconds(3))
+		const size_t keepAlives = serverTransport->GetKeepAliveCount();
+		for (int i = 0; i < 300; i++)
 		{
-			client.Update(0.0, 1);
+			REQUIRE(client.Send(ServerPeerId, UserMessage{ 0, "Step", Value::Int(i) }, true).IsOk());
 			fixture.GetEditor().Update(Timestep(1.0f / 60.0f));
+			now += 1.0 / 60.0;
 		}
-		CHECK(client.IsConnected());
+		CHECK(serverTransport->GetKeepAliveCount() == keepAlives + 300);
 		CHECK(fixture.GetEditor().GetPlayFrame() == frame);
 		CHECK(recorder.Names.empty());
 		CHECK(fixture.GetEditor().HasNetworkSession());
 
-		// The message waited for the next frame.
-		CHECK(StepUntil(fixture, [&]() { return !recorder.Names.empty(); }, 100));
-		CHECK(recorder.Names == std::vector<std::string>{ "Hello" });
+		// The next frame delivers the whole backlog: more than a second's worth of messages, but no flood.
+		fixture.Call("play.step", Json{ { "frames", 1 } });
+		CHECK(recorder.Names.size() == 300);
+		CHECK(network->GetPeers() == std::vector<NetworkPeerId>{ 1 });
 		network->RemoveEventHandler(recorder);
-		client.Stop(NetworkDisconnectReason::Disconnected);
+		client.Stop(NetworkDisconnectReason::Disconnected, 0);
 		fixture.Call("play.stop");
 		CHECK_FALSE(fixture.GetEditor().HasNetworkSession());
+	}
+
+	TEST_CASE("Editor: network.launchClient refuses an address with a port, and a port it does not know")
+	{
+		Tests::EditorFixture fixture;
+		fixture.Fail("network.launchClient", Json{ { "address", "127.0.0.1:7777" } }, ErrorCode::InvalidParams);
+		fixture.Fail("network.launchClient", Json{ { "address", "bad host" } }, ErrorCode::InvalidParams);
+		// Port 0 in the project and no server in Play mode: no port to connect to.
+		fixture.Call("project.setSettings", Json{ { "settings", { { "Network", { { "Port", 0 } } } } } });
+		fixture.Fail("network.launchClient", Json::object(), ErrorCode::InvalidParams);
 	}
 
 	TEST_CASE("Editor: network.launchClient starts a game process that joins the play scene's server")
@@ -154,14 +174,10 @@ TEST_SUITE("Editor")
 		const auto joined = [&]() { return fixture.Call("network.status")["peers"].size() == 1; };
 		REQUIRE(StepUntil(fixture, joined, 20'000));
 		CHECK(fixture.Call("network.status")["peers"][0]["peer"] == 1);
-		// Leaving Play mode ends the session; the client ends its run (--quit-on-disconnect). The deadline
-		// only bounds a failure.
+		// Leaving Play mode ends the session; the client ends its run (--quit-on-disconnect). An operating-
+		// system wait: the timeout only bounds a failure.
 		fixture.Call("play.stop");
-		const ProcessID pid = static_cast<ProcessID>(launched["pid"].get<uint64_t>());
-		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
-		while (Process::IsProcessAlive(pid) && std::chrono::steady_clock::now() < deadline)
-			std::this_thread::yield();
-		REQUIRE_FALSE(Process::IsProcessAlive(pid));
+		REQUIRE(Process::WaitForExit(static_cast<ProcessID>(launched["pid"].get<uint64_t>()), std::chrono::seconds(120)));
 		Result<std::string> log = FileSystem::ReadText(FileSystem::FromUTF8(launched["logFile"].get<std::string>()));
 		REQUIRE(log.IsOk());
 		INFO("Client log: " << *log);

@@ -55,6 +55,7 @@ namespace Melaphyre {
 		uint32_t RoundTripTime = 0;         // milliseconds, smoothed
 		uint32_t RoundTripTimeVariance = 0; // milliseconds
 		float PacketLoss = 0.0f;            // 0 to 1, reliable packets
+		uint32_t ReliableBytesInFlight = 0; // sent reliably, not yet acknowledged by the other side
 	};
 
 	// A message-oriented, connection-based transport (Docs/Design/Networking.md §3.1): packets are
@@ -88,7 +89,8 @@ namespace Melaphyre {
 		// Sends the queued packets now.
 		virtual void Flush() = 0;
 		// Answers the other side (acknowledgements, pings) without delivering events, which wait for the
-		// next Poll: connections survive while the game runs no frames (a paused editor).
+		// next Poll: connections survive while the game runs no frames (a paused editor). A connection that
+		// arrives meanwhile completes at the next Poll (ENet takes data only from delivered connections).
 		virtual void KeepAlive() = 0;
 		virtual std::optional<TransportStatistics> GetStatistics(TransportConnection connection) const = 0;
 		// "address:port" of the other side, for log messages; empty for an unknown connection.

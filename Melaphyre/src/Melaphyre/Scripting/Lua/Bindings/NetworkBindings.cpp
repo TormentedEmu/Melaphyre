@@ -15,8 +15,9 @@
 #include <string>
 
 // Network: multiplayer sessions of the running scene (Docs/Design/Networking.md §8.1). Behaviours hear
-// OnPeerConnected, OnPeerDisconnected and OnNetworkMessage through the ScriptNetworkBridge; entity messages
-// and ownership are NetworkIdentity methods.
+// OnPeerConnected, OnPeerDisconnected, OnNetworkMessage (scene-wide) and OnNetworkEntityMessage (their
+// entity's messages) through the ScriptNetworkBridge; entity messages and ownership are NetworkIdentity
+// methods.
 
 namespace Melaphyre {
 
@@ -224,14 +225,14 @@ namespace Melaphyre {
 
 		int64_t GetTick(sol::this_state state)
 		{
-			return RequireNetwork(state, "Network.tick").GetTick();
+			return static_cast<int64_t>(RequireNetwork(state, "Network.tick").GetTick());
 		}
 
 	}
 
 	void RegisterNetworkBindings(LuaApiBinder& binder)
 	{
-		binder.Namespace("Network", "Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason) and OnNetworkMessage(peer, name, data); entity messages and ownership are NetworkIdentity methods.")
+		binder.Namespace("Network", "Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason), OnNetworkMessage(peer, name, data) for scene-wide messages (from any peer) and OnNetworkEntityMessage(peer, name, data) for their entity's messages (on the server only from its owner); entity messages and ownership are NetworkIdentity methods.")
 			.Function("StartServer", "(port?: integer, maxClients?: integer, address?: string): integer",
 				"Listens for clients (defaults: the project's Network settings; port 0 picks a free one) and returns the bound port. Scene-placed NetworkIdentity entities become networked.", &StartServer)
 			.Function("StartHost", "(port?: integer, maxClients?: integer, address?: string): integer",

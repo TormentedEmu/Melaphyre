@@ -177,7 +177,7 @@ namespace Melaphyre {
 		// of the stack; errors fault the receiving instance, not the caller.
 		void SendMessage(lua_State* L, entt::entity entity, std::string_view method, int argumentCount);
 		// SendMessage to every enabled behaviour of the scene that implements `method`, in creation order
-		// (network events: OnPeerConnected, OnNetworkMessage, ...).
+		// (scene-wide network events: OnPeerConnected, OnNetworkMessage, ...).
 		void BroadcastMessage(lua_State* L, std::string_view method, int argumentCount);
 		// Destroys `entity` after `delay` seconds of scaled time (0: at the end of the frame).
 		void DestroyAfter(entt::entity entity, double delay);

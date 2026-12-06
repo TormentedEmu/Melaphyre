@@ -239,7 +239,7 @@ The server decides; clients send what their players want (the `networking` skill
 with a README: `Projects/NetArena`).
 
 ```jsonc
-project.setSettings {"settings": {"Network": {"BindAddress": "127.0.0.1", "MaxClients": 8}}}   // 0.0.0.0 for other machines
+project.setSettings {"settings": {"Network": {"MaxClients": 8}}}   // BindAddress 127.0.0.1 (default); "0.0.0.0" lets other machines join
 entity.create {"name": "Player", "preset": "Capsule", "tag": "Player",
                "components": {"NetworkIdentity": {"DestroyWithOwner": true}, "NetworkTransform": {}}}
 prefab.create {"entity": "Player", "path": "Assets/Prefabs/Player.prefab", "replaceWithInstance": false}
@@ -249,7 +249,9 @@ prefab.create {"entity": "Player", "path": "Assets/Prefabs/Player.prefab", "repl
   `Network.Spawn(self.player, position, nil, peer)`; destroying a networked entity on the server
   despawns it everywhere, and `DestroyWithOwner` removes a leaving client's player.
 - The owner sends its input (`identity:SendToServer("Move", {x = .., y = ..}, false)`, at most once per
-  fixed step); the server checks the values (`type(...)`, clamp) and moves the player; the
+  fixed step); the server gets it in the player's `OnNetworkEntityMessage` (only the owner's arrive there;
+  `OnNetworkMessage` is scene-wide, from any client), checks the values (`type(...)`, clamp) and moves the
+  player; the
   `NetworkTransform` shows it on the clients. Scores and other shared state go out with
   `Network.Broadcast`. Branch on `Network.isServer` / `Network.isClient` in shared scripts.
 - Play-test in the editor: `play.start {"paused": true}`, `network.start {"mode": "host", "port": 0,

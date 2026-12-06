@@ -245,6 +245,15 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   the handshake deadline of a process that is still connecting.
   `Projects/NetArena`, built with the editor's commands: players race for coins on a dedicated server or
   a player's host; its self-test runs a server and a client as two processes ("Sample games").
+- 2026-12-07 — Networking security review (`feature/networking`): entity messages reach a new callback,
+  `OnNetworkEntityMessage`, so a client's scene-wide `Network.Send` can no longer pass for an owner's (it
+  moved every NetArena player); a client dropped in the batch of its Hello is never announced, and sends
+  to a peer that left in the same frame are dropped (both faulted game scripts for good); scripts that end
+  the session during a spawn or an activation no longer crash it; peer IDs, network IDs and connection
+  handles wrap past 0 and live IDs, ticks are 64-bit; rate limits cover stalls; clients refuse coordinates
+  beyond ±10¹² and servers never send non-finite ones; Hello strings with control characters are
+  malformed; large unreliable messages travel as unreliable fragments; `network.launchClient` validates its
+  address and port; `Network.BindAddress` defaults to 127.0.0.1. Each fix has a regression test.
 
 ## Known gaps
 

@@ -39,9 +39,10 @@ function Player:OnFixedUpdate(dt)
 	end
 end
 
--- Servers: only the owner's messages reach this entity's scripts. Its values are still checked: a client
--- may send anything.
-function Player:OnNetworkMessage(peer, name, data)
+-- Servers: this entity's messages, which the server accepts only from its owner (scene-wide messages, which
+-- any client may send, arrive as OnNetworkMessage instead). The values are still checked: a client may send
+-- anything.
+function Player:OnNetworkEntityMessage(peer, name, data)
 	if name == "Move" and Network.isServer and type(data) == "table" and type(data.x) == "number" and type(data.y) == "number" then
 		self.moveX = Mathf.Clamp(data.x, -1, 1)
 		self.moveY = Mathf.Clamp(data.y, -1, 1)

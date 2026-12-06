@@ -41,8 +41,9 @@ sends). Lua: `Docs/ScriptingAPI.md` "Multiplayer"; C#: the `csharp-plugins` skil
   snapshots and interpolation run on the scene's unscaled game time.
 - **Sessions belong to their scene**: `Scene.Load`, leaving Play mode or the scene's runtime stop ends
   them (`NetworkSystem::OnRuntimeStop`, a bounded wait so the reason arrives).
-- **Bind 127.0.0.1** in tests, samples and local sessions: `0.0.0.0` raises a Windows Firewall prompt.
-  Clients of a `127.x.x.x` server bind 127.0.0.1 themselves (`GetLocalAddress` tests it).
+- **Bind 127.0.0.1** in tests, samples and local sessions (the default `Network.BindAddress`): `0.0.0.0`
+  accepts other machines and raises a Windows Firewall prompt. Clients of a `127.x.x.x` server bind
+  127.0.0.1 themselves (`GetLocalAddress` tests it).
 
 ## Recipes
 
@@ -50,7 +51,8 @@ sends). Lua: `Docs/ScriptingAPI.md` "Multiplayer"; C#: the `csharp-plugins` skil
 replicate its transform); the server spawns one per client in `OnPeerConnected(peer)`,
 `Network.Spawn(prefab, position, nil, peer)`; the owner sends input
 (`identity:SendToServer("Move", {x = .., y = ..}, false)`, at most once per fixed step); the server
-moves it. Complete example: `Projects/NetArena` (README explains each piece).
+receives it in the entity's `OnNetworkEntityMessage` (only the owner's reach it; scene-wide messages
+arrive as `OnNetworkMessage`, from any peer) and moves it. Complete example: `Projects/NetArena` (README explains each piece).
 
 **Run it**: `Melaphyre-Runtime --project P --no-graphics --server` and `--connect 127.0.0.1` (or
 `--host`); in the editor: `play.start`, `network.start {"mode": "server", "port": 0, "address":

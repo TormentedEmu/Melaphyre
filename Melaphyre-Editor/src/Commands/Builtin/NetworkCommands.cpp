@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // network.*: the play scene's multiplayer session for AI agents and tools (Docs/Design/Networking.md
@@ -89,6 +90,14 @@ namespace Melaphyre::BuiltinCommands {
 				.Required("lastDisconnect", Schema::String().Nullable().Description("Why the last session of the play scene ended (\"ServerShutdown\", \"Timeout\", ...)."));
 		}
 
+		// An IPv4 address or a host name: letters, digits, dots and hyphens.
+		bool IsHostName(std::string_view address)
+		{
+			return !address.empty() && std::all_of(address.begin(), address.end(), [](char character) {
+				return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9') || character == '.' || character == '-';
+			});
+		}
+
 		// The editor's own build folder holds the game player.
 		Result<std::filesystem::path> FindRuntime()
 		{
@@ -114,7 +123,7 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "network.start", "Start a server")
 			.Summary("Starts a server (or a host: a server with the play scene as its own client) in the play scene.")
-			.Description("Defaults come from the project's Network settings (`project.getSettings {\"section\": \"Network\"}`); port 0 picks a free port, returned in `port`. Use address 127.0.0.1 for sessions on this machine (0.0.0.0 accepts other machines and may raise a firewall prompt). The session ends with play mode; scripts get OnPeerConnected for each client (a host also for itself, peer 0).")
+			.Description("Defaults come from the project's Network settings (`project.getSettings {\"section\": \"Network\"}`); port 0 picks a free port, returned in `port`. The default address, 127.0.0.1, keeps the session to this machine; 0.0.0.0 accepts other machines (the firewall may ask). The session ends with play mode; scripts get OnPeerConnected for each client (a host also for itself, peer 0).")
 			.Params(Schema::Object()
 					.Property("mode", Schema::Enum({ "server", "host" }).Default("host"))
 					.Property("port", Schema::Integer().Range(0, 65535))
@@ -202,7 +211,12 @@ namespace Melaphyre::BuiltinCommands {
 				port = static_cast<uint16_t>(context.GetInteger("port"));
 			else if (network && network->IsServer())
 				port = network->GetPort();
+			if (port == 0)
+				return CommandError::Make(ErrorCode::InvalidParams, "There is no port to connect to: the project's Network.Port is 0 and the play scene runs no server", "Start a server first (network.start) or pass port.");
 			const std::string address = context.Has("address") ? context.GetString("address") : std::string("127.0.0.1");
+			// The client gets "<address>:<port>": a colon in the address (a port, IPv6) would split it wrongly.
+			if (!IsHostName(address))
+				return CommandError::Make(ErrorCode::InvalidParams, fmt::format("'{}' is not an IPv4 address or host name", address), "Pass the port as port, not in the address.");
 			std::vector<std::string> arguments = { "--project", PathText(project->GetProjectFile()), "--no-graphics", "--no-plugins", "--quit-on-disconnect", "--connect", fmt::format("{}:{}", address, port) };
 			const std::string scene = context.Has("scene") ? context.GetString("scene") : editor.GetScenePath();
 			if (!scene.empty())

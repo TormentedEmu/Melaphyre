@@ -32,6 +32,7 @@ libraries and `Resources/` (fonts, HDRIs), so keep these notices with a game you
 | [fast_float](https://github.com/fastfloat/fast_float) | MIT, Apache-2.0 or BSL-1.0 (Melaphyre uses it under MIT) | `Melaphyre/vendor/fast_float/LICENSE-MIT` (and `LICENSE-APACHE`, `LICENSE-BOOST`) |
 | [ENet](https://github.com/lsalzman/enet) | MIT | `Melaphyre/vendor/enet/LICENSE` |
 | [xxHash](https://github.com/Cyan4973/xxHash) | BSD 2-Clause | `Melaphyre/vendor/xxhash/LICENSE` |
+| [ufbx](https://github.com/ufbx/ufbx) | MIT or public domain (Unlicense); Melaphyre uses it under MIT | `Melaphyre/vendor/ufbx/LICENSE` |
 | [zstd](https://github.com/facebook/zstd) (lib/common, compress, decompress) | BSD 3-Clause (or GPLv2; Melaphyre uses it under BSD) | `Melaphyre/vendor/zstd/LICENSE` |
 | [bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) (bc7enc, bc7decomp, rgbcx) | MIT or public domain (Unlicense); Melaphyre uses it under MIT | `Melaphyre/vendor/bc7enc_rdo/LICENSE` |
 | [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) (editor only) | Zlib | `Melaphyre/vendor/IconFontCppHeaders/licence.txt` |

@@ -672,6 +672,13 @@ changes.
   content, and the stale artifact then hits forever. Importers read through `ImportContext::ReadFile`,
   which hashes exactly the bytes it returns; results whose source hash differs from the key's are not
   stored.
+- **An FBX cluster's `Transform` is geometry-to-bone, not the mesh's world matrix**: a hand-written FBX
+  whose clusters stored the mesh matrix put every joint's bind at the origin. ufbx reads `Transform` as
+  `geometry_to_bone` and derives `bind_to_world` from `TransformLink`; the importer builds glTF-style inverse
+  bind matrices from `bind_to_world` and puts skinned vertices in bind space.
+- **"Where a character faces" is not in an FBX file**: its declared front axis is often opposite to the
+  model (Blender exports for Unity face -Z after a correct conversion). Compare against a known rig (the
+  UAL glTF) rather than trusting the axes; `FlipFacing` is the per-file fix.
 - **Exported games read assets from `Game/Assets.mpak`, not from loose files**: game-data readers must go
   through `VirtualFileSystem` (or `ImportContext::ReadFile` in importers); a `FileSystem::ReadText` of an
   asset path works in the editor and fails only in exports. Tests of export output open the archive.

@@ -113,6 +113,14 @@ Design: `Docs/Design/AssetPipeline.md` §3. Code: `Asset/AssetImportQueue.*`, th
   `AssetManagerBase::ScopedSynchronousImports` (`view.screenshot` does). Commands: `asset.importStatus`,
   `asset.waitForImports`.
 
+## FBX
+
+`Asset/Importers/FbxImporter.cpp` (vendored ufbx). The same sub-asset kinds as glTF; files are converted to
+right-handed +Y-up metres by ufbx (`MODIFY_GEOMETRY`), `FlipFacing` turns them 180° about +Y. Skinned
+vertices are in bind (model) space with `inverse(bind_to_world)` inverse bind matrices. Synthetic test files
+come from `Melaphyre-Tests/Assets/Synthetic/generate.py` (`write_fbx`); the UAL character test (checked
+against its glTF twin) runs when `MP_TEST_UAL_FBX` names `UAL1_Standard.fbx`, which is not in the repository.
+
 ## Gotchas
 
 - cgltf 1.15's `cgltf_accessor_unpack_floats` reads sparse values with the base view's stride and

@@ -322,6 +322,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   remembers file hashes by size and modification time within one frame only.
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,
   WebP, Draco and meshopt glTF data and morph targets in glTF are not supported (ignored or reported).
+- Assets (FBX): no blend shapes, cameras or lights; one skin per mesh; separate roughness and metalness
+  maps are dropped (the engine packs them in one texture); sub-asset handles follow keys only (renaming
+  objects keeps handles, reordering them in the authoring tool does not); takes are baked at a fixed rate
+  (no curve import); `FlipFacing` is per file (no automatic detection of where characters face).
 - Assets: exported games carry one archive (no splitting into several archives or patches, no streaming
   installs); archive entries above 2 GiB are refused; compressed entries are inflated whole (only stored
   entries stream in place); Lua scripts, scenes, materials and audio ship as sources (not cooked).

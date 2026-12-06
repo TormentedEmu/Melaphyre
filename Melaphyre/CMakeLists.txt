@@ -70,7 +70,8 @@ target_link_libraries(Melaphyre
 		enet
 		xxhash
 		bc7enc
-		zstd)
+		zstd
+		ufbx)
 
 # C# plugins (Plugins/DotNetHost.cpp): nethost finds the .NET runtime. MP_HAS_DOTNET is public so the
 # tests and applications know whether plugins can run.

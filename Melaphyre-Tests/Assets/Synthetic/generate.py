@@ -8,6 +8,7 @@ Outputs (committed together with this script):
               gradient), TGA, BMP, Radiance HDR, a GIF (refused by the importer) and a non-image.
     glTF/     small .gltf files with embedded base64 buffers that cover accessor, topology,
               material, image and hierarchy features, plus malformed files that must fail cleanly.
+    FBX/      ASCII FBX 7.4: a Z-up centimetre cube, a skinned and animated bar, malformed files.
 Run it again after editing; the tests depend on the exact values written here.
 """
 
@@ -474,6 +475,171 @@ def write_skinned_gltf() -> None:
     write_json("anim_deep_chain.gltf", b.document(scene=0, scenes=[{"nodes": [0]}], nodes=nodes, animations=[deep]))
 
 
+# --- FBX ---------------------------------------------------------------------------------------------
+# ASCII FBX 7.4 written by hand: only the nodes ufbx needs (geometry, models, materials, a skin and its
+# clusters, an animation stack with curves, connections).
+
+FBX = ROOT / "FBX"
+FBX_TICKS_PER_SECOND = 46186158000
+
+
+def fbx_array(name: str, values: list, indent: str = "\t\t") -> str:
+    text = ",".join(f"{v:g}" if isinstance(v, float) else str(v) for v in values)
+    return f"{indent}{name}: *{len(values)} {{\n{indent}\ta: {text}\n{indent}}}\n"
+
+
+def fbx_global_settings(up_axis: int, up_sign: int, front_axis: int, front_sign: int, unit_scale: float) -> str:
+    return (
+        "GlobalSettings:  {\n\tVersion: 1000\n\tProperties70:  {\n"
+        f'\t\tP: "UpAxis", "int", "Integer", "",{up_axis}\n'
+        f'\t\tP: "UpAxisSign", "int", "Integer", "",{up_sign}\n'
+        f'\t\tP: "FrontAxis", "int", "Integer", "",{front_axis}\n'
+        f'\t\tP: "FrontAxisSign", "int", "Integer", "",{front_sign}\n'
+        '\t\tP: "CoordAxis", "int", "Integer", "",0\n'
+        '\t\tP: "CoordAxisSign", "int", "Integer", "",1\n'
+        f'\t\tP: "UnitScaleFactor", "double", "Number", "",{unit_scale:g}\n'
+        '\t\tP: "OriginalUnitScaleFactor", "double", "Number", "",1\n'
+        "\t}\n}\n"
+    )
+
+
+def fbx_header() -> str:
+    return "; FBX 7.4.0 project file\nFBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7400\n}\n"
+
+
+def fbx_polygons(polygons: list[list[int]]) -> list[int]:
+    # The last index of each polygon is stored as -(index + 1).
+    indices = []
+    for polygon in polygons:
+        indices += polygon[:-1] + [-(polygon[-1] + 1)]
+    return indices
+
+
+def fbx_geometry(uid: int, name: str, positions: list[float], polygons: list[list[int]], uvs: list[float] | None = None) -> str:
+    text = f'\tGeometry: {uid}, "Geometry::{name}", "Mesh" {{\n'
+    text += fbx_array("Vertices", positions)
+    text += fbx_array("PolygonVertexIndex", fbx_polygons(polygons))
+    if uvs is not None:
+        corners = [index for polygon in polygons for index in polygon]
+        text += ('\t\tLayerElementUV: 0 {\n\t\t\tVersion: 101\n\t\t\tName: "UVMap"\n\t\t\tMappingInformationType: "ByPolygonVertex"\n'
+                 '\t\t\tReferenceInformationType: "IndexToDirect"\n')
+        text += fbx_array("UV", uvs, "\t\t\t")
+        text += fbx_array("UVIndex", corners, "\t\t\t")
+        text += "\t\t}\n"
+    text += ('\t\tLayerElementMaterial: 0 {\n\t\t\tVersion: 101\n\t\t\tName: ""\n\t\t\tMappingInformationType: "AllSame"\n'
+             '\t\t\tReferenceInformationType: "IndexToDirect"\n')
+    text += fbx_array("Materials", [0], "\t\t\t")
+    text += "\t\t}\n\t\tLayer: 0 {\n\t\t\tVersion: 100\n"
+    if uvs is not None:
+        text += '\t\t\tLayerElement:  {\n\t\t\t\tType: "LayerElementUV"\n\t\t\t\tTypedIndex: 0\n\t\t\t}\n'
+    text += '\t\t\tLayerElement:  {\n\t\t\t\tType: "LayerElementMaterial"\n\t\t\t\tTypedIndex: 0\n\t\t\t}\n\t\t}\n\t}\n'
+    return text
+
+
+def fbx_model(uid: int, name: str, kind: str, translation: tuple = (0, 0, 0), rotation: tuple = (0, 0, 0)) -> str:
+    return (f'\tModel: {uid}, "Model::{name}", "{kind}" {{\n\t\tVersion: 232\n\t\tProperties70:  {{\n'
+            f'\t\t\tP: "Lcl Translation", "Lcl Translation", "", "A",{translation[0]:g},{translation[1]:g},{translation[2]:g}\n'
+            f'\t\t\tP: "Lcl Rotation", "Lcl Rotation", "", "A",{rotation[0]:g},{rotation[1]:g},{rotation[2]:g}\n'
+            '\t\t}\n\t}\n')
+
+
+def fbx_material(uid: int, name: str, color: tuple) -> str:
+    return (f'\tMaterial: {uid}, "Material::{name}", "" {{\n\t\tVersion: 102\n\t\tShadingModel: "phong"\n\t\tProperties70:  {{\n'
+            f'\t\t\tP: "DiffuseColor", "Color", "", "A",{color[0]:g},{color[1]:g},{color[2]:g}\n'
+            '\t\t\tP: "DiffuseFactor", "Number", "", "A",1\n\t\t}\n\t}\n')
+
+
+def fbx_document(settings: str, objects: str, connections: list[str]) -> str:
+    return fbx_header() + settings + "Objects:  {\n" + objects + "}\nConnections:  {\n" + "".join(f"\t{c}\n" for c in connections) + "}\n"
+
+
+def translation_matrix(x: float, y: float, z: float) -> list[float]:
+    return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0]
+
+
+def fbx_curve(uid: int, times: list[float], values: list[float]) -> str:
+    text = f'\tAnimationCurve: {uid}, "AnimCurve::", "" {{\n\t\tDefault: 0\n\t\tKeyVer: 4009\n'
+    text += fbx_array("KeyTime", [int(round(t * FBX_TICKS_PER_SECOND)) for t in times])
+    text += fbx_array("KeyValueFloat", [float(v) for v in values])
+    text += fbx_array("KeyAttrFlags", [24840])  # linear interpolation, constant tangents
+    text += fbx_array("KeyAttrDataFloat", [0.0, 0.0, 0.0, 0.0])
+    text += fbx_array("KeyAttrRefCount", [len(times)])
+    return text + "\t}\n"
+
+
+def write_fbx() -> None:
+    FBX.mkdir(exist_ok=True)
+
+    # A 2 x 4 x 6 m box authored Z-up in centimetres (3ds Max style), a quad per face: 6 m tall.
+    corners = [(-100, -200, -300), (100, -200, -300), (100, 200, -300), (-100, 200, -300),
+               (-100, -200, 300), (100, -200, 300), (100, 200, 300), (-100, 200, 300)]
+    faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]]
+    positions = [float(c) for corner in corners for c in corner]
+    objects = fbx_geometry(1001, "Cube", positions, faces)
+    objects += fbx_model(2001, "Cube", "Mesh")
+    objects += fbx_material(3001, "Red", (1.0, 0.0, 0.0))
+    document = fbx_document(fbx_global_settings(2, 1, 1, -1, 1.0), objects, ['C: "OO",2001,0', 'C: "OO",1001,2001', 'C: "OO",3001,2001'])
+    (FBX / "cube_zup_cm.fbx").write_text(document, encoding="ascii", newline="\n")
+
+    # A 2 m bar authored Y-up in metres, skinned to Root (y = 0) and Tip (y = 1); clips Bend (Tip turns
+    # 90 degrees about Z in 1 s) and Lift (Root rises 1 m in 0.5 s).
+    bar = []
+    for level in range(5):
+        y = level * 0.5
+        bar += [-0.1, y, 0.0, 0.1, y, 0.0]
+    quads = [[2 * l, 2 * l + 1, 2 * l + 3, 2 * l + 2] for l in range(4)]
+    uvs = []
+    for level in range(5):
+        uvs += [0.0, level / 4.0, 1.0, level / 4.0]
+    objects = fbx_geometry(1001, "Bar", bar, quads, uvs)
+    objects += fbx_model(2001, "Bar", "Mesh")
+    objects += fbx_model(2002, "Root", "LimbNode")
+    objects += fbx_model(2003, "Tip", "LimbNode", (0, 1, 0))
+    objects += '\tNodeAttribute: 4001, "NodeAttribute::Root", "LimbNode" {\n\t\tTypeFlags: "Skeleton"\n\t}\n'
+    objects += '\tNodeAttribute: 4002, "NodeAttribute::Tip", "LimbNode" {\n\t\tTypeFlags: "Skeleton"\n\t}\n'
+    objects += fbx_material(3001, "Gray", (0.5, 0.5, 0.5))
+    # Vertices at or below y = 1 follow Root, the ones above Tip; the middle row is shared.
+    root_vertices = [0, 1, 2, 3, 4, 5]
+    root_weights = [1.0, 1.0, 1.0, 1.0, 0.5, 0.5]
+    tip_vertices = [4, 5, 6, 7, 8, 9]
+    tip_weights = [0.5, 0.5, 1.0, 1.0, 1.0, 1.0]
+    objects += '\tDeformer: 5001, "Deformer::Skin", "Skin" {\n\t\tVersion: 101\n\t\tLink_DeformAcuracy: 50\n\t}\n'
+    for uid, name, vertices, weights, link in ((5002, "Root", root_vertices, root_weights, translation_matrix(0.0, 0.0, 0.0)),
+                                              (5003, "Tip", tip_vertices, tip_weights, translation_matrix(0.0, 1.0, 0.0))):
+        objects += f'\tDeformer: {uid}, "SubDeformer::{name}", "Cluster" {{\n\t\tVersion: 100\n'
+        objects += fbx_array("Indexes", vertices)
+        objects += fbx_array("Weights", weights)
+        # Transform is geometry-to-bone (the inverse of the link for a mesh at the origin), TransformLink
+        # the bone's world transform at bind time.
+        objects += fbx_array("Transform", [-v if i in (12, 13, 14) else v for i, v in enumerate(link)])
+        objects += fbx_array("TransformLink", link)
+        objects += "\t}\n"
+    # Animations: stack -> layer -> curve node (property) -> curves (components).
+    objects += '\tAnimationStack: 6001, "AnimStack::Bend", "" {\n\t\tProperties70:  {\n\t\t\tP: "LocalStop", "KTime", "Time", "",46186158000\n\t\t}\n\t}\n'
+    objects += '\tAnimationLayer: 6002, "AnimLayer::Bend", "" {\n\t}\n'
+    objects += '\tAnimationCurveNode: 6003, "AnimCurveNode::R", "" {\n\t\tProperties70:  {\n\t\t\tP: "d|X", "Number", "", "A",0\n\t\t\tP: "d|Y", "Number", "", "A",0\n\t\t\tP: "d|Z", "Number", "", "A",0\n\t\t}\n\t}\n'
+    objects += fbx_curve(6004, [0.0, 1.0], [0.0, 90.0])
+    objects += '\tAnimationStack: 7001, "AnimStack::Lift", "" {\n\t\tProperties70:  {\n\t\t\tP: "LocalStop", "KTime", "Time", "",23093079000\n\t\t}\n\t}\n'
+    objects += '\tAnimationLayer: 7002, "AnimLayer::Lift", "" {\n\t}\n'
+    objects += '\tAnimationCurveNode: 7003, "AnimCurveNode::T", "" {\n\t\tProperties70:  {\n\t\t\tP: "d|X", "Number", "", "A",0\n\t\t\tP: "d|Y", "Number", "", "A",0\n\t\t\tP: "d|Z", "Number", "", "A",0\n\t\t}\n\t}\n'
+    objects += fbx_curve(7004, [0.0, 0.5], [0.0, 1.0])
+    connections = [
+        'C: "OO",2001,0', 'C: "OO",2002,0', 'C: "OO",2003,2002', 'C: "OO",4001,2002', 'C: "OO",4002,2003',
+        'C: "OO",1001,2001', 'C: "OO",3001,2001', 'C: "OO",5001,1001', 'C: "OO",5002,5001', 'C: "OO",5003,5001',
+        'C: "OO",2002,5002', 'C: "OO",2003,5003',
+        'C: "OO",6002,6001', 'C: "OO",6003,6002', 'C: "OP",6003,2003, "Lcl Rotation"', 'C: "OP",6004,6003, "d|Z"',
+        'C: "OO",7002,7001', 'C: "OO",7003,7002', 'C: "OP",7003,2002, "Lcl Translation"', 'C: "OP",7004,7003, "d|Y"',
+    ]
+    document = fbx_document(fbx_global_settings(1, 1, 2, 1, 100.0), objects, connections)
+    (FBX / "skinned.fbx").write_text(document, encoding="ascii", newline="\n")
+
+    # Malformed: not an FBX file, a binary header with garbage after it, an ASCII file cut in half.
+    (FBX / "not_fbx.fbx").write_bytes(b"this is not an FBX file\n")
+    (FBX / "bad_binary.fbx").write_bytes(b"Kaydara FBX Binary  \x00\x1a\x00" + struct.pack("<I", 7400) + bytes(range(256)) * 4)
+    (FBX / "truncated.fbx").write_text(document[: len(document) // 2], encoding="ascii", newline="\n")
+
+
 if __name__ == "__main__":
     write_images()
     write_gltf()
+    write_fbx()

@@ -279,6 +279,10 @@ add_library(xxhash STATIC "${MP_VENDOR_DIR}/Implementation/XxhashImplementation.
 target_include_directories(xxhash PUBLIC "${MP_VENDOR_DIR}/xxhash")
 mp_configure_vendor_target(xxhash)
 
+# --- ufbx: FBX import --------------------------------------------------------------------------------
+# Its own directory: optimized in every configuration (see ufbx/CMakeLists.txt).
+add_subdirectory(ufbx)
+
 # --- zstd: package archive compression ------------------------------------------------------------
 # Its own directory: optimized in every configuration (see zstd/CMakeLists.txt).
 add_subdirectory(zstd)

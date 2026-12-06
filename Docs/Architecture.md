@@ -440,6 +440,10 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   blocks with a CPU-made mip chain (`TextureSpecification::MipLevels`); `ReadWrite` textures stay
   uncompressed. The renderer uploads the blocks, or decodes them to RGBA8 when the GPU has no BC
   support; `ForwardPBR.hlsl` rebuilds normal-map Z from X and Y.
+- **FBX** (`Asset/Importers/FbxImporter`, vendored ufbx, `Design/AssetPipeline.md` §6): `.fbx` files are
+  Model assets with `Mesh<i>`, `Material<i>`, `Texture<i>`, `Skeleton<i>` and `Animation<i>` sub-assets
+  like glTF: converted to right-handed, +Y up, metres (`FlipFacing` turns them about +Y), skinned meshes in
+  bind space with glTF-style inverse bind matrices, every take baked to linear keys the Animator plays.
 - **Archives and the virtual file system** (`Core/PackageArchive`, `Core/VirtualFileSystem`,
   `Design/AssetPipeline.md` §5): exported games carry `Game/Assets.mpak`; every reader of game data
   (importers through `ImportContext::ReadFile`, the registry, scenes, materials, controllers, scripts,

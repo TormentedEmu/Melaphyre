@@ -19,6 +19,7 @@
 #include "Melaphyre/Core/BinaryStream.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Core/Platform.h"
 
 #include <chrono>
 #include <string>
@@ -500,8 +501,11 @@ TEST_SUITE("Asset")
 				{ { projects / "Prismfall" / "Assets", "Assets/Prismfall" }, { projects / "UIDemo" / "Assets", "Assets/UIDemo" }, { fonts / "Inter" / "Inter-Regular.ttf", "Assets/Fonts/Inter.ttf" },
 					{ fonts / "JetBrainsMono" / "JetBrainsMono-Regular.ttf", "Assets/Fonts/JetBrainsMono.ttf" } } },
 		};
+		std::vector<Sample> all = samples;
+		if (const std::optional<std::string> ual = Platform::GetEnv("MP_TEST_UAL_FBX"))
+			all.push_back({ "UAL character FBX (mesh, 65 joints, 43 baked clips)", { { FileSystem::FromUTF8(*ual), "Assets/UAL1_Standard.fbx" } } });
 
-		for (const Sample& sample : samples)
+		for (const Sample& sample : all)
 		{
 			TestProject project;
 			for (const auto& [from, to] : sample.Copies)

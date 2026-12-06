@@ -1,6 +1,6 @@
 # Asset pipeline: import cache, background imports, texture compression, archives, FBX
 
-Status: stages 1–4 implemented; stage 5 designed (each lands with its own commit). Extends [Assets.md](Assets.md) (handles, `.meta` files,
+Status: implemented on `feature/assetpipeline` (one commit per stage). Extends [Assets.md](Assets.md) (handles, `.meta` files,
 importers, hot reload) and [Architecture §4.7](../Architecture.md#47-assets-melaphyreasset). Each stage
 below is one commit with its tests; §8 lists the measurements and §9 the limits.
 
@@ -322,21 +322,40 @@ safe by design (fuzzed, every allocation bounded by options), with built-in unit
 skin deformers, and animation baking. Assimp would add a large dependency tree (20+ formats we do not
 need, a C++ exception-based API and its own scene graph) for no gain on FBX.
 
-- Settings: `ImportScale`, `ImportMaterials`, `ImportSkins`, `ImportAnimations`, `RootMotionNode`,
-  `TextureCompression`, `AnimationSampleRate` (30), `Tangents`.
+- Settings: `ImportScale`, `FlipFacing`, `ImportMaterials`, `ImportSkins`, `ImportAnimations`,
+  `RootMotionNode`, `AnimationSampleRate` (30), `TextureMaxSize`, `TextureAnisotropy`,
+  `TextureCompression`.
 - Conventions: `target_axes = right-handed, +Y up, +Z front` and `target_unit_meters = 1` with
   `space_conversion = MODIFY_GEOMETRY`, so meshes, skeletons and clips arrive in the engine's (glTF's)
-  frame whatever the file's axes and units (Maya cm, Blender m, 3ds Max Z-up).
-- Sub-assets: `Mesh<i>`, `Material<i>`, `Texture<i>`, `Skeleton<i>`, `Animation<i>` like glTF (Assets.md
-  §6), with the same re-import matching.
-- Meshes: polygons triangulated by ufbx, per-face-corner attributes welded, MikkTSpace tangents.
-  Skinned meshes keep their four strongest influences, renormalized.
-- Materials: FBX's PBR maps when present (`ufbx_material.pbr`), else Phong/Lambert mapped to metallic 0,
-  roughness from shininess; embedded and external textures.
+  frame whatever the file's axes and units (Maya cm, Blender m, 3ds Max Z-up). ufbx keeps part of an
+  axis conversion in top-level node transforms, which the model's nodes carry. The file's declared front
+  is not always where its characters face: `FlipFacing` turns the frame 180° about +Y (the target axes
+  become -X, +Y, -Z). The Universal Animation Library's Unity FBX needs it to match its glTF twin.
+- Sub-assets: `Mesh<i>`, `Material<i>`, `Texture<i>` (textures materials use), `Skeleton<i>` (one per skin
+  deformer), `Animation<i>` (one per take). Handles stay with their keys across re-imports (FBX files keep
+  their objects' order; unlike glTF there is no matching by name).
+- Meshes: polygons triangulated by ufbx, one submesh per material part, corners welded by position,
+  normal, UV and colour indices, MikkTSpace tangents per submesh, V flipped (FBX UVs start at the
+  bottom). Unskinned vertices move into their node's space (`geometry_to_node`); skinned ones into the
+  model's space at bind time (the cluster's `geometry_to_world`), and each joint's inverse bind matrix is
+  `inverse(bind_to_world)`, as glTF defines them. Skinned meshes keep their four strongest influences,
+  renormalized; one skin per mesh.
+- Materials: ufbx's PBR view of the material (it maps Phong/Lambert and the PBR extensions of Maya, 3ds
+  Max and Blender): base colour and factor (sRGB, like the engine's material colours), opacity (Blend
+  below 1), metalness, roughness, emission; base colour, normal, emission and occlusion maps. Separate
+  roughness and metalness maps are not packed into the engine's combined map (an info message says so).
+  Textures: embedded content, else the relative or plain file name next to the model, inside the project
+  only (`load_external_files` stays off: ufbx itself opens no file).
 - Animations: every take is baked (ufbx `ufbx_bake_anim`) into linear T/R/S keys per node at
   `AnimationSampleRate`, which the existing `AnimationClip` and Animator play unchanged.
-- Limits on top of ufbx's: file size (1 GiB), vertices (16 M), indices, joints (65536), clips,
-  keys per clip (16 M) — the glTF importer's budgets.
+- Limits on top of ufbx's: file size (1 GiB), ufbx memory (4 GiB for loading and for each bake), nodes
+  (1 M, 1024 levels), vertices (16 M), indices (64 M), joints (65536), keys per clip (16 M) — the glTF
+  importer's budgets. ufbx is optimized in Debug too (its own vendor directory).
+- Tested with generated ASCII FBX files (a Z-up centimetre box, a skinned bar with two takes, malformed
+  files) and, when `MP_TEST_UAL_FBX` names it (the 23.7 MB file is not in the repository), the Universal
+  Animation Library character (CC0): its 65 joints stand within 2 cm of the
+  same character's glTF joints, the mesh is 1.83 m tall, 43 takes bake, and the instantiated model binds
+  its skinned renderer to the bone entities under an Animator.
 
 ---
 
@@ -363,8 +382,11 @@ first frame that shows everything costs).
 
 | Project | Assets | No cache | Cold cache (filling) | Warm cache | Artifacts |
 |---------|--------|----------|----------------------|------------|-----------|
-| `AnimationDemo` (two 7.6 MB GLB characters, 86 clips) | 116 | 0.130 s | 0.430 s | 0.129 s (1.0×) | 97, 19.7 MiB |
-| `Prismfall` + `UIDemo` + Inter and JetBrains Mono fonts (PNG, HDR, SDF fonts) | 53 | 0.326 s | 0.343 s | 0.054 s (6.1×) | 10, 8.6 MiB |
+| `AnimationDemo` (two 7.6 MB GLB characters, 86 clips) | 116 | 0.10–0.13 s | 0.40–0.43 s | 0.13–0.17 s (0.6–1.0×) | 97, 19.7 MiB |
+| `Prismfall` + `UIDemo` + Inter and JetBrains Mono fonts (PNG, HDR, SDF fonts) | 53 | 0.300 s | 0.321 s | 0.049 s (6.1×) | 10, 8.6 MiB |
+| The Universal Animation Library FBX (23.8 MB: a mesh, 65 joints, 43 takes baked at 30 Hz) | 48 | 0.251 s | 0.410 s | 0.067 s (3.7×) | 48, 9.7 MiB |
+
+(Two runs each; the GLB row varies most because its work is mostly file reading.)
 
 The cache pays where an import decodes or computes: PNG and HDR decoding and SDF font atlases here, and
 BC7 compression and FBX parsing and baking (§8.2, §8.4) far more. glTF binary buffers already load at
@@ -403,6 +425,12 @@ and checked. `Melaphyre-Tests --no-skip --test-case="Cooked assets: archive size
 
 The GLB sources of `AnimationDemo` are replaced by their cooked meshes, skeletons and clips, which zstd
 packs to 40 % of the sources; a game then decodes no glTF, PNG or HDR at all.
+
+### 8.4 FBX (stage 5)
+
+The Universal Animation Library FBX parses, converts and bakes all 43 takes in 0.25 s (Release, the last
+row of §8.1) and loads from the cache in 0.07 s; in Debug the unit test that imports its model, mesh,
+skeleton and one take, and its glTF twin for comparison, takes about 1 s.
 
 ## 9. Limits and known gaps
 

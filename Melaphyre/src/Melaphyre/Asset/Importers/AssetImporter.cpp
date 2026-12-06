@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/Importers/AnimatorControllerImporter.h"
 #include "Melaphyre/Asset/Importers/EnvironmentMapImporter.h"
+#include "Melaphyre/Asset/Importers/FbxImporter.h"
 #include "Melaphyre/Asset/Importers/FontImporter.h"
 #include "Melaphyre/Asset/Importers/GltfImporter.h"
 #include "Melaphyre/Asset/Importers/LuaScriptImporter.h"
@@ -186,6 +187,7 @@ namespace Melaphyre {
 		Register(CreateScope<TextureImporter>());
 		Register(CreateScope<EnvironmentMapImporter>());
 		Register(CreateScope<GltfImporter>());
+		Register(CreateScope<FbxImporter>());
 		Register(CreateScope<MaterialImporter>());
 		Register(CreateScope<FontImporter>());
 		Register(CreateScope<LuaScriptImporter>());

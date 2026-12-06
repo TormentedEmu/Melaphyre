@@ -20,6 +20,22 @@ namespace Melaphyre::Tests {
 		std::string s_Status = "the GPU tests were not selected";
 		bool s_Suspended = false;
 
+		// Creates and destroys a device without the validation layer: GraphicsDeviceError::None when the
+		// machine has a usable GPU.
+		GraphicsDeviceError ProbeWithoutValidation()
+		{
+			GraphicsDeviceSpecification specification = GpuTestEnvironment::GetDeviceSpecification();
+			specification.EnableValidation = false;
+			specification.RequireValidation = false;
+			specification.EnableSyncValidation = false;
+			GraphicsDeviceError error = GraphicsDeviceError::None;
+			Result<Scope<GraphicsDevice>> probe = GraphicsDevice::Create(specification, nullptr, &error);
+			if (!probe)
+				return error;
+			GraphicsDevice::Destroy(std::move(*probe));
+			return GraphicsDeviceError::None;
+		}
+
 		bool CreateSharedDevice()
 		{
 			GraphicsDeviceError error = GraphicsDeviceError::None;
@@ -28,8 +44,13 @@ namespace Melaphyre::Tests {
 			{
 				const std::optional<std::string> policy = Platform::GetEnv("MP_GPU_TESTS");
 				const bool required = policy && *policy == "require";
-				s_Availability = IsGpuUnavailableError(error) && !required ? GpuAvailability::Skipped : GpuAvailability::Failed;
+				std::optional<GraphicsDeviceError> withoutValidation;
+				if (error == GraphicsDeviceError::ValidationLayerMissing)
+					withoutValidation = ProbeWithoutValidation();
+				s_Availability = ClassifyDeviceFailure(error, withoutValidation, required);
 				s_Status = fmt::format("{} ({})", device.GetError(), GraphicsDeviceErrorToString(error));
+				if (withoutValidation && IsGpuUnavailableError(*withoutValidation))
+					s_Status += fmt::format("; without validation too: {}", GraphicsDeviceErrorToString(*withoutValidation));
 				return false;
 			}
 
@@ -82,6 +103,13 @@ namespace Melaphyre::Tests {
 	bool IsGpuUnavailableError(GraphicsDeviceError error)
 	{
 		return error == GraphicsDeviceError::LoaderNotFound || error == GraphicsDeviceError::NoVulkanDriver || error == GraphicsDeviceError::NoSuitableDevice;
+	}
+
+	GpuAvailability ClassifyDeviceFailure(GraphicsDeviceError error, std::optional<GraphicsDeviceError> withoutValidation, bool required)
+	{
+		const bool noGpuAnyway = error == GraphicsDeviceError::ValidationLayerMissing && withoutValidation && IsGpuUnavailableError(*withoutValidation);
+		const GraphicsDeviceError cause = noGpuAnyway ? *withoutValidation : error;
+		return IsGpuUnavailableError(cause) && !required ? GpuAvailability::Skipped : GpuAvailability::Failed;
 	}
 
 	GraphicsDeviceSpecification GpuTestEnvironment::GetDeviceSpecification()

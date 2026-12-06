@@ -117,8 +117,9 @@ TEST_SUITE("GPU")
 - A test that provokes validation messages on purpose calls `gpu.ExpectValidationMessages(n)`.
 - The device is shared by every GPU test of the process; a test that needs its own (lost device,
   windows) calls `GpuTestEnvironment::SuspendDevice()` first.
-- Without a Vulkan device the suite is excluded and reported as skipped; `MP_GPU_TESTS=require`
-  makes that a failure. Window tests: `TEST_SUITE("GPU-Window")` + `doctest::skip(true)`, run with
+- Without a Vulkan device the suite is excluded and reported as skipped, even when the validation
+  layer is missing as well; a GPU without the layer fails (broken setup); `MP_GPU_TESTS=require`
+  makes skipping a failure. Window tests: `TEST_SUITE("GPU-Window")` + `doctest::skip(true)`, run with
   `Melaphyre-Tests --test-suite=GPU-Window --no-skip` or `python Scripts/test.py --windowed`.
 
 ## Use the SceneRenderer

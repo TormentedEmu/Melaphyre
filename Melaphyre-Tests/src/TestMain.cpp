@@ -105,7 +105,7 @@ namespace {
 
 	// Creates the shared GPU device when the run may include the GPU suite. doctest has no run-time
 	// skip, so without a usable GPU the suite is excluded and reported as skipped (not passed); a
-	// broken setup (for example a missing validation layer, or no GPU with MP_GPU_TESTS=require)
+	// broken setup (for example a GPU without the validation layer, or no GPU with MP_GPU_TESTS=require)
 	// keeps the suite, whose tests then fail.
 	void PrepareGpuTests(doctest::Context& context, int argc, char** argv)
 	{

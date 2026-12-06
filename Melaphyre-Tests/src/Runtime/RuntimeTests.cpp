@@ -206,8 +206,10 @@ function Capped:OnStart() Application.targetFrameRate = 50; self.frames = 0 end
 function Capped:OnUpdate(dt)
 	self.frames = self.frames + 1
 	if self.frames == 11 then
-		-- The cap waits at least one period between frames (no upper bound: machines may be busy).
-		Application.Quit(Time.unscaledTime >= 0.19 and 0 or 1)
+		-- The cap's first frame only starts its clock; from then on it waits at least one period per frame:
+		-- nine periods (0.18 s) before the eleventh frame, a little less for float rounding. A lower bound
+		-- only (busy machines take longer); 0.19 relied on a slow first frame, which graphics give.
+		Application.Quit(Time.unscaledTime >= 0.175 and 0 or 1)
 	end
 end
 return Capped

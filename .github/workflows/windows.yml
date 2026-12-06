@@ -1,9 +1,28 @@
 # Windows CI (Docs/CI.md): builds Melaphyre with MSVC (Debug) and runs Scripts/test.py on a clean
-# machine, weekly and when started by hand (Actions > Windows > Run workflow); every merge into main is
-# tested on Windows locally first. The hosted runners have no GPU: the GPU suites report SKIP.
+# machine: on every push to main and pull request (like linux.yml, about 11 minutes), weekly for
+# runner image changes in quiet weeks, and by hand. The hosted runners have a Vulkan loader but no
+# driver: the GPU suites report SKIP.
 name: Windows
 
 on:
+  push:
+    branches: [main]
+    # The same documentation-only exclusions as linux.yml.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!LICENSE"
+      - "!.claude/**"
+      - "Docs/EditorCommands.md"
+      - "Docs/ScriptingAPI.md"
+  pull_request:
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!LICENSE"
+      - "!.claude/**"
+      - "Docs/EditorCommands.md"
+      - "Docs/ScriptingAPI.md"
   workflow_dispatch:
   schedule:
     - cron: "0 5 * * 1" # Mondays, 05:00 UTC
@@ -11,9 +30,9 @@ on:
 permissions:
   contents: read
 
-# A newer run on the same branch cancels the one it supersedes.
+# A newer push to the same branch or pull request cancels the run it supersedes.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:

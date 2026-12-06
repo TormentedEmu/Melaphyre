@@ -58,3 +58,10 @@ build/<preset>/bin/Debug/Melaphyre-Runtime --project Projects/Prismfall/Prismfal
 Melaphyre is released under the [MIT License](LICENSE). It includes third-party libraries, fonts and
 images under their own licences: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and
 [Melaphyre/vendor/README.md](Melaphyre/vendor/README.md).
+
+## Credits
+
+Melaphyre is inspired by The Cherno's AI created game engine, Basalt, seen in his Youtube videos.
+The GameEngineDoc.md was provided by The Cherno and modified slightly by me.
+Thanks Cherno!  Visit his channel at [The Cherno](https://www.youtube.com/@TheCherno)
+and his original [GameEngineDoc](https://gist.github.com/TheCherno/ccf5d7656c68423b22398d9474c7af5d)

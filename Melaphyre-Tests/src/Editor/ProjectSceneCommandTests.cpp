@@ -108,6 +108,30 @@ TEST_SUITE("Editor")
 		CHECK(fixture.GetEditor().GetProject()->GetSettings().Player.HeadlessFrameRate == 0);
 	}
 
+	TEST_CASE("Editor: network settings are a section of the project settings, validated")
+	{
+		Tests::EditorFixture fixture;
+		const Json network = fixture.Call("project.getSettings", Json{ { "section", "Network" } })["settings"]["Network"];
+		CHECK(network["Port"] == 7777);
+		CHECK(network["BindAddress"] == "0.0.0.0");
+		CHECK(network["TickRate"] == 60);
+		const Json changed = fixture.Call("project.setSettings", Json::parse(R"({"settings":{"Network":{"Port":0,"BindAddress":"127.0.0.1","SendRate":20,"InterpolationDelay":0.2}}})"))["settings"]["Network"];
+		CHECK(changed["Port"] == 0);
+		CHECK(changed["BindAddress"] == "127.0.0.1");
+		CHECK(changed["InterpolationDelay"].get<double>() == doctest::Approx(0.2));
+		CHECK(fixture.GetEditor().GetProject()->GetSettings().Network.SendRate == 20);
+		for (const char* patch : { R"({"Network":{"BindAddress":"localhost"}})", R"({"Network":{"SendRate":61}})", R"({"Network":{"Port":-1}})", R"({"Network":{"Port":"7777"}})",
+				 R"({"Network":{"MaxClients":0}})", R"({"Network":{"InterpolationDelay":"soon"}})", R"({"Network":{"MaxMessageSize":10}})" })
+		{
+			INFO(patch);
+			fixture.Fail("project.setSettings", Json{ { "settings", Json::parse(patch) } }, ErrorCode::InvalidValue);
+		}
+		CHECK(fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Network":{"TickRat":30}}})"), ErrorCode::FieldNotFound).Data["suggestions"][0] == "TickRate");
+		CHECK(fixture.GetEditor().GetProject()->GetSettings().Network.BindAddress == "127.0.0.1");
+		fixture.Call("editor.undo");
+		CHECK(fixture.GetEditor().GetProject()->GetSettings().Network.BindAddress == "0.0.0.0");
+	}
+
 	TEST_CASE("Editor: scenes are created, saved as, opened, listed and tracked as dirty")
 	{
 		Tests::EditorFixture fixture;

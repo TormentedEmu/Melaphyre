@@ -62,6 +62,34 @@ namespace Melaphyre {
 		uint64_t DefinitionBudget = 10'000'000;   // evaluating a script file's top level; 0 = the instruction budget
 	};
 
+	// Multiplayer sessions (Docs/Design/Networking.md §8.4): defaults for Network.StartServer/Connect and the
+	// limits every session enforces.
+	struct NetworkSettings
+	{
+		static constexpr uint32_t MaxClientsLimit = 1024;
+		static constexpr uint32_t MaxTickRate = 240;
+		static constexpr uint32_t MinMessageSize = 256;
+		static constexpr uint32_t MaxMessageSizeLimit = 256 * 1024;
+		static constexpr uint32_t MaxMessagesPerSecondLimit = 10'000;
+		static constexpr uint32_t MaxTimeout = 120;
+		static constexpr float MaxInterpolationDelay = 1.0f;
+
+		uint32_t Port = 7777;                  // 0 = an ephemeral port (servers)
+		std::string BindAddress = "0.0.0.0";   // the IPv4 address servers listen on; 127.0.0.1 = this machine only
+		uint32_t MaxClients = 16;              // 1 to MaxClientsLimit
+		uint32_t TickRate = 60;                // network ticks per second (unscaled time), 1 to MaxTickRate
+		uint32_t SendRate = 30;                // snapshots per second, 1 to TickRate
+		float InterpolationDelay = 0.1f;       // seconds clients show replicated transforms behind the server
+		uint32_t Timeout = 10;                 // seconds without an answer before a connection ends
+		uint32_t MaxMessageSize = 16 * 1024;   // bytes of one encoded message
+		uint32_t MaxMessagesPerSecond = 240;   // per client; more disconnects it (RateLimited)
+
+		// Fails with a message naming the first setting out of range.
+		Result<void> Validate() const;
+		// A dotted IPv4 address ("0.0.0.0", "127.0.0.1").
+		static bool IsIPv4Address(std::string_view text);
+	};
+
 	// The settings stored in a project's .mproj file (Docs/Architecture.md §4.13).
 	struct ProjectSettings
 	{
@@ -79,6 +107,7 @@ namespace Melaphyre {
 		PlayerSettings Player;
 		PhysicsSettings Physics;
 		ScriptingSettings Scripting;
+		NetworkSettings Network;
 		std::vector<std::string> Tags = { "Untagged", "MainCamera", "Player", "EditorOnly", "Respawn", "Finish", "GameController" };
 	};
 

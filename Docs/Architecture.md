@@ -836,8 +836,9 @@ MyGame/
 
 `ProjectSettings`: `Player` (window title, width, height, fullscreen, vsync, resizable,
 `HeadlessFrameRate`: the frame rate of headless runs, default 60, 0 = as fast as possible, at most
-`MaxFrameRate` = 1000), `Physics` (gravity, fixed timestep, 32 layer names, collision matrix), `Tags`,
-`StartScene`.
+`MaxFrameRate` = 1000), `Physics` (gravity, fixed timestep, 32 layer names, collision matrix),
+`Scripting` (Lua limits), `Network` (port, bind address, max clients, tick and send rates, interpolation
+delay, timeout, message size and rate limits; §4.19, `NetworkSettings::Validate`), `Tags`, `StartScene`.
 
 ### 4.14 Editor (`Melaphyre-Editor`)
 

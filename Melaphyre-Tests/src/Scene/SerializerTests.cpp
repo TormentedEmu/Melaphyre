@@ -453,6 +453,15 @@ TEST_SUITE("Project")
 		settings.Player.Width = 800;
 		settings.Player.Fullscreen = true;
 		settings.Player.HeadlessFrameRate = 30;
+		settings.Network.Port = 27015;
+		settings.Network.BindAddress = "127.0.0.1";
+		settings.Network.MaxClients = 8;
+		settings.Network.TickRate = 30;
+		settings.Network.SendRate = 15;
+		settings.Network.InterpolationDelay = 0.15f;
+		settings.Network.Timeout = 20;
+		settings.Network.MaxMessageSize = 4096;
+		settings.Network.MaxMessagesPerSecond = 60;
 		settings.Physics.Gravity = { 0, -20, 0 };
 		settings.Physics.FixedTimestep = 0.02f;
 		settings.Physics.LayerNames[8] = "Blocks";
@@ -473,6 +482,15 @@ TEST_SUITE("Project")
 		CHECK(loaded->Player.Width == 800);
 		CHECK(loaded->Player.Fullscreen);
 		CHECK(loaded->Player.HeadlessFrameRate == 30);
+		CHECK(loaded->Network.Port == 27015);
+		CHECK(loaded->Network.BindAddress == "127.0.0.1");
+		CHECK(loaded->Network.MaxClients == 8);
+		CHECK(loaded->Network.TickRate == 30);
+		CHECK(loaded->Network.SendRate == 15);
+		CHECK(loaded->Network.InterpolationDelay == doctest::Approx(0.15f));
+		CHECK(loaded->Network.Timeout == 20);
+		CHECK(loaded->Network.MaxMessageSize == 4096);
+		CHECK(loaded->Network.MaxMessagesPerSecond == 60);
 		CHECK(loaded->Physics.Gravity == glm::vec3(0, -20, 0));
 		CHECK(loaded->Physics.FixedTimestep == doctest::Approx(0.02f));
 		CHECK(loaded->Physics.FindLayer("Blocks") == 8u);
@@ -493,6 +511,9 @@ TEST_SUITE("Project")
 		const ScriptingSettings defaults;
 		CHECK(loaded->Version == "1.0");
 		CHECK(loaded->Player.HeadlessFrameRate == 60);
+		CHECK(loaded->Network.Port == 7777);
+		CHECK(loaded->Network.BindAddress == "0.0.0.0");
+		CHECK(loaded->Network.SendRate == 30);
 		CHECK(loaded->Scripting.MemoryLimitMB == defaults.MemoryLimitMB);
 		CHECK(loaded->Scripting.InstructionBudget == defaults.InstructionBudget);
 		CHECK(loaded->Scripting.DefinitionBudget == defaults.DefinitionBudget);
@@ -511,6 +532,14 @@ TEST_SUITE("Project")
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { HeadlessFrameRate: 1001 }").IsError());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { HeadlessFrameRate: -1 }").IsError());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nPlayer: { HeadlessFrameRate: 1000 }").IsOk());
+		for (const char* network : { "{ Port: 70000 }", "{ BindAddress: localhost }", "{ BindAddress: 1.2.3 }", "{ BindAddress: 1.2.3.256 }", "{ BindAddress: 01.2.3.4 }",
+				 "{ MaxClients: 0 }", "{ MaxClients: 1025 }", "{ TickRate: 0 }", "{ TickRate: 241 }", "{ SendRate: 61 }", "{ InterpolationDelay: -0.1 }",
+				 "{ InterpolationDelay: 2 }", "{ Timeout: 0 }", "{ MaxMessageSize: 100 }", "{ MaxMessagesPerSecond: 0 }", "{ Port: many }" })
+		{
+			INFO(network);
+			CHECK(ProjectSerializer::Deserialize(fmt::format("Project: {{ Name: x }}\nNetwork: {}", network)).IsError());
+		}
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nNetwork: { Port: 0, BindAddress: 192.168.0.10, TickRate: 240, SendRate: 240 }").IsOk());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, AssetDirectory: /abs }").IsError());
 		CHECK(ProjectSerializer::Deserialize("FileVersion: 7\nProject: { Name: x }").IsError());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, Version: '' }").IsError());

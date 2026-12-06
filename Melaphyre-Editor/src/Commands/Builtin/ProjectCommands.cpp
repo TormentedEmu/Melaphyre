@@ -9,6 +9,9 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <cmath>
+#include <cstdint>
+#include <optional>
+#include <utility>
 
 namespace Melaphyre::BuiltinCommands {
 
@@ -82,6 +85,16 @@ namespace Melaphyre::BuiltinCommands {
 			json["Scripting"] = Json{ { "MemoryLimitMB", settings.Scripting.MemoryLimitMB },
 				{ "InstructionBudget", settings.Scripting.InstructionBudget },
 				{ "DefinitionBudget", settings.Scripting.DefinitionBudget } };
+			const NetworkSettings& network = settings.Network;
+			json["Network"] = Json{ { "Port", network.Port },
+				{ "BindAddress", network.BindAddress },
+				{ "MaxClients", network.MaxClients },
+				{ "TickRate", network.TickRate },
+				{ "SendRate", network.SendRate },
+				{ "InterpolationDelay", JsonUtils::Number(network.InterpolationDelay) },
+				{ "Timeout", network.Timeout },
+				{ "MaxMessageSize", network.MaxMessageSize },
+				{ "MaxMessagesPerSecond", network.MaxMessagesPerSecond } };
 			json["Tags"] = settings.Tags;
 			return json;
 		}
@@ -123,7 +136,7 @@ namespace Melaphyre::BuiltinCommands {
 		// Reads the whole settings document (current settings with the patch merged in).
 		Expected<ProjectSettings> SettingsFromJson(CommandContext& context, const Json& json, const ProjectSettings& current)
 		{
-			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Tags" }))
+			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Network", "Tags" }))
 				return *keys;
 			ProjectSettings settings = current;
 
@@ -218,6 +231,34 @@ namespace Melaphyre::BuiltinCommands {
 					return BadValue(fmt::format("Scripting.{}", key), "expected a whole number of Lua instructions (0 = unlimited)");
 				(std::string_view(key) == "InstructionBudget" ? settings.Scripting.InstructionBudget : settings.Scripting.DefinitionBudget) = static_cast<uint64_t>(*budget);
 			}
+
+			const Json& network = Member(json, "Network");
+			if (std::optional<CommandError> keys = CheckKeys(network, "Network", { "Port", "BindAddress", "MaxClients", "TickRate", "SendRate", "InterpolationDelay", "Timeout", "MaxMessageSize", "MaxMessagesPerSecond" }))
+				return *keys;
+			NetworkSettings& networkSettings = settings.Network;
+			const std::pair<const char*, uint32_t*> counts[] = { { "Port", &networkSettings.Port },
+				{ "MaxClients", &networkSettings.MaxClients },
+				{ "TickRate", &networkSettings.TickRate },
+				{ "SendRate", &networkSettings.SendRate },
+				{ "Timeout", &networkSettings.Timeout },
+				{ "MaxMessageSize", &networkSettings.MaxMessageSize },
+				{ "MaxMessagesPerSecond", &networkSettings.MaxMessagesPerSecond } };
+			for (const auto& [key, target] : counts)
+			{
+				const std::optional<int64_t> count = JsonUtils::GetInteger(network, key);
+				if (!count || *count < 0 || *count > static_cast<int64_t>(UINT32_MAX))
+					return BadValue(fmt::format("Network.{}", key), "expected a whole number");
+				*target = static_cast<uint32_t>(*count);
+			}
+			if (!Member(network, "BindAddress").is_string())
+				return BadValue("Network.BindAddress", "expected an IPv4 address such as \"0.0.0.0\" or \"127.0.0.1\"");
+			networkSettings.BindAddress = Member(network, "BindAddress").get<std::string>();
+			const std::optional<double> delay = JsonUtils::GetNumber(network, "InterpolationDelay");
+			if (!delay || !std::isfinite(*delay))
+				return BadValue("Network.InterpolationDelay", "expected seconds, for example 0.1");
+			networkSettings.InterpolationDelay = static_cast<float>(*delay);
+			if (Result<void> valid = networkSettings.Validate(); valid.IsError())
+				return CommandError::Make(ErrorCode::InvalidValue, valid.GetError()).WithData("field", std::string("Network"));
 
 			const Json& tags = Member(json, "Tags");
 			if (!tags.is_array())
@@ -332,9 +373,9 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "project.getSettings", "Get project settings")
-			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Tags) as stored in the .mproj file.")
-			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget).")
-			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Tags" }).Description("Only this section.")))
+			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Network, Tags) as stored in the .mproj file.")
+			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client).")
+			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Network", "Tags" }).Description("Only this section.")))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {

@@ -20,6 +20,11 @@ namespace Melaphyre {
 			return text;
 		}
 
+		bool IsDecimalDigit(char character)
+		{
+			return character >= '0' && character <= '9';
+		}
+
 		bool IsControlCharacter(char character)
 		{
 			const auto byte = static_cast<unsigned char>(character);
@@ -43,6 +48,51 @@ namespace Melaphyre {
 			return {};
 		}
 
+	}
+
+	bool NetworkSettings::IsIPv4Address(std::string_view text)
+	{
+		size_t parts = 0;
+		size_t index = 0;
+		while (index <= text.size())
+		{
+			const size_t end = std::min(text.find('.', index), text.size());
+			const std::string_view part = text.substr(index, end - index);
+			// One to three digits without leading zeros ("010" is octal to some parsers), at most 255.
+			if (part.empty() || part.size() > 3 || !std::all_of(part.begin(), part.end(), IsDecimalDigit) || (part.size() > 1 && part.front() == '0'))
+				return false;
+			int value = 0;
+			for (char digit : part)
+				value = value * 10 + (digit - '0');
+			if (value > 255)
+				return false;
+			parts++;
+			index = end + 1;
+		}
+		return parts == 4;
+	}
+
+	Result<void> NetworkSettings::Validate() const
+	{
+		if (Port > 65535)
+			return Error("Network.Port must be 0 to 65535 (got {})", Port);
+		if (!IsIPv4Address(BindAddress))
+			return Error("Network.BindAddress must be an IPv4 address such as 0.0.0.0 or 127.0.0.1 (got '{}')", BindAddress);
+		if (MaxClients < 1 || MaxClients > MaxClientsLimit)
+			return Error("Network.MaxClients must be 1 to {} (got {})", MaxClientsLimit, MaxClients);
+		if (TickRate < 1 || TickRate > MaxTickRate)
+			return Error("Network.TickRate must be 1 to {} ticks per second (got {})", MaxTickRate, TickRate);
+		if (SendRate < 1 || SendRate > TickRate)
+			return Error("Network.SendRate must be 1 to the tick rate ({}) (got {})", TickRate, SendRate);
+		if (!(InterpolationDelay >= 0.0f && InterpolationDelay <= MaxInterpolationDelay))
+			return Error("Network.InterpolationDelay must be 0 to {} seconds (got {})", MaxInterpolationDelay, InterpolationDelay);
+		if (Timeout < 1 || Timeout > MaxTimeout)
+			return Error("Network.Timeout must be 1 to {} seconds (got {})", MaxTimeout, Timeout);
+		if (MaxMessageSize < MinMessageSize || MaxMessageSize > MaxMessageSizeLimit)
+			return Error("Network.MaxMessageSize must be {} to {} bytes (got {})", MinMessageSize, MaxMessageSizeLimit, MaxMessageSize);
+		if (MaxMessagesPerSecond < 1 || MaxMessagesPerSecond > MaxMessagesPerSecondLimit)
+			return Error("Network.MaxMessagesPerSecond must be 1 to {} (got {})", MaxMessagesPerSecondLimit, MaxMessagesPerSecond);
+		return {};
 	}
 
 	bool ProjectSettings::IsValidVersion(std::string_view version)
@@ -228,6 +278,19 @@ namespace Melaphyre {
 		out << YAML::Key << "DefinitionBudget" << YAML::Value << scripting.DefinitionBudget;
 		out << YAML::EndMap;
 
+		const NetworkSettings& network = settings.Network;
+		out << YAML::Key << "Network" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << "Port" << YAML::Value << network.Port;
+		out << YAML::Key << "BindAddress" << YAML::Value << network.BindAddress;
+		out << YAML::Key << "MaxClients" << YAML::Value << network.MaxClients;
+		out << YAML::Key << "TickRate" << YAML::Value << network.TickRate;
+		out << YAML::Key << "SendRate" << YAML::Value << network.SendRate;
+		out << YAML::Key << "InterpolationDelay" << YAML::Value << FormatNumber(network.InterpolationDelay);
+		out << YAML::Key << "Timeout" << YAML::Value << network.Timeout;
+		out << YAML::Key << "MaxMessageSize" << YAML::Value << network.MaxMessageSize;
+		out << YAML::Key << "MaxMessagesPerSecond" << YAML::Value << network.MaxMessagesPerSecond;
+		out << YAML::EndMap;
+
 		out << YAML::Key << "Tags" << YAML::Value << YAML::Flow << settings.Tags;
 		out << YAML::EndMap;
 
@@ -352,6 +415,26 @@ namespace Melaphyre {
 				}
 				if (settings.Scripting.MemoryLimitMB > MaxScriptMemoryLimitMB)
 					return Error("Scripting.MemoryLimitMB must be at most {} (got {})", MaxScriptMemoryLimitMB, settings.Scripting.MemoryLimitMB);
+			}
+
+			if (const YAML::Node network = root["Network"]; network && network.IsMap())
+			{
+				NetworkSettings& target = settings.Network;
+				for (Result<void> read : { ReadScalar(network, "Port", target.Port, "Network"),
+						 ReadScalar(network, "BindAddress", target.BindAddress, "Network"),
+						 ReadScalar(network, "MaxClients", target.MaxClients, "Network"),
+						 ReadScalar(network, "TickRate", target.TickRate, "Network"),
+						 ReadScalar(network, "SendRate", target.SendRate, "Network"),
+						 ReadScalar(network, "InterpolationDelay", target.InterpolationDelay, "Network"),
+						 ReadScalar(network, "Timeout", target.Timeout, "Network"),
+						 ReadScalar(network, "MaxMessageSize", target.MaxMessageSize, "Network"),
+						 ReadScalar(network, "MaxMessagesPerSecond", target.MaxMessagesPerSecond, "Network") })
+				{
+					if (read.IsError())
+						return Error(read.GetError());
+				}
+				if (Result<void> valid = target.Validate(); valid.IsError())
+					return Error(valid.GetError());
 			}
 
 			if (const YAML::Node tags = root["Tags"]; tags && tags.IsSequence())

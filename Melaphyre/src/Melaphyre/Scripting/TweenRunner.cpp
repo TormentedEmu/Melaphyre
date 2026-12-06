@@ -122,7 +122,7 @@ namespace Melaphyre {
 
 		// Tweens started by callbacks wait for the next frame (count is fixed); nothing is removed while
 		// the loop runs, so the indexes below stay valid even when Lua code adds tweens.
-		m_Depth++;
+		const DepthScope depth(*this);
 		const size_t count = m_Tweens.size();
 		for (size_t index = 0; index < count; index++)
 		{
@@ -132,8 +132,6 @@ namespace Melaphyre {
 			const float step = tween.Settings.Unscaled ? time.UnscaledDeltaTime : time.DeltaTime;
 			Advance(tween.Id, std::isfinite(step) ? std::max(step, 0.0f) : 0.0f);
 		}
-		m_Depth--;
-		Compact();
 	}
 
 	void TweenRunner::Advance(uint32_t id, float deltaTime)
@@ -347,7 +345,7 @@ namespace Melaphyre {
 		Tween* tween = Find(id);
 		if (!tween)
 			return false;
-		m_Depth++;
+		const DepthScope depth(*this);
 		if (tween->Applying)
 			Finish(L, id, true); // from its own onUpdate: writing again would call it again
 		else
@@ -357,8 +355,6 @@ namespace Melaphyre {
 			if (Apply(L, id, 1.0f))
 				Finish(L, id, true);
 		}
-		m_Depth--;
-		Compact();
 		return true;
 	}
 
@@ -398,8 +394,8 @@ namespace Melaphyre {
 		const int target = targetIndex != 0 ? lua_absindex(L, targetIndex) : 0;
 		std::vector<uint32_t> stopped;
 		// By index, with removals held back: an __eq metamethod runs Lua code, which may start, stop or
-		// complete tweens.
-		m_Depth++;
+		// complete tweens, or fail (the error unwinds through here; DepthScope still removes them).
+		const DepthScope depth(*this);
 		for (size_t index = 0; index < m_Tweens.size(); index++)
 		{
 			const uint32_t id = m_Tweens[index].Id;
@@ -421,9 +417,19 @@ namespace Melaphyre {
 		size_t count = 0;
 		for (uint32_t id : stopped)
 			count += Stop(L, id) ? 1 : 0;
-		m_Depth--;
-		Compact();
 		return count;
+	}
+
+	TweenRunner::DepthScope::DepthScope(TweenRunner& runner)
+		: m_Runner(runner)
+	{
+		m_Runner.m_Depth++;
+	}
+
+	TweenRunner::DepthScope::~DepthScope()
+	{
+		m_Runner.m_Depth--;
+		m_Runner.Compact();
 	}
 
 	size_t TweenRunner::GetActiveCount() const

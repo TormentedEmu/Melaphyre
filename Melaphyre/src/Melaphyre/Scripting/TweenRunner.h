@@ -62,6 +62,8 @@ namespace Melaphyre {
 		// Stops every tween (of the target at `targetIndex`, or all with 0); returns how many.
 		size_t StopAll(lua_State* L, int targetIndex);
 		size_t GetActiveCount() const;
+		// Every tween still held: the playing ones and ended ones not removed yet (tests).
+		size_t GetStoredCount() const { return m_Tweens.size(); }
 		// Releases every tween's references (before the Lua state closes).
 		void Clear();
 
@@ -122,6 +124,21 @@ namespace Melaphyre {
 		void Release(Tween& tween);
 		// Removes ended tweens when no member is running.
 		void Compact();
+
+		// Counts a member as running for the scope and removes ended tweens when the outermost one ends,
+		// also when a Lua error unwinds through it: Lua is compiled as C++, so its errors are exceptions
+		// (an __eq metamethod that fails inside StopAll's comparison, for example).
+		class DepthScope
+		{
+		public:
+			explicit DepthScope(TweenRunner& runner);
+			~DepthScope();
+
+			DepthScope(const DepthScope&) = delete;
+			DepthScope& operator=(const DepthScope&) = delete;
+		private:
+			TweenRunner& m_Runner;
+		};
 	private:
 		LuaContext& m_Context;
 		std::vector<Tween> m_Tweens;

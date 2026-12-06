@@ -1,9 +1,14 @@
 #include <doctest/doctest.h>
 
+#include "Scripting/ScriptingTestUtils.h"
+
 #include "Melaphyre/Math/Easing.h"
+#include "Melaphyre/Scripting/ScriptSystem.h"
 #include "Melaphyre/Scripting/TweenRunner.h"
 
 #include <glm/gtc/constants.hpp>
+
+#include <string>
 
 using namespace Melaphyre;
 
@@ -69,5 +74,25 @@ TEST_SUITE("Animation")
 		CHECK(TweenRunner::ToTweenable(Value::Vec3(glm::vec3(1)))->GetType() == ValueType::Vec3);
 		CHECK_FALSE(TweenRunner::ToTweenable(Value::String("x")));
 		CHECK_FALSE(TweenRunner::ToTweenable(Value::Bool(true)));
+	}
+
+	TEST_CASE("TweenRunner: ended tweens are still removed after a Lua error unwound through Tween.StopAll (regression)")
+	{
+		Tests::ScriptingFixture fixture;
+		fixture.Start();
+		// StopAll compares targets with lua_compare, which runs __eq; a failing __eq raises a Lua error, a
+		// C++ exception here, through StopAll. Its running-member count used to stay raised, so no ended
+		// tween was ever removed again.
+		const std::string error = fixture.RunExpectingError(R"(
+			local failing = { __eq = function() error("eq failed") end }
+			Tween.To(setmetatable({ x = 0 }, failing), "x", 1, 0.05)
+			Tween.StopAll(setmetatable({ x = 0 }, failing)))");
+		CHECK(error.find("eq failed") != std::string::npos);
+
+		TweenRunner& tweens = fixture.GetSystem().GetTweens();
+		CHECK(tweens.GetActiveCount() == 1);
+		fixture.Step(30); // half a second: the tween ends
+		CHECK(tweens.GetActiveCount() == 0);
+		CHECK(tweens.GetStoredCount() == 0);
 	}
 }

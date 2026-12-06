@@ -8,7 +8,7 @@ namespace Melaphyre {
 		// A vertex as raw bytes, for exact (bitwise) welding.
 		struct VertexKey
 		{
-			std::array<uint32_t, 3 + 3 + 4 + 2 + 2 + 4> Words;
+			std::array<uint32_t, 3 + 3 + 4 + 2 + 2 + 4 + 2 + 4> Words; // ... joints (4 x u16), weights
 
 			bool operator==(const VertexKey&) const = default;
 		};
@@ -44,6 +44,13 @@ namespace Melaphyre {
 			CopyWords(out, part.UV0[vertex]);
 			CopyWords(out, part.UV1[vertex]);
 			CopyWords(out, part.Colors[vertex]);
+			if (part.IsSkinned())
+			{
+				CopyWords(out, part.Joints[vertex]);
+				CopyWords(out, part.Weights[vertex]);
+			}
+			else
+				std::fill(out, key.Words.data() + key.Words.size(), 0u);
 			return key;
 		}
 
@@ -55,6 +62,11 @@ namespace Melaphyre {
 			target.UV0.push_back(source.UV0[vertex]);
 			target.UV1.push_back(source.UV1[vertex]);
 			target.Colors.push_back(source.Colors[vertex]);
+			if (source.IsSkinned())
+			{
+				target.Joints.push_back(source.Joints[vertex]);
+				target.Weights.push_back(source.Weights[vertex]);
+			}
 		}
 
 		bool IsUsable(const glm::vec3& normal)
@@ -237,6 +249,23 @@ namespace Melaphyre {
 		mesh.UV0.insert(mesh.UV0.end(), part.UV0.begin(), part.UV0.end());
 		mesh.UV1.insert(mesh.UV1.end(), part.UV1.begin(), part.UV1.end());
 		mesh.Colors.insert(mesh.Colors.end(), part.Colors.begin(), part.Colors.end());
+		// A skinned part in an unskinned mesh (or the other way round): vertices without influences
+		// follow joint 0.
+		if (mesh.IsSkinned() || part.IsSkinned())
+		{
+			mesh.Joints.resize(submesh.BaseVertex, glm::u16vec4(0));
+			mesh.Weights.resize(submesh.BaseVertex, glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+			if (part.IsSkinned())
+			{
+				mesh.Joints.insert(mesh.Joints.end(), part.Joints.begin(), part.Joints.end());
+				mesh.Weights.insert(mesh.Weights.end(), part.Weights.begin(), part.Weights.end());
+			}
+			else
+			{
+				mesh.Joints.resize(mesh.Positions.size(), glm::u16vec4(0));
+				mesh.Weights.resize(mesh.Positions.size(), glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+			}
+		}
 		mesh.Indices.insert(mesh.Indices.end(), part.Indices.begin(), part.Indices.end());
 		if (submesh.Bounds.IsValid())
 			mesh.Bounds.Expand(submesh.Bounds);

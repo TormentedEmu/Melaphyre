@@ -28,6 +28,7 @@ namespace Melaphyre {
 
 	class RendererContext;
 	class Scene;
+	class SkinnedMeshCache;
 	struct GpuEnvironment;
 	struct GpuFont;
 
@@ -341,6 +342,8 @@ namespace Melaphyre {
 
 		SceneRendererStats m_Stats;
 		bool m_WireframeWarned = false;
+		// GPU skinning (Docs/Design/Animation.md §8); null when its pipeline could not be created.
+		Scope<SkinnedMeshCache> m_Skinning;
 	};
 
 }

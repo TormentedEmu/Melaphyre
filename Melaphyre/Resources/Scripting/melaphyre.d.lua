@@ -822,6 +822,7 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "Camera"): CameraComponent|nil
 ---@overload fun(self: Entity, name: "Light"): Light|nil
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer|nil
+---@overload fun(self: Entity, name: "SkinnedMeshRenderer"): SkinnedMeshRenderer|nil
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight|nil
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess|nil
 ---@overload fun(self: Entity, name: "Rigidbody"): Rigidbody|nil
@@ -832,6 +833,7 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "CharacterController"): CharacterController|nil
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource|nil
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener|nil
+---@overload fun(self: Entity, name: "Animator"): Animator|nil
 ---@overload fun(self: Entity, name: "Script"): Script|nil
 ---@overload fun(self: Entity, name: "TextRenderer"): TextRenderer|nil
 function Entity:GetComponent(name) end
@@ -843,6 +845,7 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "Camera"): CameraComponent
 ---@overload fun(self: Entity, name: "Light"): Light
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer
+---@overload fun(self: Entity, name: "SkinnedMeshRenderer"): SkinnedMeshRenderer
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess
 ---@overload fun(self: Entity, name: "Rigidbody"): Rigidbody
@@ -853,6 +856,7 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "CharacterController"): CharacterController
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener
+---@overload fun(self: Entity, name: "Animator"): Animator
 ---@overload fun(self: Entity, name: "Script"): Script
 ---@overload fun(self: Entity, name: "TextRenderer"): TextRenderer
 function Entity:AddComponent(name) end
@@ -1080,6 +1084,16 @@ function MeshRenderer:GetMaterialInstance(slot) end
 ---@param material Material|string|nil
 function MeshRenderer:SetMaterial(slot, material) end
 
+---Draws a mesh deformed by bones: each skeleton joint's entity moves the vertices weighted to it.
+---@class SkinnedMeshRenderer : Component
+---@field mesh Asset|nil A mesh with joint weights.
+---@field skeleton Asset|nil The inverse bind matrices, one per joint.
+---@field materials (Material|nil)[] Materials (Materials).
+---@field bones (Entity|nil)[] The entity of each skeleton joint, in the skeleton's order.
+---@field castShadows boolean Cast Shadows (CastShadows).
+---@field receiveShadows boolean Receive Shadows (ReceiveShadows).
+local SkinnedMeshRenderer = {}
+
 ---Image-based lighting and skybox from an HDR environment.
 ---@class SkyLight : Component
 ---@field environment Asset|nil Environment (Environment).
@@ -1274,6 +1288,102 @@ function AudioSource:SetTime(Seconds) end
 ---@class AudioListener : Component
 ---@field volume number Volume (Volume). Range [0, 10].
 local AudioListener = {}
+
+---Plays an animator controller (states, parameters and crossfades) on the entity's bones.
+---@class Animator : Component
+---@field controller Asset|nil Controller (Controller).
+---@field speed number Multiplies the speed of every state. Range [0, 100].
+---@field rootMotion "Off"|"Apply"|"Manual" Off: the root bone keeps its motion. Apply: the motion moves the entity (or its CharacterController). Manual: scripts read it with GetDeltaPosition/GetDeltaRotation.
+---@field updateMode "Normal"|"UnscaledTime" UnscaledTime keeps animating while the time scale is 0.
+local Animator = {}
+
+---Switches to a state at once, at NormalizedTime (default 0).
+---@param State string
+---@param NormalizedTime number
+function Animator:Play(State, NormalizedTime) end
+
+---Blends to a state over Duration seconds, starting it at NormalizedTime (default 0).
+---@param State string
+---@param Duration number
+---@param NormalizedTime number
+function Animator:CrossFade(State, Duration, NormalizedTime) end
+
+---Sets a Float parameter.
+---@param Name string
+---@param Value number
+function Animator:SetFloat(Name, Value) end
+
+---The value of a Float parameter.
+---@param Name string
+---@return number
+function Animator:GetFloat(Name) end
+
+---Sets an Int parameter.
+---@param Name string
+---@param Value integer
+function Animator:SetInteger(Name, Value) end
+
+---The value of an Int parameter.
+---@param Name string
+---@return integer
+function Animator:GetInteger(Name) end
+
+---Sets a Bool parameter.
+---@param Name string
+---@param Value boolean
+function Animator:SetBool(Name, Value) end
+
+---The value of a Bool parameter.
+---@param Name string
+---@return boolean
+function Animator:GetBool(Name) end
+
+---Sets a Trigger parameter; the next transition that tests it consumes it.
+---@param Name string
+function Animator:SetTrigger(Name) end
+
+---Clears a Trigger parameter that no transition consumed.
+---@param Name string
+function Animator:ResetTrigger(Name) end
+
+---The name of the current state (a crossfade's source).
+---@return string
+function Animator:GetCurrentState() end
+
+---The name of a running crossfade's destination, or "".
+---@return string
+function Animator:GetNextState() end
+
+---Whether a crossfade is running.
+---@return boolean
+function Animator:IsInTransition() end
+
+---The current state's time in clip lengths (1.5 = halfway through the second loop).
+---@return number
+function Animator:GetNormalizedTime() end
+
+---Whether the controller has a state of that name.
+---@param State string
+---@return boolean
+function Animator:HasState(State) end
+
+---The first entity named Name below the Animator (a bone), or nil.
+---@param Name string
+---@return Entity|nil
+function Animator:GetBone(Name) end
+
+---Parents Entity to the bone named Bone, keeping its local transform as the offset (a sword in a hand).
+---@param Entity Entity|nil
+---@param Bone string
+function Animator:Attach(Entity, Bone) end
+
+---The root motion of the last update in world space (zero with RootMotion Off).
+---@return Vec3
+function Animator:GetDeltaPosition() end
+
+---The root rotation of the last update about the entity's up axis (identity with RootMotion Off).
+---@return Quat
+function Animator:GetDeltaRotation() end
 
 ---Lua behaviours attached to the entity.
 ---@class Script : Component
@@ -1526,6 +1636,67 @@ function Audio.PlayClipAtPoint(clip, position, volume) end
 ---@param clip Asset|string
 ---@param volume? number
 function Audio.PlayOneShot(clip, volume) end
+
+---How a tween plays (every field optional); an ease name alone works too.
+---@class TweenOptions
+---@field ease string The easing: "Linear", or In/Out/InOut followed by Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic or Bounce (default "OutQuad").
+---@field delay number Seconds before it starts; the start value is read then (default 0).
+---@field loops integer Repetitions after the first play; -1 repeats forever (default 0).
+---@field yoyo boolean Every other repetition plays backwards (default false).
+---@field unscaled boolean Runs on unscaled time, also while Time.timeScale is 0 (default false).
+---@field onComplete fun() Called once when the tween finishes (or Complete() is called); not after Stop().
+local TweenOptions = {}
+
+---A running tween returned by Tween.To or Tween.Value.
+---@class Tweener
+---@field isPlaying boolean False once the tween finished or stopped, and while it is paused. (read-only)
+---@field progress number Progress of the current play from 0 to 1 (1 once finished). (read-only)
+Tweener = {}
+
+---Stops the tween where it is (onComplete does not run).
+function Tweener:Stop() end
+
+---Jumps to the end value and runs onComplete.
+function Tweener:Complete() end
+
+---Pauses the tween until Resume().
+function Tweener:Pause() end
+
+---Continues a paused tween.
+function Tweener:Resume() end
+
+---Eased animation of numbers, vectors, colours and rotations: component fields, script properties and table fields. Tweens run after OnUpdate.
+---@class TweenNamespace
+Tween = {}
+
+---Animates target[key] from its current value to `to` over `duration` seconds (a component field such as entity.transform.position, a script property, a table field).
+---@param target table|userdata
+---@param key string
+---@param to number|Vec2|Vec3|Vec4|Color|Quat
+---@param duration number
+---@param options? string|TweenOptions
+---@return Tweener
+function Tween.To(target, key, to, duration, options) end
+
+---Calls onUpdate(value) every frame with a value going from `from` to `to` over `duration` seconds.
+---@param from number|Vec2|Vec3|Vec4|Color|Quat
+---@param to number|Vec2|Vec3|Vec4|Color|Quat
+---@param duration number
+---@param onUpdate fun(value: any)
+---@param options? string|TweenOptions
+---@return Tweener
+function Tween.Value(from, to, duration, onUpdate, options) end
+
+---Stops every tween (of a target, compared with ==); returns how many.
+---@param target? table|userdata
+---@return integer
+function Tween.StopAll(target) end
+
+---The eased progress of t (0..1) for an easing name.
+---@param name string
+---@param t number
+---@return number
+function Tween.Ease(name, t) end
 
 ---The project's assets: find and load them by path ("Assets/Materials/Red.mat", "Builtin/Cube", "Assets/Models/Crate.glb#Mesh0"), id or Asset.
 ---@class AssetsNamespace

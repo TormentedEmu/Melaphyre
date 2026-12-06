@@ -177,6 +177,9 @@ namespace Melaphyre {
 				case AssetType::LuaScript: return Icons::LuaScript;
 				case AssetType::Font: return Icons::Font;
 				case AssetType::PluginAssembly: return Icons::Plugin;
+				case AssetType::Skeleton: return Icons::Skeleton;
+				case AssetType::AnimationClip: return Icons::AnimationClip;
+				case AssetType::AnimatorController: return Icons::AnimatorController;
 				case AssetType::None: return Icons::File;
 			}
 			return Icons::File;

@@ -101,6 +101,10 @@ namespace Melaphyre {
 				return Icons::Text;
 			if (name == "Rigidbody" || name.ends_with("Collider") || name == "CharacterController")
 				return Icons::Physics;
+			if (name == "Animator")
+				return Icons::AnimationClip;
+			if (name == "SkinnedMeshRenderer")
+				return Icons::Skeleton;
 			return Icons::Component;
 		}
 
@@ -154,7 +158,7 @@ namespace Melaphyre {
 	}
 
 	InspectorPanel::InspectorPanel(EditorUI& ui)
-		: EditorPanel(ui, "Inspector", "Inspector", Icons::Inspector), m_Fields(ui)
+		: EditorPanel(ui, "Inspector", "Inspector", Icons::Inspector), m_Fields(ui), m_Animator(ui, [this](std::string_view path) { RecordItemRect(Hash::FNV1a64(path)); })
 	{
 	}
 
@@ -192,6 +196,7 @@ namespace Melaphyre {
 		// Drags whose widget went away (the selection changed) end here; held-back material edits of
 		// finished gestures are sent.
 		m_Fields.EndFrame();
+		m_Animator.EndFrame();
 		FlushMaterialEdit(false);
 	}
 
@@ -199,6 +204,7 @@ namespace Melaphyre {
 	{
 		FlushMaterialEdit(true);
 		m_Fields.EndFrame();
+		m_Animator.EndFrame();
 	}
 
 	void InspectorPanel::DrawContents()
@@ -523,6 +529,8 @@ namespace Melaphyre {
 			}
 			Widgets::EndProperties();
 		}
+		if (info.Name == "Animator" && entities.size() == 1)
+			m_Animator.DrawAnimator(entities.front());
 		ImGui::PopID();
 		ImGui::Spacing();
 	}
@@ -756,6 +764,7 @@ namespace Melaphyre {
 		{
 			case AssetType::Material: DrawMaterial(handle); break;
 			case AssetType::LuaScript: DrawScriptAsset(handle); break;
+			case AssetType::AnimatorController: m_Animator.DrawController(handle); break;
 			case AssetType::Scene:
 				if (ImGui::Button(fmt::format("{}  Open Scene", Icons::Scene).c_str()))
 				{

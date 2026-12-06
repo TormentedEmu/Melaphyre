@@ -4,7 +4,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/euler_angles.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Melaphyre::Math {
 
@@ -109,6 +111,14 @@ namespace Melaphyre::Math {
 			}
 		}
 		return true;
+	}
+
+	float SaturateToFloat(double value)
+	{
+		if (!std::isfinite(value))
+			return static_cast<float>(value); // NaN and infinities are representable
+		constexpr double max = static_cast<double>(std::numeric_limits<float>::max());
+		return static_cast<float>(std::clamp(value, -max, max));
 	}
 
 }

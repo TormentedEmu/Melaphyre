@@ -171,6 +171,11 @@ namespace Melaphyre {
 					part.UV0.push_back(part.UV0[vertex]);
 					part.UV1.push_back(part.UV1[vertex]);
 					part.Colors.push_back(part.Colors[vertex]);
+					if (part.IsSkinned())
+					{
+						part.Joints.push_back(part.Joints[vertex]);
+						part.Weights.push_back(part.Weights[vertex]);
+					}
 					tangents.push_back(tangent);
 					assignments[vertex].push_back({ key, target });
 				}

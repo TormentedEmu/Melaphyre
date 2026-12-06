@@ -23,6 +23,7 @@ namespace Melaphyre {
 				case AssetType::StaticMesh: return "Mesh";
 				case AssetType::Material: return "Material";
 				case AssetType::Texture2D: return "Texture";
+				case AssetType::AnimationClip: return "Animation";
 				default: return AssetTypeToString(type);
 			}
 		}
@@ -63,6 +64,7 @@ namespace Melaphyre {
 			}
 			m_Loaded[handle] = { *asset, AssetState::Loaded };
 			m_Versions[handle]++;
+			m_Generation++;
 			return *asset;
 		}
 
@@ -295,6 +297,7 @@ namespace Melaphyre {
 		asset->SetHandle(handle);
 		m_MemoryAssets[handle] = std::move(asset);
 		m_Versions[handle] = 1;
+		m_Generation++;
 		return handle;
 	}
 
@@ -312,6 +315,7 @@ namespace Melaphyre {
 		if (!IsAssetLoaded(handle))
 			return;
 		m_Versions[handle]++;
+		m_Generation++;
 		Notify(AssetEvent::Reloaded, handle);
 	}
 
@@ -375,6 +379,7 @@ namespace Melaphyre {
 		}
 		m_Loaded[handle] = { *asset, AssetState::Loaded };
 		m_Versions[handle]++;
+		m_Generation++;
 		return *asset;
 	}
 
@@ -435,6 +440,7 @@ namespace Melaphyre {
 		asset->SetHandle(handle);
 		m_Loaded[handle] = { std::move(asset), AssetState::Loaded };
 		m_Versions[handle]++;
+		m_Generation++;
 		Notify(AssetEvent::Reloaded, handle);
 	}
 
@@ -451,6 +457,7 @@ namespace Melaphyre {
 
 	void AssetManagerBase::Notify(AssetEvent event, AssetHandle handle)
 	{
+		m_Generation++;
 		// A copy: callbacks may add or remove listeners.
 		const auto listeners = m_Listeners;
 		for (const auto& [id, callback] : listeners)

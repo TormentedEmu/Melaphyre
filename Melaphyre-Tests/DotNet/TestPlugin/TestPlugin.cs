@@ -182,6 +182,25 @@ namespace TestPlugin
 			root.RemoveComponent("Light");
 			report["hasLightAfterRemove"] = root.HasComponent("Light");
 
+			// The typed Animator wrapper: fields, bones, and methods that need a playing scene.
+			var animator = new Animator(root.AddComponent("Animator"));
+			animator.Speed = 1.5f;
+			animator.RootMotion = "Manual";
+			report["animatorSpeed"] = animator.Speed;
+			report["animatorRootMotion"] = animator.RootMotion;
+			report["animatorBone"] = animator.GetBone("Exercise.Child");
+			report["animatorNoBone"] = animator.GetBone("Exercise.Missing") is null;
+			report["animatorOfChild"] = Animator.Of(child) is null;
+			try
+			{
+				animator.Play("Idle");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["animatorPlay"] = exception.Message;
+			}
+			root.RemoveComponent("Animator");
+
 			report["spaceDown"] = Input.GetKey(Key.Space);
 			report["fixedDeltaTime"] = Time.FixedDeltaTime;
 			try

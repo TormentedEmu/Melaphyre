@@ -8,7 +8,9 @@ namespace Melaphyre {
 
 	namespace {
 
-		Value GetMaterials(const MeshRendererComponent& component)
+		// Materials of MeshRenderer and SkinnedMeshRenderer.
+		template<typename T>
+		Value GetMaterials(const T& component)
 		{
 			ValueArray materials;
 			materials.reserve(component.Materials.size());
@@ -17,7 +19,8 @@ namespace Melaphyre {
 			return Value::Array(std::move(materials));
 		}
 
-		Result<void> SetMaterials(MeshRendererComponent& component, const Value& value)
+		template<typename T>
+		Result<void> SetMaterials(T& component, const Value& value)
 		{
 			if (value.GetType() != ValueType::Array)
 				return Error("expected an array of material references");
@@ -34,6 +37,32 @@ namespace Melaphyre {
 				materials.push_back(*material);
 			}
 			component.Materials = std::move(materials);
+			return {};
+		}
+
+		Value GetBones(const SkinnedMeshRendererComponent& component)
+		{
+			ValueArray bones;
+			bones.reserve(component.Bones.size());
+			for (UUID bone : component.Bones)
+				bones.push_back(Value::Entity(bone));
+			return Value::Array(std::move(bones));
+		}
+
+		Result<void> SetBones(SkinnedMeshRendererComponent& component, const Value& value)
+		{
+			if (value.GetType() != ValueType::Array)
+				return Error("expected an array of entity references");
+			std::vector<UUID> bones;
+			bones.reserve(value.GetArray().size());
+			for (const Value& element : value.GetArray())
+			{
+				Result<UUID> bone = Reflection::FieldTraits<UUID>::FromValue(element);
+				if (bone.IsError())
+					return Error(bone.GetError());
+				bones.push_back(*bone);
+			}
+			component.Bones = std::move(bones);
 			return {};
 		}
 
@@ -72,9 +101,20 @@ namespace Melaphyre {
 			ComponentBuilder<MeshRendererComponent> builder("MeshRenderer", "Rendering", "Draws a mesh with one material per submesh.");
 			builder.DisplayName("Mesh Renderer");
 			builder.Field("Mesh", &MeshRendererComponent::Mesh).Asset(AssetType::StaticMesh);
-			builder.Property("Materials", ValueType::Array, GetMaterials, SetMaterials).Asset(AssetType::Material);
+			builder.Property("Materials", ValueType::Array, GetMaterials<MeshRendererComponent>, SetMaterials<MeshRendererComponent>).Asset(AssetType::Material);
 			builder.Field("CastShadows", &MeshRendererComponent::CastShadows);
 			builder.Field("ReceiveShadows", &MeshRendererComponent::ReceiveShadows);
+			builder.Register();
+		}
+		{
+			ComponentBuilder<SkinnedMeshRendererComponent> builder("SkinnedMeshRenderer", "Rendering", "Draws a mesh deformed by bones: each skeleton joint's entity moves the vertices weighted to it.");
+			builder.DisplayName("Skinned Mesh Renderer");
+			builder.Field("Mesh", &SkinnedMeshRendererComponent::Mesh).Asset(AssetType::StaticMesh).Tooltip("A mesh with joint weights");
+			builder.Field("Skeleton", &SkinnedMeshRendererComponent::Skeleton).Asset(AssetType::Skeleton).Tooltip("The inverse bind matrices, one per joint");
+			builder.Property("Materials", ValueType::Array, GetMaterials<SkinnedMeshRendererComponent>, SetMaterials<SkinnedMeshRendererComponent>).Asset(AssetType::Material);
+			builder.Property("Bones", ValueType::Array, GetBones, SetBones).Entity().Tooltip("The entity of each skeleton joint, in the skeleton's order");
+			builder.Field("CastShadows", &SkinnedMeshRendererComponent::CastShadows);
+			builder.Field("ReceiveShadows", &SkinnedMeshRendererComponent::ReceiveShadows);
 			builder.Register();
 		}
 		{

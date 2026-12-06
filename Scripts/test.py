@@ -15,7 +15,7 @@ this machine (the GPU suite without a Vulkan device, the C# plugin suites withou
 reported as SKIP, not as PASS. The FeatureTest suites run Projects/FeatureTest with the game player
 (`--test --headless --api-coverage`: the exit code is the number of failures) and export it and run
 the exported game. The sample games suite runs the in-game self-tests of the games in Projects/ that
-were made with the editor's tools (Prismfall), so they double as engine regression tests.
+were made with the editor's tools (Prismfall, AnimationDemo), so they double as engine regression tests.
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ FEATURE_TEST_PROJECT = mpbuild.ROOT / "Projects" / "FeatureTest" / "FeatureTest.
 # The exit code of a `--test` run is the number of failures.
 SAMPLE_GAMES = [
     ("Prismfall", mpbuild.ROOT / "Projects" / "Prismfall" / "Prismfall.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
+    ("AnimationDemo", mpbuild.ROOT / "Projects" / "AnimationDemo" / "AnimationDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
 ]
 
 

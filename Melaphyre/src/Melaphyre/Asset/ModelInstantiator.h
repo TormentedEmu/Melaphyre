@@ -9,8 +9,10 @@ namespace Melaphyre {
 
 	// Turns a model into entities (Docs/Design/Assets.md §11.9): a root entity named after the model
 	// with one child entity per node (local transforms as in the file), MeshRenderer components that
-	// reference the model's mesh and material sub-assets, and Camera / Light components for imported
-	// cameras and lights. Instances are plain entities (they are not linked to the model).
+	// reference the model's mesh and material sub-assets, SkinnedMeshRenderer components for skinned
+	// meshes (bones = the joint nodes' entities) and an Animator on the root of a model with skins or
+	// clips (Docs/Design/Animation.md §3), and Camera / Light components for imported cameras and
+	// lights. Instances are plain entities (they are not linked to the model).
 	class ModelInstantiator
 	{
 	public:

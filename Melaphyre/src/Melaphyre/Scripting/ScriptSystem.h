@@ -23,6 +23,7 @@ struct lua_State;
 namespace Melaphyre {
 
 	class ScriptPhysicsBridge;
+	class TweenRunner;
 
 	class IScriptAssetProvider;
 	class LuaContext;
@@ -179,6 +180,8 @@ namespace Melaphyre {
 		bool IsInstanceEnabled(uint32_t instanceId) const;
 		void SetInstanceEnabled(uint32_t instanceId, bool enabled);
 		LuaCoroutineScheduler& GetCoroutines() { return *m_Coroutines; }
+		// Tween.To / Tween.Value (exists while the scene's Lua state does).
+		TweenRunner& GetTweens() { return *m_Tweens; }
 		// Stops an instance after an error raised on its behalf: no further callbacks, coroutines
 		// stopped, one log line.
 		void Fault(uint32_t instanceId, std::string_view what, ScriptError error);
@@ -241,6 +244,7 @@ namespace Melaphyre {
 		Scope<ScriptPhysicsBridge> m_PhysicsBridge; // physics contacts -> Lua callbacks while running
 		Scope<LuaContext> m_Context;
 		Scope<LuaCoroutineScheduler> m_Coroutines;
+		Scope<TweenRunner> m_Tweens;
 		std::unordered_map<AssetHandle, Scope<ScriptClass>> m_Classes; // null entry: failed to load
 		std::vector<Instance> m_Instances;                             // creation order
 		std::unordered_map<uint32_t, size_t> m_InstanceIndex;          // id -> index in m_Instances

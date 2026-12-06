@@ -14,5 +14,7 @@ namespace Melaphyre {
 	void RegisterAudioComponents();
 	void RegisterScriptingComponents();
 	void RegisterUIComponents();
+	// Defined in Animation/AnimationComponentRegistration.cpp (with the Animator methods).
+	void RegisterAnimationComponents();
 
 }

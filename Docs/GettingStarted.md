@@ -227,7 +227,11 @@ editor's command layer by an AI agent.
   Add `--scene Assets/Scenes/SelfTest.scene --test --headless` to run its built-in self-test instead;
   the exit code is the number of failures.
 
-`Projects/FeatureTest` is the other sample: one scene that uses every component, and Lua tests that
+`Projects/AnimationDemo` shows skeletal animation: a third-person mannequin that walks, runs, jumps
+and swings a sword (WASD or a gamepad; its `README.md` lists the keys and how the controllers and
+scripts work), with the same `--scene Assets/Scenes/SelfTest.scene --test --headless` self-test.
+
+`Projects/FeatureTest` is one more sample: one scene that uses every component, and Lua tests that
 exercise the whole scripting API.
 
 ## 6. Export a game

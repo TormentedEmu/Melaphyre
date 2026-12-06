@@ -271,6 +271,21 @@ scene file inside the call, so a broken scene raises an error in the calling scr
 scene keeps running. `Audio.masterVolume`, the cursor requests and `Application.targetFrameRate`
 survive scene switches.
 
+## Animators and tweens
+
+`entity:GetComponent("Animator")` drives an animated model (`Docs/Design/Animation.md`): `Play(state)`,
+`CrossFade(state, seconds)`, `SetFloat/SetInteger/SetBool/SetTrigger` for the controller's parameters,
+`GetCurrentState()` and `GetNormalizedTime()`, `GetBone(name)` and `Attach(entity, bone)` for objects
+held by a bone, `GetDeltaPosition()`/`GetDeltaRotation()` for root motion. The Animator updates after
+every script's `OnUpdate` (and the coroutines), before `OnLateUpdate`. The methods fail while the scene
+is not playing (except `GetBone`) and for unknown states or parameters.
+
+`Tween.To(target, key, to, seconds, options)` animates `target[key]` (a component field, a behaviour
+property, a table field) from its current value; `Tween.Value(from, to, seconds, onUpdate, options)`
+calls a function instead. Values are numbers, `Vec2`, `Vec3`, `Vec4`, `Color` and `Quat`; options are
+an easing name or `{ ease, delay, loops, yoyo, unscaled, onComplete }`. Tweens update after `OnUpdate`
+and the coroutines and end with the scene.
+
 ## Quitting and test runs
 
 `Application.Quit(exitCode)` ends an exported game after the current frame with that process exit
@@ -729,6 +744,19 @@ Draws a mesh with one material per submesh.
 | `GetMaterialInstance` | method | `MeshRenderer:GetMaterialInstance(slot?: integer): Material` | This renderer's own copy of a slot's material (Unity's renderer.material): made on first use from the slot's material (or the default material) and assigned to the slot, so changes affect only this renderer. |
 | `SetMaterial` | method | `MeshRenderer:SetMaterial(slot: integer, material: Material\|string\|nil)` | Assigns a material (a Material, an asset path or id) to a slot; nil empties it (the default material). |
 
+### SkinnedMeshRenderer (component)
+
+Draws a mesh deformed by bones: each skeleton joint's entity moves the vertices weighted to it.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `mesh` | property | `Asset\|nil` | A mesh with joint weights. |
+| `skeleton` | property | `Asset\|nil` | The inverse bind matrices, one per joint. |
+| `materials` | property | `(Material\|nil)[]` | Materials (Materials). |
+| `bones` | property | `(Entity\|nil)[]` | The entity of each skeleton joint, in the skeleton's order. |
+| `castShadows` | property | `boolean` | Cast Shadows (CastShadows). |
+| `receiveShadows` | property | `boolean` | Receive Shadows (ReceiveShadows). |
+
 ### SkyLight (component)
 
 Image-based lighting and skybox from an HDR environment.
@@ -884,6 +912,36 @@ The position the scene is heard from.
 |--------|------|-------------------|-------------|
 | `volume` | property | `number` | Volume (Volume). Range [0, 10]. |
 
+### Animator (component)
+
+Plays an animator controller (states, parameters and crossfades) on the entity's bones.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `controller` | property | `Asset\|nil` | Controller (Controller). |
+| `speed` | property | `number` | Multiplies the speed of every state. Range [0, 100]. |
+| `rootMotion` | property | `"Off"\|"Apply"\|"Manual"` | Off: the root bone keeps its motion. Apply: the motion moves the entity (or its CharacterController). Manual: scripts read it with GetDeltaPosition/GetDeltaRotation. |
+| `updateMode` | property | `"Normal"\|"UnscaledTime"` | UnscaledTime keeps animating while the time scale is 0. |
+| `Play` | method | `Animator:Play(State: string, NormalizedTime: number)` | Switches to a state at once, at NormalizedTime (default 0). |
+| `CrossFade` | method | `Animator:CrossFade(State: string, Duration: number, NormalizedTime: number)` | Blends to a state over Duration seconds, starting it at NormalizedTime (default 0). |
+| `SetFloat` | method | `Animator:SetFloat(Name: string, Value: number)` | Sets a Float parameter. |
+| `GetFloat` | method | `Animator:GetFloat(Name: string): number` | The value of a Float parameter. |
+| `SetInteger` | method | `Animator:SetInteger(Name: string, Value: integer)` | Sets an Int parameter. |
+| `GetInteger` | method | `Animator:GetInteger(Name: string): integer` | The value of an Int parameter. |
+| `SetBool` | method | `Animator:SetBool(Name: string, Value: boolean)` | Sets a Bool parameter. |
+| `GetBool` | method | `Animator:GetBool(Name: string): boolean` | The value of a Bool parameter. |
+| `SetTrigger` | method | `Animator:SetTrigger(Name: string)` | Sets a Trigger parameter; the next transition that tests it consumes it. |
+| `ResetTrigger` | method | `Animator:ResetTrigger(Name: string)` | Clears a Trigger parameter that no transition consumed. |
+| `GetCurrentState` | method | `Animator:GetCurrentState(): string` | The name of the current state (a crossfade's source). |
+| `GetNextState` | method | `Animator:GetNextState(): string` | The name of a running crossfade's destination, or "". |
+| `IsInTransition` | method | `Animator:IsInTransition(): boolean` | Whether a crossfade is running. |
+| `GetNormalizedTime` | method | `Animator:GetNormalizedTime(): number` | The current state's time in clip lengths (1.5 = halfway through the second loop). |
+| `HasState` | method | `Animator:HasState(State: string): boolean` | Whether the controller has a state of that name. |
+| `GetBone` | method | `Animator:GetBone(Name: string): Entity\|nil` | The first entity named Name below the Animator (a bone), or nil. |
+| `Attach` | method | `Animator:Attach(Entity: Entity\|nil, Bone: string)` | Parents Entity to the bone named Bone, keeping its local transform as the offset (a sword in a hand). |
+| `GetDeltaPosition` | method | `Animator:GetDeltaPosition(): Vec3` | The root motion of the last update in world space (zero with RootMotion Off). |
+| `GetDeltaRotation` | method | `Animator:GetDeltaRotation(): Quat` | The root rotation of the last update about the entity's up axis (identity with RootMotion Off). |
+
 ### Script (component)
 
 Lua behaviours attached to the entity.
@@ -1038,6 +1096,44 @@ Sounds owned by the running scene and the master volume. Sounds that follow an e
 | `PlayClipAtPoint` | function | `Audio.PlayClipAtPoint(clip: Asset\|string, position: Vec3, volume?: number)` | Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1. |
 | `PlayOneShot` | function | `Audio.PlayOneShot(clip: Asset\|string, volume?: number)` | Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1. |
 | `masterVolume` | property | `number` | Volume of everything the application plays, 0 to 1. It is not reset when the scene changes. |
+
+### TweenOptions (table)
+
+How a tween plays (every field optional); an ease name alone works too.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `ease` | field | `string` | The easing: "Linear", or In/Out/InOut followed by Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic or Bounce (default "OutQuad"). |
+| `delay` | field | `number` | Seconds before it starts; the start value is read then (default 0). |
+| `loops` | field | `integer` | Repetitions after the first play; -1 repeats forever (default 0). |
+| `yoyo` | field | `boolean` | Every other repetition plays backwards (default false). |
+| `unscaled` | field | `boolean` | Runs on unscaled time, also while Time.timeScale is 0 (default false). |
+| `onComplete` | field | `fun()` | Called once when the tween finishes (or Complete() is called); not after Stop(). |
+
+### Tweener (class)
+
+A running tween returned by Tween.To or Tween.Value.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `Stop` | method | `Tweener:Stop()` | Stops the tween where it is (onComplete does not run). |
+| `Complete` | method | `Tweener:Complete()` | Jumps to the end value and runs onComplete. |
+| `Pause` | method | `Tweener:Pause()` | Pauses the tween until Resume(). |
+| `Resume` | method | `Tweener:Resume()` | Continues a paused tween. |
+| `isPlaying` | property (read-only) | `boolean` | False once the tween finished or stopped, and while it is paused. |
+| `progress` | property (read-only) | `number` | Progress of the current play from 0 to 1 (1 once finished). |
+| `__tostring` | operator | `__tostring(): string` | Text such as "Tweener(3)". |
+
+### Tween (namespace)
+
+Eased animation of numbers, vectors, colours and rotations: component fields, script properties and table fields. Tweens run after OnUpdate.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `To` | function | `Tween.To(target: table\|userdata, key: string, to: number\|Vec2\|Vec3\|Vec4\|Color\|Quat, duration: number, options?: string\|TweenOptions): Tweener` | Animates target[key] from its current value to `to` over `duration` seconds (a component field such as entity.transform.position, a script property, a table field). |
+| `Value` | function | `Tween.Value(from: number\|Vec2\|Vec3\|Vec4\|Color\|Quat, to: number\|Vec2\|Vec3\|Vec4\|Color\|Quat, duration: number, onUpdate: fun(value: any), options?: string\|TweenOptions): Tweener` | Calls onUpdate(value) every frame with a value going from `from` to `to` over `duration` seconds. |
+| `StopAll` | function | `Tween.StopAll(target?: table\|userdata): integer` | Stops every tween (of a target, compared with ==); returns how many. |
+| `Ease` | function | `Tween.Ease(name: string, t: number): number` | The eased progress of t (0..1) for an easing name. |
 
 ### Assets (namespace)
 

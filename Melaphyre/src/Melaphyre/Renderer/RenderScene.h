@@ -7,6 +7,7 @@
 #include "Melaphyre/Scene/Components.h"
 
 #include "ShaderInterop/LightData.h"
+#include "ShaderInterop/SkinningConstants.h"
 #include "ShaderInterop/ViewConstants.h"
 
 #include <entt/entt.hpp>
@@ -23,6 +24,29 @@ namespace Melaphyre {
 	class Scene;
 	struct GpuMaterial;
 	struct GpuMesh;
+
+	// Where extraction gets the vertex buffers a skinned renderer is skinned into (the SceneRenderer's
+	// SkinnedMeshCache; Docs/Design/Animation.md §8).
+	class ISkinnedMeshProvider
+	{
+	public:
+		virtual ~ISkinnedMeshProvider() = default;
+
+		// The mesh the entity's skinned vertices are written to this frame, or null (the renderer then
+		// draws the bind pose).
+		virtual const GpuMesh* GetInstance(UUID entity, const GpuMesh& source) = 0;
+	};
+
+	// One skinning dispatch: the bind-pose mesh, the instance it is skinned into, and the range of the
+	// frame's joint matrices it uses.
+	struct SkinningJob
+	{
+		UUID Entity = 0;
+		const GpuMesh* Source = nullptr;
+		const GpuMesh* Target = nullptr;
+		uint32_t JointOffset = 0;
+		uint32_t JointCount = 0;
+	};
 
 	struct RenderSceneSettings
 	{
@@ -48,7 +72,10 @@ namespace Melaphyre {
 		uint32_t PickID = 0;     // index + 1 into the pick table
 		uint32_t EntityOrder = 0; // hierarchy order
 		entt::entity Entity = entt::null;
-		bool Mirrored = false;
+		bool Mirrored = false; // the world transform mirrors (normals and tangents follow it)
+		// The triangles' winding is mirrored on screen (culling): unlike Mirrored, it includes the
+		// mirroring of a skinned mesh's bones.
+		bool FrontFaceMirrored = false;
 		bool CastShadows = true;
 		bool ReceiveShadows = true;
 		bool Visible = false; // inside the camera frustum
@@ -103,6 +130,7 @@ namespace Melaphyre {
 		uint32_t Lights = 0;        // in the light buffer
 		uint32_t DroppedLights = 0; // over MaxLights
 		uint32_t SkippedRenderers = 0; // invalid transform or missing mesh
+		uint32_t SkinnedRenderers = 0; // skinned mesh renderers drawn
 	};
 
 	// Converts a light to its GPU form (Docs/Design/SceneRenderer.md §3.6, §12.2): colour =
@@ -115,14 +143,19 @@ namespace Melaphyre {
 	// Per-frame extraction of a scene for one view (§10): renderables with resolved GPU meshes and
 	// materials, frustum culling, draw orders, the light buffer with shadow assignment, and the pick
 	// table. Containers keep their capacity between frames. Reads cached world transforms
-	// (WorldTransformComponent): update them before extracting.
+	// (WorldTransformComponent): update them before extracting. Skinned renderers get their joint matrices
+	// (from the bones' world transforms) and posed bounds here; with a `skinning` provider they draw the
+	// instance it returns, else their bind pose.
 	class RenderScene
 	{
 	public:
-		void Extract(Scene& scene, const RenderCamera& camera, IRenderResourceProvider& resources, const RenderSceneSettings& settings);
+		void Extract(Scene& scene, const RenderCamera& camera, IRenderResourceProvider& resources, const RenderSceneSettings& settings, ISkinnedMeshProvider* skinning = nullptr);
 		void Clear();
 
 		std::span<const DrawItem> GetDrawItems() const { return m_DrawItems; }
+		// The joint matrices of every skinned renderer this frame and the dispatches that read them.
+		std::span<const Interop::SkinMatrix> GetSkinMatrices() const { return m_SkinMatrices; }
+		std::span<const SkinningJob> GetSkinningJobs() const { return m_SkinningJobs; }
 		// Visible opaque and alpha-masked items, front to back (prepass).
 		std::span<const uint32_t> GetOpaqueFrontToBack() const { return m_OpaqueFrontToBack; }
 		// The same items grouped by pipeline state, material and mesh (forward pass).
@@ -163,6 +196,11 @@ namespace Melaphyre {
 
 		uint32_t AddPickEntry(UUID uuid);
 		void AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources);
+		void AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning);
+		// One draw item per submesh; `worldBounds` (posed skinned meshes) replaces the submeshes' bounds.
+		// `skinMirrored`: the vertices were mirrored before `world` applies (pre-skinned by bones whose
+		// skin matrices mirror), which flips the winding but not the normals' transform.
+		void AddSubmeshes(entt::entity entity, const GpuMesh& mesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds = nullptr, bool skinMirrored = false);
 		void SelectLights(const RenderSceneSettings& settings);
 		void BuildDrawOrders(const RenderCamera& camera);
 	private:
@@ -184,6 +222,8 @@ namespace Melaphyre {
 		std::vector<IconItem> m_IconItems;
 		std::vector<CameraItem> m_CameraItems;
 		std::vector<UUID> m_PickTable;
+		std::vector<Interop::SkinMatrix> m_SkinMatrices;
+		std::vector<SkinningJob> m_SkinningJobs;
 		SkyLightComponent m_SkyLight;
 		PostProcessComponent m_PostProcess;
 		bool m_HasSkyLight = false;
@@ -193,6 +233,7 @@ namespace Melaphyre {
 		std::vector<std::pair<uint64_t, uint32_t>> m_SortKeys;
 		std::vector<std::pair<float, uint32_t>> m_DepthKeys;
 		std::unordered_set<UUID> m_WarnedEntities;
+		std::unordered_set<UUID> m_WarnedSkins;
 		bool m_WarnedLightLimit = false;
 		Frustum m_Frustum;
 		RenderSceneStats m_Stats;

@@ -1,0 +1,2278 @@
+FileVersion: 2
+Scene: SelfTest
+Entities:
+  - Entity: 4771930293903064152
+    EntityInfo:
+      Name: Main Camera
+      Tag: MainCamera
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 2.6, 5]
+      Rotation: [-16.699242, -0, 0]
+      Scale: [1, 1, 1]
+    Camera:
+      Primary: true
+      Projection: Perspective
+      FieldOfView: 60
+      OrthographicSize: 5
+      NearClip: 0.1
+      FarClip: 1000
+      ClearMode: Skybox
+      BackgroundColor: [0.19, 0.3, 0.47, 1]
+      Depth: 0
+    Script:
+      Scripts:
+        - Script: !asset 5432380387638682958
+          Enabled: true
+          Properties:
+            target: !entity 1113613322261616859
+  - Entity: 8464119110466535702
+    EntityInfo:
+      Name: Directional Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [-48, 35, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Directional
+      Color: [1, 1, 1]
+      Intensity: 3
+      Range: 10
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: true
+      ShadowSoftness: 1.5
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+  - Entity: 12704464929324716067
+    EntityInfo:
+      Name: Sky Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLight:
+      Environment: 96
+      Intensity: 1
+      Rotation: 0
+      ShowSkybox: true
+      SkyboxBlur: 0
+  - Entity: 15713854815536684735
+    EntityInfo:
+      Name: Post-processing
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PostProcess:
+      Exposure: 0
+      AutoExposure: false
+      Tonemapper: ACES
+      BloomEnabled: true
+      BloomIntensity: 0.04
+      BloomThreshold: 1
+      SSAOEnabled: true
+      SSAORadius: 0.5
+      SSAOIntensity: 1
+      FXAAEnabled: true
+      Gamma: 2.2
+  - Entity: 3909974669129701638
+    EntityInfo:
+      Name: Ground
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, -0.1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [40, 0.2, 40]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [3097834788396383330]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 471063279608591270
+    EntityInfo:
+      Name: Props
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [10672711036386487014, 875759742822417382, 1175644367286040613, 11281679858509196221, 2235768392205901709, 12871924310395445317, 5284979950210368520, 2080431399784682314]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 10672711036386487014
+    EntityInfo:
+      Name: Crate
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 471063279608591270
+      Children: []
+    Transform:
+      Translation: [-4.2, 0.5, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7195545990107038222]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 875759742822417382
+    EntityInfo:
+      Name: Crate
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 471063279608591270
+      Children: []
+    Transform:
+      Translation: [-5.4, 0.5, -2.5]
+      Rotation: [0, 24, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7195545990107038222]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 1175644367286040613
+    EntityInfo:
+      Name: Crate
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 471063279608591270
+      Children: []
+    Transform:
+      Translation: [-4.7, 1.5, -2.2]
+      Rotation: [0, -12, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7195545990107038222]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 11281679858509196221
+    EntityInfo:
+      Name: Crate
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 471063279608591270
+      Children: []
+    Transform:
+      Translation: [6.5, 0.5, -7]
+      Rotation: [0, 35, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7195545990107038222]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 2235768392205901709
+    EntityInfo:
+      Name: Crate
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 471063279608591270
+      Children: []
+    Transform:
+      Translation: [-6, 0.5, -11]
+      Rotation: [0, 10, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7195545990107038222]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 12871924310395445317
+    EntityInfo:
+      Name: Pillar
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 471063279608591270
+      Children: []
+    Transform:
+      Translation: [-3.5, 1.5, -8]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 1.5, 0.8]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [2496352939541540506]
+      CastShadows: true
+      ReceiveShadows: true
+    CapsuleCollider:
+      Radius: 0.5
+      Height: 2
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 5284979950210368520
+    EntityInfo:
+      Name: Pillar
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 471063279608591270
+      Children: []
+    Transform:
+      Translation: [6, 1.5, -15]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 1.5, 0.8]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [2496352939541540506]
+      CastShadows: true
+      ReceiveShadows: true
+    CapsuleCollider:
+      Radius: 0.5
+      Height: 2
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 2080431399784682314
+    EntityInfo:
+      Name: Pillar
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 471063279608591270
+      Children: []
+    Transform:
+      Translation: [-3.5, 1.5, -18]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 1.5, 0.8]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [2496352939541540506]
+      CastShadows: true
+      ReceiveShadows: true
+    CapsuleCollider:
+      Radius: 0.5
+      Height: 2
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 1113613322261616859
+    EntityInfo:
+      Name: Player
+      Tag: Player
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [8698756239795679175]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CharacterController:
+      Height: 1.8
+      Radius: 0.35
+      StepHeight: 0.3
+      SlopeLimit: 45
+      Center: [0, 0.9, 0]
+    Animator:
+      Controller: 4385858499757005718
+      Speed: 1
+      RootMotion: Manual
+      UpdateMode: Normal
+    Script:
+      Scripts:
+        - Script: !asset 7590942986628791304
+          Enabled: true
+          Properties:
+            camera: !entity 4771930293903064152
+            sword: !asset 609086554824167716
+  - Entity: 8698756239795679175
+    EntityInfo:
+      Name: Armature
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1113613322261616859
+      Children: [17613265002051055675, 10538726748015403477]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 17613265002051055675
+    EntityInfo:
+      Name: Mannequin
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8698756239795679175
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    SkinnedMeshRenderer:
+      Mesh: 8911308055211967586
+      Skeleton: 6598621714546703570
+      Materials: [3424650329739947706, 2109079766486753653]
+      Bones: [10538726748015403477, 813017532261117038, 13022801456106866237, 1519012740043895062, 17375922398955785115, 4594977718184974174, 16398231993960775221, 10934323485861932096, 10371860498716811190, 10184373011052241842, 14005675225446587403, 11954957287496797909, 12468521422255904442, 17304260902658653968, 10426988731020788382, 2816974692972476320, 15320153156470383634, 10414221183832984856, 8788434503485271353, 6580023201761640313, 16298412403347996004, 7800314092341562995, 11555413362218476220, 16927144703142368759, 4461305163787022524, 11638501943095873255, 15743688796842131775, 15033408698764788896, 1455474158670332596, 16826259452570237113, 15933651604610314471, 1953749453600114670, 8506180834677237721, 18050954958145360370, 12845919163326392452, 10809160317949393673, 8227226126152117547, 3927027427106894433, 12855785261754931185, 4893766787802787482, 14227678520043359136, 14543894724938754910, 12740554433862069650, 1972648520840883242, 5728709304709088914, 16804698019483803455, 2274086812670719772, 14567103220410288055, 17139348404945222903, 11810538171881247950, 12099785826032453701, 1040056546594306375, 12804393033593494795, 3382953640598922284, 14999564532048407529, 15941792315569232806, 17841507260353975111, 7436434068162430151, 3608774204921881282, 7317161799051340124, 4525544069588969100, 15524765084966019222, 16203985591210470836, 12481895109635288382, 10149201413834037776]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 10538726748015403477
+    EntityInfo:
+      Name: root
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8698756239795679175
+      Children: [813017532261117038]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [-90.00001, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 813017532261117038
+    EntityInfo:
+      Name: pelvis
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10538726748015403477
+      Children: [13022801456106866237, 15941792315569232806, 4525544069588969100]
+    Transform:
+      Translation: [0, 0.05010003, 0.9167]
+      Rotation: [104.45863, -0, 0]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 13022801456106866237
+    EntityInfo:
+      Name: spine_01
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 813017532261117038
+      Children: [1519012740043895062]
+    Transform:
+      Translation: [0, 0.13817634, -1.21071935e-08]
+      Rotation: [-7.4195576, 0, 0]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 1519012740043895062
+    EntityInfo:
+      Name: spine_02
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13022801456106866237
+      Children: [17375922398955785115]
+    Transform:
+      Translation: [0, 0.12403485, 3.4924597e-10]
+      Rotation: [-8.864456, 0, 0]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 17375922398955785115
+    EntityInfo:
+      Name: spine_03
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1519012740043895062
+      Children: [4594977718184974174, 10934323485861932096, 1953749453600114670]
+    Transform:
+      Translation: [0, 0.14127187, 5.5879354e-09]
+      Rotation: [-0.030778326, 0, 0]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 4594977718184974174
+    EntityInfo:
+      Name: neck_01
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17375922398955785115
+      Children: [16398231993960775221]
+    Transform:
+      Translation: [0, 0.17289078, -1.8626451e-09]
+      Rotation: [12.744304, -0, 0]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 16398231993960775221
+    EntityInfo:
+      Name: Head
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4594977718184974174
+      Children: []
+    Transform:
+      Translation: [0, 0.08258678, -1.3969839e-09]
+      Rotation: [-9.024729, 0, 0]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 10934323485861932096
+    EntityInfo:
+      Name: clavicle_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17375922398955785115
+      Children: [10371860498716811190]
+    Transform:
+      Translation: [0.0188, 0.14055358, 0.08089504]
+      Rotation: [-86.37477, -59.46378, -3.1551108]
+      Scale: [1, 1, 1]
+  - Entity: 10371860498716811190
+    EntityInfo:
+      Name: upperarm_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10934323485861932096
+      Children: [10184373011052241842]
+    Transform:
+      Translation: [-0.030072337, 0.21858175, -0.016968455]
+      Rotation: [118.04959, 89.963936, 88.54587]
+      Scale: [1, 1, 1]
+  - Entity: 10184373011052241842
+    EntityInfo:
+      Name: lowerarm_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10371860498716811190
+      Children: [14005675225446587403]
+    Transform:
+      Translation: [2.1565143e-08, 0.27444026, -1.2878445e-09]
+      Rotation: [1.9690427, -0.002332667, 1.9849658e-06]
+      Scale: [1, 1, 1]
+  - Entity: 14005675225446587403
+    EntityInfo:
+      Name: hand_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10184373011052241842
+      Children: [11954957287496797909, 2816974692972476320, 6580023201761640313, 16927144703142368759, 15033408698764788896]
+    Transform:
+      Translation: [1.2729826e-08, 0.27264056, -1.8102071e-09]
+      Rotation: [-0.98775506, -4.7806392e-05, 6.6328215e-07]
+      Scale: [1, 1, 1]
+  - Entity: 11954957287496797909
+    EntityInfo:
+      Name: index_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14005675225446587403
+      Children: [12468521422255904442]
+    Transform:
+      Translation: [0.0019998318, 0.11989992, 0.030899998]
+      Rotation: [-179.02966, 89.99954, -179.02966]
+      Scale: [0.99999994, 0.99999976, 1]
+  - Entity: 12468521422255904442
+    EntityInfo:
+      Name: index_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11954957287496797909
+      Children: [17304260902658653968]
+    Transform:
+      Translation: [-5.128199e-10, 0.04070002, 1.1360872e-08]
+      Rotation: [-5.135535e-12, -1.1082669e-06, -3.0944502e-08]
+      Scale: [1, 1, 1]
+  - Entity: 17304260902658653968
+    EntityInfo:
+      Name: index_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12468521422255904442
+      Children: [10426988731020788382]
+    Transform:
+      Translation: [9.722498e-10, 0.034800053, 1.0693611e-08]
+      Rotation: [8.421057e-16, 1.3027552e-11, -1.5216784e-14]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 10426988731020788382
+    EntityInfo:
+      Name: index_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17304260902658653968
+      Children: []
+    Transform:
+      Translation: [4.69754e-09, 0.030100105, 1.0693611e-08]
+      Rotation: [-180, 0.00041846276, 180]
+      Scale: [1, 1, 1]
+  - Entity: 2816974692972476320
+    EntityInfo:
+      Name: middle_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14005675225446587403
+      Children: [15320153156470383634]
+    Transform:
+      Translation: [-0.000400226, 0.121599905, 0.0052000005]
+      Rotation: [-90.00954, 87.292984, -90.009544]
+      Scale: [0.99999994, 0.9999999, 1]
+  - Entity: 15320153156470383634
+    EntityInfo:
+      Name: middle_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2816974692972476320
+      Children: [10414221183832984856]
+    Transform:
+      Translation: [3.6379788e-10, 0.04234725, 2.0186121e-08]
+      Rotation: [-1.3653605e-06, -1.1335411e-06, 0.17344129]
+      Scale: [1, 1, 1]
+  - Entity: 10414221183832984856
+    EntityInfo:
+      Name: middle_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15320153156470383634
+      Children: [8788434503485271353]
+    Transform:
+      Translation: [-2.7830538e-10, 0.033933148, 1.6051382e-07]
+      Rotation: [9.346425e-07, 6.470886e-10, -0.1294495]
+      Scale: [1, 1, 1]
+  - Entity: 8788434503485271353
+    EntityInfo:
+      Name: middle_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10414221183832984856
+      Children: []
+    Transform:
+      Translation: [-5.866241e-09, 0.034437183, 2.5992932e-08]
+      Rotation: [-180, 0.00041846273, 180]
+      Scale: [1, 0.9999997, 1]
+  - Entity: 6580023201761640313
+    EntityInfo:
+      Name: pinky_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14005675225446587403
+      Children: [16298412403347996004]
+    Transform:
+      Translation: [0.0015997173, 0.107699916, -0.0408]
+      Rotation: [-90.006714, 86.15754, -90.00673]
+      Scale: [1, 1, 1]
+  - Entity: 16298412403347996004
+    EntityInfo:
+      Name: pinky_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6580023201761640313
+      Children: [7800314092341562995]
+    Transform:
+      Translation: [3.3469405e-09, 0.04029057, -1.4873649e-09]
+      Rotation: [6.750144e-07, -1.165781e-06, -0.09560049]
+      Scale: [1, 1, 1]
+  - Entity: 7800314092341562995
+    EntityInfo:
+      Name: pinky_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16298412403347996004
+      Children: [11555413362218476220]
+    Transform:
+      Translation: [-3.5843186e-09, 0.027665334, 2.2544884e-07]
+      Rotation: [-5.0425535e-07, 7.8713575e-10, 0.069846176]
+      Scale: [0.99999994, 0.9999999, 0.99999994]
+  - Entity: 11555413362218476220
+    EntityInfo:
+      Name: pinky_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7800314092341562995
+      Children: []
+    Transform:
+      Translation: [-3.5834091e-09, 0.028164202, 1.1433525e-07]
+      Rotation: [180, 0.0004184628, 180]
+      Scale: [0.99999994, 0.99999994, 0.99999994]
+  - Entity: 16927144703142368759
+    EntityInfo:
+      Name: ring_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14005675225446587403
+      Children: [4461305163787022524]
+    Transform:
+      Translation: [-0.0001001912, 0.1190999, -0.017100004]
+      Rotation: [-90.01266, 87.95979, -90.012665]
+      Scale: [0.99999994, 0.99999976, 1]
+  - Entity: 4461305163787022524
+    EntityInfo:
+      Name: ring_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16927144703142368759
+      Children: [11638501943095873255]
+    Transform:
+      Translation: [-7.8307494e-10, 0.039324984, -1.0246477e-07]
+      Rotation: [-9.92536e-08, -1.1032312e-06, 0.0013968804]
+      Scale: [1, 1, 1]
+  - Entity: 11638501943095873255
+    EntityInfo:
+      Name: ring_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4461305163787022524
+      Children: [15743688796842131775]
+    Transform:
+      Translation: [-6.1763785e-09, 0.030919554, -1.0190598e-07]
+      Rotation: [8.829215e-07, 7.016074e-10, -0.1222765]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 15743688796842131775
+    EntityInfo:
+      Name: ring_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11638501943095873255
+      Children: []
+    Transform:
+      Translation: [1.2751116e-09, 0.031822596, -1.16248e-07]
+      Rotation: [-180, 0.0004184628, 180]
+      Scale: [1, 1, 1]
+  - Entity: 15033408698764788896
+    EntityInfo:
+      Name: thumb_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14005675225446587403
+      Children: [1455474158670332596]
+    Transform:
+      Translation: [0.022799829, 0.027299935, 0.033599995]
+      Rotation: [155.71085, 0.039592903, 150.67216]
+      Scale: [1, 1.0000001, 1]
+  - Entity: 1455474158670332596
+    EntityInfo:
+      Name: thumb_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15033408698764788896
+      Children: [16826259452570237113]
+    Transform:
+      Translation: [5.9044396e-09, 0.043029793, 4.284084e-08]
+      Rotation: [-0.015552109, -0.008491312, 0.0054940493]
+      Scale: [1, 0.9999999, 0.99999994]
+  - Entity: 16826259452570237113
+    EntityInfo:
+      Name: thumb_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1455474158670332596
+      Children: [15933651604610314471]
+    Transform:
+      Translation: [-1.2301234e-07, 0.049077947, -2.514571e-08]
+      Rotation: [0.028400518, 0.00928786, -0.061342604]
+      Scale: [0.9999999, 0.9999999, 0.99999994]
+  - Entity: 15933651604610314471
+    EntityInfo:
+      Name: thumb_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16826259452570237113
+      Children: []
+    Transform:
+      Translation: [-2.0787411e-07, 0.04086231, -1.8626451e-08]
+      Rotation: [3.7217716e-05, 60.819153, 5.803343e-05]
+      Scale: [1.0000001, 1, 1]
+  - Entity: 1953749453600114670
+    EntityInfo:
+      Name: clavicle_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17375922398955785115
+      Children: [8506180834677237721]
+    Transform:
+      Translation: [-0.0188, 0.14055358, 0.08089504]
+      Rotation: [-86.37477, 59.46378, 3.1551108]
+      Scale: [1, 1, 1]
+  - Entity: 8506180834677237721
+    EntityInfo:
+      Name: upperarm_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1953749453600114670
+      Children: [18050954958145360370]
+    Transform:
+      Translation: [0.030072337, 0.21858175, -0.016968455]
+      Rotation: [118.04959, -89.963936, -88.54587]
+      Scale: [1, 1, 1]
+  - Entity: 18050954958145360370
+    EntityInfo:
+      Name: lowerarm_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8506180834677237721
+      Children: [12845919163326392452]
+    Transform:
+      Translation: [-1.4812335e-07, 0.27444023, -7.941708e-09]
+      Rotation: [1.9690443, 0.0023326708, -2.2263077e-06]
+      Scale: [1, 1, 1]
+  - Entity: 12845919163326392452
+    EntityInfo:
+      Name: hand_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 18050954958145360370
+      Children: [10809160317949393673, 4893766787802787482, 1972648520840883242, 14567103220410288055, 1040056546594306375]
+    Transform:
+      Translation: [-2.2043341e-08, 0.27264047, 1.7249704e-09]
+      Rotation: [-0.98775506, 6.146576e-05, -7.810324e-07]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 10809160317949393673
+    EntityInfo:
+      Name: index_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12845919163326392452
+      Children: [8227226126152117547]
+    Transform:
+      Translation: [-0.0019998278, 0.11989996, 0.0309]
+      Rotation: [-179.02966, -89.99954, 179.02966]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 8227226126152117547
+    EntityInfo:
+      Name: index_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10809160317949393673
+      Children: [3927027427106894433]
+    Transform:
+      Translation: [-5.3552527e-09, 0.040700108, -1.078484e-07]
+      Rotation: [-6.004079e-12, -4.3820776e-07, 3.094527e-08]
+      Scale: [1, 1, 1]
+  - Entity: 3927027427106894433
+    EntityInfo:
+      Name: index_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8227226126152117547
+      Children: [12855785261754931185]
+    Transform:
+      Translation: [-4.6966306e-09, 0.034800023, -1.0758447e-07]
+      Rotation: [-1.3565695e-14, -1.3027552e-11, -4.7920753e-14]
+      Scale: [1, 1, 1]
+  - Entity: 12855785261754931185
+    EntityInfo:
+      Name: index_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3927027427106894433
+      Children: []
+    Transform:
+      Translation: [-9.713403e-10, 0.03009996, 1.162482e-08]
+      Rotation: [-180, -0.00041846276, -180]
+      Scale: [1, 1, 1]
+  - Entity: 4893766787802787482
+    EntityInfo:
+      Name: middle_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12845919163326392452
+      Children: [14227678520043359136]
+    Transform:
+      Translation: [0.0004002332, 0.121599935, 0.0052000023]
+      Rotation: [-90.00968, -87.292984, 90.00969]
+      Scale: [0.99999994, 0.9999999, 1]
+  - Entity: 14227678520043359136
+    EntityInfo:
+      Name: middle_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4893766787802787482
+      Children: [14543894724938754910]
+    Transform:
+      Translation: [6.311893e-10, 0.042347282, -9.737596e-08]
+      Rotation: [-1.2610562e-06, -3.8965536e-07, -0.1734414]
+      Scale: [1, 1, 1]
+  - Entity: 14543894724938754910
+    EntityInfo:
+      Name: middle_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14227678520043359136
+      Children: [12740554433862069650]
+    Transform:
+      Translation: [2.14186e-09, 0.03393318, 4.1895845e-08]
+      Rotation: [9.380832e-07, 1.527225e-09, 0.1294494]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 12740554433862069650
+    EntityInfo:
+      Name: middle_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14543894724938754910
+      Children: []
+    Transform:
+      Translation: [4.0035957e-09, 0.034437217, 2.6527175e-08]
+      Rotation: [-180, -0.00041846273, -180]
+      Scale: [1, 1, 1]
+  - Entity: 1972648520840883242
+    EntityInfo:
+      Name: pinky_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12845919163326392452
+      Children: [5728709304709088914]
+    Transform:
+      Translation: [-0.0015997047, 0.107699946, -0.0408]
+      Rotation: [-90.00691, -86.15754, 90.00693]
+      Scale: [1, 1, 1]
+  - Entity: 5728709304709088914
+    EntityInfo:
+      Name: pinky_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1972648520840883242
+      Children: [16804698019483803455]
+    Transform:
+      Translation: [8.576535e-10, 0.04029054, -1.963656e-09]
+      Rotation: [6.441819e-07, -3.3445897e-07, 0.09559965]
+      Scale: [0.99999994, 0.9999998, 1]
+  - Entity: 16804698019483803455
+    EntityInfo:
+      Name: pinky_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 5728709304709088914
+      Children: [2274086812670719772]
+    Transform:
+      Translation: [3.5843186e-09, 0.027665364, -1.1715912e-08]
+      Rotation: [-5.0608327e-07, -2.1638775e-09, -0.06984595]
+      Scale: [1, 1, 1]
+  - Entity: 2274086812670719772
+    EntityInfo:
+      Name: pinky_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16804698019483803455
+      Children: []
+    Transform:
+      Translation: [3.5824996e-09, 0.02816417, -1.2279904e-07]
+      Rotation: [180, -0.00041846276, -180]
+      Scale: [1, 1, 1]
+  - Entity: 14567103220410288055
+    EntityInfo:
+      Name: ring_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12845919163326392452
+      Children: [17139348404945222903]
+    Transform:
+      Translation: [0.00010020104, 0.11909994, -0.017100003]
+      Rotation: [-90.01266, -87.95979, 90.012665]
+      Scale: [0.99999994, 0.99999976, 1]
+  - Entity: 17139348404945222903
+    EntityInfo:
+      Name: ring_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14567103220410288055
+      Children: [11810538171881247950]
+    Transform:
+      Translation: [-2.5420377e-09, 0.039325017, -2.1878903e-07]
+      Rotation: [8.447518e-08, -3.9404372e-07, -0.0013969871]
+      Scale: [1, 1, 1]
+  - Entity: 11810538171881247950
+    EntityInfo:
+      Name: ring_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17139348404945222903
+      Children: [12099785826032453701]
+    Transform:
+      Translation: [2.4510882e-09, 0.030919585, -1.0054916e-07]
+      Rotation: [8.8611904e-07, 1.4957999e-09, 0.1222765]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 12099785826032453701
+    EntityInfo:
+      Name: ring_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11810538171881247950
+      Children: []
+    Transform:
+      Translation: [-1.2760211e-09, 0.03182263, 4.2641943e-09]
+      Rotation: [-180, -0.00041846273, -180]
+      Scale: [1, 0.9999997, 1]
+  - Entity: 1040056546594306375
+    EntityInfo:
+      Name: thumb_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12845919163326392452
+      Children: [12804393033593494795]
+    Transform:
+      Translation: [-0.022799823, 0.027299969, 0.033599995]
+      Rotation: [155.71085, -0.039593756, -150.67215]
+      Scale: [1, 1.0000001, 1]
+  - Entity: 12804393033593494795
+    EntityInfo:
+      Name: thumb_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1040056546594306375
+      Children: [3382953640598922284]
+    Transform:
+      Translation: [-7.172275e-09, 0.04302986, -1.6763806e-08]
+      Rotation: [-0.015546987, 0.0084808385, -0.005485997]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 3382953640598922284
+    EntityInfo:
+      Name: thumb_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12804393033593494795
+      Children: [14999564532048407529]
+    Transform:
+      Translation: [-5.580432e-08, 0.049077883, 5.5879354e-09]
+      Rotation: [0.028396668, -0.009297046, 0.06134049]
+      Scale: [0.9999999, 0.99999994, 1]
+  - Entity: 14999564532048407529
+    EntityInfo:
+      Name: thumb_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3382953640598922284
+      Children: []
+    Transform:
+      Translation: [-6.4444976e-08, 0.0408623, 1.4901161e-08]
+      Rotation: [3.6505742e-05, -60.81914, -5.7798265e-05]
+      Scale: [1, 1, 1]
+  - Entity: 15941792315569232806
+    EntityInfo:
+      Name: thigh_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 813017532261117038
+      Children: [17841507260353975111]
+    Transform:
+      Translation: [0.089, 0.027770841, 0.046023797]
+      Rotation: [165.94212, -0, 0]
+      Scale: [1, 1, 0.9999998]
+  - Entity: 17841507260353975111
+    EntityInfo:
+      Name: calf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15941792315569232806
+      Children: [7436434068162430151]
+    Transform:
+      Translation: [7.450581e-09, 0.40030977, -2.3283064e-10]
+      Rotation: [4.1933727, -0.015001147, -0.0010998709]
+      Scale: [0.99999994, 0.9999999, 0.9999999]
+  - Entity: 7436434068162430151
+    EntityInfo:
+      Name: foot_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17841507260353975111
+      Children: [3608774204921881282]
+    Transform:
+      Translation: [-7.219114e-09, 0.4294799, 2.408342e-09]
+      Rotation: [-63.885532, -0.011081125, 0.05328865]
+      Scale: [1, 1, 0.99999994]
+  - Entity: 3608774204921881282
+    EntityInfo:
+      Name: ball_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7436434068162430151
+      Children: [7317161799051340124]
+    Transform:
+      Translation: [3.919922e-09, 0.17330109, -8.578354e-09]
+      Rotation: [-149.2914, -0.059349008, 180]
+      Scale: [1, 1.0000004, 0.9999998]
+  - Entity: 7317161799051340124
+    EntityInfo:
+      Name: ball_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3608774204921881282
+      Children: []
+    Transform:
+      Translation: [6.8294805e-09, 0.07890003, -5.368017e-11]
+      Rotation: [-1.7075471e-06, -2.3412078e-06, -6.0664267e-21]
+      Scale: [1, 1, 1]
+  - Entity: 4525544069588969100
+    EntityInfo:
+      Name: thigh_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 813017532261117038
+      Children: [15524765084966019222]
+    Transform:
+      Translation: [-0.089, 0.027770841, 0.046023797]
+      Rotation: [165.94212, -0, 0]
+      Scale: [1, 1, 0.9999998]
+  - Entity: 15524765084966019222
+    EntityInfo:
+      Name: calf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4525544069588969100
+      Children: [16203985591210470836]
+    Transform:
+      Translation: [-7.450581e-09, 0.40030977, -2.3283064e-10]
+      Rotation: [4.1933727, -0.015001147, -0.0010998709]
+      Scale: [0.99999994, 0.9999999, 0.9999999]
+  - Entity: 16203985591210470836
+    EntityInfo:
+      Name: foot_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15524765084966019222
+      Children: [12481895109635288382]
+    Transform:
+      Translation: [7.682047e-09, 0.42947984, 1.3169483e-09]
+      Rotation: [-63.885532, -0.011081125, 0.05328865]
+      Scale: [1, 1, 0.99999994]
+  - Entity: 12481895109635288382
+    EntityInfo:
+      Name: ball_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16203985591210470836
+      Children: [10149201413834037776]
+    Transform:
+      Translation: [-3.5306584e-09, 0.17330109, -8.185452e-09]
+      Rotation: [-149.2914, -0.059349008, 180]
+      Scale: [1, 1.0000004, 0.9999998]
+  - Entity: 10149201413834037776
+    EntityInfo:
+      Name: ball_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12481895109635288382
+      Children: []
+    Transform:
+      Translation: [-8.071681e-09, 0.07890003, -2.205014e-10]
+      Rotation: [-1.7075471e-06, -2.3412078e-06, -6.0664267e-21]
+      Scale: [1, 1, 1]
+  - Entity: 7110285201300497923
+    EntityInfo:
+      Name: Dancer
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [10984771040147235556]
+    Transform:
+      Translation: [3, 0, -3]
+      Rotation: [0, -35, 0]
+      Scale: [1, 1, 1]
+    Animator:
+      Controller: 553941243761532358
+      Speed: 1
+      RootMotion: Off
+      UpdateMode: Normal
+  - Entity: 10984771040147235556
+    EntityInfo:
+      Name: Armature
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7110285201300497923
+      Children: [3815634537095937707, 5004917139118760993]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 3815634537095937707
+    EntityInfo:
+      Name: Mannequin
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10984771040147235556
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    SkinnedMeshRenderer:
+      Mesh: 833019696490164260
+      Skeleton: 4721002014691302299
+      Materials: [5415275693022531865, 826015057173797574]
+      Bones: [5004917139118760993, 7431540753022531796, 4094312532639985858, 5471544783764521474, 257535671823149427, 1600045985204675965, 10937218182472133915, 14462957030167838062, 12981391993013781118, 14412832755226886814, 2710597857866799350, 13224086471601724982, 16987676735145260350, 18207352961884006014, 2591593029379812625, 15881950546831858194, 6075121975556527211, 3407674749101444797, 4265240957977827230, 1345160164314050709, 9126356924554077720, 8989383791946376049, 7246962694087737482, 6546778976233891155, 1782489060329829165, 10033451964213536327, 12148938211621488608, 13846294126760800639, 8831117224815557548, 17556506538940160434, 12549098990489169459, 105597964695501037, 7801346674180192899, 961326711372409343, 3896010079966638908, 13415551719857119469, 12365646672823078995, 1550105093831817517, 8352524937375816352, 10244801818127741833, 16364847067209596795, 4851864261479432946, 7151709424675690997, 9231640952243916046, 14740433355063013541, 16428130923440461374, 14712569037733144014, 6569862601985086960, 5203727163461649593, 10028689756779360314, 12039009981106344036, 13643624353399564982, 15990785669867274859, 15984589034413818412, 3155660001339400119, 6256967065906452275, 5780438494008336674, 9527055480433894265, 18035372873074481684, 4345548930281996819, 3105128617774194438, 17717509461507480024, 11972613626054578795, 8889545079032520000, 10778664561929700705]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 5004917139118760993
+    EntityInfo:
+      Name: root
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10984771040147235556
+      Children: [7431540753022531796]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [-90.00001, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 7431540753022531796
+    EntityInfo:
+      Name: pelvis
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 5004917139118760993
+      Children: [4094312532639985858, 6256967065906452275, 3105128617774194438]
+    Transform:
+      Translation: [0, 0.05010003, 0.9167]
+      Rotation: [104.45863, -0, 0]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 4094312532639985858
+    EntityInfo:
+      Name: spine_01
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7431540753022531796
+      Children: [5471544783764521474]
+    Transform:
+      Translation: [0, 0.13817634, -1.21071935e-08]
+      Rotation: [-7.4195576, 0, 0]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 5471544783764521474
+    EntityInfo:
+      Name: spine_02
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4094312532639985858
+      Children: [257535671823149427]
+    Transform:
+      Translation: [0, 0.12403485, 3.4924597e-10]
+      Rotation: [-8.864456, 0, 0]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 257535671823149427
+    EntityInfo:
+      Name: spine_03
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 5471544783764521474
+      Children: [1600045985204675965, 14462957030167838062, 105597964695501037]
+    Transform:
+      Translation: [0, 0.14127187, 5.5879354e-09]
+      Rotation: [-0.030778326, 0, 0]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 1600045985204675965
+    EntityInfo:
+      Name: neck_01
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 257535671823149427
+      Children: [10937218182472133915]
+    Transform:
+      Translation: [0, 0.17289078, -1.8626451e-09]
+      Rotation: [12.744304, -0, 0]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 10937218182472133915
+    EntityInfo:
+      Name: Head
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1600045985204675965
+      Children: []
+    Transform:
+      Translation: [0, 0.08258678, -1.3969839e-09]
+      Rotation: [-9.024729, 0, 0]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 14462957030167838062
+    EntityInfo:
+      Name: clavicle_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 257535671823149427
+      Children: [12981391993013781118]
+    Transform:
+      Translation: [0.0188, 0.14055358, 0.08089504]
+      Rotation: [-86.37477, -59.46378, -3.1551108]
+      Scale: [1, 1, 1]
+  - Entity: 12981391993013781118
+    EntityInfo:
+      Name: upperarm_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14462957030167838062
+      Children: [14412832755226886814]
+    Transform:
+      Translation: [-0.030072337, 0.21858175, -0.016968455]
+      Rotation: [118.04959, 89.963936, 88.54587]
+      Scale: [1, 1, 1]
+  - Entity: 14412832755226886814
+    EntityInfo:
+      Name: lowerarm_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12981391993013781118
+      Children: [2710597857866799350]
+    Transform:
+      Translation: [2.1565143e-08, 0.27444026, -1.2878445e-09]
+      Rotation: [1.9690427, -0.002332667, 1.9849658e-06]
+      Scale: [1, 1, 1]
+  - Entity: 2710597857866799350
+    EntityInfo:
+      Name: hand_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14412832755226886814
+      Children: [13224086471601724982, 15881950546831858194, 1345160164314050709, 6546778976233891155, 13846294126760800639]
+    Transform:
+      Translation: [1.2729826e-08, 0.27264056, -1.8102071e-09]
+      Rotation: [-0.98775506, -4.7806392e-05, 6.6328215e-07]
+      Scale: [1, 1, 1]
+  - Entity: 13224086471601724982
+    EntityInfo:
+      Name: index_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2710597857866799350
+      Children: [16987676735145260350]
+    Transform:
+      Translation: [0.0019998318, 0.11989992, 0.030899998]
+      Rotation: [-179.02966, 89.99954, -179.02966]
+      Scale: [0.99999994, 0.99999976, 1]
+  - Entity: 16987676735145260350
+    EntityInfo:
+      Name: index_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13224086471601724982
+      Children: [18207352961884006014]
+    Transform:
+      Translation: [-5.128199e-10, 0.04070002, 1.1360872e-08]
+      Rotation: [-5.135535e-12, -1.1082669e-06, -3.0944502e-08]
+      Scale: [1, 1, 1]
+  - Entity: 18207352961884006014
+    EntityInfo:
+      Name: index_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16987676735145260350
+      Children: [2591593029379812625]
+    Transform:
+      Translation: [9.722498e-10, 0.034800053, 1.0693611e-08]
+      Rotation: [8.421057e-16, 1.3027552e-11, -1.5216784e-14]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 2591593029379812625
+    EntityInfo:
+      Name: index_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 18207352961884006014
+      Children: []
+    Transform:
+      Translation: [4.69754e-09, 0.030100105, 1.0693611e-08]
+      Rotation: [-180, 0.00041846276, 180]
+      Scale: [1, 1, 1]
+  - Entity: 15881950546831858194
+    EntityInfo:
+      Name: middle_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2710597857866799350
+      Children: [6075121975556527211]
+    Transform:
+      Translation: [-0.000400226, 0.121599905, 0.0052000005]
+      Rotation: [-90.00954, 87.292984, -90.009544]
+      Scale: [0.99999994, 0.9999999, 1]
+  - Entity: 6075121975556527211
+    EntityInfo:
+      Name: middle_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15881950546831858194
+      Children: [3407674749101444797]
+    Transform:
+      Translation: [3.6379788e-10, 0.04234725, 2.0186121e-08]
+      Rotation: [-1.3653605e-06, -1.1335411e-06, 0.17344129]
+      Scale: [1, 1, 1]
+  - Entity: 3407674749101444797
+    EntityInfo:
+      Name: middle_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6075121975556527211
+      Children: [4265240957977827230]
+    Transform:
+      Translation: [-2.7830538e-10, 0.033933148, 1.6051382e-07]
+      Rotation: [9.346425e-07, 6.470886e-10, -0.1294495]
+      Scale: [1, 1, 1]
+  - Entity: 4265240957977827230
+    EntityInfo:
+      Name: middle_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3407674749101444797
+      Children: []
+    Transform:
+      Translation: [-5.866241e-09, 0.034437183, 2.5992932e-08]
+      Rotation: [-180, 0.00041846273, 180]
+      Scale: [1, 0.9999997, 1]
+  - Entity: 1345160164314050709
+    EntityInfo:
+      Name: pinky_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2710597857866799350
+      Children: [9126356924554077720]
+    Transform:
+      Translation: [0.0015997173, 0.107699916, -0.0408]
+      Rotation: [-90.006714, 86.15754, -90.00673]
+      Scale: [1, 1, 1]
+  - Entity: 9126356924554077720
+    EntityInfo:
+      Name: pinky_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1345160164314050709
+      Children: [8989383791946376049]
+    Transform:
+      Translation: [3.3469405e-09, 0.04029057, -1.4873649e-09]
+      Rotation: [6.750144e-07, -1.165781e-06, -0.09560049]
+      Scale: [1, 1, 1]
+  - Entity: 8989383791946376049
+    EntityInfo:
+      Name: pinky_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9126356924554077720
+      Children: [7246962694087737482]
+    Transform:
+      Translation: [-3.5843186e-09, 0.027665334, 2.2544884e-07]
+      Rotation: [-5.0425535e-07, 7.8713575e-10, 0.069846176]
+      Scale: [0.99999994, 0.9999999, 0.99999994]
+  - Entity: 7246962694087737482
+    EntityInfo:
+      Name: pinky_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8989383791946376049
+      Children: []
+    Transform:
+      Translation: [-3.5834091e-09, 0.028164202, 1.1433525e-07]
+      Rotation: [180, 0.0004184628, 180]
+      Scale: [0.99999994, 0.99999994, 0.99999994]
+  - Entity: 6546778976233891155
+    EntityInfo:
+      Name: ring_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2710597857866799350
+      Children: [1782489060329829165]
+    Transform:
+      Translation: [-0.0001001912, 0.1190999, -0.017100004]
+      Rotation: [-90.01266, 87.95979, -90.012665]
+      Scale: [0.99999994, 0.99999976, 1]
+  - Entity: 1782489060329829165
+    EntityInfo:
+      Name: ring_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6546778976233891155
+      Children: [10033451964213536327]
+    Transform:
+      Translation: [-7.8307494e-10, 0.039324984, -1.0246477e-07]
+      Rotation: [-9.92536e-08, -1.1032312e-06, 0.0013968804]
+      Scale: [1, 1, 1]
+  - Entity: 10033451964213536327
+    EntityInfo:
+      Name: ring_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1782489060329829165
+      Children: [12148938211621488608]
+    Transform:
+      Translation: [-6.1763785e-09, 0.030919554, -1.0190598e-07]
+      Rotation: [8.829215e-07, 7.016074e-10, -0.1222765]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 12148938211621488608
+    EntityInfo:
+      Name: ring_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10033451964213536327
+      Children: []
+    Transform:
+      Translation: [1.2751116e-09, 0.031822596, -1.16248e-07]
+      Rotation: [-180, 0.0004184628, 180]
+      Scale: [1, 1, 1]
+  - Entity: 13846294126760800639
+    EntityInfo:
+      Name: thumb_01_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2710597857866799350
+      Children: [8831117224815557548]
+    Transform:
+      Translation: [0.022799829, 0.027299935, 0.033599995]
+      Rotation: [155.71085, 0.039592903, 150.67216]
+      Scale: [1, 1.0000001, 1]
+  - Entity: 8831117224815557548
+    EntityInfo:
+      Name: thumb_02_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13846294126760800639
+      Children: [17556506538940160434]
+    Transform:
+      Translation: [5.9044396e-09, 0.043029793, 4.284084e-08]
+      Rotation: [-0.015552109, -0.008491312, 0.0054940493]
+      Scale: [1, 0.9999999, 0.99999994]
+  - Entity: 17556506538940160434
+    EntityInfo:
+      Name: thumb_03_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8831117224815557548
+      Children: [12549098990489169459]
+    Transform:
+      Translation: [-1.2301234e-07, 0.049077947, -2.514571e-08]
+      Rotation: [0.028400518, 0.00928786, -0.061342604]
+      Scale: [0.9999999, 0.9999999, 0.99999994]
+  - Entity: 12549098990489169459
+    EntityInfo:
+      Name: thumb_04_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17556506538940160434
+      Children: []
+    Transform:
+      Translation: [-2.0787411e-07, 0.04086231, -1.8626451e-08]
+      Rotation: [3.7217716e-05, 60.819153, 5.803343e-05]
+      Scale: [1.0000001, 1, 1]
+  - Entity: 105597964695501037
+    EntityInfo:
+      Name: clavicle_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 257535671823149427
+      Children: [7801346674180192899]
+    Transform:
+      Translation: [-0.0188, 0.14055358, 0.08089504]
+      Rotation: [-86.37477, 59.46378, 3.1551108]
+      Scale: [1, 1, 1]
+  - Entity: 7801346674180192899
+    EntityInfo:
+      Name: upperarm_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 105597964695501037
+      Children: [961326711372409343]
+    Transform:
+      Translation: [0.030072337, 0.21858175, -0.016968455]
+      Rotation: [118.04959, -89.963936, -88.54587]
+      Scale: [1, 1, 1]
+  - Entity: 961326711372409343
+    EntityInfo:
+      Name: lowerarm_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7801346674180192899
+      Children: [3896010079966638908]
+    Transform:
+      Translation: [-1.4812335e-07, 0.27444023, -7.941708e-09]
+      Rotation: [1.9690443, 0.0023326708, -2.2263077e-06]
+      Scale: [1, 1, 1]
+  - Entity: 3896010079966638908
+    EntityInfo:
+      Name: hand_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 961326711372409343
+      Children: [13415551719857119469, 10244801818127741833, 9231640952243916046, 6569862601985086960, 13643624353399564982]
+    Transform:
+      Translation: [-2.2043341e-08, 0.27264047, 1.7249704e-09]
+      Rotation: [-0.98775506, 6.146576e-05, -7.810324e-07]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 13415551719857119469
+    EntityInfo:
+      Name: index_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3896010079966638908
+      Children: [12365646672823078995]
+    Transform:
+      Translation: [-0.0019998278, 0.11989996, 0.0309]
+      Rotation: [-179.02966, -89.99954, 179.02966]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 12365646672823078995
+    EntityInfo:
+      Name: index_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13415551719857119469
+      Children: [1550105093831817517]
+    Transform:
+      Translation: [-5.3552527e-09, 0.040700108, -1.078484e-07]
+      Rotation: [-6.004079e-12, -4.3820776e-07, 3.094527e-08]
+      Scale: [1, 1, 1]
+  - Entity: 1550105093831817517
+    EntityInfo:
+      Name: index_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12365646672823078995
+      Children: [8352524937375816352]
+    Transform:
+      Translation: [-4.6966306e-09, 0.034800023, -1.0758447e-07]
+      Rotation: [-1.3565695e-14, -1.3027552e-11, -4.7920753e-14]
+      Scale: [1, 1, 1]
+  - Entity: 8352524937375816352
+    EntityInfo:
+      Name: index_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1550105093831817517
+      Children: []
+    Transform:
+      Translation: [-9.713403e-10, 0.03009996, 1.162482e-08]
+      Rotation: [-180, -0.00041846276, -180]
+      Scale: [1, 1, 1]
+  - Entity: 10244801818127741833
+    EntityInfo:
+      Name: middle_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3896010079966638908
+      Children: [16364847067209596795]
+    Transform:
+      Translation: [0.0004002332, 0.121599935, 0.0052000023]
+      Rotation: [-90.00968, -87.292984, 90.00969]
+      Scale: [0.99999994, 0.9999999, 1]
+  - Entity: 16364847067209596795
+    EntityInfo:
+      Name: middle_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10244801818127741833
+      Children: [4851864261479432946]
+    Transform:
+      Translation: [6.311893e-10, 0.042347282, -9.737596e-08]
+      Rotation: [-1.2610562e-06, -3.8965536e-07, -0.1734414]
+      Scale: [1, 1, 1]
+  - Entity: 4851864261479432946
+    EntityInfo:
+      Name: middle_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16364847067209596795
+      Children: [7151709424675690997]
+    Transform:
+      Translation: [2.14186e-09, 0.03393318, 4.1895845e-08]
+      Rotation: [9.380832e-07, 1.527225e-09, 0.1294494]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 7151709424675690997
+    EntityInfo:
+      Name: middle_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4851864261479432946
+      Children: []
+    Transform:
+      Translation: [4.0035957e-09, 0.034437217, 2.6527175e-08]
+      Rotation: [-180, -0.00041846273, -180]
+      Scale: [1, 1, 1]
+  - Entity: 9231640952243916046
+    EntityInfo:
+      Name: pinky_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3896010079966638908
+      Children: [14740433355063013541]
+    Transform:
+      Translation: [-0.0015997047, 0.107699946, -0.0408]
+      Rotation: [-90.00691, -86.15754, 90.00693]
+      Scale: [1, 1, 1]
+  - Entity: 14740433355063013541
+    EntityInfo:
+      Name: pinky_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9231640952243916046
+      Children: [16428130923440461374]
+    Transform:
+      Translation: [8.576535e-10, 0.04029054, -1.963656e-09]
+      Rotation: [6.441819e-07, -3.3445897e-07, 0.09559965]
+      Scale: [0.99999994, 0.9999998, 1]
+  - Entity: 16428130923440461374
+    EntityInfo:
+      Name: pinky_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14740433355063013541
+      Children: [14712569037733144014]
+    Transform:
+      Translation: [3.5843186e-09, 0.027665364, -1.1715912e-08]
+      Rotation: [-5.0608327e-07, -2.1638775e-09, -0.06984595]
+      Scale: [1, 1, 1]
+  - Entity: 14712569037733144014
+    EntityInfo:
+      Name: pinky_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16428130923440461374
+      Children: []
+    Transform:
+      Translation: [3.5824996e-09, 0.02816417, -1.2279904e-07]
+      Rotation: [180, -0.00041846276, -180]
+      Scale: [1, 1, 1]
+  - Entity: 6569862601985086960
+    EntityInfo:
+      Name: ring_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3896010079966638908
+      Children: [5203727163461649593]
+    Transform:
+      Translation: [0.00010020104, 0.11909994, -0.017100003]
+      Rotation: [-90.01266, -87.95979, 90.012665]
+      Scale: [0.99999994, 0.99999976, 1]
+  - Entity: 5203727163461649593
+    EntityInfo:
+      Name: ring_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6569862601985086960
+      Children: [10028689756779360314]
+    Transform:
+      Translation: [-2.5420377e-09, 0.039325017, -2.1878903e-07]
+      Rotation: [8.447518e-08, -3.9404372e-07, -0.0013969871]
+      Scale: [1, 1, 1]
+  - Entity: 10028689756779360314
+    EntityInfo:
+      Name: ring_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 5203727163461649593
+      Children: [12039009981106344036]
+    Transform:
+      Translation: [2.4510882e-09, 0.030919585, -1.0054916e-07]
+      Rotation: [8.8611904e-07, 1.4957999e-09, 0.1222765]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 12039009981106344036
+    EntityInfo:
+      Name: ring_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10028689756779360314
+      Children: []
+    Transform:
+      Translation: [-1.2760211e-09, 0.03182263, 4.2641943e-09]
+      Rotation: [-180, -0.00041846273, -180]
+      Scale: [1, 0.9999997, 1]
+  - Entity: 13643624353399564982
+    EntityInfo:
+      Name: thumb_01_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3896010079966638908
+      Children: [15990785669867274859]
+    Transform:
+      Translation: [-0.022799823, 0.027299969, 0.033599995]
+      Rotation: [155.71085, -0.039593756, -150.67215]
+      Scale: [1, 1.0000001, 1]
+  - Entity: 15990785669867274859
+    EntityInfo:
+      Name: thumb_02_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13643624353399564982
+      Children: [15984589034413818412]
+    Transform:
+      Translation: [-7.172275e-09, 0.04302986, -1.6763806e-08]
+      Rotation: [-0.015546987, 0.0084808385, -0.005485997]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 15984589034413818412
+    EntityInfo:
+      Name: thumb_03_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15990785669867274859
+      Children: [3155660001339400119]
+    Transform:
+      Translation: [-5.580432e-08, 0.049077883, 5.5879354e-09]
+      Rotation: [0.028396668, -0.009297046, 0.06134049]
+      Scale: [0.9999999, 0.99999994, 1]
+  - Entity: 3155660001339400119
+    EntityInfo:
+      Name: thumb_04_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15984589034413818412
+      Children: []
+    Transform:
+      Translation: [-6.4444976e-08, 0.0408623, 1.4901161e-08]
+      Rotation: [3.6505742e-05, -60.81914, -5.7798265e-05]
+      Scale: [1, 1, 1]
+  - Entity: 6256967065906452275
+    EntityInfo:
+      Name: thigh_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7431540753022531796
+      Children: [5780438494008336674]
+    Transform:
+      Translation: [0.089, 0.027770841, 0.046023797]
+      Rotation: [165.94212, -0, 0]
+      Scale: [1, 1, 0.9999998]
+  - Entity: 5780438494008336674
+    EntityInfo:
+      Name: calf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6256967065906452275
+      Children: [9527055480433894265]
+    Transform:
+      Translation: [7.450581e-09, 0.40030977, -2.3283064e-10]
+      Rotation: [4.1933727, -0.015001147, -0.0010998709]
+      Scale: [0.99999994, 0.9999999, 0.9999999]
+  - Entity: 9527055480433894265
+    EntityInfo:
+      Name: foot_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 5780438494008336674
+      Children: [18035372873074481684]
+    Transform:
+      Translation: [-7.219114e-09, 0.4294799, 2.408342e-09]
+      Rotation: [-63.885532, -0.011081125, 0.05328865]
+      Scale: [1, 1, 0.99999994]
+  - Entity: 18035372873074481684
+    EntityInfo:
+      Name: ball_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9527055480433894265
+      Children: [4345548930281996819]
+    Transform:
+      Translation: [3.919922e-09, 0.17330109, -8.578354e-09]
+      Rotation: [-149.2914, -0.059349008, 180]
+      Scale: [1, 1.0000004, 0.9999998]
+  - Entity: 4345548930281996819
+    EntityInfo:
+      Name: ball_leaf_l
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 18035372873074481684
+      Children: []
+    Transform:
+      Translation: [6.8294805e-09, 0.07890003, -5.368017e-11]
+      Rotation: [-1.7075471e-06, -2.3412078e-06, -6.0664267e-21]
+      Scale: [1, 1, 1]
+  - Entity: 3105128617774194438
+    EntityInfo:
+      Name: thigh_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7431540753022531796
+      Children: [17717509461507480024]
+    Transform:
+      Translation: [-0.089, 0.027770841, 0.046023797]
+      Rotation: [165.94212, -0, 0]
+      Scale: [1, 1, 0.9999998]
+  - Entity: 17717509461507480024
+    EntityInfo:
+      Name: calf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3105128617774194438
+      Children: [11972613626054578795]
+    Transform:
+      Translation: [-7.450581e-09, 0.40030977, -2.3283064e-10]
+      Rotation: [4.1933727, -0.015001147, -0.0010998709]
+      Scale: [0.99999994, 0.9999999, 0.9999999]
+  - Entity: 11972613626054578795
+    EntityInfo:
+      Name: foot_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17717509461507480024
+      Children: [8889545079032520000]
+    Transform:
+      Translation: [7.682047e-09, 0.42947984, 1.3169483e-09]
+      Rotation: [-63.885532, -0.011081125, 0.05328865]
+      Scale: [1, 1, 0.99999994]
+  - Entity: 8889545079032520000
+    EntityInfo:
+      Name: ball_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11972613626054578795
+      Children: [10778664561929700705]
+    Transform:
+      Translation: [-3.5306584e-09, 0.17330109, -8.185452e-09]
+      Rotation: [-149.2914, -0.059349008, 180]
+      Scale: [1, 1.0000004, 0.9999998]
+  - Entity: 10778664561929700705
+    EntityInfo:
+      Name: ball_leaf_r
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8889545079032520000
+      Children: []
+    Transform:
+      Translation: [-8.071681e-09, 0.07890003, -2.205014e-10]
+      Rotation: [-1.7075471e-06, -2.3412078e-06, -6.0664267e-21]
+      Scale: [1, 1, 1]
+  - Entity: 14152221955797678095
+    EntityInfo:
+      Name: Beacon
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [9703895052962231589]
+    Transform:
+      Translation: [-3, 1.2, -3]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Point
+      Color: [1, 0.8, 0.45]
+      Intensity: 6
+      Range: 6
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: true
+      ShadowSoftness: 1
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+    Script:
+      Scripts:
+        - Script: !asset 8035158210806095451
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 9703895052962231589
+    EntityInfo:
+      Name: Ring
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14152221955797678095
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [90, 0, 0]
+      Scale: [0.6, 0.6, 0.6]
+    MeshRenderer:
+      Mesh: 8
+      Materials: [1219744425754995708]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 12309041165912304713
+    EntityInfo:
+      Name: Title
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    TextRenderer:
+      Text: Melaphyre Animation Demo
+      Font: 0
+      FontSize: 40
+      Color: [1, 1, 1, 1]
+      Space: Screen
+      Anchor: TopCenter
+      Offset: [0, 28]
+      Alignment: Center
+  - Entity: 14274260330518998794
+    EntityInfo:
+      Name: HUD
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 5982564680525576340
+          Enabled: true
+          Properties:
+            player: !entity 1113613322261616859
+            title: !entity 12309041165912304713
+    TextRenderer:
+      Text: "State:"
+      Font: 0
+      FontSize: 22
+      Color: [1, 1, 1, 0.9]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [20, 20]
+      Alignment: Left
+  - Entity: 15980439384799998742
+    EntityInfo:
+      Name: Help
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    TextRenderer:
+      Text: "WASD / left stick: move    Shift / RB: run    Space / A: jump    F / X: sword    Q / E: orbit camera"
+      Font: 0
+      FontSize: 20
+      Color: [1, 1, 1, 0.85]
+      Space: Screen
+      Anchor: BottomCenter
+      Offset: [0, -22]
+      Alignment: Center
+  - Entity: 14355021409856211348
+    EntityInfo:
+      Name: Self Test
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 4194275917295155380
+          Enabled: true
+          Properties:
+            {}
+EntityCount: 156

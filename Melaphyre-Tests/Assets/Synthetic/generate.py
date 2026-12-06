@@ -292,6 +292,8 @@ def write_gltf() -> None:
                                             samplers=[{"magFilter": 9728, "minFilter": 9729, "wrapS": 33071, "wrapT": 33648}],
                                             extensionsUsed=["KHR_texture_transform", "KHR_materials_emissive_strength", "KHR_materials_unlit"]))
 
+    write_skinned_gltf()
+
     # Malformed files.
     (GLTF / "invalid_json.gltf").write_text('{"asset": {"version": "2.0"}, "meshes": [ \n', encoding="utf-8", newline="\n")
     (GLTF / "bad_magic.glb").write_bytes(b"glTX" + struct.pack("<II", 2, 20) + bytes(8))
@@ -314,6 +316,162 @@ def write_gltf() -> None:
     misaligned_view = b.view(bytes(2) + struct.pack("<9f", *QUAD_POSITIONS[:9]))
     write_json("misaligned.gltf", single_mesh(b, [{"attributes": {"POSITION": b.accessor([], FLOAT, "VEC3", view=misaligned_view, offset=2, count=3)}}]))
     write_json("missing_buffer.gltf", {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 36, "uri": "does_not_exist.bin"}]})
+
+
+# --- Skins and animations (Docs/Design/Animation.md) ---------------------------------------------
+
+# A bar from y = 0 to y = 2 skinned to two joints: "Root" at the origin and "Tip" at (0, 1, 0). The
+# bottom vertices follow Root, the middle ones both (50 %), the top ones Tip.
+BAR_POSITIONS = [-0.1, 0, 0, 0.1, 0, 0, -0.1, 1, 0, 0.1, 1, 0, -0.1, 2, 0, 0.1, 2, 0]
+BAR_NORMALS = [0, 0, 1] * 6
+BAR_INDICES = [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4]
+BAR_JOINTS = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+BAR_WEIGHTS = [1, 0, 0, 0, 1, 0, 0, 0, 0.5, 0.5, 0, 0, 0.5, 0.5, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+TIP_INVERSE_BIND = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1]
+QUARTER_Z = [0, 0, 0.7071068, 0.7071068]  # 90 degrees about +Z
+
+
+def mat4_accessor(b: Builder, values: list[float]) -> int:
+    view = b.view(struct.pack("<" + "f" * len(values), *values))
+    b.accessors.append({"componentType": FLOAT, "type": "MAT4", "count": len(values) // 16, "bufferView": view})
+    return len(b.accessors) - 1
+
+
+def bar_primitive(b: Builder, joints: list[int] | None = None, joint_type: int = UBYTE, weights: list[float] | None = None,
+                  weight_type: int = FLOAT, extra: dict | None = None) -> dict:
+    attributes = {"POSITION": b.accessor(BAR_POSITIONS, FLOAT, "VEC3", minmax=True), "NORMAL": b.accessor(BAR_NORMALS, FLOAT, "VEC3"),
+                  "JOINTS_0": b.accessor(joints or BAR_JOINTS, joint_type, "VEC4"),
+                  "WEIGHTS_0": b.accessor(weights or BAR_WEIGHTS, weight_type, "VEC4", normalized=weight_type != FLOAT)}
+    if extra:
+        attributes.update(extra)
+    return {"attributes": attributes, "indices": b.accessor(BAR_INDICES, UBYTE, "SCALAR")}
+
+
+def sampler(b: Builder, times: list[float], values: list[float], kind: str, interpolation: str = "LINEAR") -> dict:
+    return {"input": b.accessor(times, FLOAT, "SCALAR", minmax=True), "output": b.accessor(values, FLOAT, kind), "interpolation": interpolation}
+
+
+def animation(name: str, channels: list[tuple[int, str, dict]]) -> dict:
+    return {"name": name, "samplers": [c[2] for c in channels],
+            "channels": [{"sampler": i, "target": {"node": c[0], "path": c[1]}} for i, c in enumerate(channels)]}
+
+
+def write_rig(name: str, b: Builder, primitive: dict, animations: list[dict], skin: dict | None = None) -> None:
+    nodes = [{"name": "Rig", "children": [1, 3]},
+             {"name": "Root", "children": [2]},
+             {"name": "Tip", "translation": [0, 1, 0]},
+             {"name": "Bar", "mesh": 0, "skin": 0}]
+    if skin is None:
+        skin = {"name": "BarSkin", "joints": [1, 2], "inverseBindMatrices": mat4_accessor(b, IDENTITY + TIP_INVERSE_BIND)}
+    document = b.document(scene=0, scenes=[{"nodes": [0]}], nodes=nodes, meshes=[{"name": "Bar", "primitives": [primitive]}], skins=[skin])
+    if animations:
+        document["animations"] = animations
+    write_json(name, document)
+
+
+def write_skinned_gltf() -> None:
+    # The reference rig with four clips:
+    #   Bend:  Tip rotates 0 -> 90 degrees about Z (LINEAR, 1 s), Root moves 0 -> (0, 0, 2) (LINEAR),
+    #          Tip's scale steps 1 -> 2 at 0.5 s (STEP).
+    #   Cubic: Root CUBICSPLINE translation over 2 s, p0 = 0, out-tangent (1, 0, 0), p1 = (2, 0, 0),
+    #          in-tangent 0: x(1 s) = 0.125 * 2 + 0.5 * 2 = 1.25; Tip CUBICSPLINE rotation identity ->
+    #          90 degrees about Z with zero tangents: 45 degrees at 1 s.
+    #   Late:  Root LINEAR translation keyed at 0.5 s (0) and 1.5 s ((1, 0, 0)).
+    b = Builder()
+    primitive = bar_primitive(b)
+    bend = animation("Bend", [(2, "rotation", sampler(b, [0, 1], [0, 0, 0, 1] + QUARTER_Z, "VEC4")),
+                              (1, "translation", sampler(b, [0, 1], [0, 0, 0, 0, 0, 2], "VEC3")),
+                              (2, "scale", sampler(b, [0, 0.5], [1, 1, 1, 2, 2, 2], "VEC3", "STEP"))])
+    cubic = animation("Cubic", [(1, "translation", sampler(b, [0, 2], [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0], "VEC3", "CUBICSPLINE")),
+                                (2, "rotation", sampler(b, [0, 2], [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0] + QUARTER_Z + [0, 0, 0, 0], "VEC4", "CUBICSPLINE"))])
+    late = animation("Late", [(1, "translation", sampler(b, [0.5, 1.5], [0, 0, 0, 1, 0, 0], "VEC3"))])
+    write_rig("skinned.gltf", b, primitive, [bend, cubic, late])
+
+    # Quantized skin data and two influence sets: JOINTS_0 as u16 and WEIGHTS_0 as normalized u8,
+    # JOINTS_1/WEIGHTS_1 add a small influence of joint 1 to vertex 0 (merged into its four largest).
+    b = Builder()
+    weights_u8 = [round(w * 255) for w in BAR_WEIGHTS]
+    weights_u8[8:10] = [128, 127]  # 0.5 / 0.5 within one step
+    weights_u8[12:14] = [128, 127]
+    extra = {"JOINTS_1": b.accessor([1, 0, 0, 0] + [0] * 20, UBYTE, "VEC4"),
+             "WEIGHTS_1": b.accessor([0.25, 0, 0, 0] + [0] * 20, FLOAT, "VEC4")}
+    primitive = bar_primitive(b, joint_type=USHORT, weights=weights_u8, weight_type=UBYTE, extra=extra)
+    write_rig("skinned_quantized.gltf", b, primitive, [])
+
+    # Malformed skins: a joint index beyond the skin's two joints; one inverse bind matrix for two joints.
+    b = Builder()
+    bad_joints = list(BAR_JOINTS)
+    bad_joints[16] = 5
+    write_rig("skin_bad_joint.gltf", b, bar_primitive(b, joints=bad_joints), [])
+    b = Builder()
+    write_rig("skin_ibm_count.gltf", b, bar_primitive(b), [], skin={"joints": [1, 2], "inverseBindMatrices": mat4_accessor(b, IDENTITY)})
+
+    # Malformed animations: unordered times, NaN values, a VEC4 translation, a zero quaternion, and a
+    # duplicate target (the second channel is skipped, the first imports).
+    b = Builder()
+    primitive = bar_primitive(b)
+    unordered = animation("Unordered", [(1, "translation", sampler(b, [0, 0.5, 0.25], [0, 0, 0] * 3, "VEC3"))])
+    nan = animation("NaN", [(1, "translation", sampler(b, [0, 1], [0, 0, 0, float("nan"), 0, 0], "VEC3"))])
+    vec4 = animation("Vec4Translation", [(1, "translation", sampler(b, [0, 1], [0, 0, 0, 0, 1, 0, 0, 0], "VEC4"))])
+    zero = animation("ZeroQuaternion", [(2, "rotation", sampler(b, [0, 1], [0, 0, 0, 1, 0, 0, 0, 0], "VEC4"))])
+    duplicate = animation("Duplicate", [(1, "translation", sampler(b, [0, 1], [0, 0, 0, 1, 0, 0], "VEC3")),
+                                        (1, "translation", sampler(b, [0, 1], [0, 0, 0, 5, 0, 0], "VEC3"))])
+    write_rig("anim_malformed.gltf", b, primitive, [unordered, nan, vec4, zero, duplicate])
+
+    # Morph targets are not supported: a quad with one target, animated by a weights channel (skipped)
+    # and a translation channel (imported).
+    b = Builder()
+    attributes = {"POSITION": b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True)}
+    target = {"POSITION": b.accessor([0, 0, 1] * 4, FLOAT, "VEC3", minmax=True)}
+    morph = animation("Morph", [(0, "weights", sampler(b, [0, 1], [0, 1], "SCALAR")),
+                                (0, "translation", sampler(b, [0, 1], [0, 0, 0, 0, 3, 0], "VEC3"))])
+    write_json("morph.gltf", b.document(scene=0, scenes=[{"nodes": [0]}], nodes=[{"name": "Quad", "mesh": 0}],
+                                        meshes=[{"name": "Quad", "primitives": [{"attributes": attributes, "targets": [target]}], "weights": [0]}],
+                                        animations=[morph]))
+
+    # A count mismatch between keys and values fails cgltf's validation: the whole file is refused.
+    b = Builder()
+    primitive = bar_primitive(b)
+    mismatch = animation("Mismatch", [(1, "translation", sampler(b, [0, 1], [0, 0, 0], "VEC3"))])
+    write_rig("anim_count_mismatch.gltf", b, primitive, [mismatch])
+
+    # Decoded-size limits. Accessors without a buffer view read as zeros, so these files stay tiny while
+    # asking for huge amounts of memory; the importer must refuse them before decoding.
+    # Nine influence sets (the limit is eight).
+    b = Builder()
+    sets = {}
+    for s in range(9):
+        sets[f"JOINTS_{s}"] = b.accessor([0, 0, 0, 0] * 6, UBYTE, "VEC4")
+        sets[f"WEIGHTS_{s}"] = b.accessor([1, 0, 0, 0] * 6, FLOAT, "VEC4")
+    write_rig("skin_many_sets.gltf", b, bar_primitive(b, extra=sets), [])
+    # 12 million skinned vertices: within the limit without skin data, beyond it with.
+    b = Builder()
+    count = 12_000_000
+    position = b.accessor([], FLOAT, "VEC3", count=count)
+    b.accessors[position].update({"min": [0, 0, 0], "max": [0, 0, 0]})
+    huge_primitive = {"attributes": {"POSITION": position, "JOINTS_0": b.accessor([], UBYTE, "VEC4", count=count),
+                                     "WEIGHTS_0": b.accessor([], FLOAT, "VEC4", count=count)}}
+    b.view(bytes(4))
+    write_rig("skin_huge_bufferless.gltf", b, huge_primitive, [])
+    # Four channels share one sampler of 16 million keys: each is 320 MB once read, the clip more than
+    # its 1 GiB limit at the fourth channel.
+    b = Builder()
+    primitive = bar_primitive(b)
+    keys = 16_000_000
+    times = b.accessor([], FLOAT, "SCALAR", count=keys)
+    b.accessors[times].update({"min": [0], "max": [0]})
+    shared = {"input": times, "output": b.accessor([], FLOAT, "VEC3", count=keys), "interpolation": "LINEAR"}
+    channels = [{"sampler": 0, "target": {"node": node, "path": path}} for node in (1, 2) for path in ("translation", "scale")]
+    write_rig("anim_shared_huge_sampler.gltf", b, primitive, [{"name": "Huge", "samplers": [shared], "channels": channels}])
+    # A chain of 1,100 nodes: a channel on its deepest node is beyond the 1,024 levels channels may
+    # target (skipped), one on its second node imports.
+    b = Builder()
+    depth = 1100
+    nodes = [{"name": f"N{i}", "children": [i + 1]} for i in range(depth - 1)] + [{"name": f"N{depth - 1}"}]
+    deep = animation("Deep", [(depth - 1, "translation", sampler(b, [0, 1], [0, 0, 0, 1, 0, 0], "VEC3")),
+                              (1, "translation", sampler(b, [0, 1], [0, 0, 0, 2, 0, 0], "VEC3"))])
+    write_json("anim_deep_chain.gltf", b.document(scene=0, scenes=[{"nodes": [0]}], nodes=nodes, animations=[deep]))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+FileVersion: 1
+Handle: 8708452467495897204
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+SubAssets:
+  - {Key: Animation0, Name: "Bend", Type: AnimationClip, Handle: 8903432594952840434}
+  - {Key: Animation1, Name: "Cubic", Type: AnimationClip, Handle: 6937630778907218958}
+  - {Key: Animation2, Name: "Late", Type: AnimationClip, Handle: 6717436425580301447}
+  - {Key: Mesh0, Name: "Bar", Type: StaticMesh, Handle: 4435198397989422398}
+  - {Key: Skeleton0, Name: "BarSkin", Type: Skeleton, Handle: 2173372772071426496}

@@ -47,6 +47,7 @@ libraries and `Resources/` (fonts, HDRIs), so keep these notices with a game you
 |------|---------|---------|
 | [Khronos glTF sample models](https://github.com/KhronosGroup/glTF-Sample-Assets) in `Melaphyre-Tests/Assets/glTF/` (tests only) | CC-BY 4.0 or CC0 1.0, per model | `Melaphyre-Tests/Assets/README.md` and each model's `LICENSE.md` |
 | `Projects/FeatureTest/Assets/Models/Box.glb` (the Khronos `Box` model; FeatureTest exports contain it) | CC-BY 4.0, © 2017 Cesium | `Projects/FeatureTest/README.md` |
+| `Projects/AnimationDemo/Assets/Models/UAL1_Standard.glb` and `UAL1_Standard_RM.glb` (Universal Animation Library [Standard] by Quaternius: a mannequin and 43 clips) | CC0 1.0 | `Projects/AnimationDemo/Assets/Models/Credits.txt` |
 
 The other sounds, images and models of the sample projects and tests were generated for Melaphyre
 and contain no third-party material.

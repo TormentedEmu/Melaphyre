@@ -59,16 +59,27 @@ namespace Melaphyre {
 		glm::vec3 Scale = glm::vec3(1.0f);
 		AssetHandle Mesh = 0;                // a StaticMesh sub-asset; 0 = none
 		std::vector<AssetHandle> Materials;  // one per submesh of Mesh (0 = default material)
+		int32_t Skin = -1;                   // index into ModelDescription::Skins when Mesh is skinned
 		std::optional<ModelCamera> Camera;   // only with the ImportCameras setting
 		std::optional<ModelLight> Light;     // only with the ImportLights setting
 	};
 
+	// A glTF skin as the model instantiates it: its Skeleton sub-asset and the node of each joint.
+	struct ModelSkin
+	{
+		AssetHandle Skeleton = 0;
+		std::vector<int32_t> JointNodes; // per joint, an index into ModelDescription::Nodes (-1: not instantiated)
+	};
+
 	// The instantiable description of a model: nodes depth-first (parents before children, children
-	// in source order) and the indices of the root nodes.
+	// in source order), the indices of the root nodes, the skins of skinned nodes and the model's
+	// AnimationClip sub-assets.
 	struct ModelDescription
 	{
 		std::vector<ModelNode> Nodes;
 		std::vector<uint32_t> Roots;
+		std::vector<ModelSkin> Skins;
+		std::vector<AssetHandle> Animations;
 	};
 
 	// The main asset of a glTF/GLB file. Its meshes, materials and textures are sub-assets with their

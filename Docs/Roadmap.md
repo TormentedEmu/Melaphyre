@@ -12,6 +12,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ✅ |
 | 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows and Linux verified; macOS written but unverified (no Mac available) |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ✅ Prismfall built through the AI-control tools alone; all ten gaps fixed |
+| 7. Game UI | Sprites and a batched 2D renderer · canvases, rect layout, layout groups, images, text, buttons, toggles, sliders, scroll views · event system with keyboard and gamepad navigation · Lua API · editor (Inspector, ui.* commands, Scene view) · UIDemo sample | ✅ on `feature/ui` |
 
 ## Log
 
@@ -186,6 +187,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   rect), `ui.create`, `ui.setAnchors`, `ui.setRect` and `ui.layout`, an `entity.create` Sprite preset,
   "2D Object" and "UI" create menus, and the Scene view drawing canvases at the Game view's resolution
   with their outlines and a 2D mode; command, model and UI harness tests.
+
+- 2026-12-06 — UI sample (`feature/ui`): `Projects/UIDemo`, built with the editor's commands: a main
+  menu (Play, Settings, Quit) and settings (master volume slider, fullscreen toggle, kept with `Prefs`)
+  navigable with the keyboard and gamepads, a HUD with images and a health bar, a pause menu on unscaled
+  time, a sprite world and a tiny 2D sprite scene; its self-test (30 checks, layout included) runs in
+  `Scripts/test.py` "Sample games" and CTest; screenshots at 1280 x 720, 3840 x 2160 and 4:3. The
+  standard elements' focus colour is now clearly brighter than their resting colour (gamepad players).
 
 ## Known gaps
 

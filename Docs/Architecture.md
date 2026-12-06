@@ -1040,8 +1040,8 @@ the tests share it; the UI only runs in the windowed editor.
 
 ### 4.17 UI (`Melaphyre/UI`)
 
-Design: [`Design/UI.md`](Design/UI.md); recipe: the `game-ui` skill. The module depends on Scene, Asset
-and Core only: the renderer draws what it resolves.
+Design: [`Design/UI.md`](Design/UI.md); recipe: the `game-ui` skill; sample: `Projects/UIDemo`. The
+module depends on Scene, Asset and Core only: the renderer draws what it resolves.
 
 - **Spaces**: screen and canvas space have their origin at the top-left with +y down (like
   `Input.mousePosition`); anchors and pivots (0, 0) are top-left. A canvas lays its elements out in

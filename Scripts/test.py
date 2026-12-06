@@ -45,6 +45,7 @@ FEATURE_TEST_PROJECT = mpbuild.ROOT / "Projects" / "FeatureTest" / "FeatureTest.
 # The exit code of a `--test` run is the number of failures.
 SAMPLE_GAMES = [
     ("Prismfall", mpbuild.ROOT / "Projects" / "Prismfall" / "Prismfall.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
+    ("UIDemo", mpbuild.ROOT / "Projects" / "UIDemo" / "UIDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
 ]
 
 

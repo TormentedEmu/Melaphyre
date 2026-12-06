@@ -446,8 +446,12 @@ sub-assets are in `AssetRegistry.yaml`).
   resolutions, Scene-view canvases.
 - Lua: every binding and method; behaviour callbacks and listeners with injected input.
 - FeatureTest: every component in the scene and every Lua member in a `UI` suite.
-- Sample: `Projects/UIDemo` with its self-test scene in "Sample games".
+- Editor: the RectTransform model, the ui.* commands with undo and redo, the Inspector card in the UI
+  harness, the Scene view's 2D mode.
+- Sample: `Projects/UIDemo` (main menu, settings, HUD, pause menu, a 2D sprite scene) with its
+  self-test scene in "Sample games" and CTest; Game-view screenshots at 1280 x 720, 3840 x 2160 and
+  1024 x 768 in `Projects/UIDemo/Screenshots`.
 
 ## 15. Gaps
 
-See `Docs/Roadmap.md` (Known gaps, "UI"), kept in sync as the implementation lands.
+See `Docs/Roadmap.md` (Known gaps: "2D sprites", "UI", "UI events", "UI editing", "UI scripting").

@@ -55,14 +55,15 @@ namespace Melaphyre {
 			return component;
 		}
 
-		// Transitions that brighten on hover and focus and darken when pressed.
+		// Transitions that brighten on hover and fully on focus (keyboard and gamepad players must see which
+		// element has it at a glance) and darken when pressed.
 		void StyleSelectable(SelectableSettings& selectable)
 		{
-			selectable.NormalColor = glm::vec4(0.86f, 0.86f, 0.86f, 1.0f);
-			selectable.HighlightedColor = glm::vec4(1.0f);
-			selectable.PressedColor = glm::vec4(0.7f, 0.7f, 0.7f, 1.0f);
+			selectable.NormalColor = glm::vec4(0.72f, 0.72f, 0.72f, 1.0f);
+			selectable.HighlightedColor = glm::vec4(0.88f, 0.88f, 0.88f, 1.0f);
+			selectable.PressedColor = glm::vec4(0.58f, 0.58f, 0.58f, 1.0f);
 			selectable.SelectedColor = glm::vec4(1.0f);
-			selectable.DisabledColor = glm::vec4(0.6f, 0.6f, 0.6f, 0.5f);
+			selectable.DisabledColor = glm::vec4(0.5f, 0.5f, 0.5f, 0.5f);
 		}
 
 		std::string NameOr(const UIElementOptions& options, std::string_view fallback)

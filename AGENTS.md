@@ -298,6 +298,7 @@ changes.
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
+| `game-ui` | game UI and 2D sprites: canvases, anchors, buttons, sliders, navigation, HUDs, menus, sprite sheets |
 | `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |
 | `runtime-and-export` | run games with `Melaphyre-Runtime` (test runs, exit codes), export and verify them, maintain the FeatureTest |
 

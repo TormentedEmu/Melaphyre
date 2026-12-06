@@ -1,0 +1,231 @@
+FileVersion: 2
+Scene: Sprites
+Entities:
+  - Entity: 7209116291214688825
+    EntityInfo:
+      Name: Main Camera
+      Tag: MainCamera
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 10]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Camera:
+      Primary: true
+      Projection: Orthographic
+      FieldOfView: 60
+      OrthographicSize: 3
+      NearClip: 0.1
+      FarClip: 1000
+      ClearMode: SolidColor
+      BackgroundColor: [0.05, 0.06, 0.1, 1]
+      Depth: 0
+  - Entity: 233850322987673846
+    EntityInfo:
+      Name: Sliced Panel
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 49
+      Color: [0.16, 0.2, 0.3, 1]
+      FlipX: false
+      FlipY: false
+      DrawMode: Sliced
+      Size: [9, 3.2]
+      SortingLayer: 0
+      OrderInLayer: -10
+  - Entity: 8964943108254220097
+    EntityInfo:
+      Name: Ship
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-3, 0.6, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 8313863928248357514
+      Color: [1, 1, 1, 1]
+      FlipX: false
+      FlipY: false
+      DrawMode: Simple
+      Size: [1, 1]
+      SortingLayer: 0
+      OrderInLayer: 0
+  - Entity: 11188729010394465274
+    EntityInfo:
+      Name: Coin
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-1, 0.6, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 252612281960309464
+      Color: [1, 1, 1, 1]
+      FlipX: false
+      FlipY: false
+      DrawMode: Simple
+      Size: [1, 1]
+      SortingLayer: 0
+      OrderInLayer: 0
+  - Entity: 5283414353304684114
+    EntityInfo:
+      Name: Heart
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [1, 0.6, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 7240868152375974540
+      Color: [1, 1, 1, 1]
+      FlipX: false
+      FlipY: false
+      DrawMode: Simple
+      Size: [1, 1]
+      SortingLayer: 0
+      OrderInLayer: 0
+  - Entity: 17970427634471350313
+    EntityInfo:
+      Name: Star
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [3, 0.6, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 7344639696242349637
+      Color: [1, 1, 1, 1]
+      FlipX: false
+      FlipY: false
+      DrawMode: Simple
+      Size: [1, 1]
+      SortingLayer: 0
+      OrderInLayer: 0
+  - Entity: 3746140460835462578
+    EntityInfo:
+      Name: Ship Flipped
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-3, -0.8, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 8313863928248357514
+      Color: [1, 0.6, 0.6, 1]
+      FlipX: false
+      FlipY: true
+      DrawMode: Simple
+      Size: [1, 1]
+      SortingLayer: 0
+      OrderInLayer: 0
+  - Entity: 16389324979817568540
+    EntityInfo:
+      Name: Coin Behind
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-0.7, -0.8, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 252612281960309464
+      Color: [1, 1, 1, 1]
+      FlipX: false
+      FlipY: false
+      DrawMode: Simple
+      Size: [1, 1]
+      SortingLayer: 0
+      OrderInLayer: 1
+  - Entity: 17066963066242917363
+    EntityInfo:
+      Name: Heart In Front
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-0.3, -0.8, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 7240868152375974540
+      Color: [1, 1, 1, 1]
+      FlipX: false
+      FlipY: false
+      DrawMode: Simple
+      Size: [1, 1]
+      SortingLayer: 0
+      OrderInLayer: 2
+  - Entity: 11417117775708284518
+    EntityInfo:
+      Name: Star Spinning
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [2.2, -0.8, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SpriteRenderer:
+      Sprite: 7344639696242349637
+      Color: [0.6, 0.9, 1, 1]
+      FlipX: false
+      FlipY: false
+      DrawMode: Simple
+      Size: [1, 1]
+      SortingLayer: 0
+      OrderInLayer: 0
+    Script:
+      Scripts:
+        - Script: !asset 7808089721994983843
+          Enabled: true
+          Properties:
+            {}
+EntityCount: 10

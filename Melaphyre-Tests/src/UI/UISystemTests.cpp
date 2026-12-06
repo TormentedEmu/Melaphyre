@@ -91,7 +91,7 @@ TEST_SUITE("UI")
 		ui.Input.InjectMouseButton(MouseCode::Left, false);
 		ui.Frame();
 		CHECK(handler.Has(UIEventType::Click, button));
-		// The hover colour of the factory's button is white.
+		// The factory's button is tinted by its state (hovered and focused: the Selected colour, white).
 		REQUIRE(system->GetTints().contains(button.GetHandle()));
 
 		// A pause menu stops time: the UI keeps going on unscaled time.

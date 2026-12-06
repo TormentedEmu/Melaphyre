@@ -35,7 +35,7 @@ TEST_SUITE("Math")
 		CHECK(differs);
 	}
 
-	TEST_CASE("Random: floats stay in [0, 1) and ranges between their ends")
+	TEST_CASE("Random: floats stay from 0 up to (not including) 1, and ranges between their ends")
 	{
 		Random random(3);
 		float lowest = 1.0f;

@@ -530,6 +530,11 @@ changes.
 - **GCC and Clang's `-Wextra` warn about partly initialized aggregates**
   (`-Wmissing-field-initializers`, also for designated initializers): the engine relies on default
   member initializers, so `MelaphyreWarnings.cmake` turns that one warning off.
+- **Test case names must not contain `[` or `]`**: the post-link test discovery (`doctest_discover_tests`)
+  reads the test list as a CMake list, where an unbalanced bracket joins every later name into one
+  argument; the link step then failed with "Result: name too long" (and before that, dozens of tests
+  had merged into one bogus CTest entry). A `;` splits a name into two CTest entries that match nothing;
+  `test.py` and CI run doctest directly, so they are unaffected.
 - **GCC rejects a member named like a type the class uses** (`-Wchanges-meaning`, an error since GCC 13):
   `struct World { Ref<Scene> Scene; };` changes what `Scene` means inside the class; MSVC compiles it.
   Name such members after their role (`Ref<Scene> Level`).

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace Melaphyre {
@@ -57,6 +58,8 @@ namespace Melaphyre {
 		// PNG, JPEG (baseline and progressive), TGA, BMP; 8 or 16 bits per channel. Other formats
 		// stb_image could decode (GIF, PSD, PNM, PIC, and HDR here) are refused.
 		static Result<DecodedImage> Decode(std::span<const uint8_t> bytes);
+		// The pixel size of an image Decode() accepts, read from its header only (the same checks).
+		static Result<std::pair<uint32_t, uint32_t>> ReadSize(std::span<const uint8_t> bytes);
 		static Result<DecodedHdrImage> DecodeHdr(std::span<const uint8_t> bytes);
 
 		// Converts to the texture format of the usage (8-bit: RGBA8_SRGB for colour, RGBA8_UNORM

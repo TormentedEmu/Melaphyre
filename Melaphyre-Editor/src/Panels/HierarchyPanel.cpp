@@ -603,12 +603,7 @@ namespace Melaphyre {
 			create("AudioListener", "Audio Listener");
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("UI"))
-		{
-			create("TextScreen", "Text (Screen)");
-			create("TextWorld", "Text (World)");
-			ImGui::EndMenu();
-		}
+		GetUI().DrawCreateUIMenus(entity ? target : UUID(0));
 		if (ImGui::BeginMenu("Effects"))
 		{
 			create("PostProcess", "Post-processing");

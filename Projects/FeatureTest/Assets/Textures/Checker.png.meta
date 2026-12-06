@@ -3,7 +3,7 @@ Handle: 731311312679020669
 Type: Texture2D
 Importer:
   Name: Texture
-  Version: 1
+  Version: 2
 Settings:
   Usage: Color
   FlipGreen: false
@@ -14,5 +14,19 @@ Settings:
   WrapV: Repeat
   MaxSize: 8192
   ReadWrite: false
+  SpriteMode: None
+  PixelsPerUnit: 100
+  SpritePivotX: 0.5
+  SpritePivotY: 0.5
+  SpriteBorderLeft: 0
+  SpriteBorderTop: 0
+  SpriteBorderRight: 0
+  SpriteBorderBottom: 0
+  GridCellWidth: 64
+  GridCellHeight: 64
+  GridOffsetX: 0
+  GridOffsetY: 0
+  GridSpacingX: 0
+  GridSpacingY: 0
 SubAssets:
   []

@@ -298,6 +298,7 @@ changes.
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
+| `game-ui` | game UI and 2D sprites: canvases, anchors, buttons, sliders, navigation, HUDs, menus, sprite sheets |
 | `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |
 | `runtime-and-export` | run games with `Melaphyre-Runtime` (test runs, exit codes), export and verify them, maintain the FeatureTest |
 | `animation` | skinned characters: glTF skins and clips, animator controllers, root motion, attachments, GPU skinning, `animation.*` commands, tweens |
@@ -612,3 +613,16 @@ changes.
   reported ID conflicts. Give each list its own `PushID("Section")` scope.
 - **LNK1235 (corrupt library) after an interrupted build**: delete the named `.lib` and build again;
   a one-off LNK1201 writing a `.pdb` (mspdbsrv contention) also passes on the next build.
+- **Component fields count as API members in the FeatureTest**: `--api-coverage` lists every reflected field of
+  a new component (read and write) as unused until a FeatureTest suite reads and writes it, while the unit
+  tests' Lua coverage test only covers bindings. Add a field test to a suite (`Suites/UI.lua`) with the
+  component.
+- **clang-format aligns consecutive trailing comments into one column**: a long line next to short ones pushes
+  the short lines' comments far right (and a second `--fix` may still move them). Put such comments on their
+  own line above the member.
+- **ImGui 1.92.8 swapped `ImDrawList::AddRect`'s last two parameters**: it is `(min, max, colour, rounding,
+  thickness, flags)` now, and the old order with a flags argument is a deleted overload (C2280).
+- **A window's screen coordinates are not its back buffer's pixels on HiDPI displays**: `Input.mousePosition`
+  and `Screen.width` are in screen coordinates. Anything laid out for the pointer (canvases) is laid out at
+  that size and stretched over the viewport (`SceneRendererOptions::UIScreenSize`), never laid out at the
+  back buffer's size.

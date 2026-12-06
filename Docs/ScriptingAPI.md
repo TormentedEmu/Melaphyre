@@ -43,6 +43,7 @@ function Player:OnCollisionExit(collision) end
 function Player:OnTriggerEnter(other) end           -- the other Entity
 function Player:OnTriggerStay(other) end
 function Player:OnTriggerExit(other) end
+function Player:OnClick() end                       -- UI events of the entity's element (see Game UI)
 
 return Player
 ```
@@ -199,7 +200,9 @@ local world = Camera.ScreenToWorldPoint(Vec3(Screen.width / 2, Screen.height / 2
 - `Screen.width`/`Screen.height` come from the host: the runtime player's window size (in the same
   units as `Input.mousePosition`), the render size in headless runs, the project's player resolution
   in tests. `Screen.cursorVisible` and `Screen.cursorLockMode` (`"None"`, `"Locked"` for mouse
-  look, `"Confined"`) are requests to the host; they last across scene switches.
+  look, `"Confined"`) are requests to the host; they last across scene switches. So does
+  `Screen.fullScreen`: an exported game switches its window, the editor's Game view and headless runs
+  only record the request.
 
 ## Screen text (TextRenderer)
 
@@ -236,6 +239,49 @@ text.text = "Score 1200\nLines 8"
 With `space = "World"` the block hangs at the entity's position with the anchor as its pivot
 (`"Center"` centers it on the entity), `fontSize` is in hundredths of a world unit and `offset` is not
 used.
+
+A `TextRenderer` on an entity with a `RectTransform` is UI text instead: it lays out inside its rect
+on a canvas (next section) and ignores `space`, `anchor` and `offset`.
+
+## Game UI
+
+Menus and HUDs are **canvases** (Docs/Design/UI.md): an entity with a `Canvas` and a `RectTransform`
+lays out its children (each with a `RectTransform`: anchors, pivot, position, size) at the screen's
+size, scaled from a reference resolution, and draws them over the 3D scene in `sortOrder`. Elements:
+`Image` (a sprite or texture; simple, sliced or filled), `TextRenderer` (text in its rect: `alignment`,
+`verticalAlignment`, `wrap`), `Button`, `Toggle`, `Slider`, `ScrollRect`, `RectMask`, the layout groups
+and `LayoutElement`. Build them in the editor or from scripts:
+
+```lua
+local canvas = UI.CreateCanvas()                    -- fills the screen; 1920 x 1080 reference
+local menu = UI.CreatePanel(canvas)
+local play = UI.CreateButton(menu, "Play")
+play:GetComponent("RectTransform").anchoredPosition = Vec2(0, -60)
+local volume = UI.CreateSlider(menu, 0, 1, Audio.masterVolume)
+volume:GetComponent("RectTransform").anchoredPosition = Vec2(0, 60)
+UI.AddListener(play, "Click", function() Scene.Load("Level1") end)
+UI.AddListener(volume, "ValueChanged", function(_, value) Audio.masterVolume = value end)
+UI.focused = play                                   -- keyboard and gamepad navigation start here
+```
+
+- **Events.** Elements send `PointerEnter`, `PointerExit`, `PointerDown`, `PointerUp`, `Click`,
+  `Select`, `Deselect`, `Submit`, `Cancel` and `ValueChanged` (a slider's number, a toggle's boolean, a
+  scroll view's Vec2) to their own behaviours as methods (`function Menu:OnClick() end`,
+  `OnValueChanged(value)`) and to listeners added with `UI.AddListener(entity, event, fn)`
+  (`fn(entity, value)`, removed with `UI.RemoveListener(id)` or with the entity). `OnCancel` also
+  reaches the ancestors, so a panel's script can close the panel on Escape or B. UI callbacks run
+  before `OnUpdate` in the same frame and keep working while `Time.timeScale` is 0.
+- **Input.** The mouse hovers, presses, clicks and drags (sliders, scroll views; the wheel scrolls).
+  The arrow keys, the D-pad and the left stick move the focus between buttons, toggles and sliders (by
+  position, or `navigation = "Explicit"` with `selectOnUp` and friends); Enter, Space or gamepad A
+  submit, Escape or B cancel. `canvas.firstSelected` is focused when navigation starts with nothing
+  focused. `UI.IsPointerOverUI()` tells gameplay code to ignore a click that landed on the UI.
+- Setting `slider.value` or `toggle.isOn` sends `ValueChanged` like a player's change;
+  `slider:SetValueWithoutNotify(v)` and `toggle:SetIsOnWithoutNotify(b)` do not.
+- `rect:GetScreenRect()` and `rect:ContainsScreenPoint(Input.mousePosition)` answer in screen pixels;
+  `canvas:GetScaleFactor()` and `canvas:GetSize()` give the canvas's scale and size right now.
+- Anchors keep elements in place at every resolution and aspect ratio: a health bar anchored to the
+  top-left corner stays there, a menu anchored to the centre stays centred.
 
 ## Materials
 
@@ -787,6 +833,21 @@ Exposure, tonemapping, bloom, ambient occlusion and anti-aliasing.
 | `fxaaEnabled` | property | `boolean` | FXAA Enabled (FXAAEnabled). |
 | `gamma` | property | `number` | Gamma (Gamma). Range [1, 3]. |
 
+### SpriteRenderer (component)
+
+Draws a 2D sprite in the entity's XY plane, sorted by layer and order.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `sprite` | property | `Asset\|nil` | Sprite (Sprite). |
+| `color` | property | `Color` | Tint multiplied with the sprite. |
+| `flipX` | property | `boolean` | Mirrors the image about its pivot. |
+| `flipY` | property | `boolean` | Mirrors the image about its pivot. |
+| `drawMode` | property | `"Simple"\|"Sliced"` | Simple: the sprite's own size. Sliced: 9-sliced to Size. |
+| `size` | property | `Vec2` | World size of a sliced sprite. |
+| `sortingLayer` | property | `integer` | Lower layers draw first. Range [-32768, 32767]. |
+| `orderInLayer` | property | `integer` | Within a layer, lower orders draw first. Range [-32768, 32767]. |
+
 ### Rigidbody (component)
 
 Simulates the entity as a dynamic or kinematic body.
@@ -950,20 +1011,223 @@ Lua behaviours attached to the entity.
 |--------|------|-------------------|-------------|
 | `scripts` | property (read-only) | `any[]` | Scripts (Scripts). Read-only from scripts: use Entity:AddScript and behaviour:SetEnabled. |
 
+### Canvas (component)
+
+The root of a screen-space UI, laid out at the screen's size and scaled from a reference resolution.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `sortOrder` | property | `integer` | Higher canvases draw on top and get the pointer first. Range [-32768, 32767]. |
+| `scaleMode` | property | `"ConstantPixelSize"\|"ScaleWithScreenSize"` | ScaleWithScreenSize keeps the layout's proportions at every resolution. |
+| `referenceResolution` | property | `Vec2` | The screen size the layout was designed for, in pixels. |
+| `screenMatchMode` | property | `"MatchWidthOrHeight"\|"Expand"\|"Shrink"` | Expand keeps the whole reference resolution visible; Shrink fills the screen with it. |
+| `matchWidthOrHeight` | property | `number` | 0 follows the screen's width, 1 its height. Range [0, 1]. |
+| `scaleFactor` | property | `number` | ConstantPixelSize: screen pixels per canvas unit. Range [0.001, 1000]. |
+| `firstSelected` | property | `Entity\|nil` | Focused when keyboard or gamepad navigation starts with nothing focused (empty: the first selectable). |
+| `GetScaleFactor` | method | `Canvas:GetScaleFactor(): number` | Screen pixels per canvas unit at the current screen size, or nil for a nested or inactive canvas. |
+| `GetSize` | method | `Canvas:GetSize(): Vec2` | The canvas's size in canvas units at the current screen size, or nil for a nested or inactive canvas. |
+
+### RectTransform (component)
+
+Places a UI element in its parent's rect with anchors, a pivot, a position and a size.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `anchorMin` | property | `Vec2` | Fraction of the parent's rect for the top-left anchor: (0, 0) top-left, (1, 1) bottom-right. |
+| `anchorMax` | property | `Vec2` | Fraction of the parent's rect for the bottom-right anchor; different from Anchor Min, the element stretches. |
+| `pivot` | property | `Vec2` | The point of the element that is placed, rotated and scaled: (0, 0) top-left, (1, 1) bottom-right. |
+| `anchoredPosition` | property | `Vec2` | The pivot's offset from the anchors in canvas units, +x right, +y down. |
+| `sizeDelta` | property | `Vec2` | The size minus the anchors' size: the size itself when the anchors meet. |
+| `rotation` | property | `number` | Degrees, clockwise, about the pivot. |
+| `scale` | property | `Vec2` | About the pivot; the layout ignores it. |
+| `GetScreenRect` | method | `RectTransform:GetScreenRect(): Vec4` | The element's screen rectangle (x, y, width, height in pixels from the top-left; the bounding box when rotated), or nil when it is not part of an active canvas. |
+| `ContainsScreenPoint` | method | `RectTransform:ContainsScreenPoint(point: Vec2): boolean` | Whether a screen point (pixels, like Input.mousePosition) lies inside the element's rect and its masks. |
+
+### Image (component)
+
+Draws a sprite, a texture or a solid colour in the element's rect.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `sprite` | property | `Asset\|nil` | Empty: the texture, else a solid rectangle. |
+| `texture` | property | `Asset\|nil` | A whole texture, when there is no sprite. |
+| `color` | property | `Color` | Color (Color). |
+| `type` | property | `"Simple"\|"Sliced"\|"Filled"` | Sliced keeps the sprite's border at its size; Filled shows a part of the image. |
+| `preserveAspect` | property | `boolean` | Simple and Filled: keep the image's proportions inside the rect. |
+| `fillCenter` | property | `boolean` | Sliced: draw the middle part. |
+| `fillMethod` | property | `"Horizontal"\|"Vertical"\|"Radial360"` | Fill Method (FillMethod). |
+| `fillOrigin` | property | `"Left"\|"Right"\|"Top"\|"Bottom"` | Horizontal: Left or Right. Vertical: Top or Bottom. Radial: the edge the fill starts from. |
+| `fillAmount` | property | `number` | Fill Amount (FillAmount). Range [0, 1]. |
+| `fillClockwise` | property | `boolean` | Radial: the fill turns clockwise. |
+| `raycastTarget` | property | `boolean` | Receives the pointer and blocks it from what is below. |
+
+### RectMask (component)
+
+Clips the element's children to its rect.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `padding` | property | `Vec4` | Inset of the clip rect: left, top, right, bottom. |
+
+### Button (component)
+
+Sends Click when pressed and released over it, or submitted while focused.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `interactable` | property | `boolean` | Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color. |
+| `targetGraphic` | property | `Entity\|nil` | The Image or text tinted by the state colours. Empty: this element's own. |
+| `normalColor` | property | `Color` | Normal Color (NormalColor). |
+| `highlightedColor` | property | `Color` | While the pointer is over it. |
+| `pressedColor` | property | `Color` | Pressed Color (PressedColor). |
+| `selectedColor` | property | `Color` | While it has the keyboard and gamepad focus. |
+| `disabledColor` | property | `Color` | While not interactable. |
+| `fadeDuration` | property | `number` | Seconds of a colour change (unscaled time). Range [0, 10]. |
+| `navigation` | property | `"Automatic"\|"Horizontal"\|"Vertical"\|"Explicit"\|"None"` | How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all. |
+| `selectOnUp` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnDown` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnLeft` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
+
+### Toggle (component)
+
+An on/off switch: a click or submit flips IsOn and sends ValueChanged.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `interactable` | property | `boolean` | Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color. |
+| `targetGraphic` | property | `Entity\|nil` | The Image or text tinted by the state colours. Empty: this element's own. |
+| `normalColor` | property | `Color` | Normal Color (NormalColor). |
+| `highlightedColor` | property | `Color` | While the pointer is over it. |
+| `pressedColor` | property | `Color` | Pressed Color (PressedColor). |
+| `selectedColor` | property | `Color` | While it has the keyboard and gamepad focus. |
+| `disabledColor` | property | `Color` | While not interactable. |
+| `fadeDuration` | property | `number` | Seconds of a colour change (unscaled time). Range [0, 10]. |
+| `navigation` | property | `"Automatic"\|"Horizontal"\|"Vertical"\|"Explicit"\|"None"` | How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all. |
+| `selectOnUp` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnDown` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnLeft` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
+| `isOn` | property | `boolean` | Is On (IsOn). |
+| `graphic` | property | `Entity\|nil` | Shown while on (the checkmark). |
+| `SetIsOnWithoutNotify` | method | `Toggle:SetIsOnWithoutNotify(isOn: boolean)` | Turns the toggle on or off without sending ValueChanged. |
+
+### Slider (component)
+
+A value between two limits, set by dragging, clicking or the arrow keys; sends ValueChanged.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `interactable` | property | `boolean` | Accepts the pointer, the focus and submits; otherwise drawn in Disabled Color. |
+| `targetGraphic` | property | `Entity\|nil` | The Image or text tinted by the state colours. Empty: this element's own. |
+| `normalColor` | property | `Color` | Normal Color (NormalColor). |
+| `highlightedColor` | property | `Color` | While the pointer is over it. |
+| `pressedColor` | property | `Color` | Pressed Color (PressedColor). |
+| `selectedColor` | property | `Color` | While it has the keyboard and gamepad focus. |
+| `disabledColor` | property | `Color` | While not interactable. |
+| `fadeDuration` | property | `number` | Seconds of a colour change (unscaled time). Range [0, 10]. |
+| `navigation` | property | `"Automatic"\|"Horizontal"\|"Vertical"\|"Explicit"\|"None"` | How the arrow keys and the gamepad leave this element: to the nearest selectable, along one axis, to the Select On entities, or not at all. |
+| `selectOnUp` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnDown` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnLeft` | property | `Entity\|nil` | Explicit navigation. |
+| `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
+| `value` | property | `number` | Value (Value). |
+| `minValue` | property | `number` | Min Value (MinValue). |
+| `maxValue` | property | `number` | Max Value (MaxValue). |
+| `wholeNumbers` | property | `boolean` | The value is rounded to integers. |
+| `direction` | property | `"LeftToRight"\|"RightToLeft"\|"BottomToTop"\|"TopToBottom"` | Direction (Direction). |
+| `fillRect` | property | `Entity\|nil` | Its anchors stretch from the start edge to the value. |
+| `handleRect` | property | `Entity\|nil` | Its anchors sit at the value. |
+| `SetValueWithoutNotify` | method | `Slider:SetValueWithoutNotify(value: number)` | Sets the value (clamped) without sending ValueChanged. |
+
+### ScrollRect (component)
+
+Scrolls its Content inside its Viewport by dragging and the mouse wheel.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `content` | property | `Entity\|nil` | The element that moves: a child of the viewport. |
+| `viewport` | property | `Entity\|nil` | The visible area (with a Rect Mask). Empty: this element. |
+| `horizontal` | property | `boolean` | Horizontal (Horizontal). |
+| `vertical` | property | `boolean` | Vertical (Vertical). |
+| `inertia` | property | `boolean` | The content keeps moving after a drag, slowing down. |
+| `decelerationRate` | property | `number` | Share of the speed kept per second. Range [0, 1]. |
+| `scrollSensitivity` | property | `number` | Wheel notches times 40 canvas units. Range [-100, 100]. |
+| `GetNormalizedPosition` | method | `ScrollRect:GetNormalizedPosition(): Vec2` | Where the content is scrolled to: (0, 0) at the left and top, (1, 1) at the right and bottom. |
+| `SetNormalizedPosition` | method | `ScrollRect:SetNormalizedPosition(position: Vec2)` | Scrolls the content to a normalized position (0 to 1 per axis; clamped). |
+
+### HorizontalLayoutGroup (component)
+
+Places its children in a row.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `padding` | property | `Vec4` | Space kept free inside the rect: left, top, right, bottom. |
+| `spacing` | property | `number` | Space between children. |
+| `childAlignment` | property | `"UpperLeft"\|"UpperCenter"\|"UpperRight"\|"MiddleLeft"\|"MiddleCenter"\|"MiddleRight"\|"LowerLeft"\|"LowerCenter"\|"LowerRight"` | Where the children sit when they do not fill the rect. |
+| `controlChildWidth` | property | `boolean` | The group sets the children's widths (from their Layout Element sizes). |
+| `controlChildHeight` | property | `boolean` | The group sets the children's heights (from their Layout Element sizes). |
+| `childForceExpandWidth` | property | `boolean` | Free width is shared out among the children. |
+| `childForceExpandHeight` | property | `boolean` | Free height is shared out among the children. |
+| `reverseArrangement` | property | `boolean` | The last child comes first. |
+
+### VerticalLayoutGroup (component)
+
+Places its children in a column.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `padding` | property | `Vec4` | Space kept free inside the rect: left, top, right, bottom. |
+| `spacing` | property | `number` | Space between children. |
+| `childAlignment` | property | `"UpperLeft"\|"UpperCenter"\|"UpperRight"\|"MiddleLeft"\|"MiddleCenter"\|"MiddleRight"\|"LowerLeft"\|"LowerCenter"\|"LowerRight"` | Where the children sit when they do not fill the rect. |
+| `controlChildWidth` | property | `boolean` | The group sets the children's widths (from their Layout Element sizes). |
+| `controlChildHeight` | property | `boolean` | The group sets the children's heights (from their Layout Element sizes). |
+| `childForceExpandWidth` | property | `boolean` | Free width is shared out among the children. |
+| `childForceExpandHeight` | property | `boolean` | Free height is shared out among the children. |
+| `reverseArrangement` | property | `boolean` | The last child comes first. |
+
+### GridLayoutGroup (component)
+
+Places its children in a grid of equal cells.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `padding` | property | `Vec4` | Space kept free inside the rect: left, top, right, bottom. |
+| `cellSize` | property | `Vec2` | Cell Size (CellSize). |
+| `spacing` | property | `Vec2` | Spacing (Spacing). |
+| `startCorner` | property | `"UpperLeft"\|"UpperRight"\|"LowerLeft"\|"LowerRight"` | Start Corner (StartCorner). |
+| `startAxis` | property | `"Horizontal"\|"Vertical"` | Fill rows (Horizontal) or columns (Vertical) first. |
+| `childAlignment` | property | `"UpperLeft"\|"UpperCenter"\|"UpperRight"\|"MiddleLeft"\|"MiddleCenter"\|"MiddleRight"\|"LowerLeft"\|"LowerCenter"\|"LowerRight"` | Child Alignment (ChildAlignment). |
+| `constraint` | property | `"Flexible"\|"FixedColumnCount"\|"FixedRowCount"` | Flexible: as many columns as fit. |
+| `constraintCount` | property | `integer` | Constraint Count (ConstraintCount). Range [1, 10000]. |
+
+### LayoutElement (component)
+
+Overrides the sizes a layout group gives this element.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `ignoreLayout` | property | `boolean` | The layout group leaves this element where its Rect Transform puts it. |
+| `minSize` | property | `Vec2` | Negative: unset (0). |
+| `preferredSize` | property | `Vec2` | Negative: unset (the element's own size). |
+| `flexibleSize` | property | `Vec2` | Share of the free space; negative: unset (0). |
+
 ### TextRenderer (component)
 
-Draws text on screen or in the world.
+Draws text on screen, in the world or, with a Rect Transform, inside a UI element.
 
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `text` | property | `string` | Text (Text). |
 | `font` | property | `Asset\|nil` | Empty: the built-in Inter font. |
-| `fontSize` | property | `number` | Font Size (FontSize). Range [1, 1000]. |
+| `fontSize` | property | `number` | Pixels (screen text), canvas units (UI text) or 100 per world unit (world text). Range [1, 1000]. |
 | `color` | property | `Color` | Color (Color). |
-| `space` | property | `"Screen"\|"World"` | Space (Space). |
-| `anchor` | property | `"TopLeft"\|"TopCenter"\|"TopRight"\|"MiddleLeft"\|"Center"\|"MiddleRight"\|"BottomLeft"\|"BottomCenter"\|"BottomRight"` | Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity. |
+| `space` | property | `"Screen"\|"World"` | Ignored by UI text (an entity with a Rect Transform). |
+| `anchor` | property | `"TopLeft"\|"TopCenter"\|"TopRight"\|"MiddleLeft"\|"Center"\|"MiddleRight"\|"BottomLeft"\|"BottomCenter"\|"BottomRight"` | Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity. Ignored by UI text. |
 | `offset` | property | `Vec2` | Screen pixels added after anchoring, whatever the anchor: +x right, +y down (from BottomRight, (-20, -20) moves the text 20 px inward). Screen space only. |
-| `alignment` | property | `"Left"\|"Center"\|"Right"` | Aligns each line inside the text block, which is as wide as its longest line; it never moves the block (Anchor does). |
+| `alignment` | property | `"Left"\|"Center"\|"Right"` | Aligns each line inside the text block (UI text: inside the rect); it never moves a screen text's block (Anchor does). |
+| `verticalAlignment` | property | `"Top"\|"Middle"\|"Bottom"` | UI text: where the lines sit in the rect. |
+| `wrap` | property | `boolean` | UI text: break lines at the rect's width. |
 
 ### Behaviour (class)
 
@@ -1054,8 +1318,29 @@ The view the game draws into (the window, or the editor's Game view) and the mou
 |--------|------|-------------------|-------------|
 | `width` | property (read-only) | `integer` | Width of the view in pixels (0 while it has no area, for example when minimized). |
 | `height` | property (read-only) | `integer` | Height of the view in pixels. |
+| `fullScreen` | property | `boolean` | Whether the game's window covers the screen (borderless). Setting it switches the window of an exported game; the editor's Game view and headless runs only record it. |
 | `cursorVisible` | property | `boolean` | Whether the mouse cursor is shown over the view (Unity's Cursor.visible). |
 | `cursorLockMode` | property | `"None"\|"Locked"\|"Confined"` | None: the cursor moves freely; Locked: it stays at the centre and Input.mouseDelta keeps reporting movement (mouse look); Confined: it cannot leave the view. |
+
+### UI (namespace)
+
+The running scene's game UI: keyboard and gamepad focus, the element under the pointer, event listeners and the standard elements. Elements also send their events to their own behaviours as methods: OnClick(), OnValueChanged(value), OnSelect(), OnDeselect(), OnSubmit(), OnCancel() (also sent to the ancestors), OnPointerEnter(), OnPointerExit(), OnPointerDown(), OnPointerUp().
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `focused` | property | `Entity\|nil` | The Button, Toggle or Slider with the keyboard and gamepad focus, or nil. Setting it moves the focus (nil clears it); OnSelect and OnDeselect follow at the next frame. |
+| `hovered` | property (read-only) | `Entity\|nil` | The element under the mouse pointer: the Button, Toggle, Slider or scroll view the pointer is over (also over one of its children), else the Image with raycastTarget it is over; nil over nothing. |
+| `IsPointerOverUI` | function | `UI.IsPointerOverUI(): boolean` | Whether the mouse pointer is over an element that takes pointer input (Images with raycastTarget, Buttons, Toggles, Sliders, scroll views): gameplay clicks there should be ignored. |
+| `AddListener` | function | `UI.AddListener(entity: Entity, event: "PointerEnter"\|"PointerExit"\|"PointerDown"\|"PointerUp"\|"Click"\|"Select"\|"Deselect"\|"Submit"\|"Cancel"\|"ValueChanged", listener: fun(entity: Entity, value: any)): integer` | Calls listener(entity, value) whenever the element sends the event (value: the slider's number, the toggle's boolean or the scroll view's Vec2 for ValueChanged; nil otherwise). Returns an id for RemoveListener. A listener that raises an error is logged and removed; listeners go away with their entity. |
+| `RemoveListener` | function | `UI.RemoveListener(id: integer): boolean` | Removes a listener added with AddListener; false when there is none with that id. |
+| `CreateCanvas` | function | `UI.CreateCanvas(sortOrder?: integer): Entity` | Creates a screen-space canvas that fills the screen (reference resolution 1920 x 1080, scaled with the screen size); canvases with a higher sortOrder draw on top. |
+| `CreatePanel` | function | `UI.CreatePanel(parent: Entity): Entity` | Creates a panel (a rounded dark background) that fills parent, a canvas or UI element. |
+| `CreateImage` | function | `UI.CreateImage(parent: Entity, sprite?: Asset\|string): Entity` | Creates a 100 x 100 image centred in parent showing sprite (a white rectangle without one). |
+| `CreateText` | function | `UI.CreateText(parent: Entity, text?: string): Entity` | Creates a 400 x 80 centred text element. |
+| `CreateButton` | function | `UI.CreateButton(parent: Entity, text?: string): Entity` | Creates a 320 x 72 button with a label child ("Label"). Its OnClick and "Click" listeners run when it is clicked or submitted. |
+| `CreateToggle` | function | `UI.CreateToggle(parent: Entity, text?: string, isOn?: boolean): Entity` | Creates a toggle (a check box with a label; on by default). Its value is the Toggle's isOn. |
+| `CreateSlider` | function | `UI.CreateSlider(parent: Entity, minValue?: number, maxValue?: number, value?: number): Entity` | Creates a horizontal slider from minValue (default 0) to maxValue (default 1) at value (default minValue). |
+| `CreateScrollView` | function | `UI.CreateScrollView(parent: Entity): Entity` | Creates a vertical scroll view; add the scrolled elements under its "Viewport/Content" child, which stacks them. |
 
 ### RaycastHit (table)
 

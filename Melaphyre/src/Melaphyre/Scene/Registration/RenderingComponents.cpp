@@ -143,6 +143,19 @@ namespace Melaphyre {
 			builder.Field("Gamma", &PostProcessComponent::Gamma).Range(1.0, 3.0);
 			builder.Register();
 		}
+		{
+			ComponentBuilder<SpriteRendererComponent> builder("SpriteRenderer", "Rendering", "Draws a 2D sprite in the entity's XY plane, sorted by layer and order.");
+			builder.DisplayName("Sprite Renderer");
+			builder.Field("Sprite", &SpriteRendererComponent::Sprite).Asset(AssetType::Sprite);
+			builder.Field("Color", &SpriteRendererComponent::Color).Color().Tooltip("Tint multiplied with the sprite");
+			builder.Field("FlipX", &SpriteRendererComponent::FlipX).Tooltip("Mirrors the image about its pivot");
+			builder.Field("FlipY", &SpriteRendererComponent::FlipY).Tooltip("Mirrors the image about its pivot");
+			builder.Field("DrawMode", &SpriteRendererComponent::DrawMode).Enum({ "Simple", "Sliced" }).Tooltip("Simple: the sprite's own size. Sliced: 9-sliced to Size");
+			builder.Field("Size", &SpriteRendererComponent::Size).Tooltip("World size of a sliced sprite");
+			builder.Field("SortingLayer", &SpriteRendererComponent::SortingLayer).Range(-32768.0, 32767.0).Tooltip("Lower layers draw first");
+			builder.Field("OrderInLayer", &SpriteRendererComponent::OrderInLayer).Range(-32768.0, 32767.0).Tooltip("Within a layer, lower orders draw first");
+			builder.Register();
+		}
 	}
 
 }

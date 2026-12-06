@@ -7,9 +7,11 @@
 #include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Renderer/RenderScene.h"
 #include "Melaphyre/Renderer/Renderer.h"
+#include "Melaphyre/Renderer/Renderer2D.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/UI/UILayout.h"
 
 #include <spdlog/fmt/fmt.h>
 
@@ -26,6 +28,8 @@ namespace Melaphyre {
 		constexpr float PointEntityExtent = 0.5f; // half size of the box framing an entity without a mesh
 		constexpr glm::vec4 CameraFrustumColor = glm::vec4(0.85f, 0.85f, 0.85f, 1.0f);
 		constexpr glm::vec4 LightGizmoColor = glm::vec4(1.0f, 0.92f, 0.45f, 1.0f);
+		constexpr glm::vec4 CanvasBoundsColor = glm::vec4(0.75f, 0.75f, 0.75f, 1.0f);
+		constexpr glm::vec4 SelectedRectColor = glm::vec4(0.25f, 0.6f, 1.0f, 1.0f);
 
 		RenderDebugView ToDebugView(SceneShading shading)
 		{
@@ -123,6 +127,9 @@ namespace Melaphyre {
 	{
 		SceneRendererOptions options;
 		options.ScreenText = false;
+		// Canvases stand in the scene at the size the Game view lays them out at.
+		options.UI = m_SceneOptions.UI ? UIRenderMode::World : UIRenderMode::None;
+		options.UIScreenSize = m_Editor.GetGameViewSize();
 		options.DebugLines = true;
 		options.Wireframe = m_SceneOptions.Shading == SceneShading::LitWireframe;
 		options.DebugView = ToDebugView(m_SceneOptions.Shading);
@@ -157,6 +164,74 @@ namespace Melaphyre {
 		options.Time = frame.Time;
 		options.DeltaTime = frame.DeltaTime;
 		return options;
+	}
+
+	void EditorViewportService::SetSceneViewOptions(const SceneViewOptions& options)
+	{
+		const bool entering2D = options.Mode2D && !m_SceneOptions.Mode2D;
+		const bool leaving2D = !options.Mode2D && m_SceneOptions.Mode2D;
+		m_SceneOptions = options;
+		if (entering2D)
+		{
+			SceneCameraState camera = GetSceneCamera();
+			m_Camera3D = camera;
+			// Looking down -Z from the pivot, showing about as much as the perspective view did.
+			camera.Rotation = glm::vec3(0.0f);
+			camera.OrthographicSize = camera.Orthographic ? camera.OrthographicSize : std::max(camera.Distance * std::tan(glm::radians(camera.FieldOfView) * 0.5f), 0.01f);
+			camera.Orthographic = true;
+			camera.Position = camera.Pivot + glm::vec3(0.0f, 0.0f, camera.Distance);
+			static_cast<void>(SetSceneCamera(camera));
+		}
+		else if (leaving2D && m_Camera3D)
+		{
+			// The 3D angle and projection come back around where the 2D view looks now.
+			SceneCameraState camera = GetSceneCamera();
+			camera.Rotation = m_Camera3D->Rotation;
+			camera.Orthographic = m_Camera3D->Orthographic;
+			camera.OrthographicSize = m_Camera3D->OrthographicSize;
+			camera.FieldOfView = m_Camera3D->FieldOfView;
+			const glm::vec3 pivot = camera.Pivot;
+			static_cast<void>(SetSceneCamera(camera));
+			m_Camera.SetPivot(pivot);
+			m_Camera3D.reset();
+		}
+	}
+
+	void EditorViewportService::AddUIGizmos(Scene& scene, SceneRenderer& renderer) const
+	{
+		if (!m_SceneOptions.UI)
+			return;
+		const glm::uvec2 screen = m_Editor.GetGameViewSize();
+		UILayout layout;
+		layout.Resolve(scene, screen);
+		if (layout.GetCanvases().empty())
+			return;
+		DebugDrawList& lines = renderer.GetDebugDrawList();
+		const glm::mat4 canvasToWorld = Renderer2D::MakeCanvasToWorld(screen);
+		auto outline = [&](const UIAffine& transform, const UIRect& rect, const glm::vec4& color) {
+			const glm::vec2 corners[] = { rect.Min, glm::vec2(rect.Max.x, rect.Min.y), rect.Max, glm::vec2(rect.Min.x, rect.Max.y) };
+			glm::vec3 world[4];
+			for (int i = 0; i < 4; i++)
+			{
+				const glm::vec2 screenPoint = transform.Apply(corners[i]);
+				world[i] = glm::vec3(canvasToWorld * glm::vec4(screenPoint, 0.0f, 1.0f));
+			}
+			for (int i = 0; i < 4; i++)
+				lines.AddLine(world[i], world[(i + 1) % 4], color, 1.5f, false);
+		};
+		// Every canvas's screen, then the selected elements' rects (rotated with them).
+		for (const UICanvas& canvas : layout.GetCanvases())
+		{
+			if (const UIElement* root = layout.Find(canvas.Entity))
+				outline(root->ToScreen, root->Rect, CanvasBoundsColor);
+		}
+		for (UUID id : m_Editor.GetSelection().Get().Entities)
+		{
+			const Entity entity = scene.GetEntityByUUID(id);
+			const UIElement* element = entity ? layout.Find(entity.GetHandle()) : nullptr;
+			if (element && element->Parent >= 0)
+				outline(element->ToScreen, element->Rect, SelectedRectColor);
+		}
 	}
 
 	void EditorViewportService::AddSelectionGizmos(Scene& scene, SceneRenderer& renderer) const
@@ -203,7 +278,10 @@ namespace Melaphyre {
 		m_Camera.SetViewportSize(size.x, size.y);
 		renderer.SetViewportSize(size.x, size.y);
 		if (overlays)
+		{
 			AddSelectionGizmos(scene, renderer);
+			AddUIGizmos(scene, renderer);
+		}
 		const SceneRendererOptions options = MakeSceneOptions(overlays, frame);
 		m_RenderCount++;
 		renderer.Render(scene, m_Camera.GetRenderCamera(), options);
@@ -341,7 +419,10 @@ namespace Melaphyre {
 			camera.FinishTransition();
 			camera.SetViewportSize(size.x, size.y);
 			if (request.Overlays)
+			{
 				AddSelectionGizmos(scene, *renderer);
+				AddUIGizmos(scene, *renderer);
+			}
 			renderer->Render(scene, camera.GetRenderCamera(), options);
 		}
 		else if (!renderer->Render(scene, options))

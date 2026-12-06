@@ -5,6 +5,7 @@
 #include "Melaphyre/Asset/Importers/FontImporter.h"
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Asset/Mesh/PrimitiveMeshes.h"
+#include "Melaphyre/Asset/Sprite.h"
 #include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Asset/Texture2D.h"
 #include "Melaphyre/Core/FileSystem.h"
@@ -26,6 +27,13 @@ namespace Melaphyre {
 			{ BuiltinAssets::White, "White", AssetType::Texture2D, "" },
 			{ BuiltinAssets::Black, "Black", AssetType::Texture2D, "" },
 			{ BuiltinAssets::FlatNormal, "FlatNormal", AssetType::Texture2D, "" },
+			{ BuiltinAssets::RoundedRectTexture, "RoundedRectTexture", AssetType::Texture2D, "" },
+			{ BuiltinAssets::CircleTexture, "CircleTexture", AssetType::Texture2D, "" },
+			{ BuiltinAssets::CheckmarkTexture, "CheckmarkTexture", AssetType::Texture2D, "" },
+			{ BuiltinAssets::Square, "Square", AssetType::Sprite, "" },
+			{ BuiltinAssets::RoundedRect, "RoundedRect", AssetType::Sprite, "" },
+			{ BuiltinAssets::Circle, "Circle", AssetType::Sprite, "" },
+			{ BuiltinAssets::Checkmark, "Checkmark", AssetType::Sprite, "" },
 			{ BuiltinAssets::Inter, "Inter", AssetType::Font, "Fonts/Inter/Inter-Regular.ttf" },
 			{ BuiltinAssets::JetBrainsMono, "JetBrainsMono", AssetType::Font, "Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf" },
 			{ BuiltinAssets::DefaultSky, "DefaultSky", AssetType::EnvironmentMap, "HDRI/kloppenheim_06_puresky_2k.hdr" },
@@ -48,6 +56,92 @@ namespace Melaphyre {
 			Ref<Texture2D> texture = CreateRef<Texture2D>(specification, std::move(pixels));
 			texture->SetSourceInfo(4, false);
 			return texture;
+		}
+
+		constexpr uint32_t SpriteImageSize = 64;
+		constexpr float RoundedRectRadius = 16.0f;
+
+		float DistanceToSegment(const glm::vec2& point, const glm::vec2& a, const glm::vec2& b)
+		{
+			const glm::vec2 ab = b - a;
+			const float t = std::clamp(glm::dot(point - a, ab) / glm::dot(ab, ab), 0.0f, 1.0f);
+			return glm::length(point - (a + ab * t));
+		}
+
+		// The signed distance of a pixel centre to the shape's edge (negative inside), in pixels.
+		float SpriteShapeDistance(AssetHandle handle, const glm::vec2& point)
+		{
+			const glm::vec2 centre(static_cast<float>(SpriteImageSize) * 0.5f);
+			if (handle == BuiltinAssets::RoundedRectTexture)
+			{
+				const glm::vec2 inner = centre - glm::vec2(RoundedRectRadius);
+				const glm::vec2 q = glm::abs(point - centre) - inner;
+				return glm::length(glm::max(q, glm::vec2(0.0f))) + std::min(std::max(q.x, q.y), 0.0f) - RoundedRectRadius;
+			}
+			if (handle == BuiltinAssets::CircleTexture)
+				return glm::length(point - centre) - centre.x;
+			// The checkmark: two strokes 7 pixels wide.
+			const glm::vec2 left(14.0f, 33.0f);
+			const glm::vec2 bottom(27.0f, 46.0f);
+			const glm::vec2 right(50.0f, 19.0f);
+			return std::min(DistanceToSegment(point, left, bottom), DistanceToSegment(point, bottom, right)) - 3.5f;
+		}
+
+		// White with the shape's coverage in alpha (one pixel of anti-aliasing), sRGB, clamped edges.
+		Ref<Texture2D> CreateSpriteTexture(AssetHandle handle)
+		{
+			TextureSpecification specification;
+			specification.Width = SpriteImageSize;
+			specification.Height = SpriteImageSize;
+			specification.Format = TextureFormat::RGBA8_SRGB;
+			specification.Filter = TextureFilter::Trilinear;
+			specification.WrapU = TextureWrap::Clamp;
+			specification.WrapV = TextureWrap::Clamp;
+			// Tiny, and generated: the pixels stay for uploads after a GPU cache reset.
+			specification.ReadWrite = true;
+			ScopedBuffer pixels(static_cast<size_t>(SpriteImageSize) * SpriteImageSize * 4);
+			for (uint32_t y = 0; y < SpriteImageSize; y++)
+			{
+				for (uint32_t x = 0; x < SpriteImageSize; x++)
+				{
+					const glm::vec2 point(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
+					const float coverage = std::clamp(0.5f - SpriteShapeDistance(handle, point), 0.0f, 1.0f);
+					uint8_t* pixel = pixels.Data() + (static_cast<size_t>(y) * SpriteImageSize + x) * 4;
+					pixel[0] = 255;
+					pixel[1] = 255;
+					pixel[2] = 255;
+					pixel[3] = static_cast<uint8_t>(coverage * 255.0f + 0.5f);
+				}
+			}
+			Ref<Texture2D> texture = CreateRef<Texture2D>(specification, std::move(pixels));
+			texture->SetSourceInfo(4, false);
+			return texture;
+		}
+
+		Ref<Sprite> CreateSprite(AssetHandle handle, std::string_view name)
+		{
+			SpriteSpecification specification;
+			if (handle == BuiltinAssets::Square)
+			{
+				specification.Texture = BuiltinAssets::White;
+				specification.TextureSize = glm::vec2(1.0f);
+				specification.Rect = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
+				specification.PixelsPerUnit = 1.0f;
+				return CreateRef<Sprite>(specification, std::string(name));
+			}
+			const float size = static_cast<float>(SpriteImageSize);
+			specification.TextureSize = glm::vec2(size);
+			specification.Rect = glm::vec4(0.0f, 0.0f, size, size);
+			if (handle == BuiltinAssets::RoundedRect)
+			{
+				specification.Texture = BuiltinAssets::RoundedRectTexture;
+				specification.Border = glm::vec4(RoundedRectRadius);
+			}
+			else if (handle == BuiltinAssets::Circle)
+				specification.Texture = BuiltinAssets::CircleTexture;
+			else
+				specification.Texture = BuiltinAssets::CheckmarkTexture;
+			return CreateRef<Sprite>(specification, std::string(name));
 		}
 
 		Result<Ref<Asset>> CreateMesh(AssetHandle handle, std::string_view name)
@@ -144,9 +238,12 @@ namespace Melaphyre {
 					asset = std::static_pointer_cast<Asset>(CreateSolidTexture(255, 255, 255, TextureFormat::RGBA8_SRGB));
 				else if (handle == Black)
 					asset = std::static_pointer_cast<Asset>(CreateSolidTexture(0, 0, 0, TextureFormat::RGBA8_SRGB));
-				else
+				else if (handle == FlatNormal)
 					asset = std::static_pointer_cast<Asset>(CreateSolidTexture(128, 128, 255, TextureFormat::RGBA8_UNORM));
+				else
+					asset = std::static_pointer_cast<Asset>(CreateSpriteTexture(handle));
 				break;
+			case AssetType::Sprite: asset = std::static_pointer_cast<Asset>(CreateSprite(handle, info->Name)); break;
 			default: asset = CreateFromResource(*info, resourcesDirectory); break;
 		}
 		if (asset.IsError())

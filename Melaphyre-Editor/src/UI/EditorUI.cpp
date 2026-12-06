@@ -38,6 +38,7 @@
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/UI/UIComponents.h"
 
 #include <ImGuizmo.h>
 #include <imgui_internal.h>
@@ -1123,17 +1124,53 @@ namespace Melaphyre {
 			item("Audio Listener", "AudioListener");
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("UI"))
-		{
-			item("Text (Screen)", "TextScreen");
-			item("Text (World)", "TextWorld");
-			ImGui::EndMenu();
-		}
+		DrawCreateUIMenus(parent);
 		if (ImGui::BeginMenu("Effects"))
 		{
 			item("Post-processing", "PostProcess");
 			ImGui::EndMenu();
 		}
+	}
+
+	Json EditorUI::MakeCreateUIParams(std::string_view kind, UUID parent) const
+	{
+		// Under the target when it can hold UI; ui.create finds (or makes) a canvas otherwise.
+		Json params = Json{ { "kind", std::string(kind) }, { "select", true } };
+		const Scene& scene = m_Editor.GetActiveScene();
+		const Entity target = parent != 0 ? scene.GetEntityByUUID(parent) : Entity();
+		if (target && (target.HasComponent<CanvasComponent>() || target.HasComponent<RectTransformComponent>()))
+			params["parent"] = IdText(parent);
+		return params;
+	}
+
+	void EditorUI::DrawCreateUIMenus(UUID parent)
+	{
+		if (ImGui::BeginMenu("2D Object"))
+		{
+			if (ImGui::MenuItem("Sprite"))
+				CreateEntity("Sprite", parent);
+			ImGui::EndMenu();
+		}
+		if (!ImGui::BeginMenu("UI"))
+			return;
+		auto element = [&](const char* label, const char* kind) {
+			if (ImGui::MenuItem(label))
+				Enqueue("ui.create", MakeCreateUIParams(kind, parent));
+		};
+		element("Canvas", "Canvas");
+		element("Panel", "Panel");
+		element("Image", "Image");
+		element("Text", "Text");
+		element("Button", "Button");
+		element("Toggle", "Toggle");
+		element("Slider", "Slider");
+		element("Scroll View", "ScrollView");
+		ImGui::Separator();
+		if (ImGui::MenuItem("Text (Screen, no canvas)"))
+			CreateEntity("TextScreen", parent);
+		if (ImGui::MenuItem("Text (World)"))
+			CreateEntity("TextWorld", parent);
+		ImGui::EndMenu();
 	}
 
 	void EditorUI::DrawMainMenu()

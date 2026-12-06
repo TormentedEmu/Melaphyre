@@ -54,11 +54,12 @@ namespace Melaphyre {
 		PluginAssembly,
 		Skeleton,
 		AnimationClip,
-		AnimatorController
+		AnimatorController,
+		Sprite
 	};
 
 	// The highest AssetType value (for loops over every type).
-	inline constexpr AssetType LastAssetType = AssetType::AnimatorController;
+	inline constexpr AssetType LastAssetType = AssetType::Sprite;
 
 	// "Scene", "Prefab", ... ; "None" for AssetType::None and unknown values.
 	std::string_view AssetTypeToString(AssetType type);

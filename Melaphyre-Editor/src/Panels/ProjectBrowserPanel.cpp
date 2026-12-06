@@ -51,6 +51,7 @@ namespace Melaphyre {
 				case AssetType::Skeleton: return Icons::Skeleton;
 				case AssetType::AnimationClip: return Icons::AnimationClip;
 				case AssetType::AnimatorController: return Icons::AnimatorController;
+				case AssetType::Sprite: return Icons::Sprite;
 				case AssetType::None: return Icons::File;
 			}
 			return Icons::File;
@@ -67,6 +68,7 @@ namespace Melaphyre {
 				case AssetType::Material: return Theme::Hex(0xD58CE0);
 				case AssetType::LuaScript: return Theme::Hex(0x8FD18A);
 				case AssetType::Texture2D:
+				case AssetType::Sprite:
 				case AssetType::EnvironmentMap: return Theme::Hex(0xE09E6B);
 				default: return Theme::TextLabel;
 			}

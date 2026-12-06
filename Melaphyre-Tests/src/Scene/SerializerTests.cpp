@@ -10,6 +10,7 @@
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
 #include "Melaphyre/Scene/SceneSerializer.h"
+#include "Melaphyre/UI/UIComponents.h"
 
 #include <nlohmann/json.hpp>
 #include <spdlog/fmt/fmt.h>
@@ -52,6 +53,12 @@ namespace {
 		Entity sun = scene->CreateEntity("Sun");
 		sun.AddComponent<LightComponent>().Intensity = 3.5f;
 		sun.AddComponent<SkyLightComponent>().Environment = UUID(31);
+		auto& sprite = sun.AddComponent<SpriteRendererComponent>();
+		sprite.Sprite = UUID(49);
+		sprite.FlipX = true;
+		sprite.DrawMode = SpriteDrawMode::Sliced;
+		sprite.Size = { 3.0f, 2.0f };
+		sprite.OrderInLayer = -4;
 
 		Entity crate = scene->CreateEntity("Crate");
 		crate.GetTransform().Scale = { 1, 2, 0.5f };
@@ -77,6 +84,46 @@ namespace {
 		script.Properties.Set("target", Value::Entity(child.GetUUID()));
 		script.Properties.Set("name", Value::String("42"));
 		crate.AddComponent<ScriptComponent>().Scripts.push_back(script);
+
+		Entity canvas = scene->CreateEntity("Canvas");
+		auto& canvasComponent = canvas.AddComponent<CanvasComponent>();
+		canvasComponent.SortOrder = 3;
+		canvasComponent.ScreenMatchMode = CanvasScreenMatchMode::Expand;
+		canvas.AddComponent<RectTransformComponent>().Pivot = { 0.0f, 0.0f };
+		canvas.AddComponent<VerticalLayoutGroupComponent>().Spacing = 12.0f;
+		Entity panel = scene->CreateEntity("Panel", canvas);
+		auto& panelRect = panel.AddComponent<RectTransformComponent>();
+		panelRect.AnchorMax = { 1.0f, 0.25f };
+		panelRect.Rotation = 15.0f;
+		auto& image = panel.AddComponent<ImageComponent>();
+		image.Sprite = UUID(49);
+		image.Type = ImageType::Filled;
+		image.FillMethod = ImageFillMethod::Radial360;
+		image.FillAmount = 0.25f;
+		panel.AddComponent<RectMaskComponent>().Padding = { 1.0f, 2.0f, 3.0f, 4.0f };
+		panel.AddComponent<HorizontalLayoutGroupComponent>().ChildAlignment = UIAlignment::LowerRight;
+		panel.AddComponent<GridLayoutGroupComponent>().Constraint = GridConstraint::FixedRowCount;
+		panel.AddComponent<LayoutElementComponent>().FlexibleSize = { 1.0f, -1.0f };
+		auto& button = panel.AddComponent<ButtonComponent>();
+		button.Navigation = NavigationMode::Explicit;
+		button.SelectOnDown = canvas.GetUUID();
+		button.PressedColor = { 0.5f, 0.25f, 0.125f, 1.0f };
+		auto& toggle = panel.AddComponent<ToggleComponent>();
+		toggle.IsOn = false;
+		toggle.Graphic = canvas.GetUUID();
+		auto& slider = panel.AddComponent<SliderComponent>();
+		slider.Value = 3.0f;
+		slider.MaxValue = 10.0f;
+		slider.WholeNumbers = true;
+		slider.Direction = SliderDirection::TopToBottom;
+		auto& scroll = panel.AddComponent<ScrollRectComponent>();
+		scroll.Content = canvas.GetUUID();
+		scroll.Horizontal = false;
+		canvasComponent.FirstSelected = panel.GetUUID();
+		auto& label = panel.AddComponent<TextRendererComponent>();
+		label.Text = "Panel";
+		label.VerticalAlignment = TextVerticalAlignment::Middle;
+		label.Wrap = false;
 
 		PrefabInstanceComponent& instance = child.AddComponent<PrefabInstanceComponent>();
 		instance.Prefab = UUID(88);

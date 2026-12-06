@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 126 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 130 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -30,6 +30,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [prefab](#prefab) | `prefab.apply`, `prefab.create`, `prefab.info`, `prefab.instantiate`, `prefab.revert`, `prefab.unpack` |
 | [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
 | [scene](#scene) | `scene.get`, `scene.info`, `scene.list`, `scene.new`, `scene.open`, `scene.save` |
+| [ui](#ui) | `ui.create`, `ui.layout`, `ui.setAnchors`, `ui.setRect` |
 | [view](#view) | `view.frame`, `view.getCamera`, `view.pick`, `view.screenshot`, `view.setCamera`, `view.setGameResolution`, `view.setOptions` |
 
 ## animation
@@ -2548,7 +2549,7 @@ Errors: `Busy` (and `InvalidParams`).
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `entity.copy` | Returns entities with their descendants as scene YAML, for entity.paste (here or in another scene). | readOnly, idempotent | any |
-| `entity.create` | Creates an entity: empty, a primitive (Cube, Sphere, ...) or a preset (Camera, PointLight, TextScreen, ...), optionally with component values. | undoable | any |
+| `entity.create` | Creates an entity: empty, a primitive (Cube, Sphere, ...) or a preset (Camera, PointLight, TextScreen, Sprite, ...), optionally with component values. | undoable | any |
 | `entity.destroy` | Destroys entities and their descendants. | undoable, destructive | any |
 | `entity.duplicate` | Copies entities with their descendants (new ids, internal references remapped), placed right after the originals. | undoable | any |
 | `entity.find` | Finds entities by name (wildcards * and ?, case-insensitive), tag, component, layer or subtree. | readOnly, idempotent | any |
@@ -2596,14 +2597,14 @@ Errors: `EntityNotFound` (and `InvalidParams`).
 
 ### entity.create
 
-**Create entity.** Creates an entity: empty, a primitive (Cube, Sphere, ...) or a preset (Camera, PointLight, TextScreen, ...), optionally with component values.
+**Create entity.** Creates an entity: empty, a primitive (Cube, Sphere, ...) or a preset (Camera, PointLight, TextScreen, Sprite, ...), optionally with component values.
 
 Primitives get a MeshRenderer with the built-in mesh and a collider (Cube: BoxCollider, Sphere: SphereCollider, Capsule/Cylinder: CapsuleCollider, others: MeshCollider). `components` adds components or updates the preset's ones: `{"Light": {"Intensity": 3}, "Rigidbody": {}}` (component.list shows the fields). Without `position` the entity is created at the origin. Returns `{id, name, path, components}`: use the id in later calls.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `name` | string [1..256] |  |  | Entity name. Default: the preset's name. |
-| `preset` | string (19 names) |  | `"Empty"` |  |
+| `preset` | string (20 names) |  | `"Empty"` |  |
 | `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
 | `siblingIndex` | integer [0..] |  |  |  |
 | `position` | Vec3 |  |  | Local position. Default [0, 0, 0]. |
@@ -5913,6 +5914,354 @@ Example — Save a new scene:
 {"path":"Assets/Scenes/Main.scene"}
 ```
 
+## ui
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `ui.create` | Creates a standard UI element (Canvas, Panel, Image, Text, Button, Toggle, Slider, ScrollView) with its children, styled with the built-in sprites. | undoable | any |
+| `ui.layout` | Lays out the scene's canvases at the Game view's resolution (or a given size) and returns each canvas's scale and each element's screen rectangle. | readOnly, idempotent | any |
+| `ui.setAnchors` | Changes the anchors and/or pivot of UI elements, keeping their rects where they are, or applies one of Unity's anchor presets. | undoable, idempotent | any |
+| `ui.setRect` | Moves and sizes UI elements with the Inspector's values: position, width and height, or the distances of the edges from the anchors. | undoable, idempotent | any |
+
+### ui.create
+
+**Create a UI element.** Creates a standard UI element (Canvas, Panel, Image, Text, Button, Toggle, Slider, ScrollView) with its children, styled with the built-in sprites.
+
+A Canvas fills the screen (1920 x 1080 reference resolution, scaled with the screen). Other elements go under `parent`, a canvas or a UI element (an entity with a RectTransform); without one, under the scene's first canvas, which is created when there is none (returned as `canvas`). Change the result with component.set and ui.setAnchors / ui.setRect.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `kind` | "Canvas" \| "Panel" \| "Image" \| "Text" \| "Button" \| "Toggle" \| "Slider" \| "ScrollView" | yes |  |  |
+| `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `name` | string [1..256] |  |  | Default: the kind's name. |
+| `text` | string [..65536] |  |  | Text, Button, Toggle: the label. |
+| `sprite` | AssetRef |  |  | Image: a Sprite asset (default: a white rectangle). |
+| `minValue` | number |  | `0` | Slider. |
+| `maxValue` | number |  | `1` | Slider. |
+| `value` | number |  |  | Slider: default minValue (clamped to the range). |
+| `isOn` | boolean |  | `true` | Toggle. |
+| `sortOrder` | integer [-2147483648..2147483647] |  | `0` | Canvas: higher draws on top. |
+| `select` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "canvas": {
+      "$ref": "#/$defs/EntityInfo",
+      "description": "The canvas made for the element, when the scene had none."
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "path"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AssetNotFound`, `TypeMismatch`, `InvalidValue` (and `InvalidParams`).
+
+Example — A Play button in the scene's canvas:
+
+```json
+{"kind":"Button","text":"Play","select":true}
+```
+
+Example — A volume slider in a panel:
+
+```json
+{"kind":"Slider","parent":"/Canvas/Menu","name":"Volume","minValue":0,"maxValue":1,"value":0.8}
+```
+
+### ui.layout
+
+**Get the UI layout.** Lays out the scene's canvases at the Game view's resolution (or a given size) and returns each canvas's scale and each element's screen rectangle.
+
+Rectangles are [x, y, width, height] in screen pixels from the top-left (the bounding box of rotated elements). `visible` is false for elements clipped away by their masks. Inactive canvases and entities are not laid out.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] |  |  | Default: every element. |
+| `width` | integer [1..16384] |  |  | Default: the Game view's width. |
+| `height` | integer [1..16384] |  |  | Default: the Game view's height. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "screen": {
+      "$ref": "#/$defs/Vec2"
+    },
+    "canvases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "sortOrder": {
+            "type": "integer"
+          },
+          "scaleFactor": {
+            "type": "number"
+          },
+          "size": {
+            "$ref": "#/$defs/Vec2"
+          }
+        },
+        "required": [
+          "entity",
+          "sortOrder",
+          "scaleFactor",
+          "size"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "rect": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "drivenByLayoutGroup": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity",
+          "rect",
+          "visible",
+          "drivenByLayoutGroup"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      },
+      "description": "Requested entities that are not part of an active canvas."
+    }
+  },
+  "required": [
+    "screen",
+    "canvases",
+    "elements"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound` (and `InvalidParams`).
+
+Example — Check a menu at 4K:
+
+```json
+{"width":3840,"height":2160}
+```
+
+### ui.setAnchors
+
+**Set UI anchors and pivots.** Changes the anchors and/or pivot of UI elements, keeping their rects where they are, or applies one of Unity's anchor presets.
+
+Presets: TopLeft ... BottomRight, the Stretch rows and columns and StretchAll (the Inspector's anchor grid). With a preset, `setPivot` also moves the pivot to the preset's point (Shift in the Inspector) and `setPosition` moves the element onto the anchors, stretched axes filling the parent (Alt). Otherwise `anchorMin`, `anchorMax` and `pivot` (fractions of the parent's rect, y down: [0, 0] is the top-left) are set; `axis` limits them to x (0) or y (1). `keepRect: false` sets them as they are. Rects are kept at the Game view's resolution.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1000] | yes |  |  |
+| `preset` | string (16 names) |  |  |  |
+| `setPivot` | boolean |  | `false` |  |
+| `setPosition` | boolean |  | `false` |  |
+| `anchorMin` | Vec2 |  |  | [x, y] |
+| `anchorMax` | Vec2 |  |  | [x, y] |
+| `pivot` | Vec2 |  |  | [x, y] |
+| `axis` | integer [0..1] |  |  | Only this axis of anchorMin, anchorMax and pivot. |
+| `keepRect` | boolean |  | `true` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "rects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "anchorMin": {
+            "$ref": "#/$defs/Vec2"
+          },
+          "anchorMax": {
+            "$ref": "#/$defs/Vec2"
+          },
+          "pivot": {
+            "$ref": "#/$defs/Vec2"
+          },
+          "anchoredPosition": {
+            "$ref": "#/$defs/Vec2"
+          },
+          "sizeDelta": {
+            "$ref": "#/$defs/Vec2"
+          }
+        },
+        "required": [
+          "entity",
+          "anchorMin",
+          "anchorMax",
+          "pivot",
+          "anchoredPosition",
+          "sizeDelta"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "rects"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
+
+Example — Pin a health bar to the top-left corner:
+
+```json
+{"entities":["Health Bar"],"preset":"TopLeft","setPivot":true,"setPosition":true}
+```
+
+Example — Stretch a panel across the bottom:
+
+```json
+{"entities":["/Canvas/Bar"],"anchorMin":[0,1],"anchorMax":[1,1]}
+```
+
+### ui.setRect
+
+**Set UI positions, sizes and edges.** Moves and sizes UI elements with the Inspector's values: position, width and height, or the distances of the edges from the anchors.
+
+`x`/`y` set AnchoredPosition (the pivot's offset from the anchors, y down). `width`/`height` set the rect's size, growing about the pivot (on a stretched axis the size at the Game view's resolution). `left`, `top`, `right` and `bottom` move one edge to that distance from its anchor (positive inwards), as the Inspector shows for stretched axes. Applied in this order.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1000] | yes |  |  |
+| `x` | number |  |  |  |
+| `y` | number |  |  |  |
+| `width` | number |  |  |  |
+| `height` | number |  |  |  |
+| `left` | number |  |  |  |
+| `top` | number |  |  |  |
+| `right` | number |  |  |  |
+| `bottom` | number |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "rects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "anchorMin": {
+            "$ref": "#/$defs/Vec2"
+          },
+          "anchorMax": {
+            "$ref": "#/$defs/Vec2"
+          },
+          "pivot": {
+            "$ref": "#/$defs/Vec2"
+          },
+          "anchoredPosition": {
+            "$ref": "#/$defs/Vec2"
+          },
+          "sizeDelta": {
+            "$ref": "#/$defs/Vec2"
+          }
+        },
+        "required": [
+          "entity",
+          "anchorMin",
+          "anchorMax",
+          "pivot",
+          "anchoredPosition",
+          "sizeDelta"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "transient": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "rects"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
+
+Example — A 400 x 80 button 120 units below its anchor:
+
+```json
+{"entities":["Play Button"],"y":120,"width":400,"height":80}
+```
+
+Example — Inset a stretched panel by 24 units:
+
+```json
+{"entities":["/Canvas/Panel"],"left":24,"top":24,"right":24,"bottom":24}
+```
+
 ## view
 
 | Command | Summary | Flags | Mode |
@@ -5923,7 +6272,7 @@ Example — Save a new scene:
 | `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
 | `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport | any |
 | `view.setGameResolution` | Sets the Game view's aspect (free, 16:9, 16:10, 21:9, 4:3, 5:4, 9:16) or a fixed resolution; returns the size the game renders at and Screen.width/height report. | idempotent, requiresViewport | any |
-| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview); returns them all. | idempotent, requiresViewport | any |
+| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all. | idempotent, requiresViewport | any |
 
 ### view.frame
 
@@ -6258,9 +6607,9 @@ Example — Full HD:
 
 ### view.setOptions
 
-**Set Scene view options.** Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview); returns them all.
+**Set Scene view options.** Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all.
 
-Call it without parameters to read the options. They also apply to Scene view screenshots with `overlays: true`. Camera frustums and light gizmos are drawn for the selected entities, like in Unity.
+Call it without parameters to read the options. They also apply to Scene view screenshots with `overlays: true`. Camera frustums and light gizmos are drawn for the selected entities, like in Unity. `ui` shows the canvases in the scene (centred on the origin at 0.01 units per pixel, laid out at the Game view's resolution) with their bounds and the selected elements' rects. `mode2D` turns the camera to look down -Z orthographically (2D games and UI); dragging then pans, and turning it off restores the 3D view's angle and projection.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -6272,6 +6621,8 @@ Call it without parameters to read the options. They also apply to Scene view sc
 | `lightGizmos` | boolean |  |  |  |
 | `gizmos` | boolean |  |  |  |
 | `cameraPreview` | boolean |  |  |  |
+| `ui` | boolean |  |  |  |
+| `mode2D` | boolean |  |  |  |
 
 Result:
 
@@ -6315,6 +6666,12 @@ Result:
         },
         "cameraPreview": {
           "type": "boolean"
+        },
+        "ui": {
+          "type": "boolean"
+        },
+        "mode2D": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -6325,7 +6682,9 @@ Result:
         "cameraFrustums",
         "lightGizmos",
         "gizmos",
-        "cameraPreview"
+        "cameraPreview",
+        "ui",
+        "mode2D"
       ],
       "additionalProperties": false
     }
@@ -6396,6 +6755,7 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
     "StaticMesh",
     "Material",
     "Texture2D",
+    "Sprite",
     "EnvironmentMap",
     "AudioClip",
     "LuaScript",

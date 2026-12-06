@@ -109,12 +109,12 @@ run from anywhere.
 
 ```
 Core ─┬─ Events, Math, Debug (profiling)
-      ├─ Reflection ── Scene ──┬─ Asset ──┬─ Renderer ── ImGui
+      ├─ Reflection ── Scene ──┬─ Asset ──┬─ UI ── Renderer ── ImGui
       │                        │          ├─ Audio
       │                        │          └─ Physics ── Animation (root motion moves characters)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services)
-Scripting (Lua)  → Scene, Asset, Physics, Audio, Animation, Renderer (read-only queries), Input
+Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Renderer (read-only queries), Input
 Plugins (C#)     → Scene, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
@@ -320,6 +320,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `AnimatorComponent` | `Controller: Asset<AnimatorController>`, `Speed: 1` (0–100), `RootMotion: Off\|Apply\|Manual`, `UpdateMode: Normal\|UnscaledTime` | State machine over the entity's bones; methods `Play`, `CrossFade`, `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `GetBone`, `Attach`, ... (§4.17) |
 | `SkyLightComponent` | `Environment: Asset<EnvironmentMap>` (an HDR texture), `Intensity: 1`, `Rotation: 0` (degrees about Y), `ShowSkybox: true`, `SkyboxBlur: 0` (0–1) | First active one lights the scene (IBL + skybox) |
 | `PostProcessComponent` | `Exposure: 0` (EV compensation), `AutoExposure: false`, `Tonemapper: ACES\|AgX\|PBRNeutral\|Reinhard\|None`, `BloomEnabled: true`, `BloomIntensity: 0.04`, `BloomThreshold: 1`, `SSAOEnabled: true`, `SSAORadius: 0.5`, `SSAOIntensity: 1`, `FXAAEnabled: true`, `Gamma: 2.2` | First active one applies to every camera |
+| `SpriteRendererComponent` | `Sprite: Asset<Sprite>`, `Color: (1,1,1,1)`, `FlipX/FlipY: false` (mirror about the pivot), `DrawMode: Simple\|Sliced`, `Size: (1,1)` (world units, Sliced), `SortingLayer: 0`, `OrderInLayer: 0` | Unlit 2D image in the local XY plane facing +Z; drawn after transparent meshes by layer, order, then back to front, batched by texture (Design/UI.md §4) |
 | `RigidbodyComponent` | `Mass: 1`, `LinearDamping: 0.05`, `AngularDamping: 0.05`, `UseGravity: true`, `IsKinematic: false`, `Interpolate: true`, `ContinuousCollision: false`, `FreezePosition: bvec3`, `FreezeRotation: bvec3` | Unity semantics: a collider without a rigidbody is static |
 | `BoxColliderComponent` | `Size: (1,1,1)`, `Center: (0,0,0)`, `IsTrigger: false`, `Friction: 0.6`, `Restitution: 0` | Scaled by the transform's world scale |
 | `SphereColliderComponent` | `Radius: 0.5`, `Center`, `IsTrigger`, `Friction`, `Restitution` | |
@@ -329,7 +330,16 @@ not appear in "Add Component". Field names below are the serialized names.
 | `AudioSourceComponent` | `Clip: Asset<AudioClip>`, `Volume: 1` (0–1), `Pitch: 1` (0.01–3; no reverse playback), `Loop: false`, `PlayOnAwake: true`, `Spatial: true`, `MinDistance: 1`, `MaxDistance: 50`, `Rolloff: Logarithmic\|Linear`, `DopplerLevel: 1` (0–5; 0 disables doppler) | Methods: `Play`, `Pause`, `UnPause`, `Stop`, `IsPlaying`, `PlayOneShot(Clip, VolumeScale)`, `GetTime`, `SetTime(Seconds)` |
 | `AudioListenerComponent` | `Volume: 1` (0–10, scales the scene) | First active one is the listener (else the primary camera) |
 | `ScriptComponent` | `Scripts: [{ Script: Asset<LuaScript>, Enabled: true, Properties: Map }]` | Several Lua behaviours per entity, like MonoBehaviours |
-| `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values: the screen point and the same point of the text block, so also the block's pivot), `Offset: vec2` (screen pixels added after anchoring, +x right, +y down for every anchor), `Alignment: Left\|Center\|Right` (lines inside the block) | Screen-space UI text or 3D text (ScriptingAPI.md "Screen text") |
+| `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, canvas units in UI text, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values: the screen point and the same point of the text block, so also the block's pivot), `Offset: vec2` (screen pixels added after anchoring, +x right, +y down for every anchor), `Alignment: Left\|Center\|Right` (lines inside the block; UI text: inside the rect), `VerticalAlignment: Top\|Middle\|Bottom`, `Wrap: true` (UI text only) | Screen-space text, 3D text (ScriptingAPI.md "Screen text"), or with a `RectTransform` UI text laid out in its rect by its canvas (never by the screen-text pass) |
+| `CanvasComponent` | `SortOrder: 0`, `ScaleMode: ConstantPixelSize\|ScaleWithScreenSize`, `ReferenceResolution: (1920,1080)`, `ScreenMatchMode: MatchWidthOrHeight\|Expand\|Shrink`, `MatchWidthOrHeight: 0.5`, `ScaleFactor: 1`, `FirstSelected: Entity` | Root of a screen-space UI (§4.18); nested canvases are plain elements |
+| `RectTransformComponent` | `AnchorMin/AnchorMax: (0.5,0.5)`, `Pivot: (0.5,0.5)`, `AnchoredPosition: (0,0)`, `SizeDelta: (100,100)`, `Rotation: 0` (degrees, clockwise), `Scale: (1,1)` | Unity's RectTransform with y down: (0,0) is the parent's top-left; replaces the Transform of UI elements |
+| `ImageComponent` | `Sprite: Asset<Sprite>`, `Texture: Asset<Texture2D>`, `Color`, `Type: Simple\|Sliced\|Filled`, `PreserveAspect`, `FillCenter`, `FillMethod: Horizontal\|Vertical\|Radial360`, `FillOrigin: Left\|Right\|Top\|Bottom`, `FillAmount: 1`, `FillClockwise`, `RaycastTarget: true` | Without a sprite or texture a solid rectangle |
+| `RectMaskComponent` | `Padding: vec4` (left, top, right, bottom) | Clips its subtree (drawing and pointer) to its rect |
+| `ButtonComponent`, `ToggleComponent`, `SliderComponent` | shared: `Interactable: true`, `TargetGraphic: Entity`, `Normal/Highlighted/Pressed/Selected/DisabledColor`, `FadeDuration: 0.1`, `Navigation: Automatic\|Horizontal\|Vertical\|Explicit\|None`, `SelectOnUp/Down/Left/Right: Entity`; Toggle: `IsOn: true`, `Graphic: Entity`; Slider: `Value: 0`, `MinValue: 0`, `MaxValue: 1`, `WholeNumbers`, `Direction: LeftToRight\|RightToLeft\|BottomToTop\|TopToBottom`, `FillRect`, `HandleRect` | Selectables of the event system (§4.18); a slider drives its fill's and handle's anchors |
+| `ScrollRectComponent` | `Content: Entity` (a child of the viewport), `Viewport: Entity` (empty = self), `Horizontal: true`, `Vertical: true`, `Inertia: true`, `DecelerationRate: 0.135`, `ScrollSensitivity: 1` | Drag and wheel scrolling, clamped |
+| `HorizontalLayoutGroupComponent`, `VerticalLayoutGroupComponent` | `Padding: vec4`, `Spacing: 0`, `ChildAlignment` (9 values), `ControlChildWidth/Height`, `ChildForceExpandWidth/Height`, `ReverseArrangement` | Unity's algorithm (min, preferred, flexible) |
+| `GridLayoutGroupComponent` | `Padding`, `CellSize: (100,100)`, `Spacing`, `StartCorner`, `StartAxis`, `ChildAlignment`, `Constraint: Flexible\|FixedColumnCount\|FixedRowCount`, `ConstraintCount: 2` | |
+| `LayoutElementComponent` | `IgnoreLayout`, `MinSize/PreferredSize/FlexibleSize: (-1,-1)` (negative = unset) | Sizes a layout group gives the element |
 | `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |
 | `WorldTransformComponent` | `Matrix: mat4` | Hidden, runtime only |
 
@@ -345,7 +355,7 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   module): `AssetHandle` = `UUID`; 0 = none, `1..1023` built-in, `>= 1024` project assets and
   sub-assets, bit 63 = memory asset (never serialized). `AssetType`: `Scene, Prefab, Model,
   StaticMesh, Material, Texture2D, EnvironmentMap, AudioClip, LuaScript, Font, PluginAssembly,
-  Skeleton, AnimationClip, AnimatorController`.
+  Skeleton, AnimationClip, AnimatorController, Sprite`.
   `Asset` is the base class (`GetHandle()`, `GetAssetType()`, `MP_ASSET_TYPE(Type)`); `Prefab`
   (in Scene) derives from it. Assets are CPU data only, immutable once handed out (a re-import
   replaces the object; materials and memory assets may be edited and then bumped with
@@ -381,7 +391,9 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   `Builtin/<Name>`: primitive meshes (Cube 1, Sphere 2, Plane 3, Quad 4, Cylinder 5, Capsule 6,
   Cone 7, Torus 8), `DefaultMaterial` 16, `White` 32 / `Black` 33 / `FlatNormal` 34 textures, fonts
   `Inter` 64 and `JetBrainsMono` 65, skies `DefaultSky` 96 (`kloppenheim_06_puresky_2k.hdr`),
-  `StudioSmall` 97, `VeniceSunset` 98.
+  `StudioSmall` 97, `VeniceSunset` 98, generated sprite images `RoundedRectTexture` 40, `CircleTexture`
+  41, `CheckmarkTexture` 42 and the sprites `Square` 48 (white, 1 pixel per unit), `RoundedRect` 49
+  (9-slice border 16), `Circle` 50, `Checkmark` 51.
 - **Importers** (`Asset/Importers`, CPU only, no global state, unit-testable): `AssetImporter`
   (name, version, type, extensions, settings schema, `UpdateSubAssets`, `Import(ImportContext&)`)
   registered in `AssetImporterRegistry` by type and extension — other modules register importers
@@ -389,7 +401,9 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   are schema-driven (`ImportSettingInfo`: bool, int, float, choice, string, string list, asset map),
   normalized with warnings and written in schema order. Engine importers: textures (stb_image: PNG,
   JPEG, TGA, BMP; 8/16-bit; colour → `RGBA8_SRGB` or linear `RGBA16_FLOAT`, data → UNORM; `MaxSize`
-  box downsampling; mipmaps are generated by the renderer), HDR environment maps (RGBA16F, clamped to
+  box downsampling; mipmaps are generated by the renderer; `SpriteMode` `Single` or `Grid` adds `Sprite`
+  sub-assets — region, pivot, 9-slice border, pixels per unit — keyed `Sprite` or `Sprite<i>`, see
+  `Design/UI.md` §4.2), HDR environment maps (RGBA16F, clamped to
   the half range), glTF 2.0 / GLB (cgltf; all triangle primitives → submeshes, strips/fans
   converted, sparse and normalized/quantized accessors, MikkTSpace tangents when absent,
   metallic-roughness materials with emissive strength, texture transform, alpha modes and
@@ -466,6 +480,20 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   8. Overlays: screen-space text (SDF font atlas), debug lines (`Debug.DrawLine`), and in the
      editor: infinite grid, selection outline, light/camera/audio icons, collider wireframes,
      camera frustums.
+
+  `Renderer2D` (one per SceneRenderer, `Renderer/Renderer2D.h`, design `Design/UI.md` §9) draws
+  `SpriteRenderer`s after the transparent pass into the HDR target (depth tested, not written), sorted
+  by sorting layer, order in layer, view depth (back to front), texture and hierarchy order, as
+  instanced quads in one structured buffer with one draw call per run of a texture
+  (`SceneRendererStats::Renderer2D`). It also draws the canvases (§4.18) after the screen text, in sort
+  order, laid out at `SceneRendererOptions::UIScreenSize` (the size the UI hit-tests at; 0: the viewport's):
+  `SceneRendererOptions::UI` = `Screen` (stretched over the viewport: the Game view at its size in every
+  mode, so outside Play too; the runtime at its window's screen coordinates, which a HiDPI back buffer only
+  magnifies), `World` (centred on the origin at 0.01 units per pixel, depth tested: the Scene view) or
+  `None`. Images and texts become quads of one `UI.hlsl` pipeline (SDF text and radial fills by
+  per-instance flags, masks by per-instance clip rectangles), batch-ordered by Unity's overlap-depth
+  algorithm (up to 1024 commands per canvas) so a menu of one sprite sheet and one font draws in two or
+  three batches. Without a camera nothing of the world is drawn, but the screen canvases still are.
 
   As built (design: [`Design/SceneRenderer.md`](Design/SceneRenderer.md)):
   - `Renderer::Init(device)` (called by `Engine::Initialize` after the device, and by the GPU test
@@ -1057,6 +1085,57 @@ Design: [`Design/Animation.md`](Design/Animation.md). Recipe: the `animation` sk
   `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `ResetTrigger`, `GetCurrentState`, `GetNextState`,
   `IsInTransition`, `GetNormalizedTime`, `HasState`, `GetBone`, `Attach`, `GetDeltaPosition`,
   `GetDeltaRotation`. Edit mode does not run Animators (the editor previews poses, §4.14).
+
+### 4.18 UI (`Melaphyre/UI`)
+
+Design: [`Design/UI.md`](Design/UI.md); recipe: the `game-ui` skill; sample: `Projects/UIDemo`. The
+module depends on Scene, Asset and Core only: the renderer draws what it resolves.
+
+- **Spaces**: screen and canvas space have their origin at the top-left with +y down (like
+  `Input.mousePosition`); anchors and pivots (0, 0) are top-left. A canvas lays its elements out in
+  canvas units = screen pixels / scale factor (`RectLayout::ComputeScaleFactor`: constant, or scaled
+  from the reference resolution by matching width/height logarithmically, expanding or shrinking).
+- `RectLayout` (pure maths): Unity's RectTransform resolution, offsets, anchor/pivot changes that keep
+  the rect, 2D affines (`UIAffine`: rotation and scale about the pivot, inherited), layout groups
+  (`ArrangeLinear`, `ArrangeGrid`).
+- `UILayout::Resolve(scene, screenSize)`: the active root canvases sorted by sort order then hierarchy,
+  each subtree walked parents first (inactive entities and children without a RectTransform end a
+  subtree), layout groups placing their children, masks intersecting clip rectangles. A pure function of
+  the scene and the size, so every renderer, the event system and the editor agree.
+- `UIGeometry` (image quads: simple, preserve aspect at the pivot, 9-sliced at one canvas unit per sprite
+  pixel at 100 pixels per unit, linear and radial fills) and `UIDrawList` (commands in paint order and
+  `ComputeBatchOrder`; selectables are tinted by the event system while playing, by their resting colour
+  otherwise).
+- `UIEventSystem` (device-independent, unit-tested with synthetic `UIInputFrame`s): hit testing (top
+  canvas first, reverse paint order, inside masks and rotated rects; images with `RaycastTarget`,
+  selectables, scroll rects), hover and press bubbling to the nearest selectable, clicks, a 10-pixel drag
+  threshold (a drag of a scroll view under a button cancels its click), slider dragging in the handle's
+  area, wheel scrolling, inertia and clamping, keyboard/gamepad navigation (arrows, D-pad, left stick;
+  0.5 s repeat delay then 0.1 s; explicit neighbours or Unity's automatic search inside the focused
+  element's canvas; nothing focused: the first move or submit focuses the top canvas's `FirstSelected`,
+  else its first selectable), submit (click, toggle flip) and cancel, value tracking (one `ValueChanged`
+  per change by any path, `WithoutNotify` setters) and colour transitions over `FadeDuration`.
+- `UISystem` (`ISceneSystem` "UI", order −200: before scripts; not in Simulate) reads `Input` (unscaled
+  time, so pause menus at time scale 0 work), resolves the layout at `UISystem::GetScreenSize()` (Engine
+  wires `ScriptEngine::GetScreenSize`: the window in screen coordinates; the editor its Game view's size,
+  in edit mode too), dispatches `UIEvent`s to `IUIEventHandler`s (a handler removed during a delivery
+  never makes another miss the event) and advances transitions in `OnPostUpdate`. While the host's cursor
+  is locked (`UISystem::IsPointerLocked`, Engine wires `Screen.cursorLockMode == "Locked"`) the pointer
+  hovers and presses nothing; keys and gamepads still navigate. `GetCurrentLayout()` answers component
+  methods from one layout until a scene notification, the event system or `InvalidateLayout` changes
+  it. `UIFactory` builds the standard elements (Canvas, Panel, Image, Text, Button, Toggle, Slider,
+  ScrollView) from built-in sprites.
+- Hardening: `RectLayout::Sanitize` clamps anchors and pivots to ±`MaxAnchor` and positions, sizes,
+  spacings and scales to ±`MaxCoordinate`; an element whose rect or transform still overflows is left out
+  of the layout with its subtree, so nothing infinite reaches the GPU, `GetScreenRect` or `ui.layout`.
+- Scripting: `ScriptUIBridge` (Scripting module, an `IUIEventHandler` the `ScriptSystem` installs while
+  the scene runs with a UI system) sends each event to the element's behaviours as `On<Event>(value)`
+  (`OnCancel` also to the ancestors), then to the `UI.AddListener` listeners, which are removed when they
+  raise an error or their entity is destroyed. The `UI` namespace (`UIBindings.cpp`) covers focus, hover
+  and the factories; `RegisterUIMethods` adds component methods (`RectTransform.GetScreenRect`,
+  `ContainsScreenPoint`, `Canvas.GetScaleFactor`, `GetSize`, the `WithoutNotify` setters, `ScrollRect`
+  positions) that Lua, C# and remote control reach through reflection. `Screen.fullScreen` is a
+  `ScriptEngine` host service: the runtime switches its window, the editor and headless runs record it.
 
 ## 5. File formats
 

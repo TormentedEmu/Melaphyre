@@ -12,6 +12,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ✅ |
 | 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows and Linux verified; macOS written but unverified (no Mac available) |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ✅ Prismfall built through the AI-control tools alone; all ten gaps fixed |
+| 7. Game UI | Sprites and a batched 2D renderer · canvases, rect layout, layout groups, images, text, buttons, toggles, sliders, scroll views · event system with keyboard and gamepad navigation · Lua API · editor (Inspector, ui.* commands, Scene view) · UIDemo sample | ✅ on `feature/ui` |
 
 ## Log
 
@@ -165,6 +166,48 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   editor's `animation.*` commands, Inspector sections, edit-mode preview and bone gizmos.
   `Projects/AnimationDemo` (Quaternius' Universal Animation Library, CC0): a third-person character
   with crossfades, root motion, a jump, a sword in its hand and a self-test in the sample games suite.
+
+- 2026-12-06 — 2D sprites (`feature/ui`, Docs/Design/UI.md): `Sprite` assets as texture sub-assets
+  (`SpriteMode` Single or Grid sheets with pixels per unit, pivot and 9-slice border), generated built-in
+  sprites (`Builtin/Square`, `RoundedRect`, `Circle`, `Checkmark`), the `SpriteRenderer` component (tint,
+  flips, simple or sliced, sorting layer and order) and `Renderer2D`, which draws sprites after the
+  transparent pass sorted by layer, order and depth and batched by texture: 10,000 sprites of four textures
+  take four draw calls and 7 ms per whole frame in Release (92 ms when every sprite needs its own draw).
+
+- 2026-12-06 — Canvases and rect layout (`feature/ui`): the UI module (`Melaphyre/UI`) with `Canvas`
+  (reference resolution, constant or scaled with the screen by width/height matching, sort order),
+  `RectTransform` (anchors, pivot, position, size, rotation, scale; y down), `Image` (sprite, texture or
+  solid; simple, sliced, filled linear and radial), `RectMask`, horizontal/vertical/grid layout groups
+  with `LayoutElement` sizes, and UI text: a `TextRenderer` with a `RectTransform` lays out in its rect with
+  horizontal and vertical alignment and word wrap (`TextLayout::MaxWidth`). `Renderer2D` draws canvases in
+  one batch-ordered pass; the Game view lays them out at its resolution in edit mode too, which fixes the
+  review's "screen UI only lines up while a script runs" for UI built on canvases.
+
+- 2026-12-06 — UI elements and events (`feature/ui`): `Button`, `Toggle`, `Slider` (driven fill and
+  handle) and `ScrollRect` with shared selectable settings (state colours with fades, explicit or automatic
+  navigation), the device-independent `UIEventSystem` (hit testing in canvas space, hover, press, click,
+  drag threshold, slider drags, wheel scrolling with inertia, keyboard and gamepad focus navigation with
+  repeat, submit, cancel, value tracking) and the `UISystem` scene system that feeds it from `Input` on
+  unscaled time and hands events to handlers; `UIFactory` builds standard elements from built-in sprites.
+
+- 2026-12-06 — UI scripting (`feature/ui`): behaviours receive their element's events (`OnClick`,
+  `OnValueChanged(value)`, `OnSelect`, `OnCancel` bubbling to ancestors, ...), the `UI` namespace (focus,
+  hover, `IsPointerOverUI`, `AddListener`/`RemoveListener`, factories for the standard elements), UI
+  component methods through reflection (screen rectangles, canvas scale and size, `WithoutNotify` setters,
+  scroll positions) and `Screen.fullScreen`; Lua tests, C++ reflection tests and FeatureTest coverage.
+
+- 2026-12-06 — UI in the editor (`feature/ui`): the Inspector's RectTransform card (Unity's anchor preset
+  grid with Shift/Alt, position and size or edge distances per axis, anchors and pivot that keep the
+  rect), `ui.create`, `ui.setAnchors`, `ui.setRect` and `ui.layout`, an `entity.create` Sprite preset,
+  "2D Object" and "UI" create menus, and the Scene view drawing canvases at the Game view's resolution
+  with their outlines and a 2D mode; command, model and UI harness tests.
+
+- 2026-12-06 — UI sample (`feature/ui`): `Projects/UIDemo`, built with the editor's commands: a main
+  menu (Play, Settings, Quit) and settings (master volume slider, fullscreen toggle, kept with `Prefs`)
+  navigable with the keyboard and gamepads, a HUD with images and a health bar, a pause menu on unscaled
+  time, a sprite world and a tiny 2D sprite scene; its self-test (30 checks, layout included) runs in
+  `Scripts/test.py` "Sample games" and CTest; screenshots at 1280 x 720, 3840 x 2160 and 4:3. The
+  standard elements' focus colour is now clearly brighter than their resting colour (gamepad players).
 
 ## Known gaps
 
@@ -324,5 +367,30 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Build identity: without git (or outside a git checkout) every build is `<version>+unknown` and an
   export can only match the runtime by version (it warns); files ignored by `.gitignore` inside the engine
   folders do not count towards the changes digest.
+- 2D sprites: unlit only (no lit or normal-mapped sprites), no sprite animation (flipbooks are scripts
+  changing `sprite`), no packing sprite atlas (sheets are cut on a grid; arbitrary rectangles per sprite are
+  not supported), no tiled draw mode; sprites draw after transparent meshes instead of being sorted with
+  them by depth; the 2D renderer samples sprite textures clamped, point or linear by their `Filter` (their
+  wrap and anisotropy settings are ignored).
+- UI: canvases are screen-space only (no world-space canvases); nested canvases are plain elements (no
+  own sort order); layout groups size children from their own size or `LayoutElement` (no content-driven
+  sizes such as text's preferred size, no `ContentSizeFitter` or aspect fitter); text has no overflow
+  modes (ellipsis, truncate), best fit, rich text or text input; masks clip to rectangles (the bounding box
+  of a rotated mask), not to sprite shapes; a scene without a camera draws only its screen canvases (no
+  screen-space `TextRenderer`s); canvases with more than 1024 draw commands keep their paint order (more
+  draw calls) instead of being batch-ordered.
+- UI events: no toggle groups, dropdowns or input fields; a slider jumps to the pointer (no grab offset on
+  its handle); a scroll rect's content must be a direct child of its viewport and is not driven by a layout
+  group; scroll views clamp (no elastic movement) and do not scroll to reveal the focused element; one
+  pointer (no multi-touch); the pointer counts only after the mouse moved or clicked; arrows along a
+  focused slider always change its value.
+- UI editing: Scene view clicks do not pick sprites or UI elements (the GPU ID buffer has only meshes and
+  icons; select them in the Hierarchy), and there is no rect tool (handles that move and size UI elements
+  in the Scene view): the Inspector and `ui.setRect` do that.
+- UI scripting: C# plugins reach the UI components' fields and methods through `ComponentProxy` only (no
+  managed `UI` class: focus, listeners and the factories are Lua-only); listeners belong to their element,
+  not to the behaviour that added them (a listener whose closure uses a destroyed entity fails once and is
+  removed); `Screen.fullScreen` switches between a window and borderless fullscreen (no exclusive
+  fullscreen or resolution changes).
 - Remote control: project files outside `Assets/` are listed, read, written and deleted, but `asset.info`,
   `asset.rename`, `asset.move` and `asset.duplicate` stay asset-only.

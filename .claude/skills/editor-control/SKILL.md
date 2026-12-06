@@ -75,7 +75,7 @@ live. The same commands are reachable four ways:
 ```jsonc
 // An entity from a preset with component values (presets: Empty, Cube, Sphere, Capsule, Cylinder,
 // Plane, Quad, Cone, Torus, Camera, DirectionalLight, PointLight, SpotLight, SkyLight, AudioSource,
-// AudioListener, TextScreen, TextWorld, PostProcess)
+// AudioListener, TextScreen, TextWorld, PostProcess, Sprite)
 entity.create {"name": "Crate", "preset": "Cube", "position": [0, 5, 0], "components": {"Rigidbody": {"Mass": 2}}}
 component.set {"entities": ["Crate"], "component": "BoxCollider", "values": {"Restitution": 0.6}}
 component.setField {"entities": ["Crate"], "component": "Transform", "field": "Translation/1", "value": 3}
@@ -87,6 +87,16 @@ prefab.create {"entity": "Crate", "path": "Assets/Prefabs/Crate.prefab"}
 prefab.instantiate {"prefab": "Assets/Prefabs/Crate.prefab", "position": [2, 5, 0]}
 project.setSettings {"settings": {"Player": {"Width": 800, "Height": 600}, "Tags": ["Untagged", "Enemy"]}}
 hdri.apply {"id": "kloofendal_48d_partly_cloudy_puresky"}   // Poly Haven sky (downloads with curl)
+```
+
+Game UI (canvases; the `game-ui` skill has the recipes):
+
+```jsonc
+ui.create {"kind": "Button", "text": "Play", "name": "Play Button"}        // into the first canvas (made when missing)
+ui.create {"kind": "Slider", "parent": "/Canvas/Settings", "minValue": 0, "maxValue": 1, "value": 0.8}
+ui.setAnchors {"entities": ["Health Bar"], "preset": "TopLeft", "setPivot": true, "setPosition": true}
+ui.setRect {"entities": ["Play Button"], "y": 120, "width": 400, "height": 80}  // left/top/right/bottom for stretched axes
+ui.layout {"width": 3840, "height": 2160}                 // every element's screen rect at a resolution
 ```
 
 Scripts (see the `write-lua-scripts` skill for the language side):

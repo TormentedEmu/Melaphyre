@@ -131,6 +131,15 @@ namespace Melaphyre {
 		// Records the state and forwards it to the handler (when it changed).
 		static void RequestCursorState(const CursorState& state);
 
+		// Screen.fullScreen: whether the game's window covers the screen. The handler switches the window;
+		// without one (the editor's Game view, headless runs) requests are only recorded. Hosts with a
+		// window report its actual state with SetFullscreenState (at start-up and when it changes).
+		static void SetFullscreenHandler(std::function<void(bool fullscreen)> handler);
+		static bool IsFullscreen();
+		// Records the request and forwards it to the handler (when it changed).
+		static void RequestFullscreen(bool fullscreen);
+		static void SetFullscreenState(bool fullscreen);
+
 		// Scene.Load: the handler receives a validated request (a Scene asset) from inside a script
 		// call and switches scenes after the current frame (never from inside the call: the running
 		// scene is still updating). The last request of a frame wins. Its error is raised in the
@@ -144,8 +153,9 @@ namespace Melaphyre {
 		static void SetTargetFrameRate(int32_t framesPerSecond);
 		static int32_t GetTargetFrameRate();
 
-		// Back to the defaults (cursor visible and free, through the handler; no frame-rate cap). For
-		// hosts when Play stops: these requests deliberately survive Scene.Load, like Unity's.
+		// Back to the defaults (cursor visible and free, through the handler; no frame-rate cap; the
+		// fullscreen record windowed, leaving the window as it is). For hosts when Play stops: these
+		// requests deliberately survive Scene.Load, like Unity's.
 		static void ResetHostRequests();
 
 		// Prefs: persistent key/value store of the active project. The file defaults to

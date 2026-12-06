@@ -279,8 +279,8 @@ namespace Melaphyre {
 		SceneViewOptions options = current;
 		const float pad = 6.0f * ImGui::GetStyle().FontScaleDpi;
 		const float height = ImGui::GetFrameHeight();
-		// The combo, seven buttons and their spacing.
-		const float width = 110.0f * ImGui::GetStyle().FontScaleDpi + 7.0f * (height + 2.0f) + 6.0f;
+		// The combo, nine buttons and their spacing.
+		const float width = 110.0f * ImGui::GetStyle().FontScaleDpi + 9.0f * (height + 2.0f) + 6.0f;
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 		drawList->AddRectFilled(ImVec2(origin.x + pad - 3.0f, origin.y + pad - 3.0f), ImVec2(origin.x + pad + width, origin.y + pad + height + 3.0f), Theme::ToU32(Theme::PanelToolbarBg, 0.92f), 5.0f);
 		ImGui::SetCursorScreenPos(ImVec2(origin.x + pad, origin.y + pad));
@@ -314,6 +314,10 @@ namespace Melaphyre {
 			options.CameraFrustums = selectionGizmos;
 			options.LightGizmos = selectionGizmos;
 		}
+		ImGui::SameLine();
+		StripToggle("ui", Icons::Layout, options.UI, "UI canvases at the Game view's resolution");
+		ImGui::SameLine();
+		StripToggle("mode2D", Icons::Sprite, options.Mode2D, "2D: look down -Z orthographically; dragging pans");
 		ImGui::SameLine();
 		if (Widgets::IconButton("camera", Icons::Sliders, false, "Scene camera settings"))
 			ImGui::OpenPopup("SceneCameraSettings");
@@ -371,7 +375,12 @@ namespace Melaphyre {
 			if (GetUI().GetPreferences().ZoomToCursor)
 				input.Cursor = glm::vec2(io.MousePos.x - origin.x, io.MousePos.y - origin.y) * glm::vec2(io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
 		}
-		if (m_CameraCaptured)
+		if (m_CameraCaptured && GetUI().GetViewports()->GetSceneViewOptions().Mode2D)
+		{
+			// 2D: every drag pans; the wheel zooms the orthographic view.
+			input.Pan = rightDown || middleDown || leftDown;
+		}
+		else if (m_CameraCaptured)
 		{
 			input.Look = rightDown && !io.KeyAlt;
 			input.Dolly = rightDown && io.KeyAlt;
@@ -595,7 +604,9 @@ namespace Melaphyre {
 
 	void SceneViewPanel::DrawOrientationGizmo(const ImVec2& origin, const ImVec2& size)
 	{
-		if (!GetUI().GetViewports()->GetSceneViewOptions().Gizmos)
+		// The 2D mode keeps its angle: there is nothing to turn to.
+		const SceneViewOptions& options = GetUI().GetViewports()->GetSceneViewOptions();
+		if (!options.Gizmos || options.Mode2D)
 			return;
 		EditorCamera& camera = GetUI().GetViewports()->GetCamera();
 		const float scale = ImGui::GetStyle().FontScaleDpi;

@@ -21,6 +21,9 @@ layer.*
 - **Gameplay**: entity-component scenes, skeletal animation (glTF skins and clips, animator state
   machines, root motion, GPU skinning), Jolt physics, miniaudio 3D audio, Lua behaviours with
   coroutines, tweens and Inspector properties, C# plugins.
+- **Game UI and 2D**: canvases that scale with the screen, anchors and layout groups, images, text,
+  buttons, toggles, sliders and scroll views with mouse, keyboard and gamepad navigation, and batched
+  sprites from sprite sheets.
 - **Built to be driven**: more than 100 editor commands, reachable over JSON-RPC, the `melaphyre`
   CLI, an MCP server for AI agents and headless batch files.
 - **Tested**: over 700 test cases (unit, integration, GPU with Vulkan validation), an all-features test

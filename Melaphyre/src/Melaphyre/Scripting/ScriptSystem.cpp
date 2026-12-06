@@ -16,6 +16,8 @@
 #include "Melaphyre/Scripting/ScriptPhysicsBridge.h"
 #include "Melaphyre/Scripting/TweenRunner.h"
 #include "Melaphyre/Scripting/ScriptPrefs.h"
+#include "Melaphyre/Scripting/ScriptUIBridge.h"
+#include "Melaphyre/UI/UISystem.h"
 
 namespace Melaphyre {
 
@@ -95,6 +97,12 @@ namespace Melaphyre {
 			m_PhysicsBridge = CreateScope<ScriptPhysicsBridge>(*this);
 			physics->AddContactHandler(*m_PhysicsBridge);
 		}
+		// UI events reach the behaviours and listeners through the scene's UI system (it starts first).
+		if (UISystem* ui = UISystem::Get(m_Scene))
+		{
+			m_UIBridge = CreateScope<ScriptUIBridge>(*this);
+			ui->AddEventHandler(*m_UIBridge);
+		}
 		m_Time = ScriptTime();
 		m_Time.FixedDeltaTime = m_Scene.GetFixedTimestep();
 		m_Time.FrameCount = m_Scene.GetFrameCount();
@@ -124,6 +132,13 @@ namespace Melaphyre {
 				physics->RemoveContactHandler(*m_PhysicsBridge);
 			m_PhysicsBridge.reset();
 		}
+		// No UI events from here on; the bridge itself stays until the Lua state is gone, because OnDestroy
+		// may still remove its listeners.
+		if (m_UIBridge)
+		{
+			if (UISystem* ui = UISystem::Get(m_Scene))
+				ui->RemoveEventHandler(*m_UIBridge);
+		}
 
 		try
 		{
@@ -137,6 +152,7 @@ namespace Melaphyre {
 			HandlePanic(panic);
 		}
 		ShutdownContext();
+		m_UIBridge.reset();
 		// After the last script ran (OnDestroy may still use its materials).
 		m_Materials.RemoveAll();
 
@@ -240,6 +256,8 @@ namespace Melaphyre {
 		{
 			HandlePanic(panic);
 		}
+		if (m_UIBridge)
+			m_UIBridge->OnEntityDestroyed(entity.GetHandle());
 
 		// Remember the name in the entity's userdata for "destroyed entity" errors.
 		if (m_Context)
@@ -347,6 +365,8 @@ namespace Melaphyre {
 		m_EntityInstances.clear();
 		m_TimedDestroys.clear();
 		m_InstanceIdsRef = LUA_NOREF;
+		if (m_UIBridge)
+			m_UIBridge->RemoveAllListeners();
 		m_Context.reset();
 	}
 

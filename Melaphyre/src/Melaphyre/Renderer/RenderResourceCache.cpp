@@ -441,6 +441,7 @@ namespace Melaphyre {
 			else
 				entry.Texture = m_Context.GetFlatNormalTexture();
 			entry.Sampler = m_Context.GetLinearWrapSampler();
+			entry.PointFilter = true;
 			return true;
 		}
 
@@ -497,6 +498,7 @@ namespace Melaphyre {
 		if (!entry.Texture)
 			return false;
 		entry.Sampler = m_Context.GetMaterialSampler(specification);
+		entry.PointFilter = specification.Filter == TextureFilter::Point;
 
 		nvrhi::ICommandList* commandList = GetUploadList();
 		if (!commandList)
@@ -671,6 +673,14 @@ namespace Melaphyre {
 	}
 
 	// --- Fonts -----------------------------------------------------------------------------------------
+
+	GpuTextureView RenderResourceCache::GetTextureView(AssetHandle handle)
+	{
+		const TextureEntry* entry = GetTexture(handle);
+		if (!entry)
+			return {};
+		return { entry->Texture.Get(), entry->PointFilter, entry->Generation };
+	}
 
 	const GpuFont* RenderResourceCache::GetFont(AssetHandle handle)
 	{

@@ -1,5 +1,5 @@
 -- Rendering: the main camera and screen conversions, and the fields of every rendering component
--- (Camera, Light, SkyLight, PostProcess, MeshRenderer, TextRenderer). The renderer draws whatever these
+-- (Camera, Light, SkyLight, PostProcess, MeshRenderer, TextRenderer, SpriteRenderer). The renderer draws whatever these
 -- tests leave in the scene for a frame (headless runs render offscreen when a GPU exists).
 local T = require("Scripts.FeatureTest.Harness")
 local describe, it, expect, afterEach = T.describe, T.it, T.expect, T.afterEach
@@ -169,6 +169,32 @@ describe("Rendering components", function()
 		expect(text.anchor):toBe("BottomRight")
 		expect(text.offset):toEqual(Vec2(-10, -10))
 		expect(text.alignment):toBe("Right")
+		Coroutine.WaitForFrames(1)
+	end)
+
+	it("SpriteRenderer reads and writes every field and draws sheet sprites", function()
+		local authored = Scene.FindEntityByName("Sprite"):GetComponent("SpriteRenderer")
+		expect(authored.sprite.path):toBe("Assets/Textures/Sprites.png#Sprite0")
+		expect(authored.sprite.type):toBe("Sprite")
+		local sprite = Make("Spare Sprite"):AddComponent("SpriteRenderer")
+		sprite.sprite = Assets.Find("Assets/Textures/Sprites.png#Sprite:Sprites_1")
+		sprite.color = Color(1, 0.5, 0.25, 0.75)
+		sprite.flipX = true
+		sprite.flipY = true
+		sprite.drawMode = "Sliced"
+		sprite.size = Vec2(2, 1)
+		sprite.sortingLayer = 3
+		sprite.orderInLayer = -2
+		expect(sprite.sprite.path):toBe("Assets/Textures/Sprites.png#Sprite1")
+		expect(sprite.color):toBeNear(Color(1, 0.5, 0.25, 0.75), 1e-6)
+		expect(sprite.flipX):toBe(true)
+		expect(sprite.flipY):toBe(true)
+		expect(sprite.drawMode):toBe("Sliced")
+		expect(sprite.size):toEqual(Vec2(2, 1))
+		expect(sprite.sortingLayer):toBe(3)
+		expect(sprite.orderInLayer):toBe(-2)
+		sprite.sprite = Assets.Find("Builtin/RoundedRect")
+		expect(sprite.sprite.path):toBe("Builtin/RoundedRect")
 		Coroutine.WaitForFrames(1)
 	end)
 end)

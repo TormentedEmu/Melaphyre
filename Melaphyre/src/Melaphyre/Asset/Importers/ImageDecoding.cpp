@@ -55,6 +55,26 @@ namespace Melaphyre {
 			return info;
 		}
 
+		// The header of an image the texture importer accepts (PNG, JPEG, TGA, BMP).
+		Result<stbi_info_res> ReadTextureInfo(std::span<const uint8_t> bytes)
+		{
+			Result<stbi_info_res> info = ReadInfo(bytes);
+			if (info.IsError())
+				return info;
+			switch (info->type)
+			{
+				case STBI_type_png:
+				case STBI_type_jpeg:
+				case STBI_type_tga:
+				case STBI_type_bmp: break;
+				case STBI_type_hdr: return Error("HDR images are imported as environment maps (.hdr), not as textures");
+				default: return Error("{} images are not supported (use PNG, JPEG, TGA or BMP)", ImageTypeName(info->type));
+			}
+			if (info->is_iphone_png)
+				return Error("Apple-optimized (CgBI) PNG files are not supported; re-export the image");
+			return info;
+		}
+
 		bool IsColorChannel(size_t index)
 		{
 			return index % 4 != 3;
@@ -143,23 +163,19 @@ namespace Melaphyre {
 		return s_Schema;
 	}
 
-	Result<DecodedImage> ImageDecoding::Decode(std::span<const uint8_t> bytes)
+	Result<std::pair<uint32_t, uint32_t>> ImageDecoding::ReadSize(std::span<const uint8_t> bytes)
 	{
-		Result<stbi_info_res> info = ReadInfo(bytes);
+		Result<stbi_info_res> info = ReadTextureInfo(bytes);
 		if (info.IsError())
 			return Error(info.GetError());
+		return std::pair<uint32_t, uint32_t>(static_cast<uint32_t>(info->x), static_cast<uint32_t>(info->y));
+	}
 
-		switch (info->type)
-		{
-			case STBI_type_png:
-			case STBI_type_jpeg:
-			case STBI_type_tga:
-			case STBI_type_bmp: break;
-			case STBI_type_hdr: return Error("HDR images are imported as environment maps (.hdr), not as textures");
-			default: return Error("{} images are not supported (use PNG, JPEG, TGA or BMP)", ImageTypeName(info->type));
-		}
-		if (info->is_iphone_png)
-			return Error("Apple-optimized (CgBI) PNG files are not supported; re-export the image");
+	Result<DecodedImage> ImageDecoding::Decode(std::span<const uint8_t> bytes)
+	{
+		Result<stbi_info_res> info = ReadTextureInfo(bytes);
+		if (info.IsError())
+			return Error(info.GetError());
 
 		DecodedImage image;
 		int width = 0;

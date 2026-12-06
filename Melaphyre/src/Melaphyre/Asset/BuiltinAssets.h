@@ -40,6 +40,14 @@ namespace Melaphyre {
 		static constexpr AssetHandle White = 32;
 		static constexpr AssetHandle Black = 33;
 		static constexpr AssetHandle FlatNormal = 34;
+		// Generated sprite images (white with anti-aliased alpha) and the sprites cut from them.
+		static constexpr AssetHandle RoundedRectTexture = 40;
+		static constexpr AssetHandle CircleTexture = 41;
+		static constexpr AssetHandle CheckmarkTexture = 42;
+		static constexpr AssetHandle Square = 48;      // White at 1 pixel per unit: a 1 x 1 unit square
+		static constexpr AssetHandle RoundedRect = 49; // 64 x 64, corner radius 16, 9-slice border 16
+		static constexpr AssetHandle Circle = 50;      // 64 x 64 disc
+		static constexpr AssetHandle Checkmark = 51;   // 64 x 64 tick
 		static constexpr AssetHandle Inter = 64;
 		static constexpr AssetHandle JetBrainsMono = 65;
 		static constexpr AssetHandle DefaultSky = 96;

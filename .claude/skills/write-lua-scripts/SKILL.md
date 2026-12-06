@@ -205,6 +205,56 @@ Tween.Value(0, score, 1.5, function(v) label.text = tostring(math.floor(v)) end,
 - Tweens run after `OnUpdate` and the coroutines; a tween whose target is destroyed stops with a
   warning. `Tween.StopAll(target)` compares targets with `==`.
 
+## Menus and HUDs (game UI)
+
+Build menus and HUDs on a canvas (`Docs/ScriptingAPI.md` "Game UI", the `game-ui` skill), not with
+screen-space `TextRenderer`s: canvases scale with the resolution, and buttons, toggles and sliders
+come with mouse, keyboard and gamepad input.
+
+```lua
+-- On the pause canvas (always active); `panel` is the menu inside it, hidden until opened. Listeners
+-- bring the buttons' events here; Cancel bubbles up from the focused element.
+local PauseMenu = {}
+PauseMenu.Properties = { panel = { type = "Entity" }, resume = { type = "Entity" }, volume = { type = "Entity" } }
+
+function PauseMenu:OnStart()
+	UI.AddListener(self.resume, "Click", function() self:Close() end)
+	self.volume:GetComponent("Slider"):SetValueWithoutNotify(Audio.masterVolume)
+	UI.AddListener(self.volume, "ValueChanged", function(_, value) Audio.masterVolume = value end)
+	self:Close()
+end
+
+function PauseMenu:OnUpdate()
+	-- UI events run before OnUpdate: an Escape that OnCancel handled this frame is done.
+	if not Input.GetKeyDown(Key.Escape) or self.closedFrame == Time.frameCount then
+		return
+	end
+	if self.panel.active then
+		self:Close()                                  -- nothing had the focus to receive Cancel
+	else
+		self.panel.active = true
+		Time.timeScale = 0                            -- the UI keeps running on unscaled time
+		UI.focused = self.resume                      -- gamepad and keyboard start here
+	end
+end
+
+function PauseMenu:Close()
+	self.panel.active = false
+	self.closedFrame = Time.frameCount
+	Time.timeScale = 1
+end
+
+function PauseMenu:OnCancel()                       -- Escape or gamepad B on any element inside
+	self:Close()
+end
+
+return PauseMenu
+```
+
+- A button's own script can implement `OnClick()`, a slider's or toggle's `OnValueChanged(value)`.
+- Health bars: an `Image` with `type = "Filled"`; set `fillAmount` (0 to 1) each frame.
+- Ignore gameplay clicks over the UI: `if Input.GetMouseButtonDown(0) and not UI.IsPointerOverUI() then`.
+
 ## Pitfalls
 
 - Vectors are copies: `self.transform.position.x = 1` does nothing; assign the whole vector.
@@ -216,6 +266,8 @@ Tween.Value(0, score, 1.5, function(v) label.text = tostring(math.floor(v)) end,
   `renderer:GetMaterialInstance()` or a material from `Assets.CreateMaterial(...)` instead.
 - Screen coordinates are pixels from the **top-left** (like `Input.mousePosition`), not Unity's
   bottom-left. `Camera.main` is the camera's Entity; its settings are `:GetComponent("Camera")`.
+- UI elements are laid out by their `RectTransform` on a canvas; a script moving `transform.position`
+  of a UI element changes nothing on screen (`rect.anchoredPosition` does).
 - Screen text (`TextRenderer`, `Docs/ScriptingAPI.md` "Screen text"): `anchor` is the screen point and
   the block's own point that meet (also the pivot); `offset` is screen pixels, +x right and +y down
   for every anchor (from `"BottomRight"`, `Vec2(-20, -20)` is 20 px inward; `Vec2(20, 20)` is off the

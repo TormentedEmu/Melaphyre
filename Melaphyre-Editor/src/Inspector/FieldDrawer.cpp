@@ -180,6 +180,7 @@ namespace Melaphyre {
 				case AssetType::Skeleton: return Icons::Skeleton;
 				case AssetType::AnimationClip: return Icons::AnimationClip;
 				case AssetType::AnimatorController: return Icons::AnimatorController;
+				case AssetType::Sprite: return Icons::Sprite;
 				case AssetType::None: return Icons::File;
 			}
 			return Icons::File;

@@ -1,6 +1,6 @@
 ---
 name: make-a-game
-description: Build a complete game (Tetris, Breakout, a dodger, a platformer, ...) with Melaphyre using only the editor's tools - project setup, scenes, materials, prefabs, Lua gameplay scripts, UI text, settings, deterministic play-testing with injected input and logs, and iteration. Use when asked to make or extend a game.
+description: Build a complete game (Tetris, Breakout, a dodger, a platformer, ...) with Melaphyre using only the editor's tools - project setup, scenes, materials, prefabs, sprites, Lua gameplay scripts, HUDs and menus on canvases, settings, deterministic play-testing with injected input and logs, and iteration. Use when asked to make or extend a game.
 ---
 
 # Make a game
@@ -50,6 +50,23 @@ prefab.create {"entity": "Hazard", "path": "Assets/Prefabs/Hazard.prefab", "repl
 entity.destroy {"entities": ["Hazard"]}                            // spawned at run time instead
 entity.create {"name": "Score", "preset": "TextScreen", "components": {"TextRenderer": {"Text": "Score: 0", "FontSize": 40, "Offset": [24, 24]}}}
 ```
+
+HUDs and menus belong on a **canvas** (the `game-ui` skill): it scales with the resolution, anchors keep
+elements in corners or centred at every aspect ratio, and buttons, toggles and sliders work with the
+mouse, the keyboard and gamepads. A screen text (`TextScreen`) is enough for a single score line.
+
+```jsonc
+ui.create {"kind": "Canvas", "name": "HUD"}
+ui.create {"kind": "Text", "parent": "HUD", "name": "Score", "text": "0"}
+ui.setAnchors {"entities": ["Score"], "preset": "TopRight", "setPivot": true, "setPosition": true}
+ui.setRect {"entities": ["Score"], "x": -32, "y": 24, "width": 300, "height": 80}
+ui.create {"kind": "Button", "parent": "Menu", "name": "Play Button", "text": "Play"}  // menus: panels of buttons
+```
+
+2D games use sprites: `asset.setImportSettings {"asset": "Assets/Textures/Sheet.png", "settings":
+{"SpriteMode": "Grid", "PixelsPerUnit": 64, "GridCellWidth": 64, "GridCellHeight": 64}}`, then
+`entity.create {"preset": "Sprite", "components": {"SpriteRenderer": {"Sprite": "Assets/Textures/Sheet.png#Sprite0"}}}`
+under an orthographic camera.
 
 Models, textures and sounds made elsewhere: `asset.import {"source": "C:/art/ship.glb", "folder": "Assets/Models"}`,
 then `prefab.instantiate {"prefab": "Assets/Models/ship.glb"}`. Skies: `hdri.search {"query": "sunset"}`
@@ -174,10 +191,11 @@ play.stop
 
 Lights and sky (`hdri.apply`, `component.set` on `Light`), post-processing (`PostProcess` fields),
 audio (`asset.import` a sound, `entity.create {"preset": "AudioSource", "components": {"AudioSource": {"Clip": "Assets/Audio/hit.wav"}}}`),
-UI text (`TextRenderer`: `Anchor`, `Offset`, `FontSize`, `Color`), juice in scripts (scale pulses,
-coroutines). Keep `log.read {"levels": ["warn", "error"]}` empty.
+the HUD and menus (canvases, the `game-ui` skill: check them with `ui.layout` and screenshots at
+1280 x 720, 3840 x 2160 and a 4:3 size), juice in scripts (scale pulses, coroutines). Keep
+`log.read {"levels": ["warn", "error"]}` empty.
 
-Screen text placement (`Docs/ScriptingAPI.md`, "Screen text"): the text is one block. `Anchor` puts
+Screen text placement (`TextScreen`, without a canvas; `Docs/ScriptingAPI.md`, "Screen text"): the text is one block. `Anchor` puts
 the same point of the screen and of the block together (it is also the block's pivot), then `Offset`
 moves it by screen pixels, **+x right, +y down, whatever the anchor**; `Alignment` only aligns lines
 inside the block. A 20 px margin in each corner:

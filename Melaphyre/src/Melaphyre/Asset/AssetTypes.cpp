@@ -21,6 +21,7 @@ namespace Melaphyre {
 			{ AssetType::Skeleton, "Skeleton" },
 			{ AssetType::AnimationClip, "AnimationClip" },
 			{ AssetType::AnimatorController, "AnimatorController" },
+			{ AssetType::Sprite, "Sprite" },
 		};
 
 	}

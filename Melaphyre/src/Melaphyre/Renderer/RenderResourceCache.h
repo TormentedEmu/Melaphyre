@@ -89,6 +89,14 @@ namespace Melaphyre {
 		uint64_t Version = 0;
 	};
 
+	// A texture's GPU image for 2D drawing (sprites, UI images), which picks its own clamped samplers.
+	struct GpuTextureView
+	{
+		nvrhi::ITexture* Texture = nullptr;
+		bool PointFilter = false; // the texture's Filter import setting is Point
+		uint64_t Generation = 0;  // unique per build (binding sets compare it, not the address)
+	};
+
 	// What scene extraction needs from the GPU cache; RenderScene tests implement it without a GPU.
 	class IRenderResourceProvider
 	{
@@ -130,6 +138,8 @@ namespace Melaphyre {
 		const GpuEnvironment* GetEnvironment(AssetHandle handle);
 		// 0 = the built-in Inter font; a missing font falls back to Inter (reported once).
 		const GpuFont* GetFont(AssetHandle handle);
+		// A missing or failed texture (reported once) has a null Texture: 2D drawing uses white instead.
+		GpuTextureView GetTextureView(AssetHandle handle);
 
 		// Executes the recorded uploads, if any. False when the submission failed.
 		bool Flush();
@@ -148,6 +158,7 @@ namespace Melaphyre {
 			nvrhi::ISampler* Sampler = nullptr;
 			uint64_t Generation = 0;
 			uint64_t Version = 0;
+			bool PointFilter = false;
 		};
 
 		template<typename T>

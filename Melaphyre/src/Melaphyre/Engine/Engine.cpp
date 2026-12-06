@@ -26,6 +26,8 @@
 #include "Melaphyre/Scripting/AssetScriptProvider.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
+#include "Melaphyre/UI/UIMethods.h"
+#include "Melaphyre/UI/UISystem.h"
 
 namespace Melaphyre {
 
@@ -112,6 +114,19 @@ namespace Melaphyre {
 			return {};
 		}
 
+		// The UI lays canvases out at the size scripts see (the window, or the editor's Game view).
+		glm::uvec2 GetGameScreenSize()
+		{
+			const ScriptScreenSize size = ScriptEngine::GetScreenSize();
+			return glm::uvec2(size.Width, size.Height);
+		}
+
+		// Mouse look (Screen.cursorLockMode = "Locked") hides the pointer from the UI.
+		bool IsGamePointerLocked()
+		{
+			return ScriptEngine::GetCursorState().LockMode == CursorLockMode::Locked;
+		}
+
 		std::string_view GetGraphicsMode()
 		{
 			if (!s_GraphicsDevice)
@@ -152,6 +167,7 @@ namespace Melaphyre {
 		s_Specification = specification;
 		RegisterAllComponents();
 		RegisterPhysicsMethods();
+		RegisterUIMethods();
 		AssetImporterRegistry::RegisterBuiltinImporters();
 		// Importers of asset types owned by other modules (before the project's assets are scanned).
 		AssetImporterRegistry::Register(CreateScope<AudioClipImporter>());
@@ -187,6 +203,10 @@ namespace Melaphyre {
 			else
 				MP_CORE_ERROR("Physics is unavailable: scenes run without physics");
 		}
+
+		UISystem::Register();
+		UISystem::SetScreenSizeProvider(GetGameScreenSize);
+		UISystem::SetPointerLockedProvider(IsGamePointerLocked);
 
 		if (specification.Scripting)
 		{
@@ -226,6 +246,9 @@ namespace Melaphyre {
 		s_ScriptAssets.reset();
 		ScriptEngine::Shutdown();
 
+		UISystem::SetScreenSizeProvider(nullptr);
+		UISystem::SetPointerLockedProvider(nullptr);
+		UISystem::Unregister();
 		AnimationSystem::Unregister();
 
 		PhysicsSystem::UnregisterSceneSystem();

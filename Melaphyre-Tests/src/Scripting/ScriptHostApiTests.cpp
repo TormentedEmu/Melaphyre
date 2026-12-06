@@ -265,6 +265,39 @@ TEST_SUITE("Scripting")
 		CHECK_FALSE(ScriptEngine::GetCursorState().Visible);
 	}
 
+	TEST_CASE("Scripting: fullscreen requests reach the host handler once per change")
+	{
+		ScriptingFixture fixture;
+		fixture.Start();
+		std::vector<bool> requests;
+		auto record = [&requests](bool fullscreen) { requests.push_back(fullscreen); };
+		ScriptEngine::SetFullscreenHandler(record);
+		CHECK(fixture.Run("return Screen.fullScreen") == "false");
+		fixture.Run("Screen.fullScreen = true Screen.fullScreen = true");
+		REQUIRE(requests.size() == 1);
+		CHECK(requests[0]);
+		CHECK(fixture.Run("return Screen.fullScreen") == "true");
+
+		// The host reports what its window is; a request for that state changes nothing.
+		ScriptEngine::SetFullscreenState(false);
+		CHECK(fixture.Run("return Screen.fullScreen") == "false");
+		fixture.Run("Screen.fullScreen = false");
+		CHECK(requests.size() == 1);
+
+		// When Play stops the record goes back to windowed without touching the window.
+		ScriptEngine::RequestFullscreen(true);
+		REQUIRE(requests.size() == 2);
+		ScriptEngine::ResetHostRequests();
+		CHECK_FALSE(ScriptEngine::IsFullscreen());
+		CHECK(requests.size() == 2);
+
+		// Without a handler (the editor, headless runs) requests are only recorded.
+		ScriptEngine::SetFullscreenHandler({});
+		fixture.Run("Screen.fullScreen = true");
+		CHECK(ScriptEngine::IsFullscreen());
+		ScriptEngine::ResetHostRequests();
+	}
+
 	TEST_CASE("Scripting: Scene.Load without a host explains what is missing")
 	{
 		ScriptingFixture fixture;

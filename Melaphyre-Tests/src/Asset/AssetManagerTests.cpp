@@ -11,6 +11,7 @@
 #include "Melaphyre/Asset/Model.h"
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
 #include "Melaphyre/Asset/SceneAsset.h"
+#include "Melaphyre/Asset/Sprite.h"
 #include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Asset/Texture2D.h"
 #include "Melaphyre/Core/FileSystem.h"
@@ -88,7 +89,7 @@ TEST_SUITE("Asset")
 		CHECK_FALSE(project.Exists("Assets/Notes.txt.meta"));
 
 		const std::string textureMeta = project.ReadText("Assets/Textures/Wood.png.meta");
-		CHECK(textureMeta.find("Type: Texture2D\nImporter:\n  Name: Texture\n  Version: 1\nSettings:\n  Usage: Color\n") != std::string::npos);
+		CHECK(textureMeta.find("Type: Texture2D\nImporter:\n  Name: Texture\n  Version: 2\nSettings:\n  Usage: Color\n") != std::string::npos);
 		const std::string modelMeta = project.ReadText("Assets/Models/Coords.gltf.meta");
 		CHECK(modelMeta.find("Key: Mesh0") != std::string::npos);
 		CHECK(modelMeta.find("Key: Texture0") != std::string::npos);
@@ -463,6 +464,29 @@ Entities:
 		ProcessChanges(*manager);
 		CHECK(events.empty());
 		CHECK(*manager->ResolveReference("Assets/Materials/Navy.mat") == *created);
+	}
+
+	TEST_CASE("AssetManager: an asset asked for as another type is reported once, not every time")
+	{
+		// Renderers and the UI resolve their handles every frame: a texture where a sprite belongs logs once.
+		TestProject project;
+		Ref<EditorAssetManager> manager = project.CreateManager();
+		LogCapture log;
+		for (int frame = 0; frame < 5; frame++)
+		{
+			CHECK(manager->GetAsset<Sprite>(BuiltinAssets::White) == nullptr);
+			CHECK(manager->GetAsset<Texture2D>(BuiltinAssets::White) != nullptr);
+		}
+		CHECK(manager->GetAsset<StaticMesh>(BuiltinAssets::White) == nullptr);
+		size_t sprite = 0;
+		size_t mesh = 0;
+		for (const LogEntry& entry : log.GetEntries(LogLevel::Error))
+		{
+			sprite += entry.Message.find("expected a Sprite") != std::string::npos ? 1 : 0;
+			mesh += entry.Message.find("expected a StaticMesh") != std::string::npos ? 1 : 0;
+		}
+		CHECK(sprite == 1);
+		CHECK(mesh == 1);
 	}
 
 	TEST_CASE("RuntimeAssetManager: the exported registry loads the same assets and nothing is written")

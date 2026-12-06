@@ -148,6 +148,8 @@ namespace Melaphyre {
 			m_CommandList->writeBuffer(m_LineBuffer, m_LineSegments.data(), m_LineSegments.size() * sizeof(Interop::LineSegment));
 		if (!m_Glyphs.empty())
 			m_CommandList->writeBuffer(m_GlyphBuffer, m_Glyphs.data(), m_Glyphs.size() * sizeof(Interop::TextGlyph));
+		if (m_Renderer2D)
+			m_Renderer2D->Upload(m_CommandList);
 		if (!m_ExposureInitialized)
 		{
 			const glm::vec4 exposure(0.0f, 1.0f, 0.0f, 0.0f);

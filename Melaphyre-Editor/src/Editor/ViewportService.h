@@ -76,6 +76,8 @@ namespace Melaphyre {
 		bool LightGizmos = true;    // light ranges and cones
 		bool Gizmos = true;         // the transform and orientation gizmos (GUI)
 		bool CameraPreview = true;  // the selected camera's view in a corner (GUI)
+		bool UI = true;             // canvases in the scene at the Game view's resolution, with their bounds
+		bool Mode2D = false;        // orthographic, looking down -Z; dragging pans instead of rotating
 
 		bool operator==(const SceneViewOptions&) const = default;
 	};

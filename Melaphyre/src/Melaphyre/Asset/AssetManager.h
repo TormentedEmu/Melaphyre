@@ -46,6 +46,8 @@ namespace Melaphyre {
 		// The asset, importing it on first use; nullptr for unknown, missing or failed assets.
 		Ref<Asset> GetAsset(AssetHandle handle);
 
+		// nullptr also for an asset of another type, reported once per handle and expected type: renderers
+		// and the UI ask every frame, and a wrong handle in a scene must not flood the log.
 		template<typename T>
 		Ref<T> GetAsset(AssetHandle handle)
 		{
@@ -54,7 +56,8 @@ namespace Melaphyre {
 				return nullptr;
 			if (asset->GetAssetType() != T::GetStaticType())
 			{
-				MP_CORE_ERROR("Asset {} is a {}, expected a {}", handle, AssetTypeToString(asset->GetAssetType()), AssetTypeToString(T::GetStaticType()));
+				if (IsFirstTypeMismatch(handle, T::GetStaticType()))
+					MP_CORE_ERROR("Asset {} is a {}, expected a {}", handle, AssetTypeToString(asset->GetAssetType()), AssetTypeToString(T::GetStaticType()));
 				return nullptr;
 			}
 			return std::static_pointer_cast<T>(asset);
@@ -147,8 +150,13 @@ namespace Melaphyre {
 			AssetState State = AssetState::Unloaded;
 		};
 
+		// True the first time `handle` is asked for as an `expected` it is not (until it is replaced).
+		bool IsFirstTypeMismatch(AssetHandle handle, AssetType expected);
+
 		std::unordered_map<AssetHandle, LoadedAsset> m_Loaded; // project and built-in assets
 		std::unordered_map<AssetHandle, uint64_t> m_Versions;  // survives unloads so versions only grow
+		// GetAsset<T> type mismatches already reported: a bit per expected AssetType.
+		std::unordered_map<AssetHandle, uint64_t> m_ReportedTypeMismatches;
 		std::unordered_map<AssetHandle, Ref<Asset>> m_MemoryAssets;
 		AssetHandleGenerator m_Handles;
 		ImportCache m_ImportCache;

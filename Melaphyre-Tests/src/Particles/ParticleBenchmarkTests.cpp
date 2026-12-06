@@ -119,6 +119,6 @@ TEST_SUITE("GPU")
 		const double total = Milliseconds(Clock::now() - start);
 		CHECK(renderer.GetStats().Particles.Particles == 100000);
 		MESSAGE("Render (extraction, sort, instances, submission) of 100000 particles: " << prepare / Frames << " ms CPU per frame; " << total / Frames
-				<< " ms per frame with the GPU finishing");
+																						 << " ms per frame with the GPU finishing");
 	}
 }

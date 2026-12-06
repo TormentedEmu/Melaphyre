@@ -533,37 +533,36 @@ namespace Melaphyre {
 		const bool playing = GetUI().GetEditor().IsPlaying();
 		const entt::registry& registry = GetUI().GetEditor().GetActiveScene().GetRegistry();
 		ImGui::PushID(info.Name.c_str());
-		// Fields without a group come first, in a table of their own; each group of fields is a collapsible
-		// section (a module), whose GroupToggle field is the checkbox of its header.
-		bool tableOpen = Widgets::BeginProperties("fields");
-		bool groupOpen = true;
-		const std::string* group = nullptr;
-		for (const FieldInfo& field : info.Fields)
-		{
-			if (field.HasFlag(FieldFlags::Hidden) || (field.HasFlag(FieldFlags::RuntimeOnly) && !playing))
-				continue;
+		// Each group of fields is a collapsible section (a module) whose GroupToggle field is the checkbox of its
+		// header; ungrouped fields form plain tables.
+		const auto valuesOf = [&](const FieldInfo& field) {
 			std::vector<Value> values;
 			values.reserve(entities.size());
 			for (const Entity& entity : entities)
 				values.push_back(field.Get(info.GetConst(registry, entity.GetHandle())));
-			if (!field.Group.empty() && (!group || *group != field.Group))
+			return values;
+		};
+		int plainTables = 0;
+		for (const InspectorFieldSection& section : InspectorModel::GetFieldSections(info, playing))
+		{
+			const std::string table = section.Group.empty() ? fmt::format("fields{}", plainTables++) : section.Group;
+			if (!section.Group.empty())
 			{
-				group = &field.Group;
-				if (tableOpen)
-					Widgets::EndProperties();
-				const FieldInfo* toggle = field.Presentation == FieldPresentation::GroupToggle ? &field : nullptr;
-				groupOpen = DrawFieldGroup(info, field.Group, toggle, values, entities, readOnly);
-				tableOpen = groupOpen && Widgets::BeginProperties(field.Group.c_str());
+				const std::vector<Value> toggleValues = section.Toggle ? valuesOf(*section.Toggle) : std::vector<Value>();
+				if (!DrawFieldGroup(info, section.Group, section.Toggle, toggleValues, entities, readOnly))
+					continue;
 			}
-			if (!groupOpen || !tableOpen || (field.Presentation == FieldPresentation::GroupToggle && !field.Group.empty()))
+			if (!Widgets::BeginProperties(table.c_str()))
 				continue;
-			const std::optional<FieldEdit> edit = m_Fields.DrawRow(field, values, readOnly || field.HasFlag(FieldFlags::RuntimeOnly));
-			RecordRect(PathKey({ info.Name, field.Name }), m_Fields.GetLastRowRect());
-			if (edit)
-				SubmitFieldEdit(info, field.Name, entities, *edit);
-		}
-		if (tableOpen)
+			for (const FieldInfo* field : section.Fields)
+			{
+				const std::optional<FieldEdit> edit = m_Fields.DrawRow(*field, valuesOf(*field), readOnly || field->HasFlag(FieldFlags::RuntimeOnly));
+				RecordRect(PathKey({ info.Name, field->Name }), m_Fields.GetLastRowRect());
+				if (edit)
+					SubmitFieldEdit(info, field->Name, entities, *edit);
+			}
 			Widgets::EndProperties();
+		}
 		if (info.Name == "Animator" && entities.size() == 1)
 			m_Animator.DrawAnimator(entities.front());
 		if (info.Name == "ParticleSystem" && entities.size() == 1)

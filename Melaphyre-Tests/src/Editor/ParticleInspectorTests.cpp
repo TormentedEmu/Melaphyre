@@ -4,10 +4,12 @@
 #include "Editor/EditorUiHarness.h"
 
 #include "Panels/InspectorPanel.h"
+#include "Panels/Models/InspectorModel.h"
 #include "UI/EditorUI.h"
 #include "Viewport/ParticleGizmos.h"
 
 #include "Melaphyre/Particles/ParticleComponents.h"
+#include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Renderer/DebugDraw.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -140,5 +142,43 @@ TEST_SUITE("Editor")
 		}
 		particles.ShapeRadius = std::numeric_limits<float>::quiet_NaN();
 		CHECK(lines(ParticleShape::Sphere).GetLineCount() == 96);
+	}
+
+	TEST_CASE("Editor: the Inspector model splits a card into sections, ungrouped fields after a group too")
+	{
+		ComponentInfo info;
+		const auto add = [&info](std::string name, std::string group, FieldPresentation presentation = FieldPresentation::Default, uint32_t flags = 0) {
+			FieldInfo& field = info.Fields.emplace_back();
+			field.Name = std::move(name);
+			field.Group = std::move(group);
+			field.Presentation = presentation;
+			field.Flags = flags;
+		};
+		add("A", "");
+		add("Toggle", "Module", FieldPresentation::GroupToggle);
+		add("B", "Module");
+		add("Secret", "Module", FieldPresentation::Default, static_cast<uint32_t>(FieldFlags::Hidden));
+		add("C", "");
+		add("Live", "", FieldPresentation::Default, static_cast<uint32_t>(FieldFlags::RuntimeOnly));
+
+		const std::vector<InspectorFieldSection> sections = InspectorModel::GetFieldSections(info, false);
+		REQUIRE(sections.size() == 3);
+		CHECK(sections[0].Group.empty());
+		REQUIRE(sections[0].Fields.size() == 1);
+		CHECK(sections[0].Fields[0]->Name == "A");
+		CHECK(sections[1].Group == "Module");
+		REQUIRE(sections[1].Toggle);
+		CHECK(sections[1].Toggle->Name == "Toggle");
+		REQUIRE(sections[1].Fields.size() == 1);
+		CHECK(sections[1].Fields[0]->Name == "B");
+		// The ungrouped field after the module is not drawn inside it.
+		CHECK(sections[2].Group.empty());
+		REQUIRE(sections[2].Fields.size() == 1);
+		CHECK(sections[2].Fields[0]->Name == "C");
+
+		const std::vector<InspectorFieldSection> playing = InspectorModel::GetFieldSections(info, true);
+		REQUIRE(playing.size() == 3);
+		REQUIRE(playing[2].Fields.size() == 2);
+		CHECK(playing[2].Fields[1]->Name == "Live");
 	}
 }

@@ -1,6 +1,7 @@
 #include "InspectorModel.h"
 
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Reflection/Reflection.h"
 
 #include <algorithm>
 #include <cctype>
@@ -219,6 +220,24 @@ namespace Melaphyre {
 			key = Hash::FNV1a64(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&value), sizeof(value)), key);
 		}
 		return key;
+	}
+
+	std::vector<InspectorFieldSection> InspectorModel::GetFieldSections(const ComponentInfo& info, bool playing)
+	{
+		std::vector<InspectorFieldSection> sections;
+		for (const FieldInfo& field : info.Fields)
+		{
+			if (field.HasFlag(FieldFlags::Hidden) || (field.HasFlag(FieldFlags::RuntimeOnly) && !playing))
+				continue;
+			if (sections.empty() || sections.back().Group != field.Group)
+				sections.push_back({ field.Group, nullptr, {} });
+			InspectorFieldSection& section = sections.back();
+			if (!field.Group.empty() && field.Presentation == FieldPresentation::GroupToggle && !section.Toggle)
+				section.Toggle = &field;
+			else
+				section.Fields.push_back(&field);
+		}
+		return sections;
 	}
 
 }

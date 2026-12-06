@@ -60,7 +60,7 @@ namespace Melaphyre::ParticleMath {
 		uint32_t Hash(int64_t x, int64_t y, int64_t z)
 		{
 			// A 64-bit mix of the lattice coordinates (SplitMix64's finalizer).
-			uint64_t h = static_cast<uint64_t>(x) * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(y) * 0xC2B2AE3D27D4EB4Full ^ static_cast<uint64_t>(z) * 0x165667B19E3779F9ull;
+			uint64_t h = (static_cast<uint64_t>(x) * 0x9E3779B97F4A7C15ull) ^ (static_cast<uint64_t>(y) * 0xC2B2AE3D27D4EB4Full) ^ (static_cast<uint64_t>(z) * 0x165667B19E3779F9ull);
 			h ^= h >> 30u;
 			h *= 0xBF58476D1CE4E5B9ull;
 			h ^= h >> 27u;

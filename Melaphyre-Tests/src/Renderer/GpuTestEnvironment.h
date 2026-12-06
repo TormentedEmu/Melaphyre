@@ -8,6 +8,7 @@
 #include <nvrhi/nvrhi.h>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,7 +31,7 @@ namespace Melaphyre::Tests {
 		NotProbed = 0, // the run cannot include GPU tests, so no device was created
 		Available,
 		Skipped,       // no Vulkan loader, driver or suitable device: GPU tests are excluded
-		Failed         // a broken setup (for example a missing validation layer): GPU tests fail
+		Failed         // a broken setup (for example a GPU without the validation layer): GPU tests fail
 	};
 
 	// Whether a run with these doctest arguments (argv without the program name) may include the GPU
@@ -40,6 +41,12 @@ namespace Melaphyre::Tests {
 	// Errors that mean "this machine has no usable GPU" (the GPU suite is skipped), as opposed to a
 	// misconfiguration (it fails). MP_GPU_TESTS=require turns skipping into failure.
 	bool IsGpuUnavailableError(GraphicsDeviceError error);
+	// What a failed creation of the shared device means for the GPU suite. `withoutValidation` is the
+	// result of a second attempt without the validation layer (GraphicsDeviceError::None: a device was
+	// created), made when the first failed for want of the layer: the layer is checked before the
+	// driver, so a machine with neither reported only the layer. No usable GPU either way skips
+	// (unless `required`); a GPU without the layer is a broken setup and fails.
+	GpuAvailability ClassifyDeviceFailure(GraphicsDeviceError error, std::optional<GraphicsDeviceError> withoutValidation, bool required);
 
 	// One headless GraphicsDevice shared by every GPU test of the process (the Vulkan dispatcher
 	// allows one device), with the validation layer required, synchronization validation on and

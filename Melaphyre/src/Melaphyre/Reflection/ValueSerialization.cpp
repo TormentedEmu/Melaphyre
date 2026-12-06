@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Math/Math.h"
 
+#include <fast_float/fast_float.h>
 #include <nlohmann/json.hpp>
 #include <yaml-cpp/yaml.h>
 
@@ -38,13 +39,21 @@ namespace Melaphyre {
 			return true;
 		}
 
+		// Floating-point text by the std::from_chars rules (no leading '+' or spaces, no hexadecimal, never
+		// the user's locale), all of it or nothing. Through fast_float: Apple's libc++ has no floating-point
+		// std::from_chars before macOS 26, and the engine targets macOS 13.
+		bool ParseWholeDouble(std::string_view text, double& value)
+		{
+			const auto [end, error] = fast_float::from_chars(text.data(), text.data() + text.size(), value);
+			return error == std::errc() && end == text.data() + text.size();
+		}
+
 		bool IsFloatText(std::string_view text)
 		{
 			if (text == ".nan" || text == ".NaN" || text == ".inf" || text == "-.inf" || text == "+.inf" || text == ".Inf" || text == "-.Inf")
 				return true;
 			double value = 0.0;
-			const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-			return error == std::errc() && end == text.data() + text.size();
+			return ParseWholeDouble(text, value);
 		}
 
 		// Text that a YAML reader would not take as a string when written unquoted.
@@ -117,8 +126,7 @@ namespace Melaphyre {
 			if (text == "-.inf" || text == "-.Inf")
 				return -std::numeric_limits<double>::infinity();
 			double value = 0.0;
-			const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-			if (error != std::errc() || end != text.data() + text.size())
+			if (!ParseWholeDouble(text, value))
 				return Error("expected a number, got '{}'", text);
 			return value;
 		}

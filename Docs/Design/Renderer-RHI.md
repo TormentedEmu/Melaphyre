@@ -1670,7 +1670,9 @@ Compiler pitfalls:
   (`Melaphyre-Tests --test-suite=gpu`) with `SKIP_REGULAR_EXPRESSION "\\[gpu\\] SKIPPED"`.
   Policy by `GraphicsDeviceError`: `LoaderNotFound`, `NoVulkanDriver`, `NoSuitableDevice` → skipped;
   everything else, notably `ValidationLayerMissing`, → **failure** (a misconfigured machine must not
-  silently lose validation). `MP_GPU_TESTS=require` turns "skipped" into a failure (machines that must
+  silently lose validation). The layer is checked before the driver, so on `ValidationLayerMissing`
+  the environment tries once more without validation: no usable GPU then either → skipped (GitHub's
+  Windows runners: a loader, no driver, no layer); a device → failure (`ClassifyDeviceFailure`). `MP_GPU_TESTS=require` turns "skipped" into a failure (machines that must
   have a GPU).
 - Per test case, a scope object records the validation counters at start; at the end it calls
   `WaitIdle()` + `CollectGarbage()` and `CHECK`s that no message was added, printing

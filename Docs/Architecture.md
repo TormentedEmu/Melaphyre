@@ -1290,7 +1290,9 @@ surface shaders are compiled by the Renderer module's importer, which `Engine::I
 - `SurfaceShader` assets (`.hlsl` under `Assets/`): `SurfaceShaderSource` parses `#pragma property`
   declarations and refuses `#include`; the asset holds the properties, diagnostics (file and line) and one
   SPIR-V program per `SurfaceProgram` (forward Lit × alpha mode × diffuse model, forward Unlit × alpha
-  mode, masked prepass with and without pick IDs, masked shadow). A shader with errors still imports.
+  mode, and per shading model the masked prepass with and without pick IDs and the masked shadow). A
+  shader with errors still imports. Directives that read files (`#include` in every spelling,
+  `__has_include`) are refused.
 - `SurfaceShaderImporter` + `ShaderCompiler`: dxc (MP_DXC, the Vulkan SDK, the build's dxc, PATH) compiles
   the engine's scene shaders with `MP_CUSTOM_SURFACE=1` and the generated `UserSurface.hlsl` (property
   declarations and the user's code under `#line`), against engine sources embedded in the binary

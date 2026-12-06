@@ -74,7 +74,7 @@ Material:
     Progress: 0.25
 ```
 
-Values are stored untyped (`MaterialParameter { std::string Name; Value Value; }`): a number is a
+Values are stored untyped (`MaterialParameter { std::string Name; Value Data; }`): a number is a
 `Float`, a sequence of two to four numbers a `Vec2`/`Vec3`/`Vec4`, a tagged handle or a text reference an
 `Asset`. The shader's declaration gives the meaning when the material is used: a `color` property reads
 a `Vec4`/`Color4` as sRGB (alpha linear) like every engine colour, a `float3` takes the first three
@@ -123,9 +123,16 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
   function is reported by the compiler at the declaration's line.
 - The file defines `void Surface(SurfaceInput input, inout SurfaceOutput output)`; the properties are
   globals inside it (`Progress`, `NoiseMap`).
-- `#include` (in any spelling the preprocessor accepts, `# include` too) is refused: the file is the
-  whole shader, and an included file would be neither in the cache key nor watched for hot reload.
-  Directives inside `/* */` comments are ignored.
+- Directives that read other files are refused in every spelling the preprocessor accepts: the parser
+  looks at the source as the preprocessor does (backslash-newline splices joined, comments replaced by
+  spaces, string and character literals respected) and refuses a logical line whose first token is `#`
+  or the digraph `%:` followed by `include`, `include_next`, `import` or `embed`, and `__has_include` or
+  `__has_include_next` anywhere (they probe whether files exist). The file is the whole shader: an
+  included file would be neither in the cache key nor watched for hot reload. Directives inside
+  comments are not directives.
+- Coverage comes from `output.Alpha` with AlphaMode `Mask` (or `Blend`), never from `discard` or
+  `clip()`: the depth prepass runs the surface only for masked materials, so an opaque material that
+  discards leaves holes of background colour where the prepass kept its depth.
 - The engine's own include files are available: `ColorSpace.hlsli`, `Noise.hlsli`, `Common.hlsli`.
 
 `SurfaceInput` (read-only): `WorldPosition`, `Normal` (the world vertex normal, flipped towards the
@@ -142,8 +149,10 @@ normals and `bool GetMainLight(out float3 direction, out float3 color)` (the fir
 the direction towards it and its linear colour times its intensity, for toon ramps in Unlit materials;
 false and no light when there is none, and in the depth and shadow passes).
 
-Macros tell the code where it runs: `MP_SHADING_MODEL` (`MP_SHADING_MODEL_LIT` or `_UNLIT`) and
-`MP_SURFACE_PASS` (`MP_SURFACE_PASS_FORWARD`, `_DEPTH`, `_SHADOW`).
+Macros tell the code where it runs: `MP_SHADING_MODEL` (`MP_SHADING_MODEL_LIT` or `_UNLIT`, the same in
+every pass: the masked depth and shadow programs are compiled per shading model, so a surface that
+branches on it cuts the same coverage everywhere) and `MP_SURFACE_PASS` (`MP_SURFACE_PASS_FORWARD`,
+`_DEPTH`, `_SHADOW`).
 
 ## 3. Shader pipeline
 
@@ -191,36 +200,50 @@ world-shadow-view-projection matrix (128 bytes), so shadow-pass surfaces have wo
 
 ### 4.1 Programs
 
-One shader compiles to twelve pixel programs (`SurfaceProgram`): forward Lit × {opaque, mask, blend} ×
-{Lambert, Burley} (6), forward Unlit × {opaque, mask, blend} (3), prepass masked with and without pick
-IDs (2), shadow masked (1). All are compiled because the material, not the shader, chooses the shading
+One shader compiles to fifteen pixel programs (`SurfaceProgram`): forward Lit × {opaque, mask, blend} ×
+{Lambert, Burley} (6), forward Unlit × {opaque, mask, blend} (3), and per shading model the masked
+prepass with and without pick IDs and the masked shadow (6). All are compiled because the material, not the shader, chooses the shading
 model and alpha mode, and a renderer setting chooses the diffuse model; compiling on first use would put
 dxc on the rendering path.
 
 ### 4.2 Where and when
 
 - **Import time, in the editor process** (`SurfaceShaderImporter`): parse (§2.3), generate the wrapper,
-  run dxc once per program in parallel (`ShaderCompiler`, `Renderer/ShaderCompiler.h`, through
-  `Process::Run` with a timeout), read the SPIR-V, validate it like embedded shaders
-  (`ShaderLibrary::ValidateTable`'s checks), store the cache.
+  run dxc once per program, several at a time (`ShaderCompiler`, `Renderer/ShaderCompiler.h`, through
+  `Process::Run`), check each output's size before reading it and validate the SPIR-V
+  (`ShaderCompiler::ValidatePixelProgram`: the header with a version up to 1.6 and an id bound, whole
+  instructions, exactly one `Fragment` entry point named `main`, descriptor sets 0 to 2 only), store
+  the cache.
+- **Bounds**: one 60-second deadline covers the whole shader (every run gets what is left of it), and
+  after a run times out the remaining ones are not started (they compile the same code), so a shader that
+  hangs dxc costs one minute, not twelve; dxc's messages are kept up to 1 MiB per run; on Windows each run
+  is limited to 4 GiB of committed memory (a job object limit, which does not count reserved address
+  space). Other systems have no memory limit: rlimits cannot be set for a `posix_spawn` child, and
+  `RLIMIT_AS` counts the address space LLVM reserves, so a limit tight enough to matter breaks dxc.
 - **The wrapper** is written to `Library/ShaderCache/Build/<handle>.<process id>/UserSurface.hlsl` (a
   folder per process, removed after compiling, so an editor and a game player can compile at once): the generated
   parameter declarations (each preceded by `#line <declaration line> "<asset path>"`), then
-  `#line 1 "<asset path>"` and the user's code with the `#pragma property` lines blanked, so every dxc
-  message names the user's file and line. dxc compiles the engine template
+  `#line 1 "<asset path>"` and the user's code with the directive lines blanked, so every dxc
+  message names the user's file and line. The asset path appears only inside `#line`, quoted, with
+  control characters dropped (a file name with a newline cannot start a directive). dxc compiles the engine template
   (`Scene/ForwardPBR.hlsl`, ...) with `-I` the build folder and the engine sources.
 - **The engine sources** are embedded in the binary (`GetEngineShaderSources()`, generated by
   `mp_add_shader_sources`) and written once per engine version to
-  `Library/ShaderCache/Engine/<hash>/` (staged and renamed; a finished folder is never replaced), so the
-  editor needs nothing next to its executable and the sources always match the engine that renders the
-  result.
+  `Library/ShaderCache/Engine/<hash>/`, so the editor needs nothing next to its executable and the
+  sources always match the engine that renders the result. The folder is compared with the embedded bytes
+  before every compile. It appears only complete (written under a process's own name, then renamed); a
+  finished folder is never replaced or deleted in place: one that does not match is renamed aside
+  (`<hash>.trash.<process>.<n>`) and deleted only then, and when that is not possible (a process is using
+  it) this process compiles from its own folder.
 - **Arguments** are the build's (`-spirv -fspv-target-env=vulkan1.3 -HV 2021 -WX -O3`, NVRHI's register
   shifts, entry point `main`): user code compiles under the same warnings-as-errors rules as the engine.
 - **dxc** is found in this order: `MP_DXC` (environment; `none` disables compiling), `$VULKAN_SDK/bin`
   (`Bin` on Windows), the dxc the engine was built with, `dxc` on `PATH`.
 - **The cache** `Library/ShaderCache/<handle>.mpshader` holds a key and the programs. The key is FNV-1a
-  64 over the cache format version, the engine sources' hash, the wrapper text and the program list, so
-  an edit of the shader or an engine update recompiles, and nothing else does. The dxc version is not part
+  64 over the cache format version, the engine sources' hash, dxc's fixed arguments, the program list
+  and the wrapper text, so an edit of the shader, an engine update or a change of compiler flags
+  recompiles, and nothing else does. A cache file above 64 MiB is not read; every program it holds goes
+  through the same validation as a fresh one. The dxc version is not part
   of the key: games read the cache without a compiler, so the key must be computable without one.
 - **Without a compiler** (exported games set `ImportContext::AllowCompilation = false`; machines without
   dxc): a cache with the current key is used; otherwise the shader imports with an error ("no compiled
@@ -290,9 +313,14 @@ is installed, so what was tested in the editor is what ships.
 
 ## 9. Errors, security and limits
 
-- User HLSL runs on the GPU only; the CPU only parses the `#pragma property` lines (a bounded line
-  parser) and passes the file to dxc, a separate process with a 60-second timeout per program whose
-  output is size-checked and validated before NVRHI sees it.
+- User HLSL runs on the GPU only; the CPU only parses the directives (a bounded parser) and passes the
+  file to dxc, a separate process within one 60-second deadline per shader whose output is size-checked
+  and validated before NVRHI sees it.
+- Trust: a project's `Library/ShaderCache` (compiled programs and the extracted engine sources) is
+  trusted like the project's own code: opening a project already builds and runs its C# plugins and Lua
+  scripts. The checks on cached programs and on the extracted sources guard against corruption (an
+  interrupted write, a stale engine version) and against driver crashes from malformed SPIR-V, not
+  against a hostile project author.
 - Limits: source files up to 256 KiB, 32 value properties (512 bytes of constants), 4 texture
   properties, names up to 64 characters, at most 64 diagnostics kept. Material files keep at most 64
   parameter values; Lua, C# and commands refuse unknown names, wrong types and values outside the range.
@@ -307,7 +335,8 @@ is installed, so what was tested in the editor is what ships.
   with lines: bad names, duplicates, limits, `#include`, a missing `Surface`), parameter layout, the
   wrapper's `#line` mapping, the cache key; material serialization (version 1 and 2, parameters of every
   shape, malformed entries); parameter resolution against declarations (coercion, clamping, defaults).
-- Compiler (needs dxc, which every build has): a shader imports with twelve programs; a syntax error
+- Compiler (needs dxc, which every build has; without it these tests say so and return): a shader
+  imports with fifteen programs; a syntax error
   reports the file and line and the shader still imports with diagnostics; the cache is reused (no dxc
   run the second time) and refreshed after an edit; `AllowCompilation = false` uses the cache and fails
   without one; hot reload through the watcher bumps the version and changes the programs.

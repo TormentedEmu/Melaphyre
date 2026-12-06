@@ -676,7 +676,7 @@ changes.
   `GpuSurfaceShader` of a deleted `.hlsl` (the asset version survives removal, so the version check passed)
   and drew with freed programs. A cache that hands out pointers to its own entries revalidates them against
   the live map (`RenderResourceCache::IsMaterialCurrent`), not only against asset versions.
-- **dxc reports one error once per program**: a shader compiles to 12 programs, so every message comes 12
+- **dxc reports one error once per program**: a shader compiles to 15 programs, so every message comes 15
   times; diagnostics are deduplicated, and a run whose lines were all duplicates must not fall back to "no
   location found" (raw text). dxc on Windows ends lines with `\r\n`.
 - **Headless runs draw nothing, so they import no shaders**: a broken surface shader only fails a test run

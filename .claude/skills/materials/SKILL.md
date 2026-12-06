@@ -17,7 +17,8 @@ Design: `Docs/Design/Materials.md`. Contract: `Docs/Architecture.md` §4.21. Exa
   SurfaceOutput output)`. The engine fills `output` from the material first; the function changes what it
   wants. It runs in every pass that needs it: colour (both models, every alpha mode), and for `Mask`
   (and `Blend` shadows) the depth prepass, picking and the shadow maps, so cut-outs cast cut-out shadows.
-- The editor compiles it with dxc at import (12 programs, about a second) and caches the result in
+- The editor compiles it with dxc at import (15 programs, about a second, within one 60-second
+  deadline) and caches the result in
   `Library/ShaderCache/<handle>.mpshader`; saving the file recompiles it and every material updates. Exported
   games ship the cache and never compile.
 
@@ -45,7 +46,10 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
   `_SHADOW`), `MP_SHADING_MODEL` (`_LIT`, `_UNLIT`).
 - Never `discard`/`clip` for coverage: write `Alpha` and use `Mask`, or the depth prepass keeps the pixel and
   the background shows through as a hole of clear colour.
-- No `#include` (refused); write helpers in the file (engine helpers such as `InterleavedGradientNoise` and
+- `MP_SHADING_MODEL` has the same value in every pass (the masked depth and shadow programs exist per
+  shading model), so alpha may depend on it.
+- No `#include` in any spelling (`# include`, `%:include`, splices, `include_next`, `import`, `embed`)
+  and no `__has_include`; write helpers in the file (engine helpers such as `InterleavedGradientNoise` and
   `SrgbToLinear` are in scope). Property names start with an upper-case letter. Limits: 32 value
   properties, 4 textures, 256 KiB.
 

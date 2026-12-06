@@ -18,6 +18,7 @@ python Scripts/build.py --reconfigure              # re-run CMake (after editing
 python Scripts/build.py --cmake-arg=-DMP_ENABLE_PROFILING=ON  # "=" is required: the value starts with "-"
 python Scripts/build.py --clean                    # delete build/<preset> first (full rebuild, minutes)
 python Scripts/build.py --asan                     # AddressSanitizer build in build/<preset>-asan
+python Scripts/build.py --keep-going               # build past errors: every compile error in one run (Ninja -k 0)
 ```
 
 - Output: `build/<preset>/bin/<Config>/` (`windows-msvc` on Windows; `linux-gcc` on Linux, or
@@ -145,6 +146,34 @@ python Scripts/format.py --check      # what test.py runs
 python Scripts/format.py --fix        # rewrite files in place
 python Scripts/format.py --changed    # only files changed versus main (plus untracked)
 ```
+
+clang-format 19 or newer is required (`.clang-format` uses `KeepEmptyLines`); the sources are formatted
+with 22.1.3 (`pip install clang-format==22.1.3`, the version CI pins). Other versions may wrap a few
+constructs differently.
+
+## Continuous integration
+
+`.github/workflows/` runs the same scripts on GitHub Actions; `Docs/CI.md` has the triggers, pins and
+costs.
+
+| Workflow | When | Command |
+|----------|------|---------|
+| `linux.yml` (GCC Debug) | every push to `main`, every pull request (not documentation-only ones) | `build.py` with ccache and `CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`, then `test.py --no-build` with `MP_GPU_TESTS=require` (GPU suites on lavapipe) |
+| `windows.yml` (MSVC Debug) | by hand, weekly | `build.py`, then `test.py --no-build --no-format` (GPU suites skip: no device) |
+| `macos.yml` (Apple Clang Debug) | by hand, weekly | `build.py --keep-going`, then `test.py --no-build --no-format`, reported but not failing the job |
+
+```sh
+gh workflow run windows.yml --ref feature/<topic>    # start one by hand (or macos.yml, linux.yml)
+gh run watch                                        # follow it
+gh run view --log-failed                            # the failing steps' output
+```
+
+- A failing run reproduces with the same command locally. Each run's job summary holds the
+  `=== Summary ===` block of `test.py`.
+- dxc is Microsoft's release `v1.9.2609` (Linux, Windows; checksum-pinned, passed as
+  `MP_DXC_EXECUTABLE`) and the LunarG SDK's on macOS; .NET is SDK 10 (`actions/setup-dotnet`).
+- Changing what the build or tests need (packages, tools, flags, suites) means changing the workflows
+  and `Docs/CI.md` in the same commit.
 
 ## Reading failures
 

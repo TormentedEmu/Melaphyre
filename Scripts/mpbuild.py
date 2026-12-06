@@ -133,7 +133,7 @@ def configure(preset: str, reconfigure: bool = False, extra: list[str] | None = 
         fail("CMake configuration failed")
 
 
-def build(preset: str, config: str, targets: list[str] | None = None, jobs: int | None = None, verbose: bool = False, clean_first: bool = False, asan: bool = False) -> None:
+def build(preset: str, config: str, targets: list[str] | None = None, jobs: int | None = None, verbose: bool = False, clean_first: bool = False, asan: bool = False, keep_going: bool = False) -> None:
     environment = build_environment()
     cmake = require_cmake(environment)
     if asan or os.environ.get("MP_BUILD_ROOT"):
@@ -149,5 +149,8 @@ def build(preset: str, config: str, targets: list[str] | None = None, jobs: int 
         command.append("--clean-first")
     if verbose:
         command.append("--verbose")
+    if keep_going:
+        # Every preset generates Ninja files: -k 0 keeps building whatever does not depend on a failure.
+        command += ["--", "-k", "0"]
     if run(command, environment) != 0:
         fail(f"{config} build failed")

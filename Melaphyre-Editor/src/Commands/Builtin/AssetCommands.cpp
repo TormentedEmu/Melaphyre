@@ -10,6 +10,7 @@
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/StringUtils.h"
+#include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Scene/Prefab.h"
@@ -31,54 +32,6 @@ namespace Melaphyre::BuiltinCommands {
 	namespace {
 
 		constexpr uint64_t MaxReadBytes = 32ull * 1024 * 1024;
-
-		bool IsValidUTF8(std::string_view text)
-		{
-			size_t i = 0;
-			while (i < text.size())
-			{
-				const auto byte = static_cast<unsigned char>(text[i]);
-				size_t length = 0;
-				uint32_t codePoint = 0;
-				if (byte < 0x80)
-				{
-					i++;
-					continue;
-				}
-				if ((byte & 0xE0) == 0xC0)
-				{
-					length = 2;
-					codePoint = byte & 0x1F;
-				}
-				else if ((byte & 0xF0) == 0xE0)
-				{
-					length = 3;
-					codePoint = byte & 0x0F;
-				}
-				else if ((byte & 0xF8) == 0xF0)
-				{
-					length = 4;
-					codePoint = byte & 0x07;
-				}
-				else
-					return false;
-				if (i + length > text.size())
-					return false;
-				for (size_t j = 1; j < length; j++)
-				{
-					const auto continuation = static_cast<unsigned char>(text[i + j]);
-					if ((continuation & 0xC0) != 0x80)
-						return false;
-					codePoint = (codePoint << 6) | (continuation & 0x3F);
-				}
-				// Overlong forms, surrogates and values beyond U+10FFFF.
-				const uint32_t minimum[] = { 0, 0, 0x80, 0x800, 0x10000 };
-				if (codePoint < minimum[length] || (codePoint >= 0xD800 && codePoint <= 0xDFFF) || codePoint > 0x10FFFF)
-					return false;
-				i += length;
-			}
-			return true;
-		}
 
 		std::filesystem::path Absolute(CommandContext& context, const std::string& path)
 		{
@@ -826,7 +779,7 @@ namespace Melaphyre::BuiltinCommands {
 							content.resize(lead - 1);
 					}
 				}
-				if (!IsValidUTF8(content))
+				if (!Unicode::IsValidUTF8(content))
 					return CommandError::Make(ErrorCode::InvalidFile, fmt::format("'{}' is not UTF-8 text", target->Path), "Read it with \"encoding\": \"base64\".").WithData("path", target->Path);
 			}
 			return Json{ { "path", target->Path }, { "content", std::move(content) }, { "encoding", encoding }, { "size", size }, { "truncated", size > maxBytes } };

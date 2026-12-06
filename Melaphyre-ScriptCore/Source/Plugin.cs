@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Melaphyre
 {
 	/// <summary>
@@ -43,6 +45,28 @@ namespace Melaphyre
 
 		/// <summary>Called for every fixed step of a playing scene (before physics steps).</summary>
 		public virtual void OnFixedUpdate(float fixedDeltaTime)
+		{
+		}
+
+		/// <summary>
+		/// The playing scene's network: a client joined a server (on a host also peer 0, its own client), or a
+		/// client finished joining (peer 0, the server).
+		/// </summary>
+		public virtual void OnPeerConnected(uint peer)
+		{
+		}
+
+		/// <summary>A connection ended; <paramref name="reason"/> is "Disconnected", "ServerShutdown", "Timeout", ...</summary>
+		public virtual void OnPeerDisconnected(uint peer, string reason)
+		{
+		}
+
+		/// <summary>
+		/// A message arrived: from a client (servers) or from the server (peer 0). <paramref name="target"/> is
+		/// the entity it was sent to (NetworkIdentity messages: on a server, only from the entity's owner), or
+		/// null for a scene-wide message, which any peer may send: check <paramref name="peer"/> before trusting it.
+		/// </summary>
+		public virtual void OnNetworkMessage(uint peer, string name, JsonElement data, Entity? target)
 		{
 		}
 	}

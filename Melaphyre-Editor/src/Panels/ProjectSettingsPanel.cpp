@@ -25,7 +25,7 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Tags and Layers", "Scenes" };
+		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Tags and Layers", "Scenes" };
 
 		std::string LayerLabel(const Json& layers, int index)
 		{
@@ -106,7 +106,8 @@ namespace Melaphyre {
 			case 0: DrawPlayer(settings); break;
 			case 1: DrawPhysics(settings); break;
 			case 2: DrawScripting(settings); break;
-			case 3: DrawTagsAndLayers(settings); break;
+			case 3: DrawNetwork(settings); break;
+			case 4: DrawTagsAndLayers(settings); break;
 			default: DrawScenes(settings); break;
 		}
 		ImGui::EndDisabled();
@@ -156,6 +157,12 @@ namespace Melaphyre {
 				Patch(Json{ { "Player", Json{ { key, value } } } });
 			ImGui::PopID();
 		}
+		int headlessFrameRate = static_cast<int>(JsonUtils::GetInteger(player, "HeadlessFrameRate").value_or(PlayerSettings().HeadlessFrameRate));
+		Widgets::PropertyLabel("Headless Frame Rate", "Frames per second of headless runs (dedicated servers) when no script sets Application.targetFrameRate; 0 = as fast as possible");
+		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+		if (ImGui::InputInt("##headlessFrameRate", &headlessFrameRate, 0, 0))
+			Patch(Json{ { "Player", Json{ { "HeadlessFrameRate", std::clamp(headlessFrameRate, 0, static_cast<int>(MaxFrameRate)) } } } });
+		ImGui::PopItemFlag();
 		Widgets::EndProperties();
 	}
 
@@ -278,6 +285,54 @@ namespace Melaphyre {
 			ImGui::PopItemFlag();
 			ImGui::PopID();
 		}
+		Widgets::EndProperties();
+	}
+
+	void ProjectSettingsPanel::DrawNetwork(const Json& settings)
+	{
+		const Json network = settings.value("Network", Json::object());
+		ImGui::TextDisabled("Defaults of Network.StartServer and Connect, and the limits every session enforces.");
+		if (!Widgets::BeginProperties("network"))
+			return;
+		std::string address = JsonUtils::GetString(network, "BindAddress").value_or(std::string());
+		Widgets::PropertyLabel("Bind Address", "The IPv4 address servers listen on: 127.0.0.1 (the default) = this machine only; 0.0.0.0 = every network, so other machines can join (the firewall may ask)");
+		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+		// project.setSettings checks the address and reports a refusal.
+		if (ImGui::InputText("##bindAddress", &address))
+			Patch(Json{ { "Network", Json{ { "BindAddress", address } } } });
+		ImGui::PopItemFlag();
+		struct Count
+		{
+			const char* Key;
+			const char* Label;
+			const char* Help;
+			int Min;
+			int Max;
+		};
+		const Count counts[] = {
+			{ "Port", "Port", "The UDP port servers listen on (0 = any free port)", 0, 65535 },
+			{ "MaxClients", "Max Clients", "Clients a server accepts", 1, static_cast<int>(NetworkSettings::MaxClientsLimit) },
+			{ "TickRate", "Tick Rate", "Network ticks per second (unscaled time): messages are received and sent on ticks", 1, static_cast<int>(NetworkSettings::MaxTickRate) },
+			{ "SendRate", "Send Rate", "Snapshots per second a server sends (at most the tick rate)", 1, static_cast<int>(NetworkSettings::MaxTickRate) },
+			{ "Timeout", "Timeout (s)", "Seconds without an answer before a connection ends", 1, static_cast<int>(NetworkSettings::MaxTimeout) },
+			{ "MaxMessageSize", "Max Message Size", "Bytes of one encoded message", static_cast<int>(NetworkSettings::MinMessageSize), static_cast<int>(NetworkSettings::MaxMessageSizeLimit) },
+			{ "MaxMessagesPerSecond", "Max Messages/s", "Messages a client may send per second; more disconnects it", 1, static_cast<int>(NetworkSettings::MaxMessagesPerSecondLimit) },
+		};
+		for (const Count& count : counts)
+		{
+			int value = static_cast<int>(JsonUtils::GetInteger(network, count.Key).value_or(count.Min));
+			Widgets::PropertyLabel(count.Label, count.Help);
+			ImGui::PushID(count.Key);
+			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+			if (ImGui::InputInt("##value", &value, 0, 0))
+				Patch(Json{ { "Network", Json{ { count.Key, std::clamp(value, count.Min, count.Max) } } } });
+			ImGui::PopItemFlag();
+			ImGui::PopID();
+		}
+		float delay = static_cast<float>(JsonUtils::GetNumber(network, "InterpolationDelay").value_or(0.1));
+		Widgets::PropertyLabel("Interpolation Delay (s)", "How far behind the server clients show replicated transforms (about three snapshots)");
+		if (ImGui::InputFloat("##interpolationDelay", &delay, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+			Patch(Json{ { "Network", Json{ { "InterpolationDelay", JsonUtils::Number(std::clamp(delay, 0.0f, NetworkSettings::MaxInterpolationDelay)) } } } });
 		Widgets::EndProperties();
 	}
 

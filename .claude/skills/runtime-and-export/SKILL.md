@@ -19,6 +19,10 @@ $B/Melaphyre-Runtime --project ... --headless --frames 120      # verification: 
 $B/Melaphyre-Runtime --project ... --test --headless [--timeout-frames N] [--api-coverage] [--no-plugins]
 $B/Melaphyre-Runtime --demo-scene                     # the renderer's demo scene, no game
 $B/Melaphyre-Runtime --project ... --physics-threads 0      # Jolt workers (0: main thread only, max 64)
+$B/Melaphyre-Runtime --project ... --no-graphics           # dedicated server: no GPU device, no rendering (implies --headless)
+$B/Melaphyre-Runtime --project ... --headless --frame-rate 30   # cap (0: none); default Player.HeadlessFrameRate (60)
+$B/Melaphyre-Runtime --project ... --no-graphics --server [--port 7777]            # dedicated server in every scene
+$B/Melaphyre-Runtime --project ... --no-graphics --connect 127.0.0.1:7777 --quit-on-disconnect   # a headless client
 $B/Melaphyre-Runtime --version                        # build identity, one JSON line
 $B/Melaphyre-Runtime ... --headless --frames 300 --verify-report report.json --log-file game.log
 ```
@@ -33,7 +37,22 @@ $B/Melaphyre-Runtime ... --headless --frames 300 --verify-report report.json --l
 | `--test` | reported failures + engine errors + runtime failures + unused API + 1 if the game never quit; capped at 255 |
 
 - `--test` gives every frame the project's fixed timestep (`ApplicationSpecification::FixedFrameTime`),
-  seeds `math.random` with 1, puts `Prefs` in a temporary file and disables the frame limiter.
+  seeds `math.random` with 1, puts `Prefs` in a temporary file and runs as fast as possible: scripts'
+  `Application.targetFrameRate` and the project's `HeadlessFrameRate` are ignored, only `--frame-rate N`
+  paces it (tests of networked games, which need real time between frames).
+- Frame pacing outside test runs: a script's `Application.targetFrameRate` wins, else `--frame-rate`,
+  else `Player.HeadlessFrameRate` in headless runs (default 60, 0 = none), else none (VSync). Export
+  verification passes `--frame-rate 0`. Physics keeps its `FixedTimestep` at any frame rate (at most 8
+  steps per frame).
+- Network roles (`--server`, `--host`, `--connect ADDRESS[:PORT]`, `--port N`) start in every scene the
+  run starts; a role that cannot start (port in use) ends the run with code 1. `--quit-on-disconnect`
+  ends a client's run when its connection ends (exit 0 when the server closed it). Two processes in a test: reserve a loopback port (`Tests::ReserveLoopbackPort`), run
+  both with `--test --no-graphics --frame-rate 60` on threads (`Process::Run`, doctest checks on the
+  main thread), and prepare the project's `.meta` files with one run first (`RuntimeTests.cpp`, "two
+  processes"). The `networking` skill has the rest.
+- `--no-graphics` (dedicated servers) never creates a GPU device, even when the machine has one: the
+  engine logs `graphics: disabled` (a machine without a GPU logs `off`), the runtime `no graphics`.
+  It cannot be combined with `--demo-scene` or `--vk-validation` (exit 2).
 - `Debug.LogError`/C# `Log.Error` never fail a run: games count their failures and pass them to
   `Application.Quit`. The summary line is `Test run finished: N failure(s) (reported by the game: ...)`.
 - Headless runs render offscreen when a GPU exists and run without graphics otherwise; Vulkan loader

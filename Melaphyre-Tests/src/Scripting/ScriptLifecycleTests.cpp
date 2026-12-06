@@ -292,6 +292,11 @@ TEST_SUITE("Scripting")
 		const LuaApiMember* member = fixture.GetSystem().GetLuaContext()->GetApiRegistry().FindMember("Light", "ScaleIntensity");
 		REQUIRE(member);
 		CHECK(member->Signatures.front().Parameters.front().Type == "number");
+		// A parameter of no particular type (a message's data) takes any value, not nil.
+		const LuaApiMember* send = fixture.GetSystem().GetLuaContext()->GetApiRegistry().FindMember("NetworkIdentity", "SendToServer");
+		REQUIRE(send);
+		REQUIRE(send->Signatures.front().Parameters.size() == 3);
+		CHECK(send->Signatures.front().Parameters[1].Type == "any");
 	}
 
 	TEST_CASE("Scripting: binding modules extend every new Lua state")

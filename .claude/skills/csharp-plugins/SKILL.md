@@ -53,6 +53,7 @@ namespace Spawner
 		}
 
 		public override void OnFixedUpdate(float fixedDeltaTime) { }   // before physics steps
+		public override void OnNetworkMessage(uint peer, string name, JsonElement data, Entity? target) { } // the scene's network
 		// Typed component wrappers over ComponentProxy.Invoke: Animator.Of(entity)?.CrossFade("Run", 0.2f)
 		public override void OnUpdate(float deltaTime) { }
 		public override void OnUnload() { }        // stop threads, unhook static events
@@ -64,7 +65,12 @@ API: `Scene.CreateEntity/FindEntityByName`; `Entity` (`ID`, `IsValid`, `Name`, w
 `Destroy`, `Has/Add/Get/RemoveComponent`); `ComponentProxy` (`Get<T>(field)`, `Set`, `SetFields`,
 `GetFields`, `Invoke(method, args)`, fields by their serialized PascalCase names, enums by name, rotations
 of `Transform` as Euler degrees); `Input.GetKey/GetKeyDown/GetKeyUp(Key)`; `Time.Elapsed/DeltaTime/
-FixedDeltaTime`; `Physics.Raycast(..., out RaycastHit)`; `Log.Trace…Critical` (prefixed `[Plugin]`, any
+FixedDeltaTime`; `Physics.Raycast(..., out RaycastHit)`; `Network` (`StartServer`, `StartHost`, `Connect`,
+`Disconnect`, `Kick`, `Send`, `Broadcast`, `Spawn`, `GetPeers`, `GetStats`, `State`, `IsServer`, ...) with the
+`Plugin.OnPeerConnected/OnPeerDisconnected/OnNetworkMessage` callbacks (`target` null: a scene-wide
+message, which any peer may send; else an entity message, owner-checked on the server) and `NetworkIdentity.Of(entity)`
+(`IsOwner`, `SendToServer`, `SendToClients`, `SendToOwner`, `SetOwner`; message data is JSON, entities as ID
+strings that are not translated between peers); `Log.Trace…Critical` (prefixed `[Plugin]`, any
 thread); `PluginJson.Deserialize<T>/Serialize/CreateOptions`.
 
 Rules the runtime enforces (each breaks with a clear exception or log line):

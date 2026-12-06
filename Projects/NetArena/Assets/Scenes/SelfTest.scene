@@ -1,0 +1,392 @@
+FileVersion: 2
+Scene: SelfTest
+Entities:
+  - Entity: 3157689240175159664
+    EntityInfo:
+      Name: Main Camera
+      Tag: MainCamera
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 17, 14]
+      Rotation: [-50, 0, 0]
+      Scale: [1, 1, 1]
+    Camera:
+      Primary: true
+      Projection: Perspective
+      FieldOfView: 60
+      OrthographicSize: 5
+      NearClip: 0.1
+      FarClip: 1000
+      ClearMode: Skybox
+      BackgroundColor: [0.19, 0.3, 0.47, 1]
+      Depth: 0
+  - Entity: 3586464907109158727
+    EntityInfo:
+      Name: Directional Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [-50, -30, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Directional
+      Color: [1, 1, 1]
+      Intensity: 1
+      Range: 10
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: true
+      ShadowSoftness: 1
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+  - Entity: 2958572989079194866
+    EntityInfo:
+      Name: Sky Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLight:
+      Environment: 96
+      Intensity: 1
+      Rotation: 0
+      ShowSkybox: true
+      SkyboxBlur: 0
+  - Entity: 6099135858529178123
+    EntityInfo:
+      Name: Post-processing
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PostProcess:
+      Exposure: 0
+      AutoExposure: false
+      Tonemapper: ACES
+      BloomEnabled: true
+      BloomIntensity: 0.04
+      BloomThreshold: 1
+      SSAOEnabled: true
+      SSAORadius: 0.5
+      SSAOIntensity: 1
+      FXAAEnabled: true
+      Gamma: 2.2
+  - Entity: 13165688322465603239
+    EntityInfo:
+      Name: Arena
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [7313626105442119961, 6073993052838335826, 17820928441909531171, 7928736580790751668, 17259336527494964923]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 7313626105442119961
+    EntityInfo:
+      Name: Ground
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13165688322465603239
+      Children: []
+    Transform:
+      Translation: [0, -0.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [20, 1, 20]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [3680004905922498121]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 6073993052838335826
+    EntityInfo:
+      Name: Wall North
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13165688322465603239
+      Children: []
+    Transform:
+      Translation: [0, 0.5, -10.25]
+      Rotation: [0, 0, 0]
+      Scale: [21, 1, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [1248215442768440061]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 17820928441909531171
+    EntityInfo:
+      Name: Wall South
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13165688322465603239
+      Children: []
+    Transform:
+      Translation: [0, 0.5, 10.25]
+      Rotation: [0, 0, 0]
+      Scale: [21, 1, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [1248215442768440061]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 7928736580790751668
+    EntityInfo:
+      Name: Wall East
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13165688322465603239
+      Children: []
+    Transform:
+      Translation: [10.25, 0.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.5, 1, 20]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [1248215442768440061]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 17259336527494964923
+    EntityInfo:
+      Name: Wall West
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13165688322465603239
+      Children: []
+    Transform:
+      Translation: [-10.25, 0.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.5, 1, 20]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [1248215442768440061]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 2526118244904568695
+    EntityInfo:
+      Name: HUD
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [12418486827620937171, 12043484456670745437, 5419624065234573040]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Canvas:
+      SortOrder: 0
+      ScaleMode: ScaleWithScreenSize
+      ReferenceResolution: [1920, 1080]
+      ScreenMatchMode: MatchWidthOrHeight
+      MatchWidthOrHeight: 0.5
+      ScaleFactor: 1
+      FirstSelected: 0
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-0, -0]
+      Rotation: 0
+      Scale: [1, 1]
+  - Entity: 12418486827620937171
+    EntityInfo:
+      Name: Status
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2526118244904568695
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [40, 30]
+      SizeDelta: [900, 60]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: Offline
+      Font: 0
+      FontSize: 40
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Left
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 12043484456670745437
+    EntityInfo:
+      Name: Scores
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2526118244904568695
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [1, 0]
+      AnchorMax: [1, 0]
+      Pivot: [1, 0]
+      AnchoredPosition: [-40, 30]
+      SizeDelta: [900, 300]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: ""
+      Font: 0
+      FontSize: 40
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Right
+      VerticalAlignment: Top
+      Wrap: true
+  - Entity: 5419624065234573040
+    EntityInfo:
+      Name: Help
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2526118244904568695
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      Pivot: [0, 1]
+      AnchoredPosition: [40, -30]
+      SizeDelta: [900, 60]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: "H: host a game   J: join 127.0.0.1"
+      Font: 0
+      FontSize: 40
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Left
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 6445413705920792475
+    EntityInfo:
+      Name: Game
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 6320692683173366368
+          Enabled: true
+          Properties:
+            player: !asset 7449472042865779604
+            coin: !asset 6862518346021622729
+  - Entity: 18398660475700526773
+    EntityInfo:
+      Name: Self Test
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 4388455729390263894
+          Enabled: true
+          Properties:
+            {}
+EntityCount: 16

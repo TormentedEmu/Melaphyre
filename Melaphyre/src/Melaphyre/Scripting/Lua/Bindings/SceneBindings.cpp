@@ -2,6 +2,7 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
@@ -10,7 +11,6 @@
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
 #include "Melaphyre/Scripting/ScriptAssetProvider.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
-#include "Melaphyre/Scripting/ScriptText.h"
 
 #include <charconv>
 
@@ -47,7 +47,7 @@ namespace Melaphyre {
 		{
 			Scene& scene = LuaContext::RequireScene(state, "Scene.CreateEntity");
 			const std::string entityName = name.value_or("Entity");
-			if (entityName.size() > 1024 || !IsValidUTF8(entityName))
+			if (entityName.size() > 1024 || !Unicode::IsValidUTF8(entityName))
 				ScriptRaise(state, "Scene.CreateEntity: the name must be valid UTF-8 of at most 1024 bytes");
 			Entity parentEntity = OptionalParent(state, parent, "Scene.CreateEntity");
 			Entity entity = parentEntity ? scene.CreateEntity(entityName, parentEntity) : scene.CreateEntity(entityName);
@@ -64,33 +64,10 @@ namespace Melaphyre {
 			resolved.GetScene()->DestroyEntity(resolved);
 		}
 
-		AssetHandle ResolvePrefab(lua_State* L, const sol::stack_object& prefab)
-		{
-			if (prefab.get_type() == sol::type::string)
-			{
-				const std::string_view text = LuaStringView(L, prefab.stack_index());
-				if (std::optional<uint64_t> id = ParseID(text))
-					return *id;
-				IScriptAssetProvider* assets = LuaContext::From(L).GetAssets();
-				std::optional<AssetHandle> found = assets ? assets->FindAsset(text, AssetType::Prefab) : std::nullopt;
-				if (!found)
-					ScriptRaise(L, "Scene.Instantiate: no prefab at '{}'", text);
-				return *found;
-			}
-			if (prefab.is<ScriptAsset>())
-			{
-				const ScriptAsset& asset = prefab.as<const ScriptAsset&>();
-				if (asset.Type != AssetType::None && asset.Type != AssetType::Prefab)
-					ScriptRaise(L, "Scene.Instantiate expects a Prefab asset (got a {})", AssetTypeToString(asset.Type));
-				return asset.Handle;
-			}
-			ScriptRaise(L, "Scene.Instantiate expects a prefab Asset, id or path (got {})", LuaTypeName(L, prefab.stack_index()));
-		}
-
 		LuaEntityRef Instantiate(sol::this_state state, sol::stack_object prefab, sol::optional<glm::vec3> position, sol::optional<glm::quat> rotation, sol::stack_object parent)
 		{
 			Scene& scene = LuaContext::RequireScene(state, "Scene.Instantiate");
-			const AssetHandle handle = ResolvePrefab(state, prefab);
+			const AssetHandle handle = ResolvePrefabArgument(state, prefab.stack_index(), "Scene.Instantiate");
 			IScriptAssetProvider* assets = LuaContext::From(state).GetAssets();
 			Ref<Prefab> asset = assets ? assets->LoadPrefab(handle) : nullptr;
 			if (!asset)
@@ -208,6 +185,28 @@ namespace Melaphyre {
 			return list;
 		}
 
+	}
+
+	AssetHandle ResolvePrefabArgument(lua_State* L, int index, std::string_view what)
+	{
+		if (lua_type(L, index) == LUA_TSTRING)
+		{
+			const std::string_view text = LuaStringView(L, index);
+			if (std::optional<uint64_t> id = ParseID(text))
+				return *id;
+			IScriptAssetProvider* assets = LuaContext::From(L).GetAssets();
+			std::optional<AssetHandle> found = assets ? assets->FindAsset(text, AssetType::Prefab) : std::nullopt;
+			if (!found)
+				ScriptRaise(L, "{}: no prefab at '{}'", what, text);
+			return *found;
+		}
+		if (std::optional<ScriptAsset> asset = ToAssetReference(L, index))
+		{
+			if (asset->Type != AssetType::None && asset->Type != AssetType::Prefab)
+				ScriptRaise(L, "{} expects a Prefab asset (got a {})", what, AssetTypeToString(asset->Type));
+			return asset->Handle;
+		}
+		ScriptRaise(L, "{} expects a prefab Asset, id or path (got {})", what, LuaTypeName(L, index));
 	}
 
 	void RegisterSceneBindings(LuaApiBinder& binder)

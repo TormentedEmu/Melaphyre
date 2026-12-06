@@ -153,6 +153,10 @@ namespace Melaphyre {
 		static Result<ProcessID> Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const ProcessSpawnOptions& options);
 
 		static bool IsProcessAlive(ProcessID processID);
+		// Blocks until the process exits or `timeout` passed (an operating-system wait, no polling); true
+		// when it has exited. Waits for processes this one started with Spawn(); for any other process it
+		// only reports whether it is already gone.
+		static bool WaitForExit(ProcessID processID, std::chrono::milliseconds timeout);
 		static ProcessID GetCurrentProcessID();
 
 		// Resolves a bare executable name ("dotnet", "git") through PATH. Names that contain a

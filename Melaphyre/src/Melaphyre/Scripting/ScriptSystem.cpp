@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "ScriptSystem.h"
 
+#include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Physics/PhysicsScene.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -16,8 +17,11 @@
 #include "Melaphyre/Scripting/ScriptPhysicsBridge.h"
 #include "Melaphyre/Scripting/TweenRunner.h"
 #include "Melaphyre/Scripting/ScriptPrefs.h"
+#include "Melaphyre/Scripting/ScriptNetworkBridge.h"
 #include "Melaphyre/Scripting/ScriptUIBridge.h"
 #include "Melaphyre/UI/UISystem.h"
+
+#include <unordered_set>
 
 namespace Melaphyre {
 
@@ -103,6 +107,12 @@ namespace Melaphyre {
 			m_UIBridge = CreateScope<ScriptUIBridge>(*this);
 			ui->AddEventHandler(*m_UIBridge);
 		}
+		// Network events likewise (the network system starts after the scripts, stops before them).
+		if (NetworkSystem* network = NetworkSystem::Get(m_Scene))
+		{
+			m_NetworkBridge = CreateScope<ScriptNetworkBridge>(*this);
+			network->AddEventHandler(*m_NetworkBridge);
+		}
 		m_Time = ScriptTime();
 		m_Time.FixedDeltaTime = m_Scene.GetFixedTimestep();
 		m_Time.FrameCount = m_Scene.GetFrameCount();
@@ -138,6 +148,12 @@ namespace Melaphyre {
 		{
 			if (UISystem* ui = UISystem::Get(m_Scene))
 				ui->RemoveEventHandler(*m_UIBridge);
+		}
+		if (m_NetworkBridge)
+		{
+			if (NetworkSystem* network = NetworkSystem::Get(m_Scene))
+				network->RemoveEventHandler(*m_NetworkBridge);
+			m_NetworkBridge.reset();
 		}
 
 		try
@@ -915,6 +931,20 @@ namespace Melaphyre {
 			if (!sent)
 				Fault(id, fmt::format("SendMessage('{}')", method), std::move(error));
 		}
+	}
+
+	void ScriptSystem::BroadcastMessage(lua_State* L, std::string_view method, int argumentCount)
+	{
+		// The receivers first, in creation order: they may create or destroy behaviours while it travels.
+		std::vector<entt::entity> receivers;
+		std::unordered_set<entt::entity> seen;
+		for (const Instance& instance : m_Instances)
+		{
+			if (instance.Created && !instance.Faulted && !instance.Destroyed && instance.Enabled && instance.Active && seen.insert(instance.Handle).second)
+				receivers.push_back(instance.Handle);
+		}
+		for (entt::entity entity : receivers)
+			SendMessage(L, entity, method, argumentCount);
 	}
 
 	void ScriptSystem::DestroyAfter(entt::entity handle, double delay)

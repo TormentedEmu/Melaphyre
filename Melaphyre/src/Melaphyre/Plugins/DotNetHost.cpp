@@ -35,7 +35,7 @@ namespace Melaphyre {
 
 		bool IsValidManagedApi(const Interop::ManagedApi& api)
 		{
-			return api.Version == Interop::InteropVersion && api.Size == sizeof(Interop::ManagedApi) && api.LoadPlugin && api.UnloadPlugin && api.UnloadAllPlugins && api.OnSceneStart && api.OnSceneStop && api.OnUpdate && api.OnFixedUpdate && api.InvokeHandler;
+			return api.Version == Interop::InteropVersion && api.Size == sizeof(Interop::ManagedApi) && api.LoadPlugin && api.UnloadPlugin && api.UnloadAllPlugins && api.OnSceneStart && api.OnSceneStop && api.OnUpdate && api.OnFixedUpdate && api.InvokeHandler && api.OnNetworkEvent;
 		}
 
 		std::filesystem::path ResolveRuntimeConfig(const DotNetHostSpecification& specification)

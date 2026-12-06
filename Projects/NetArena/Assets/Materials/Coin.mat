@@ -1,0 +1,25 @@
+FileVersion: 1
+Material:
+  BaseColor: [1, 0.78431374, 0.1882353, 1]
+  BaseColorMap: 0
+  BaseColorMapUVSet: 0
+  Metallic: 1
+  Roughness: 0.25
+  MetallicRoughnessMap: 0
+  MetallicRoughnessMapUVSet: 0
+  NormalMap: 0
+  NormalMapUVSet: 0
+  NormalScale: 1
+  OcclusionMap: 0
+  OcclusionMapUVSet: 0
+  OcclusionStrength: 1
+  Emissive: [1, 0.7, 0.1]
+  EmissiveIntensity: 1.5
+  EmissiveMap: 0
+  EmissiveMapUVSet: 0
+  AlphaMode: Opaque
+  AlphaCutoff: 0.5
+  DoubleSided: false
+  Tiling: [1, 1]
+  Offset: [0, 0]
+  UVRotation: 0

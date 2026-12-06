@@ -272,6 +272,26 @@ add_library(FastFloat::fast_float ALIAS fast_float)
 target_include_directories(fast_float INTERFACE "${MP_VENDOR_DIR}/fast_float/include")
 mp_configure_vendor_target(fast_float)
 
+# --- ENet: reliable UDP for the networking module ------------------------------------------------
+# Built here rather than through its own CMakeLists.txt, which probes the system with
+# check_function_exists at every configure. unix.c compiles to nothing on Windows and win32.c to
+# nothing elsewhere (each is wrapped in #ifdef _WIN32), so every source is listed on every platform.
+# The feature macros are what upstream's probes find on Linux (glibc); on macOS unix.c defines its own.
+# compress.c (the range coder) is not vendored: the engine does not compress packets.
+set(MP_ENET_SOURCES callbacks.c host.c list.c packet.c peer.c protocol.c unix.c win32.c)
+list(TRANSFORM MP_ENET_SOURCES PREPEND "${MP_VENDOR_DIR}/enet/")
+add_library(enet STATIC ${MP_ENET_SOURCES})
+target_include_directories(enet PUBLIC "${MP_VENDOR_DIR}/enet/include")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	target_compile_definitions(enet PRIVATE HAS_FCNTL=1 HAS_POLL=1 HAS_GETADDRINFO=1 HAS_GETNAMEINFO=1
+		HAS_INET_PTON=1 HAS_INET_NTOP=1 HAS_MSGHDR_FLAGS=1 HAS_SOCKLEN_T=1)
+endif()
+if(WIN32)
+	# Winsock, and timeGetTime for enet_time_get.
+	target_link_libraries(enet PUBLIC ws2_32 winmm)
+endif()
+mp_configure_vendor_target(enet)
+
 # --- IconFontCppHeaders --------------------------------------------------------------------------
 add_library(IconFontCppHeaders INTERFACE)
 target_include_directories(IconFontCppHeaders INTERFACE "${MP_VENDOR_DIR}/IconFontCppHeaders")

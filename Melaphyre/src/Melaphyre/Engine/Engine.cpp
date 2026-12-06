@@ -13,6 +13,7 @@
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Physics/ColliderWireframes.h"
 #include "Melaphyre/Physics/PhysicsAssets.h"
 #include "Melaphyre/Physics/PhysicsMethods.h"
@@ -127,8 +128,12 @@ namespace Melaphyre {
 			return ScriptEngine::GetCursorState().LockMode == CursorLockMode::Locked;
 		}
 
+		// "disabled": the process asked for no GPU device (dedicated servers, --no-graphics); "off": it
+		// wanted one and the machine had none.
 		std::string_view GetGraphicsMode()
 		{
+			if (!s_Specification.Graphics)
+				return "disabled";
 			if (!s_GraphicsDevice)
 				return "off";
 			return s_GraphicsDevice->IsHeadless() ? "headless" : "windowed";
@@ -207,6 +212,8 @@ namespace Melaphyre {
 		UISystem::Register();
 		UISystem::SetScreenSizeProvider(GetGameScreenSize);
 		UISystem::SetPointerLockedProvider(IsGamePointerLocked);
+		// Every running scene gets a (dormant) network system; ENet starts with the first session.
+		NetworkSystem::Register();
 
 		if (specification.Scripting)
 		{
@@ -246,6 +253,7 @@ namespace Melaphyre {
 		s_ScriptAssets.reset();
 		ScriptEngine::Shutdown();
 
+		NetworkSystem::Unregister();
 		UISystem::SetScreenSizeProvider(nullptr);
 		UISystem::SetPointerLockedProvider(nullptr);
 		UISystem::Unregister();

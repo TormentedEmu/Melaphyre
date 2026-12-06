@@ -2,8 +2,8 @@
 #include "ScriptPrefs.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
-#include "Melaphyre/Scripting/ScriptText.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -17,7 +17,7 @@ namespace Melaphyre {
 				return Error("Prefs keys must not be empty");
 			if (key.size() > ScriptPrefs::MaxKeyLength)
 				return Error("Prefs key is longer than {} bytes", ScriptPrefs::MaxKeyLength);
-			if (!IsValidUTF8(key))
+			if (!Unicode::IsValidUTF8(key))
 				return Error("Prefs key is not valid UTF-8");
 			return {};
 		}
@@ -44,7 +44,7 @@ namespace Melaphyre {
 					case ValueType::String:
 					{
 						std::string value = entry.second.as<std::string>();
-						if (value.size() > ScriptPrefs::MaxStringLength || !IsValidUTF8(value))
+						if (value.size() > ScriptPrefs::MaxStringLength || !Unicode::IsValidUTF8(value))
 							return Error("{}.{}: the value is too long or not valid UTF-8", name, key);
 						entries[key] = Value::String(std::move(value));
 						break;
@@ -135,7 +135,7 @@ namespace Melaphyre {
 	{
 		if (value.size() > MaxStringLength)
 			return Error("Prefs value for '{}' is longer than {} bytes", key, MaxStringLength);
-		if (!IsValidUTF8(value))
+		if (!Unicode::IsValidUTF8(value))
 			return Error("Prefs value for '{}' is not valid UTF-8", key);
 		return Set(key, Value::String(std::string(value)));
 	}

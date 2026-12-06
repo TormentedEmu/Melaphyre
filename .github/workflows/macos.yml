@@ -64,9 +64,28 @@ jobs:
       - name: Build
         run: python3 Scripts/build.py --keep-going --jobs "$(sysctl -n hw.ncpu)" "--cmake-arg=-DMP_DXC_EXECUTABLE=${DXC_EXECUTABLE}"
 
+      # Diagnostics while macOS is unsupported: the unit tests hung there (after a failure in the Base64
+      # test) until the job timed out, and doctest prints nothing per test by default. --duration=true
+      # prints each test case as it finishes, so the log's last line names the test before the hang.
+      - name: Unit tests with durations (diagnostics)
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          build/macos-clang/bin/Debug/Melaphyre-Tests --test-suite-exclude=GPU*,DotNet*,FeatureTest* --duration=true > "$RUNNER_TEMP/unit-durations.log" 2>&1
+
+      - name: Show where the unit tests stopped
+        if: always()
+        run: |
+          if [ ! -f "$RUNNER_TEMP/unit-durations.log" ]; then echo "No log: the diagnostics step did not run."; exit 0; fi
+          echo "Lines: $(wc -l < "$RUNNER_TEMP/unit-durations.log")"
+          grep -n -E 'ERROR|FATAL|THREW|SIGNAL' "$RUNNER_TEMP/unit-durations.log" | head -n 40 || true
+          echo '--- last lines:'
+          tail -n 40 "$RUNNER_TEMP/unit-durations.log"
+
       - name: Test
         # Reported in the job summary; a failure does not fail the job while macOS is unsupported.
         continue-on-error: true
+        timeout-minutes: 30
         run: |
           set +e
           python3 Scripts/test.py --no-build --no-format 2>&1 | tee "$RUNNER_TEMP/test.log"

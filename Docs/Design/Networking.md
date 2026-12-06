@@ -443,5 +443,7 @@ created without `SO_REUSEADDR`, so a second server on a port fails to bind inste
 
 No encryption or authentication; IPv4 only; sessions end with their scene (no networked `Scene.Load`); no
 client-side prediction, lag compensation or rollback; no interest management or delta compression; host
-names resolve synchronously in `Connect` (use IP addresses for no stall); `network.launchClient` runs the project from source without C# plugins; at most 1,024
-clients per server.
+names resolve synchronously in `Connect` (use IP addresses for no stall); at most 1,024 clients per
+server. C# message data is JSON whose entities are ID strings, not translated between peers.
+`network.launchClient` runs the project from source without C# plugins; the editor has no network panel
+(the `network.*` commands and Project Settings ▸ Network only).

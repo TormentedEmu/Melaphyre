@@ -22,8 +22,9 @@ Progress: [`Roadmap.md`](Roadmap.md).
 - **Cross-platform from day one**: no OS calls outside `Platform/`; Vulkan everywhere
   (MoltenVK on macOS).
 
-Non-goals for 1.0 (documented extension points, not implemented): terrain, networking, D3D12
-backend, console platforms, multi-viewport (floating OS windows) editor.
+Non-goals for 1.0 (documented extension points, not implemented): terrain, D3D12 backend, console
+platforms, multi-viewport (floating OS windows) editor, and networking beyond server-authoritative
+replication (client-side prediction, lag compensation, encryption, matchmaking; §4.19).
 
 ## 2. Repository layout
 
@@ -111,11 +112,12 @@ run from anywhere.
 Core ─┬─ Events, Math, Debug (profiling)
       ├─ Reflection ── Scene ──┬─ Asset ──┬─ UI ── Renderer ── ImGui
       │                        │          ├─ Audio
-      │                        │          └─ Physics ── Animation (root motion moves characters)
+      │                        │          ├─ Physics ── Animation (root motion moves characters)
+      │                        │          └─ Networking (+ Project settings; ENet only in Platform/ENet)
       │                        └─ Project
-      └─ Platform (GLFW window/input, Vulkan device, OS services)
-Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Renderer (read-only queries), Input
-Plugins (C#)     → Scene, Scripting bridge, editor command registry (through an interface)
+      └─ Platform (GLFW window/input, Vulkan device, OS services, ENet transport)
+Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Renderer (read-only queries), Input
+Plugins (C#)     → Scene, Networking, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
 
@@ -1163,6 +1165,52 @@ module depends on Scene, Asset and Core only: the renderer draws what it resolve
   positions) that Lua, C# and remote control reach through reflection. `Screen.fullScreen` is a
   `ScriptEngine` host service: the runtime switches its window, the editor and headless runs record it.
 
+### 4.19 Networking (`Melaphyre/Networking`, `Platform/ENet`)
+
+Design: [`Design/Networking.md`](Design/Networking.md) (wire format, limits, choices); recipe: the
+`networking` skill; sample: `Projects/NetArena`. Server-authoritative multiplayer over UDP with ENet
+1.3.18 (vendored; only `Platform/ENet/ENetTransport.cpp` includes it). Nothing needs a GPU or a window:
+a dedicated server is `Melaphyre-Runtime --no-graphics --server`.
+
+- **Layers**: `NetworkTransport` (connections, channel 0 reliable ordered, 1 snapshots and 2 user
+  messages unreliable sequenced; `Poll`, `Flush`, `KeepAlive`; `CreateUdpTransport()`; tests use a
+  `MemoryTransport`), the codec (`NetworkWriter`/`NetworkReader`: varints, finite floats, valid UTF-8; the
+  reflection `Value` within depth, element and size limits; entities travel as network IDs, assets as
+  handles), the protocol (one message per packet, nine types, disconnect reasons on the wire),
+  `NetworkSession` (no scene: roles Server, Host and Client; the protocol version in ENet's connect data,
+  then `Hello` with the game's name and version and `Welcome` with the peer ID; peer IDs count from 1 and
+  are never reused, 0 is the server and a host's own client; a per-client token bucket of
+  `MaxMessagesPerSecond`, a 5 s handshake deadline, both on real time) and `NetworkSystem` (an
+  `ISceneSystem`, order −90, not in Simulate; `NetworkSystem::Get(scene)`).
+- **Replication**: the server spawns prefabs whose root has a `NetworkIdentity` (prefab handle, owner,
+  transform), binds the scene's own identities by entity UUID when it starts, sends a joining client the
+  world and then `Ready` (the client destroys scene-placed identities the server did not bind), despawns
+  what it destroys and changes owners. `NetworkTransform` snapshots (local position, rotation as
+  4 × int16, scale, active state) go out at `SendRate` for entities that changed in the last three
+  snapshots, the others about once a second, in packets of at most 1,100 bytes; clients show them
+  `InterpolationDelay` behind a `NetworkClock` that follows the server's ticks, and their rigidbodies on
+  replicated entities are kinematic. `DestroyWithOwner` despawns a leaving client's entities (otherwise
+  the server takes them over).
+- **Frame**: `OnBeginFrame` runs the ticks due (`TickRate` per second of unscaled time, at most 4 per
+  frame) and dispatches the session's events to `INetworkEventHandler`s (scripts through the
+  `ScriptNetworkBridge`, C# plugins through the `PluginNetworkBridge`); clients interpolate every frame;
+  `OnPostUpdate` sends a due snapshot and flushes.
+- **Messages**: `Network.Send`/`Broadcast` and `NetworkIdentity` `SendToServer`/`SendToClients`/`SendToOwner`
+  carry a name and a `Value`, reliably or not; the server drops entity messages from non-owners (counted
+  as `rejected`).
+- **Security**: everything a peer sends is untrusted; malformed data disconnects that peer with
+  `MalformedData` and a warning naming it, a client checks a server the same way. ENet's packet-size and
+  waiting-data limits, `MaxClients` (+4 slots to answer "server full"), the handshake deadline and the
+  message rate bound memory and CPU; messages carry data, never code. No encryption or authentication
+  (Roadmap, "Known gaps").
+- **Sessions belong to their scene** and end with it (`ServerShutdown` for its clients). The runtime
+  starts `--server`, `--host` or `--connect` in every scene (§4.16); the editor's `network.*` commands
+  drive the play scene's session (§4.15), and a paused Play mode keeps it alive
+  (`NetworkSystem::KeepAlive` from `EditorContext::Update`).
+- **APIs**: Lua `Network` and the callbacks `OnPeerConnected`, `OnPeerDisconnected`, `OnNetworkMessage`
+  (ScriptingAPI.md "Multiplayer"); C# `Melaphyre.Network`, `NetworkIdentity` and the `Plugin` callbacks
+  (interop version 2; §4.12, the `csharp-plugins` skill); the project's `Network` settings (§4.13).
+
 ## 5. File formats
 
 All text formats are YAML (UTF-8, LF, two-space indent), with PascalCase keys and a
@@ -1282,13 +1330,20 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
   `FeatureTest` suite exports it and runs the export the same way ("FeatureTest export").
 - **Runtime and export tests**: the `Runtime` suite runs `Melaphyre-Runtime` as a process on small
   generated projects (exit codes, faults, test runs, `Scene.Load`, frame cap, start failures, usage
-  errors); the `Export` suite checks `GameExporter` with a stand-in engine build and end to end with
-  the real runtime. Melaphyre-Tests depends on Melaphyre-Runtime.
+  errors, a server and a client as two processes); the `Export` suite checks `GameExporter` with a
+  stand-in engine build and end to end with the real runtime. Melaphyre-Tests depends on
+  Melaphyre-Runtime.
+- **Network tests** (`Networking` suite): the codec against every malformed form, sessions over an
+  in-memory transport (deterministic, explicit time), ENet over UDP and two running scenes on `127.0.0.1`
+  (never `0.0.0.0`, which raises firewall prompts), stepped in bounded frame loops whose polls wait up to
+  1 ms for a datagram; nothing sleeps. The `SampleGames` suite runs `Projects/NetArena`'s self-test as a
+  dedicated server and a client on a reserved port ("Sample games").
 - **Editor/command tests**: commands, undo/redo, prefabs, export, RPC server round trips,
   headless screenshot, CLI end-to-end.
 - `Scripts/test.py` = build + unit tests + C# plugin tests + GPU tests + executable smoke tests
   (with Vulkan validation; a validation message fails them; the runtime runs `--demo-scene`) +
-  FeatureTest + FeatureTest export + format check.
+  FeatureTest + FeatureTest export + sample games (their self-tests, and the `SampleGames` suite) +
+  format check.
 
 ## 7. Platform notes
 

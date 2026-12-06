@@ -7,7 +7,7 @@ description: Work on Melaphyre's multiplayer networking (ENet) - the transport, 
 
 Contract: `Docs/Architecture.md` §4.19. Design, wire format, limits and choices:
 `Docs/Design/Networking.md` (read §5 before touching a message, §7 before touching anything a peer
-sends). Lua: `Docs/ScriptingAPI.md` "Multiplayer"; C#: `Docs/CSharpPlugins.md`.
+sends). Lua: `Docs/ScriptingAPI.md` "Multiplayer"; C#: the `csharp-plugins` skill and the design's §8.2.
 
 ## Where things are
 

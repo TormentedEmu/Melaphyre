@@ -13,6 +13,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows and Linux verified; macOS written but unverified (no Mac available) |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ✅ Prismfall built through the AI-control tools alone; all ten gaps fixed |
 | 7. Game UI | Sprites and a batched 2D renderer · canvases, rect layout, layout groups, images, text, buttons, toggles, sliders, scroll views · event system with keyboard and gamepad navigation · Lua API · editor (Inspector, ui.* commands, Scene view) · UIDemo sample | ✅ on `feature/ui` |
+| 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
 
 ## Log
 
@@ -222,13 +223,41 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `Player.HeadlessFrameRate` (default 60, 0 = as fast as possible, Project Settings ▸ Player) unless a
   script sets `Application.targetFrameRate`, and `--frame-rate N` overrides it (test runs: only
   `--frame-rate` paces them; export verification runs uncapped).
+- 2026-12-07 — Networking core (`feature/networking`): design in `Docs/Design/Networking.md`; ENet
+  1.3.18 vendored behind `NetworkTransport` (its sources reviewed for this design); a varint codec for
+  the reflection `Value` with depth, element and size limits; nine protocol messages; `NetworkSession`
+  (roles, handshake with protocol, game name and version, peer IDs, per-client message rate, handshake
+  deadline, host-local delivery, graceful shutdown with reasons) and the project's `Network` settings.
+  Every malformed form (truncation at every byte, bad tags, overlong varints, non-finite floats, invalid
+  UTF-8) disconnects the sender with a logged reason, never asserts.
+- 2026-12-07 — Replication (`feature/networking`): `NetworkIdentity` and `NetworkTransform`, the
+  `NetworkSystem` (spawns, scene-placed entities bound by UUID, a world-then-`Ready` join, despawns,
+  ownership checked on the server, owners' entities destroyed or taken over when they leave, snapshots
+  of changed transforms split under one MTU, clients interpolating 0.1 s behind a clock that follows the
+  server), the Lua `Network` namespace with three callbacks, the C# `Melaphyre.Network` (interop
+  version 2), and FeatureTest coverage.
+- 2026-12-07 — Multiplayer tools (`feature/networking`): `network.status/start/connect/disconnect` and
+  `network.launchClient` (a headless client process joining Play mode); `Melaphyre-Runtime --server`,
+  `--host`, `--connect ADDRESS[:PORT]`, `--port`, `--quit-on-disconnect`; a paused Play mode keeps its
+  session (the editor answers the peers; found while play-testing the sample, whose client timed out
+  between two commands), and session limits run on real time, so `play.wait` racing ahead cannot expire
+  the handshake deadline of a process that is still connecting.
+  `Projects/NetArena`, built with the editor's commands: players race for coins on a dedicated server or
+  a player's host; its self-test runs a server and a client as two processes ("Sample games").
 
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
 
-- Terrain, networking, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see
-  Architecture §1).
+- Terrain, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see Architecture §1).
+- Networking (`Docs/Design/Networking.md` §12): no encryption or authentication (play on trusted
+  networks); IPv4 only; a session ends with its scene (no networked `Scene.Load`); no client-side
+  prediction, lag compensation or rollback (clients see the server 0.1 s late); no interest management
+  or delta compression (every client gets every networked entity); host names resolve synchronously in
+  `Connect`; at most 1,024 clients. C# message data is JSON whose entities are ID strings, not
+  translated between peers. `network.launchClient` runs the project from source without C# plugins.
+  The editor has no network panel (commands and Project Settings only). Verified on Windows and Linux
+  (WSL); not on macOS.
 - Linux: builds and passes every suite on Ubuntu 26.04 under WSL 2 (GCC 15 Debug and Release, Clang 21
   Debug) and on GitHub's Ubuntu 24.04 runners (GCC 13 Debug, `linux.yml`): GPU suites on Mesa's
   lavapipe, shaders compiled by Microsoft's Linux `dxc` release. Not verified there: a hardware Vulkan

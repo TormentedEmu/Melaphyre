@@ -231,6 +231,11 @@ editor's command layer by an AI agent.
 and swings a sword (WASD or a gamepad; its `README.md` lists the keys and how the controllers and
 scripts work), with the same `--scene Assets/Scenes/SelfTest.scene --test --headless` self-test.
 
+`Projects/NetArena` is a multiplayer game: start one game player with `--host` and another with
+`--connect 127.0.0.1` (or press H in one window and J in the other), and race for the coins. Its
+`README.md` explains how the server, the players and the messages work; its self-test runs a dedicated
+server and a client together (see "Dedicated servers" below).
+
 `Projects/FeatureTest` is one more sample: one scene that uses every component, and Lua tests that
 exercise the whole scripting API.
 
@@ -297,8 +302,8 @@ go in `OnPeerConnected` and `OnPeerDisconnected`: [ScriptingAPI.md, "Multiplayer
 - [Architecture.md](Architecture.md): how the engine is organised, its modules and file formats.
 - [EditorCommands.md](EditorCommands.md): the editor's more than 100 commands, which the `melaphyre` CLI, batch
   files and AI agents (through MCP) use to drive the editor.
-- [Design/](Design/): in-depth designs of the editor, renderer, physics, audio, assets, scripting and
-  C# plugins.
+- [Design/](Design/): in-depth designs of the editor, renderer, physics, audio, assets, scripting,
+  C# plugins and networking.
 - [CI.md](CI.md): the GitHub Actions workflows and how to run them.
 - [Roadmap.md](Roadmap.md): what is done, what is next, and the known gaps.
 - [AGENTS.md](../AGENTS.md): the rules for contributing (humans and AI agents): code style, testing,

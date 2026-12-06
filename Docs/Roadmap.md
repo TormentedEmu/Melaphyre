@@ -10,7 +10,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 2. Subsystems I | Vulkan device + swapchain + headless, shader pipeline, ImGui on NVRHI · Assets (meta files, registries, importers: textures, HDR, glTF, audio, fonts, scripts; built-ins) · Physics (Jolt) · Audio (miniaudio) · Lua core (state, behaviours, properties, math types, lifecycle) | ✅ |
 | 3. Subsystems II | SceneRenderer (PBR, IBL, PCSS shadows, GTAO, bloom, tonemapping, FXAA, text, debug draw, editor overlays, picking, screenshots) · full Lua API + docs + coverage · C# plugins · command layer + JSON-RPC + CLI + MCP + headless batch · runtime + export | ✅ |
 | 4. Editor | Unity-style editor UI on the command layer (hierarchy, inspector, project, console, scene/game views, gizmos, undo/redo, play mode, lighting, settings, build, Poly Haven browser) · FeatureTest project · end-to-end tests | ✅ |
-| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows and Linux verified; macOS written but unverified (no Mac available) |
+| 5. Hardening | Cross-module review, portability audit (GCC/Clang/macOS by construction), performance pass, docs and skills complete | ✅ Windows, Linux and macOS pass every suite in CI (macOS without a GPU device) |
 | 6. Acceptance | Build a complete sample game only through the AI-control tools; fix every gap found | ✅ Prismfall built through the AI-control tools alone; all ten gaps fixed |
 | 7. Game UI | Sprites and a batched 2D renderer · canvases, rect layout, layout groups, images, text, buttons, toggles, sliders, scroll views · event system with keyboard and gamepad navigation · Lua API · editor (Inspector, ui.* commands, Scene view) · UIDemo sample | ✅ on `feature/ui` |
 | 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
@@ -217,6 +217,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   now lives in `Core` (with the editor's `Encode`), and `Scripts/check_symbols.py` fails Linux CI on
   any name defined twice in the libraries (it finds the old duplicate and nothing else; macOS nm
   prints weak definitions as T, so it runs on Linux only).
+- 2026-12-07 — macOS passes every suite in CI (`macos.yml`, Apple Clang, Apple Silicon): after the
+  Base64 ODR fix, a missing Vulkan loader is no longer an error when headless (`VulkanLoader::Load`
+  returns the reason; macOS runners have no loader), and the UI test harness turns off ImGui's
+  macOS conventions so injected Ctrl means Ctrl (six editor tests). 782 unit tests, C#, smoke,
+  FeatureTest, export and the sample games pass; the GPU suites skip (no device). macOS now runs on
+  every push and pull request like Linux and Windows, and its diagnostic steps are gone.
 
 - 2026-12-06 — Dedicated-server flags (`feature/networking`): `Melaphyre-Runtime --no-graphics` (and
   exported games) never create a GPU device, even on a machine with one, and render nothing (it implies
@@ -275,12 +281,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   backend), a native desktop session (one windowed run under WSLg worked), `xdg-open` (`OpenURL`,
   `RevealInFileBrowser`), ARM64, and distributions other than Ubuntu. Exported games link the build
   machine's glibc and libstdc++ dynamically (no portable runtime bundle).
-- macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
-  build and test them on macOS before declaring it supported. The weekly macOS workflow compiles
-  them.
-- CI: Linux and Windows pass every suite on GitHub (since 70b279c). macOS builds completely; its
-  unit tests hung in the Base64 test, an ODR violation that is fixed (see the log). What macOS shows
-  past it is still to be seen; the job keeps its diagnostics until the suites pass there.
+- macOS: every suite passes in CI on Apple Silicon runners, which have no Vulkan device, so the GPU
+  suites skip there. Unverified: rendering through MoltenVK, windowed runs and the editor on a Mac
+  display, Intel Macs, `.app` bundles and signing.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

@@ -37,7 +37,7 @@ Melaphyre/                            repository root (git); `origin` = GitHub (
 ├─ CMakeLists.txt, CMakePresets.json  build entry points
 ├─ cmake/                             CMake helper modules (warnings, shaders, dotnet, resources)
 ├─ Scripts/                           build.py, test.py, format.py (cross-platform helpers)
-├─ .github/workflows/                 CI: linux.yml, windows.yml (every push/PR), macos.yml (weekly, by hand)
+├─ .github/workflows/                 CI: linux.yml, windows.yml, macos.yml (every push/PR)
 ├─ Docs/                              GettingStarted.md, Architecture.md, Roadmap.md, CI.md, ScriptingAPI.md,
 │                                     EditorCommands.md, Design/
 ├─ Melaphyre/                         core engine — static library `Melaphyre`
@@ -1360,9 +1360,10 @@ Built-in assets are referenced by name (`Builtin/Cube`, `Builtin/DefaultMaterial
   Clang 21, where the GPU suites use Mesa's lavapipe (a software Vulkan 1.4 device that meets the
   device requirements) and a windowed run goes through WSLg. Hardware Vulkan drivers, audio devices
   and native desktop sessions on Linux are unverified (`Docs/Roadmap.md`, Known gaps).
-- macOS is unverified: its code paths (`MP_PLATFORM_MACOS` branches in `Platform/Posix`, MoltenVK)
-  have never been compiled and must still compile by construction: no OS headers outside
-  `Platform/`, `std::filesystem` for paths, no MSVC-only extensions.
+- macOS builds and passes every test suite in CI (Apple Clang, Apple Silicon; `macos.yml`). The GPU
+  suites skip there (no Vulkan device on the runners), so MoltenVK rendering and windowed runs on a
+  Mac display are unverified. Portability still rests on construction: no OS headers outside
+  `Platform/`, `std::filesystem` for paths, no MSVC-only extensions, one definition per name.
 - Linux specifics: the Vulkan loader, PulseAudio/ALSA/JACK (miniaudio) and hostfxr are opened at
   run time, so the build needs no development packages for them; executables link statically against
   every vendored library and dynamically against glibc and libstdc++. .NET host packs are found

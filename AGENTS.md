@@ -56,7 +56,7 @@ common failures.
 
 ### Linux
 
-Verified on Ubuntu 26.04 (WSL 2) with GCC 15 and Clang 21; macOS is unverified. Packages:
+Verified on Ubuntu 26.04 (WSL 2) with GCC 15 and Clang 21 (macOS: see Continuous integration). Packages:
 
 ```sh
 sudo apt-get install g++ clang clang-format cmake ninja-build python3 pkg-config \
@@ -94,11 +94,10 @@ GitHub Actions run the same scripts (`.github/workflows/`; triggers, pins and co
 - **Linux** (`ubuntu-latest`, GCC Debug, every suite; GPU suites on lavapipe with
   `MP_GPU_TESTS=require`, ccache) runs on every push to `main` and on every pull request, except
   documentation-only changes.
-- **Windows** (MSVC, about 11 minutes; GPU suites skip: the runner has no Vulkan driver) runs like
-  Linux on every push to `main` and pull request, plus weekly. **macOS** (Apple Clang,
-  `build.py --keep-going`, test results reported without failing the job) runs weekly and by hand
-  (`gh workflow run macos.yml --ref <branch>`) until it builds. The repository is public, so
-  GitHub's hosted runners cost nothing.
+- **Windows** (MSVC, about 11 minutes) and **macOS** (Apple Clang on Apple Silicon, about 15 minutes)
+  run like Linux on every push to `main` and pull request, plus weekly; their GPU suites skip (no
+  Vulkan device on the runners). Start one by hand with `gh workflow run macos.yml --ref <branch>`.
+  The repository is public, so GitHub's hosted runners cost nothing.
 - A red run reproduces locally with `python Scripts/build.py` / `python Scripts/test.py`. When the
   build or the tests start to need something new (a package, a tool version, a suite, a flag), update
   the workflows and `Docs/CI.md` in the same commit, and keep the dxc and clang-format pins at the

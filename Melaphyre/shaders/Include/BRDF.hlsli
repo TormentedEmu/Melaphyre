@@ -42,7 +42,7 @@ float Fd_Burley(float NoV, float NoL, float LoH, float alpha)
 	return lightScatter * viewScatter / MP_PI;
 }
 
-struct Surface
+struct ShadingSurface
 {
 	float3 Position;           // world
 	float3 N;                  // shading normal (world, unit)
@@ -61,7 +61,7 @@ struct Surface
 };
 
 // The radiance a light contributes, given L (towards the light) and the incoming radiance.
-float3 EvaluateDirectLight(Surface s, float3 L, float3 radiance)
+float3 EvaluateDirectLight(ShadingSurface s, float3 L, float3 radiance)
 {
 	const float3 H = normalize(s.V + L);
 	const float NoL = saturate(dot(s.N, L));

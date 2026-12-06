@@ -73,6 +73,9 @@ namespace Melaphyre {
 		std::function<bool(AssetHandle)> IsHandleUsed; // collision check for new handles
 		const IAssetReferenceResolver* Resolver = nullptr; // text references inside the file
 		ImportCache* Cache = nullptr;
+		// False in exported games: importers that need a tool (surface shaders need dxc) use only the
+		// output they cached in the project's Library/ (Docs/Design/Materials.md §4.2).
+		bool AllowCompilation = true;
 		std::vector<std::filesystem::path> Dependencies; // out: other files read (absolute)
 		std::vector<ImportMessage> Messages;             // out
 

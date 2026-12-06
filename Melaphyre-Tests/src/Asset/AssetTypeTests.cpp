@@ -95,7 +95,7 @@ TEST_SUITE("Asset")
 		properties.UVRotation = 45.0f;
 
 		const std::string text = MaterialSerializer::Serialize(properties);
-		CHECK(text.find("FileVersion: 1\nMaterial:\n  BaseColor: [0.5, 0.25, 1, 0.75]\n") == 0);
+		CHECK(text.find("FileVersion: 2\nMaterial:\n  ShadingModel: Lit\n  VertexColor: true\n  Shader: 0\n  BaseColor: [0.5, 0.25, 1, 0.75]\n") == 0);
 		CHECK(text.find("AlphaMode: Mask") != std::string::npos);
 		std::vector<std::string> warnings;
 		Result<MaterialProperties> read = MaterialSerializer::Deserialize(text, nullptr, &warnings);
@@ -132,7 +132,7 @@ TEST_SUITE("Asset")
 		CHECK(properties->Emissive == glm::vec3(0.0f));
 		CHECK(warnings.size() == 7);
 
-		CHECK(MaterialSerializer::Deserialize("FileVersion: 2\nMaterial: {}\n").IsError());
+		CHECK(MaterialSerializer::Deserialize("FileVersion: 3\nMaterial: {}\n").IsError());
 		CHECK(MaterialSerializer::Deserialize("Scene: x\n").IsError());
 		CHECK(MaterialSerializer::Deserialize("FileVersion: 1\nMaterial: [1, 2]\n").IsError());
 		CHECK(MaterialSerializer::Deserialize("{ unterminated").IsError());

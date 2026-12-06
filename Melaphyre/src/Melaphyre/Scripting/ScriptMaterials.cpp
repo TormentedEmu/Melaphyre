@@ -2,7 +2,12 @@
 #include "ScriptMaterials.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/Material.h"
+#include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
 
 namespace Melaphyre {
 
@@ -18,6 +23,33 @@ namespace Melaphyre {
 		m_Materials[handle] = Entry{ manager, owner };
 		m_CreationOrder.push_back(handle);
 		return handle;
+	}
+
+	AssetHandle ScriptMaterials::GetInstance(Entity entity, size_t slot)
+	{
+		auto& renderer = entity.GetComponent<MeshRendererComponent>();
+		const AssetHandle current = slot < renderer.Materials.size() ? renderer.Materials[slot] : AssetHandle(0);
+		AssetManagerBase& manager = AssetManager::GetActive();
+		const bool isMaterial = current.IsValid() && manager.GetAssetType(current) == AssetType::Material;
+
+		// The instance this renderer slot already made (copies of the entity get their own).
+		const InstanceOwner owner{ entity.GetUUID(), slot };
+		if (isMaterial && FindInstanceOwner(current) == owner && manager.GetAsset<Material>(current))
+			return current;
+
+		// A copy of what the slot shows: its material, else the default material.
+		Ref<Material> source = isMaterial ? manager.GetAsset<Material>(current) : nullptr;
+		if (!source)
+			source = manager.GetAsset<Material>(BuiltinAssets::DefaultMaterial);
+		const MaterialProperties properties = source ? source->GetProperties() : MaterialProperties();
+		const std::string name = fmt::format("{} (Instance)", source && !source->GetName().empty() ? source->GetName() : std::string("Material"));
+		const AssetHandle instance = Create(properties, name, owner);
+		if (renderer.Materials.size() <= slot)
+			renderer.Materials.resize(slot + 1, AssetHandle(0));
+		renderer.Materials[slot] = instance;
+		if (const ComponentInfo* info = ComponentRegistry::Find(entt::type_hash<MeshRendererComponent>::value()))
+			entity.GetScene()->NotifyComponentChanged(entity, *info);
+		return instance;
 	}
 
 	std::optional<ScriptMaterials::InstanceOwner> ScriptMaterials::FindInstanceOwner(AssetHandle handle) const

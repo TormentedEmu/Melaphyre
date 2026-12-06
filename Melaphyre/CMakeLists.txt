@@ -91,4 +91,16 @@ mp_add_shader_library(
 	MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/shaders/ShaderManifest.cmake"
 	TABLE_FUNCTION GetEngineShaderTable)
 
+# The sources user surface shaders compile against (Renderer/ShaderCompiler.h): every include and the
+# scene shaders that serve as their templates.
+file(GLOB_RECURSE MP_SHADER_INCLUDE_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Include/*.hlsli"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Include/*.h")
+list(SORT MP_SHADER_INCLUDE_FILES)
+mp_add_shader_sources(
+	TARGET Melaphyre
+	ROOT "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+	TABLE_FUNCTION GetEngineShaderSources
+	FILES ${MP_SHADER_INCLUDE_FILES} Scene/ForwardPBR.hlsl Scene/Prepass.hlsl Scene/ShadowDepth.hlsl)
+
 mp_add_resource_staging(Melaphyre-EngineResources SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Resources")

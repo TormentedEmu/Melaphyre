@@ -1101,6 +1101,31 @@ local Light = {}
 ---@field receiveShadows boolean Receive Shadows (ReceiveShadows).
 local MeshRenderer = {}
 
+---Sets a surface shader property on this renderer's own material instance (made on first use) of every slot whose shader declares it; nil resets it to the default. Play mode only.
+---@param Name string
+---@param Value any
+function MeshRenderer:SetMaterialParameter(Name, Value) end
+
+---The value of a float surface shader property (the first slot that declares it).
+---@param Name string
+---@return number
+function MeshRenderer:GetMaterialFloat(Name) end
+
+---A float, float2, float3, float4 or color surface shader property as a Vec4 (missing components 0).
+---@param Name string
+---@return Vec4
+function MeshRenderer:GetMaterialVector(Name) end
+
+---The value of a color (or float4) surface shader property.
+---@param Name string
+---@return Color
+function MeshRenderer:GetMaterialColor(Name) end
+
+---The texture of a texture surface shader property (an asset with id 0 when it has none).
+---@param Name string
+---@return Asset|nil
+function MeshRenderer:GetMaterialTexture(Name) end
+
 ---The material of a slot (1 = first submesh, the default), shared with everything that uses it; nil for an empty slot (drawn with the default material).
 ---@param slot? integer
 ---@return Material|nil
@@ -2257,6 +2282,9 @@ function Assets.CreateMaterial(properties) end
 ---@field path string The asset path ("Assets/Materials/Red.mat", "Builtin/DefaultMaterial"); empty for materials made at run time. (read-only)
 ---@field isValid boolean False once the material no longer exists. (read-only)
 ---@field isReadOnly boolean True for project and built-in materials (scripts change copies). (read-only)
+---@field shadingModel "Lit"|"Unlit" Lit: physically based lighting. Unlit: the colour as it is (base colour, vertex colour, emission), no lighting.
+---@field vertexColor boolean Multiply the base colour by the mesh's vertex colour.
+---@field shader Asset|nil The surface shader (a .hlsl SurfaceShader asset) whose Surface() edits the surface, or nil for the built-in surface.
 ---@field baseColor Color Base colour (sRGB like every Color; alpha is the opacity for Mask and Blend).
 ---@field baseColorMap Asset|nil Base colour texture (Texture2D) multiplied with baseColor, or nil.
 ---@field baseColorMapUVSet integer UV set (0 or 1) baseColorMap samples.
@@ -2281,6 +2309,25 @@ function Assets.CreateMaterial(properties) end
 ---@field offset Vec2 UV offset of every texture.
 ---@field uvRotation number UV rotation of every texture in degrees (counter-clockwise), -36000 to 36000.
 Material = {}
+
+---The value of a surface shader property: number, Vec2, Vec3, Vec4, Color or Asset by its declaration (the stored value, else the default; nil for a texture property without a texture).
+---@param name string
+---@return any
+function Material:GetParameter(name) end
+
+---Sets a surface shader property (checked against the shader's declaration and range); nil resets it to the default. Raises for project and built-in materials, like every property.
+---@param name string
+---@param value any
+function Material:SetParameter(name, value) end
+
+---True when the material's surface shader declares the property.
+---@param name string
+---@return boolean
+function Material:HasParameter(name) end
+
+---The properties the material's surface shader declares, in declaration order (empty without a shader).
+---@return string[]
+function Material:GetParameterNames() end
 
 ---Functions of C# plugins (registered with ScriptBridge.Register in a plugin's OnLoad).
 ---@class PluginsNamespace

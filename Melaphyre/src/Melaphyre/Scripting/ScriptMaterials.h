@@ -14,6 +14,7 @@
 namespace Melaphyre {
 
 	class AssetManagerBase;
+	class Entity;
 	struct MaterialProperties;
 
 	// The materials a running scene's scripts created (Assets.CreateMaterial,
@@ -41,6 +42,10 @@ namespace Melaphyre {
 		// Adds a memory material with a copy of `properties` to the active asset manager. `owner`
 		// marks an instance made for one renderer slot.
 		AssetHandle Create(const MaterialProperties& properties, std::string name, std::optional<InstanceOwner> owner = std::nullopt);
+		// The material instance of an entity's MeshRenderer slot (0-based): the one made for it earlier, else
+		// a new copy of what the slot shows (its material, else the default material) assigned to the slot.
+		// The entity must have a MeshRenderer.
+		AssetHandle GetInstance(Entity entity, size_t slot);
 		// The slot a material instance belongs to; nullopt for every other handle.
 		std::optional<InstanceOwner> FindInstanceOwner(AssetHandle handle) const;
 		bool Owns(AssetHandle handle) const { return m_Materials.contains(handle); }

@@ -69,6 +69,8 @@ namespace Melaphyre {
 		size_t GetPipelineCount() const { return m_Pipelines.size(); }
 		// Drops the pipelines created with a binding layout (its owner is going away).
 		void EvictUsing(nvrhi::IBindingLayout* layout);
+		// Drops the pipelines created with a shader (a surface shader was rebuilt).
+		void EvictUsing(nvrhi::IShader* shader);
 		void Clear() { m_Pipelines.clear(); }
 
 		// The FramebufferInfo of a key's attachment formats.

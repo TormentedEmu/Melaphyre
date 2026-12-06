@@ -24,6 +24,19 @@ namespace Melaphyre {
 			return material.DoubleSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
 		}
 
+		// The forward pixel shader of a material: its surface shader's program, else the engine's
+		// permutation (Docs/Design/Materials.md §3.1). `burley` is 0 or 3 (the engine array's offset).
+		nvrhi::IShader* ForwardPixelShader(const std::array<nvrhi::ShaderHandle, 9>& engine, const GpuMaterial& material, uint32_t alphaMode, uint32_t burley)
+		{
+			const bool unlit = material.ShadingModel == MaterialShadingModel::Unlit;
+			if (material.Surface)
+			{
+				const uint32_t first = unlit ? static_cast<uint32_t>(SurfaceProgram::ForwardUnlitOpaque) : (burley != 0 ? static_cast<uint32_t>(SurfaceProgram::ForwardLitOpaqueBurley) : static_cast<uint32_t>(SurfaceProgram::ForwardLitOpaque));
+				return material.Surface->Get(static_cast<SurfaceProgram>(first + alphaMode));
+			}
+			return unlit ? engine[6 + alphaMode] : engine[alphaMode + burley];
+		}
+
 		void SetMeshBuffers(nvrhi::GraphicsState& state, const GpuMesh& mesh, bool positionsOnly)
 		{
 			state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(mesh.Positions).setSlot(0).setOffset(0));
@@ -240,13 +253,17 @@ namespace Melaphyre {
 			if (!frustum.Intersects(item.WorldBounds))
 				continue;
 
-			// Blended materials cast shadows where their alpha passes the cutoff, like masked ones.
+			// Blended materials cast shadows where their alpha passes the cutoff, like masked ones. Masked draws
+			// evaluate the surface, which reads the frame constants (time) and the material.
 			const bool masked = item.Material->AlphaMode != MaterialAlphaMode::Opaque;
 			PipelineKey key;
 			key.VertexShader = masked ? p.ShadowMaskedVS : p.ShadowVS;
-			key.PixelShader = masked ? p.ShadowMaskedPS.Get() : nullptr;
-			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::PositionUV : VertexLayout::PositionOnly);
-			key.BindingLayouts = { m_Context->GetShadowLayout(), masked ? m_Context->GetMaterialLayout() : nullptr, nullptr };
+			key.PixelShader = masked ? (item.Material->Surface ? item.Material->Surface->Get(SurfaceProgram::ShadowMask) : p.ShadowMaskedPS.Get()) : nullptr;
+			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::Full : VertexLayout::PositionOnly);
+			if (masked)
+				key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetShadowLayout(), m_Context->GetMaterialLayout() };
+			else
+				key.BindingLayouts = { m_Context->GetShadowLayout(), nullptr, nullptr };
 			key.Cull = CullModeFor(*item.Material);
 			key.FrontCounterClockwise = mirrored == item.FrontFaceMirrored;
 			key.Depth = DepthMode::TestWrite;
@@ -259,12 +276,14 @@ namespace Melaphyre {
 			state.setPipeline(pipeline).setFramebuffer(framebuffer);
 			state.viewport.addViewportAndScissorRect(viewport);
 			SetMeshBuffers(state, *item.Mesh, !masked);
-			state.addBindingSet(m_ShadowSet);
 			if (masked)
-				state.addBindingSet(item.Material->BindingSet);
+				state.addBindingSet(m_FrameSet).addBindingSet(m_ShadowSet).addBindingSet(item.Material->BindingSet);
+			else
+				state.addBindingSet(m_ShadowSet);
 			m_CommandList->setGraphicsState(state);
 			Interop::ShadowDrawConstants constants;
 			constants.WorldShadowViewProjection = viewProjection * item.World;
+			constants.World = item.World;
 			m_CommandList->setPushConstants(&constants, sizeof(constants));
 			const GpuSubmesh& submesh = item.Mesh->Submeshes[item.Submesh];
 			m_CommandList->drawIndexed(SubmeshArguments(submesh));
@@ -295,8 +314,14 @@ namespace Melaphyre {
 			PipelineKey key;
 			key.VertexShader = p.PrepassVS[masked ? 1 : 0];
 			key.PixelShader = p.PrepassPS[(masked ? 1 : 0) + (pick ? 2 : 0)];
-			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::PositionNormalUVColor : VertexLayout::PositionNormal);
-			key.BindingLayouts = { m_Context->GetViewLiteLayout(), masked ? m_Context->GetMaterialLayout() : nullptr, nullptr };
+			if (masked && item.Material->Surface)
+				key.PixelShader = item.Material->Surface->Get(pick ? SurfaceProgram::PrepassMaskPick : SurfaceProgram::PrepassMask);
+			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::Full : VertexLayout::PositionNormal);
+			// Masked draws evaluate the surface, which reads the frame constants (time) and the material.
+			if (masked)
+				key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLiteLayout(), m_Context->GetMaterialLayout() };
+			else
+				key.BindingLayouts = { m_Context->GetViewLiteLayout(), nullptr, nullptr };
 			key.Cull = CullModeFor(*item.Material);
 			key.FrontCounterClockwise = !item.FrontFaceMirrored;
 			key.Depth = DepthMode::TestWrite;
@@ -307,9 +332,11 @@ namespace Melaphyre {
 				continue;
 
 			nvrhi::GraphicsState state;
-			state.setPipeline(pipeline).setFramebuffer(t.PrepassFramebuffer).addBindingSet(m_ViewLiteSet);
+			state.setPipeline(pipeline).setFramebuffer(t.PrepassFramebuffer);
 			if (masked)
-				state.addBindingSet(item.Material->BindingSet);
+				state.addBindingSet(m_FrameSet).addBindingSet(m_ViewLiteSet).addBindingSet(item.Material->BindingSet);
+			else
+				state.addBindingSet(m_ViewLiteSet);
 			state.viewport.addViewportAndScissorRect(viewport);
 			SetMeshBuffers(state, *item.Mesh, false);
 			m_CommandList->setGraphicsState(state);
@@ -390,7 +417,7 @@ namespace Melaphyre {
 			const bool masked = item.Material->AlphaMode == MaterialAlphaMode::Mask;
 			PipelineKey key;
 			key.VertexShader = p.ForwardVS;
-			key.PixelShader = p.ForwardPS[(masked ? 1 : 0) + burley];
+			key.PixelShader = ForwardPixelShader(p.ForwardPS, *item.Material, masked ? 1 : 0, burley);
 			key.InputLayout = m_Context->GetInputLayout(VertexLayout::Full);
 			key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), m_Context->GetMaterialLayout() };
 			key.Cull = CullModeFor(*item.Material);
@@ -477,7 +504,7 @@ namespace Melaphyre {
 		{
 			PipelineKey key;
 			key.VertexShader = p.ForwardVS;
-			key.PixelShader = p.ForwardPS[2 + burley];
+			key.PixelShader = ForwardPixelShader(p.ForwardPS, *item.Material, 2, burley);
 			key.InputLayout = m_Context->GetInputLayout(VertexLayout::Full);
 			key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), m_Context->GetMaterialLayout() };
 			key.Cull = item.Material->DoubleSided ? passes[pass] : nvrhi::RasterCullMode::Back;

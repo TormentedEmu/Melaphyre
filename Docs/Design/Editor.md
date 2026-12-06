@@ -844,6 +844,16 @@ and Console tabbed with Hierarchy on the left), **Wide** (Inspector and Hierarch
 Project/Console bottom across the full width), **2 by 3** (Scene above Game on the left, Hierarchy
 and Project in the middle column, Inspector right), each a `BuildX()` function like the above.
 
+Utility windows that no preset docks (Lighting, Project Settings, Build, Poly Haven HDRIs,
+Preferences, Undo History, Keyboard Shortcuts) open floating. The first time a project shows one (no
+window and no ini entry yet), it gets the panel's default size (`EditorPanel::GetDefaultFloatingSize`,
+times the UI scale), centred across the work area with its top a tenth of the way down, one cascade step
+(two frame heights) down and to the right for every window already floating or placed earlier that
+frame (`EditorUI::TakeCascadeSlot`, `LayoutManager::GetCascadeRect`), so windows opened together each
+keep their title bar in view. From then on the ini keeps where the user left it. A minimum size
+(`GetMinimumFloatingSize`) keeps every floating window large enough to show its contents; ImGui drops
+it while the window is docked.
+
 ### 10.3 Persistence
 
 | What | Where | How |

@@ -156,6 +156,9 @@ namespace Melaphyre {
 		EditorPanel* FindPanel(std::string_view id);
 		// Opens and focuses a panel by its ID (known IDs only).
 		void ShowWindow(std::string_view id);
+		// The cascade step of a utility window placed for the first time this frame: past every window that
+		// floated last frame and every one placed before it (EditorPanel::GetDefaultFloatingSize).
+		int TakeCascadeSlot() { return m_CascadeSlot++; }
 		GameViewPanel* GetGameView() { return m_GameView; }
 		void RequestAddComponentPopup() { m_AddComponentRequested = true; }
 		bool ConsumeAddComponentRequest();
@@ -278,6 +281,7 @@ namespace Melaphyre {
 		Scope<ThumbnailCache> m_Thumbnails;
 
 		std::vector<Scope<EditorPanel>> m_Panels;
+		int m_CascadeSlot = 0;
 		GameViewPanel* m_GameView = nullptr;
 		ConsolePanel* m_Console = nullptr;
 		ProjectBrowserPanel* m_Browser = nullptr;

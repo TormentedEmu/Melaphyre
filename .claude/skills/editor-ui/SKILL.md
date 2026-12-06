@@ -45,6 +45,10 @@ Design: `Docs/Design/Editor.md` (layout, theme, panels, shortcuts, test plan). C
 2. Register it in `EditorUI::EditorUI` (`m_Panels.push_back(CreateScope<MyPanel>(*this))`), add a Window
    menu item, and add its ID to `GetEditorWindowIds()` (`Editor/EditorUiService.cpp`) so
    `editor.openWindow` reaches it; regenerate `Docs/EditorCommands.md`.
+   A panel that no layout preset docks opens floating: override `GetDefaultFloatingSize()` (its first
+   size, cascaded from the centre; the layout ini keeps where the user moves it) and
+   `GetMinimumFloatingSize()` (the smallest size that shows its contents), in unscaled pixels. Without
+   them it opens at ImGui's (60, 60), auto-fitted, which is tiny for panels with child regions.
 3. Shortcuts that only apply inside it: a `ShortcutScope` value and `GetUI().GetShortcuts().ProcessScope(...)`
    called from the panel's own window (not a child window: focus routing would miss it).
 4. Test it with the harness (`Editor/EditorUiHarness.h`; cases in `EditorUiTests.cpp`, `EditorShellTests.cpp`,

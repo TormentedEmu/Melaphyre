@@ -19,6 +19,9 @@ namespace Melaphyre {
 	{
 	public:
 		explicit PolyHavenPanel(EditorUI& ui);
+
+		ImVec2 GetDefaultFloatingSize() const override { return ImVec2(920.0f, 600.0f); }
+		ImVec2 GetMinimumFloatingSize() const override { return ImVec2(660.0f, 360.0f); }
 	protected:
 		void OnDraw() override;
 	private:

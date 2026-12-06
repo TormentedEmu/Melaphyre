@@ -231,9 +231,13 @@ uses PascalCase for engine namespaces/functions and camelCase for locals and pro
   Each worktree has its own `build/`. Remove finished worktrees with `git worktree remove`.
 - Commit message: `Module: Imperative summary` (≤ 72 chars), a blank line, then what and why,
   then the test summary. End with the `Co-Authored-By` trailer your tooling requires.
-- After committing: `git push origin <branch>`. Merge reviewed branches into `main`
-  (`git merge --no-ff`), re-run the full tests on `main`, then `git push origin main`.
-- The remote `origin` is the bare repository `Remote/Melaphyre.git` inside this folder.
+- Feature branches stay local until reviewed. Merge reviewed branches into `main`
+  (`git merge --no-ff`), re-run the full tests on `main`, then push `main` to both remotes:
+  `git push origin main` and `git push local main`.
+- Remotes: `origin` is the private GitHub repository `git@github.com:TormentedEmu/Melaphyre.git`
+  (SSH through the Windows OpenSSH agent, `core.sshCommand`; the GitHub CLI is logged in for
+  `gh`), `local` is the bare backup repository `Remote/Melaphyre.git` inside this folder (ignored).
+  Both use SHA-1 object IDs. Only push what the user asked to publish: `main` after local tests.
 
 ## Review checklist (before every commit)
 

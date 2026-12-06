@@ -88,6 +88,14 @@ World` with `RateOverDistance` on a moving entity. Check them with `particles.re
 before `view.screenshot`, and give tested effects a `Seed`. Recipes: the `particles` skill; a complete example:
 `Projects/EffectsDemo`.
 
+## Materials and custom looks
+
+Unlit looks (UI-like props, toon worlds, emissive signs): `material.create` with `{"ShadingModel":
+"Unlit"}`. Effects (dissolve, holograms, scrolling water, rim light, toon ramps): a surface shader through
+`asset.create {"type": "SurfaceShader", ...}`, check `result.shader.errors`, then a material with
+`"Shader"` and `"Parameters"`; animate parameters from Lua with `renderer:SetMaterialParameter`. Recipes and
+rules: the `materials` skill; a working example: `Projects/ShaderShowcase`.
+
 ## 3. Gameplay scripts
 
 Write each behaviour with `asset.write`, check it with `lua.check`, attach it with `lua.attach`

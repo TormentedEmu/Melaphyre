@@ -2,6 +2,7 @@
 #include "AnimatorController.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 
 #include <yaml-cpp/yaml.h>
@@ -205,7 +206,7 @@ namespace Melaphyre {
 				if (std::optional<Value> clip = ReadField(node, "Clip", ValueType::Asset, where, AssetType::AnimationClip))
 					state.Clip = clip->GetAsset().Handle;
 				if (std::optional<Value> speed = ReadField(node, "Speed", ValueType::Float, where))
-					state.Speed = static_cast<float>(speed->GetFloat());
+					state.Speed = Math::SaturateToFloat(speed->GetFloat()); // Normalize clamps it
 				if (std::optional<Value> loop = ReadField(node, "Loop", ValueType::Bool, where))
 					state.Loop = loop->GetBool();
 				if (const YAML::Node parameter = node["SpeedParameter"]; parameter && parameter.IsScalar())
@@ -234,13 +235,13 @@ namespace Melaphyre {
 					return Error(to.GetError());
 				transition.To = std::move(*to);
 				if (std::optional<Value> duration = ReadField(node, "Duration", ValueType::Float, where))
-					transition.Duration = static_cast<float>(duration->GetFloat());
+					transition.Duration = Math::SaturateToFloat(duration->GetFloat());
 				if (std::optional<Value> exit = ReadField(node, "HasExitTime", ValueType::Bool, where))
 					transition.HasExitTime = exit->GetBool();
 				if (std::optional<Value> exitTime = ReadField(node, "ExitTime", ValueType::Float, where))
-					transition.ExitTime = static_cast<float>(exitTime->GetFloat());
+					transition.ExitTime = Math::SaturateToFloat(exitTime->GetFloat());
 				if (std::optional<Value> offset = ReadField(node, "Offset", ValueType::Float, where))
-					transition.Offset = static_cast<float>(offset->GetFloat());
+					transition.Offset = Math::SaturateToFloat(offset->GetFloat());
 
 				const YAML::Node conditions = node["Conditions"];
 				if (Result<void> list = CheckList(conditions, fmt::format("{}: Conditions", where), AnimatorControllerSerializer::MaxConditions); list.IsError())

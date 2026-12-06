@@ -51,7 +51,8 @@ namespace Melaphyre {
 		// Stops where it is (no onComplete). False for unknown or finished tweens. `L` is the calling
 		// thread (bindings may run on coroutines).
 		bool Stop(lua_State* L, uint32_t id);
-		// Jumps to the end value (the start value after an odd number of yoyo plays) and runs onComplete.
+		// Jumps to the end value (the start value after an odd number of yoyo plays) and runs onComplete;
+		// from the tween's own onUpdate (or the write it runs) it only ends the tween.
 		bool Complete(lua_State* L, uint32_t id);
 		bool SetPaused(uint32_t id, bool paused);
 		bool IsPlaying(uint32_t id) const;
@@ -93,26 +94,39 @@ namespace Melaphyre {
 			TweenSettings Settings;
 			State Status = State::Playing;
 			bool Paused = false;
-			bool Started = false; // the delay has passed and the start value is known
+			bool Started = false;  // the delay has passed and the start value is known
+			bool Applying = false; // its write or onUpdate is running (Complete from there only ends it)
 		};
 
-		// Playing tweens only. Lua calls may add tweens and reallocate the vector: the members below take
-		// indexes and never keep a reference across a call.
+		// Lua code may run inside every member that calls into Lua (__index, __newindex, __eq, onUpdate,
+		// onComplete) and start, stop or complete any tween: the vector may grow and reallocate, and
+		// tweens are looked up by id again after every Lua call. Finished tweens are removed only by the
+		// outermost member (m_Depth == 0), so indexes stay valid while any member runs.
+		static constexpr size_t NoIndex = static_cast<size_t>(-1);
+
+		// Playing tweens only.
 		Tween* Find(uint32_t id);
 		const Tween* Find(uint32_t id) const;
-		void Advance(size_t index, float deltaTime);
-		// Reads target[key] into the tween's start value; false (and a warning) when that fails.
-		bool ReadStart(lua_State* L, size_t index);
-		// Writes the value for progress `t` of the current play; false when the tween had to stop.
-		bool Apply(lua_State* L, size_t index, float t);
-		// Ends the tween (finished or stopped), releases its references and runs onComplete.
-		void Finish(lua_State* L, size_t index, bool runCallback);
+		// The index of a playing tween, or NoIndex.
+		size_t IndexOf(uint32_t id) const;
+		void Advance(uint32_t id, float deltaTime);
+		// Reads target[key] into the tween's start value; false (and a warning) when that fails or the
+		// tween ended meanwhile.
+		bool ReadStart(lua_State* L, uint32_t id);
+		// Writes the value for progress `t` of the current play; false when the tween stopped (also when
+		// the Lua code it ran stopped or completed it).
+		bool Apply(lua_State* L, uint32_t id, float t);
+		// Ends a playing tween (finished or stopped), releases its references and runs onComplete; does
+		// nothing for tweens that already ended, so no reference is released twice.
+		void Finish(lua_State* L, uint32_t id, bool runCallback);
 		void Release(Tween& tween);
+		// Removes ended tweens when no member is running.
+		void Compact();
 	private:
 		LuaContext& m_Context;
 		std::vector<Tween> m_Tweens;
 		uint32_t m_NextId = 1;
-		bool m_Updating = false;
+		uint32_t m_Depth = 0; // members running (they may nest through Lua calls)
 	};
 
 }

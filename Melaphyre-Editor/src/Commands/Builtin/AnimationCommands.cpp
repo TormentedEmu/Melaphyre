@@ -8,9 +8,13 @@
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scene/Scene.h"
 
 #include <spdlog/fmt/fmt.h>
+
+#include <algorithm>
+#include <array>
 
 // Animator controllers and Animators through the command layer (Docs/Design/Animation.md §11): edits of
 // .controller files are undoable (the file is recorded before it is written); play-mode commands drive a
@@ -143,6 +147,17 @@ namespace Melaphyre::BuiltinCommands {
 			return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{} must be one of {}", what, fmt::join(names, ", ")));
 		}
 
+		// An optional boolean field: false when absent; anything but a boolean is an error.
+		std::optional<CommandError> ReadBool(const Json& wire, const char* key, std::string_view what, bool& out)
+		{
+			if (!wire.contains(key))
+				return std::nullopt;
+			if (!wire[key].is_boolean())
+				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{}: {} must be a boolean", what, key));
+			out = wire[key].get<bool>();
+			return std::nullopt;
+		}
+
 		constexpr std::array<std::string_view, 4> ParameterTypes = { "Float", "Int", "Bool", "Trigger" };
 		constexpr std::array<std::string_view, 6> ConditionModes = { "If", "IfNot", "Greater", "Less", "Equals", "NotEqual" };
 
@@ -194,7 +209,7 @@ namespace Melaphyre::BuiltinCommands {
 			{
 				if (!wire["Speed"].is_number())
 					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("state '{}': Speed must be a number", state.Name));
-				state.Speed = wire["Speed"].get<float>();
+				state.Speed = Math::SaturateToFloat(wire["Speed"].get<double>()); // Normalize reports values out of range
 			}
 			if (wire.contains("Loop"))
 			{
@@ -213,7 +228,8 @@ namespace Melaphyre::BuiltinCommands {
 				return CommandError::Make(ErrorCode::InvalidValue, "a transition needs To (a state name)");
 			AnimatorTransition transition;
 			transition.To = wire["To"].get<std::string>();
-			transition.AnyState = wire.value("AnyState", false);
+			if (std::optional<CommandError> error = ReadBool(wire, "AnyState", fmt::format("the transition to '{}'", transition.To), transition.AnyState))
+				return *error;
 			if (!transition.AnyState)
 			{
 				if (!wire.contains("From") || !wire["From"].is_string())
@@ -225,7 +241,7 @@ namespace Melaphyre::BuiltinCommands {
 					return std::nullopt;
 				if (!wire[key].is_number())
 					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("transition to '{}': {} must be a number", transition.To, key));
-				out = wire[key].get<float>();
+				out = Math::SaturateToFloat(wire[key].get<double>());
 				return std::nullopt;
 			};
 			for (const auto& [key, field] : { std::pair{ "Duration", &transition.Duration }, std::pair{ "ExitTime", &transition.ExitTime }, std::pair{ "Offset", &transition.Offset } })
@@ -233,7 +249,8 @@ namespace Melaphyre::BuiltinCommands {
 				if (std::optional<CommandError> error = number(key, *field))
 					return *error;
 			}
-			transition.HasExitTime = wire.value("HasExitTime", false);
+			if (std::optional<CommandError> error = ReadBool(wire, "HasExitTime", fmt::format("transition to '{}'", transition.To), transition.HasExitTime))
+				return *error;
 			if (wire.contains("Conditions"))
 			{
 				if (!wire["Conditions"].is_array())

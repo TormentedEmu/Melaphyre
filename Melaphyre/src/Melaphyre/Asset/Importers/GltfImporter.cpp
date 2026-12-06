@@ -17,9 +17,13 @@
 #include "Melaphyre/Math/Math.h"
 
 #include <cgltf.h>
+#include <glm/gtc/type_ptr.hpp>
 
+#include <array>
 #include <charconv>
 #include <numeric>
+#include <span>
+#include <unordered_set>
 
 namespace Melaphyre {
 
@@ -208,32 +212,62 @@ namespace Melaphyre {
 			return attribute.type == cgltf_attribute_type_joints || attribute.type == cgltf_attribute_type_weights;
 		}
 
-		// The skins that nodes using mesh `meshIndex` bind it with (Docs/Design/Animation.md §3).
-		std::vector<const cgltf_skin*> FindSkinsOfMesh(const cgltf_data& data, size_t meshIndex)
+		// glTF allows any number of JOINTS_n / WEIGHTS_n sets; more are refused (malicious files).
+		constexpr cgltf_int MaxInfluenceSets = 8;
+
+		struct Influence
 		{
-			std::vector<const cgltf_skin*> skins;
-			for (cgltf_size n = 0; n < data.nodes_count; n++)
+			uint32_t Joint = 0;
+			float Weight = 0.0f; // 0: an empty slot
+		};
+
+		// Heavier first; equal weights keep the lower joint index (deterministic); empty slots last.
+		bool IsHeavier(const Influence& a, const Influence& b)
+		{
+			if (a.Weight != b.Weight)
+				return a.Weight > b.Weight;
+			return a.Joint < b.Joint;
+		}
+
+		// Adds an influence to a vertex's four largest so far: a joint already kept gains the weight,
+		// another takes the lightest slot if it is heavier.
+		void MergeInfluence(std::array<Influence, 4>& kept, const Influence& influence)
+		{
+			bool merged = false;
+			for (Influence& slot : kept)
 			{
-				const cgltf_node& node = data.nodes[n];
-				if (node.mesh && node.skin && cgltf_mesh_index(&data, node.mesh) == meshIndex && std::find(skins.begin(), skins.end(), node.skin) == skins.end())
-					skins.push_back(node.skin);
+				if (slot.Weight > 0.0f && slot.Joint == influence.Joint)
+				{
+					slot.Weight += influence.Weight;
+					merged = true;
+					break;
+				}
 			}
-			return skins;
+			if (!merged)
+			{
+				if (!IsHeavier(influence, kept[3]))
+					return;
+				kept[3] = influence;
+			}
+			std::sort(kept.begin(), kept.end(), IsHeavier);
 		}
 
 		// Every JOINTS_n / WEIGHTS_n pair of a skinned primitive, merged into each vertex's four largest
-		// influences (renormalized). Parts without skin attributes stay unskinned (AppendPart binds them
-		// to joint 0).
+		// influences (renormalized). The sets are read one at a time into a per-vertex accumulator, so
+		// memory does not grow with their number (at most MaxInfluenceSets); a joint repeated in a later
+		// set (invalid glTF) adds to its weight while it is among the four kept. Parts without skin
+		// attributes stay unskinned (AppendPart binds them to joint 0).
 		Result<void> ReadSkin(const cgltf_primitive& primitive, size_t vertexCount, PrimitiveContext& context, MeshData& part)
 		{
-			std::vector<std::vector<float>> jointSets;
-			std::vector<std::vector<float>> weightSets;
+			std::vector<std::array<Influence, 4>> kept;
 			for (cgltf_int set = 0;; set++)
 			{
 				const cgltf_accessor* joints = cgltf_find_accessor(&primitive, cgltf_attribute_type_joints, set);
 				const cgltf_accessor* weights = cgltf_find_accessor(&primitive, cgltf_attribute_type_weights, set);
 				if (!joints && !weights)
 					break;
+				if (set >= MaxInfluenceSets)
+					return Error("more than {} JOINTS_n / WEIGHTS_n sets", MaxInfluenceSets);
 				if (!joints || !weights)
 					return Error("{}_{} has no matching {}_{}", joints ? "JOINTS" : "WEIGHTS", set, joints ? "WEIGHTS" : "JOINTS", set);
 				const bool jointFormat = joints->type == cgltf_type_vec4 && !joints->normalized && (joints->component_type == cgltf_component_type_r_8u || joints->component_type == cgltf_component_type_r_16u);
@@ -251,47 +285,33 @@ namespace Melaphyre {
 				Result<std::vector<float>> weightValues = GltfAccessors::UnpackFloats(*weights, 4);
 				if (weightValues.IsError())
 					return Error("WEIGHTS_{}: {}", set, weightValues.GetError());
-				jointSets.push_back(std::move(*jointValues));
-				weightSets.push_back(std::move(*weightValues));
-			}
-			if (jointSets.empty())
-				return {};
+				if (kept.empty())
+					kept.resize(vertexCount);
 
-			struct Influence
-			{
-				uint32_t Joint = 0;
-				float Weight = 0.0f;
-			};
-			std::vector<Influence> influences;
-			part.Joints.resize(vertexCount);
-			part.Weights.resize(vertexCount);
-			for (size_t vertex = 0; vertex < vertexCount; vertex++)
-			{
-				influences.clear();
-				for (size_t set = 0; set < jointSets.size(); set++)
+				for (size_t vertex = 0; vertex < vertexCount; vertex++)
 				{
 					for (size_t slot = 0; slot < 4; slot++)
 					{
-						const float weight = weightSets[set][vertex * 4 + slot];
-						const float joint = jointSets[set][vertex * 4 + slot];
+						const float weight = (*weightValues)[vertex * 4 + slot];
+						const float joint = (*jointValues)[vertex * 4 + slot];
 						if (!std::isfinite(weight) || weight < 0.0f)
 							return Error("vertex {}: skin weight {} is negative or not finite", vertex, weight);
 						if (weight == 0.0f)
 							continue;
 						if (joint >= static_cast<float>(context.JointLimit))
 							return Error("vertex {}: joint index {} exceeds the skin's {} joints", vertex, joint, context.JointLimit);
-						const uint32_t index = static_cast<uint32_t>(joint);
-						const auto existing = std::find_if(influences.begin(), influences.end(), [index](const Influence& influence) { return influence.Joint == index; });
-						if (existing != influences.end())
-							existing->Weight += weight;
-						else
-							influences.push_back({ index, weight });
+						MergeInfluence(kept[vertex], { static_cast<uint32_t>(joint), weight });
 					}
 				}
-				// The four largest weights; ties keep the lower joint index (deterministic).
-				std::sort(influences.begin(), influences.end(), [](const Influence& a, const Influence& b) { return a.Weight != b.Weight ? a.Weight > b.Weight : a.Joint < b.Joint; });
-				if (influences.size() > 4)
-					influences.resize(4);
+			}
+			if (kept.empty())
+				return {};
+
+			part.Joints.resize(vertexCount);
+			part.Weights.resize(vertexCount);
+			for (size_t vertex = 0; vertex < vertexCount; vertex++)
+			{
+				const std::array<Influence, 4>& influences = kept[vertex];
 				float sum = 0.0f;
 				for (const Influence& influence : influences)
 					sum += influence.Weight;
@@ -318,11 +338,13 @@ namespace Melaphyre {
 		{
 			const cgltf_accessor* positionAccessor = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
 			const size_t vertexCount = positionAccessor->count;
-			// Bound every allocation before making it (88 bytes per vertex in the engine's layout, 112
-			// with skin data).
-			if (vertexCount > GltfAccessors::MaxElements || static_cast<uint64_t>(vertexCount) * 112 > MaxMeshBytes)
-				return Error("{} vertices exceed the limit of {}", vertexCount, GltfAccessors::MaxElements);
+			// Bound every allocation before making it: 88 bytes per vertex in the engine's layout (112 with
+			// room for decoding); skinned vertices add their joints and weights (24) and, while the sets are
+			// read, one set and the influence accumulator (64).
 			const bool skinned = context.JointLimit > 0;
+			const uint64_t bytesPerVertex = skinned ? 112 + 24 + 64 : 112;
+			if (vertexCount > GltfAccessors::MaxElements || static_cast<uint64_t>(vertexCount) * bytesPerVertex > MaxMeshBytes)
+				return Error("{} vertices exceed the limit of {} ({} MiB of vertex data)", vertexCount, MaxMeshBytes / bytesPerVertex, MaxMeshBytes >> 20);
 			if (skinned)
 			{
 				if (Result<void> skin = ReadSkin(primitive, vertexCount, context, part); skin.IsError())
@@ -507,10 +529,10 @@ namespace Melaphyre {
 			if (settings.ImportSkins)
 			{
 				// Joint indices must be valid for every skin the mesh is bound with.
-				const std::vector<const cgltf_skin*> skins = FindSkinsOfMesh(data, index);
+				const std::span<const uint32_t> skins = document.GetMeshSkins(index);
 				for (size_t s = 0; s < skins.size(); s++)
 				{
-					const uint32_t joints = static_cast<uint32_t>(std::min<cgltf_size>(skins[s]->joints_count, Skeleton::MaxJoints));
+					const uint32_t joints = static_cast<uint32_t>(std::min<cgltf_size>(data.skins[skins[s]].joints_count, Skeleton::MaxJoints));
 					primitiveContext.JointLimit = s == 0 ? joints : std::min(primitiveContext.JointLimit, joints);
 				}
 			}
@@ -536,7 +558,8 @@ namespace Melaphyre {
 				else if (part.Indices.empty())
 					context.Warn("mesh {} \"{}\" primitive {}: no triangles", index, name, p);
 
-				const uint64_t bytes = static_cast<uint64_t>(result.GetVertexCount() + part.GetVertexCount()) * 88 + static_cast<uint64_t>(result.GetIndexCount() + part.GetIndexCount()) * 4;
+				const uint64_t vertexBytes = primitiveContext.JointLimit > 0 ? 88 + 24 : 88; // the layout, with joints and weights
+				const uint64_t bytes = static_cast<uint64_t>(result.GetVertexCount() + part.GetVertexCount()) * vertexBytes + static_cast<uint64_t>(result.GetIndexCount() + part.GetIndexCount()) * 4;
 				if (bytes > MaxMeshBytes)
 					return Error("mesh {} \"{}\" exceeds 2 GiB of vertex data", index, name);
 				MeshProcessing::AppendPart(result, part, fmt::format("{}#{}", name, p), MaterialHandle(context, data, primitive.material, settings.ImportMaterials));
@@ -774,8 +797,7 @@ namespace Melaphyre {
 		{
 			if (source.has_matrix)
 			{
-				glm::mat4 matrix;
-				std::memcpy(&matrix, source.matrix, sizeof(matrix));
+				const glm::mat4 matrix = glm::make_mat4(source.matrix);
 				glm::vec3 translation;
 				glm::quat rotation;
 				glm::vec3 scale;
@@ -854,50 +876,25 @@ namespace Melaphyre {
 			return result;
 		}
 
-		// The nodes the model instantiates as roots: the default scene's (else the first scene's), else
-		// every node without a parent.
-		std::vector<const cgltf_node*> GetRootNodes(const cgltf_data& data)
-		{
-			std::vector<const cgltf_node*> roots;
-			const cgltf_scene* scene = data.scene ? data.scene : (data.scenes_count > 0 ? &data.scenes[0] : nullptr);
-			if (scene)
-			{
-				roots.assign(scene->nodes, scene->nodes + scene->nodes_count);
-				return roots;
-			}
-			for (cgltf_size i = 0; i < data.nodes_count; i++)
-			{
-				if (!data.nodes[i].parent)
-					roots.push_back(&data.nodes[i]);
-			}
-			return roots;
-		}
+		// Animation channels may target nodes up to this deep (their name paths are stored per channel).
+		constexpr uint32_t MaxNodePathDepth = 1024;
 
-		// The name path of every node the model instantiates, root first (entity names, so channels bind
-		// by name); empty for nodes outside the instantiated graph.
-		std::vector<std::vector<std::string>> ComputeNodePaths(const cgltf_data& data)
+		// The name path of a node from the model's root, root first (entity names, so channels bind by
+		// name); empty for nodes outside the instantiated graph and deeper than MaxNodePathDepth.
+		std::vector<std::string> NodePath(const GltfDocument& document, size_t index)
 		{
-			std::vector<std::vector<std::string>> paths(data.nodes_count);
-			std::vector<bool> visited(data.nodes_count, false);
-			std::vector<std::pair<const cgltf_node*, int64_t>> stack;
-			const std::vector<const cgltf_node*> roots = GetRootNodes(data);
-			for (auto it = roots.rbegin(); it != roots.rend(); ++it)
-				stack.emplace_back(*it, -1);
-			while (!stack.empty())
+			const uint32_t depth = document.GetNodeDepths()[index];
+			if (depth == 0 || depth > MaxNodePathDepth)
+				return {};
+			const cgltf_data& data = document.GetData();
+			std::vector<std::string> path(depth);
+			int32_t node = static_cast<int32_t>(index);
+			for (uint32_t level = depth; level > 0 && node >= 0; level--)
 			{
-				const auto [node, parent] = stack.back();
-				stack.pop_back();
-				const size_t index = cgltf_node_index(&data, node);
-				if (visited[index])
-					continue;
-				visited[index] = true;
-				if (parent >= 0)
-					paths[index] = paths[static_cast<size_t>(parent)];
-				paths[index].push_back(ObjectName(node->name, "Node", index));
-				for (cgltf_size c = node->children_count; c > 0; c--)
-					stack.emplace_back(node->children[c - 1], static_cast<int64_t>(index));
+				path[level - 1] = ObjectName(data.nodes[node].name, "Node", static_cast<size_t>(node));
+				node = document.GetNodeParents()[static_cast<size_t>(node)];
 			}
-			return paths;
+			return path;
 		}
 
 		// --- Skins ----------------------------------------------------------------------------------
@@ -960,7 +957,7 @@ namespace Melaphyre {
 				}
 				if (!inverseBind.empty())
 				{
-					std::memcpy(&joint.InverseBindMatrix, &inverseBind[j * 16], sizeof(glm::mat4));
+					joint.InverseBindMatrix = glm::make_mat4(&inverseBind[j * 16]);
 					// Positions are scaled by ImportScale: S * IBM * S^-1 scales the translation only.
 					joint.InverseBindMatrix[3] = glm::vec4(glm::vec3(joint.InverseBindMatrix[3]) * settings.ImportScale, joint.InverseBindMatrix[3].w);
 				}
@@ -1051,37 +1048,79 @@ namespace Melaphyre {
 			return channel;
 		}
 
-		// The root joint of the first skin whose joints the animation animates (Docs/Design/Animation.md
-		// §6), or the node the RootMotionNode setting names; null for none.
-		const cgltf_node* FindRootMotionNode(ImportContext& context, const cgltf_data& data, const cgltf_animation& animation, const GltfSettings& settings, const std::vector<std::vector<std::string>>& paths)
+		// The decoded keys, values and target paths of one clip may not exceed this (malicious files: many
+		// channels can share one huge sampler).
+		constexpr uint64_t MaxClipBytes = 1ull << 30;
+
+		// What a channel's keys, values and target path will take once read (before anything is decoded).
+		uint64_t ChannelBytes(const cgltf_animation_channel& channel, const std::vector<std::string>& path)
 		{
+			uint64_t bytes = static_cast<uint64_t>(channel.sampler->input->count) * sizeof(float) + static_cast<uint64_t>(channel.sampler->output->count) * sizeof(glm::vec4);
+			for (const std::string& name : path)
+				bytes += sizeof(std::string) + name.size();
+			return bytes;
+		}
+
+		// The top-most joint of the first skin (lowest index) whose joints the animation animates
+		// (Docs/Design/Animation.md §6), or the node the RootMotionNode setting names; null for none.
+		// Linear in the file's size: the document knows each node's first skin.
+		const cgltf_node* FindRootMotionNode(ImportContext& context, const GltfDocument& document, const cgltf_animation& animation, const GltfSettings& settings)
+		{
+			const cgltf_data& data = document.GetData();
 			if (!settings.RootMotionNode.empty())
 			{
 				for (cgltf_size n = 0; n < data.nodes_count; n++)
 				{
-					if (!paths[n].empty() && paths[n].back() == settings.RootMotionNode)
+					if (document.GetNodeDepths()[n] != 0 && ObjectName(data.nodes[n].name, "Node", n) == settings.RootMotionNode)
 						return &data.nodes[n];
 				}
 				context.Warn("RootMotionNode '{}' is not a node of the model; its clips have no root motion", settings.RootMotionNode);
 				return nullptr;
 			}
-			for (cgltf_size s = 0; s < data.skins_count; s++)
+			int32_t skinIndex = -1;
+			for (cgltf_size c = 0; c < animation.channels_count; c++)
 			{
-				const cgltf_skin& skin = data.skins[s];
-				const auto isJoint = [&](const cgltf_node* node) { return std::find(skin.joints, skin.joints + skin.joints_count, node) != skin.joints + skin.joints_count; };
-				bool animated = false;
-				for (cgltf_size c = 0; c < animation.channels_count && !animated; c++)
-					animated = animation.channels[c].target_node && isJoint(animation.channels[c].target_node);
-				if (!animated)
+				if (!animation.channels[c].target_node)
 					continue;
-				for (cgltf_size j = 0; j < skin.joints_count; j++)
+				const int32_t skin = document.GetFirstSkinOfJoint(cgltf_node_index(&data, animation.channels[c].target_node));
+				if (skin >= 0 && (skinIndex < 0 || skin < skinIndex))
+					skinIndex = skin;
+			}
+			if (skinIndex < 0)
+				return nullptr;
+			const cgltf_skin& skin = data.skins[skinIndex];
+			const std::unordered_set<const cgltf_node*> joints(skin.joints, skin.joints + skin.joints_count);
+			// Per node: whether an ancestor is a joint of the skin (-1: not known yet), filled along each
+			// walk so every node is visited once.
+			std::vector<int8_t> jointAbove(data.nodes_count, -1);
+			std::vector<size_t> walked;
+			for (cgltf_size j = 0; j < skin.joints_count; j++)
+			{
+				walked.clear();
+				int8_t answer = 0;
+				for (const cgltf_node* node = skin.joints[j];;)
 				{
-					bool hasJointAncestor = false;
-					for (const cgltf_node* ancestor = skin.joints[j]->parent; ancestor && !hasJointAncestor; ancestor = ancestor->parent)
-						hasJointAncestor = isJoint(ancestor);
-					if (!hasJointAncestor)
-						return skin.joints[j];
+					const cgltf_node* parent = node->parent;
+					if (!parent)
+						break;
+					if (joints.contains(parent))
+					{
+						answer = 1;
+						break;
+					}
+					const size_t parentIndex = cgltf_node_index(&data, parent);
+					if (jointAbove[parentIndex] >= 0)
+					{
+						answer = jointAbove[parentIndex];
+						break;
+					}
+					walked.push_back(parentIndex);
+					node = parent;
 				}
+				for (size_t index : walked)
+					jointAbove[index] = answer;
+				if (answer == 0)
+					return skin.joints[j];
 			}
 			return nullptr;
 		}
@@ -1093,15 +1132,16 @@ namespace Melaphyre {
 				return Error("animation {} does not exist", index);
 			const cgltf_animation& animation = data.animations[index];
 			const std::string name = ObjectName(animation.name, "Animation", index);
-			const std::vector<std::vector<std::string>> paths = ComputeNodePaths(data);
-			const cgltf_node* rootMotionNode = FindRootMotionNode(context, data, animation, settings, paths);
+			const cgltf_node* rootMotionNode = FindRootMotionNode(context, document, animation, settings);
 
 			std::vector<AnimationChannel> channels;
-			std::vector<std::pair<const cgltf_node*, cgltf_animation_path_type>> targets;
+			// Animated (node, path) pairs: node index * 4 + path.
+			std::unordered_set<uint64_t> targets;
 			int32_t rootTranslation = AnimationClip::NoChannel;
 			int32_t rootRotation = AnimationClip::NoChannel;
 			size_t morphChannels = 0;
 			size_t outsideChannels = 0;
+			uint64_t clipBytes = 0;
 			for (cgltf_size c = 0; c < animation.channels_count; c++)
 			{
 				const cgltf_animation_channel& source = animation.channels[c];
@@ -1114,29 +1154,38 @@ namespace Melaphyre {
 					case cgltf_animation_path_type_weights: morphChannels++; continue;
 					default: context.Warn("animation {} \"{}\" channel {}: unknown target path; skipped", index, name, c); continue;
 				}
-				if (!source.target_node || paths[cgltf_node_index(&data, source.target_node)].empty())
+				const size_t node = source.target_node ? cgltf_node_index(&data, source.target_node) : 0;
+				const uint32_t depth = source.target_node ? document.GetNodeDepths()[node] : 0;
+				if (depth == 0)
 				{
 					outsideChannels++;
 					continue;
 				}
-				const std::pair<const cgltf_node*, cgltf_animation_path_type> target(source.target_node, source.target_path);
-				if (std::find(targets.begin(), targets.end(), target) != targets.end())
+				if (depth > MaxNodePathDepth)
+				{
+					context.Fail("animation {} \"{}\" channel {}: its node \"{}\" is {} levels deep, more than the limit of {}; skipped", index, name, c, ObjectName(source.target_node->name, "Node", node), depth, MaxNodePathDepth);
+					continue;
+				}
+				if (!targets.insert(static_cast<uint64_t>(node) * 4 + static_cast<uint64_t>(property)).second)
 				{
 					context.Fail("animation {} \"{}\" channel {}: its node and path are already animated by another channel; skipped", index, name, c);
 					continue;
 				}
+				std::vector<std::string> path = NodePath(document, node);
+				clipBytes += ChannelBytes(source, path);
+				if (clipBytes > MaxClipBytes)
+					return Error("animation {} \"{}\" needs more than {} MiB for its keys (at channel {})", index, name, MaxClipBytes >> 20, c);
 				Result<AnimationChannel> channel = ReadChannel(source, property, settings);
 				if (channel.IsError())
 				{
 					context.Fail("animation {} \"{}\" channel {}: {}", index, name, c, channel.GetError());
 					continue;
 				}
-				channel->TargetPath = paths[cgltf_node_index(&data, source.target_node)];
+				channel->TargetPath = std::move(path);
 				if (source.target_node == rootMotionNode && property == AnimationProperty::Translation)
 					rootTranslation = static_cast<int32_t>(channels.size());
 				else if (source.target_node == rootMotionNode && property == AnimationProperty::Rotation)
 					rootRotation = static_cast<int32_t>(channels.size());
-				targets.push_back(target);
 				channels.push_back(std::move(channel).GetValue());
 			}
 			if (morphChannels > 0)
@@ -1148,14 +1197,20 @@ namespace Melaphyre {
 
 			Ref<AnimationClip> clip = CreateRef<AnimationClip>(std::move(channels), name);
 			if (rootMotionNode)
-				clip->SetRootMotion(paths[cgltf_node_index(&data, rootMotionNode)], rootTranslation, rootRotation);
+			{
+				std::vector<std::string> rootPath = NodePath(document, cgltf_node_index(&data, rootMotionNode));
+				if (!rootPath.empty())
+					clip->SetRootMotion(std::move(rootPath), rootTranslation, rootRotation);
+				else
+					context.Warn("animation {} \"{}\": the root motion node is outside the model's scene or too deep; the clip has no root motion", index, name);
+			}
 			return std::static_pointer_cast<Asset>(clip);
 		}
 
 		Result<Ref<Asset>> ImportModel(ImportContext& context, const GltfDocument& document, const GltfSettings& settings)
 		{
 			const cgltf_data& data = document.GetData();
-			const std::vector<const cgltf_node*> roots = GetRootNodes(data);
+			const std::vector<const cgltf_node*>& roots = document.GetRootNodes();
 
 			ModelDescription description;
 			bool instancing = false;

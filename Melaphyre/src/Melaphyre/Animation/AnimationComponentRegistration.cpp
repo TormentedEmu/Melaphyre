@@ -259,7 +259,7 @@ namespace Melaphyre {
 			Result<AnimatorCall> call = PrepareCall(scene, entity, arguments, 0, 0, "GetNormalizedTime");
 			if (call.IsError())
 				return Error(call.GetError());
-			Result<float> time = call->System->GetNormalizedTime(call->Animator);
+			Result<double> time = call->System->GetNormalizedTime(call->Animator);
 			if (time.IsError())
 				return Error(time.GetError());
 			return Value::Float(*time);

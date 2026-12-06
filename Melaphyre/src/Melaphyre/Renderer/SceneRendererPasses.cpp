@@ -244,7 +244,7 @@ namespace Melaphyre {
 			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::PositionUV : VertexLayout::PositionOnly);
 			key.BindingLayouts = { m_Context->GetShadowLayout(), masked ? m_Context->GetMaterialLayout() : nullptr, nullptr };
 			key.Cull = CullModeFor(*item.Material);
-			key.FrontCounterClockwise = mirrored == item.Mirrored;
+			key.FrontCounterClockwise = mirrored == item.FrontFaceMirrored;
 			key.Depth = DepthMode::TestWrite;
 			key.DepthFormat = DepthFormat;
 			nvrhi::IGraphicsPipeline* pipeline = pipelines.Get(key);
@@ -294,7 +294,7 @@ namespace Melaphyre {
 			key.InputLayout = m_Context->GetInputLayout(masked ? VertexLayout::PositionNormalUVColor : VertexLayout::PositionNormal);
 			key.BindingLayouts = { m_Context->GetViewLiteLayout(), masked ? m_Context->GetMaterialLayout() : nullptr, nullptr };
 			key.Cull = CullModeFor(*item.Material);
-			key.FrontCounterClockwise = !item.Mirrored;
+			key.FrontCounterClockwise = !item.FrontFaceMirrored;
 			key.Depth = DepthMode::TestWrite;
 			key.ColorFormats = { NormalFormat, pick ? EntityIDFormat : nvrhi::Format::UNKNOWN };
 			key.DepthFormat = DepthFormat;
@@ -390,7 +390,7 @@ namespace Melaphyre {
 			key.InputLayout = m_Context->GetInputLayout(VertexLayout::Full);
 			key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), m_Context->GetMaterialLayout() };
 			key.Cull = CullModeFor(*item.Material);
-			key.FrontCounterClockwise = !item.Mirrored;
+			key.FrontCounterClockwise = !item.FrontFaceMirrored;
 			key.Depth = DepthMode::TestOnly;
 			key.ColorFormats[0] = HDRFormat;
 			key.DepthFormat = DepthFormat;
@@ -461,7 +461,7 @@ namespace Melaphyre {
 				key.InputLayout = m_Context->GetInputLayout(VertexLayout::Full);
 				key.BindingLayouts = { m_Context->GetFrameLayout(), m_Context->GetViewLayout(), m_Context->GetMaterialLayout() };
 				key.Cull = item.Material->DoubleSided ? passes[pass] : nvrhi::RasterCullMode::Back;
-				key.FrontCounterClockwise = !item.Mirrored;
+				key.FrontCounterClockwise = !item.FrontFaceMirrored;
 				key.Depth = DepthMode::TestOnly;
 				key.Blend[0] = BlendPreset::AlphaBlend;
 				key.ColorFormats[0] = HDRFormat;

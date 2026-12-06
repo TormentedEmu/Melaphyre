@@ -106,6 +106,47 @@ describe("Tween", function()
 		expect(second.isPlaying):toBe(false)
 	end)
 
+	it("survives callbacks that stop or complete tweens while one completes", function()
+		-- b:Complete() runs b's onUpdate, which stops a (a different index of the runner's list).
+		local data = { x = 0 }
+		local completedB = 0
+		local a = Tween.To(data, "x", 1, 1)
+		local b = Tween.Value(0, 1, 1, function() a:Stop() end, { onComplete = function() completedB = completedB + 1 end })
+		b:Complete()
+		expect(a.isPlaying):toBe(false)
+		expect(b.isPlaying):toBe(false)
+		expect(completedB):toBe(1)
+
+		-- Tween.StopAll() from an onUpdate while its tween completes.
+		local completedC = 0
+		local c = Tween.Value(0, 1, 1, function() Tween.StopAll() end, { onComplete = function() completedC = completedC + 1 end })
+		local d = Tween.Value(0, 1, 1, function() end)
+		c:Complete()
+		expect(c.isPlaying):toBe(false)
+		expect(d.isPlaying):toBe(false)
+		expect(completedC):toBe(0) -- StopAll stopped it before Complete could finish it
+
+		-- A tween that completes itself from its own onUpdate (during an update) finishes once.
+		local selfCompleted = 0
+		local e
+		e = Tween.Value(0, 1, 1, function() e:Complete() end, { onComplete = function() selfCompleted = selfCompleted + 1 end })
+		Test.StepFrames(1)
+		expect(selfCompleted):toBe(1)
+		expect(e.isPlaying):toBe(false)
+
+		-- Every reference was released once: new tweens reach their own targets and callbacks.
+		local seen = {}
+		Tween.Value(0, 10, 0.5, function(v) seen.first = v end, "Linear")
+		Tween.Value(0, 20, 0.5, function(v) seen.second = v end, "Linear")
+		local other = { y = 0 }
+		Tween.To(other, "y", 30, 0.5, "Linear")
+		Test.StepFrames(15)
+		expect(seen.first):toBeNear(5, 1e-3)
+		expect(seen.second):toBeNear(10, 1e-3)
+		expect(other.y):toBeNear(15, 1e-3)
+		expect(data.x):toBe(0)
+	end)
+
 	it("stops the tweens of one target, or all", function()
 		local a = { v = 0 }
 		local b = { v = 0 }

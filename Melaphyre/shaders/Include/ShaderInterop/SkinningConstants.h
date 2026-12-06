@@ -14,13 +14,14 @@ MP_INTEROP_BEGIN
 		float4 Row2; // 32
 	}; // 48
 
-	// Push constants of one skinning dispatch.
+	// Push constants of one skinning dispatch. Large meshes take several dispatches (the guaranteed
+	// maximum group count per dimension is 65,535), each from its own BaseVertex.
 	struct SkinningConstants
 	{
-		uint VertexCount; // 0
+		uint VertexCount; // 0: the whole mesh
 		uint JointOffset; // 4: the first of the instance's matrices in the frame's buffer
 		uint JointCount;  // 8: at least 1; joint indices are clamped below it
-		uint Padding0;    // 12
+		uint BaseVertex;  // 12: the dispatch's first vertex
 	}; // 16
 
 MP_INTEROP_END

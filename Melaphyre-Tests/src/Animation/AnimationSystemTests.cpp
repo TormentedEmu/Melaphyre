@@ -347,6 +347,65 @@ TEST_SUITE("Animation")
 		rig.World->OnRuntimeStop();
 	}
 
+	TEST_CASE("AnimationSystem: clips shorter than a millisecond are poses, without root motion")
+	{
+		// Two root keys 0.1 ms apart, 1 m of motion: looping would move the character 166 m per frame.
+		MemoryAssets assets;
+		Ref<AnimationClip> clip = CreateRef<AnimationClip>(std::vector<AnimationChannel>{ Linear({ "Rig", "Root" }, AnimationProperty::Translation, glm::vec4(0), glm::vec4(0, 0, 1, 0), 1e-4f) }, "Blip");
+		clip->SetRootMotion({ "Rig", "Root" }, 0, AnimationClip::NoChannel);
+		AnimatorControllerData data;
+		data.States = { { "Blip", assets.Add(clip), 1.0f, true, "" } };
+		REQUIRE(data.Normalize(nullptr).IsOk());
+		Rig rig(assets.Add(CreateRef<AnimatorController>(std::move(data), "Blip Controller")), AnimatorRootMotion::Apply);
+		rig.World->OnRuntimeStart();
+		for (int frame = 0; frame < 10; frame++)
+			rig.Step(1.0f / 60.0f);
+		CHECK(Near(rig.Character.GetTransform().Translation, glm::vec3(0)));
+		CHECK(rig.System().GetDeltaPosition(rig.Character) == glm::vec3(0));
+		CHECK(*rig.System().GetNormalizedTime(rig.Character) == doctest::Approx(10.0 / 60.0)); // a 1 s state
+		rig.World->OnRuntimeStop();
+	}
+
+	TEST_CASE("AnimationSystem: cached controller checks follow new controllers; only affected Animators rebind")
+	{
+		MemoryAssets assets;
+		const AssetHandle first = MakeController(assets);
+		AnimatorControllerData other;
+		other.States = { { "Raise", assets.Add(MakeRaise()), 1.0f, true, "" } };
+		REQUIRE(other.Normalize(nullptr).IsOk());
+		const AssetHandle second = assets.Add(CreateRef<AnimatorController>(std::move(other), "Other"));
+		Rig rig(first);
+		Entity outsider = rig.World->CreateEntity("Outsider");
+		rig.World->OnRuntimeStart();
+		rig.Step(0.5f);
+		CHECK(*rig.System().GetCurrentState(rig.Character) == "Bend");
+
+		// No asset changed, but the component names another controller: it is picked up.
+		rig.Character.GetComponent<AnimatorComponent>().Controller = second;
+		rig.Step(0.25f);
+		CHECK(*rig.System().GetCurrentState(rig.Character) == "Raise");
+		CHECK(Near(rig.Tip.GetTransform().Translation, glm::vec3(0, 1.5f, 0)));
+
+		// A bone moved out of the Animator is no longer animated; moved back, it is again.
+		REQUIRE(rig.World->SetParent(rig.Tip, outsider, false).IsOk());
+		rig.Step(0.25f);
+		const glm::vec3 parked = rig.Tip.GetTransform().Translation;
+		rig.Step(0.25f);
+		CHECK(rig.Tip.GetTransform().Translation == parked);
+		REQUIRE(rig.World->SetParent(rig.Tip, rig.Root, false).IsOk());
+		rig.Step(0.25f);
+		CHECK(rig.Tip.GetTransform().Translation != parked);
+		// Renaming an entity outside every Animator changes nothing.
+		const ComponentInfo* info = ComponentRegistry::Find("EntityInfo");
+		REQUIRE(info);
+		const FieldInfo* name = info->FindField("Name");
+		REQUIRE(name);
+		REQUIRE(rig.World->SetComponentField(outsider, *info, *name, Value::String("Elsewhere")).IsOk());
+		rig.Step(0.25f);
+		CHECK(*rig.System().GetCurrentState(rig.Character) == "Raise");
+		rig.World->OnRuntimeStop();
+	}
+
 	TEST_CASE("AnimationSystem: missing controllers and clips warn once, destroyed bones are dropped")
 	{
 		MemoryAssets assets;

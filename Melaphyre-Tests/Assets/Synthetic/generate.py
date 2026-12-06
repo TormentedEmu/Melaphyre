@@ -436,6 +436,43 @@ def write_skinned_gltf() -> None:
     mismatch = animation("Mismatch", [(1, "translation", sampler(b, [0, 1], [0, 0, 0], "VEC3"))])
     write_rig("anim_count_mismatch.gltf", b, primitive, [mismatch])
 
+    # Decoded-size limits. Accessors without a buffer view read as zeros, so these files stay tiny while
+    # asking for huge amounts of memory; the importer must refuse them before decoding.
+    # Nine influence sets (the limit is eight).
+    b = Builder()
+    sets = {}
+    for s in range(9):
+        sets[f"JOINTS_{s}"] = b.accessor([0, 0, 0, 0] * 6, UBYTE, "VEC4")
+        sets[f"WEIGHTS_{s}"] = b.accessor([1, 0, 0, 0] * 6, FLOAT, "VEC4")
+    write_rig("skin_many_sets.gltf", b, bar_primitive(b, extra=sets), [])
+    # 12 million skinned vertices: within the limit without skin data, beyond it with.
+    b = Builder()
+    count = 12_000_000
+    position = b.accessor([], FLOAT, "VEC3", count=count)
+    b.accessors[position].update({"min": [0, 0, 0], "max": [0, 0, 0]})
+    huge_primitive = {"attributes": {"POSITION": position, "JOINTS_0": b.accessor([], UBYTE, "VEC4", count=count),
+                                     "WEIGHTS_0": b.accessor([], FLOAT, "VEC4", count=count)}}
+    b.view(bytes(4))
+    write_rig("skin_huge_bufferless.gltf", b, huge_primitive, [])
+    # Four channels share one sampler of 16 million keys: each is 320 MB once read, the clip more than
+    # its 1 GiB limit at the fourth channel.
+    b = Builder()
+    primitive = bar_primitive(b)
+    keys = 16_000_000
+    times = b.accessor([], FLOAT, "SCALAR", count=keys)
+    b.accessors[times].update({"min": [0], "max": [0]})
+    shared = {"input": times, "output": b.accessor([], FLOAT, "VEC3", count=keys), "interpolation": "LINEAR"}
+    channels = [{"sampler": 0, "target": {"node": node, "path": path}} for node in (1, 2) for path in ("translation", "scale")]
+    write_rig("anim_shared_huge_sampler.gltf", b, primitive, [{"name": "Huge", "samplers": [shared], "channels": channels}])
+    # A chain of 1,100 nodes: a channel on its deepest node is beyond the 1,024 levels channels may
+    # target (skipped), one on its second node imports.
+    b = Builder()
+    depth = 1100
+    nodes = [{"name": f"N{i}", "children": [i + 1]} for i in range(depth - 1)] + [{"name": f"N{depth - 1}"}]
+    deep = animation("Deep", [(depth - 1, "translation", sampler(b, [0, 1], [0, 0, 0, 1, 0, 0], "VEC3")),
+                              (1, "translation", sampler(b, [0, 1], [0, 0, 0, 2, 0, 0], "VEC3"))])
+    write_json("anim_deep_chain.gltf", b.document(scene=0, scenes=[{"nodes": [0]}], nodes=nodes, animations=[deep]))
+
 
 if __name__ == "__main__":
     write_images()

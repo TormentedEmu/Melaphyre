@@ -22,8 +22,8 @@ namespace Melaphyre {
 		static void Apply(const AnimationChannel& channel, float time, TransformPose& pose);
 
 		// The clip-local time of a state time: wrapped into [0, duration) for looping playback, clamped to
-		// [0, duration] otherwise. A clip of duration 0 always samples at 0.
-		static float ClipTime(float time, float duration, bool loop);
+		// [0, duration] otherwise. Clips shorter than AnimationClip::MinDuration always sample at 0.
+		static float ClipTime(double time, float duration, bool loop);
 	};
 
 }

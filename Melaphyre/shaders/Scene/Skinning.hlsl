@@ -30,7 +30,7 @@ float3x4 LoadJoint(uint joint)
 [numthreads(64, 1, 1)]
 void CSMain(uint3 dispatchID : SV_DispatchThreadID)
 {
-	const uint vertex = dispatchID.x;
+	const uint vertex = g_Constants.BaseVertex + dispatchID.x;
 	if (vertex >= g_Constants.VertexCount)
 		return;
 

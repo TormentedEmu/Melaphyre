@@ -240,6 +240,45 @@ TEST_SUITE("Animation")
 		CHECK(mismatch.UpdateSubAssets().IsError());
 	}
 
+	TEST_CASE("glTF skins and animations: decoded sizes and node depths are bounded before decoding")
+	{
+		{
+			// Nine JOINTS_n / WEIGHTS_n sets: refused (the limit is eight).
+			DirectImport import(GetSyntheticGltf("skin_many_sets.gltf"));
+			REQUIRE(import.UpdateSubAssets().IsOk());
+			const Result<Ref<Asset>> mesh = import.Import("Mesh0");
+			CHECK(import.HasMessage(ImportMessageSeverity::Error, "more than 8 JOINTS_n / WEIGHTS_n sets"));
+			CHECK((mesh.IsError() || std::static_pointer_cast<StaticMesh>(*mesh)->GetMeshData().GetIndexCount() == 0));
+		}
+		{
+			// 12 million skinned vertices without buffers: the skin data counts against the mesh limit.
+			DirectImport import(GetSyntheticGltf("skin_huge_bufferless.gltf"));
+			REQUIRE(import.UpdateSubAssets().IsOk());
+			const Result<Ref<Asset>> mesh = import.Import("Mesh0");
+			CHECK((mesh.IsError() || std::static_pointer_cast<StaticMesh>(*mesh)->GetMeshData().GetVertexCount() == 0));
+			CHECK(import.HasMessage(ImportMessageSeverity::Error, "12000000 vertices exceed the limit"));
+		}
+		{
+			// Channels sharing a 16-million-key sampler: the clip's total is checked before each channel
+			// is read (the first three fail on their key times, the fourth exceeds 1 GiB).
+			DirectImport import(GetSyntheticGltf("anim_shared_huge_sampler.gltf"));
+			REQUIRE(import.UpdateSubAssets().IsOk());
+			const Result<Ref<Asset>> clip = import.Import("Animation0");
+			REQUIRE(clip.IsError());
+			CHECK(clip.GetError().find("needs more than 1024 MiB for its keys (at channel 3)") != std::string::npos);
+		}
+		{
+			// A 1,100-node chain: its deepest node is beyond the 1,024 levels a channel may target.
+			DirectImport import(GetSyntheticGltf("anim_deep_chain.gltf"));
+			REQUIRE(import.UpdateSubAssets().IsOk());
+			Ref<AnimationClip> clip = import.ImportAs<AnimationClip>("Animation0");
+			REQUIRE(clip);
+			REQUIRE(clip->GetChannels().size() == 1);
+			CHECK(clip->GetChannels()[0].TargetPath == std::vector<std::string>{ "N0", "N1" });
+			CHECK(import.HasMessage(ImportMessageSeverity::Error, "its node \"N1099\" is 1100 levels deep, more than the limit of 1024"));
+		}
+	}
+
 	TEST_CASE("glTF animations: morph-target weights are skipped, other channels import")
 	{
 		DirectImport import(GetSyntheticGltf("morph.gltf"));

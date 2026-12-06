@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Melaphyre/Asset/AnimationClip.h"
 #include "Melaphyre/Asset/AnimatorController.h"
 #include "Melaphyre/Core/Result.h"
 
@@ -18,17 +19,22 @@ namespace Melaphyre {
 		static constexpr int32_t Snapshot = -1;
 
 		int32_t State = Snapshot;
-		float Time = 0.0f;         // seconds since the state started (not wrapped)
-		float PreviousTime = 0.0f; // Time at the previous update (root motion measures between the two)
+		// Seconds since the state started (not wrapped; a double stays exact enough for weeks of play).
+		double Time = 0.0;
+		double PreviousTime = 0.0; // Time at the previous update (root motion measures between the two)
 		float Weight = 1.0f;
 	};
 
 	// The logic of an Animator (Docs/Design/Animation.md §5.5): parameters, states, transitions with
 	// conditions, exit time and crossfades, independent of scenes and clips. Clip lengths come from the
-	// caller (states without a clip last one second).
+	// caller (states without a clip, or with one shorter than AnimationClip::MinDuration, last one
+	// second).
 	class AnimatorStateMachine
 	{
 	public:
+		// A Float parameter used as a state's speed multiplier is clamped to [0, this].
+		static constexpr double MaxSpeedMultiplier = 100.0;
+
 		// Starts over in the controller's entry state with default parameter values.
 		void Reset(const AnimatorControllerData& data, std::span<const float> clipDurations);
 		// Adopts a changed controller: parameters keep their values (by name, when the type is the same),
@@ -65,7 +71,7 @@ namespace Melaphyre {
 		bool IsInTransition() const { return m_InTransition; }
 		// The current state's time divided by its clip's length (not wrapped: 1.5 = halfway through the
 		// second loop).
-		float GetNormalizedTime() const;
+		double GetNormalizedTime() const;
 		// The states that make up the pose: one, or two during a crossfade (source first; weights sum
 		// to 1).
 		std::span<const AnimatorActiveState> GetActiveStates() const;
@@ -113,8 +119,8 @@ namespace Melaphyre {
 		struct Slot
 		{
 			int32_t State = AnimatorActiveState::Snapshot;
-			float Time = 0.0f;
-			float PreviousTime = 0.0f;
+			double Time = 0.0;
+			double PreviousTime = 0.0;
 		};
 
 		void Compile(const AnimatorControllerData& data, std::span<const float> clipDurations);

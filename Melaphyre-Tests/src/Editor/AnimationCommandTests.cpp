@@ -141,6 +141,20 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
 	}
 
+	TEST_CASE("Editor: controller edits refuse flags that are not booleans and numbers beyond a float")
+	{
+		Tests::EditorFixture fixture;
+		AddCharacter(fixture);
+		CreateController(fixture);
+		// Errors naming the value, not internal errors (non-booleans used to throw inside the command).
+		fixture.Fail("animation.setController", Json::parse(R"({"controller":"Assets/Animation/Rig.controller","values":{"Transitions":[{"AnyState":"yes","To":"Idle","HasExitTime":true}]}})"), ErrorCode::InvalidValue);
+		fixture.Fail("animation.setController", Json::parse(R"({"controller":"Assets/Animation/Rig.controller","values":{"Transitions":[{"From":"Idle","To":"Bend","HasExitTime":1}]}})"), ErrorCode::InvalidValue);
+		// Numbers beyond the float range are clamped (never cast as they are), which Normalize reports.
+		fixture.Fail("animation.setController", Json::parse(R"({"controller":"Assets/Animation/Rig.controller","values":{"States":[{"Name":"Idle","Speed":1e300}]}})"), ErrorCode::InvalidValue);
+		fixture.Fail("animation.setController", Json::parse(R"({"controller":"Assets/Animation/Rig.controller","values":{"Transitions":[{"From":"Idle","To":"Bend","HasExitTime":true,"ExitTime":-1e300}]}})"), ErrorCode::InvalidValue);
+		CHECK(Values(fixture)["Transitions"].size() == 1); // nothing was written
+	}
+
 	TEST_CASE("Editor: animation.play, setParameter and getState drive a playing Animator")
 	{
 		Tests::EditorFixture fixture;

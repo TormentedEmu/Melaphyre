@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Melaphyre {
 
@@ -25,6 +26,20 @@ namespace Melaphyre {
 	class SkinnedMeshCache final : public ISkinnedMeshProvider
 	{
 	public:
+		// Skinning.hlsl's numthreads, and the most thread groups one dispatch may have per dimension
+		// (Vulkan's guaranteed maxComputeWorkGroupCount; lavapipe reports exactly this).
+		static constexpr uint32_t ThreadGroupSize = 64;
+		static constexpr uint32_t MaxGroupsPerDispatch = 65535;
+
+		// One dispatch of a mesh's skinning: its first vertex and thread group count.
+		struct DispatchChunk
+		{
+			uint32_t BaseVertex = 0;
+			uint32_t Groups = 0;
+		};
+		// The dispatches that cover `vertexCount` vertices (none for 0).
+		static std::vector<DispatchChunk> ComputeDispatchChunks(uint32_t vertexCount, uint32_t maxGroups = MaxGroupsPerDispatch);
+
 		SkinnedMeshCache(RendererContext& context, std::string debugName);
 		~SkinnedMeshCache() override;
 

@@ -7,6 +7,8 @@
 #include "Panels/InspectorPanel.h"
 #include "UI/EditorUI.h"
 
+#include "Melaphyre/Asset/AssetManager.h"
+
 #include <string>
 #include <utility>
 #include <vector>
@@ -101,6 +103,19 @@ TEST_SUITE("Editor")
 		CHECK(Values(fixture)["Transitions"].empty());
 		harness.SweepMouse();
 		fixture.Call("editor.undo", Json{ { "steps", 3 } });
+		harness.Frame(2);
+		CHECK(Values(fixture) == initial);
+
+		// A drag writes the file once, when it ends (one undo entry): the asset version moves by one.
+		const AssetHandle controller = AssetManager::GetActive().GetRegistry().FindByExactPath(std::string(ControllerPath))->Handle;
+		const uint64_t version = AssetManager::GetActive().GetAssetVersion(controller);
+		const std::pair<ImVec2, ImVec2> speed = Row(harness, "Controller/States/Idle/Speed");
+		harness.Drag(Center(speed), ImVec2(Center(speed).x + 60.0f, Center(speed).y));
+		harness.Frame(2);
+		CHECK(AssetManager::GetActive().GetAssetVersion(controller) == version + 1);
+		const double dragged = Values(fixture)["States"][0]["Speed"].get<double>();
+		CHECK(dragged > 1.2);
+		fixture.Call("editor.undo");
 		harness.Frame(2);
 		CHECK(Values(fixture) == initial);
 		Row(harness, "Controller/Transitions/0/Remove"); // drawn again from the restored file

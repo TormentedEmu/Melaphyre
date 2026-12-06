@@ -386,4 +386,52 @@ TEST_SUITE("Animation")
 		empty.Update(0.25f);
 		CHECK(empty.GetNormalizedTime() == doctest::Approx(0.5f)); // speed 2
 	}
+
+	TEST_CASE("AnimatorStateMachine: speed multipliers are clamped, times stay exact for days, tiny clips are poses")
+	{
+		AnimatorControllerData data;
+		data.Parameters = { { "Mul", AnimatorParameterType::Float, 1.0 } };
+		data.States = { { "Run", 0, 1.0f, true, "Mul" }, { "Blink", 0, 1.0f, true, "" } };
+		REQUIRE(data.Normalize(nullptr).IsOk());
+
+		// A huge multiplier is clamped (a float cast of 1e300 is undefined, and the time would become inf).
+		AnimatorStateMachine machine;
+		machine.Reset(data, std::vector<float>{ 1.0f, 1.0f });
+		REQUIRE(machine.SetFloat("Mul", 1e300).IsOk());
+		machine.Update(0.01f);
+		CHECK(machine.GetNormalizedTime() == doctest::Approx(0.01 * AnimatorStateMachine::MaxSpeedMultiplier));
+		REQUIRE(machine.SetFloat("Mul", -5.0).IsOk());
+		machine.Update(0.5f);
+		CHECK(machine.GetNormalizedTime() == doctest::Approx(1.0)); // negative speeds stop the state
+
+		// About six days at 60 fps: a float time would no longer advance by a frame.
+		REQUIRE(machine.SetFloat("Mul", 1.0).IsOk());
+		REQUIRE(machine.Play("Run", 524288.0f).IsOk());
+		machine.Update(1.0f / 60.0f);
+		CHECK(machine.GetNormalizedTime() - 524288.0 == doctest::Approx(1.0 / 60.0).epsilon(1e-6));
+
+		// A clip shorter than AnimationClip::MinDuration plays as a pose: its state lasts one second.
+		AnimatorStateMachine tiny;
+		tiny.Reset(data, std::vector<float>{ 1e-4f, 1.0f });
+		tiny.Update(0.5f);
+		CHECK(tiny.GetNormalizedTime() == doctest::Approx(0.5));
+		CHECK(AnimationSampler::ClipTime(0.5, 1e-4f, true) == 0.0f);
+		CHECK(AnimationSampler::ClipTime(524288.0 + 0.25, 1.0f, true) == doctest::Approx(0.25f));
+	}
+
+	TEST_CASE("AnimatorController: out-of-range numbers in files are clamped without undefined casts")
+	{
+		const std::string yaml = "FileVersion: 1\nStates:\n  - Name: Fast\n    Speed: 1e300\nTransitions:\n  - From: Fast\n    To: Fast\n    Duration: -1e300\n"
+								 "    HasExitTime: true\n    ExitTime: 1e300\n    Offset: 1e300\n";
+		std::vector<std::string> warnings;
+		Result<AnimatorControllerData> loaded = AnimatorControllerSerializer::Deserialize(yaml, nullptr, &warnings);
+		REQUIRE_MESSAGE(loaded.IsOk(), (loaded.IsOk() ? "" : loaded.GetError()));
+		REQUIRE(loaded->States.size() == 1);
+		CHECK(loaded->States[0].Speed == 100.0f);
+		REQUIRE(loaded->Transitions.size() == 1);
+		CHECK(loaded->Transitions[0].Duration == 0.0f);
+		CHECK(loaded->Transitions[0].ExitTime == 1.0e6f);
+		CHECK(loaded->Transitions[0].Offset == 1.0f);
+		CHECK(warnings.size() >= 4);
+	}
 }

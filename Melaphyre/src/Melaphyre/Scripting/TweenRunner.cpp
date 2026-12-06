@@ -120,9 +120,9 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		// Tweens started by callbacks wait for the next frame. Lua calls may add tweens (the vector then
-		// reallocates): tweens are addressed by index, never kept by reference across a call.
-		m_Updating = true;
+		// Tweens started by callbacks wait for the next frame (count is fixed); nothing is removed while
+		// the loop runs, so the indexes below stay valid even when Lua code adds tweens.
+		m_Depth++;
 		const size_t count = m_Tweens.size();
 		for (size_t index = 0; index < count; index++)
 		{
@@ -130,15 +130,18 @@ namespace Melaphyre {
 			if (tween.Status != State::Playing || tween.Paused)
 				continue;
 			const float step = tween.Settings.Unscaled ? time.UnscaledDeltaTime : time.DeltaTime;
-			Advance(index, std::isfinite(step) ? std::max(step, 0.0f) : 0.0f);
+			Advance(tween.Id, std::isfinite(step) ? std::max(step, 0.0f) : 0.0f);
 		}
-		m_Updating = false;
-		std::erase_if(m_Tweens, [](const Tween& tween) { return tween.Status != State::Playing; });
+		m_Depth--;
+		Compact();
 	}
 
-	void TweenRunner::Advance(size_t index, float deltaTime)
+	void TweenRunner::Advance(uint32_t id, float deltaTime)
 	{
 		lua_State* L = m_Context.GetState();
+		size_t index = IndexOf(id);
+		if (index == NoIndex)
+			return;
 		float step = deltaTime;
 		if (!m_Tweens[index].Started)
 		{
@@ -148,7 +151,10 @@ namespace Melaphyre {
 				return;
 			step = -waiting.Settings.Delay;
 			waiting.Settings.Delay = 0.0f;
-			if (!ReadStart(L, index))
+			if (!ReadStart(L, id))
+				return;
+			index = IndexOf(id);
+			if (index == NoIndex)
 				return;
 			m_Tweens[index].Started = true;
 		}
@@ -176,14 +182,17 @@ namespace Melaphyre {
 			}
 		}
 		const float progress = finished ? 1.0f : std::clamp(tween.Elapsed / tween.Duration, 0.0f, 1.0f);
-		if (!Apply(L, index, progress))
+		if (!Apply(L, id, progress))
 			return;
 		if (finished)
-			Finish(L, index, true);
+			Finish(L, id, true);
 	}
 
-	bool TweenRunner::ReadStart(lua_State* L, size_t index)
+	bool TweenRunner::ReadStart(lua_State* L, uint32_t id)
 	{
+		const size_t index = IndexOf(id);
+		if (index == NoIndex)
+			return false;
 		const int targetRef = m_Tweens[index].TargetRef;
 		const std::string key = m_Tweens[index].Key;
 		std::optional<Value> start;
@@ -197,26 +206,32 @@ namespace Melaphyre {
 			lua_pop(state, 2);
 			return 0;
 		}, error);
-		Tween& tween = m_Tweens[index];
-		if (!read || !start || start->GetType() != tween.To.GetType())
+		// The __index that ran may have stopped or completed this tween.
+		Tween* tween = Find(id);
+		if (!tween)
+			return false;
+		if (!read || !start || start->GetType() != tween->To.GetType())
 		{
 			MP_CORE_WARN("Tween of '{}' stopped: {}", key, read ? "the value changed its type during the delay" : error.ToString());
-			Finish(L, index, false);
+			Finish(L, id, false);
 			return false;
 		}
-		tween.From = std::move(*start);
+		tween->From = std::move(*start);
 		return true;
 	}
 
-	bool TweenRunner::Apply(lua_State* L, size_t index, float t)
+	bool TweenRunner::Apply(lua_State* L, uint32_t id, float t)
 	{
-		const Tween& tween = m_Tweens[index];
-		const bool backward = tween.Settings.Yoyo && (tween.LoopsDone % 2) != 0;
-		const float eased = Easing::Evaluate(tween.Settings.Easing, backward ? 1.0f - t : t);
-		const Value value = Interpolate(tween.From, tween.To, eased);
-		const int targetRef = tween.TargetRef;
-		const int callbackRef = tween.CallbackRef;
-		const std::string key = tween.Key;
+		const Tween* tween = Find(id);
+		if (!tween)
+			return false;
+		const bool backward = tween->Settings.Yoyo && (tween->LoopsDone % 2) != 0;
+		const float eased = Easing::Evaluate(tween->Settings.Easing, backward ? 1.0f - t : t);
+		const Value value = Interpolate(tween->From, tween->To, eased);
+		const int targetRef = tween->TargetRef;
+		const int callbackRef = tween->CallbackRef;
+		const std::string key = tween->Key;
+		Find(id)->Applying = true;
 
 		ScriptError error;
 		const bool applied = m_Context.ProtectedInvokeOn(L, [&](lua_State* state) -> int {
@@ -235,8 +250,11 @@ namespace Melaphyre {
 			}
 			return 0;
 		}, error);
+		Tween* after = Find(id); // the Lua code may have stopped or completed this tween
+		if (after)
+			after->Applying = false;
 		if (applied)
-			return true;
+			return after != nullptr;
 		// A failed write means the target went away (a destroyed entity); a failed callback is a bug.
 		if (targetRef != LUA_NOREF)
 			MP_CORE_WARN("Tween of '{}' stopped: {}", key, error.ToString());
@@ -245,22 +263,25 @@ namespace Melaphyre {
 			error.Context = "Tween onUpdate";
 			MP_CORE_ERROR("{}{}{}", error.ToString(), error.Traceback.empty() ? "" : "\n", error.Traceback);
 		}
-		Finish(L, index, false);
+		Finish(L, id, false);
 		return false;
 	}
 
-	void TweenRunner::Finish(lua_State* L, size_t index, bool runCallback)
+	void TweenRunner::Finish(lua_State* L, uint32_t id, bool runCallback)
 	{
-		Tween& tween = m_Tweens[index];
-		tween.Status = runCallback ? State::Finished : State::Stopped;
-		int completeRef = tween.CompleteRef;
-		tween.CompleteRef = LUA_NOREF;
-		Unref(L, tween.TargetRef);
-		Unref(L, tween.CallbackRef);
+		Tween* tween = Find(id);
+		if (!tween)
+			return;
+		tween->Status = runCallback ? State::Finished : State::Stopped;
+		int completeRef = tween->CompleteRef;
+		tween->CompleteRef = LUA_NOREF;
+		Unref(L, tween->TargetRef);
+		Unref(L, tween->CallbackRef);
 		if (completeRef == LUA_NOREF)
 			return;
 		if (runCallback)
 		{
+			// The tween is not touched after this call: onComplete may start or end any tween.
 			ScriptError error;
 			const bool called = m_Context.ProtectedInvokeOn(L, [completeRef](lua_State* state) -> int {
 				lua_rawgeti(state, LUA_REGISTRYINDEX, completeRef);
@@ -284,26 +305,40 @@ namespace Melaphyre {
 		Unref(L, tween.CompleteRef);
 	}
 
+	void TweenRunner::Compact()
+	{
+		if (m_Depth == 0)
+			std::erase_if(m_Tweens, [](const Tween& tween) { return tween.Status != State::Playing; });
+	}
+
+	size_t TweenRunner::IndexOf(uint32_t id) const
+	{
+		for (size_t index = 0; index < m_Tweens.size(); index++)
+		{
+			if (m_Tweens[index].Id == id)
+				return m_Tweens[index].Status == State::Playing ? index : NoIndex;
+		}
+		return NoIndex;
+	}
+
 	TweenRunner::Tween* TweenRunner::Find(uint32_t id)
 	{
-		const auto found = std::find_if(m_Tweens.begin(), m_Tweens.end(), [id](const Tween& tween) { return tween.Id == id; });
-		return found != m_Tweens.end() && found->Status == State::Playing ? &*found : nullptr;
+		const size_t index = IndexOf(id);
+		return index != NoIndex ? &m_Tweens[index] : nullptr;
 	}
 
 	const TweenRunner::Tween* TweenRunner::Find(uint32_t id) const
 	{
-		const auto found = std::find_if(m_Tweens.begin(), m_Tweens.end(), [id](const Tween& tween) { return tween.Id == id; });
-		return found != m_Tweens.end() && found->Status == State::Playing ? &*found : nullptr;
+		const size_t index = IndexOf(id);
+		return index != NoIndex ? &m_Tweens[index] : nullptr;
 	}
 
 	bool TweenRunner::Stop(lua_State* L, uint32_t id)
 	{
-		Tween* tween = Find(id);
-		if (!tween)
+		if (!Find(id))
 			return false;
-		Finish(L, static_cast<size_t>(tween - m_Tweens.data()), false);
-		if (!m_Updating)
-			std::erase_if(m_Tweens, [](const Tween& entry) { return entry.Status != State::Playing; });
+		Finish(L, id, false);
+		Compact();
 		return true;
 	}
 
@@ -312,13 +347,18 @@ namespace Melaphyre {
 		Tween* tween = Find(id);
 		if (!tween)
 			return false;
-		const size_t index = static_cast<size_t>(tween - m_Tweens.data());
-		if (!tween->Started)
-			tween->From = tween->To; // never read: the end value is the target value
-		if (Apply(L, index, 1.0f))
-			Finish(L, index, true);
-		if (!m_Updating)
-			std::erase_if(m_Tweens, [](const Tween& entry) { return entry.Status != State::Playing; });
+		m_Depth++;
+		if (tween->Applying)
+			Finish(L, id, true); // from its own onUpdate: writing again would call it again
+		else
+		{
+			if (!tween->Started)
+				tween->From = tween->To; // never read: the end value is the target value
+			if (Apply(L, id, 1.0f))
+				Finish(L, id, true);
+		}
+		m_Depth--;
+		Compact();
 		return true;
 	}
 
@@ -357,7 +397,9 @@ namespace Melaphyre {
 	{
 		const int target = targetIndex != 0 ? lua_absindex(L, targetIndex) : 0;
 		std::vector<uint32_t> stopped;
-		// By index: an __eq metamethod runs Lua code, which may start tweens (the vector reallocates).
+		// By index, with removals held back: an __eq metamethod runs Lua code, which may start, stop or
+		// complete tweens.
+		m_Depth++;
 		for (size_t index = 0; index < m_Tweens.size(); index++)
 		{
 			const uint32_t id = m_Tweens[index].Id;
@@ -376,9 +418,12 @@ namespace Melaphyre {
 			}
 			stopped.push_back(id);
 		}
+		size_t count = 0;
 		for (uint32_t id : stopped)
-			Stop(L, id);
-		return stopped.size();
+			count += Stop(L, id) ? 1 : 0;
+		m_Depth--;
+		Compact();
+		return count;
 	}
 
 	size_t TweenRunner::GetActiveCount() const

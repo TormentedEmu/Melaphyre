@@ -14,7 +14,6 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr uint32_t ThreadGroupSize = 64; // Skinning.hlsl's numthreads
 		constexpr size_t MinJointCapacity = 256;
 
 		// Vertex buffers the skinning shader writes as raw buffers.
@@ -170,9 +169,23 @@ namespace Melaphyre {
 			constants.VertexCount = instance.Mesh->VertexCount;
 			constants.JointOffset = job.JointOffset;
 			constants.JointCount = std::max(job.JointCount, 1u);
-			commandList->setPushConstants(&constants, sizeof(constants));
-			commandList->dispatch((constants.VertexCount + ThreadGroupSize - 1) / ThreadGroupSize);
+			for (const DispatchChunk& chunk : ComputeDispatchChunks(constants.VertexCount))
+			{
+				constants.BaseVertex = chunk.BaseVertex;
+				commandList->setPushConstants(&constants, sizeof(constants));
+				commandList->dispatch(chunk.Groups);
+			}
 		}
+	}
+
+	std::vector<SkinnedMeshCache::DispatchChunk> SkinnedMeshCache::ComputeDispatchChunks(uint32_t vertexCount, uint32_t maxGroups)
+	{
+		std::vector<DispatchChunk> chunks;
+		const uint64_t groupsPerChunk = std::max(maxGroups, 1u);
+		const uint64_t totalGroups = (static_cast<uint64_t>(vertexCount) + ThreadGroupSize - 1) / ThreadGroupSize;
+		for (uint64_t first = 0; first < totalGroups; first += groupsPerChunk)
+			chunks.push_back({ static_cast<uint32_t>(first * ThreadGroupSize), static_cast<uint32_t>(std::min(groupsPerChunk, totalGroups - first)) });
+		return chunks;
 	}
 
 }

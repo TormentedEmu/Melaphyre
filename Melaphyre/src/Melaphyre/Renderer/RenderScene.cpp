@@ -9,6 +9,8 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include <optional>
+
 namespace Melaphyre {
 
 	namespace {
@@ -314,22 +316,32 @@ namespace Melaphyre {
 		const uint32_t jointOffset = static_cast<uint32_t>(m_SkinMatrices.size());
 		const entt::registry& registry = scene.GetRegistry();
 		AABB posedBounds;
+		// The winding follows det(world) * det(skin): the first joint placed by a bone decides whether the
+		// skin mirrors (a mirrored armature, or a mirrored renderer whose bones are not).
+		std::optional<bool> skinMirrored;
 		for (uint32_t joint = 0; joint < jointCount; joint++)
 		{
 			glm::mat4 skinWorld = world; // the bind pose, without a bone
+			bool fromBone = false;
 			if (joint < skeletonJoints && joint < renderer.Bones.size())
 			{
 				const Entity bone = scene.GetEntityByUUID(renderer.Bones[joint]);
 				const WorldTransformComponent* boneWorld = bone ? registry.try_get<WorldTransformComponent>(bone.GetHandle()) : nullptr;
 				if (boneWorld && IsFiniteMatrix(boneWorld->Matrix))
+				{
 					skinWorld = boneWorld->Matrix * skeleton->GetJoints()[joint].InverseBindMatrix;
+					fromBone = true;
+				}
 			}
 			glm::mat4 skin = inverseWorld * skinWorld;
 			if (!IsFiniteMatrix(skin))
 			{
 				skin = glm::mat4(1.0f);
 				skinWorld = world;
+				fromBone = false;
 			}
+			if (fromBone && !skinMirrored)
+				skinMirrored = glm::determinant(glm::mat3(skin)) < 0.0f;
 			m_SkinMatrices.push_back(ToSkinMatrix(skin));
 			if (joint < mesh->JointBounds.size() && mesh->JointBounds[joint].IsValid())
 				posedBounds.Expand(mesh->JointBounds[joint].Transformed(skinWorld));
@@ -346,13 +358,14 @@ namespace Melaphyre {
 		}
 		m_SkinningJobs.push_back({ uuid, mesh, instance, jointOffset, jointCount });
 		const AABB bounds = posedBounds.IsValid() ? posedBounds : mesh->Bounds.Transformed(world);
-		AddSubmeshes(entity, *instance, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources, &bounds);
+		AddSubmeshes(entity, *instance, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources, &bounds, skinMirrored.value_or(false));
 	}
 
-	void RenderScene::AddSubmeshes(entt::entity entity, const GpuMesh& gpuMesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds)
+	void RenderScene::AddSubmeshes(entt::entity entity, const GpuMesh& gpuMesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds, bool skinMirrored)
 	{
 		const GpuMesh* mesh = &gpuMesh;
 		const bool mirrored = glm::determinant(glm::mat3(world)) < 0.0f;
+		const bool frontFaceMirrored = mirrored != skinMirrored;
 		for (uint32_t index = 0; index < mesh->Submeshes.size(); index++)
 		{
 			const GpuSubmesh& submesh = mesh->Submeshes[index];
@@ -381,6 +394,7 @@ namespace Melaphyre {
 			item.EntityOrder = order;
 			item.Entity = entity;
 			item.Mirrored = mirrored;
+			item.FrontFaceMirrored = frontFaceMirrored;
 			item.CastShadows = castShadows;
 			item.ReceiveShadows = receiveShadows;
 			m_DrawItems.push_back(item);
@@ -525,7 +539,7 @@ namespace Melaphyre {
 		for (uint32_t index : m_OpaqueFrontToBack)
 		{
 			const DrawItem& item = m_DrawItems[index];
-			const uint64_t state = (item.Material->AlphaMode == MaterialAlphaMode::Mask ? 4u : 0u) | (item.Material->DoubleSided ? 2u : 0u) | (item.Mirrored ? 1u : 0u);
+			const uint64_t state = (item.Material->AlphaMode == MaterialAlphaMode::Mask ? 4u : 0u) | (item.Material->DoubleSided ? 2u : 0u) | (item.FrontFaceMirrored ? 1u : 0u);
 			const uint64_t material = item.Material->Generation & 0xFFFFFFFFFull;
 			const uint64_t mesh = std::hash<const void*>()(item.Mesh) & 0xFFFFFFull;
 			m_SortKeys.emplace_back((state << 60) | (material << 24) | mesh, index);

@@ -87,7 +87,7 @@ namespace {
 	}
 
 	// The bar's character: Character / Root / Tip (0, 1, 0) and the Bar renderer, with an emissive
-	// material so its colour does not depend on lighting.
+	// material so its colour does not depend on lighting (`lit`: a lit, single-sided material instead).
 	struct SkinnedBar
 	{
 		Entity Character;
@@ -95,7 +95,7 @@ namespace {
 		Entity Tip;
 		Entity Bar;
 
-		SkinnedBar(Scene& scene, const glm::vec3& position, const glm::vec4& color)
+		SkinnedBar(Scene& scene, const glm::vec3& position, const glm::vec4& color, bool lit = false)
 		{
 			static const AssetHandle s_Mesh = AssetManager::AddMemoryAsset(CreateRef<StaticMesh>(MakeBar(), "Bar"));
 			static const AssetHandle s_Skeleton = [] {
@@ -115,9 +115,10 @@ namespace {
 			Tip.GetTransform().Translation = glm::vec3(0, 1, 0);
 			Bar = scene.CreateEntity("Bar", Character);
 			MaterialProperties material;
-			material.BaseColor = glm::vec4(0, 0, 0, 1);
-			material.Emissive = glm::vec3(color);
+			material.BaseColor = lit ? color : glm::vec4(0, 0, 0, 1);
+			material.Emissive = lit ? glm::vec3(0.0f) : glm::vec3(color);
 			material.EmissiveIntensity = 1.0f;
+			material.Roughness = 1.0f;
 			SkinnedMeshRendererComponent& renderer = Bar.AddComponent<SkinnedMeshRendererComponent>();
 			renderer.Mesh = s_Mesh;
 			renderer.Skeleton = s_Skeleton;
@@ -260,6 +261,47 @@ TEST_SUITE("GPU")
 			nearOld += isOutline(x, old.y) ? 1 : 0;
 		CHECK(nearBent > 0);
 		CHECK(nearOld == 0);
+	}
+
+	TEST_CASE("GPU skinning: a mirrored renderer or armature keeps the outside faces visible")
+	{
+		// The pre-skinned vertices carry the bones' mirroring, the draw the renderer's: culling must follow
+		// both. A light from the camera's side lights the front faces; seeing the far faces' insides
+		// (wrong culling) would show their unlit backs.
+		GpuTestScope gpu;
+		Scene scene("Skinned Mirroring");
+		AddCamera(scene, glm::vec3(0.0f, 1.0f, 6.0f), glm::vec3(0.0f, 1.0f, 0.0f), 45.0f);
+		UseSolidBackground(scene);
+		AddNeutralPostProcess(scene).SSAOEnabled = false;
+		AddDirectionalLight(scene, glm::vec3(0.0f, 0.0f, -1.0f), 3.0f, false, 0.0f);
+		SkinnedBar bar(scene, glm::vec3(0), glm::vec4(0.8f, 0.8f, 0.8f, 1.0f), true);
+		scene.UpdateWorldTransforms();
+		SceneRenderer renderer({ .Width = 128, .Height = 128 });
+
+		const auto frontLuma = [&](std::string_view name) {
+			const std::optional<Image> image = RenderImage(renderer, scene, {}, name);
+			REQUIRE(image);
+			const glm::uvec2 pixel = Pixel(renderer, glm::vec3(0.0f, 0.6f, HalfWidth));
+			return image->MeanLumaAround(pixel.x, pixel.y, 2);
+		};
+		const float reference = frontLuma("SkinnedNotMirrored");
+		CHECK(reference > 0.25f);
+
+		// The renderer entity mirrored, its bones not: the skinned mesh is where it was, unmirrored.
+		bar.Bar.GetTransform().Scale = glm::vec3(-1.0f, 1.0f, 1.0f);
+		scene.UpdateWorldTransforms();
+		CHECK(frontLuma("SkinnedRendererMirrored") == doctest::Approx(reference).epsilon(0.1));
+
+		// The armature mirrored, the renderer not (the bar is symmetric, so it looks the same).
+		bar.Bar.GetTransform().Scale = glm::vec3(1.0f);
+		bar.Root.GetTransform().Scale = glm::vec3(-1.0f, 1.0f, 1.0f);
+		scene.UpdateWorldTransforms();
+		CHECK(frontLuma("SkinnedArmatureMirrored") == doctest::Approx(reference).epsilon(0.1));
+
+		// Both mirrored: the mirrorings cancel in the skin matrices.
+		bar.Bar.GetTransform().Scale = glm::vec3(-1.0f, 1.0f, 1.0f);
+		scene.UpdateWorldTransforms();
+		CHECK(frontLuma("SkinnedBothMirrored") == doctest::Approx(reference).epsilon(0.1));
 	}
 
 	TEST_CASE("GPU skinning: culling uses the posed bounds")

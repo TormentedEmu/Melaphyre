@@ -103,16 +103,17 @@ namespace Melaphyre {
 		}
 	}
 
-	float AnimationSampler::ClipTime(float time, float duration, bool loop)
+	float AnimationSampler::ClipTime(double time, float duration, bool loop)
 	{
-		if (!(duration > 0.0f) || !std::isfinite(time))
+		if (!(duration >= AnimationClip::MinDuration) || !std::isfinite(time))
 			return 0.0f;
 		if (!loop)
-			return std::clamp(time, 0.0f, duration);
-		float wrapped = std::fmod(time, duration);
-		if (wrapped < 0.0f)
+			return static_cast<float>(std::clamp(time, 0.0, static_cast<double>(duration)));
+		double wrapped = std::fmod(time, static_cast<double>(duration));
+		if (wrapped < 0.0)
 			wrapped += duration;
-		return wrapped < duration ? wrapped : 0.0f;
+		const float clipTime = static_cast<float>(wrapped);
+		return clipTime < duration ? clipTime : 0.0f;
 	}
 
 	namespace AnimationMath {

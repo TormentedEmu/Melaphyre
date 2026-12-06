@@ -72,7 +72,10 @@ namespace Melaphyre {
 		uint32_t PickID = 0;     // index + 1 into the pick table
 		uint32_t EntityOrder = 0; // hierarchy order
 		entt::entity Entity = entt::null;
-		bool Mirrored = false;
+		bool Mirrored = false; // the world transform mirrors (normals and tangents follow it)
+		// The triangles' winding is mirrored on screen (culling): unlike Mirrored, it includes the
+		// mirroring of a skinned mesh's bones.
+		bool FrontFaceMirrored = false;
 		bool CastShadows = true;
 		bool ReceiveShadows = true;
 		bool Visible = false; // inside the camera frustum
@@ -195,7 +198,9 @@ namespace Melaphyre {
 		void AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources);
 		void AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning);
 		// One draw item per submesh; `worldBounds` (posed skinned meshes) replaces the submeshes' bounds.
-		void AddSubmeshes(entt::entity entity, const GpuMesh& mesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds = nullptr);
+		// `skinMirrored`: the vertices were mirrored before `world` applies (pre-skinned by bones whose
+		// skin matrices mirror), which flips the winding but not the normals' transform.
+		void AddSubmeshes(entt::entity entity, const GpuMesh& mesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds = nullptr, bool skinMirrored = false);
 		void SelectLights(const RenderSceneSettings& settings);
 		void BuildDrawOrders(const RenderCamera& camera);
 	private:

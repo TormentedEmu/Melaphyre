@@ -97,13 +97,14 @@ namespace Melaphyre {
 		}
 
 		// The motion of a channel's vector between two state times (seconds, not wrapped), across loops.
-		glm::vec3 Displacement(const AnimationChannel& channel, float previous, float current, float duration, bool loop)
+		// Clips shorter than AnimationClip::MinDuration are still poses: no motion.
+		glm::vec3 Displacement(const AnimationChannel& channel, double previous, double current, float duration, bool loop)
 		{
-			if (!(duration > 0.0f))
+			if (!(duration >= AnimationClip::MinDuration))
 				return glm::vec3(0.0f);
 			if (!loop)
-				return AnimationSampler::SampleVector(channel, std::clamp(current, 0.0f, duration)) - AnimationSampler::SampleVector(channel, std::clamp(previous, 0.0f, duration));
-			const float wraps = std::floor(current / duration) - std::floor(previous / duration);
+				return AnimationSampler::SampleVector(channel, AnimationSampler::ClipTime(current, duration, false)) - AnimationSampler::SampleVector(channel, AnimationSampler::ClipTime(previous, duration, false));
+			const float wraps = static_cast<float>(std::floor(current / duration) - std::floor(previous / duration));
 			const glm::vec3 cycle = AnimationSampler::SampleVector(channel, duration) - AnimationSampler::SampleVector(channel, 0.0f);
 			return AnimationSampler::SampleVector(channel, AnimationSampler::ClipTime(current, duration, true)) - AnimationSampler::SampleVector(channel, AnimationSampler::ClipTime(previous, duration, true)) + cycle * wraps;
 		}
@@ -114,13 +115,13 @@ namespace Melaphyre {
 		}
 
 		// The rotation about the Animator's up axis between two state times, across loops.
-		float YawChange(const RootSpace& space, const AnimationChannel& channel, float previous, float current, float duration, bool loop)
+		float YawChange(const RootSpace& space, const AnimationChannel& channel, double previous, double current, float duration, bool loop)
 		{
-			if (!(duration > 0.0f))
+			if (!(duration >= AnimationClip::MinDuration))
 				return 0.0f;
 			if (!loop)
-				return WrapAngle(YawIn(space, channel, std::clamp(current, 0.0f, duration)) - YawIn(space, channel, std::clamp(previous, 0.0f, duration)));
-			const float wraps = std::floor(current / duration) - std::floor(previous / duration);
+				return WrapAngle(YawIn(space, channel, AnimationSampler::ClipTime(current, duration, false)) - YawIn(space, channel, AnimationSampler::ClipTime(previous, duration, false)));
+			const float wraps = static_cast<float>(std::floor(current / duration) - std::floor(previous / duration));
 			const float cycle = WrapAngle(YawIn(space, channel, duration) - YawIn(space, channel, 0.0f));
 			const float within = WrapAngle(YawIn(space, channel, AnimationSampler::ClipTime(current, duration, true)) - YawIn(space, channel, AnimationSampler::ClipTime(previous, duration, true)));
 			return within + cycle * wraps;
@@ -174,10 +175,18 @@ namespace Melaphyre {
 			OnEntityParentChanged(entity);
 	}
 
-	void AnimationSystem::OnEntityParentChanged([[maybe_unused]] Entity entity)
+	void AnimationSystem::OnEntityParentChanged(Entity entity)
 	{
+		// Only the Animators whose bindings can change: the entity is on a bound path, or now below the
+		// Animator (it may resolve a channel, or make a bone's name ambiguous).
 		for (auto& [handle, instance] : m_Instances)
-			instance.NeedsRebind = true;
+		{
+			if (instance.NeedsRebind)
+				continue;
+			const Entity animator(handle, &m_Scene);
+			if (instance.BoundPath.contains(entity.GetHandle()) || (m_Scene.IsValid(animator) && m_Scene.IsDescendantOf(entity, animator)))
+				instance.NeedsRebind = true;
+		}
 	}
 
 	AnimationSystem::Instance* AnimationSystem::FindInstance(Entity entity)
@@ -204,12 +213,19 @@ namespace Melaphyre {
 		}
 
 		AssetManagerBase& assets = AssetManager::GetActive();
+		// No asset was loaded, changed, moved or removed since the last check: nothing to look up.
+		if (handle == instance.Controller && &assets == instance.Assets && assets.GetGeneration() == instance.AssetGeneration)
+			return instance.MachineReady && instance.Machine.HasStates();
 		Ref<AnimatorController> controller = AssetManager::GetAsset<AnimatorController>(handle);
 		if (!controller)
 		{
 			if (!instance.WarnedController)
 				MP_CORE_WARN("Animator on '{}': the controller '{}' is missing or failed to load; the entity is not animated", entity.GetName(), DescribeAsset(handle));
 			instance.WarnedController = true;
+			instance.MachineReady = false;
+			instance.Controller = handle;
+			instance.Assets = &assets;
+			instance.AssetGeneration = assets.GetGeneration();
 			return false;
 		}
 		// The version after loading: the first lookup imports the asset, which sets its version.
@@ -220,7 +236,8 @@ namespace Melaphyre {
 		if (controllerChanged)
 			instance.Clips.assign(states.size(), ClipBinding());
 
-		std::vector<float> durations(states.size(), 0.0f);
+		std::vector<float>& durations = instance.Durations;
+		durations.assign(states.size(), 0.0f);
 		for (size_t i = 0; i < states.size(); i++)
 		{
 			ClipBinding& binding = instance.Clips[i];
@@ -256,6 +273,9 @@ namespace Melaphyre {
 			instance.Machine.SetClipDurations(durations);
 		if (clipsChanged)
 			instance.NeedsRebind = true;
+		// After the lookups: a first lookup imports, which moves the generation on.
+		instance.Assets = &assets;
+		instance.AssetGeneration = assets.GetGeneration();
 		return instance.Machine.HasStates();
 	}
 
@@ -283,6 +303,7 @@ namespace Melaphyre {
 		}
 
 		instance.Slots.clear();
+		instance.BoundPath.clear();
 		std::unordered_map<entt::entity, int32_t> slotOf;
 		AnimationTargetResolver resolver(m_Scene, entity);
 		const auto slotFor = [&](Entity target) -> int32_t {
@@ -295,6 +316,8 @@ namespace Melaphyre {
 				// The pose a bound entity had when first bound stays its rest pose across rebinds.
 				slot.Rest = instance.RestPoses.try_emplace(slot.ID, PoseOf(target.GetComponent<TransformComponent>())).first->second;
 				instance.Slots.push_back(slot);
+				for (Entity node = target; node && node != entity && instance.BoundPath.insert(node.GetHandle()).second;)
+					node = node.GetParent();
 			}
 			return it->second;
 		};
@@ -673,7 +696,7 @@ namespace Melaphyre {
 		return (*instance)->Machine.IsInTransition();
 	}
 
-	Result<float> AnimationSystem::GetNormalizedTime(Entity entity)
+	Result<double> AnimationSystem::GetNormalizedTime(Entity entity)
 	{
 		Result<Instance*> instance = Prepare(entity, "GetNormalizedTime");
 		if (instance.IsError())

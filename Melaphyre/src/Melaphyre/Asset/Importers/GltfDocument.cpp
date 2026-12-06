@@ -8,6 +8,10 @@
 
 #include <cgltf.h>
 
+#include <algorithm>
+#include <limits>
+#include <utility>
+
 namespace Melaphyre {
 
 	namespace {
@@ -152,7 +156,77 @@ namespace Melaphyre {
 		}
 
 		document->ComputeTextureColorSpaces();
+		document->ComputeNodeTables();
 		return document;
+	}
+
+	void GltfDocument::ComputeNodeTables()
+	{
+		const cgltf_data& data = *m_Data;
+		m_RootNodes.clear();
+		const cgltf_scene* scene = data.scene ? data.scene : (data.scenes_count > 0 ? &data.scenes[0] : nullptr);
+		if (scene)
+			m_RootNodes.assign(scene->nodes, scene->nodes + scene->nodes_count);
+		else
+		{
+			for (cgltf_size i = 0; i < data.nodes_count; i++)
+			{
+				if (!data.nodes[i].parent)
+					m_RootNodes.push_back(&data.nodes[i]);
+			}
+		}
+
+		// Depth first, each node once (cgltf_validate rejects cycles; a node listed twice keeps its first
+		// place, like the instantiated entities).
+		m_NodeParents.assign(data.nodes_count, -1);
+		m_NodeDepths.assign(data.nodes_count, 0);
+		std::vector<std::pair<const cgltf_node*, int32_t>> stack;
+		for (auto it = m_RootNodes.rbegin(); it != m_RootNodes.rend(); ++it)
+			stack.emplace_back(*it, -1);
+		while (!stack.empty())
+		{
+			const auto [node, parent] = stack.back();
+			stack.pop_back();
+			const size_t index = cgltf_node_index(&data, node);
+			if (m_NodeDepths[index] != 0)
+				continue;
+			m_NodeParents[index] = parent;
+			const uint32_t parentDepth = parent >= 0 ? m_NodeDepths[static_cast<size_t>(parent)] : 0;
+			m_NodeDepths[index] = parentDepth == std::numeric_limits<uint32_t>::max() ? parentDepth : parentDepth + 1;
+			for (cgltf_size c = node->children_count; c > 0; c--)
+				stack.emplace_back(node->children[c - 1], static_cast<int32_t>(index));
+		}
+
+		m_MeshSkins.assign(data.meshes_count, {});
+		for (cgltf_size n = 0; n < data.nodes_count; n++)
+		{
+			const cgltf_node& node = data.nodes[n];
+			if (node.mesh && node.skin)
+				m_MeshSkins[cgltf_mesh_index(&data, node.mesh)].push_back(static_cast<uint32_t>(cgltf_skin_index(&data, node.skin)));
+		}
+		for (std::vector<uint32_t>& skins : m_MeshSkins)
+		{
+			std::sort(skins.begin(), skins.end());
+			skins.erase(std::unique(skins.begin(), skins.end()), skins.end());
+		}
+
+		m_FirstSkinOfJoint.assign(data.nodes_count, -1);
+		for (cgltf_size s = data.skins_count; s > 0; s--)
+		{
+			const cgltf_skin& skin = data.skins[s - 1];
+			for (cgltf_size j = 0; j < skin.joints_count; j++)
+				m_FirstSkinOfJoint[cgltf_node_index(&data, skin.joints[j])] = static_cast<int32_t>(s - 1);
+		}
+	}
+
+	std::span<const uint32_t> GltfDocument::GetMeshSkins(size_t meshIndex) const
+	{
+		return meshIndex < m_MeshSkins.size() ? std::span<const uint32_t>(m_MeshSkins[meshIndex]) : std::span<const uint32_t>();
+	}
+
+	int32_t GltfDocument::GetFirstSkinOfJoint(size_t nodeIndex) const
+	{
+		return nodeIndex < m_FirstSkinOfJoint.size() ? m_FirstSkinOfJoint[nodeIndex] : -1;
 	}
 
 	std::string GltfDocument::DecodeName(const char* name)

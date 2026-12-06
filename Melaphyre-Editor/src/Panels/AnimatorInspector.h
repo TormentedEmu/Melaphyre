@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -18,6 +19,8 @@ namespace Melaphyre {
 	// state machine in play mode (state, normalized time, editable parameters) and the edit-mode pose
 	// preview; for a selected .controller asset, its parameters, states and transitions. Every change is
 	// an animation.* command (controller edits are undoable; previews and play-mode parameters are not).
+	// A drag is held while it lasts (the view shows the held value) and sent once when it ends, so a
+	// gesture writes the file once and is one undo entry.
 	class AnimatorInspector
 	{
 	public:
@@ -35,12 +38,15 @@ namespace Melaphyre {
 		void DrawPreview(const Entity& entity, AssetHandle controller);
 		// The controller's values (animation.getController), read again when its asset version changes.
 		const Json* GetControllerValues(AssetHandle handle);
-		void SubmitSections(AssetHandle handle, Json sections, const std::string& mergeKey = {});
+		void SubmitSections(AssetHandle handle, Json sections);
+		// A dragged widget's edit: replaces the held one; sent when the drag ends.
+		void HoldDragEdit(AssetHandle handle, Json sections);
+		void FlushHeldEdit();
 		void DrawParameters(AssetHandle handle, const Json& values);
 		void DrawStates(AssetHandle handle, const Json& values);
 		void DrawTransitions(AssetHandle handle, const Json& values);
-		// The merge key of a drag that is active this frame (one undo entry per drag).
-		std::string TrackDrag();
+		// After every draggable widget: sends the held edit when its gesture ends.
+		void TrackDrag();
 		void RecordItem(std::string_view path) const;
 	private:
 		EditorUI& m_UI;
@@ -49,8 +55,16 @@ namespace Melaphyre {
 		uint64_t m_CachedVersion = 0;
 		Json m_Cached;
 		bool m_CacheValid = false;
-		std::string m_DragKey;
-		int m_DragFrame = -1; // the frame the dragged widget was last active
+		struct HeldEdit
+		{
+			AssetHandle Handle = 0;
+			Json Sections;
+			uint64_t Serial = 0;
+			bool Sent = false; // queued; dropped when the command has run
+		};
+		std::optional<HeldEdit> m_Held;
+		uint64_t m_NextEditSerial = 1;
+		int m_DragFrame = -1; // the frame a dragged widget was last active
 		std::string m_NewParameter;
 		int m_NewParameterType = 0;
 		std::string m_NewState;

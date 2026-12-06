@@ -12,6 +12,12 @@ namespace Melaphyre {
 
 		const std::string s_NoState;
 
+		// A state's length: its clip's, or one second without a (long enough) clip.
+		float StateDuration(float clipDuration)
+		{
+			return clipDuration >= AnimationClip::MinDuration && std::isfinite(clipDuration) ? clipDuration : 1.0f;
+		}
+
 	}
 
 	void AnimatorStateMachine::Compile(const AnimatorControllerData& data, std::span<const float> clipDurations)
@@ -49,8 +55,7 @@ namespace Melaphyre {
 			info.Loop = state.Loop;
 			const int32_t speedParameter = parameterIndex(state.SpeedParameter);
 			info.SpeedParameter = speedParameter >= 0 && m_Parameters[static_cast<size_t>(speedParameter)].Type == AnimatorParameterType::Float ? speedParameter : -1;
-			const float duration = i < clipDurations.size() ? clipDurations[i] : 0.0f;
-			info.Duration = duration > 0.0f && std::isfinite(duration) ? duration : 1.0f;
+			info.Duration = StateDuration(i < clipDurations.size() ? clipDurations[i] : 0.0f);
 			m_States.push_back(std::move(info));
 		}
 
@@ -88,7 +93,7 @@ namespace Melaphyre {
 	void AnimatorStateMachine::Reset(const AnimatorControllerData& data, std::span<const float> clipDurations)
 	{
 		Compile(data, clipDurations);
-		m_Source = { m_EntryState, 0.0f, 0.0f };
+		m_Source = { m_EntryState, 0.0, 0.0 };
 		m_Target = {};
 		m_InTransition = false;
 		m_TransitionElapsed = 0.0f;
@@ -101,7 +106,7 @@ namespace Melaphyre {
 		const std::vector<ParameterInfo> previousParameters = m_Parameters;
 		const int32_t previousCurrent = GetCurrentState();
 		const std::string previousName = previousCurrent >= 0 ? m_States[static_cast<size_t>(previousCurrent)].Name : std::string();
-		const float previousTime = previousCurrent >= 0 ? GetCurrentSlot().Time : 0.0f;
+		const double previousTime = previousCurrent >= 0 ? GetCurrentSlot().Time : 0.0;
 
 		Reset(data, clipDurations);
 		for (ParameterInfo& parameter : m_Parameters)
@@ -119,10 +124,7 @@ namespace Melaphyre {
 	void AnimatorStateMachine::SetClipDurations(std::span<const float> clipDurations)
 	{
 		for (size_t i = 0; i < m_States.size(); i++)
-		{
-			const float duration = i < clipDurations.size() ? clipDurations[i] : 0.0f;
-			m_States[i].Duration = duration > 0.0f && std::isfinite(duration) ? duration : 1.0f;
-		}
+			m_States[i].Duration = StateDuration(i < clipDurations.size() ? clipDurations[i] : 0.0f);
 	}
 
 	float AnimatorStateMachine::GetStateSpeed(int32_t state) const
@@ -134,7 +136,7 @@ namespace Melaphyre {
 		if (info.SpeedParameter >= 0)
 		{
 			const double multiplier = m_Parameters[static_cast<size_t>(info.SpeedParameter)].Value;
-			speed *= std::isfinite(multiplier) ? std::max(static_cast<float>(multiplier), 0.0f) : 0.0f;
+			speed *= std::isfinite(multiplier) ? static_cast<float>(std::clamp(multiplier, 0.0, MaxSpeedMultiplier)) : 0.0f;
 		}
 		return speed;
 	}
@@ -148,11 +150,11 @@ namespace Melaphyre {
 		// 1. Advance.
 		m_Source.PreviousTime = m_Source.Time;
 		if (m_Source.State >= 0)
-			m_Source.Time += step * GetStateSpeed(m_Source.State);
+			m_Source.Time += static_cast<double>(step * GetStateSpeed(m_Source.State));
 		if (m_InTransition)
 		{
 			m_Target.PreviousTime = m_Target.Time;
-			m_Target.Time += step * GetStateSpeed(m_Target.State);
+			m_Target.Time += static_cast<double>(step * GetStateSpeed(m_Target.State));
 			m_TransitionElapsed += step;
 			if (m_TransitionElapsed >= m_TransitionDuration)
 			{
@@ -239,7 +241,7 @@ namespace Melaphyre {
 		}
 		if (transition.Duration <= 0.0f)
 		{
-			const float start = transition.Offset * m_States[static_cast<size_t>(transition.To)].Duration;
+			const double start = static_cast<double>(transition.Offset) * m_States[static_cast<size_t>(transition.To)].Duration;
 			m_Source = { transition.To, start, start };
 			m_InTransition = false;
 			return;
@@ -252,10 +254,10 @@ namespace Melaphyre {
 		// From a frozen snapshot when a crossfade runs (or the state crossfades into itself).
 		if (m_InTransition || m_Source.State == state)
 		{
-			m_Source = { AnimatorActiveState::Snapshot, 0.0f, 0.0f };
+			m_Source = { AnimatorActiveState::Snapshot, 0.0, 0.0 };
 			m_SnapshotRequested = true;
 		}
-		const float start = normalizedTime * m_States[static_cast<size_t>(state)].Duration;
+		const double start = static_cast<double>(normalizedTime) * m_States[static_cast<size_t>(state)].Duration;
 		m_Target = { state, start, start };
 		m_InTransition = true;
 		m_TransitionElapsed = 0.0f;
@@ -269,7 +271,7 @@ namespace Melaphyre {
 			return Error("the controller has no state '{}'", state);
 		if (!std::isfinite(normalizedTime) || normalizedTime < 0.0f)
 			return Error("the normalized time must be a finite number >= 0 (got {})", normalizedTime);
-		const float start = normalizedTime * m_States[static_cast<size_t>(index)].Duration;
+		const double start = static_cast<double>(normalizedTime) * m_States[static_cast<size_t>(index)].Duration;
 		m_Source = { index, start, start };
 		m_InTransition = false;
 		return {};
@@ -401,11 +403,11 @@ namespace Melaphyre {
 		return GetCurrentSlot().State;
 	}
 
-	float AnimatorStateMachine::GetNormalizedTime() const
+	double AnimatorStateMachine::GetNormalizedTime() const
 	{
 		const Slot& slot = GetCurrentSlot();
 		if (slot.State < 0)
-			return 0.0f;
+			return 0.0;
 		return slot.Time / m_States[static_cast<size_t>(slot.State)].Duration;
 	}
 

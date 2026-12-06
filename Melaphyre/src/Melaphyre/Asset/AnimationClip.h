@@ -50,6 +50,9 @@ namespace Melaphyre {
 		MP_ASSET_TYPE(AnimationClip)
 
 		static constexpr int32_t NoChannel = -1;
+		// Shorter clips play as a still pose (their state lasts one second, without root motion): keys a
+		// fraction of a millisecond apart would loop thousands of times per frame.
+		static constexpr float MinDuration = 1.0e-3f;
 
 		AnimationClip(std::vector<AnimationChannel> channels, std::string name)
 			: m_Channels(std::move(channels)), m_Name(std::move(name))

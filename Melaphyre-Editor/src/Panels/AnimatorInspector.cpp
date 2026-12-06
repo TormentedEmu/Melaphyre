@@ -10,6 +10,7 @@
 #include "Melaphyre/Animation/AnimationSystem.h"
 #include "Melaphyre/Asset/AnimatorController.h"
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -31,6 +32,8 @@ namespace Melaphyre {
 	namespace {
 
 		constexpr std::array<const char*, 4> s_ParameterTypes = { "Float", "Int", "Bool", "Trigger" };
+		constexpr int64_t s_IntMin = -(int64_t(1) << 53);
+		constexpr int64_t s_IntMax = int64_t(1) << 53;
 
 		// The condition modes a parameter type allows (IsConditionModeValid); the first is the default.
 		std::vector<std::string> ConditionModesFor(const std::string& type)
@@ -139,30 +142,39 @@ namespace Melaphyre {
 			m_RecordItem(path);
 	}
 
-	std::string AnimatorInspector::TrackDrag()
+	void AnimatorInspector::TrackDrag()
 	{
-		if (ImGui::IsItemActivated())
-		{
-			EndFrame(); // a drag that lost its widget without a deactivation
-			m_DragKey = m_UI.BeginMergeSession();
-		}
 		if (ImGui::IsItemActive())
 			m_DragFrame = ImGui::GetFrameCount();
-		const std::string key = m_DragKey;
-		if (ImGui::IsItemDeactivated() && !m_DragKey.empty())
-		{
-			m_UI.EndMergeSession(m_DragKey);
-			m_DragKey.clear();
-		}
-		return key;
+		if (ImGui::IsItemDeactivated())
+			FlushHeldEdit();
 	}
 
 	void AnimatorInspector::EndFrame()
 	{
-		if (m_DragKey.empty() || m_DragFrame == ImGui::GetFrameCount())
+		// A drag whose widget went away (the selection changed) is sent as it was.
+		if (m_DragFrame != ImGui::GetFrameCount())
+			FlushHeldEdit();
+	}
+
+	void AnimatorInspector::HoldDragEdit(AssetHandle handle, Json sections)
+	{
+		if (m_Held && !m_Held->Sent && m_Held->Handle != handle)
+			FlushHeldEdit();
+		m_Held = HeldEdit{ handle, std::move(sections), m_NextEditSerial++, false };
+	}
+
+	void AnimatorInspector::FlushHeldEdit()
+	{
+		if (!m_Held || m_Held->Sent)
 			return;
-		m_UI.EndMergeSession(m_DragKey);
-		m_DragKey.clear();
+		m_Held->Sent = true;
+		const uint64_t serial = m_Held->Serial;
+		// Held until the command has run, so the view never shows the old value for a frame.
+		m_UI.Enqueue("animation.setController", Json{ { "controller", HandleText(m_Held->Handle) }, { "values", m_Held->Sections } }, {}, [this, serial](const CommandResult&) {
+			if (m_Held && m_Held->Serial == serial)
+				m_Held.reset();
+		});
 	}
 
 	void AnimatorInspector::DrawAnimator(const Entity& entity)
@@ -194,9 +206,9 @@ namespace Melaphyre {
 		if (machine->IsInTransition())
 			state += fmt::format("  {}  {}", Icons::ChevronRight, machine->GetStateName(machine->GetNextState()));
 		ImGui::Text("%s  %s", Icons::AnimationClip, state.c_str());
-		const float time = machine->GetNormalizedTime();
-		const float fraction = machine->GetLoop(machine->GetCurrentState()) ? time - std::floor(time) : std::clamp(time, 0.0f, 1.0f);
-		ImGui::ProgressBar(fraction, ImVec2(-1.0f, 0.0f), fmt::format("{:.2f}", time).c_str());
+		const double time = machine->GetNormalizedTime();
+		const double fraction = machine->GetLoop(machine->GetCurrentState()) ? time - std::floor(time) : std::clamp(time, 0.0, 1.0);
+		ImGui::ProgressBar(static_cast<float>(fraction), ImVec2(-1.0f, 0.0f), fmt::format("{:.2f}", time).c_str());
 		if (machine->GetParameters().empty())
 			return;
 		if (!Widgets::BeginProperties("parameters"))
@@ -211,16 +223,18 @@ namespace Melaphyre {
 			{
 				case AnimatorParameterType::Float:
 				{
-					float value = static_cast<float>(parameter.Value);
+					float value = Math::SaturateToFloat(parameter.Value);
 					if (ImGui::DragFloat("##value", &value, 0.01f))
 						m_UI.Enqueue("animation.setParameter", Json{ { "entity", target }, { "name", parameter.Name }, { "value", value } });
 					break;
 				}
 				case AnimatorParameterType::Int:
 				{
-					int value = static_cast<int>(parameter.Value);
-					if (ImGui::DragInt("##value", &value))
-						m_UI.Enqueue("animation.setParameter", Json{ { "entity", target }, { "name", parameter.Name }, { "value", value } });
+					// Int parameters hold integers up to +-2^53 (exact in the double that stores them).
+					constexpr int64_t limit = int64_t(1) << 53;
+					int64_t value = static_cast<int64_t>(std::clamp(parameter.Value, -static_cast<double>(limit), static_cast<double>(limit)));
+					if (ImGui::DragScalar("##value", ImGuiDataType_S64, &value, 1.0f, &s_IntMin, &s_IntMax))
+						m_UI.Enqueue("animation.setParameter", Json{ { "entity", target }, { "name", parameter.Name }, { "value", std::clamp(value, -limit, limit) } });
 					break;
 				}
 				case AnimatorParameterType::Bool:
@@ -331,9 +345,9 @@ namespace Melaphyre {
 		return m_CacheValid ? &m_Cached : nullptr;
 	}
 
-	void AnimatorInspector::SubmitSections(AssetHandle handle, Json sections, const std::string& mergeKey)
+	void AnimatorInspector::SubmitSections(AssetHandle handle, Json sections)
 	{
-		m_UI.Enqueue("animation.setController", Json{ { "controller", HandleText(handle) }, { "values", std::move(sections) } }, mergeKey);
+		m_UI.Enqueue("animation.setController", Json{ { "controller", HandleText(handle) }, { "values", std::move(sections) } });
 	}
 
 	void AnimatorInspector::DrawController(AssetHandle handle)
@@ -344,8 +358,13 @@ namespace Melaphyre {
 			ImGui::TextColored(Theme::Error, "%s The animator controller could not be loaded (see the Console).", Icons::Error);
 			return;
 		}
-		// A copy: edits below replace whole sections of it.
-		const Json values = *cached;
+		// A copy: edits below replace whole sections of it. A held drag shows its value.
+		Json values = *cached;
+		if (m_Held && m_Held->Handle == handle)
+		{
+			for (const auto& [key, section] : m_Held->Sections.items())
+				values[key] = section;
+		}
 		const bool editable = !m_UI.GetEditor().IsPlaying();
 		ImGui::BeginDisabled(!editable);
 		// Each section has its own ID scope: their rows are numbered from 0.
@@ -401,9 +420,9 @@ namespace Melaphyre {
 			}
 			else
 				ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x, ImGui::GetFrameHeight()));
-			const std::string mergeKey = TrackDrag();
 			if (changed)
-				SubmitSections(handle, Json{ { "Parameters", std::move(edited) } }, mergeKey);
+				HoldDragEdit(handle, Json{ { "Parameters", std::move(edited) } });
+			TrackDrag();
 			ImGui::SameLine();
 			if (Widgets::IconButton("remove", Icons::Remove, false, "Remove the parameter"))
 				m_UI.Enqueue("animation.removeParameter", Json{ { "controller", HandleText(handle) }, { "name", name } });
@@ -477,12 +496,13 @@ namespace Melaphyre {
 			float speed = state.value("Speed", 1.0f);
 			ImGui::SetNextItemWidth(ImGui::GetFontSize() * 3.5f);
 			const bool speedChanged = ImGui::DragFloat("##speed", &speed, 0.01f, 0.0f, 100.0f, "x%.2f");
-			const std::string mergeKey = TrackDrag();
+			RecordItem(fmt::format("Controller/States/{}/Speed", name));
 			if (speedChanged)
 			{
 				edited[i]["Speed"] = speed;
-				SubmitSections(handle, Json{ { "States", edited } }, mergeKey);
+				HoldDragEdit(handle, Json{ { "States", edited } });
 			}
+			TrackDrag();
 			ImGui::SameLine();
 			bool loop = state.value("Loop", true);
 			const bool loopChanged = ImGui::Checkbox("Loop", &loop);
@@ -537,12 +557,12 @@ namespace Melaphyre {
 			float duration = transition.value("Duration", 0.25f);
 			ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
 			const bool durationChanged = ImGui::DragFloat("Fade##duration", &duration, 0.01f, 0.0f, 60.0f, "%.2f s");
-			const std::string durationKey = TrackDrag();
 			if (durationChanged)
 			{
 				edited[i]["Duration"] = duration;
-				SubmitSections(handle, Json{ { "Transitions", edited } }, durationKey);
+				HoldDragEdit(handle, Json{ { "Transitions", edited } });
 			}
+			TrackDrag();
 			ImGui::SameLine();
 			bool exit = transition.value("HasExitTime", false);
 			if (ImGui::Checkbox("Exit time", &exit))
@@ -556,12 +576,12 @@ namespace Melaphyre {
 				float exitTime = transition.value("ExitTime", 1.0f);
 				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.0f);
 				const bool exitChanged = ImGui::DragFloat("##exitTime", &exitTime, 0.01f, 0.0f, 1.0e6f, "%.2f");
-				const std::string exitKey = TrackDrag();
 				if (exitChanged)
 				{
 					edited[i]["ExitTime"] = exitTime;
-					SubmitSections(handle, Json{ { "Transitions", edited } }, exitKey);
+					HoldDragEdit(handle, Json{ { "Transitions", edited } });
 				}
+				TrackDrag();
 			}
 			const Json& conditions = transition["Conditions"];
 			for (size_t c = 0; c < conditions.size(); c++)
@@ -595,12 +615,12 @@ namespace Melaphyre {
 					float threshold = condition.value("Threshold", 0.0f);
 					ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.0f);
 					const bool thresholdChanged = ImGui::DragFloat("##threshold", &threshold, 0.01f);
-					const std::string thresholdKey = TrackDrag();
 					if (thresholdChanged)
 					{
 						edited[i]["Conditions"][c]["Threshold"] = threshold;
-						SubmitSections(handle, Json{ { "Transitions", edited } }, thresholdKey);
+						HoldDragEdit(handle, Json{ { "Transitions", edited } });
 					}
+					TrackDrag();
 				}
 				ImGui::SameLine();
 				if (Widgets::IconButton("removeCondition", Icons::Remove, false, "Remove the condition"))

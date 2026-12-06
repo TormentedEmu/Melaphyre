@@ -130,10 +130,14 @@ meshes), `ImportAnimations` (bool, true), `RootMotionNode` (string, empty = auto
   translation scaled by `ImportScale`). Rejected: a skin without joints, more than 65,536 joints, an
   inverse-bind accessor that is not `MAT4` float with one matrix per joint, non-finite matrices.
 - **Skinned meshes**: a mesh gets skin data when a node with a skin uses it. `JOINTS_n` (u8/u16) and
-  `WEIGHTS_n` (float or normalized u8/u16) are read for every `n`; per vertex the four largest weights
-  are kept and renormalized; a vertex whose weights sum to 0 is bound to joint 0. Joint indices must be
-  below the joint count of every skin the mesh is used with (else the primitive fails, like an index out
-  of range). `JointBounds[j]` = the bind-space box of the vertices joint `j` influences (§8.3).
+  `WEIGHTS_n` (float or normalized u8/u16) are read for every `n` up to eight sets (more fail the
+  primitive), one set at a time into a per-vertex accumulator of the four largest weights, which are
+  renormalized; a vertex whose weights sum to 0 is bound to joint 0. Joint indices must be below the
+  joint count of every skin the mesh is used with (else the primitive fails, like an index out of
+  range). The mesh's 2 GiB decoding limit counts skinned vertices at their skin data and the decoding
+  scratch (accessors without a buffer view read as zeros, so a tiny file can ask for gigabytes; every
+  limit is checked before decoding). `JointBounds[j]` = the bind-space box of the vertices joint `j`
+  influences (§8.3).
 - **Model description**: a node with a skinned mesh records its skin index; `ModelDescription::Skins`
   lists each skin's skeleton handle and joint node indices. `ModelInstantiator` creates a
   `SkinnedMeshRenderer` (mesh, skeleton, materials, `Bones` = the joint nodes' entities) instead of a
@@ -144,7 +148,12 @@ meshes), `ImportAnimations` (bool, true), `RootMotionNode` (string, empty = auto
   (the animation fails with a message naming animation, channel and problem): sampler input `SCALAR`
   float, output `VEC3`/`VEC4` float (rotation outputs may be normalized integers, as glTF allows),
   times finite, ≥ 0 and strictly increasing, output count = input count (× 3 for `CUBICSPLINE`),
-  values finite, at least one key. Quaternions are normalized; a zero quaternion fails.
+  values finite, at least one key. Quaternions are normalized; a zero quaternion fails. A clip's keys,
+  values and target paths may not exceed 1 GiB in all (checked before each channel is decoded: many
+  channels can share one sampler), and a channel's target may be at most 1,024 levels deep (a deeper
+  target is an error naming the channel; name paths are built only for targeted nodes). The node graph,
+  each mesh's skins and each node's first skin are computed once per parsed file, so importing a file's
+  parts stays linear in its size.
 - Interpolation follows the glTF specification (Appendix C): `STEP` holds the previous key,
   `LINEAR` lerps vectors and slerps quaternions along the shortest arc, `CUBICSPLINE` evaluates the
   Hermite spline with tangents scaled by the key interval (quaternions renormalized). Before the first
@@ -196,12 +205,15 @@ mode or edit mode.
 
 ### 5.3 Binding
 
-On the first update (and when the controller or one of its clips changes version) each clip's channels
-are bound to entities by name path from the Animator's entity; a path that does not resolve falls back
+On the first update (and when the controller or one of its clips changes version; the checks run only
+when the asset manager's generation moved) each clip's channels are bound to entities by name path from
+the Animator's entity; a path that does not resolve falls back
 to the unique descendant with the channel's node name (clips from another file of the same rig), else
 the channel is skipped (warned once per Animator and clip). Bound entities form "target slots"; each
 slot's **rest pose** is its local transform when first bound (kept across rebinds). Destroyed targets
-are detected before writing (`registry.valid`) and trigger a rebind.
+are detected before writing (`registry.valid`) and trigger a rebind; so does renaming or reparenting
+an entity on a bound path, or any entity that ends up below the Animator (other Animators keep their
+bindings).
 
 ### 5.4 Evaluation and blending
 
@@ -219,8 +231,9 @@ written once more with its rest value, so nothing freezes mid-blend when a cross
 
 - Parameters: Float, Int, Bool, Trigger. `Set*`/`Get*` with the wrong type or an unknown name fail with
   an error naming the parameter. Triggers stay set until a transition consumes them or `ResetTrigger`.
-- Each update: advance the current (and destination) state by `dt × state speed × SpeedParameter`,
-  advance a crossfade (finishing makes the destination current), then evaluate transitions.
+- Each update: advance the current (and destination) state by `dt × state speed × SpeedParameter`
+  (the parameter clamped to [0, 100]), advance a crossfade (finishing makes the destination current),
+  then evaluate transitions. State times are doubles, exact enough for weeks of play.
 - Any-state transitions are evaluated first, every update (also during a crossfade, which they then
   interrupt), but never towards the current destination. The current state's transitions are evaluated
   only when no crossfade runs, in list order; the first that passes fires.
@@ -234,7 +247,8 @@ written once more with its rest value, so nothing freezes mid-blend when a cross
   crossfade (from a snapshot when one is running).
 - Normalized time = state time / clip duration, not wrapped (1.5 = halfway through the second loop).
   A state without a (loadable) clip lasts one second and moves no bones (in a crossfade it blends
-  towards the rest pose).
+  towards the rest pose). A clip shorter than 1 ms plays as a still pose: its state lasts one second
+  and has no root motion (looping it would multiply its motion by thousands per frame).
 
 ## 6. Root motion
 
@@ -284,6 +298,12 @@ Unity's compute skinning work the same way.)
   (correct under non-uniform scale, sign-corrected for mirroring), tangents the matrix itself; UVs and
   colours are copied. Joint indices are clamped to the skeleton's joint count (a mismatched mesh and
   skeleton never reads out of bounds; the CPU warns).
+- Meshes beyond 65,535 × 64 vertices are skinned in several dispatches (`BaseVertex`), because Vulkan
+  guarantees only 65,535 thread groups per dimension.
+- Culling follows the final winding, det(rendererWorld) × det(skin) of the first joint placed by a
+  bone (a mirrored renderer whose bones are not, or a mirrored armature), while normals keep the
+  renderer's mirroring flag. Skeletons whose bones mirror differently from one another are not
+  supported.
 
 ### 8.2 Joint matrices
 
@@ -346,8 +366,9 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   button). Selecting a `.controller` asset shows its parameters (defaults, add, remove), states
   (default state, clip picker over every clip of the project, speed, loop, add, remove) and transitions
   (crossfade, exit time, conditions whose modes follow the parameter's type, add, remove); every
-  change is one of the commands below (a drag is one undo entry), and the view reads the file again
-  when its asset version changes (undo, redo, external edits). A graph editor is out of scope.
+  change is one of the commands below (a drag is held while it lasts and sent once when it ends: one
+  write, one undo entry), and the view reads the file again when its asset version changes (undo,
+  redo, external edits). A graph editor is out of scope.
 - Scene view: skinned meshes render deformed by their bones in every view mode; selecting a skinned
   renderer, or an Animator above skinned renderers, draws its bones as lines from each bone to its
   parent (on top, like the other gizmos).
@@ -363,8 +384,10 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
 ## 12. Errors and limits
 
 - Import: every malformed input is an import error or warning naming the animation/skin/channel; no
-  assertion depends on file contents. Limits: 65,536 joints per skin, 2^28 keys per accessor
-  (`GltfAccessors`), clip durations up to 1e6 s.
+  assertion depends on file contents. Limits: 65,536 joints per skin, eight influence sets, 2^28 keys
+  per accessor (`GltfAccessors`), 1 GiB of keys per clip, channel targets 1,024 levels deep, clip
+  durations up to 1e6 s; out-of-range numbers in `.controller` files and commands are clamped (with a
+  warning, or an `InvalidValue` error in commands) before any float conversion.
 - Runtime: missing controllers, clips or bones are warned once per Animator and skipped; non-finite
   parameter values are refused; time steps are clamped to [0, 1 s] per update.
 - Rendering: meshes with skin data but no skeleton (or a skeleton with fewer joints than the mesh

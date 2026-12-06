@@ -212,7 +212,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   negative; root motion is horizontal translation and yaw only; controllers are edited as lists in the
   Inspector (no graph editor) and the edit-mode preview shows one state (no crossfades). Every Animator
   writes its bones' transforms each frame and every SceneRenderer skins its visible instances again
-  (no internal-pose mode, clip compression or animation LOD). Tweens are Lua-only (C# has none).
+  (no internal-pose mode, clip compression or animation LOD). A skinned mesh is culled with one winding,
+  so a skeleton whose bones mirror differently from one another shows some faces inside out. Tweens are
+  Lua-only (C# has none).
 - Assets: model instances are plain entities (no prefab-like link to their model for apply/revert);
   "Extract Material" (writing `MaterialRemaps`) waits for the editor command layer.
 - Assets: plugin assemblies are a placeholder type (memory assets created by code): C# plugins live in

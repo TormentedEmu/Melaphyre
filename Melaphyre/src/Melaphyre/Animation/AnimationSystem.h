@@ -23,6 +23,7 @@ namespace Melaphyre {
 
 	class AnimationClip;
 	class AnimatorController;
+	class AssetManagerBase;
 
 	// Plays the Animator components of a running scene (Docs/Design/Animation.md §5): binds the
 	// controller's clips to the bone entities by name path, advances the state machine, samples and
@@ -67,7 +68,7 @@ namespace Melaphyre {
 		Result<std::string> GetCurrentState(Entity entity);
 		Result<std::string> GetNextState(Entity entity);
 		Result<bool> IsInTransition(Entity entity);
-		Result<float> GetNormalizedTime(Entity entity);
+		Result<double> GetNormalizedTime(Entity entity);
 		Result<bool> HasState(Entity entity, std::string_view state);
 		// The root motion of the last update (zero with RootMotion Off): world-space displacement and the
 		// rotation about the entity's up axis.
@@ -109,11 +110,19 @@ namespace Melaphyre {
 			AssetHandle Controller = 0;
 			uint64_t ControllerVersion = 0;
 			Ref<AnimatorController> ControllerAsset;
+			// The asset manager and its generation when the controller and clips were last checked: until
+			// either changes, nothing is looked up again.
+			const AssetManagerBase* Assets = nullptr;
+			uint64_t AssetGeneration = 0;
+			std::vector<float> Durations; // per state, reused
 			AnimatorStateMachine Machine;
 			bool MachineReady = false;
 			bool NeedsRebind = true;
 			std::vector<ClipBinding> Clips; // per state
 			std::vector<Slot> Slots;
+			// The bound entities and their ancestors below the Animator: renaming or moving one of these
+			// (or any entity now below the Animator) rebinds.
+			std::unordered_set<entt::entity> BoundPath;
 			std::unordered_map<UUID, TransformPose> RestPoses; // first-seen local pose of every bound entity
 			std::vector<uint8_t> Animated;                     // per slot: PropertyBits the active states animate
 			std::vector<uint8_t> WrittenLastFrame;             // per slot: PropertyBits written last frame

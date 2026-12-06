@@ -27,7 +27,7 @@ namespace Melaphyre::Interop {
 	static_assert(sizeof(SkinMatrix) == 48 && IsGpuCopyable<SkinMatrix>);
 	static_assert(offsetof(SkinMatrix, Row1) == 16 && offsetof(SkinMatrix, Row2) == 32);
 	static_assert(sizeof(SkinningConstants) == 16 && IsGpuCopyable<SkinningConstants>);
-	static_assert(offsetof(SkinningConstants, JointOffset) == 4 && offsetof(SkinningConstants, JointCount) == 8);
+	static_assert(offsetof(SkinningConstants, JointOffset) == 4 && offsetof(SkinningConstants, JointCount) == 8 && offsetof(SkinningConstants, BaseVertex) == 12);
 	static_assert(offsetof(FrameConstants, DeltaTime) == 4 && offsetof(FrameConstants, FrameIndex) == 8);
 
 	static_assert(sizeof(ViewConstants) == 800 && IsGpuCopyable<ViewConstants>);

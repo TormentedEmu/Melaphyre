@@ -123,6 +123,25 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   dxc, GPU suites on lavapipe: 665 unit, the batch-file case being Windows-only). macOS remains
   unverified.
 
+- 2026-12-06 — Polish after an independent review (`feature/polish`). Defects fixed, each with a
+  regression test: utility windows (Lighting, Project Settings, Build, Undo History, Poly Haven,
+  Preferences, Shortcuts) opened by command in a fresh layout all stacked at one spot, Project Settings
+  too small to show anything and Undo History too narrow for its title; they now open at a default size
+  per panel, cascaded from the centre so each title bar stays in view, keep a minimum size, and the
+  layout ini remembers where the user moves them. Inspector vector fields cut values at the default
+  width (-38.000 showed as "-38.00"); when the value column is too narrow, a vector's numbers now take a
+  line of their own under the label, so -1234.567 shows whole. `melaphyre start --gui` no longer says it
+  started a headless editor. Scene and prefab files end with an `EntityCount` (`FileVersion: 2`): a file
+  cut short at a line end used to load as a smaller scene and is now an error naming the file;
+  version 1 files (the sample projects' scenes among them, left as they are) still load, with one note
+  per file. Added `LICENSE` (MIT), `THIRD-PARTY-NOTICES.md`, `Docs/GettingStarted.md`, a new README,
+  GitHub Actions workflows for Linux (every push and pull request; GPU suites on lavapipe, ccache),
+  Windows and macOS (by hand), `Docs/CI.md`, and `Scripts/build.py --keep-going`.
+- 2026-12-06 — The GitHub repository (`origin`) becomes public; GitHub's standard hosted runners are
+  free for public repositories, so the Windows and macOS workflows run weekly again (Mondays) besides
+  by hand. `LICENSE` names the copyright holder, the README shows the Linux workflow's status, and
+  the docs no longer name this machine's folders.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -130,14 +149,19 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Terrain, networking, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see
   Architecture §1).
 - Linux: builds and passes every suite on Ubuntu 26.04 under WSL 2 (GCC 15 Debug and Release, Clang 21
-  Debug; GPU suites on Mesa's lavapipe). Not verified there: a hardware Vulkan driver, audio output
-  (the distribution had no PulseAudio/ALSA library, so miniaudio used its Null backend), a native
-  desktop session (one windowed run under WSLg worked), `xdg-open` (`OpenURL`, `RevealInFileBrowser`),
-  a native Linux `dxc` (the shaders were compiled by the Windows Vulkan SDK's `dxc` through WSL
-  interop; Ubuntu does not package dxc), ARM64, and distributions other than Ubuntu. Exported games
-  link the build machine's glibc and libstdc++ dynamically (no portable runtime bundle).
+  Debug) and on GitHub's Ubuntu 24.04 runners (GCC 13 Debug, `linux.yml`): GPU suites on Mesa's
+  lavapipe, shaders compiled by Microsoft's Linux `dxc` release. Not verified there: a hardware Vulkan
+  driver, audio output (the distribution had no PulseAudio/ALSA library, so miniaudio used its Null
+  backend), a native desktop session (one windowed run under WSLg worked), `xdg-open` (`OpenURL`,
+  `RevealInFileBrowser`), ARM64, and distributions other than Ubuntu. Exported games link the build
+  machine's glibc and libstdc++ dynamically (no portable runtime bundle).
 - macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
-  build and test them on macOS before declaring it supported.
+  build and test them on macOS before declaring it supported. The weekly macOS workflow compiles
+  them.
+- CI: the Linux workflow passes every suite on GitHub (its first run took 29 minutes with a cold
+  compiler cache). The Windows and macOS workflows (`Docs/CI.md`, weekly and by hand) have not run on
+  GitHub yet; likely trouble spots are the .NET 10 `nethost.dll` path on Windows and the LunarG SDK
+  install on macOS.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache

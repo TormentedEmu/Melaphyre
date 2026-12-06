@@ -7,12 +7,15 @@ every human and AI developer. Read it fully before changing anything.
 - Requirements: [`GameEngineDoc.md`](GameEngineDoc.md)
 - Architecture (the contract): [`Docs/Architecture.md`](Docs/Architecture.md)
 - Status and phases: [`Docs/Roadmap.md`](Docs/Roadmap.md)
-- Third-party code: [`Melaphyre/vendor/README.md`](Melaphyre/vendor/README.md)
+- Third-party code: [`Melaphyre/vendor/README.md`](Melaphyre/vendor/README.md),
+  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md); the engine's licence: [`LICENSE`](LICENSE) (MIT)
+- For people new to the engine: [`Docs/GettingStarted.md`](Docs/GettingStarted.md); continuous
+  integration: [`Docs/CI.md`](Docs/CI.md)
 
 ## Hard rules
 
-1. **Work only inside this repository** (`J:/MyGameEngine`). Do not read, copy or use other code
-   on this computer as a reference. Upstream documentation on the internet is fine.
+1. **Work only inside this repository** (the folder that holds this file). Do not read, copy or use
+   other code on this computer as a reference. Upstream documentation on the internet is fine.
 2. **Work autonomously.** Ask the user only when a decision is genuinely theirs to make.
 3. **Testing comes first.** Every change ships with unit tests; every bug fix with a regression
    test. Tests must pass before a commit.
@@ -79,6 +82,25 @@ sudo apt-get install g++ clang clang-format cmake ninja-build python3 pkg-config
   Linux file system (`rsync -r --exclude=/build --exclude=/.git ...`).
 - Run git on one side only (Windows here): from WSL every file on a Windows drive looks changed
   (file modes).
+- The format check needs clang-format 19 or newer (`.clang-format` uses `KeepEmptyLines`); Ubuntu
+  24.04 ships 18. `pip install clang-format==22.1.3` gives the version the sources are formatted with
+  (the one CI pins).
+
+### Continuous integration
+
+GitHub Actions run the same scripts (`.github/workflows/`; triggers, pins and costs in
+[`Docs/CI.md`](Docs/CI.md)):
+
+- **Linux** (`ubuntu-latest`, GCC Debug, every suite; GPU suites on lavapipe with
+  `MP_GPU_TESTS=require`, ccache) runs on every push to `main` and on every pull request, except
+  documentation-only changes.
+- **Windows** (MSVC) and **macOS** (Apple Clang, `build.py --keep-going`, test results reported without
+  failing the job) run weekly (Mondays) and by hand (`gh workflow run windows.yml --ref <branch>`);
+  the repository is public, so GitHub's hosted runners cost nothing.
+- A red run reproduces locally with `python Scripts/build.py` / `python Scripts/test.py`. When the
+  build or the tests start to need something new (a package, a tool version, a suite, a flag), update
+  the workflows and `Docs/CI.md` in the same commit, and keep the dxc and clang-format pins at the
+  versions the code is verified with.
 
 ## Code style (TheCherno/Hazel)
 
@@ -231,9 +253,14 @@ uses PascalCase for engine namespaces/functions and camelCase for locals and pro
   Each worktree has its own `build/`. Remove finished worktrees with `git worktree remove`.
 - Commit message: `Module: Imperative summary` (≤ 72 chars), a blank line, then what and why,
   then the test summary. End with the `Co-Authored-By` trailer your tooling requires.
-- After committing: `git push origin <branch>`. Merge reviewed branches into `main`
-  (`git merge --no-ff`), re-run the full tests on `main`, then `git push origin main`.
-- The remote `origin` is the bare repository `Remote/Melaphyre.git` inside this folder.
+- Feature branches stay local until reviewed. Merge reviewed branches into `main`
+  (`git merge --no-ff`), re-run the full tests on `main`, then push `main` to both remotes:
+  `git push origin main` and `git push local main`.
+- Remotes: `origin` is the public GitHub repository `git@github.com:TormentedEmu/Melaphyre.git`
+  (SSH through the Windows OpenSSH agent, `core.sshCommand`; the GitHub CLI is logged in for
+  `gh`), `local` is the bare backup repository `Remote/Melaphyre.git` inside this folder (ignored).
+  Both use SHA-1 object IDs. Only push what the user asked to publish (everything pushed to `origin`
+  is public): `main` after local tests.
 
 ## Review checklist (before every commit)
 
@@ -552,3 +579,12 @@ changes.
   few entities that matter (components), not from `GetEntitiesInHierarchyOrder()`.
 - **Windows text-mode stdout writes `\r\n`**: a child's `"...\n"` arrives as `"...\r\n"`; trim line ends
   before comparing process output.
+- **A truncated scene file is still valid YAML**: a file cut at a line end parsed into fewer entities and
+  loaded as a smaller scene. Scene and prefab files end with `EntityCount` (FileVersion 2), checked on
+  load; a format that must detect truncation needs something written last.
+- **ImGui windows without a saved place all open at (60, 60)** and auto-fit to their content, so panels
+  whose content stretches to the window (child regions, lists) open tiny. Floating panels declare
+  `GetDefaultFloatingSize`/`GetMinimumFloatingSize` (cascaded first-use place, minimum size).
+- **ImGui table cells clip to their column**: a widget that must span the label and value columns (a
+  vector's numbers on their own line) goes through `Widgets::BeginFullRow` (the table's background
+  channel, clipped to the whole table).

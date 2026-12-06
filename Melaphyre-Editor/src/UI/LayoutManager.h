@@ -13,6 +13,13 @@
 
 namespace Melaphyre {
 
+	// Where a floating window opens: its top-left corner and size, in screen pixels.
+	struct FloatingWindowRect
+	{
+		ImVec2 Position = { 0.0f, 0.0f };
+		ImVec2 Size = { 0.0f, 0.0f };
+	};
+
 	// The dock layout (Docs/Design/Editor.md §10): one dock space over the main viewport below the
 	// toolbar and above the status bar, presets built with the DockBuilder API (Default, Tall, Wide,
 	// 2 by 3), and the current layout persisted per project in Library/EditorLayout.ini (ImGui's ini,
@@ -29,6 +36,10 @@ namespace Melaphyre {
 		static const std::vector<std::string>& GetPresetNames();
 		// The panels a preset shows (others keep their state).
 		static std::vector<std::string> GetPresetPanels(std::string_view preset);
+		// Where a utility window opens the first time: `size` (shrunk to fit the work area) centred across
+		// the work area with its top a tenth of the way down, moved `slot` cascade steps of `step` pixels
+		// down and to the right, and kept inside.
+		static FloatingWindowRect GetCascadeRect(ImVec2 workPos, ImVec2 workSize, ImVec2 size, int slot, float step);
 
 		// Builds the preset at the next ApplyPending(); NotFound-style error for unknown names.
 		Result<void> RequestPreset(std::string_view name);

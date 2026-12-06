@@ -1,7 +1,10 @@
 #include <doctest/doctest.h>
 
+#include "Asset/AssetTestUtils.h"
 #include "TestUtils.h"
 
+#include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/LogBuffer.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -9,6 +12,11 @@
 #include "Melaphyre/Scene/SceneSerializer.h"
 
 #include <nlohmann/json.hpp>
+#include <spdlog/fmt/fmt.h>
+
+#include <filesystem>
+#include <string>
+#include <vector>
 
 using namespace Melaphyre;
 
@@ -146,7 +154,7 @@ TEST_SUITE("Serialization")
 		entity.AddComponent<LightComponent>().Type = LightType::Spot;
 		entity.GetTransform().SetRotationEuler({ 90, 0, 0 });
 		const std::string text = SceneSerializer::Serialize(scene);
-		CHECK(text.find("FileVersion: 1") != std::string::npos);
+		CHECK(text.find("FileVersion: 2") != std::string::npos);
 		CHECK(text.find("Scene: Readable") != std::string::npos);
 		CHECK(text.find("Entity: 1234") != std::string::npos);
 		CHECK(text.find("Type: Spot") != std::string::npos);
@@ -262,6 +270,104 @@ Entities:
 
 		CHECK(SceneSerializer::DeserializePrefab("FileVersion: 1\nPrefab: Two\nEntities:\n  - Entity: 1\n  - Entity: 2\n").IsError());
 		CHECK(SceneSerializer::DeserializePrefab(SceneSerializer::Serialize(*scene)).IsError());
+	}
+
+	TEST_CASE("SceneSerializer: files end with their entity count, so a file cut short is an error that names it")
+	{
+		Ref<Scene> scene = BuildFullScene();
+		const std::string text = SceneSerializer::Serialize(*scene);
+		const std::string countLine = fmt::format("EntityCount: {}\n", scene->GetEntityCount());
+		REQUIRE(text.size() > countLine.size());
+		CHECK(text.substr(text.size() - countLine.size()) == countLine);
+
+		// Cut at any line end before the last one, the scene no longer loads (it used to load the entities
+		// that were left, as a smaller scene).
+		size_t cuts = 0;
+		for (size_t end = text.find('\n'); end != std::string::npos && end + 1 < text.size(); end = text.find('\n', end + 1))
+		{
+			INFO("cut after line " << cuts + 1);
+			CHECK(SceneSerializer::Deserialize(text.substr(0, end + 1)).IsError());
+			cuts++;
+		}
+		CHECK(cuts > 20);
+		Result<Ref<Scene>> lastEntityLost = SceneSerializer::Deserialize(text.substr(0, text.rfind("  - Entity:")));
+		REQUIRE(lastEntityLost.IsError());
+		CHECK(lastEntityLost.GetError().find("no EntityCount") != std::string::npos);
+
+		// A count that disagrees with the entities (cut inside the number, or edited by hand) or is no count.
+		std::string wrongCount = text.substr(0, text.size() - countLine.size()) + fmt::format("EntityCount: {}\n", scene->GetEntityCount() + 1);
+		Result<Ref<Scene>> wrong = SceneSerializer::Deserialize(wrongCount);
+		REQUIRE(wrong.IsError());
+		CHECK(wrong.GetError().find(fmt::format("lists {} entities", scene->GetEntityCount())) != std::string::npos);
+		CHECK(SceneSerializer::Deserialize("FileVersion: 2\nScene: S\nEntities: []\nEntityCount: -1\n").IsError());
+		CHECK(SceneSerializer::Deserialize("FileVersion: 2\nScene: S\nEntities: []\nEntityCount: many\n").IsError());
+		CHECK(SceneSerializer::Deserialize("FileVersion: 2\nScene: S\nEntities: []\nEntityCount: [1]\n").IsError());
+		CHECK(SceneSerializer::Deserialize("FileVersion: 2\nScene: S\nEntities: []\nEntityCount: 0\n").IsOk());
+		CHECK(SceneSerializer::Deserialize("FileVersion: 2\nScene: S\nEntityCount: 0\n").IsOk());
+		// A version 1 file that has a count is checked as well.
+		CHECK(SceneSerializer::Deserialize("FileVersion: 1\nScene: S\nEntities:\n  - Entity: 1\nEntityCount: 2\n").IsError());
+
+		// From a file, the error names it.
+		Tests::TemporaryDirectory directory;
+		const std::filesystem::path path = directory / "Level.scene";
+		REQUIRE(FileSystem::WriteTextAtomic(path, text.substr(0, text.rfind("  - Entity:"))).IsOk());
+		Result<Ref<Scene>> truncated = SceneSerializer::LoadFromFile(path);
+		REQUIRE(truncated.IsError());
+		CHECK(truncated.GetError().find(FileSystem::ToUTF8(path)) != std::string::npos);
+
+		// Prefabs end with their count too.
+		Ref<Prefab> prefab = Prefab::CreateFromEntity(scene->FindEntityByName("Crate"));
+		REQUIRE(prefab);
+		const std::string prefabText = SceneSerializer::SerializePrefab(*prefab);
+		CHECK(prefabText.find("FileVersion: 2") != std::string::npos);
+		CHECK(prefabText.find(fmt::format("EntityCount: {}\n", prefab->GetScene()->GetEntityCount())) != std::string::npos);
+		const std::filesystem::path prefabPath = directory / "Crate.prefab";
+		REQUIRE(FileSystem::WriteTextAtomic(prefabPath, prefabText.substr(0, prefabText.rfind("  - Entity:"))).IsOk());
+		Result<Ref<Prefab>> truncatedPrefab = SceneSerializer::LoadPrefabFromFile(prefabPath);
+		REQUIRE(truncatedPrefab.IsError());
+		CHECK(truncatedPrefab.GetError().find(FileSystem::ToUTF8(prefabPath)) != std::string::npos);
+		CHECK(truncatedPrefab.GetError().find("no EntityCount") != std::string::npos);
+	}
+
+	TEST_CASE("SceneSerializer: FileVersion 1 files without an entity count still load, with one note per file")
+	{
+		Tests::TemporaryDirectory directory;
+		const std::filesystem::path scenePath = directory / "Old.scene";
+		const std::filesystem::path prefabPath = directory / "Old.prefab";
+		REQUIRE(FileSystem::WriteTextAtomic(scenePath, "FileVersion: 1\nScene: Old\nEntities:\n  - Entity: 1\n    EntityInfo: { Name: A }\n  - Entity: 2\n").IsOk());
+		REQUIRE(FileSystem::WriteTextAtomic(prefabPath, "FileVersion: 1\nPrefab: Old\nEntities:\n  - Entity: 1\n    EntityInfo: { Name: Root }\n").IsOk());
+		const Tests::LogCapture log;
+		auto notesAbout = [&log](const std::filesystem::path& file) {
+			size_t notes = 0;
+			for (const LogEntry& entry : log.GetEntries(LogLevel::Info))
+			{
+				if (entry.Message.find(FileSystem::ToUTF8(file)) != std::string::npos && entry.Message.find("no EntityCount") != std::string::npos)
+					notes++;
+			}
+			return notes;
+		};
+
+		std::vector<std::string> warnings;
+		SceneLoadOptions options;
+		options.Warnings = &warnings;
+		for (int i = 0; i < 2; i++)
+		{
+			Result<Ref<Scene>> scene = SceneSerializer::LoadFromFile(scenePath, options);
+			REQUIRE(scene.IsOk());
+			CHECK((*scene)->GetEntityCount() == 2);
+			REQUIRE(SceneSerializer::LoadPrefabFromFile(prefabPath, options).IsOk());
+		}
+		CHECK(warnings.empty());
+		CHECK(notesAbout(scenePath) == 1);
+		CHECK(notesAbout(prefabPath) == 1);
+
+		// Saving writes the current version, with its count: no note for the saved file.
+		Result<Ref<Scene>> old = SceneSerializer::LoadFromFile(scenePath);
+		REQUIRE(old.IsOk());
+		const std::filesystem::path savedPath = directory / "Saved.scene";
+		REQUIRE(SceneSerializer::SaveToFile(**old, savedPath).IsOk());
+		REQUIRE(SceneSerializer::LoadFromFile(savedPath).IsOk());
+		CHECK(notesAbout(savedPath) == 0);
 	}
 
 	TEST_CASE("SceneSerializer: JSON views and patches for remote control")

@@ -1,0 +1,135 @@
+# Linux CI (Docs/CI.md): builds Melaphyre with GCC (Debug) and runs every suite of Scripts/test.py,
+# the GPU suites on Mesa's lavapipe (a software Vulkan device, so no GPU is needed). Runs on every
+# push to main and on pull requests.
+name: Linux
+
+on:
+  push:
+    branches: [main]
+    # Skipped when only documentation that no test reads changed (the two generated references are
+    # tested, so they count as code). Later patterns override earlier ones.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!LICENSE"
+      - "!.claude/**"
+      - "Docs/EditorCommands.md"
+      - "Docs/ScriptingAPI.md"
+  pull_request:
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!LICENSE"
+      - "!.claude/**"
+      - "Docs/EditorCommands.md"
+      - "Docs/ScriptingAPI.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run it supersedes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # DirectX Shader Compiler from Microsoft's GitHub release (Ubuntu has no dxc package); the checksum is
+  # the release asset's published SHA-256.
+  DXC_RELEASE: v1.9.2609
+  DXC_ARCHIVE: linux_dxc_2026_09_28.x86_x64.tar.gz
+  DXC_SHA256: 96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1
+  # The format check needs the clang-format the sources were formatted with (.clang-format uses
+  # options newer than Ubuntu's); PyPI publishes the LLVM release builds.
+  CLANG_FORMAT_VERSION: "22.1.3"
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  gcc-debug:
+    name: GCC, Debug, all suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The GPU suites must run on lavapipe here: a missing Vulkan device fails them instead of skipping.
+      MP_GPU_TESTS: require
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPRESS: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install packages
+        # The package list of AGENTS.md ("Linux"), plus ccache; .NET, dxc and clang-format come below.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ cmake ninja-build pkg-config ccache \
+            libwayland-dev libxkbcommon-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
+            libvulkan1 vulkan-validationlayers mesa-vulkan-drivers
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install clang-format
+        run: python -m pip install "clang-format==${CLANG_FORMAT_VERSION}"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install dxc
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/dxc.tar.gz" "https://github.com/microsoft/DirectXShaderCompiler/releases/download/${DXC_RELEASE}/${DXC_ARCHIVE}"
+          echo "${DXC_SHA256}  $RUNNER_TEMP/dxc.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/dxc"
+          tar -xzf "$RUNNER_TEMP/dxc.tar.gz" -C "$RUNNER_TEMP/dxc"
+          "$RUNNER_TEMP/dxc/bin/dxc" --version
+          echo "DXC_EXECUTABLE=$RUNNER_TEMP/dxc/bin/dxc" >> "$GITHUB_ENV"
+
+      # ccache keeps compiled objects between runs (a cold Debug build takes several times as long).
+      # Restored from the newest cache of this branch, or of main for pull requests; saved right after the
+      # build, so failing tests do not cost the next run its cache.
+      - name: Restore the compiler cache
+        id: ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-linux-gcc-debug-${{ github.sha }}
+          restore-keys: ccache-linux-gcc-debug-
+
+      - name: Build
+        # Precompiled headers are off so ccache can cache every file (each .cpp still includes mppch.h).
+        run: |
+          ccache --zero-stats
+          python3 Scripts/build.py --jobs "$(nproc)" \
+            "--cmake-arg=-DMP_DXC_EXECUTABLE=${DXC_EXECUTABLE}" \
+            --cmake-arg=-DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            --cmake-arg=-DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            --cmake-arg=-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+          ccache --show-stats
+
+      - name: Save the compiler cache
+        if: (success() || failure()) && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-linux-gcc-debug-${{ github.sha }}
+
+      - name: Test
+        run: |
+          set +e
+          python3 Scripts/test.py --no-build 2>&1 | tee "$RUNNER_TEMP/test.log"
+          status=${PIPESTATUS[0]}
+          {
+            echo '### Scripts/test.py (Linux, GCC, Debug)'
+            echo '```text'
+            sed -n '/^=== Summary ===/,$p' "$RUNNER_TEMP/test.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

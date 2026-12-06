@@ -22,7 +22,7 @@ the pieces fall faster. The game ends when a new piece has no room to appear.
 
 - In the editor: `play.start` (or Play in a windowed editor).
 - Exported build (Windows): run `Prismfall.exe` in the export folder
-  (`J:/MyGameEngine/build/exports/Prismfall`). Health check: `Prismfall.exe --headless --frames 600`
+  (`build/exports/Prismfall` in the repository). Health check: `Prismfall.exe --headless --frames 600`
   (exit code 0). In-game self-test: `Prismfall.exe --test --headless --scene Assets/Scenes/SelfTest.scene`
   (exit code = number of failures).
 
@@ -109,7 +109,7 @@ Bot play (a heuristic player in the test driver that reads `Snapshot()` and send
 sequences): 100 pieces → 37 lines, level 4, score 12,646, no script errors. Natural top-out
 (hard drop every piece in place): game over after 10 pieces, Enter restarts.
 
-Export: `build.export {"outputDir": "J:/MyGameEngine/build/exports/Prismfall"}` (Dist) — verification
+Export: `build.export {"outputDir": "<repository>/build/exports/Prismfall"}` (Dist) — verification
 exit code 0 after 300 frames; the game's log shows `Starting scene 'Main'` and `New game`.
 `build.run` `--headless --frames 600` → exit 0; `--test --headless --scene Assets/Scenes/SelfTest.scene`
 → 7/7 self-test checks, `Test run finished: 0 failure(s)`, exit 0.

@@ -55,8 +55,9 @@ problem), rebuild, re-run the tests, and review the fixes themselves.
 ```sh
 git add -A
 git commit      # "Module: Imperative summary", body = what/why + test summary + required trailer
-git push origin <branch>
 ```
 
-Merging a reviewed feature branch: `git switch main && git merge --no-ff feature/<topic>`, run
-`python Scripts/test.py` on `main`, then `git push origin main`.
+Feature branches stay local. Merging a reviewed feature branch:
+`git switch main && git merge --no-ff feature/<topic>`, run `python Scripts/test.py` on `main`, then
+push `main` to both remotes: `git push origin main` (GitHub) and `git push local main` (the bare
+backup in `Remote/`).

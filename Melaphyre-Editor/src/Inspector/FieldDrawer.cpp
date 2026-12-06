@@ -24,6 +24,7 @@
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <utility>
 
 namespace Melaphyre {
 
@@ -128,6 +129,19 @@ namespace Melaphyre {
 		private:
 			bool m_Mixed;
 		};
+
+		// The width of a vector component that shows a value like -1234.567 whole ("%.3f" with four integer
+		// digits and a sign), measured with the current font's widest digit.
+		float WideNumberWidth()
+		{
+			float digit = 0.0f;
+			for (char c = '0'; c <= '9'; c++)
+			{
+				const char text[2] = { c, '\0' };
+				digit = std::max(digit, ImGui::CalcTextSize(text).x);
+			}
+			return ImGui::CalcTextSize("-.").x + digit * 7.0f + ImGui::GetStyle().FramePadding.x * 2.0f;
+		}
 
 		float DragSpeed(const FieldInfo& field, double value)
 		{
@@ -265,13 +279,20 @@ namespace Melaphyre {
 	{
 		Widgets::PropertyLabel(field.DisplayName.empty() || field.DisplayName == field.Name ? MakeLabel(field.Name) : field.DisplayName, field.Tooltip);
 		const ImVec2 start = ImGui::GetCursorScreenPos();
+		m_RowValuePending = true;
+		m_OwnLineStart.reset();
 		std::optional<FieldEdit> edit = DrawValue(field.Name.c_str(), field, values, readOnly);
-		m_LastRowRect = { start, ImMax(start, ImGui::GetItemRectMax()) };
+		// A vector whose numbers moved under the label: the row's value is that line.
+		const ImVec2 valueStart = m_OwnLineStart.value_or(start);
+		m_LastRowRect = { valueStart, ImMax(valueStart, ImGui::GetItemRectMax()) };
 		return edit;
 	}
 
 	std::optional<FieldEdit> FieldDrawer::DrawValue(const char* id, const FieldInfo& field, std::span<const Value> values, bool readOnly)
 	{
+		// Only the value of a DrawRow row may take a line of its own, never values nested in it (array
+		// elements stay in their cell).
+		const bool rowValue = std::exchange(m_RowValuePending, false);
 		if (values.empty())
 			return std::nullopt;
 		ImGui::PushID(id);
@@ -284,10 +305,10 @@ namespace Melaphyre {
 			case ValueType::Bool:
 			case ValueType::Int:
 			case ValueType::Float: edit = DrawScalar(field, values); break;
-			case ValueType::Vec2: edit = DrawVector(field, values, 2); break;
-			case ValueType::Vec3: edit = DrawVector(field, values, 3); break;
-			case ValueType::Vec4: edit = DrawVector(field, values, 4); break;
-			case ValueType::Quat: edit = DrawVector(field, values, 3); break;
+			case ValueType::Vec2: edit = DrawVector(field, values, 2, rowValue); break;
+			case ValueType::Vec3: edit = DrawVector(field, values, 3, rowValue); break;
+			case ValueType::Vec4: edit = DrawVector(field, values, 4, rowValue); break;
+			case ValueType::Quat: edit = DrawVector(field, values, 3, rowValue); break;
 			case ValueType::Color3:
 			case ValueType::Color4: edit = DrawColor(field, values); break;
 			case ValueType::Enum: edit = DrawEnum(field, values); break;
@@ -343,7 +364,7 @@ namespace Melaphyre {
 		return std::nullopt;
 	}
 
-	std::optional<FieldEdit> FieldDrawer::DrawVector(const FieldInfo& field, std::span<const Value> values, int components)
+	std::optional<FieldEdit> FieldDrawer::DrawVector(const FieldInfo& field, std::span<const Value> values, int components, bool rowValue)
 	{
 		static constexpr const char* Labels[] = { "X", "Y", "Z", "W" };
 		const bool isQuat = field.Type == ValueType::Quat;
@@ -364,10 +385,25 @@ namespace Melaphyre {
 		const std::optional<float> maximum = InspectorModel::GetFloatBound(field.Max);
 
 		std::optional<FieldEdit> edit;
-		const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-		const float labelWidth = ImGui::CalcTextSize("X").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-		const float total = ImGui::GetContentRegionAvail().x;
-		const float width = std::max((total - (labelWidth + spacing) * static_cast<float>(components) - spacing * static_cast<float>(components - 1)) / static_cast<float>(components), 20.0f);
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float spacing = style.ItemInnerSpacing.x;
+		const float labelWidth = ImGui::CalcTextSize("X").x + style.FramePadding.x * 2.0f;
+		VectorFieldMetrics metrics;
+		metrics.AxisLabelWidth = labelWidth;
+		metrics.Spacing = spacing;
+		metrics.NumberWidth = WideNumberWidth();
+		metrics.MinFieldWidth = 20.0f * style.FontScaleDpi;
+		const float valueWidth = ImGui::GetContentRegionAvail().x;
+		const VectorFieldLayout layout = InspectorModel::GetVectorFieldLayout(components, valueWidth, rowValue ? Widgets::GetFullRowWidth() : 0.0f, metrics);
+		// Too narrow beside the label (the default Inspector width cut -38.000 to "-38.00"): the numbers
+		// go on the next row, across the label column too.
+		std::optional<ImVec2> fullRow;
+		if (layout.OwnLine)
+		{
+			fullRow = Widgets::BeginFullRow();
+			m_OwnLineStart = fullRow;
+		}
+		const float width = layout.FieldWidth;
 		for (int axis = 0; axis < components; axis++)
 		{
 			ImGui::PushID(axis);
@@ -409,6 +445,8 @@ namespace Melaphyre {
 			}
 			ImGui::PopID();
 		}
+		if (fullRow)
+			Widgets::EndFullRow();
 		return edit;
 	}
 

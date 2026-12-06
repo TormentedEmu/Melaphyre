@@ -18,6 +18,9 @@ namespace Melaphyre {
 	public:
 		explicit BuildPanel(EditorUI& ui);
 
+		ImVec2 GetDefaultFloatingSize() const override { return ImVec2(560.0f, 400.0f); }
+		ImVec2 GetMinimumFloatingSize() const override { return ImVec2(440.0f, 260.0f); }
+
 		// Runs build.export with the form's values (and build.run afterwards when asked).
 		void Build(bool run);
 		// The output folder for the open project: the one chosen for it in this session, else

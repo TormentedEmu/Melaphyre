@@ -10,6 +10,16 @@
 
 namespace Melaphyre::Widgets {
 
+	namespace {
+
+		// Full rows start a little inside the labels, like the second line of Unity's narrow Inspector.
+		float FullRowIndent()
+		{
+			return ImGui::GetStyle().IndentSpacing * 0.5f;
+		}
+
+	}
+
 	bool IconButton(const char* id, const char* icon, bool active, const char* tooltip, ImVec2 size)
 	{
 		ImGui::PushID(id);
@@ -146,6 +156,34 @@ namespace Melaphyre::Widgets {
 			ImGui::SetItemTooltip("%.*s", static_cast<int>(tooltip.size()), tooltip.data());
 		ImGui::TableSetColumnIndex(1);
 		ImGui::SetNextItemWidth(-FLT_MIN);
+	}
+
+	float GetFullRowWidth()
+	{
+		const ImGuiTable* table = ImGui::GetCurrentTable();
+		if (!table || table->ColumnsCount < 1)
+			return 0.0f;
+		return std::max(table->Columns[table->ColumnsCount - 1].WorkMaxX - table->Columns[0].WorkMinX - FullRowIndent(), 0.0f);
+	}
+
+	std::optional<ImVec2> BeginFullRow()
+	{
+		ImGuiTable* table = ImGui::GetCurrentTable();
+		if (!table || table->ColumnsCount < 1)
+			return std::nullopt;
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+		// The table's background channel is clipped to the whole table (ImGui draws its rows that span all
+		// columns there), so the widgets show and take the mouse beyond the label column.
+		ImGui::TablePushBackgroundChannel();
+		const ImVec2 start(table->Columns[0].WorkMinX + FullRowIndent(), ImGui::GetCursorScreenPos().y);
+		ImGui::SetCursorScreenPos(start);
+		return start;
+	}
+
+	void EndFullRow()
+	{
+		ImGui::TablePopBackgroundChannel();
 	}
 
 	void EmptyState(const char* icon, std::string_view title, std::string_view detail)

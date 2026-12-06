@@ -7,7 +7,7 @@ forks run them safely (with a read-only token).
 
 | Workflow | Runner | Runs on | What it does |
 |----------|--------|---------|--------------|
-| **Linux** (`linux.yml`) | `ubuntu-latest`, GCC | every push to `main`, every pull request, or by hand | Debug build, then every suite: unit, C# plugins, GPU (on Mesa's lavapipe, required), smoke tests, FeatureTest and its export, Prismfall's self-test, format check |
+| **Linux** (`linux.yml`) | `ubuntu-latest`, GCC | every push to `main`, every pull request, or by hand | Debug build, then every suite: unit, C# plugins, GPU (on Mesa's lavapipe, required), smoke tests, FeatureTest and its export, the sample games' self-tests, format check |
 | **Windows** (`windows.yml`) | `windows-latest`, MSVC | every push to `main`, every pull request, Mondays 05:00 UTC, or by hand | Debug build, then every suite except the format check; the GPU suites report SKIP (the runner has a Vulkan loader but no driver) |
 | **macOS** (`macos.yml`) | `macos-latest` (Apple Silicon), Apple Clang | Mondays 06:00 UTC, or by hand | configures and compiles everything it can (`--keep-going`: every compile error in one run), then runs the suites and reports them in the job summary without failing the job |
 

@@ -3,7 +3,7 @@ Handle: 3168643465822281704
 Type: Model
 Importer:
   Name: glTF
-  Version: 1
+  Version: 2
 Settings:
   ImportScale: 1
   Tangents: ImportOrGenerate
@@ -14,6 +14,9 @@ Settings:
   TextureMaxSize: 8192
   TextureAnisotropy: 8
   MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
 SubAssets:
   - {Key: Material0, Name: "Red", Type: Material, Handle: 7331270931964971520}
   - {Key: Mesh0, Name: "Mesh", Type: StaticMesh, Handle: 62497638726175957}

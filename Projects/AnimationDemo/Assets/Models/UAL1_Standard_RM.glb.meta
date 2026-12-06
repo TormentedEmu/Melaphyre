@@ -1,0 +1,67 @@
+FileVersion: 1
+Handle: 6654422103689791979
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+SubAssets:
+  - {Key: Animation0, Name: "A_TPose", Type: AnimationClip, Handle: 4589419462068209443}
+  - {Key: Animation1, Name: "Crouch_Fwd_Loop", Type: AnimationClip, Handle: 6851127497920995514}
+  - {Key: Animation10, Name: "Idle_Talking_Loop", Type: AnimationClip, Handle: 5318732859853537074}
+  - {Key: Animation11, Name: "Idle_Torch_Loop", Type: AnimationClip, Handle: 8904199760539938967}
+  - {Key: Animation12, Name: "Interact", Type: AnimationClip, Handle: 1285708078004479978}
+  - {Key: Animation13, Name: "Jog_Fwd_Loop", Type: AnimationClip, Handle: 918212494702894303}
+  - {Key: Animation14, Name: "Jump_Land", Type: AnimationClip, Handle: 2910788034956359475}
+  - {Key: Animation15, Name: "Jump_Loop", Type: AnimationClip, Handle: 7469867828244226280}
+  - {Key: Animation16, Name: "Jump_Start", Type: AnimationClip, Handle: 6768831025845215653}
+  - {Key: Animation17, Name: "PickUp_Table", Type: AnimationClip, Handle: 2548275525430668779}
+  - {Key: Animation18, Name: "Pistol_Aim_Down", Type: AnimationClip, Handle: 4980024599575846141}
+  - {Key: Animation19, Name: "Pistol_Aim_Neutral", Type: AnimationClip, Handle: 7904405688896919437}
+  - {Key: Animation2, Name: "Crouch_Idle_Loop", Type: AnimationClip, Handle: 8619441744375964656}
+  - {Key: Animation20, Name: "Pistol_Aim_Up", Type: AnimationClip, Handle: 7352533953670427588}
+  - {Key: Animation21, Name: "Pistol_Idle_Loop", Type: AnimationClip, Handle: 2259756902630670190}
+  - {Key: Animation22, Name: "Pistol_Reload", Type: AnimationClip, Handle: 3817089814605608279}
+  - {Key: Animation23, Name: "Pistol_Shoot", Type: AnimationClip, Handle: 3910280108043563285}
+  - {Key: Animation24, Name: "Punch_Cross", Type: AnimationClip, Handle: 5336371635398197397}
+  - {Key: Animation25, Name: "Punch_Jab", Type: AnimationClip, Handle: 4325240526687156713}
+  - {Key: Animation26, Name: "Push_Loop", Type: AnimationClip, Handle: 5481811266694735810}
+  - {Key: Animation27, Name: "Roll", Type: AnimationClip, Handle: 3178209978699822437}
+  - {Key: Animation28, Name: "Sitting_Enter", Type: AnimationClip, Handle: 1360422942900788912}
+  - {Key: Animation29, Name: "Sitting_Exit", Type: AnimationClip, Handle: 6707068724406351465}
+  - {Key: Animation3, Name: "Dance_Loop", Type: AnimationClip, Handle: 4292456380701645812}
+  - {Key: Animation30, Name: "Sitting_Idle_Loop", Type: AnimationClip, Handle: 2360571626312173398}
+  - {Key: Animation31, Name: "Sitting_Talking_Loop", Type: AnimationClip, Handle: 9014494262766694322}
+  - {Key: Animation32, Name: "Spell_Simple_Enter", Type: AnimationClip, Handle: 4600940995440471395}
+  - {Key: Animation33, Name: "Spell_Simple_Exit", Type: AnimationClip, Handle: 6100915115485444325}
+  - {Key: Animation34, Name: "Spell_Simple_Idle_Loop", Type: AnimationClip, Handle: 5897913624845034182}
+  - {Key: Animation35, Name: "Spell_Simple_Shoot", Type: AnimationClip, Handle: 9219566509247514934}
+  - {Key: Animation36, Name: "Sprint_Loop", Type: AnimationClip, Handle: 1523662474655921048}
+  - {Key: Animation37, Name: "Swim_Fwd_Loop", Type: AnimationClip, Handle: 7847184300497249193}
+  - {Key: Animation38, Name: "Swim_Idle_Loop", Type: AnimationClip, Handle: 2489038499299236307}
+  - {Key: Animation39, Name: "Sword_Attack", Type: AnimationClip, Handle: 2583659522784767542}
+  - {Key: Animation4, Name: "Death01", Type: AnimationClip, Handle: 8241799500447632605}
+  - {Key: Animation40, Name: "Sword_Idle", Type: AnimationClip, Handle: 2483461711299248452}
+  - {Key: Animation41, Name: "Walk_Formal_Loop", Type: AnimationClip, Handle: 2833285165020118773}
+  - {Key: Animation42, Name: "Walk_Loop", Type: AnimationClip, Handle: 3272032777891917653}
+  - {Key: Animation5, Name: "Driving_Loop", Type: AnimationClip, Handle: 1290001098131307878}
+  - {Key: Animation6, Name: "Fixing_Kneeling", Type: AnimationClip, Handle: 8957600020869191930}
+  - {Key: Animation7, Name: "Hit_Chest", Type: AnimationClip, Handle: 2607569678374931285}
+  - {Key: Animation8, Name: "Hit_Head", Type: AnimationClip, Handle: 9165910365263435029}
+  - {Key: Animation9, Name: "Idle_Loop", Type: AnimationClip, Handle: 6774048744916279389}
+  - {Key: Material0, Name: "M_Main", Type: Material, Handle: 3424650329739947706}
+  - {Key: Material1, Name: "M_Joints", Type: Material, Handle: 2109079766486753653}
+  - {Key: Mesh0, Name: "Mannequin", Type: StaticMesh, Handle: 8911308055211967586}
+  - {Key: Skeleton0, Name: "Armature", Type: Skeleton, Handle: 6598621714546703570}

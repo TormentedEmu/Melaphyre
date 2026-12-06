@@ -79,6 +79,16 @@ namespace Melaphyre {
 		bool WriteRecovery = false; // forced quit with unsaved changes
 	};
 
+	// An Animator posed in edit mode (animation.preview; Docs/Design/Animation.md §9): view state, never
+	// saved or undone.
+	struct AnimationPreviewState
+	{
+		UUID Entity = 0;
+		std::string State; // empty: the controller's default state
+		float Time = 0.0f; // seconds into the state
+		bool Playing = false;
+	};
+
 	// The editor's state without any UI (Docs/Design/Editor.md §4): the open project and scene, the
 	// selection, undo, and the play-mode state machine. The command handlers, the future UI panels
 	// and the tests all work through it. Main thread only.
@@ -172,6 +182,14 @@ namespace Melaphyre {
 		bool IsScriptStopRequested() const { return m_StopRequestedByScript && IsPlaying(); }
 		// The scene a Scene.Load call asked for, switched to after the current frame (0: none).
 		AssetHandle GetPendingSceneLoad() const { return m_PendingSceneLoad ? m_PendingSceneLoad->Scene : AssetHandle(0); }
+
+		// --- Animation preview (edit mode) ----------------------------------------------------
+		// Sets or clears the posed Animator; play mode and scene changes clear it.
+		void SetAnimationPreview(std::optional<AnimationPreviewState> preview);
+		const std::optional<AnimationPreviewState>& GetAnimationPreview() const { return m_AnimationPreview; }
+		// Poses the previewed Animator in `scene` (the edit scene, after its world transforms were
+		// updated); ends the preview when the entity or its controller went away.
+		void ApplyAnimationPreview(Scene& scene);
 
 		// --- Play host: what the game sees of the editor (Docs/Design/Editor.md §16) ------------
 		// The Game view's size in pixels: what scripts see as Screen.width/height (and the pixels of
@@ -289,6 +307,7 @@ namespace Melaphyre {
 		std::optional<QuitRequest> m_QuitRequest;
 		std::filesystem::path m_LastExportExecutable;
 		uint64_t m_StateVersion = 0;
+		std::optional<AnimationPreviewState> m_AnimationPreview;
 	};
 
 	std::string_view PlayStateName(const EditorContext& editor);

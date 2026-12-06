@@ -34,7 +34,8 @@ namespace Melaphyre {
 			transform.SetRotation(node.Rotation);
 			transform.Scale = node.Scale;
 
-			if (static_cast<uint64_t>(node.Mesh) != 0)
+			const bool skinned = node.Skin >= 0 && static_cast<size_t>(node.Skin) < description.Skins.size();
+			if (static_cast<uint64_t>(node.Mesh) != 0 && !skinned)
 			{
 				MeshRendererComponent& renderer = entity.AddComponent<MeshRendererComponent>();
 				renderer.Mesh = node.Mesh;
@@ -63,6 +64,29 @@ namespace Melaphyre {
 				light.OuterConeAngle = node.Light->OuterConeAngle;
 			}
 		}
+
+		// Skinned meshes once every joint's entity exists (joints may follow the mesh's node).
+		for (size_t i = 0; i < description.Nodes.size(); i++)
+		{
+			const ModelNode& node = description.Nodes[i];
+			if (static_cast<uint64_t>(node.Mesh) == 0 || node.Skin < 0 || static_cast<size_t>(node.Skin) >= description.Skins.size())
+				continue;
+			const ModelSkin& skin = description.Skins[static_cast<size_t>(node.Skin)];
+			SkinnedMeshRendererComponent& renderer = entities[i].AddComponent<SkinnedMeshRendererComponent>();
+			renderer.Mesh = node.Mesh;
+			renderer.Skeleton = skin.Skeleton;
+			renderer.Materials = node.Materials;
+			renderer.Bones.reserve(skin.JointNodes.size());
+			for (int32_t joint : skin.JointNodes)
+			{
+				const bool valid = joint >= 0 && static_cast<size_t>(joint) < entities.size();
+				renderer.Bones.push_back(valid ? entities[static_cast<size_t>(joint)].GetUUID() : UUID(0));
+			}
+		}
+		// A model with skins or clips gets an Animator to assign a controller to.
+		if (!description.Skins.empty() || !description.Animations.empty())
+			root.AddComponent<AnimatorComponent>();
+
 		scene.UpdateWorldTransforms();
 		return root;
 	}

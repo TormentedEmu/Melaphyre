@@ -1,6 +1,7 @@
 #include "EditorViewportService.h"
 
 #include "Editor/EditorContext.h"
+#include "Viewport/SkeletonGizmos.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/StaticMesh.h"
@@ -118,6 +119,7 @@ namespace Melaphyre {
 		// Commands may have moved entities since the last frame; world transforms are a pure function
 		// of the local ones, so refreshing them here never changes a running game.
 		scene.UpdateWorldTransforms();
+		m_Editor.ApplyAnimationPreview(scene);
 		return scene;
 	}
 
@@ -241,6 +243,7 @@ namespace Melaphyre {
 			Entity entity = scene.GetEntityByUUID(id);
 			if (!entity || !entity.IsActiveInHierarchy())
 				continue;
+			SkeletonGizmos::AddBones(scene, entity, lines);
 			const glm::mat4 world = scene.GetWorldTransform(entity);
 			if (m_SceneOptions.CameraFrustums)
 			{

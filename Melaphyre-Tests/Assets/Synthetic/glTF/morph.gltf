@@ -1,0 +1,181 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Melaphyre test generator"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Quad",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Quad",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     },
+     "targets": [
+      {
+       "POSITION": 1
+      }
+     ]
+    }
+   ],
+   "weights": [
+    0
+   ]
+  }
+ ],
+ "animations": [
+  {
+   "name": "Morph",
+   "samplers": [
+    {
+     "input": 2,
+     "output": 3,
+     "interpolation": "LINEAR"
+    },
+    {
+     "input": 4,
+     "output": 5,
+     "interpolation": "LINEAR"
+    }
+   ],
+   "channels": [
+    {
+     "sampler": 0,
+     "target": {
+      "node": 0,
+      "path": "weights"
+     }
+    },
+    {
+     "sampler": 1,
+     "target": {
+      "node": 0,
+      "path": "translation"
+     }
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 144,
+   "uri": "data:application/octet-stream;base64,AAAAvwAAAL8AAAAAAAAAPwAAAL8AAAAAAAAAPwAAAD8AAAAAAAAAvwAAAD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAAAAAACAPwAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAQEAAAAAA"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 48
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48,
+   "byteLength": 48
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 96,
+   "byteLength": 8
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 104,
+   "byteLength": 8
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112,
+   "byteLength": 8
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 120,
+   "byteLength": 24
+  }
+ ],
+ "accessors": [
+  {
+   "componentType": 5126,
+   "type": "VEC3",
+   "count": 4,
+   "bufferView": 0,
+   "min": [
+    -0.5,
+    -0.5,
+    0
+   ],
+   "max": [
+    0.5,
+    0.5,
+    0
+   ]
+  },
+  {
+   "componentType": 5126,
+   "type": "VEC3",
+   "count": 4,
+   "bufferView": 1,
+   "min": [
+    0,
+    0,
+    1
+   ],
+   "max": [
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "componentType": 5126,
+   "type": "SCALAR",
+   "count": 2,
+   "bufferView": 2,
+   "min": [
+    0
+   ],
+   "max": [
+    1
+   ]
+  },
+  {
+   "componentType": 5126,
+   "type": "SCALAR",
+   "count": 2,
+   "bufferView": 3
+  },
+  {
+   "componentType": 5126,
+   "type": "SCALAR",
+   "count": 2,
+   "bufferView": 4,
+   "min": [
+    0
+   ],
+   "max": [
+    1
+   ]
+  },
+  {
+   "componentType": 5126,
+   "type": "VEC3",
+   "count": 2,
+   "bufferView": 5
+  }
+ ]
+}

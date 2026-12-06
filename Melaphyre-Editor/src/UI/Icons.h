@@ -54,6 +54,9 @@ namespace Melaphyre::Icons {
 	inline constexpr const char* LuaScript = ICON_FA_FILE_CODE;
 	inline constexpr const char* Font = ICON_FA_FONT;
 	inline constexpr const char* Plugin = ICON_FA_PUZZLE_PIECE;
+	inline constexpr const char* Skeleton = ICON_FA_BONE;
+	inline constexpr const char* AnimationClip = ICON_FA_PERSON_RUNNING;
+	inline constexpr const char* AnimatorController = ICON_FA_DIAGRAM_PROJECT;
 	inline constexpr const char* File = ICON_FA_FILE;
 
 	// Messages and states.

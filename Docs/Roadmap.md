@@ -152,6 +152,20 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   before macOS 26 (the engine targets 13.0), so float text is parsed with the vendored fast_float
   v8.3.3 everywhere (a characterization test pins the rules), and an XDG helper unused on macOS.
   Windows now runs on every push and pull request (11 minutes); macOS stays weekly and by hand.
+- 2026-12-06 — Skeletal animation (`feature/animation`; `Docs/Design/Animation.md`), no longer a 1.0
+  non-goal. glTF skins and animations import as skeletons, skinned meshes (four joints per vertex) and
+  clips (Step, Linear, CubicSpline), with `ImportSkins`, `ImportAnimations` and `RootMotionNode` settings;
+  malformed skins and channels are import errors naming them. Animator controllers (`.controller`):
+  Float/Int/Bool/Trigger parameters, states (clip, speed, loop), transitions with conditions, exit time,
+  crossfades and any-state sources. The `Animator` component and the `Animation` scene system: bones
+  are entities (attachments are children), crossfades from frozen snapshots, write defaults, root motion
+  (Off, Apply onto the entity or its CharacterController, Manual for scripts). GPU skinning by compute
+  pre-skinning per SceneRenderer, so every pass (depth, shadows of all light types, colour, picking,
+  outlines) draws skinned instances unchanged, culled by posed joint bounds. Lua `Animator` methods
+  and `Tween` (Penner easings for numbers, vectors, colours and rotations), a typed C# `Animator`; the
+  editor's `animation.*` commands, Inspector sections, edit-mode preview and bone gizmos.
+  `Projects/AnimationDemo` (Quaternius' Universal Animation Library, CC0): a third-person character
+  with crossfades, root motion, a jump, a sword in its hand and a self-test in the sample games suite.
 
 - 2026-12-06 — 2D sprites (`feature/ui`, Docs/Design/UI.md): `Sprite` assets as texture sub-assets
   (`SpriteMode` Single or Grid sheets with pixels per unit, pivot and 9-slice border), generated built-in
@@ -199,8 +213,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 (Every `TODO` in code must reference an entry here.)
 
-- Skeletal animation, terrain, networking, D3D12 backend, multi-viewport editor windows: out of
-  scope for 1.0 (see Architecture §1).
+- Terrain, networking, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see
+  Architecture §1).
 - Linux: builds and passes every suite on Ubuntu 26.04 under WSL 2 (GCC 15 Debug and Release, Clang 21
   Debug) and on GitHub's Ubuntu 24.04 runners (GCC 13 Debug, `linux.yml`): GPU suites on Mesa's
   lavapipe, shaders compiled by Microsoft's Linux `dxc` release. Not verified there: a hardware Vulkan
@@ -211,10 +225,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - macOS: the POSIX platform layer's macOS branches (and MoltenVK) have never been compiled or run;
   build and test them on macOS before declaring it supported. The weekly macOS workflow compiles
   them.
-- CI: Linux passes every suite on GitHub (29 minutes with a cold compiler cache). Windows builds;
-  its two failing suites are fixed (`feature/ci-fixes`), pending its next run.
-  macOS fails to build: its first run fixed three compile errors, and the steps those blocked
-  (linking, the rest of the targets) have not been compiled on macOS yet.
+- CI: Linux and Windows pass every suite on GitHub (since 70b279c). macOS builds completely, but its
+  unit tests fail at "Base64: RFC 4648 vectors and invalid input" (building a `std::string` from the
+  decoded bytes throws libc++'s `basic_string` error, which nothing explains on reading the code)
+  and then hang until the 90-minute job timeout. The macOS port needs a bring-up on a Mac or with
+  per-test durations in CI (`--duration=true`) to find the hanging test.
 - Renderer (RHI): GPU device-loss recovery (1.0 closes the application); async compute/copy queues
   (NVRHI does no queue-family ownership transfers); `VK_KHR/EXT_swapchain_maintenance1` (present
   fences, present-mode changes without recreation); HDR / wide-gamut swapchains; pipeline cache
@@ -234,8 +249,16 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets: imports are synchronous on the main thread (no async queue) and there is no import-artifact
   cache (`Library/Artifacts`): every editor session imports from source files.
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,
-  WebP, Draco and meshopt glTF data, BCn texture compression and skeletal animation / morph targets in
-  glTF are not supported (ignored or reported).
+  WebP, Draco and meshopt glTF data, BCn texture compression and morph targets in glTF are not supported
+  (ignored or reported).
+- Animation: no blend trees, layers or avatar masks; no IK, no retargeting between skeletons (clips
+  bind to bones by name), no animation events and no `KHR_animation_pointer`; state speeds are not
+  negative; root motion is horizontal translation and yaw only; controllers are edited as lists in the
+  Inspector (no graph editor) and the edit-mode preview shows one state (no crossfades). Every Animator
+  writes its bones' transforms each frame and every SceneRenderer skins its visible instances again
+  (no internal-pose mode, clip compression or animation LOD). A skinned mesh is culled with one winding,
+  so a skeleton whose bones mirror differently from one another shows some faces inside out. Tweens are
+  Lua-only (C# has none).
 - Assets: model instances are plain entities (no prefab-like link to their model for apply/revert);
   "Extract Material" (writing `MaterialRemaps`) waits for the editor command layer.
 - Assets: plugin assemblies are a placeholder type (memory assets created by code): C# plugins live in

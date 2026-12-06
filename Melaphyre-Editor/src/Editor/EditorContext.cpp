@@ -2,6 +2,7 @@
 
 #include "Editor/HttpClient.h"
 
+#include "Melaphyre/Animation/AnimationPreview.h"
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
@@ -310,6 +311,7 @@ namespace Melaphyre {
 		m_EditUndo.Clear();
 		m_SceneDirtyOverride = false; // a restored recovery file sets it again afterwards
 		m_Selection.Clear();
+		m_AnimationPreview.reset(); // it poses an entity of the previous scene
 		m_StateVersion++;
 	}
 
@@ -455,6 +457,7 @@ namespace Melaphyre {
 
 		m_EditUndo.CloseAllMergeSessions();
 		m_SelectionBeforePlay = m_Selection.Get();
+		m_AnimationPreview.reset();
 		m_RuntimeScene = Scene::Copy(*m_EditScene);
 		m_RuntimeScene->SetFixedTimestep(GetFixedTimestep());
 		m_PlayUndo.Clear();
@@ -534,11 +537,31 @@ namespace Melaphyre {
 		if (!m_RuntimeScene)
 		{
 			m_EditScene->OnUpdateEditor(timestep);
+			if (m_AnimationPreview && m_AnimationPreview->Playing)
+				m_AnimationPreview->Time += std::max(timestep.GetSeconds(), 0.0f);
 			return;
 		}
 		if (m_RuntimeScene->IsPaused())
 			return;
 		RunPlayFrame(m_Mode == EditorMode::Headless ? m_RuntimeScene->GetFixedTimestep() : timestep.GetSeconds());
+	}
+
+	void EditorContext::SetAnimationPreview(std::optional<AnimationPreviewState> preview)
+	{
+		m_AnimationPreview = std::move(preview);
+	}
+
+	void EditorContext::ApplyAnimationPreview(Scene& scene)
+	{
+		if (!m_AnimationPreview || IsPlaying() || &scene != m_EditScene.get())
+			return;
+		const Entity animator = scene.GetEntityByUUID(m_AnimationPreview->Entity);
+		Result<void> posed = animator ? AnimationPreview::Apply(scene, animator, m_AnimationPreview->State, m_AnimationPreview->Time) : Result<void>(Error("the entity no longer exists"));
+		if (posed.IsError())
+		{
+			MP_WARN("Animation preview ended: {}", posed.GetError());
+			m_AnimationPreview.reset();
+		}
 	}
 
 	void EditorContext::RunPlayFrame(float deltaTime)

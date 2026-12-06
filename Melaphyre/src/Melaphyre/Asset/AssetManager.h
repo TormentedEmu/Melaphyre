@@ -72,6 +72,9 @@ namespace Melaphyre {
 		// Increments every time the asset object is replaced or modified; 0 = never loaded. The
 		// renderer compares versions to know when to rebuild GPU resources.
 		uint64_t GetAssetVersion(AssetHandle handle) const;
+		// Increments whenever any asset is loaded, reloaded, modified, added, moved or removed: a cache
+		// over many assets compares this one number per frame instead of every version.
+		uint64_t GetGeneration() const { return m_Generation; }
 		// Every registered handle (main and sub-assets) of a type (None = all), sorted.
 		std::vector<AssetHandle> GetAllAssets(AssetType type = AssetType::None) const;
 		const AssetRegistry& GetRegistry() const { return m_Registry; }
@@ -159,6 +162,7 @@ namespace Melaphyre {
 		ImportCache m_ImportCache;
 		std::vector<std::pair<uint64_t, AssetEventCallback>> m_Listeners;
 		uint64_t m_NextListenerID = 1;
+		uint64_t m_Generation = 0;
 	};
 
 	// The active asset manager, Hazel style. Without a project it is a manager with only built-in and

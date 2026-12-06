@@ -84,6 +84,10 @@ add_test(NAME "Sample games: Prismfall"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/Prismfall/Prismfall.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("Sample games: Prismfall" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
+add_test(NAME "Sample games: AnimationDemo"
+	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/AnimationDemo/AnimationDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
+	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("Sample games: AnimationDemo" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
 add_test(NAME "Sample games: UIDemo"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/UIDemo/UIDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")

@@ -21,6 +21,7 @@ namespace Melaphyre {
 	class AssetManagerBase;
 	class Font;
 	class RendererContext;
+	class Skeleton;
 	enum class AssetEvent : uint8_t;
 
 	struct GpuSubmesh
@@ -31,19 +32,31 @@ namespace Melaphyre {
 		AABB Bounds;
 	};
 
+	// The bytes per vertex of GpuMesh::Attributes: float3 normal, float4 tangent, float2 uv0, float2 uv1,
+	// half4 colour.
+	inline constexpr uint32_t AttributeStride = 52;
+
 	// The GPU copy of a StaticMesh (Docs/Design/SceneRenderer.md §9.1): positions (stream 0), the other
-	// attributes interleaved (stream 1, 52 bytes), 16- or 32-bit indices relative to each submesh's
-	// base vertex.
+	// attributes interleaved (stream 1, AttributeStride bytes), 16- or 32-bit indices relative to each
+	// submesh's base vertex. Skinned meshes (Docs/Design/Animation.md §8.1) add a skin buffer (per vertex
+	// four u16 joints and four unorm16 weights), and their position and attribute buffers can be read as
+	// raw buffers by the skinning shader.
 	struct GpuMesh
 	{
 		nvrhi::BufferHandle Positions;
 		nvrhi::BufferHandle Attributes;
 		nvrhi::BufferHandle Indices;
+		nvrhi::BufferHandle Skin; // skinned meshes only
 		nvrhi::Format IndexFormat = nvrhi::Format::R32_UINT;
 		std::vector<GpuSubmesh> Submeshes;
 		AABB Bounds;
+		std::vector<AABB> JointBounds; // skinned meshes only: bind-pose bounds per joint (culling)
 		std::string Name;
 		uint64_t Version = 0;
+		uint32_t VertexCount = 0;
+		uint32_t JointCount = 0; // skinned meshes only: the joints the vertices refer to
+
+		bool IsSkinned() const { return Skin != nullptr; }
 	};
 
 	// A material's constant buffer and binding set (space 2), plus what pipeline selection needs.
@@ -95,6 +108,9 @@ namespace Melaphyre {
 		// A missing material (or handle 0) is the default material; null only when not even the default
 		// material can be built (a GPU failure).
 		virtual const GpuMaterial* GetMaterial(AssetHandle handle) = 0;
+		// The CPU skeleton of a skinned renderer (its inverse bind matrices); null when missing. The default
+		// asks the active asset manager.
+		virtual Ref<Skeleton> GetSkeleton(AssetHandle handle);
 	};
 
 	// GPU resources of assets, created lazily from the CPU assets and keyed by handle and asset version

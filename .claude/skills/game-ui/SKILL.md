@@ -5,7 +5,7 @@ description: Build game UI and 2D sprites in Melaphyre - canvases, RectTransform
 
 # Game UI and sprites
 
-Design: `Docs/Design/UI.md`. Contract: `Docs/Architecture.md` §4.17 (UI) and §4.8 (Renderer2D). Lua:
+Design: `Docs/Design/UI.md`. Contract: `Docs/Architecture.md` §4.18 (UI) and §4.8 (Renderer2D). Lua:
 `Docs/ScriptingAPI.md` "Game UI". Example: `Projects/UIDemo` (menu, settings, HUD, pause, sprites,
 self-test).
 

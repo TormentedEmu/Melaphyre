@@ -45,4 +45,8 @@ namespace Melaphyre::Math {
 	bool IsFinite(const glm::quat& value);
 	bool IsFinite(const glm::mat4& value);
 
+	// A double as a float without undefined behaviour: finite values beyond the float range become
+	// +-FLT_MAX (a plain cast of those is undefined); NaN and infinities stay what they are.
+	float SaturateToFloat(double value);
+
 }

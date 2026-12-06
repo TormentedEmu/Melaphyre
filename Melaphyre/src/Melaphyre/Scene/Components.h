@@ -121,6 +121,44 @@ namespace Melaphyre {
 		bool ReceiveShadows = true;
 	};
 
+	// A mesh deformed by bones (Docs/Design/Animation.md §2.2): the entity of each skeleton joint moves
+	// the vertices weighted to it. The renderer skins it every frame, in edit mode too; its own transform
+	// cancels out (glTF semantics), so only the bones place it.
+	struct SkinnedMeshRendererComponent
+	{
+		AssetHandle Mesh = 0;               // a mesh with joint weights
+		AssetHandle Skeleton = 0;           // the inverse bind matrices, one per joint
+		std::vector<AssetHandle> Materials; // one per submesh; 0 or a missing slot = default material
+		std::vector<UUID> Bones;            // the entity of each skeleton joint (0 or missing: bind pose)
+		bool CastShadows = true;
+		bool ReceiveShadows = true;
+	};
+
+	// --- Animation ------------------------------------------------------------------------------
+
+	enum class AnimatorRootMotion
+	{
+		Off = 0, // the root bone keeps its animated motion
+		Apply,   // the root bone stays on the entity, whose CharacterController (or transform) moves instead
+		Manual   // the root bone stays on the entity; scripts read the motion (GetDeltaPosition/GetDeltaRotation)
+	};
+
+	enum class AnimatorUpdateMode
+	{
+		Normal = 0, // scaled time
+		UnscaledTime
+	};
+
+	// Plays an animator controller (states, parameters, transitions) on the entity's subtree
+	// (Docs/Design/Animation.md §5). Runs while the scene plays.
+	struct AnimatorComponent
+	{
+		AssetHandle Controller = 0;
+		float Speed = 1.0f; // multiplies every state's speed
+		AnimatorRootMotion RootMotion = AnimatorRootMotion::Off;
+		AnimatorUpdateMode UpdateMode = AnimatorUpdateMode::Normal;
+	};
+
 	struct SkyLightComponent
 	{
 		AssetHandle Environment = 0; // an HDR texture; 0 = no image-based lighting

@@ -72,6 +72,13 @@ Models, textures and sounds made elsewhere: `asset.import {"source": "C:/art/shi
 then `prefab.instantiate {"prefab": "Assets/Models/ship.glb"}`. Skies: `hdri.search {"query": "sunset"}`
 and `hdri.apply {"id": ...}`.
 
+Animated characters (glTF/GLB with skins and clips): the instantiated model's root has an `Animator`.
+Build its controller with `animation.createController` (states from `Model.glb#Animation:<clip>`),
+set `Animator` `{"Controller": ..., "RootMotion": "Manual"}`, add a `CharacterController`, check poses
+with `animation.preview` and drive it from a script (`animator:SetFloat`, `SetTrigger`, root motion in
+`OnLateUpdate`). Props attached to bones must lose the colliders their presets bring. Recipes: the
+`animation` skill; a complete example: `Projects/AnimationDemo`.
+
 ## 3. Gameplay scripts
 
 Write each behaviour with `asset.write`, check it with `lua.check`, attach it with `lua.attach`

@@ -301,6 +301,7 @@ changes.
 | `game-ui` | game UI and 2D sprites: canvases, anchors, buttons, sliders, navigation, HUDs, menus, sprite sheets |
 | `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |
 | `runtime-and-export` | run games with `Melaphyre-Runtime` (test runs, exit codes), export and verify them, maintain the FeatureTest |
+| `animation` | skinned characters: glTF skins and clips, animator controllers, root motion, attachments, GPU skinning, `animation.*` commands, tweens |
 
 ## Known gotchas
 
@@ -601,6 +602,17 @@ changes.
 - **No Vulkan driver often means no validation layer either** (GitHub's Windows runners): the layer
   is checked first, so the GPU test environment retries without validation before calling a
   missing layer a broken setup (`ClassifyDeviceFailure`).
+- **Preset primitives come with colliders**: a sword built from Cube/Cylinder/Sphere entities and
+  attached to a hand bone overlapped its owner's CharacterController, which slid away at 7 m/s and
+  fell through the ground. Remove the colliders of attached props (or make them triggers).
+- **Edit-mode world matrices are rebuilt before every render**: the viewport calls
+  `UpdateWorldTransforms` in `PrepareScene` and then `ApplyAnimationPreview`; code that needs the
+  previewed bone poses in edit mode must run after that, never cache matrices from before it.
+- **Rows numbered from 0 in several lists under one ImGui ID collide**: the Animator Inspector's
+  parameter, state and transition rows all pushed `PushID(i)` under one parent, and the UI harness
+  reported ID conflicts. Give each list its own `PushID("Section")` scope.
+- **LNK1235 (corrupt library) after an interrupted build**: delete the named `.lib` and build again;
+  a one-off LNK1201 writing a `.pdb` (mspdbsrv contention) also passes on the next build.
 - **Component fields count as API members in the FeatureTest**: `--api-coverage` lists every reflected field of
   a new component (read and write) as unused until a FeatureTest suite reads and writes it, while the unit
   tests' Lua coverage test only covers bindings. Add a field test to a suite (`Suites/UI.lua`) with the

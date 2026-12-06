@@ -18,6 +18,7 @@ mp_shader(ForwardPBR SOURCE Scene/ForwardPBR.hlsl STAGE VS ENTRY MainVS)
 mp_shader(ForwardPBR SOURCE Scene/ForwardPBR.hlsl STAGE PS ENTRY MainPS PERMUTATIONS DEFAULT "MP_ALPHA_MODE=1" "MP_ALPHA_MODE=2" "MP_DIFFUSE_BURLEY=1" "MP_ALPHA_MODE=1|MP_DIFFUSE_BURLEY=1" "MP_ALPHA_MODE=2|MP_DIFFUSE_BURLEY=1")
 mp_shader(Skybox SOURCE Scene/Skybox.hlsl STAGE VS ENTRY MainVS)
 mp_shader(Skybox SOURCE Scene/Skybox.hlsl STAGE PS ENTRY MainPS)
+mp_shader(Skinning SOURCE Scene/Skinning.hlsl STAGE CS ENTRY CSMain)
 
 mp_shader(GTAOPrefilterDepth SOURCE AO/GTAOPrefilterDepth.hlsl STAGE PS ENTRY MainPS PERMUTATIONS DEFAULT "MP_FIRST_MIP=1")
 mp_shader(GTAOMain SOURCE AO/GTAOMain.hlsl STAGE PS ENTRY MainPS)

@@ -2,7 +2,7 @@
 
 Implementation design for 2D sprites (`Sprite` assets, `SpriteRenderer`, the batched 2D renderer) and
 the game UI system (canvases, rect layout, elements, the event system and its Lua API). Contract:
-`Docs/Architecture.md` §4.6 (components), §4.8 (renderer), §4.17 (UI). Recipe: the `game-ui` skill.
+`Docs/Architecture.md` §4.6 (components), §4.8 (renderer), §4.18 (UI). Recipe: the `game-ui` skill.
 
 Contents: 1 Scope · 2 Conventions · 3 Module layout · 4 Sprites · 5 Canvas and rect layout ·
 6 Layout groups · 7 Elements · 8 Draw lists and batching · 9 Rendering · 10 Event system ·

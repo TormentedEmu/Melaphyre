@@ -128,6 +128,21 @@ namespace {
 		PrefabInstanceComponent& instance = child.AddComponent<PrefabInstanceComponent>();
 		instance.Prefab = UUID(88);
 		instance.SourceEntity = UUID(99);
+
+		Entity character = scene->CreateEntity("Character");
+		AnimatorComponent& animator = character.AddComponent<AnimatorComponent>();
+		animator.Controller = UUID(4242);
+		animator.Speed = 1.5f;
+		animator.RootMotion = AnimatorRootMotion::Apply;
+		animator.UpdateMode = AnimatorUpdateMode::UnscaledTime;
+		Entity hips = scene->CreateEntity("Hips", character);
+		Entity body = scene->CreateEntity("Body", character);
+		SkinnedMeshRendererComponent& skinned = body.AddComponent<SkinnedMeshRendererComponent>();
+		skinned.Mesh = UUID(4300);
+		skinned.Skeleton = UUID(4301);
+		skinned.Materials = { UUID(5000) };
+		skinned.Bones = { hips.GetUUID(), UUID(0) };
+		skinned.ReceiveShadows = false;
 		return scene;
 	}
 
@@ -154,6 +169,10 @@ TEST_SUITE("Serialization")
 		CHECK(crate.GetComponent<RigidbodyComponent>().Mass == 12.5f);
 		CHECK(crate.GetComponent<RigidbodyComponent>().FreezeRotation == glm::bvec3(true, false, true));
 		CHECK(crate.GetComponent<MeshRendererComponent>().Materials == std::vector<AssetHandle>{ UUID(5000), UUID(0) });
+		Entity body = scene2->FindEntityByName("Body");
+		REQUIRE(body);
+		CHECK(body.GetComponent<SkinnedMeshRendererComponent>().Bones == std::vector<UUID>{ scene2->FindEntityByName("Hips").GetUUID(), UUID(0) });
+		CHECK(scene2->FindEntityByName("Character").GetComponent<AnimatorComponent>().RootMotion == AnimatorRootMotion::Apply);
 		Entity handle = scene2->FindEntityByName("Handle");
 		REQUIRE(handle);
 		CHECK(handle.GetParent() == crate);

@@ -75,6 +75,28 @@ Entities:
     Relationship: { Parent: 0, Children: [] }
     Transform: { Translation: [-6, 0.5, -3], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     MeshRenderer: { Mesh: Assets/Models/Box.glb, Materials: [] }
+  - Entity: 1040
+    EntityInfo: { Name: Animated Rig, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [1041] }
+    Transform: { Translation: [4, 0, -2], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    Animator: { Controller: Assets/Animation/Rig.controller, Speed: 1, RootMotion: Off, UpdateMode: Normal }
+  - Entity: 1041
+    EntityInfo: { Name: Rig, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1040, Children: [1042, 1044] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+  - Entity: 1042
+    EntityInfo: { Name: Root, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1041, Children: [1043] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+  - Entity: 1043
+    EntityInfo: { Name: Tip, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1042, Children: [] }
+    Transform: { Translation: [0, 1, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+  - Entity: 1044
+    EntityInfo: { Name: Bar, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1041, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    SkinnedMeshRenderer: { Mesh: Assets/Models/Rig.gltf#Mesh0, Skeleton: Assets/Models/Rig.gltf#Skeleton0, Materials: [], Bones: [1042, 1043], CastShadows: true, ReceiveShadows: true }
   - Entity: 1016
     EntityInfo: { Name: Trigger Zone, Tag: Finish, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }
@@ -113,101 +135,101 @@ Entities:
     Relationship: { Parent: 0, Children: [] }
     Transform: { Translation: [-3, 1.5, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     SpriteRenderer: { Sprite: Assets/Textures/Sprites.png#Sprite0, Color: [1, 1, 1, 1], FlipX: false, FlipY: false, DrawMode: Simple, Size: [1, 1], SortingLayer: 0, OrderInLayer: 0 }
-  - Entity: 1040
+  - Entity: 1060
     EntityInfo: { Name: HUD Canvas, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 0, Children: [1041, 1044, 1047, 1048, 1049, 1050] }
+    Relationship: { Parent: 0, Children: [1061, 1064, 1067, 1068, 1069, 1070] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
-    Canvas: { SortOrder: 0, ScaleMode: ScaleWithScreenSize, ReferenceResolution: [1280, 720], ScreenMatchMode: MatchWidthOrHeight, MatchWidthOrHeight: 1, ScaleFactor: 1, FirstSelected: 1047 }
+    Canvas: { SortOrder: 0, ScaleMode: ScaleWithScreenSize, ReferenceResolution: [1280, 720], ScreenMatchMode: MatchWidthOrHeight, MatchWidthOrHeight: 1, ScaleFactor: 1, FirstSelected: 1067 }
     RectTransform: { AnchorMin: [0, 0], AnchorMax: [1, 1], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [0, 0], Rotation: 0, Scale: [1, 1] }
-  - Entity: 1041
+  - Entity: 1061
     EntityInfo: { Name: HUD Panel, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1040, Children: [1042, 1043] }
+    Relationship: { Parent: 1060, Children: [1062, 1063] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [1, 0], AnchorMax: [1, 0], Pivot: [1, 0], AnchoredPosition: [-16, 16], SizeDelta: [240, 96], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Builtin/RoundedRect, Texture: 0, Color: [0.08, 0.1, 0.16, 0.85], Type: Sliced, PreserveAspect: false, FillCenter: true, FillMethod: Horizontal, FillOrigin: Left, FillAmount: 1, FillClockwise: true, RaycastTarget: true }
     VerticalLayoutGroup: { Padding: [12, 10, 12, 10], Spacing: 6, ChildAlignment: UpperLeft, ControlChildWidth: true, ControlChildHeight: false, ChildForceExpandWidth: true, ChildForceExpandHeight: false, ReverseArrangement: false }
     RectMask: { Padding: [0, 0, 0, 0] }
-  - Entity: 1042
+  - Entity: 1062
     EntityInfo: { Name: HUD Label, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1041, Children: [] }
+    Relationship: { Parent: 1061, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0.5, 0.5], AnchorMax: [0.5, 0.5], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [200, 30], Rotation: 0, Scale: [1, 1] }
     TextRenderer: { Text: Health, Font: Builtin/Inter, FontSize: 22, Color: [1, 1, 1, 1], Space: Screen, Anchor: TopLeft, Offset: [0, 0], Alignment: Left, VerticalAlignment: Middle, Wrap: false }
     LayoutElement: { IgnoreLayout: false, MinSize: [-1, -1], PreferredSize: [-1, 30], FlexibleSize: [-1, -1] }
-  - Entity: 1043
+  - Entity: 1063
     EntityInfo: { Name: HUD Bar, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1041, Children: [] }
+    Relationship: { Parent: 1061, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0.5, 0.5], AnchorMax: [0.5, 0.5], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [200, 22], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Builtin/RoundedRect, Texture: 0, Color: [0.35, 0.9, 0.45, 1], Type: Filled, PreserveAspect: false, FillCenter: true, FillMethod: Horizontal, FillOrigin: Left, FillAmount: 0.75, FillClockwise: true, RaycastTarget: false }
     HorizontalLayoutGroup: { Padding: [0, 0, 0, 0], Spacing: 0, ChildAlignment: MiddleLeft, ControlChildWidth: false, ControlChildHeight: false, ChildForceExpandWidth: false, ChildForceExpandHeight: false, ReverseArrangement: false }
-  - Entity: 1044
+  - Entity: 1064
     EntityInfo: { Name: HUD Icons, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1040, Children: [1045, 1046] }
+    Relationship: { Parent: 1060, Children: [1065, 1066] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 1], AnchorMax: [0, 1], Pivot: [0, 1], AnchoredPosition: [16, -16], SizeDelta: [120, 56], Rotation: 0, Scale: [1, 1] }
     GridLayoutGroup: { Padding: [4, 4, 4, 4], CellSize: [48, 48], Spacing: [8, 8], StartCorner: UpperLeft, StartAxis: Horizontal, ChildAlignment: UpperLeft, Constraint: FixedColumnCount, ConstraintCount: 2 }
-  - Entity: 1045
+  - Entity: 1065
     EntityInfo: { Name: HUD Icon A, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1044, Children: [] }
+    Relationship: { Parent: 1064, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0.5, 0.5], AnchorMax: [0.5, 0.5], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [48, 48], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Assets/Textures/Sprites.png#Sprite0, Texture: 0, Color: [1, 1, 1, 1], Type: Simple, PreserveAspect: true, FillCenter: true, FillMethod: Horizontal, FillOrigin: Left, FillAmount: 1, FillClockwise: true, RaycastTarget: true }
-  - Entity: 1046
+  - Entity: 1066
     EntityInfo: { Name: HUD Icon B, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1044, Children: [] }
+    Relationship: { Parent: 1064, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0.5, 0.5], AnchorMax: [0.5, 0.5], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [48, 48], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Assets/Textures/Sprites.png#Sprite1, Texture: 0, Color: [1, 1, 1, 1], Type: Filled, PreserveAspect: false, FillCenter: true, FillMethod: Radial360, FillOrigin: Top, FillAmount: 0.6, FillClockwise: true, RaycastTarget: true }
-  - Entity: 1047
+  - Entity: 1067
     EntityInfo: { Name: Menu Button, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1040, Children: [] }
+    Relationship: { Parent: 1060, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 0.5], AnchorMax: [0, 0.5], Pivot: [0, 0.5], AnchoredPosition: [16, -60], SizeDelta: [200, 48], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Builtin/RoundedRect, Color: [0.27, 0.48, 0.96, 1], Type: Sliced }
-    Button: { Interactable: true, Navigation: Explicit, SelectOnDown: 1048 }
-  - Entity: 1048
+    Button: { Interactable: true, Navigation: Explicit, SelectOnDown: 1068 }
+  - Entity: 1068
     EntityInfo: { Name: Menu Toggle, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1040, Children: [1052] }
+    Relationship: { Parent: 1060, Children: [1072] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 0.5], AnchorMax: [0, 0.5], Pivot: [0, 0.5], AnchoredPosition: [16, 0], SizeDelta: [48, 48], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Builtin/RoundedRect, Color: [0.18, 0.2, 0.25, 1], Type: Sliced }
-    Toggle: { IsOn: true, Graphic: 1052 }
-  - Entity: 1052
+    Toggle: { IsOn: true, Graphic: 1072 }
+  - Entity: 1072
     EntityInfo: { Name: Menu Check, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1048, Children: [] }
+    Relationship: { Parent: 1068, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 0], AnchorMax: [1, 1], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [-12, -12], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Builtin/Checkmark, Color: [0.27, 0.48, 0.96, 1], RaycastTarget: false }
-  - Entity: 1049
+  - Entity: 1069
     EntityInfo: { Name: Menu Slider, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1040, Children: [1053, 1054] }
+    Relationship: { Parent: 1060, Children: [1073, 1074] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 0.5], AnchorMax: [0, 0.5], Pivot: [0, 0.5], AnchoredPosition: [16, 60], SizeDelta: [240, 32], Rotation: 0, Scale: [1, 1] }
-    Slider: { Value: 0.6, MinValue: 0, MaxValue: 1, FillRect: 1053, HandleRect: 1054 }
-  - Entity: 1053
+    Slider: { Value: 0.6, MinValue: 0, MaxValue: 1, FillRect: 1073, HandleRect: 1074 }
+  - Entity: 1073
     EntityInfo: { Name: Menu Fill, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1049, Children: [] }
+    Relationship: { Parent: 1069, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 0.25], AnchorMax: [0, 0.75], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [0, 0], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Builtin/RoundedRect, Color: [0.27, 0.48, 0.96, 1], Type: Sliced, RaycastTarget: false }
-  - Entity: 1054
+  - Entity: 1074
     EntityInfo: { Name: Menu Handle, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1049, Children: [] }
+    Relationship: { Parent: 1069, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 0], AnchorMax: [0, 1], Pivot: [0.5, 0.5], AnchoredPosition: [0, 0], SizeDelta: [32, 0], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Builtin/Circle, Color: [1, 1, 1, 1] }
-  - Entity: 1050
+  - Entity: 1070
     EntityInfo: { Name: Menu Scroll, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1040, Children: [1055] }
+    Relationship: { Parent: 1060, Children: [1075] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [1, 1], AnchorMax: [1, 1], Pivot: [1, 1], AnchoredPosition: [-16, -16], SizeDelta: [200, 120], Rotation: 0, Scale: [1, 1] }
     Image: { Sprite: Builtin/RoundedRect, Color: [0.09, 0.1, 0.13, 0.9], Type: Sliced }
     RectMask: { Padding: [4, 4, 4, 4] }
-    ScrollRect: { Content: 1055, Viewport: 0, Horizontal: false, Vertical: true }
-  - Entity: 1055
+    ScrollRect: { Content: 1075, Viewport: 0, Horizontal: false, Vertical: true }
+  - Entity: 1075
     EntityInfo: { Name: Menu Content, Tag: Untagged, Layer: 5, Active: true }
-    Relationship: { Parent: 1050, Children: [] }
+    Relationship: { Parent: 1070, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     RectTransform: { AnchorMin: [0, 0], AnchorMax: [1, 0], Pivot: [0.5, 0], AnchoredPosition: [0, 0], SizeDelta: [0, 400], Rotation: 0, Scale: [1, 1] }
     TextRenderer: { Text: "Scrolling text that is taller than its view.", FontSize: 20, Alignment: Left, VerticalAlignment: Top, Wrap: true }
@@ -232,5 +254,6 @@ Entities:
               - Scripts.FeatureTest.Suites.Audio
               - Scripts.FeatureTest.Suites.Rendering
               - Scripts.FeatureTest.Suites.UI
+              - Scripts.FeatureTest.Suites.Animation
               - Scripts.FeatureTest.Suites.Assets
               - Scripts.FeatureTest.Suites.Plugins

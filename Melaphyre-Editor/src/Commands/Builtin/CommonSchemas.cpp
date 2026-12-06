@@ -52,6 +52,7 @@ namespace Melaphyre {
 		RegisterComponentCommands(registry);
 		RegisterAssetCommands(registry);
 		RegisterMaterialCommands(registry);
+		RegisterAnimationCommands(registry);
 		RegisterPrefabCommands(registry);
 		RegisterPlayCommands(registry);
 		RegisterInputCommands(registry);
@@ -167,7 +168,7 @@ namespace Melaphyre {
 			SchemaDefinitions::Register("MouseButtonName", Schema::Enum({ "Left", "Right", "Middle", "Button3", "Button4", "Button5", "Button6", "Button7" }));
 			SchemaDefinitions::Register("GamepadButtonName", Schema::Enum(GamepadButtonNames()));
 			SchemaDefinitions::Register("GamepadAxisName", Schema::Enum(GamepadAxisNames()));
-			SchemaDefinitions::Register("AssetType", Schema::Enum({ "Scene", "Prefab", "Model", "StaticMesh", "Material", "Texture2D", "Sprite", "EnvironmentMap", "AudioClip", "LuaScript", "Font", "PluginAssembly", "Folder", "File" }).Description("Folder and File (a file no importer handles) appear in listings only."));
+			SchemaDefinitions::Register("AssetType", Schema::Enum({ "Scene", "Prefab", "Model", "StaticMesh", "Material", "Texture2D", "Sprite", "EnvironmentMap", "AudioClip", "LuaScript", "Font", "PluginAssembly", "Skeleton", "AnimationClip", "AnimatorController", "Folder", "File" }).Description("Folder and File (a file no importer handles) appear in listings only."));
 
 			// --- Results ----------------------------------------------------------------------
 			SchemaDefinitions::Register("EntityInfo", Schema::Object().Required("id", Schema::String().Description("UUID as a decimal string; use it in later calls.")).Required("name", Schema::String()).Required("path", Schema::String().Description("Absolute hierarchy path, \"/Parent/Child\".")));

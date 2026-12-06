@@ -1,0 +1,154 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Melaphyre test generator"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Rig",
+   "children": [
+    1,
+    3
+   ]
+  },
+  {
+   "name": "Root",
+   "children": [
+    2
+   ]
+  },
+  {
+   "name": "Tip",
+   "translation": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "name": "Bar",
+   "mesh": 0,
+   "skin": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Bar",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "JOINTS_0": 2,
+      "WEIGHTS_0": 3
+     },
+     "indices": 4
+    }
+   ]
+  }
+ ],
+ "skins": [
+  {
+   "name": "BarSkin",
+   "joints": [
+    1,
+    2
+   ],
+   "inverseBindMatrices": 5
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 404,
+   "uri": "data:application/octet-stream;base64,zczMvQAAAAAAAAAAzczMPQAAAAAAAAAAzczMvQAAgD8AAAAAzczMPQAAgD8AAAAAzczMvQAAAEAAAAAAzczMPQAAAEAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAQAAAAEAAAUAAAABAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAA/AAAAPwAAAAAAAAAAAAAAPwAAAD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAEDAAMCAgMFAgUEAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAgD8="
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 72
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 72,
+   "byteLength": 72
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 144,
+   "byteLength": 24
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 168,
+   "byteLength": 96
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 264,
+   "byteLength": 12
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 276,
+   "byteLength": 128
+  }
+ ],
+ "accessors": [
+  {
+   "componentType": 5126,
+   "type": "VEC3",
+   "count": 6,
+   "bufferView": 0,
+   "min": [
+    -0.1,
+    0,
+    0
+   ],
+   "max": [
+    0.1,
+    2,
+    0
+   ]
+  },
+  {
+   "componentType": 5126,
+   "type": "VEC3",
+   "count": 6,
+   "bufferView": 1
+  },
+  {
+   "componentType": 5121,
+   "type": "VEC4",
+   "count": 6,
+   "bufferView": 2
+  },
+  {
+   "componentType": 5126,
+   "type": "VEC4",
+   "count": 6,
+   "bufferView": 3
+  },
+  {
+   "componentType": 5121,
+   "type": "SCALAR",
+   "count": 12,
+   "bufferView": 4
+  },
+  {
+   "componentType": 5126,
+   "type": "MAT4",
+   "count": 2,
+   "bufferView": 5
+  }
+ ]
+}

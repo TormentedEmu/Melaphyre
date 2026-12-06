@@ -28,6 +28,7 @@ namespace Melaphyre {
 		void RegisterComponentCommands(CommandRegistry& registry);
 		void RegisterAssetCommands(CommandRegistry& registry);
 		void RegisterMaterialCommands(CommandRegistry& registry);
+		void RegisterAnimationCommands(CommandRegistry& registry);
 		void RegisterPrefabCommands(CommandRegistry& registry);
 		void RegisterPlayCommands(CommandRegistry& registry);
 		void RegisterInputCommands(CommandRegistry& registry);

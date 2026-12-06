@@ -2,6 +2,8 @@
 
 #include "Scripting/ScriptingTestUtils.h"
 
+#include "Melaphyre/Asset/AnimationClip.h"
+#include "Melaphyre/Asset/AnimatorController.h"
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/SceneAsset.h"
 #include "Melaphyre/Audio/AudioClip.h"
@@ -266,6 +268,51 @@ namespace Melaphyre::Tests {
 			return 1;
 		}
 
+		// Test.MakeAnimatorController(): a controller (memory assets) for a rig Rig/Root/Tip below the
+		// Animator, Tip at (0, 1, 0). States: "Bend" (default; Tip turns 0 -> 90 degrees about Z in 1 s, Root
+		// moves to (0, 0, 2): Root is the root-motion node) and "Raise" (Tip moves (0, 1, 0) -> (0, 3, 0) in
+		// 1 s). Parameters Speed (Float), Count (Int), Ready (Bool) and Go (Trigger); Go crossfades Bend ->
+		// Raise in 0.5 s.
+		int MakeAnimatorController(lua_State* L)
+		{
+			const auto linear = [](std::vector<std::string> path, AnimationProperty property, glm::vec4 from, glm::vec4 to) {
+				AnimationChannel channel;
+				channel.TargetPath = std::move(path);
+				channel.Property = property;
+				channel.Times = { 0.0f, 1.0f };
+				channel.Values = { from, to };
+				return channel;
+			};
+			const glm::vec4 quarterZ(0.0f, 0.0f, 0.70710678f, 0.70710678f);
+			Ref<AnimationClip> bend = CreateRef<AnimationClip>(std::vector<AnimationChannel>{ linear({ "Rig", "Root", "Tip" }, AnimationProperty::Rotation, glm::vec4(0, 0, 0, 1), quarterZ),
+																   linear({ "Rig", "Root" }, AnimationProperty::Translation, glm::vec4(0.0f), glm::vec4(0, 0, 2, 0)) },
+				"Bend");
+			bend->SetRootMotion({ "Rig", "Root" }, 1, AnimationClip::NoChannel);
+			Ref<AnimationClip> raise = CreateRef<AnimationClip>(std::vector<AnimationChannel>{ linear({ "Rig", "Root", "Tip" }, AnimationProperty::Translation, glm::vec4(0, 1, 0, 0), glm::vec4(0, 3, 0, 0)) }, "Raise");
+
+			LuaTestDriver& driver = Driver(L);
+			AnimatorControllerData data;
+			data.Parameters = { { "Speed", AnimatorParameterType::Float, 0.0 }, { "Count", AnimatorParameterType::Int, 0.0 }, { "Ready", AnimatorParameterType::Bool, 0.0 }, { "Go", AnimatorParameterType::Trigger, 0.0 } };
+			for (const auto& [name, clip] : { std::pair{ "Bend", bend }, std::pair{ "Raise", raise } })
+			{
+				const AssetHandle handle = AssetManager::AddMemoryAsset(clip);
+				driver.MemoryAssets.push_back(handle);
+				data.States.push_back({ name, handle, 1.0f, true, "" });
+			}
+			AnimatorTransition go;
+			go.From = "Bend";
+			go.To = "Raise";
+			go.Duration = 0.5f;
+			go.Conditions = { { "Go", AnimatorConditionMode::If, 0.0 } };
+			data.Transitions = { go };
+			if (Result<void> normalized = data.Normalize(nullptr); normalized.IsError())
+				return luaL_error(L, "MakeAnimatorController: %s", normalized.GetError().c_str());
+			const AssetHandle handle = AssetManager::AddMemoryAsset(CreateRef<AnimatorController>(std::move(data), "TestController"));
+			driver.MemoryAssets.push_back(handle);
+			sol::stack::push(L, ScriptAsset{ handle, AssetType::AnimatorController });
+			return 1;
+		}
+
 		// Test.MakeScene(): a scene asset (a memory asset without a file) for Scene.Load.
 		int MakeScene(lua_State* L)
 		{
@@ -433,6 +480,7 @@ namespace Melaphyre::Tests {
 				{ "InstanceCount", &InstanceCount },
 				{ "MakePrefab", &MakePrefab },
 				{ "MakeAudioClip", &MakeAudioClip },
+				{ "MakeAnimatorController", &MakeAnimatorController },
 				{ "MakeScene", &MakeScene },
 				{ "SetScreenSize", &SetScreenSize },
 				{ "CursorRequests", &CursorRequests },

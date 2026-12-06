@@ -22,9 +22,8 @@ Progress: [`Roadmap.md`](Roadmap.md).
 - **Cross-platform from day one**: no OS calls outside `Platform/`; Vulkan everywhere
   (MoltenVK on macOS).
 
-Non-goals for 1.0 (documented extension points, not implemented): skeletal animation,
-terrain, networking, D3D12 backend, console platforms, multi-viewport (floating OS windows)
-editor.
+Non-goals for 1.0 (documented extension points, not implemented): terrain, networking, D3D12
+backend, console platforms, multi-viewport (floating OS windows) editor.
 
 ## 2. Repository layout
 
@@ -112,10 +111,10 @@ run from anywhere.
 Core ─┬─ Events, Math, Debug (profiling)
       ├─ Reflection ── Scene ──┬─ Asset ──┬─ UI ── Renderer ── ImGui
       │                        │          ├─ Audio
-      │                        │          └─ Physics
+      │                        │          └─ Physics ── Animation (root motion moves characters)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services)
-Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Renderer (read-only queries), Input
+Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Renderer (read-only queries), Input
 Plugins (C#)     → Scene, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
@@ -295,7 +294,7 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 2. Pending "Start" calls for scripts created last frame.
 3. Fixed loop (accumulator, `FixedTimestep` default 1/60 s, max 8 steps per frame):
    scripts `OnFixedUpdate` → physics step → contact/trigger callbacks.
-4. Scripts `OnUpdate`, then coroutines resume.
+4. Scripts `OnUpdate`, then coroutines resume; then Animators (state machines, poses, root motion).
 5. Scripts `OnLateUpdate`.
 6. Transform propagation; physics interpolation for rendering (if enabled per body).
 7. Audio listener/source updates.
@@ -317,6 +316,8 @@ not appear in "Add Component". Field names below are the serialized names.
 | `CameraComponent` | `Primary: true`, `Projection: Perspective\|Orthographic`, `FieldOfView: 60` (vertical degrees), `OrthographicSize: 5` (half height), `NearClip: 0.1`, `FarClip: 1000`, `ClearMode: Skybox\|SolidColor`, `BackgroundColor: (0.19,0.30,0.47,1)`, `Depth: 0` | Highest-priority active primary camera renders the Game view |
 | `LightComponent` | `Type: Directional\|Point\|Spot`, `Color: (1,1,1)`, `Intensity: 1` (directional: lux-like multiplier; point/spot: candela-like), `Range: 10`, `InnerConeAngle: 25`, `OuterConeAngle: 35` (degrees), `CastShadows: true`, `ShadowSoftness: 1` (light size for PCSS), `ShadowBias: 0.002`, `ShadowNormalBias: 0.02` | Directional lights face their forward (−Z) |
 | `MeshRendererComponent` | `Mesh: Asset<StaticMesh>`, `Materials: [Asset<Material>]` (one per submesh; empty slot = default material), `CastShadows: true`, `ReceiveShadows: true` | Unity's MeshFilter + MeshRenderer in one |
+| `SkinnedMeshRendererComponent` | `Mesh: Asset<StaticMesh>` (with joint weights), `Skeleton: Asset<Skeleton>`, `Materials: [Asset<Material>]`, `Bones: [Entity]` (one per skeleton joint), `CastShadows: true`, `ReceiveShadows: true` | GPU-skinned in every pass; its own transform cancels out (glTF); `Docs/Design/Animation.md` |
+| `AnimatorComponent` | `Controller: Asset<AnimatorController>`, `Speed: 1` (0–100), `RootMotion: Off\|Apply\|Manual`, `UpdateMode: Normal\|UnscaledTime` | State machine over the entity's bones; methods `Play`, `CrossFade`, `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `GetBone`, `Attach`, ... (§4.17) |
 | `SkyLightComponent` | `Environment: Asset<EnvironmentMap>` (an HDR texture), `Intensity: 1`, `Rotation: 0` (degrees about Y), `ShowSkybox: true`, `SkyboxBlur: 0` (0–1) | First active one lights the scene (IBL + skybox) |
 | `PostProcessComponent` | `Exposure: 0` (EV compensation), `AutoExposure: false`, `Tonemapper: ACES\|AgX\|PBRNeutral\|Reinhard\|None`, `BloomEnabled: true`, `BloomIntensity: 0.04`, `BloomThreshold: 1`, `SSAOEnabled: true`, `SSAORadius: 0.5`, `SSAOIntensity: 1`, `FXAAEnabled: true`, `Gamma: 2.2` | First active one applies to every camera |
 | `SpriteRendererComponent` | `Sprite: Asset<Sprite>`, `Color: (1,1,1,1)`, `FlipX/FlipY: false` (mirror about the pivot), `DrawMode: Simple\|Sliced`, `Size: (1,1)` (world units, Sliced), `SortingLayer: 0`, `OrderInLayer: 0` | Unlit 2D image in the local XY plane facing +Z; drawn after transparent meshes by layer, order, then back to front, batched by texture (Design/UI.md §4) |
@@ -330,11 +331,11 @@ not appear in "Add Component". Field names below are the serialized names.
 | `AudioListenerComponent` | `Volume: 1` (0–10, scales the scene) | First active one is the listener (else the primary camera) |
 | `ScriptComponent` | `Scripts: [{ Script: Asset<LuaScript>, Enabled: true, Properties: Map }]` | Several Lua behaviours per entity, like MonoBehaviours |
 | `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, canvas units in UI text, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values: the screen point and the same point of the text block, so also the block's pivot), `Offset: vec2` (screen pixels added after anchoring, +x right, +y down for every anchor), `Alignment: Left\|Center\|Right` (lines inside the block; UI text: inside the rect), `VerticalAlignment: Top\|Middle\|Bottom`, `Wrap: true` (UI text only) | Screen-space text, 3D text (ScriptingAPI.md "Screen text"), or with a `RectTransform` UI text laid out in its rect by its canvas (never by the screen-text pass) |
-| `CanvasComponent` | `SortOrder: 0`, `ScaleMode: ConstantPixelSize\|ScaleWithScreenSize`, `ReferenceResolution: (1920,1080)`, `ScreenMatchMode: MatchWidthOrHeight\|Expand\|Shrink`, `MatchWidthOrHeight: 0.5`, `ScaleFactor: 1`, `FirstSelected: Entity` | Root of a screen-space UI (§4.17); nested canvases are plain elements |
+| `CanvasComponent` | `SortOrder: 0`, `ScaleMode: ConstantPixelSize\|ScaleWithScreenSize`, `ReferenceResolution: (1920,1080)`, `ScreenMatchMode: MatchWidthOrHeight\|Expand\|Shrink`, `MatchWidthOrHeight: 0.5`, `ScaleFactor: 1`, `FirstSelected: Entity` | Root of a screen-space UI (§4.18); nested canvases are plain elements |
 | `RectTransformComponent` | `AnchorMin/AnchorMax: (0.5,0.5)`, `Pivot: (0.5,0.5)`, `AnchoredPosition: (0,0)`, `SizeDelta: (100,100)`, `Rotation: 0` (degrees, clockwise), `Scale: (1,1)` | Unity's RectTransform with y down: (0,0) is the parent's top-left; replaces the Transform of UI elements |
 | `ImageComponent` | `Sprite: Asset<Sprite>`, `Texture: Asset<Texture2D>`, `Color`, `Type: Simple\|Sliced\|Filled`, `PreserveAspect`, `FillCenter`, `FillMethod: Horizontal\|Vertical\|Radial360`, `FillOrigin: Left\|Right\|Top\|Bottom`, `FillAmount: 1`, `FillClockwise`, `RaycastTarget: true` | Without a sprite or texture a solid rectangle |
 | `RectMaskComponent` | `Padding: vec4` (left, top, right, bottom) | Clips its subtree (drawing and pointer) to its rect |
-| `ButtonComponent`, `ToggleComponent`, `SliderComponent` | shared: `Interactable: true`, `TargetGraphic: Entity`, `Normal/Highlighted/Pressed/Selected/DisabledColor`, `FadeDuration: 0.1`, `Navigation: Automatic\|Horizontal\|Vertical\|Explicit\|None`, `SelectOnUp/Down/Left/Right: Entity`; Toggle: `IsOn: true`, `Graphic: Entity`; Slider: `Value: 0`, `MinValue: 0`, `MaxValue: 1`, `WholeNumbers`, `Direction: LeftToRight\|RightToLeft\|BottomToTop\|TopToBottom`, `FillRect`, `HandleRect` | Selectables of the event system (§4.17); a slider drives its fill's and handle's anchors |
+| `ButtonComponent`, `ToggleComponent`, `SliderComponent` | shared: `Interactable: true`, `TargetGraphic: Entity`, `Normal/Highlighted/Pressed/Selected/DisabledColor`, `FadeDuration: 0.1`, `Navigation: Automatic\|Horizontal\|Vertical\|Explicit\|None`, `SelectOnUp/Down/Left/Right: Entity`; Toggle: `IsOn: true`, `Graphic: Entity`; Slider: `Value: 0`, `MinValue: 0`, `MaxValue: 1`, `WholeNumbers`, `Direction: LeftToRight\|RightToLeft\|BottomToTop\|TopToBottom`, `FillRect`, `HandleRect` | Selectables of the event system (§4.18); a slider drives its fill's and handle's anchors |
 | `ScrollRectComponent` | `Content: Entity` (a child of the viewport), `Viewport: Entity` (empty = self), `Horizontal: true`, `Vertical: true`, `Inertia: true`, `DecelerationRate: 0.135`, `ScrollSensitivity: 1` | Drag and wheel scrolling, clamped |
 | `HorizontalLayoutGroupComponent`, `VerticalLayoutGroupComponent` | `Padding: vec4`, `Spacing: 0`, `ChildAlignment` (9 values), `ControlChildWidth/Height`, `ChildForceExpandWidth/Height`, `ReverseArrangement` | Unity's algorithm (min, preferred, flexible) |
 | `GridLayoutGroupComponent` | `Padding`, `CellSize: (100,100)`, `Spacing`, `StartCorner`, `StartAxis`, `ChildAlignment`, `Constraint: Flexible\|FixedColumnCount\|FixedRowCount`, `ConstraintCount: 2` | |
@@ -353,7 +354,8 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
 - **Identity** (`AssetTypes.h`, `Asset.h`, usable by Reflection and Scene without the rest of the
   module): `AssetHandle` = `UUID`; 0 = none, `1..1023` built-in, `>= 1024` project assets and
   sub-assets, bit 63 = memory asset (never serialized). `AssetType`: `Scene, Prefab, Model,
-  StaticMesh, Material, Texture2D, EnvironmentMap, AudioClip, LuaScript, Font, PluginAssembly, Sprite`.
+  StaticMesh, Material, Texture2D, EnvironmentMap, AudioClip, LuaScript, Font, PluginAssembly,
+  Skeleton, AnimationClip, AnimatorController, Sprite`.
   `Asset` is the base class (`GetHandle()`, `GetAssetType()`, `MP_ASSET_TYPE(Type)`); `Prefab`
   (in Scene) derives from it. Assets are CPU data only, immutable once handed out (a re-import
   replaces the object; materials and memory assets may be edited and then bumped with
@@ -361,8 +363,9 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
 - Every importable file under a project's `Assets/` has a sidecar **`.meta`** (YAML: `FileVersion`,
   `Handle`, `Type`, `Importer { Name, Version }`, `Settings`, `SubAssets`), exactly like Unity, so
   references survive renames. Models (glTF/GLB) expose **sub-assets** with stable keys (`Mesh<i>`,
-  `Material<i>`, `Texture<t>`, `Texture<t>@sRGB|@Linear` for a texture used both ways) whose handles
-  are stored in the model's `.meta` and re-matched by name, then key, on re-import.
+  `Material<i>`, `Texture<t>`, `Texture<t>@sRGB|@Linear` for a texture used both ways, `Skeleton<i>`,
+  `Animation<i>`) whose handles are stored in the model's `.meta` and re-matched by name, then key,
+  on re-import.
 - **Managers** (`AssetManager.h`): `AssetManagerBase` (implements `IAssetReferenceResolver`):
   `GetAsset<T>(handle)` imports lazily and caches; `GetAssetType`, `GetAssetState` (`Unloaded,
   Loaded, Missing, Failed`), `GetMetadata`, `GetAssetVersion` (bumps on every reload; the renderer
@@ -405,13 +408,15 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   converted, sparse and normalized/quantized accessors, MikkTSpace tangents when absent,
   metallic-roughness materials with emissive strength, texture transform, alpha modes and
   double-sided, embedded/external/data-URI images, node hierarchy, optional cameras and
-  `KHR_lights_punctual`), `.mat` materials, TrueType fonts (signed-distance atlas, kerning; `FontValidator` bounds-checks
+  `KHR_lights_punctual`, skins (skeletons, four joint influences per vertex) and animations
+  (translation/rotation/scale, step/linear/cubic-spline; `Docs/Design/Animation.md` §3)), `.mat` materials, TrueType fonts (signed-distance atlas, kerning; `FontValidator` bounds-checks
   everything stb_truetype reads first), Lua
   scripts, scenes (`SceneAsset`, a reference loaded on demand), prefabs, and a `PluginAssembly`
   placeholder (registered by code as a memory asset until the plugin system owns it).
 - `ModelInstantiator::Instantiate(scene, model, parent)` creates a root entity named after the
   model and one entity per node (transforms as in the file, `MeshRenderer` with the mesh and
-  material sub-assets, `MaterialRemaps` applied, imported cameras never primary).
+  material sub-assets, `MaterialRemaps` applied, imported cameras never primary; skinned meshes get a
+  `SkinnedMeshRenderer` whose `Bones` are the joint nodes' entities, and the root an `Animator`).
 - GPU resources are created lazily by the renderer from CPU data through its
   `RenderResourceCache`, keyed by handle and version, so asset code runs in headless tests.
 - References in YAML are written as the handle (`Mesh: 1234`); **a string path is accepted
@@ -480,7 +485,7 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   `SpriteRenderer`s after the transparent pass into the HDR target (depth tested, not written), sorted
   by sorting layer, order in layer, view depth (back to front), texture and hierarchy order, as
   instanced quads in one structured buffer with one draw call per run of a texture
-  (`SceneRendererStats::Renderer2D`). It also draws the canvases (§4.17) after the screen text, in sort
+  (`SceneRendererStats::Renderer2D`). It also draws the canvases (§4.18) after the screen text, in sort
   order, laid out at `SceneRendererOptions::UIScreenSize` (the size the UI hit-tests at; 0: the viewport's):
   `SceneRendererOptions::UI` = `Screen` (stretched over the viewport: the Game view at its size in every
   mode, so outside Play too; the runtime at its window's screen coordinates, which a HiDPI back buffer only
@@ -768,6 +773,12 @@ Lua numbers exactly). Built-in binding files also cover the modules Scripting de
 
 `Plugins.Call` is added by the C# plugin module through a binding module.
 
+- **Tweens** (`Scripting/TweenRunner`, `Bindings/TweenBindings.cpp`; `Design/Animation.md` §10.2):
+  `Tween.To(target, key, to, seconds, options)` and `Tween.Value(...)` animate numbers, vectors, colours
+  and rotations with Penner's easings (`Math/Easing`), delays, loops and yoyo, on scaled or unscaled
+  time; one runner per running scene's `ScriptSystem`, updated after the coroutines. Writes go through
+  the target's `__newindex` (component writes notify systems); a failed write stops the tween.
+
 ### 4.12 Plugins — C# (`Melaphyre/Plugins`, `Melaphyre-ScriptCore`)
 
 .NET hosted through `nethost` (linked statically) → `hostfxr` → `load_assembly_and_get_function_pointer`
@@ -808,6 +819,9 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
   depend on .NET. When .NET is unavailable (no SDK at build time, no runtime at run time) the engine runs
   without plugins and says so once.
 
+- Typed wrappers over `ComponentProxy.Invoke`: `Animator` (states, parameters, crossfades, bones, root
+  motion; `Design/Animation.md` §10.1).
+
 ### 4.13 Project (`Melaphyre/Project`)
 
 A project is a folder:
@@ -840,7 +854,8 @@ Unity 6–style dark editor built with ImGui docking:
 - Inspector: entity header (active, name, tag, layer), component cards (collapse, enable,
   context menu: Reset, Remove, Copy/Paste values), Add Component (searchable, categorized),
   script properties, asset inspectors (material editor with preview, texture and model
-  import settings, audio clip preview).
+  import settings, audio clip preview, animator controllers), the Animator's preview (edit mode) and
+  live state machine (play mode).
 - Project window: folder tree + asset grid with thumbnails, create menu (Folder, Scene,
   Material, Lua Script, Prefab), rename/delete/duplicate, reveal in file browser, drag into
   scene/inspector fields, search.
@@ -935,9 +950,10 @@ the tests share it; the UI only runs in the windowed editor.
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (113 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (126 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
-  `material.*`, `prefab.*`, `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
+  `material.*`, `prefab.*`, `animation.*` (animator controllers, play-mode Animators, the edit-mode
+  preview; Design/Animation.md §11), `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
   mouse, scroll, gamepad, frame-scheduled sequences), `log.*`, `lua.*` (exec in the edit or play
   context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera, frame, options, Game resolution, pick),
   `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export) and the
@@ -1040,7 +1056,37 @@ the tests share it; the UI only runs in the windowed editor.
   (`GameRunResult::Log`): Dist games print nothing, so the log is the evidence `build.export` and
   `build.run` return.
 
-### 4.17 UI (`Melaphyre/UI`)
+### 4.17 Animation (`Melaphyre/Animation`)
+
+Design: [`Design/Animation.md`](Design/Animation.md). Recipe: the `animation` skill.
+
+- **Data** (Asset module, CPU only): `Skeleton` and `AnimationClip` are sub-assets of glTF models
+  (§4.7); `AnimatorController` is a `.controller` YAML file (`AnimatorControllerSerializer`,
+  `AnimatorControllerImporter`): parameters (Float, Int, Bool, Trigger), states (clip, speed, loop,
+  optional speed parameter), a default state and transitions (from a state or any state, conditions,
+  exit time, crossfade duration, offset). Loading normalizes it: invalid references are dropped with
+  warnings; duplicate names fail.
+- **Bones are entities** (the model's node hierarchy): attachments are parenting, scripts read and
+  override bones in `OnLateUpdate`, copies remap `SkinnedMeshRenderer.Bones`.
+- `AnimationSampler`: glTF sampling (step, linear with shortest-arc slerp, cubic spline);
+  `AnimationMath` (nlerp blending, swing-twist yaw); `AnimatorStateMachine`: the controller logic
+  without scenes (Unity semantics: any-state transitions first and also during crossfades, exit-time
+  crossings per loop, triggers consumed by the transition that fires, interrupted crossfades blend from
+  a frozen snapshot).
+- `AnimationSystem` (`ISceneSystem` "Animation", `Order` 200, not in Simulate mode): binds each
+  controller's clips to entities by name path from the Animator (falling back to a unique descendant
+  name), keeps each bound entity's first pose as its rest pose, advances the machine by the scaled (or
+  unscaled) frame time × `Speed`, blends up to two states, writes the animated properties of the bones
+  (properties that stop being animated return to rest), and extracts root motion: the root node's
+  horizontal motion and yaw in the Animator's space, pinned in the pose and applied through
+  `PhysicsScene::MoveCharacter` or the transform (`RootMotion: Apply`), or reported (`Manual`).
+  Missing controllers, clips and bones are warned once per Animator.
+- Methods (`MethodInfo` on `Animator`, so Lua, C# and RPC share them): `Play`, `CrossFade`,
+  `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `ResetTrigger`, `GetCurrentState`, `GetNextState`,
+  `IsInTransition`, `GetNormalizedTime`, `HasState`, `GetBone`, `Attach`, `GetDeltaPosition`,
+  `GetDeltaRotation`. Edit mode does not run Animators (the editor previews poses, §4.14).
+
+### 4.18 UI (`Melaphyre/UI`)
 
 Design: [`Design/UI.md`](Design/UI.md); recipe: the `game-ui` skill; sample: `Projects/UIDemo`. The
 module depends on Scene, Asset and Core only: the renderer draws what it resolves.

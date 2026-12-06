@@ -239,9 +239,9 @@ TEST_SUITE("Reflection")
 	TEST_CASE("ComponentRegistry: every component is registered once with consistent metadata")
 	{
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
-			"MeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider",
-			"CharacterController", "AudioSource", "AudioListener", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button", "Toggle", "Slider", "ScrollRect", "HorizontalLayoutGroup", "VerticalLayoutGroup",
-			"GridLayoutGroup", "LayoutElement", "TextRenderer" };
+			"MeshRenderer", "SkinnedMeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider",
+			"MeshCollider", "CharacterController", "AudioSource", "AudioListener", "Animator", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button",
+			"Toggle", "Slider", "ScrollRect", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup", "LayoutElement", "TextRenderer" };
 		for (const char* name : expected)
 		{
 			const ComponentInfo* info = ComponentRegistry::Find(name);
@@ -313,6 +313,13 @@ TEST_SUITE("Reflection")
 		CHECK(ComponentRegistry::Find("SpriteRenderer")->FindField("Sprite")->AssetFilter == AssetType::Sprite);
 		const EntityInfoComponent info;
 		CHECK(info.Tag == "Untagged");
+		const SkinnedMeshRendererComponent skinned;
+		CHECK(skinned.CastShadows);
+		CHECK(skinned.Bones.empty());
+		const AnimatorComponent animator;
+		CHECK(animator.Speed == 1.0f);
+		CHECK(animator.RootMotion == AnimatorRootMotion::Off);
+		CHECK(animator.UpdateMode == AnimatorUpdateMode::Normal);
 
 		// Reflection reports the same defaults.
 		const ComponentInfo* lightInfo = ComponentRegistry::Find("Light");

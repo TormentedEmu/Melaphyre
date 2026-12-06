@@ -152,6 +152,59 @@ for _, entity in ipairs(Physics.OverlapSphere(self.transform.position, 5, "Picku
 end
 ```
 
+## Animated characters and tweens
+
+Animated models (`Docs/Design/Animation.md`, the `animation` skill) have an `Animator` on their root
+entity; its controller (`.controller`) holds states, parameters and transitions. Scripts set parameters
+in `OnUpdate`; the Animator runs after every `OnUpdate`, so `OnLateUpdate` sees (and may override) the
+new pose.
+
+```lua
+local Hero = { Properties = { sword = { type = "Prefab" } } }
+
+function Hero:OnStart()
+	self.animator = self.entity:GetComponent("Animator")
+	-- Bones are entities: attach a weapon to the right hand (its local transform is the grip offset).
+	local sword = Scene.Instantiate(self.sword)
+	self.animator:Attach(sword, "hand_r")
+end
+
+function Hero:OnUpdate(dt)
+	local move = Vec3(Input.GetAxis("Horizontal"), 0, Input.GetAxis("Vertical"))
+	self.animator:SetFloat("Speed", move.magnitude)           -- transitions test it (Greater/Less)
+	if Input.GetKeyDown(Key.Space) then
+		self.animator:SetTrigger("Jump")                      -- consumed by the transition that fires
+	end
+	if Input.GetKeyDown(Key.F) then
+		self.animator:CrossFade("Attack", 0.15)               -- or Play("Attack") without blending
+	end
+end
+
+function Hero:OnLateUpdate(dt)
+	-- RootMotion "Manual": this frame's root motion (the Animator ran after OnUpdate); move the
+	-- CharacterController yourself, gravity included.
+	local controller = self.entity:GetComponent("CharacterController")
+	controller:Move(self.animator:GetDeltaPosition() + Vec3(0, -9.81 * dt, 0), dt)
+end
+
+-- Tweens: eased property animation of numbers, vectors, colours and rotations.
+Tween.To(self.transform, "position", Vec3(0, 2, 0), 0.5, "OutBack")
+Tween.To(light, "intensity", 0, 1, { ease = "InOutSine", delay = 0.2, onComplete = function() light.entity:Destroy() end })
+Tween.To(self, "health", 100, 2)                              -- a behaviour property
+local pulse = Tween.To(text, "color", Color(1, 0, 0, 1), 0.3, { loops = -1, yoyo = true })
+pulse:Stop()
+Tween.Value(0, score, 1.5, function(v) label.text = tostring(math.floor(v)) end, "OutQuad")
+```
+
+- `animator:GetCurrentState()`, `GetNormalizedTime()` (not wrapped: 1.5 = halfway through the second
+  loop), `IsInTransition()` and `GetNextState()` describe the state machine; parameter getters and
+  setters fail for unknown names and for the wrong type (`SetFloat` on a Bool).
+- Root motion: `RootMotion = "Apply"` moves the entity (through its CharacterController when it has
+  one); `"Manual"` only reports `GetDeltaPosition()`/`GetDeltaRotation()`; `"Off"` leaves the motion in
+  the root bone (use in-place clips then).
+- Tweens run after `OnUpdate` and the coroutines; a tween whose target is destroyed stops with a
+  warning. `Tween.StopAll(target)` compares targets with `==`.
+
 ## Menus and HUDs (game UI)
 
 Build menus and HUDs on a canvas (`Docs/ScriptingAPI.md` "Game UI", the `game-ui` skill), not with

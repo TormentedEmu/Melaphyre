@@ -26,7 +26,7 @@ namespace Melaphyre {
 		std::optional<AssetType> ParseTypeName(std::string_view name)
 		{
 			const std::string lower = Lower(name);
-			for (uint16_t value = 1; value <= static_cast<uint16_t>(AssetType::PluginAssembly); value++)
+			for (uint16_t value = 1; value <= static_cast<uint16_t>(LastAssetType); value++)
 			{
 				const AssetType type = static_cast<AssetType>(value);
 				if (Lower(AssetTypeToString(type)) == lower)

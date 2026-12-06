@@ -2,6 +2,7 @@
 
 #include "Inspector/FieldDrawer.h"
 #include "Inspector/RectTransformDrawer.h"
+#include "Panels/AnimatorInspector.h"
 #include "Panels/EditorPanel.h"
 
 #include "Commands/Json.h"
@@ -124,6 +125,9 @@ namespace Melaphyre {
 
 		std::unordered_map<uint64_t, RowRect> m_RowRects;
 		int m_RectFrame = -1;
+
+		// Animator details and .controller assets.
+		AnimatorInspector m_Animator;
 	};
 
 }

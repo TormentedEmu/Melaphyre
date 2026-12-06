@@ -18,6 +18,9 @@ namespace Melaphyre {
 			{ AssetType::LuaScript, "LuaScript" },
 			{ AssetType::Font, "Font" },
 			{ AssetType::PluginAssembly, "PluginAssembly" },
+			{ AssetType::Skeleton, "Skeleton" },
+			{ AssetType::AnimationClip, "AnimationClip" },
+			{ AssetType::AnimatorController, "AnimatorController" },
 			{ AssetType::Sprite, "Sprite" },
 		};
 

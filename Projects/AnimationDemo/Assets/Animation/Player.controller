@@ -1,0 +1,155 @@
+FileVersion: 1
+Parameters:
+  - Name: "Speed"
+    Type: Float
+    Default: 0
+  - Name: "Grounded"
+    Type: Bool
+    Default: true
+  - Name: "Jump"
+    Type: Trigger
+  - Name: "Attack"
+    Type: Trigger
+DefaultState: "Idle"
+States:
+  - Name: "Idle"
+    Clip: 6774048744916279389
+    Speed: 1
+    Loop: true
+  - Name: "Walk"
+    Clip: 3272032777891917653
+    Speed: 1
+    Loop: true
+  - Name: "Run"
+    Clip: 918212494702894303
+    Speed: 1
+    Loop: true
+  - Name: "JumpStart"
+    Clip: 6768831025845215653
+    Speed: 1
+    Loop: false
+  - Name: "Airborne"
+    Clip: 7469867828244226280
+    Speed: 1
+    Loop: true
+  - Name: "Land"
+    Clip: 2910788034956359475
+    Speed: 1
+    Loop: false
+  - Name: "Attack"
+    Clip: 2583659522784767542
+    Speed: 1
+    Loop: false
+Transitions:
+  - AnyState: true
+    To: "JumpStart"
+    Duration: 0.1
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Jump", Mode: If, Threshold: 0}
+  - AnyState: true
+    To: "Attack"
+    Duration: 0.1
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Attack", Mode: If, Threshold: 0}
+  - From: "Idle"
+    To: "Run"
+    Duration: 0.25
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Greater, Threshold: 0.6}
+  - From: "Idle"
+    To: "Walk"
+    Duration: 0.25
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Greater, Threshold: 0.1}
+  - From: "Walk"
+    To: "Idle"
+    Duration: 0.25
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Less, Threshold: 0.1}
+  - From: "Walk"
+    To: "Run"
+    Duration: 0.25
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Greater, Threshold: 0.6}
+  - From: "Run"
+    To: "Idle"
+    Duration: 0.3
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Less, Threshold: 0.1}
+  - From: "Run"
+    To: "Walk"
+    Duration: 0.3
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Less, Threshold: 0.6}
+  - From: "JumpStart"
+    To: "Land"
+    Duration: 0.1
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Grounded", Mode: If, Threshold: 0}
+  - From: "JumpStart"
+    To: "Airborne"
+    Duration: 0.2
+    HasExitTime: true
+    ExitTime: 0.95
+    Offset: 0
+    Conditions:
+      []
+  - From: "Airborne"
+    To: "Land"
+    Duration: 0.1
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Grounded", Mode: If, Threshold: 0}
+  - From: "Land"
+    To: "Walk"
+    Duration: 0.25
+    HasExitTime: true
+    ExitTime: 0.35
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Greater, Threshold: 0.1}
+  - From: "Land"
+    To: "Idle"
+    Duration: 0.3
+    HasExitTime: true
+    ExitTime: 0.65
+    Offset: 0
+    Conditions:
+      []
+  - From: "Attack"
+    To: "Idle"
+    Duration: 0.25
+    HasExitTime: true
+    ExitTime: 0.85
+    Offset: 0
+    Conditions:
+      []

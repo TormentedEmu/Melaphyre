@@ -2,12 +2,15 @@
 #include "RenderScene.h"
 
 #include "Melaphyre/Asset/ColorSpace.h"
+#include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/UI/UIComponents.h"
 
 #include <glm/gtc/constants.hpp>
+
+#include <optional>
 
 namespace Melaphyre {
 
@@ -51,6 +54,16 @@ namespace Melaphyre {
 		float SanitizeAngle(float degrees, float fallback)
 		{
 			return std::isfinite(degrees) ? degrees : fallback;
+		}
+
+		// The rows of an affine matrix, as the skinning shader reads them.
+		Interop::SkinMatrix ToSkinMatrix(const glm::mat4& matrix)
+		{
+			Interop::SkinMatrix result;
+			result.Row0 = glm::vec4(matrix[0][0], matrix[1][0], matrix[2][0], matrix[3][0]);
+			result.Row1 = glm::vec4(matrix[0][1], matrix[1][1], matrix[2][1], matrix[3][1]);
+			result.Row2 = glm::vec4(matrix[0][2], matrix[1][2], matrix[2][2], matrix[3][2]);
+			return result;
 		}
 
 	}
@@ -114,6 +127,8 @@ namespace Melaphyre {
 		m_IconItems.clear();
 		m_CameraItems.clear();
 		m_PickTable.clear();
+		m_SkinMatrices.clear();
+		m_SkinningJobs.clear();
 		m_HasSkyLight = false;
 		m_HasPostProcess = false;
 		m_Stats = {};
@@ -125,7 +140,7 @@ namespace Melaphyre {
 		return static_cast<uint32_t>(m_PickTable.size());
 	}
 
-	void RenderScene::Extract(Scene& scene, const RenderCamera& camera, IRenderResourceProvider& resources, const RenderSceneSettings& settings)
+	void RenderScene::Extract(Scene& scene, const RenderCamera& camera, IRenderResourceProvider& resources, const RenderSceneSettings& settings, ISkinnedMeshProvider* skinning)
 	{
 		MP_PROFILE_FUNCTION();
 
@@ -171,12 +186,13 @@ namespace Melaphyre {
 			const glm::mat4& world = transform->Matrix;
 			const uint32_t entityOrder = order++;
 			const MeshRendererComponent* meshRenderer = registry.try_get<MeshRendererComponent>(handle);
+			const SkinnedMeshRendererComponent* skinnedRenderer = registry.try_get<SkinnedMeshRendererComponent>(handle);
 			const LightComponent* light = registry.try_get<LightComponent>(handle);
 			const TextRendererComponent* text = registry.try_get<TextRendererComponent>(handle);
 			const SpriteRendererComponent* sprite = registry.try_get<SpriteRendererComponent>(handle);
 			const bool editorItems = settings.CollectEditorItems;
 			const bool hasIcon = editorItems && (light || registry.all_of<CameraComponent>(handle) || registry.all_of<AudioSourceComponent>(handle));
-			if (!meshRenderer && !light && !text && !sprite && !hasIcon)
+			if (!meshRenderer && !skinnedRenderer && !light && !text && !sprite && !hasIcon)
 				continue;
 
 			if (!IsFiniteMatrix(world))
@@ -188,16 +204,16 @@ namespace Melaphyre {
 			}
 
 			uint32_t pickID = 0;
+			const size_t before = m_DrawItems.size();
 			if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
-			{
-				const size_t before = m_DrawItems.size();
 				AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources);
-				if (m_DrawItems.size() > before)
-				{
-					pickID = AddPickEntry(uuid);
-					for (size_t i = before; i < m_DrawItems.size(); i++)
-						m_DrawItems[i].PickID = pickID;
-				}
+			if (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0)
+				AddSkinnedMeshRenderer(scene, handle, uuid, *skinnedRenderer, world, entityOrder, resources, skinning);
+			if (m_DrawItems.size() > before)
+			{
+				pickID = AddPickEntry(uuid);
+				for (size_t i = before; i < m_DrawItems.size(); i++)
+					m_DrawItems[i].PickID = pickID;
 			}
 
 			if (light)
@@ -270,13 +286,99 @@ namespace Melaphyre {
 			m_Stats.SkippedRenderers++;
 			return;
 		}
+		AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources);
+	}
+
+	void RenderScene::AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning)
+	{
+		const GpuMesh* mesh = resources.GetMesh(renderer.Mesh);
+		if (!mesh)
+		{
+			m_Stats.SkippedRenderers++;
+			return;
+		}
+		// A mesh without joint weights draws like a MeshRenderer's; a collapsed transform draws nothing.
+		const float determinant = glm::determinant(glm::mat3(world));
+		if (!mesh->IsSkinned() || !(std::abs(determinant) > 1e-18f))
+		{
+			AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources);
+			return;
+		}
+
+		const Ref<Skeleton> skeleton = resources.GetSkeleton(renderer.Skeleton);
+		const uint32_t skeletonJoints = skeleton ? skeleton->GetJointCount() : 0;
+		if (skeletonJoints < mesh->JointCount && m_WarnedSkins.insert(uuid).second)
+		{
+			const std::string& name = scene.GetRegistry().get<EntityInfoComponent>(entity).Name;
+			if (!skeleton)
+				MP_CORE_WARN("SkinnedMeshRenderer on '{}' has no skeleton (or it failed to load); the mesh keeps its bind pose", name);
+			else
+				MP_CORE_WARN("SkinnedMeshRenderer on '{}': the mesh uses {} joints, its skeleton has {}; the other vertices keep their bind pose", name, mesh->JointCount, skeletonJoints);
+		}
+
+		// skin_j = boneWorld_j * inverseBind_j places joint j's vertices in the world; the shader works in
+		// the renderer's space, so the renderer's own transform cancels out (glTF ignores it too).
+		const glm::mat4 inverseWorld = glm::inverse(world);
+		const uint32_t jointCount = std::max(mesh->JointCount, 1u);
+		const uint32_t jointOffset = static_cast<uint32_t>(m_SkinMatrices.size());
+		const entt::registry& registry = scene.GetRegistry();
+		AABB posedBounds;
+		// The winding follows det(world) * det(skin): the first joint placed by a bone decides whether the
+		// skin mirrors (a mirrored armature, or a mirrored renderer whose bones are not).
+		std::optional<bool> skinMirrored;
+		for (uint32_t joint = 0; joint < jointCount; joint++)
+		{
+			glm::mat4 skinWorld = world; // the bind pose, without a bone
+			bool fromBone = false;
+			if (joint < skeletonJoints && joint < renderer.Bones.size())
+			{
+				const Entity bone = scene.GetEntityByUUID(renderer.Bones[joint]);
+				const WorldTransformComponent* boneWorld = bone ? registry.try_get<WorldTransformComponent>(bone.GetHandle()) : nullptr;
+				if (boneWorld && IsFiniteMatrix(boneWorld->Matrix))
+				{
+					skinWorld = boneWorld->Matrix * skeleton->GetJoints()[joint].InverseBindMatrix;
+					fromBone = true;
+				}
+			}
+			glm::mat4 skin = inverseWorld * skinWorld;
+			if (!IsFiniteMatrix(skin))
+			{
+				skin = glm::mat4(1.0f);
+				skinWorld = world;
+				fromBone = false;
+			}
+			if (fromBone && !skinMirrored)
+				skinMirrored = glm::determinant(glm::mat3(skin)) < 0.0f;
+			m_SkinMatrices.push_back(ToSkinMatrix(skin));
+			if (joint < mesh->JointBounds.size() && mesh->JointBounds[joint].IsValid())
+				posedBounds.Expand(mesh->JointBounds[joint].Transformed(skinWorld));
+		}
+
+		const GpuMesh* instance = skinning ? skinning->GetInstance(uuid, *mesh) : nullptr;
+		m_Stats.SkinnedRenderers++;
+		if (!instance)
+		{
+			// Without GPU skinning the bind pose is drawn: its matrices are not needed.
+			m_SkinMatrices.resize(jointOffset);
+			AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources);
+			return;
+		}
+		m_SkinningJobs.push_back({ uuid, mesh, instance, jointOffset, jointCount });
+		const AABB bounds = posedBounds.IsValid() ? posedBounds : mesh->Bounds.Transformed(world);
+		AddSubmeshes(entity, *instance, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources, &bounds, skinMirrored.value_or(false));
+	}
+
+	void RenderScene::AddSubmeshes(entt::entity entity, const GpuMesh& gpuMesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds, bool skinMirrored)
+	{
+		const GpuMesh* mesh = &gpuMesh;
 		const bool mirrored = glm::determinant(glm::mat3(world)) < 0.0f;
+		const bool frontFaceMirrored = mirrored != skinMirrored;
 		for (uint32_t index = 0; index < mesh->Submeshes.size(); index++)
 		{
 			const GpuSubmesh& submesh = mesh->Submeshes[index];
 			if (submesh.IndexCount == 0)
 				continue;
-			const AssetHandle materialHandle = index < renderer.Materials.size() ? renderer.Materials[index] : AssetHandle(0);
+			const AssetHandle materialHandle = index < materials.size() ? materials[index] : AssetHandle(0);
 			const GpuMaterial* material = resources.GetMaterial(materialHandle);
 			if (!material)
 				continue;
@@ -286,7 +388,10 @@ namespace Melaphyre {
 			item.Material = material;
 			item.Submesh = index;
 			item.World = world;
-			item.WorldBounds = submesh.Bounds.IsValid() ? submesh.Bounds.Transformed(world) : mesh->Bounds.Transformed(world);
+			if (worldBounds)
+				item.WorldBounds = *worldBounds;
+			else
+				item.WorldBounds = submesh.Bounds.IsValid() ? submesh.Bounds.Transformed(world) : mesh->Bounds.Transformed(world);
 			// Finite but enormous transforms overflow the bounds; NaN sort keys would break the sorts.
 			if (!IsFiniteVector(item.WorldBounds.Min) || !IsFiniteVector(item.WorldBounds.Max))
 			{
@@ -296,8 +401,9 @@ namespace Melaphyre {
 			item.EntityOrder = order;
 			item.Entity = entity;
 			item.Mirrored = mirrored;
-			item.CastShadows = renderer.CastShadows;
-			item.ReceiveShadows = renderer.ReceiveShadows;
+			item.FrontFaceMirrored = frontFaceMirrored;
+			item.CastShadows = castShadows;
+			item.ReceiveShadows = receiveShadows;
 			m_DrawItems.push_back(item);
 			m_Stats.Renderables++;
 		}
@@ -440,7 +546,7 @@ namespace Melaphyre {
 		for (uint32_t index : m_OpaqueFrontToBack)
 		{
 			const DrawItem& item = m_DrawItems[index];
-			const uint64_t state = (item.Material->AlphaMode == MaterialAlphaMode::Mask ? 4u : 0u) | (item.Material->DoubleSided ? 2u : 0u) | (item.Mirrored ? 1u : 0u);
+			const uint64_t state = (item.Material->AlphaMode == MaterialAlphaMode::Mask ? 4u : 0u) | (item.Material->DoubleSided ? 2u : 0u) | (item.FrontFaceMirrored ? 1u : 0u);
 			const uint64_t material = item.Material->Generation & 0xFFFFFFFFFull;
 			const uint64_t mesh = std::hash<const void*>()(item.Mesh) & 0xFFFFFFull;
 			m_SortKeys.emplace_back((state << 60) | (material << 24) | mesh, index);

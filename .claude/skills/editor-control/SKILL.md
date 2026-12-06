@@ -50,7 +50,8 @@ live. The same commands are reachable four ways:
 - Parameter names follow one rule: `path` is where something **new** is made or written
   (`material.create {path}`, `asset.write {path}`, `scene.save {path}`, `prefab.create {path}`); something
   that **exists** is named after its kind: `asset` (`asset.info`, `asset.read`, `asset.duplicate`),
-  `material` (`material.set`, `material.assign`), `prefab`, `script`, `entity`/`entities`, `component`.
+  `material` (`material.set`, `material.assign`), `controller` (`animation.addState`, ...), `prefab`,
+  `script`, `entity`/`entities`, `component`. Animated characters: the `animation` skill.
   Where a command aims at an entity or a place, `target` is an entity and `point` a world position
   (`entity.lookAt {"entity": "Turret", "target": "Player"}` or `{"point": [0, 1, 0]}`).
   `editor.describe {"name": ...}` shows the exact names.

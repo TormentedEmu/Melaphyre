@@ -1,0 +1,9 @@
+UAL1_Standard.glb and UAL1_Standard_RM.glb
+
+Universal Animation Library [Standard] by Quaternius (https://quaternius.com)
+License: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The library comes in two files: the one ending in _RM has root motion baked into every animation,
+the other has root motion disabled (the clips play in place).
+Files copied unchanged from the "Unreal-Godot" folder of the library's download.

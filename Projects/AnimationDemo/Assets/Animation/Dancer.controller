@@ -1,0 +1,11 @@
+FileVersion: 1
+Parameters:
+  []
+DefaultState: "Dance"
+States:
+  - Name: "Dance"
+    Clip: 2823843102192995853
+    Speed: 1
+    Loop: true
+Transitions:
+  []

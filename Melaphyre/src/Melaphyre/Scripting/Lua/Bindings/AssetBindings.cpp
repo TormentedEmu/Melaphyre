@@ -31,8 +31,8 @@ namespace Melaphyre {
 			if (std::optional<AssetType> type = AssetTypeFromString(*name); type && *type != AssetType::None)
 				return *type;
 			std::vector<std::string> names;
-			for (AssetType type : { AssetType::Scene, AssetType::Prefab, AssetType::Model, AssetType::StaticMesh, AssetType::Material, AssetType::Texture2D, AssetType::EnvironmentMap, AssetType::AudioClip, AssetType::LuaScript, AssetType::Font, AssetType::PluginAssembly })
-				names.emplace_back(AssetTypeToString(type));
+			for (uint16_t value = 1; value <= static_cast<uint16_t>(LastAssetType); value++)
+				names.emplace_back(AssetTypeToString(static_cast<AssetType>(value)));
 			ScriptRaise(L, "{}: unknown asset type '{}'{}", what, *name, LuaBinding::Suggest(*name, names));
 		}
 

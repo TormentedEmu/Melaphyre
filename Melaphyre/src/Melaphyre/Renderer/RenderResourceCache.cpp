@@ -6,6 +6,7 @@
 #include "Melaphyre/Asset/ColorSpace.h"
 #include "Melaphyre/Asset/EnvironmentMap.h"
 #include "Melaphyre/Asset/Font.h"
+#include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Asset/Texture2D.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
@@ -22,7 +23,8 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr size_t AttributeStride = 52;
+		// Bytes per vertex of a skinned mesh's skin buffer: four u16 joints, four unorm16 weights.
+		constexpr size_t SkinStride = 16;
 
 		nvrhi::Format ToGpuFormat(TextureFormat format)
 		{
@@ -281,6 +283,11 @@ namespace Melaphyre {
 		return m_Meshes.emplace(handle, std::move(mesh)).first->second.get();
 	}
 
+	Ref<Skeleton> IRenderResourceProvider::GetSkeleton(AssetHandle handle)
+	{
+		return static_cast<uint64_t>(handle) != 0 ? AssetManager::GetAsset<Skeleton>(handle) : nullptr;
+	}
+
 	bool RenderResourceCache::BuildMesh(AssetHandle handle, GpuMesh& mesh)
 	{
 		MP_PROFILE_FUNCTION();
@@ -312,11 +319,28 @@ namespace Melaphyre {
 		const size_t indexBytes = static_cast<size_t>(indexCount) * (shortIndices ? 2 : 4);
 		const size_t paddedIndexBytes = (indexBytes + 3) & ~size_t(3); // writeBuffer works in whole words
 
-		mesh.Positions = device.CreateBuffer(GraphicsResources::VertexBuffer(fmt::format("{} Positions", mesh.Name), static_cast<uint64_t>(vertexCount) * sizeof(glm::vec3)));
-		mesh.Attributes = device.CreateBuffer(GraphicsResources::VertexBuffer(fmt::format("{} Attributes", mesh.Name), static_cast<uint64_t>(vertexCount) * AttributeStride));
+		// The skinning shader reads a skinned mesh's vertex buffers as raw buffers.
+		const bool skinned = data.IsSkinned();
+		nvrhi::BufferDesc positions = GraphicsResources::VertexBuffer(fmt::format("{} Positions", mesh.Name), static_cast<uint64_t>(vertexCount) * sizeof(glm::vec3));
+		nvrhi::BufferDesc attributes = GraphicsResources::VertexBuffer(fmt::format("{} Attributes", mesh.Name), static_cast<uint64_t>(vertexCount) * AttributeStride);
+		positions.setCanHaveRawViews(skinned);
+		attributes.setCanHaveRawViews(skinned);
+		mesh.Positions = device.CreateBuffer(positions);
+		mesh.Attributes = device.CreateBuffer(attributes);
 		mesh.Indices = device.CreateBuffer(GraphicsResources::IndexBuffer(fmt::format("{} Indices", mesh.Name), paddedIndexBytes));
 		if (!mesh.Positions || !mesh.Attributes || !mesh.Indices)
 			return false;
+		mesh.VertexCount = vertexCount;
+		if (skinned)
+		{
+			nvrhi::BufferDesc skin;
+			skin.setByteSize(static_cast<uint64_t>(vertexCount) * SkinStride).setCanHaveRawViews(true).setDebugName(fmt::format("{} Skin", mesh.Name)).enableAutomaticStateTracking(nvrhi::ResourceStates::ShaderResource);
+			mesh.Skin = device.CreateBuffer(skin);
+			if (!mesh.Skin)
+				return false;
+			mesh.JointCount = data.GetJointCount();
+			mesh.JointBounds = data.JointBounds;
+		}
 
 		for (const Submesh& submesh : data.Submeshes)
 		{
@@ -360,6 +384,21 @@ namespace Melaphyre {
 				std::memcpy(m_Scratch.data(), data.Indices.data(), indexBytes);
 			}
 			commandList->writeBuffer(mesh.Indices, m_Scratch.data(), m_Scratch.size());
+			if (skinned)
+			{
+				// Per vertex: joints packed in pairs of u16, weights as unorm16 (the shader renormalizes).
+				m_Scratch.resize(static_cast<size_t>(vertexCount) * SkinStride);
+				const auto quantize = [](float weight) { return static_cast<uint32_t>(std::lround(std::clamp(weight, 0.0f, 1.0f) * 65535.0f)); };
+				for (uint32_t vertex = 0; vertex < vertexCount; vertex++)
+				{
+					const glm::u16vec4& joints = data.Joints[vertex];
+					const glm::vec4& weights = data.Weights[vertex];
+					const uint32_t words[4] = { joints.x | (static_cast<uint32_t>(joints.y) << 16), joints.z | (static_cast<uint32_t>(joints.w) << 16),
+						quantize(weights.x) | (quantize(weights.y) << 16), quantize(weights.z) | (quantize(weights.w) << 16) };
+					std::memcpy(m_Scratch.data() + static_cast<size_t>(vertex) * SkinStride, words, sizeof(words));
+				}
+				commandList->writeBuffer(mesh.Skin, m_Scratch.data(), m_Scratch.size());
+			}
 			m_UploadCount++;
 		});
 	}

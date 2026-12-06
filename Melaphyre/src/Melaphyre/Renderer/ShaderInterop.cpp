@@ -5,6 +5,7 @@
 #include "ShaderInterop/LightData.h"
 #include "ShaderInterop/MaterialConstants.h"
 #include "ShaderInterop/PassConstants.h"
+#include "ShaderInterop/SkinningConstants.h"
 #include "ShaderInterop/ViewConstants.h"
 
 #include <nvrhi/nvrhi.h>
@@ -22,6 +23,11 @@ namespace Melaphyre::Interop {
 	constexpr bool IsGpuCopyable = std::is_standard_layout_v<T> && std::is_trivially_copyable_v<T>;
 
 	static_assert(sizeof(FrameConstants) == 16 && IsGpuCopyable<FrameConstants>);
+
+	static_assert(sizeof(SkinMatrix) == 48 && IsGpuCopyable<SkinMatrix>);
+	static_assert(offsetof(SkinMatrix, Row1) == 16 && offsetof(SkinMatrix, Row2) == 32);
+	static_assert(sizeof(SkinningConstants) == 16 && IsGpuCopyable<SkinningConstants>);
+	static_assert(offsetof(SkinningConstants, JointOffset) == 4 && offsetof(SkinningConstants, JointCount) == 8);
 	static_assert(offsetof(FrameConstants, DeltaTime) == 4 && offsetof(FrameConstants, FrameIndex) == 8);
 
 	static_assert(sizeof(ViewConstants) == 800 && IsGpuCopyable<ViewConstants>);

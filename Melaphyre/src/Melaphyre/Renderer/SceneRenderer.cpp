@@ -9,6 +9,7 @@
 #include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Renderer/SceneRendererInternal.h"
 #include "Melaphyre/Renderer/ShaderLibrary.h"
+#include "Melaphyre/Renderer/SkinnedMeshCache.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 
@@ -101,6 +102,13 @@ namespace Melaphyre {
 		m_Ready = CreateDeviceObjects();
 		if (!m_Ready)
 			MP_CORE_ERROR("SceneRenderer '{}': its GPU resources could not be created; nothing is rendered", m_Specification.DebugName);
+		else
+		{
+			// Without it skinned meshes still draw, in their bind pose (it reports why).
+			m_Skinning = CreateScope<SkinnedMeshCache>(*m_Context, m_Specification.DebugName);
+			if (!m_Skinning->IsReady())
+				m_Skinning.reset();
+		}
 	}
 
 	SceneRenderer::~SceneRenderer()
@@ -646,7 +654,11 @@ namespace Melaphyre {
 		sceneSettings.PointShadowResolution = m_Context->GetSpecification().PointShadowResolution;
 		sceneSettings.Shadows = m_Specification.Settings.Shadows;
 		sceneSettings.CollectEditorItems = options.Icons || options.CameraFrustums || options.LightGizmos;
-		m_RenderScene.Extract(scene, camera, resources, sceneSettings);
+		if (m_Skinning)
+			m_Skinning->BeginFrame();
+		m_RenderScene.Extract(scene, camera, resources, sceneSettings, m_Skinning.get());
+		if (m_Skinning)
+			m_Skinning->EndExtraction();
 
 		const SkyLightComponent* skyLight = m_RenderScene.GetSkyLight();
 		m_Environment = skyLight ? resources.GetEnvironment(skyLight->Environment) : nullptr;
@@ -667,6 +679,9 @@ namespace Melaphyre {
 			m_CommandList->open();
 			m_CommandList->beginMarker(m_Specification.DebugName.c_str());
 			UploadFrameData(options);
+			// Skinned vertices first: every pass below draws them.
+			if (m_Skinning)
+				m_Skinning->Record(m_CommandList, m_RenderScene.GetSkinMatrices(), m_RenderScene.GetSkinningJobs());
 			ShadowPass();
 			PrepassPass();
 			IconPickPass(options);

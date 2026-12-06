@@ -5,6 +5,7 @@
 #include "Melaphyre/Renderer/RenderResourceCache.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/UI/UIComponents.h"
 
 #include <glm/gtc/constants.hpp>
 
@@ -214,7 +215,8 @@ namespace Melaphyre {
 					m_LightCandidates.push_back(candidate);
 			}
 
-			if (text && !text->Text.empty())
+			// A TextRenderer with a RectTransform is UI text: its canvas draws it (Renderer2D).
+			if (text && !text->Text.empty() && !registry.all_of<RectTransformComponent>(handle))
 			{
 				TextItem item;
 				item.Entity = handle;

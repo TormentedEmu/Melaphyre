@@ -106,12 +106,12 @@ run from anywhere.
 
 ```
 Core ─┬─ Events, Math, Debug (profiling)
-      ├─ Reflection ── Scene ──┬─ Asset ──┬─ Renderer ── ImGui
+      ├─ Reflection ── Scene ──┬─ Asset ──┬─ UI ── Renderer ── ImGui
       │                        │          ├─ Audio
       │                        │          └─ Physics
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services)
-Scripting (Lua)  → Scene, Asset, Physics, Audio, Renderer (read-only queries), Input
+Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Renderer (read-only queries), Input
 Plugins (C#)     → Scene, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
@@ -324,7 +324,14 @@ not appear in "Add Component". Field names below are the serialized names.
 | `AudioSourceComponent` | `Clip: Asset<AudioClip>`, `Volume: 1` (0–1), `Pitch: 1` (0.01–3; no reverse playback), `Loop: false`, `PlayOnAwake: true`, `Spatial: true`, `MinDistance: 1`, `MaxDistance: 50`, `Rolloff: Logarithmic\|Linear`, `DopplerLevel: 1` (0–5; 0 disables doppler) | Methods: `Play`, `Pause`, `UnPause`, `Stop`, `IsPlaying`, `PlayOneShot(Clip, VolumeScale)`, `GetTime`, `SetTime(Seconds)` |
 | `AudioListenerComponent` | `Volume: 1` (0–10, scales the scene) | First active one is the listener (else the primary camera) |
 | `ScriptComponent` | `Scripts: [{ Script: Asset<LuaScript>, Enabled: true, Properties: Map }]` | Several Lua behaviours per entity, like MonoBehaviours |
-| `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values: the screen point and the same point of the text block, so also the block's pivot), `Offset: vec2` (screen pixels added after anchoring, +x right, +y down for every anchor), `Alignment: Left\|Center\|Right` (lines inside the block) | Screen-space UI text or 3D text (ScriptingAPI.md "Screen text") |
+| `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, canvas units in UI text, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values: the screen point and the same point of the text block, so also the block's pivot), `Offset: vec2` (screen pixels added after anchoring, +x right, +y down for every anchor), `Alignment: Left\|Center\|Right` (lines inside the block; UI text: inside the rect), `VerticalAlignment: Top\|Middle\|Bottom`, `Wrap: true` (UI text only) | Screen-space text, 3D text (ScriptingAPI.md "Screen text"), or with a `RectTransform` UI text laid out in its rect by its canvas (never by the screen-text pass) |
+| `CanvasComponent` | `SortOrder: 0`, `ScaleMode: ConstantPixelSize\|ScaleWithScreenSize`, `ReferenceResolution: (1920,1080)`, `ScreenMatchMode: MatchWidthOrHeight\|Expand\|Shrink`, `MatchWidthOrHeight: 0.5`, `ScaleFactor: 1` | Root of a screen-space UI (§4.17); nested canvases are plain elements |
+| `RectTransformComponent` | `AnchorMin/AnchorMax: (0.5,0.5)`, `Pivot: (0.5,0.5)`, `AnchoredPosition: (0,0)`, `SizeDelta: (100,100)`, `Rotation: 0` (degrees, clockwise), `Scale: (1,1)` | Unity's RectTransform with y down: (0,0) is the parent's top-left; replaces the Transform of UI elements |
+| `ImageComponent` | `Sprite: Asset<Sprite>`, `Texture: Asset<Texture2D>`, `Color`, `Type: Simple\|Sliced\|Filled`, `PreserveAspect`, `FillCenter`, `FillMethod: Horizontal\|Vertical\|Radial360`, `FillOrigin: Left\|Right\|Top\|Bottom`, `FillAmount: 1`, `FillClockwise`, `RaycastTarget: true` | Without a sprite or texture a solid rectangle |
+| `RectMaskComponent` | `Padding: vec4` (left, top, right, bottom) | Clips its subtree (drawing and pointer) to its rect |
+| `HorizontalLayoutGroupComponent`, `VerticalLayoutGroupComponent` | `Padding: vec4`, `Spacing: 0`, `ChildAlignment` (9 values), `ControlChildWidth/Height`, `ChildForceExpandWidth/Height`, `ReverseArrangement` | Unity's algorithm (min, preferred, flexible) |
+| `GridLayoutGroupComponent` | `Padding`, `CellSize: (100,100)`, `Spacing`, `StartCorner`, `StartAxis`, `ChildAlignment`, `Constraint: Flexible\|FixedColumnCount\|FixedRowCount`, `ConstraintCount: 2` | |
+| `LayoutElementComponent` | `IgnoreLayout`, `MinSize/PreferredSize/FlexibleSize: (-1,-1)` (negative = unset) | Sizes a layout group gives the element |
 | `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |
 | `WorldTransformComponent` | `Matrix: mat4` | Hidden, runtime only |
 
@@ -466,7 +473,13 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   `SpriteRenderer`s after the transparent pass into the HDR target (depth tested, not written), sorted
   by sorting layer, order in layer, view depth (back to front), texture and hierarchy order, as
   instanced quads in one structured buffer with one draw call per run of a texture
-  (`SceneRendererStats::Renderer2D`).
+  (`SceneRendererStats::Renderer2D`). It also draws the canvases (§4.17) after the screen text, in sort
+  order: `SceneRendererOptions::UI` = `Screen` (laid out at the viewport's size: the Game view in every
+  mode, so outside Play too, and the runtime), `World` (centred on the origin at 0.01 units per pixel,
+  depth tested, laid out at `UIScreenSize`: the Scene view) or `None`. Images and texts become quads of
+  one `UI.hlsl` pipeline (SDF text and radial fills by per-instance flags, masks by per-instance clip
+  rectangles), batch-ordered by Unity's overlap-depth algorithm so a menu of one sprite sheet and one
+  font draws in two or three batches. A scene needs a camera for anything, canvases included, to draw.
 
   As built (design: [`Design/SceneRenderer.md`](Design/SceneRenderer.md)):
   - `Renderer::Init(device)` (called by `Engine::Initialize` after the device, and by the GPU test
@@ -1017,6 +1030,26 @@ the tests share it; the UI only runs in the windowed editor.
   option) fails. `RunGame` returns the game's printed output and, with `CaptureLog`, its log file
   (`GameRunResult::Log`): Dist games print nothing, so the log is the evidence `build.export` and
   `build.run` return.
+
+### 4.17 UI (`Melaphyre/UI`)
+
+Design: [`Design/UI.md`](Design/UI.md); recipe: the `game-ui` skill. The module depends on Scene, Asset
+and Core only: the renderer draws what it resolves.
+
+- **Spaces**: screen and canvas space have their origin at the top-left with +y down (like
+  `Input.mousePosition`); anchors and pivots (0, 0) are top-left. A canvas lays its elements out in
+  canvas units = screen pixels / scale factor (`RectLayout::ComputeScaleFactor`: constant, or scaled
+  from the reference resolution by matching width/height logarithmically, expanding or shrinking).
+- `RectLayout` (pure maths): Unity's RectTransform resolution, offsets, anchor/pivot changes that keep
+  the rect, 2D affines (`UIAffine`: rotation and scale about the pivot, inherited), layout groups
+  (`ArrangeLinear`, `ArrangeGrid`).
+- `UILayout::Resolve(scene, screenSize)`: the active root canvases sorted by sort order then hierarchy,
+  each subtree walked parents first (inactive entities and children without a RectTransform end a
+  subtree), layout groups placing their children, masks intersecting clip rectangles. A pure function of
+  the scene and the size, so every renderer, the event system and the editor agree.
+- `UIGeometry` (image quads: simple, preserve aspect at the pivot, 9-sliced at one canvas unit per sprite
+  pixel at 100 pixels per unit, linear and radial fills) and `UIDrawList` (commands in paint order and
+  `ComputeBatchOrder`).
 
 ## 5. File formats
 

@@ -4,9 +4,10 @@
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
 
-// Physics, scripting and UI components. Their behaviour is implemented by the respective modules,
-// which add component methods (for example Rigidbody.AddForce) when they initialize. The audio
-// components are registered by the Audio module (Audio/AudioComponentRegistration.cpp).
+// Physics and scripting components. Their behaviour is implemented by the respective modules, which
+// add component methods (for example Rigidbody.AddForce) when they initialize. The audio components are
+// registered by the Audio module (Audio/AudioComponentRegistration.cpp), the UI components (and
+// TextRenderer) by the UI module (UI/UIComponentRegistration.cpp).
 
 namespace Melaphyre {
 
@@ -152,25 +153,6 @@ namespace Melaphyre {
 	{
 		ComponentBuilder<ScriptComponent> builder("Script", "Scripting", "Lua behaviours attached to the entity.");
 		builder.Property("Scripts", ValueType::Array, GetScripts, SetScripts);
-		builder.Register();
-	}
-
-	void RegisterUIComponents()
-	{
-		ComponentBuilder<TextRendererComponent> builder("TextRenderer", "UI", "Draws text on screen or in the world.");
-		builder.DisplayName("Text Renderer");
-		builder.Field("Text", &TextRendererComponent::Text);
-		builder.Field("Font", &TextRendererComponent::Font).Asset(AssetType::Font).Tooltip("Empty: the built-in Inter font");
-		builder.Field("FontSize", &TextRendererComponent::FontSize).Range(1.0, 1000.0);
-		builder.Field("Color", &TextRendererComponent::Color).Color();
-		builder.Field("Space", &TextRendererComponent::Space).Enum({ "Screen", "World" });
-		builder.Field("Anchor", &TextRendererComponent::Anchor)
-			.Enum({ "TopLeft", "TopCenter", "TopRight", "MiddleLeft", "Center", "MiddleRight", "BottomLeft", "BottomCenter", "BottomRight" })
-			.Tooltip("Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity");
-		builder.Field("Offset", &TextRendererComponent::Offset).Tooltip("Screen pixels added after anchoring, whatever the anchor: +x right, +y down (from BottomRight, (-20, -20) moves the text 20 px inward). Screen space only");
-		builder.Field("Alignment", &TextRendererComponent::Alignment)
-			.Enum({ "Left", "Center", "Right" })
-			.Tooltip("Aligns each line inside the text block, which is as wide as its longest line; it never moves the block (Anchor does)");
 		builder.Register();
 	}
 

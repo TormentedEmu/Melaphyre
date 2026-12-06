@@ -121,6 +121,7 @@ namespace Melaphyre {
 	{
 		SceneRendererOptions options;
 		options.ScreenText = false;
+		options.UI = UIRenderMode::None;
 		options.DebugLines = true;
 		options.Wireframe = m_SceneOptions.Shading == SceneShading::LitWireframe;
 		options.DebugView = ToDebugView(m_SceneOptions.Shading);

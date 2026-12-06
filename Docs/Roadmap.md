@@ -130,6 +130,15 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   transparent pass sorted by layer, order and depth and batched by texture: 10,000 sprites of four textures
   take four draw calls and 7 ms per whole frame in Release (92 ms when every sprite needs its own draw).
 
+- 2026-12-06 — Canvases and rect layout (`feature/ui`): the UI module (`Melaphyre/UI`) with `Canvas`
+  (reference resolution, constant or scaled with the screen by width/height matching, sort order),
+  `RectTransform` (anchors, pivot, position, size, rotation, scale; y down), `Image` (sprite, texture or
+  solid; simple, sliced, filled linear and radial), `RectMask`, horizontal/vertical/grid layout groups
+  with `LayoutElement` sizes, and UI text: a `TextRenderer` with a `RectTransform` lays out in its rect with
+  horizontal and vertical alignment and word wrap (`TextLayout::MaxWidth`). `Renderer2D` draws canvases in
+  one batch-ordered pass; the Game view lays them out at its resolution in edit mode too, which fixes the
+  review's "screen UI only lines up while a script runs" for UI built on canvases.
+
 ## Known gaps
 
 (Every `TODO` in code must reference an entry here.)
@@ -279,5 +288,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   not supported), no tiled draw mode; sprites draw after transparent meshes instead of being sorted with
   them by depth; the 2D renderer samples sprite textures clamped, point or linear by their `Filter` (their
   wrap and anisotropy settings are ignored).
+- UI: canvases are screen-space only (no world-space canvases); nested canvases are plain elements (no
+  own sort order); layout groups size children from their own size or `LayoutElement` (no content-driven
+  sizes such as text's preferred size, no `ContentSizeFitter` or aspect fitter); text has no overflow
+  modes (ellipsis, truncate), best fit, rich text or text input; masks clip to rectangles (the bounding box
+  of a rotated mask), not to sprite shapes; a scene without a camera draws nothing, canvases included.
 - Remote control: project files outside `Assets/` are listed, read, written and deleted, but `asset.info`,
   `asset.rename`, `asset.move` and `asset.duplicate` stay asset-only.

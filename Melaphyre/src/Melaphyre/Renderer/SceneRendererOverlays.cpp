@@ -266,6 +266,9 @@ namespace Melaphyre {
 		const bool screenText = std::any_of(m_TextDraws.begin(), m_TextDraws.end(), [](const TextDraw& draw) { return !draw.WorldSpace; });
 		if (screenText)
 			TextPass(false);
+		// Canvases over everything (screen), or in the world with the depth test (the Scene view).
+		if (m_Renderer2D && m_Renderer2D->HasUI())
+			m_Renderer2D->RenderUI(m_CommandList, options.UI == UIRenderMode::World ? m_Targets->OutputDepthFramebuffer.Get() : m_Targets->OutputFramebuffer.Get());
 	}
 
 	void SceneRenderer::SelectionPass(Scene& scene, const SceneRendererOptions& options)

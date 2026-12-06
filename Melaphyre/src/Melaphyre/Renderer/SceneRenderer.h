@@ -80,10 +80,20 @@ namespace Melaphyre {
 		SceneRendererSettings Settings;
 	};
 
+	// Where a Render() call draws the scene's canvases (Docs/Design/UI.md §9).
+	enum class UIRenderMode : uint8_t
+	{
+		None = 0,
+		Screen, // over the image, laid out at the viewport's size (Game view, runtime)
+		World   // in the scene, centred on the origin, laid out at UIScreenSize (the editor's Scene view)
+	};
+
 	// What one Render() call draws besides the scene.
 	struct SceneRendererOptions
 	{
 		bool ScreenText = true;   // screen-space TextRenderers (Game view, runtime); Scene views turn it off
+		UIRenderMode UI = UIRenderMode::Screen;
+		glm::uvec2 UIScreenSize = glm::uvec2(0); // World: the game's screen size (0: the viewport's)
 		bool DebugLines = true;   // DebugDraw, GetDebugDrawList() and scripts' Debug.Draw* lines
 		// Editor overlays.
 		bool Grid = false;

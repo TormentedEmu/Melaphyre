@@ -658,7 +658,23 @@ namespace Melaphyre {
 		PrepareText(scene, options);
 		PrepareLines(scene, options);
 		if (m_Renderer2D)
+		{
 			m_Renderer2D->PrepareSprites(scene, m_RenderScene, camera);
+			const glm::uvec2 viewport(m_Specification.Width, m_Specification.Height);
+			if (options.UI == UIRenderMode::Screen)
+			{
+				m_Renderer2D->PrepareUI(scene, viewport, Renderer2D::MakeScreenToClip(viewport));
+			}
+			else if (options.UI == UIRenderMode::World)
+			{
+				const glm::uvec2 screen = options.UIScreenSize.x > 0 && options.UIScreenSize.y > 0 ? options.UIScreenSize : viewport;
+				m_Renderer2D->PrepareUI(scene, screen, camera.GetViewProjection() * Renderer2D::MakeCanvasToWorld(screen));
+			}
+			else
+			{
+				m_Renderer2D->ClearUI();
+			}
+		}
 
 		// Uploads of assets used this frame run before the frame's commands.
 		resources.Flush();
@@ -703,7 +719,7 @@ namespace Melaphyre {
 		if (m_Renderer2D)
 		{
 			m_Stats.Renderer2D = m_Renderer2D->GetStats();
-			m_Stats.DrawCalls += m_Stats.Renderer2D.SpriteBatches;
+			m_Stats.DrawCalls += m_Stats.Renderer2D.SpriteBatches + m_Stats.Renderer2D.UIBatches;
 		}
 		m_Stats.Scene = m_RenderScene.GetStats();
 		m_Stats.Lights = m_Stats.Scene.Lights;

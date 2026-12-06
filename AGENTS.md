@@ -552,3 +552,10 @@ changes.
   few entities that matter (components), not from `GetEntitiesInHierarchyOrder()`.
 - **Windows text-mode stdout writes `\r\n`**: a child's `"...\n"` arrives as `"...\r\n"`; trim line ends
   before comparing process output.
+- **Component fields count as API members in the FeatureTest**: `--api-coverage` lists every reflected field of
+  a new component (read and write) as unused until a FeatureTest suite reads and writes it, while the unit
+  tests' Lua coverage test only covers bindings. Add a field test to a suite (`Suites/UI.lua`) with the
+  component.
+- **clang-format aligns consecutive trailing comments into one column**: a long line next to short ones pushes
+  the short lines' comments far right (and a second `--fix` may still move them). Put such comments on their
+  own line above the member.

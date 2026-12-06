@@ -3,6 +3,7 @@
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 #include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/UI/UIComponents.h"
 
 #include <nlohmann/json.hpp>
 #include <yaml-cpp/yaml.h>
@@ -209,7 +210,8 @@ TEST_SUITE("Reflection")
 	{
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
 			"MeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider",
-			"CharacterController", "AudioSource", "AudioListener", "Script", "TextRenderer" };
+			"CharacterController", "AudioSource", "AudioListener", "Script", "Canvas", "RectTransform", "Image", "RectMask", "HorizontalLayoutGroup", "VerticalLayoutGroup",
+			"GridLayoutGroup", "LayoutElement", "TextRenderer" };
 		for (const char* name : expected)
 		{
 			const ComponentInfo* info = ComponentRegistry::Find(name);
@@ -246,6 +248,22 @@ TEST_SUITE("Reflection")
 		const TextRendererComponent text;
 		CHECK(text.FontSize == 32.0f);
 		CHECK(text.Anchor == TextAnchor::TopLeft);
+		CHECK(text.VerticalAlignment == TextVerticalAlignment::Top);
+		CHECK(text.Wrap);
+		const CanvasComponent canvas;
+		CHECK(canvas.ScaleMode == CanvasScaleMode::ScaleWithScreenSize);
+		CHECK(canvas.ReferenceResolution == glm::vec2(1920.0f, 1080.0f));
+		CHECK(canvas.MatchWidthOrHeight == 0.5f);
+		const RectTransformComponent rect;
+		CHECK(rect.AnchorMin == glm::vec2(0.5f));
+		CHECK(rect.SizeDelta == glm::vec2(100.0f));
+		const ImageComponent image;
+		CHECK(image.Type == ImageType::Simple);
+		CHECK(image.RaycastTarget);
+		const LayoutElementComponent layout;
+		CHECK(layout.PreferredSize == glm::vec2(-1.0f));
+		CHECK(ComponentRegistry::Find("Image")->FindField("Sprite")->AssetFilter == AssetType::Sprite);
+		CHECK(ComponentRegistry::Find("VerticalLayoutGroup")->FindField("ChildAlignment")->EnumNames.size() == 9);
 		const SpriteRendererComponent sprite;
 		CHECK(sprite.Color == glm::vec4(1.0f));
 		CHECK(sprite.DrawMode == SpriteDrawMode::Simple);

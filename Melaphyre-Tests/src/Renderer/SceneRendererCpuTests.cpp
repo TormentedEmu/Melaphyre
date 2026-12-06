@@ -21,6 +21,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <random>
 #include <regex>
 #include <sstream>
@@ -475,6 +476,52 @@ TEST_SUITE("Renderer")
 		CHECK(block.Glyphs.size() == 1);
 		TextLayout::Layout(*font, "", settings, block);
 		CHECK(block.Glyphs.empty());
+	}
+
+	TEST_CASE("Scene renderer: text layout wraps words at a width")
+	{
+		// Every glyph advances 5 units at size 10; a space too.
+		const Ref<Font> font = MakeFont();
+		TextLayoutSettings settings;
+		settings.Size = 10.0f;
+		settings.MaxWidth = 22.0f;
+		TextBlock block;
+		// "AB AB AB": two words fit (25 > 22: no), so each line holds one word; the spaces are dropped.
+		TextLayout::Layout(*font, "AB AB AB", settings, block);
+		CHECK(block.LineCount == 3);
+		REQUIRE(block.Glyphs.size() == 6);
+		CHECK(block.Glyphs[2].Rect.x == doctest::Approx(0.0f));
+		CHECK(block.Glyphs[2].Rect.y == doctest::Approx(10.0f));
+		CHECK(block.Size.x == doctest::Approx(10.0f));
+
+		// Wide enough for two words ("AB AB" is 25 units).
+		settings.MaxWidth = 26.0f;
+		TextLayout::Layout(*font, "AB AB AB", settings, block);
+		CHECK(block.LineCount == 2);
+		CHECK(block.Size.x == doctest::Approx(25.0f));
+
+		// A word longer than the line breaks between characters; a run of spaces at a break disappears.
+		settings.MaxWidth = 12.0f;
+		TextLayout::Layout(*font, "AAAAA   B", settings, block);
+		CHECK(block.LineCount == 4); // "AA", "AA", "A", "B"
+		REQUIRE(block.Glyphs.size() == 6);
+		CHECK(block.Glyphs[5].Rect.x == doctest::Approx(0.0f));
+		CHECK(block.Glyphs[5].Rect.y == doctest::Approx(30.0f));
+
+		// Hard breaks still break; alignment works per wrapped line.
+		settings.MaxWidth = 100.0f;
+		settings.Alignment = TextAlignment::Right;
+		TextLayout::Layout(*font, "AAAA\nA", settings, block);
+		CHECK(block.LineCount == 2);
+		CHECK(block.Glyphs[4].Rect.x == doctest::Approx(15.0f));
+		// A width below one glyph still places every glyph, one per line.
+		settings.Alignment = TextAlignment::Left;
+		settings.MaxWidth = 1.0f;
+		TextLayout::Layout(*font, "AB", settings, block);
+		CHECK(block.LineCount == 2);
+		settings.MaxWidth = std::numeric_limits<float>::quiet_NaN();
+		TextLayout::Layout(*font, "AB AB", settings, block);
+		CHECK(block.LineCount == 1);
 	}
 
 	TEST_CASE("Scene renderer: text anchors place blocks in the container")

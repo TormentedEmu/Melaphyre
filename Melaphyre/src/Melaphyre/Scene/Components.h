@@ -305,16 +305,28 @@ namespace Melaphyre {
 		Right
 	};
 
+	enum class TextVerticalAlignment
+	{
+		Top = 0,
+		Middle,
+		Bottom
+	};
+
+	// Screen text (Space, Anchor, Offset), world text, or UI text: on an entity with a RectTransform the
+	// text is laid out inside the element's rect by its canvas (Docs/Design/UI.md §7.2).
 	struct TextRendererComponent
 	{
 		std::string Text;
 		AssetHandle Font = 0; // 0: the built-in Inter font
-		float FontSize = 32.0f; // pixels in Screen space; 100 units per world unit in World space
+		float FontSize = 32.0f; // pixels in Screen space; canvas units in UI text; 100 units per world unit in World space
 		glm::vec4 Color = glm::vec4(1.0f);
 		TextSpace Space = TextSpace::Screen;
 		TextAnchor Anchor = TextAnchor::TopLeft;
 		glm::vec2 Offset = glm::vec2(0.0f); // pixels from the anchor (Screen space)
 		TextAlignment Alignment = TextAlignment::Left;
+		// UI text: where the lines sit in the rect, and whether they break at its width.
+		TextVerticalAlignment VerticalAlignment = TextVerticalAlignment::Top;
+		bool Wrap = true;
 	};
 
 	// --- Prefabs --------------------------------------------------------------------------------

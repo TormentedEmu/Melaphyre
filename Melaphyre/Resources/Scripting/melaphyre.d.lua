@@ -834,6 +834,14 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource|nil
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener|nil
 ---@overload fun(self: Entity, name: "Script"): Script|nil
+---@overload fun(self: Entity, name: "Canvas"): Canvas|nil
+---@overload fun(self: Entity, name: "RectTransform"): RectTransform|nil
+---@overload fun(self: Entity, name: "Image"): Image|nil
+---@overload fun(self: Entity, name: "RectMask"): RectMask|nil
+---@overload fun(self: Entity, name: "HorizontalLayoutGroup"): HorizontalLayoutGroup|nil
+---@overload fun(self: Entity, name: "VerticalLayoutGroup"): VerticalLayoutGroup|nil
+---@overload fun(self: Entity, name: "GridLayoutGroup"): GridLayoutGroup|nil
+---@overload fun(self: Entity, name: "LayoutElement"): LayoutElement|nil
 ---@overload fun(self: Entity, name: "TextRenderer"): TextRenderer|nil
 function Entity:GetComponent(name) end
 
@@ -856,6 +864,14 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener
 ---@overload fun(self: Entity, name: "Script"): Script
+---@overload fun(self: Entity, name: "Canvas"): Canvas
+---@overload fun(self: Entity, name: "RectTransform"): RectTransform
+---@overload fun(self: Entity, name: "Image"): Image
+---@overload fun(self: Entity, name: "RectMask"): RectMask
+---@overload fun(self: Entity, name: "HorizontalLayoutGroup"): HorizontalLayoutGroup
+---@overload fun(self: Entity, name: "VerticalLayoutGroup"): VerticalLayoutGroup
+---@overload fun(self: Entity, name: "GridLayoutGroup"): GridLayoutGroup
+---@overload fun(self: Entity, name: "LayoutElement"): LayoutElement
 ---@overload fun(self: Entity, name: "TextRenderer"): TextRenderer
 function Entity:AddComponent(name) end
 
@@ -1294,16 +1310,103 @@ local AudioListener = {}
 ---@field scripts any[] Scripts (Scripts). Read-only from scripts: use Entity:AddScript and behaviour:SetEnabled. (read-only)
 local Script = {}
 
----Draws text on screen or in the world.
+---The root of a screen-space UI, laid out at the screen's size and scaled from a reference resolution.
+---@class Canvas : Component
+---@field sortOrder integer Higher canvases draw on top and get the pointer first. Range [-32768, 32767].
+---@field scaleMode "ConstantPixelSize"|"ScaleWithScreenSize" ScaleWithScreenSize keeps the layout's proportions at every resolution.
+---@field referenceResolution Vec2 The screen size the layout was designed for, in pixels.
+---@field screenMatchMode "MatchWidthOrHeight"|"Expand"|"Shrink" Expand keeps the whole reference resolution visible; Shrink fills the screen with it.
+---@field matchWidthOrHeight number 0 follows the screen's width, 1 its height. Range [0, 1].
+---@field scaleFactor number ConstantPixelSize: screen pixels per canvas unit. Range [0.001, 1000].
+local Canvas = {}
+
+---Places a UI element in its parent's rect with anchors, a pivot, a position and a size.
+---@class RectTransform : Component
+---@field anchorMin Vec2 Fraction of the parent's rect for the top-left anchor: (0, 0) top-left, (1, 1) bottom-right.
+---@field anchorMax Vec2 Fraction of the parent's rect for the bottom-right anchor; different from Anchor Min, the element stretches.
+---@field pivot Vec2 The point of the element that is placed, rotated and scaled: (0, 0) top-left, (1, 1) bottom-right.
+---@field anchoredPosition Vec2 The pivot's offset from the anchors in canvas units, +x right, +y down.
+---@field sizeDelta Vec2 The size minus the anchors' size: the size itself when the anchors meet.
+---@field rotation number Degrees, clockwise, about the pivot.
+---@field scale Vec2 About the pivot; the layout ignores it.
+local RectTransform = {}
+
+---Draws a sprite, a texture or a solid colour in the element's rect.
+---@class Image : Component
+---@field sprite Asset|nil Empty: the texture, else a solid rectangle.
+---@field texture Asset|nil A whole texture, when there is no sprite.
+---@field color Color Color (Color).
+---@field type "Simple"|"Sliced"|"Filled" Sliced keeps the sprite's border at its size; Filled shows a part of the image.
+---@field preserveAspect boolean Simple and Filled: keep the image's proportions inside the rect.
+---@field fillCenter boolean Sliced: draw the middle part.
+---@field fillMethod "Horizontal"|"Vertical"|"Radial360" Fill Method (FillMethod).
+---@field fillOrigin "Left"|"Right"|"Top"|"Bottom" Horizontal: Left or Right. Vertical: Top or Bottom. Radial: the edge the fill starts from.
+---@field fillAmount number Fill Amount (FillAmount). Range [0, 1].
+---@field fillClockwise boolean Radial: the fill turns clockwise.
+---@field raycastTarget boolean Receives the pointer and blocks it from what is below.
+local Image = {}
+
+---Clips the element's children to its rect.
+---@class RectMask : Component
+---@field padding Vec4 Inset of the clip rect: left, top, right, bottom.
+local RectMask = {}
+
+---Places its children in a row.
+---@class HorizontalLayoutGroup : Component
+---@field padding Vec4 Space kept free inside the rect: left, top, right, bottom.
+---@field spacing number Space between children.
+---@field childAlignment "UpperLeft"|"UpperCenter"|"UpperRight"|"MiddleLeft"|"MiddleCenter"|"MiddleRight"|"LowerLeft"|"LowerCenter"|"LowerRight" Where the children sit when they do not fill the rect.
+---@field controlChildWidth boolean The group sets the children's widths (from their Layout Element sizes).
+---@field controlChildHeight boolean The group sets the children's heights (from their Layout Element sizes).
+---@field childForceExpandWidth boolean Free width is shared out among the children.
+---@field childForceExpandHeight boolean Free height is shared out among the children.
+---@field reverseArrangement boolean The last child comes first.
+local HorizontalLayoutGroup = {}
+
+---Places its children in a column.
+---@class VerticalLayoutGroup : Component
+---@field padding Vec4 Space kept free inside the rect: left, top, right, bottom.
+---@field spacing number Space between children.
+---@field childAlignment "UpperLeft"|"UpperCenter"|"UpperRight"|"MiddleLeft"|"MiddleCenter"|"MiddleRight"|"LowerLeft"|"LowerCenter"|"LowerRight" Where the children sit when they do not fill the rect.
+---@field controlChildWidth boolean The group sets the children's widths (from their Layout Element sizes).
+---@field controlChildHeight boolean The group sets the children's heights (from their Layout Element sizes).
+---@field childForceExpandWidth boolean Free width is shared out among the children.
+---@field childForceExpandHeight boolean Free height is shared out among the children.
+---@field reverseArrangement boolean The last child comes first.
+local VerticalLayoutGroup = {}
+
+---Places its children in a grid of equal cells.
+---@class GridLayoutGroup : Component
+---@field padding Vec4 Space kept free inside the rect: left, top, right, bottom.
+---@field cellSize Vec2 Cell Size (CellSize).
+---@field spacing Vec2 Spacing (Spacing).
+---@field startCorner "UpperLeft"|"UpperRight"|"LowerLeft"|"LowerRight" Start Corner (StartCorner).
+---@field startAxis "Horizontal"|"Vertical" Fill rows (Horizontal) or columns (Vertical) first.
+---@field childAlignment "UpperLeft"|"UpperCenter"|"UpperRight"|"MiddleLeft"|"MiddleCenter"|"MiddleRight"|"LowerLeft"|"LowerCenter"|"LowerRight" Child Alignment (ChildAlignment).
+---@field constraint "Flexible"|"FixedColumnCount"|"FixedRowCount" Flexible: as many columns as fit.
+---@field constraintCount integer Constraint Count (ConstraintCount). Range [1, 10000].
+local GridLayoutGroup = {}
+
+---Overrides the sizes a layout group gives this element.
+---@class LayoutElement : Component
+---@field ignoreLayout boolean The layout group leaves this element where its Rect Transform puts it.
+---@field minSize Vec2 Negative: unset (0).
+---@field preferredSize Vec2 Negative: unset (the element's own size).
+---@field flexibleSize Vec2 Share of the free space; negative: unset (0).
+local LayoutElement = {}
+
+---Draws text on screen, in the world or, with a Rect Transform, inside a UI element.
 ---@class TextRenderer : Component
 ---@field text string Text (Text).
 ---@field font Asset|nil Empty: the built-in Inter font.
----@field fontSize number Font Size (FontSize). Range [1, 1000].
+---@field fontSize number Pixels (screen text), canvas units (UI text) or 100 per world unit (world text). Range [1, 1000].
 ---@field color Color Color (Color).
----@field space "Screen"|"World" Space (Space).
----@field anchor "TopLeft"|"TopCenter"|"TopRight"|"MiddleLeft"|"Center"|"MiddleRight"|"BottomLeft"|"BottomCenter"|"BottomRight" Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity.
+---@field space "Screen"|"World" Ignored by UI text (an entity with a Rect Transform).
+---@field anchor "TopLeft"|"TopCenter"|"TopRight"|"MiddleLeft"|"Center"|"MiddleRight"|"BottomLeft"|"BottomCenter"|"BottomRight" Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity. Ignored by UI text.
 ---@field offset Vec2 Screen pixels added after anchoring, whatever the anchor: +x right, +y down (from BottomRight, (-20, -20) moves the text 20 px inward). Screen space only.
----@field alignment "Left"|"Center"|"Right" Aligns each line inside the text block, which is as wide as its longest line; it never moves the block (Anchor does).
+---@field alignment "Left"|"Center"|"Right" Aligns each line inside the text block (UI text: inside the rect); it never moves a screen text's block (Anchor does).
+---@field verticalAlignment "Top"|"Middle"|"Bottom" UI text: where the lines sit in the rect.
+---@field wrap boolean UI text: break lines at the rect's width.
 local TextRenderer = {}
 
 ---A script instance (self in the lifecycle callbacks): the class table returned by the script, with its Properties copied into fields.

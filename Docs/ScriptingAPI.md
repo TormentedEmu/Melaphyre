@@ -907,20 +907,131 @@ Lua behaviours attached to the entity.
 |--------|------|-------------------|-------------|
 | `scripts` | property (read-only) | `any[]` | Scripts (Scripts). Read-only from scripts: use Entity:AddScript and behaviour:SetEnabled. |
 
+### Canvas (component)
+
+The root of a screen-space UI, laid out at the screen's size and scaled from a reference resolution.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `sortOrder` | property | `integer` | Higher canvases draw on top and get the pointer first. Range [-32768, 32767]. |
+| `scaleMode` | property | `"ConstantPixelSize"\|"ScaleWithScreenSize"` | ScaleWithScreenSize keeps the layout's proportions at every resolution. |
+| `referenceResolution` | property | `Vec2` | The screen size the layout was designed for, in pixels. |
+| `screenMatchMode` | property | `"MatchWidthOrHeight"\|"Expand"\|"Shrink"` | Expand keeps the whole reference resolution visible; Shrink fills the screen with it. |
+| `matchWidthOrHeight` | property | `number` | 0 follows the screen's width, 1 its height. Range [0, 1]. |
+| `scaleFactor` | property | `number` | ConstantPixelSize: screen pixels per canvas unit. Range [0.001, 1000]. |
+
+### RectTransform (component)
+
+Places a UI element in its parent's rect with anchors, a pivot, a position and a size.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `anchorMin` | property | `Vec2` | Fraction of the parent's rect for the top-left anchor: (0, 0) top-left, (1, 1) bottom-right. |
+| `anchorMax` | property | `Vec2` | Fraction of the parent's rect for the bottom-right anchor; different from Anchor Min, the element stretches. |
+| `pivot` | property | `Vec2` | The point of the element that is placed, rotated and scaled: (0, 0) top-left, (1, 1) bottom-right. |
+| `anchoredPosition` | property | `Vec2` | The pivot's offset from the anchors in canvas units, +x right, +y down. |
+| `sizeDelta` | property | `Vec2` | The size minus the anchors' size: the size itself when the anchors meet. |
+| `rotation` | property | `number` | Degrees, clockwise, about the pivot. |
+| `scale` | property | `Vec2` | About the pivot; the layout ignores it. |
+
+### Image (component)
+
+Draws a sprite, a texture or a solid colour in the element's rect.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `sprite` | property | `Asset\|nil` | Empty: the texture, else a solid rectangle. |
+| `texture` | property | `Asset\|nil` | A whole texture, when there is no sprite. |
+| `color` | property | `Color` | Color (Color). |
+| `type` | property | `"Simple"\|"Sliced"\|"Filled"` | Sliced keeps the sprite's border at its size; Filled shows a part of the image. |
+| `preserveAspect` | property | `boolean` | Simple and Filled: keep the image's proportions inside the rect. |
+| `fillCenter` | property | `boolean` | Sliced: draw the middle part. |
+| `fillMethod` | property | `"Horizontal"\|"Vertical"\|"Radial360"` | Fill Method (FillMethod). |
+| `fillOrigin` | property | `"Left"\|"Right"\|"Top"\|"Bottom"` | Horizontal: Left or Right. Vertical: Top or Bottom. Radial: the edge the fill starts from. |
+| `fillAmount` | property | `number` | Fill Amount (FillAmount). Range [0, 1]. |
+| `fillClockwise` | property | `boolean` | Radial: the fill turns clockwise. |
+| `raycastTarget` | property | `boolean` | Receives the pointer and blocks it from what is below. |
+
+### RectMask (component)
+
+Clips the element's children to its rect.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `padding` | property | `Vec4` | Inset of the clip rect: left, top, right, bottom. |
+
+### HorizontalLayoutGroup (component)
+
+Places its children in a row.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `padding` | property | `Vec4` | Space kept free inside the rect: left, top, right, bottom. |
+| `spacing` | property | `number` | Space between children. |
+| `childAlignment` | property | `"UpperLeft"\|"UpperCenter"\|"UpperRight"\|"MiddleLeft"\|"MiddleCenter"\|"MiddleRight"\|"LowerLeft"\|"LowerCenter"\|"LowerRight"` | Where the children sit when they do not fill the rect. |
+| `controlChildWidth` | property | `boolean` | The group sets the children's widths (from their Layout Element sizes). |
+| `controlChildHeight` | property | `boolean` | The group sets the children's heights (from their Layout Element sizes). |
+| `childForceExpandWidth` | property | `boolean` | Free width is shared out among the children. |
+| `childForceExpandHeight` | property | `boolean` | Free height is shared out among the children. |
+| `reverseArrangement` | property | `boolean` | The last child comes first. |
+
+### VerticalLayoutGroup (component)
+
+Places its children in a column.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `padding` | property | `Vec4` | Space kept free inside the rect: left, top, right, bottom. |
+| `spacing` | property | `number` | Space between children. |
+| `childAlignment` | property | `"UpperLeft"\|"UpperCenter"\|"UpperRight"\|"MiddleLeft"\|"MiddleCenter"\|"MiddleRight"\|"LowerLeft"\|"LowerCenter"\|"LowerRight"` | Where the children sit when they do not fill the rect. |
+| `controlChildWidth` | property | `boolean` | The group sets the children's widths (from their Layout Element sizes). |
+| `controlChildHeight` | property | `boolean` | The group sets the children's heights (from their Layout Element sizes). |
+| `childForceExpandWidth` | property | `boolean` | Free width is shared out among the children. |
+| `childForceExpandHeight` | property | `boolean` | Free height is shared out among the children. |
+| `reverseArrangement` | property | `boolean` | The last child comes first. |
+
+### GridLayoutGroup (component)
+
+Places its children in a grid of equal cells.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `padding` | property | `Vec4` | Space kept free inside the rect: left, top, right, bottom. |
+| `cellSize` | property | `Vec2` | Cell Size (CellSize). |
+| `spacing` | property | `Vec2` | Spacing (Spacing). |
+| `startCorner` | property | `"UpperLeft"\|"UpperRight"\|"LowerLeft"\|"LowerRight"` | Start Corner (StartCorner). |
+| `startAxis` | property | `"Horizontal"\|"Vertical"` | Fill rows (Horizontal) or columns (Vertical) first. |
+| `childAlignment` | property | `"UpperLeft"\|"UpperCenter"\|"UpperRight"\|"MiddleLeft"\|"MiddleCenter"\|"MiddleRight"\|"LowerLeft"\|"LowerCenter"\|"LowerRight"` | Child Alignment (ChildAlignment). |
+| `constraint` | property | `"Flexible"\|"FixedColumnCount"\|"FixedRowCount"` | Flexible: as many columns as fit. |
+| `constraintCount` | property | `integer` | Constraint Count (ConstraintCount). Range [1, 10000]. |
+
+### LayoutElement (component)
+
+Overrides the sizes a layout group gives this element.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `ignoreLayout` | property | `boolean` | The layout group leaves this element where its Rect Transform puts it. |
+| `minSize` | property | `Vec2` | Negative: unset (0). |
+| `preferredSize` | property | `Vec2` | Negative: unset (the element's own size). |
+| `flexibleSize` | property | `Vec2` | Share of the free space; negative: unset (0). |
+
 ### TextRenderer (component)
 
-Draws text on screen or in the world.
+Draws text on screen, in the world or, with a Rect Transform, inside a UI element.
 
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `text` | property | `string` | Text (Text). |
 | `font` | property | `Asset\|nil` | Empty: the built-in Inter font. |
-| `fontSize` | property | `number` | Font Size (FontSize). Range [1, 1000]. |
+| `fontSize` | property | `number` | Pixels (screen text), canvas units (UI text) or 100 per world unit (world text). Range [1, 1000]. |
 | `color` | property | `Color` | Color (Color). |
-| `space` | property | `"Screen"\|"World"` | Space (Space). |
-| `anchor` | property | `"TopLeft"\|"TopCenter"\|"TopRight"\|"MiddleLeft"\|"Center"\|"MiddleRight"\|"BottomLeft"\|"BottomCenter"\|"BottomRight"` | Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity. |
+| `space` | property | `"Screen"\|"World"` | Ignored by UI text (an entity with a Rect Transform). |
+| `anchor` | property | `"TopLeft"\|"TopCenter"\|"TopRight"\|"MiddleLeft"\|"Center"\|"MiddleRight"\|"BottomLeft"\|"BottomCenter"\|"BottomRight"` | Screen space: the point of the screen and of the text block that meet (BottomRight puts the block's bottom-right corner on the screen's, before Offset). World space: the block's pivot at the entity. Ignored by UI text. |
 | `offset` | property | `Vec2` | Screen pixels added after anchoring, whatever the anchor: +x right, +y down (from BottomRight, (-20, -20) moves the text 20 px inward). Screen space only. |
-| `alignment` | property | `"Left"\|"Center"\|"Right"` | Aligns each line inside the text block, which is as wide as its longest line; it never moves the block (Anchor does). |
+| `alignment` | property | `"Left"\|"Center"\|"Right"` | Aligns each line inside the text block (UI text: inside the rect); it never moves a screen text's block (Anchor does). |
+| `verticalAlignment` | property | `"Top"\|"Middle"\|"Bottom"` | UI text: where the lines sit in the rect. |
+| `wrap` | property | `boolean` | UI text: break lines at the rect's width. |
 
 ### Behaviour (class)
 

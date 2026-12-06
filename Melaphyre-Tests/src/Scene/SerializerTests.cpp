@@ -7,6 +7,7 @@
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
 #include "Melaphyre/Scene/SceneSerializer.h"
+#include "Melaphyre/UI/UIComponents.h"
 
 #include <nlohmann/json.hpp>
 
@@ -75,6 +76,30 @@ namespace {
 		script.Properties.Set("target", Value::Entity(child.GetUUID()));
 		script.Properties.Set("name", Value::String("42"));
 		crate.AddComponent<ScriptComponent>().Scripts.push_back(script);
+
+		Entity canvas = scene->CreateEntity("Canvas");
+		auto& canvasComponent = canvas.AddComponent<CanvasComponent>();
+		canvasComponent.SortOrder = 3;
+		canvasComponent.ScreenMatchMode = CanvasScreenMatchMode::Expand;
+		canvas.AddComponent<RectTransformComponent>().Pivot = { 0.0f, 0.0f };
+		canvas.AddComponent<VerticalLayoutGroupComponent>().Spacing = 12.0f;
+		Entity panel = scene->CreateEntity("Panel", canvas);
+		auto& panelRect = panel.AddComponent<RectTransformComponent>();
+		panelRect.AnchorMax = { 1.0f, 0.25f };
+		panelRect.Rotation = 15.0f;
+		auto& image = panel.AddComponent<ImageComponent>();
+		image.Sprite = UUID(49);
+		image.Type = ImageType::Filled;
+		image.FillMethod = ImageFillMethod::Radial360;
+		image.FillAmount = 0.25f;
+		panel.AddComponent<RectMaskComponent>().Padding = { 1.0f, 2.0f, 3.0f, 4.0f };
+		panel.AddComponent<HorizontalLayoutGroupComponent>().ChildAlignment = UIAlignment::LowerRight;
+		panel.AddComponent<GridLayoutGroupComponent>().Constraint = GridConstraint::FixedRowCount;
+		panel.AddComponent<LayoutElementComponent>().FlexibleSize = { 1.0f, -1.0f };
+		auto& label = panel.AddComponent<TextRendererComponent>();
+		label.Text = "Panel";
+		label.VerticalAlignment = TextVerticalAlignment::Middle;
+		label.Wrap = false;
 
 		PrefabInstanceComponent& instance = child.AddComponent<PrefabInstanceComponent>();
 		instance.Prefab = UUID(88);

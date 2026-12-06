@@ -7,6 +7,7 @@
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Asset/Importers/AssetImporter.h"
+#include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
@@ -23,6 +24,7 @@
 #include <functional>
 #include <limits>
 #include <set>
+#include <vector>
 
 namespace Melaphyre::BuiltinCommands {
 
@@ -757,10 +759,10 @@ namespace Melaphyre::BuiltinCommands {
 			std::string bytes = context.GetString("content");
 			if (context.GetString("encoding") == "base64")
 			{
-				Result<std::string> decoded = Base64::Decode(bytes);
+				Result<std::vector<uint8_t>> decoded = Base64::Decode(bytes);
 				if (decoded.IsError())
 					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("content: {}", decoded.GetError())).WithData("field", "content");
-				bytes = std::move(*decoded);
+				bytes.assign(decoded->begin(), decoded->end());
 			}
 			context.TouchFile(*path);
 			if (std::optional<CommandError> written = WriteProjectFile(context, *path, bytes))

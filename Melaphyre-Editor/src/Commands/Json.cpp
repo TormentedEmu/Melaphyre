@@ -5,7 +5,6 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -67,23 +66,6 @@ namespace Melaphyre {
 				case Json::value_t::number_float: return json.get<double>();
 				default: return nullptr;
 			}
-		}
-
-		constexpr std::string_view Base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-		int Base64Value(char character)
-		{
-			if (character >= 'A' && character <= 'Z')
-				return character - 'A';
-			if (character >= 'a' && character <= 'z')
-				return character - 'a' + 26;
-			if (character >= '0' && character <= '9')
-				return character - '0' + 52;
-			if (character == '+')
-				return 62;
-			if (character == '/')
-				return 63;
-			return -1;
 		}
 
 	}
@@ -300,69 +282,6 @@ namespace Melaphyre {
 				escaped.push_back(character);
 		}
 		return escaped;
-	}
-
-	std::string Base64::Encode(std::string_view bytes)
-	{
-		std::string encoded;
-		encoded.reserve((bytes.size() + 2) / 3 * 4);
-		size_t i = 0;
-		for (; i + 3 <= bytes.size(); i += 3)
-		{
-			const uint32_t triple = (static_cast<uint8_t>(bytes[i]) << 16) | (static_cast<uint8_t>(bytes[i + 1]) << 8) | static_cast<uint8_t>(bytes[i + 2]);
-			encoded.push_back(Base64Alphabet[(triple >> 18) & 63]);
-			encoded.push_back(Base64Alphabet[(triple >> 12) & 63]);
-			encoded.push_back(Base64Alphabet[(triple >> 6) & 63]);
-			encoded.push_back(Base64Alphabet[triple & 63]);
-		}
-		const size_t remaining = bytes.size() - i;
-		if (remaining > 0)
-		{
-			uint32_t triple = static_cast<uint8_t>(bytes[i]) << 16;
-			if (remaining == 2)
-				triple |= static_cast<uint8_t>(bytes[i + 1]) << 8;
-			encoded.push_back(Base64Alphabet[(triple >> 18) & 63]);
-			encoded.push_back(Base64Alphabet[(triple >> 12) & 63]);
-			encoded.push_back(remaining == 2 ? Base64Alphabet[(triple >> 6) & 63] : '=');
-			encoded.push_back('=');
-		}
-		return encoded;
-	}
-
-	Result<std::string> Base64::Decode(std::string_view text)
-	{
-		if (text.size() % 4 != 0)
-			return Error("the base64 text has {} characters, not a multiple of 4", text.size());
-		std::string decoded;
-		decoded.reserve(text.size() / 4 * 3);
-		for (size_t i = 0; i < text.size(); i += 4)
-		{
-			const bool last = i + 4 == text.size();
-			std::array<int, 4> values{};
-			int padding = 0;
-			for (size_t j = 0; j < 4; j++)
-			{
-				const char character = text[i + j];
-				if (character == '=' && last && j >= 2)
-				{
-					padding++;
-					values[j] = 0;
-					continue;
-				}
-				if (padding > 0)
-					return Error("misplaced '=' padding at offset {}", i + j);
-				values[j] = Base64Value(character);
-				if (values[j] < 0)
-					return Error("invalid base64 character at offset {}", i + j);
-			}
-			const uint32_t triple = (static_cast<uint32_t>(values[0]) << 18) | (static_cast<uint32_t>(values[1]) << 12) | (static_cast<uint32_t>(values[2]) << 6) | static_cast<uint32_t>(values[3]);
-			decoded.push_back(static_cast<char>((triple >> 16) & 0xFF));
-			if (padding < 2)
-				decoded.push_back(static_cast<char>((triple >> 8) & 0xFF));
-			if (padding < 1)
-				decoded.push_back(static_cast<char>(triple & 0xFF));
-		}
-		return decoded;
 	}
 
 	size_t Suggestions::Distance(std::string_view left, std::string_view right)

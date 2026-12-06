@@ -3,6 +3,7 @@
 #include "Editor/EditorTestUtils.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 
 #include <algorithm>

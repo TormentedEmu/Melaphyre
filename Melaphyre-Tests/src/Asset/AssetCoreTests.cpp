@@ -7,7 +7,7 @@
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/AssetRegistry.h"
 #include "Melaphyre/Asset/ImportSettings.h"
-#include "Melaphyre/Asset/Importers/Base64.h"
+#include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Asset/Importers/ImageDecoding.h"
 
 #include <algorithm>

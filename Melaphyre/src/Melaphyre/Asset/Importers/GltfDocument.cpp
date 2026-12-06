@@ -2,7 +2,7 @@
 #include "GltfDocument.h"
 
 #include "Melaphyre/Asset/AssetPath.h"
-#include "Melaphyre/Asset/Importers/Base64.h"
+#include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Asset/Importers/GltfAccessors.h"
 #include "Melaphyre/Core/FileSystem.h"
 

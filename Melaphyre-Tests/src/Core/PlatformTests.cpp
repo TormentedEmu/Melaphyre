@@ -119,6 +119,20 @@ TEST_SUITE("Platform")
 		CHECK(Process::Run(std::filesystem::path("Z:/no/such/dir/tool"), {}).IsError());
 	}
 
+	TEST_CASE("Process: WaitForExit blocks until a spawned process ends")
+	{
+		const std::filesystem::path self = Tests::GetExecutablePath();
+		Result<ProcessID> quick = Process::Spawn(self, { std::string(Tests::ChildProcessFlag), "sleep", "0" });
+		REQUIRE(quick.IsOk());
+		CHECK(Process::WaitForExit(*quick, 60s));
+		// A child that sleeps two seconds is still running a millisecond from now; the long wait sees it end.
+		Result<ProcessID> slow = Process::Spawn(self, { std::string(Tests::ChildProcessFlag), "sleep", "2000" });
+		REQUIRE(slow.IsOk());
+		CHECK_FALSE(Process::WaitForExit(*slow, 1ms));
+		CHECK(Process::WaitForExit(*slow, 60s));
+		CHECK(Process::WaitForExit(0, 1ms));
+	}
+
 	TEST_CASE("Process: current process is alive, process 0 is not")
 	{
 		CHECK(Process::IsProcessAlive(Process::GetCurrentProcessID()));

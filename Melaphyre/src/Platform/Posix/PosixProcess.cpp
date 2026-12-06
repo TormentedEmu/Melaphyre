@@ -12,8 +12,11 @@
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <unistd.h>
+#include <unordered_map>
 
 extern char** environ;
 
@@ -378,6 +381,25 @@ namespace Melaphyre {
 		return result;
 	}
 
+	namespace {
+
+		// The processes Spawn() started and whether each has exited (WaitForExit). Never destroyed: the
+		// detached reaper threads may still use it while the program exits.
+		struct SpawnedProcesses
+		{
+			std::mutex Mutex;
+			std::condition_variable Exited;
+			std::unordered_map<pid_t, bool> HasExited;
+		};
+
+		SpawnedProcesses& GetSpawnedProcesses()
+		{
+			static SpawnedProcesses* processes = new SpawnedProcesses();
+			return *processes;
+		}
+
+	}
+
 	Result<ProcessID> Process::Spawn(const std::filesystem::path& executable, const std::vector<std::string>& arguments, const ProcessSpawnOptions& options)
 	{
 		Result<std::filesystem::path> resolved = ResolveExecutable(executable, arguments);
@@ -397,13 +419,24 @@ namespace Melaphyre {
 		if (spawned.IsError())
 			return Error(spawned.GetError());
 
-		// Reap the child when it exits so it never lingers as a zombie.
+		// Reap the child when it exits so it never lingers as a zombie, and wake WaitForExit.
 		const pid_t pid = *spawned;
+		{
+			SpawnedProcesses& processes = GetSpawnedProcesses();
+			std::lock_guard lock(processes.Mutex);
+			processes.HasExited[pid] = false;
+		}
 		std::thread([pid] {
 			int status = 0;
 			while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
 			{
 			}
+			SpawnedProcesses& processes = GetSpawnedProcesses();
+			{
+				std::lock_guard lock(processes.Mutex);
+				processes.HasExited[pid] = true;
+			}
+			processes.Exited.notify_all();
 		}).detach();
 		return static_cast<ProcessID>(pid);
 	}
@@ -415,6 +448,24 @@ namespace Melaphyre {
 		if (kill(static_cast<pid_t>(processID), 0) == 0)
 			return true;
 		return errno == EPERM; // exists, but belongs to another user
+	}
+
+	bool Process::WaitForExit(ProcessID processID, std::chrono::milliseconds timeout)
+	{
+		const pid_t pid = static_cast<pid_t>(processID);
+		SpawnedProcesses& processes = GetSpawnedProcesses();
+		std::unique_lock lock(processes.Mutex);
+		if (!processes.HasExited.contains(pid))
+			return !IsProcessAlive(processID);
+		// Another waiter may have seen it end and forgotten it: gone counts as exited.
+		const bool exited = processes.Exited.wait_for(lock, timeout, [&]() {
+			const auto it = processes.HasExited.find(pid);
+			return it == processes.HasExited.end() || it->second;
+		});
+		// Its ID may be reused once it is gone.
+		if (exited)
+			processes.HasExited.erase(pid);
+		return exited;
 	}
 
 	ProcessID Process::GetCurrentProcessID()

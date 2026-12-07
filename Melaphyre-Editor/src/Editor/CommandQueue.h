@@ -37,8 +37,10 @@ namespace Melaphyre {
 		void Enqueue(std::string name, Json params, CommandOptions options = {}, Completion completion = {}, FailureReport report = FailureReport::Queue);
 		// Runs every queued command in order (also ones enqueued by completions, up to
 		// MaxCommandsPerFlush; the rest is dropped and logged); returns how many ran. A Flush started
-		// from a completion returns 0 at once: the running one picks the new commands up.
-		size_t Flush(CommandRegistry& registry, NotificationCenter* notifications);
+		// from a completion returns 0 at once: the running one picks the new commands up. `nested` runs the
+		// new commands even then: the Lua debugger's stop loop, while a queued command is stopped in a script
+		// (the rest of the outer flush runs after it, once the game continues).
+		size_t Flush(CommandRegistry& registry, NotificationCenter* notifications, bool nested = false);
 		void Clear() { m_Pending.clear(); }
 
 		size_t GetPendingCount() const { return m_Pending.size(); }

@@ -1,5 +1,6 @@
 #include "EditorContext.h"
 
+#include "Editor/EditorDebugger.h"
 #include "Editor/HttpClient.h"
 
 #include "Melaphyre/Animation/AnimationPreview.h"
@@ -19,6 +20,7 @@
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scene/SceneSerializer.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
 #include "Melaphyre/UI/UISystem.h"
@@ -92,6 +94,7 @@ namespace Melaphyre {
 		UISystem::SetScreenSizeProvider(GetEditorUIScreenSize);
 		if (PluginManager::IsInitialized())
 			PluginManager::SetEditScene(m_EditScene);
+		m_Debugger = CreateScope<EditorDebugger>(*this);
 	}
 
 	EditorContext::~EditorContext()
@@ -109,6 +112,7 @@ namespace Melaphyre {
 			s_UIHostOwner = nullptr;
 		if (--s_LiveContexts == 0)
 			ScriptEngine::SetEditor(false);
+		m_Debugger.reset();
 	}
 
 	void EditorContext::ConnectScriptQuitHandler()
@@ -495,6 +499,19 @@ namespace Melaphyre {
 	{
 		if (!IsPlaying())
 			return CommandError::Make(ErrorCode::WrongPlayMode, "The editor is not in play mode").WithData("state", "edit");
+		if (IsGameCodeRunning())
+		{
+			// The scene cannot be destroyed under the scripts on the stack (stopped in the debugger, or run
+			// by a command): they end without running another line, and play stops once they have unwound.
+			if (!m_StopRequestedByDebugger)
+				MP_INFO("Stopping play mode once the stopped scripts have ended");
+			LuaDebugger::Get().RequestAbort();
+			m_StopRequestedByDebugger = true;
+			return std::nullopt;
+		}
+		if (m_StoppingPlay)
+			return std::nullopt;
+		m_StoppingPlay = true;
 
 		{
 			ScopedGameInput input(m_PlayInput.GetState());
@@ -511,7 +528,13 @@ namespace Melaphyre {
 		m_PlayUndo.Clear();
 		m_PlayInput.Reset();
 		m_StopRequestedByScript = false;
+		m_StopRequestedByDebugger = false;
+		m_StoppingPlay = false;
+		m_DebugRun.reset();
 		m_PendingSceneLoad.reset();
+		// The scripts the debugger ended are gone with their scene.
+		LuaDebugger::Get().EndAbort();
+		m_Debugger->OnPlayStopped();
 		RemovePlayHost();
 		m_Selection.Set(m_SelectionBeforePlay);
 		m_Selection.Prune(*m_EditScene);
@@ -535,17 +558,83 @@ namespace Melaphyre {
 			return;
 		SetPaused(true);
 		const float fixedTimestep = m_RuntimeScene->GetFixedTimestep();
+		const uint64_t stops = LuaDebugger::Get().GetStopCount();
 		for (uint32_t i = 0; i < frames && m_RuntimeScene; i++)
 		{
 			// A pending Scene.Load switches first, so the step runs in the new scene.
 			ApplyPendingSceneLoad();
 			m_RuntimeScene->Step(1);
 			RunPlayFrame(fixedTimestep);
+			// A stop in the Lua debugger ends a run of frames (whoever asked was answered at the stop).
+			if (LuaDebugger::Get().GetStopCount() != stops)
+				break;
 		}
+	}
+
+	bool EditorContext::IsGameCodeRunning() const
+	{
+		if (LuaDebugger::Get().IsStopped())
+			return true;
+		const ScriptSystem* scripts = m_RuntimeScene ? m_RuntimeScene->GetSystem<ScriptSystem>() : nullptr;
+		return scripts && scripts->IsRunningScripts();
+	}
+
+	DebugRunResult EditorContext::RunDebugFrames(const DebugRunRequest& request)
+	{
+		DebugRunResult result;
+		if (!m_RuntimeScene || m_PlayState != PlayState::Playing || IsGameCodeRunning())
+		{
+			result.PlayEnded = !IsPlaying();
+			return result;
+		}
+		const uint64_t stops = LuaDebugger::Get().GetStopCount();
+		const bool wasPaused = IsPaused();
+		const double start = GetPlayTime();
+		const uint64_t limit = request.Frames > 0 ? request.Frames : MaxDebugRunFrames;
+		while (result.Frames < limit && m_RuntimeScene && m_PlayState == PlayState::Playing)
+		{
+			if (request.Seconds > 0.0 && GetPlayTime() - start + 1e-9 >= request.Seconds)
+			{
+				result.Seconds = true;
+				break;
+			}
+			StepFrames(1);
+			result.Frames++;
+			if (LuaDebugger::Get().GetStopCount() != stops)
+			{
+				result.Stopped = true;
+				break;
+			}
+		}
+		if (request.Seconds > 0.0 && !result.Stopped && IsPlaying() && GetPlayTime() - start + 1e-9 >= request.Seconds)
+			result.Seconds = true;
+		// A game that was running keeps running (the run itself steps paused, fixed frames).
+		if (IsPlaying() && !wasPaused && !LuaDebugger::Get().IsStopped())
+			SetPaused(false);
+		result.PlayEnded = !IsPlaying();
+		return result;
+	}
+
+	void EditorContext::KeepAliveWhileStopped()
+	{
+		if (NetworkSystem* network = m_RuntimeScene ? NetworkSystem::Get(*m_RuntimeScene) : nullptr)
+			network->KeepAlive();
 	}
 
 	void EditorContext::Update(Timestep timestep)
 	{
+		// Play stopped while scripts were on the stack: they have unwound by now.
+		if (m_StopRequestedByDebugger && !IsGameCodeRunning())
+			HandleScriptStopRequest();
+		// Frames a waiting debug.* command asked for run first, back to back.
+		if (m_DebugRun && m_RuntimeScene && !IsGameCodeRunning())
+		{
+			const DebugRunRequest request = *m_DebugRun;
+			m_DebugRun.reset();
+			const DebugRunResult result = RunDebugFrames(request);
+			m_Debugger->OnDebugRunFinished(result);
+			return;
+		}
 		if (!m_RuntimeScene)
 		{
 			m_EditScene->OnUpdateEditor(timestep);
@@ -613,7 +702,18 @@ namespace Melaphyre {
 	bool EditorContext::HandleScriptStopRequest()
 	{
 		if (!IsPlaying())
+		{
+			m_StopRequestedByDebugger = false;
 			return false;
+		}
+		// Never under running scripts (a command run while the debugger is stopped): later, once they unwound.
+		if (IsGameCodeRunning())
+			return false;
+		if (m_StopRequestedByDebugger)
+		{
+			static_cast<void>(StopPlay());
+			return true;
+		}
 		if (!m_StopRequestedByScript)
 		{
 			ApplyPendingSceneLoad();

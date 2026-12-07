@@ -9,6 +9,8 @@
 #include <glm/glm.hpp>
 
 #include <chrono>
+#include <optional>
+#include <string>
 
 namespace Melaphyre {
 
@@ -52,6 +54,15 @@ namespace Melaphyre {
 		void CheckLifetime();
 		void WaitForNextFrame();
 		void CreateUI();
+		// The status bar's copy of the remote state (only when it changed).
+		void UpdateRemoteActivity();
+
+		// The Lua debugger's stop loop (Docs/Design/LuaDebugger.md §3): the game is frozen inside a
+		// script; the windowed editor keeps drawing (nested frames), every editor keeps serving commands.
+		void PumpWhileStopped();
+		void UpdateWhileStopped(Timestep timestep);
+		std::optional<std::string> GetStopBlocker() const;
+		void OnDebuggerResumed();
 	private:
 		EditorOptions m_Options;
 		Scope<EditorContext> m_Editor;
@@ -64,6 +75,8 @@ namespace Melaphyre {
 		bool m_ExecPending = false;
 		bool m_ShuttingDown = false;
 		bool m_CursorCaptured = false;
+		bool m_InUIFrame = false;     // inside OnImGuiRender: the game cannot stop there
+		bool m_NestedFrames = false;  // the stop loop runs nested application frames
 		// The remote state the UI last got (it is copied only when it changes).
 		uint64_t m_LastRemoteCommandCount = 0;
 		uint32_t m_LastRemoteConnections = 0;

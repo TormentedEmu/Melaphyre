@@ -70,6 +70,8 @@ namespace Melaphyre::Tests {
 			if (m_ExtraDraw)
 				m_ExtraDraw();
 			ImGui::Render();
+			// Like the editor layer: what the panels queued runs between frames.
+			m_UI->FlushCommands();
 			UpdateNullTextures();
 			REQUIRE(m_Context->DebugDrawIdConflictsCount == 0);
 		}

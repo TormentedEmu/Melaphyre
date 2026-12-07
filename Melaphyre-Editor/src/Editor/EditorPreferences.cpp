@@ -90,6 +90,10 @@ namespace Melaphyre {
 		out << YAML::Key << "RemoteControl" << YAML::Value << YAML::BeginMap;
 		out << YAML::Key << "ShowRemoteActivity" << YAML::Value << ShowRemoteActivity;
 		out << YAML::EndMap;
+		out << YAML::Key << "LuaDebugger" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << "AdapterEnabled" << YAML::Value << LuaDebugAdapterEnabled;
+		out << YAML::Key << "AdapterPort" << YAML::Value << LuaDebugAdapterPort;
+		out << YAML::EndMap;
 		out << YAML::EndMap;
 		return std::string(out.c_str()) + "\n";
 	}
@@ -177,6 +181,16 @@ namespace Melaphyre {
 				Read(network, "PolyHavenEnabled", preferences.PolyHavenEnabled, "Network", warnings);
 			if (const YAML::Node remote = root["RemoteControl"]; remote && remote.IsMap())
 				Read(remote, "ShowRemoteActivity", preferences.ShowRemoteActivity, "RemoteControl", warnings);
+			if (const YAML::Node debugger = root["LuaDebugger"]; debugger && debugger.IsMap())
+			{
+				Read(debugger, "AdapterEnabled", preferences.LuaDebugAdapterEnabled, "LuaDebugger", warnings);
+				int port = preferences.LuaDebugAdapterPort;
+				Read(debugger, "AdapterPort", port, "LuaDebugger", warnings);
+				if (port >= 1 && port <= 65535)
+					preferences.LuaDebugAdapterPort = static_cast<uint16_t>(port);
+				else if (warnings)
+					warnings->push_back(fmt::format("LuaDebugger.AdapterPort: {} is not a port (1-65535); the default is kept", port));
+			}
 		}
 		catch (const YAML::Exception& exception)
 		{

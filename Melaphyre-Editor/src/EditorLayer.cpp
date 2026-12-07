@@ -4,6 +4,7 @@
 #include "Commands/CommandRegistry.h"
 #include "Commands/PluginCommandMirror.h"
 #include "Editor/EditorContext.h"
+#include "Editor/EditorDebugger.h"
 #include "Remote/BatchFile.h"
 #include "Remote/EditorRemote.h"
 #include "UI/Theme.h"
@@ -20,6 +21,7 @@
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 
 #include <imgui.h>
 
@@ -46,6 +48,8 @@ namespace Melaphyre {
 		// A paused game with a network session answers its peers at least this often.
 		constexpr std::chrono::milliseconds NetworkKeepAliveInterval{ 50 };
 		constexpr std::chrono::milliseconds GuiPumpBudget{ 4 };
+		// A headless editor stopped in the debugger checks its servers this often.
+		constexpr std::chrono::milliseconds StoppedPollInterval{ 16 };
 
 	}
 
@@ -70,6 +74,12 @@ namespace Melaphyre {
 		if (PluginManager::IsInitialized())
 			m_PluginCommands = CreateScope<PluginCommandMirror>(*m_Registry, PluginManager::GetRegistry());
 		m_Remote = CreateScope<EditorRemote>(*m_Registry, *m_Editor);
+		// The game may stop in the Lua debugger inside any update: this layer keeps the editor going then.
+		EditorDebugger::StopLoop stopLoop;
+		stopLoop.Pump = [this] { PumpWhileStopped(); };
+		stopLoop.Blocker = [this] { return GetStopBlocker(); };
+		stopLoop.Resumed = [this] { OnDebuggerResumed(); };
+		m_Editor->GetDebugger().SetStopLoop(std::move(stopLoop));
 		// The view.* commands work wherever a GPU renders: the windowed editor and headless editors
 		// with a device.
 		if (Renderer::IsInitialized())
@@ -158,7 +168,10 @@ namespace Melaphyre {
 			m_ImGui->SetStyleProvider(nullptr);
 		m_ImGui = nullptr;
 		if (m_Editor)
+		{
 			m_Editor->SetViewportService(nullptr);
+			m_Editor->GetDebugger().SetStopLoop({});
+		}
 		m_Viewports.reset();
 		if (m_Remote)
 			m_Remote->Stop();
@@ -253,25 +266,19 @@ namespace Melaphyre {
 		// Plugin commands follow plugin loads and hot reloads before remote calls can name them.
 		if (m_PluginCommands)
 			m_PluginCommands->Sync();
+		// What the panels queued last frame runs first, outside the UI frame (a script it runs may stop
+		// in the Lua debugger while the UI keeps drawing).
 		if (m_UI)
+		{
+			m_UI->FlushCommands();
 			m_Remote->SetPaused(m_UI->IsRemotePaused());
+		}
 		m_Remote->Pump(headless ? std::chrono::milliseconds::max() : GuiPumpBudget);
+		m_Editor->GetDebugger().PumpAdapter();
 		m_Editor->Update(timestep);
 		if (m_UI)
 		{
-			// The status bar's copy changes only with the remote state (the UI times the pulse itself).
-			const uint64_t commands = m_Remote->GetCommandCount();
-			const uint32_t connections = static_cast<uint32_t>(m_Remote->GetServer().GetConnectionCount());
-			if (commands != m_LastRemoteCommandCount || connections != m_LastRemoteConnections)
-			{
-				m_LastRemoteCommandCount = commands;
-				m_LastRemoteConnections = connections;
-				RemoteActivity activity;
-				activity.Connections = connections;
-				activity.CommandCount = commands;
-				activity.RecentCommands.assign(m_Remote->GetRecentCommands().begin(), m_Remote->GetRecentCommands().end());
-				m_UI->SetRemoteActivity(std::move(activity));
-			}
+			UpdateRemoteActivity();
 			m_UI->OnUpdate(timestep);
 		}
 
@@ -283,6 +290,84 @@ namespace Melaphyre {
 		CheckLifetime();
 		if (headless && m_Remote->IsRunning() && !m_ShuttingDown)
 			WaitForNextFrame();
+	}
+
+	void EditorLayer::UpdateRemoteActivity()
+	{
+		// The status bar's copy changes only with the remote state (the UI times the pulse itself).
+		const uint64_t commands = m_Remote->GetCommandCount();
+		const uint32_t connections = static_cast<uint32_t>(m_Remote->GetServer().GetConnectionCount());
+		if (commands == m_LastRemoteCommandCount && connections == m_LastRemoteConnections)
+			return;
+		m_LastRemoteCommandCount = commands;
+		m_LastRemoteConnections = connections;
+		RemoteActivity activity;
+		activity.Connections = connections;
+		activity.CommandCount = commands;
+		activity.RecentCommands.assign(m_Remote->GetRecentCommands().begin(), m_Remote->GetRecentCommands().end());
+		m_UI->SetRemoteActivity(std::move(activity));
+	}
+
+	std::optional<std::string> EditorLayer::GetStopBlocker() const
+	{
+		if (m_ShuttingDown || !Application::Get().IsRunning())
+			return std::string("the editor is closing");
+		if (m_InUIFrame)
+			return std::string("the editor is drawing its windows");
+		if (!m_UI && !m_Remote->IsRunning() && !m_Editor->GetDebugger().HasAdapterClient())
+			return std::string("nothing could continue the game: no window, no remote control and no debug adapter client");
+		return std::nullopt;
+	}
+
+	void EditorLayer::PumpWhileStopped()
+	{
+		CheckLifetime();
+		if (const std::optional<QuitRequest>& quit = m_Editor->GetQuitRequest(); quit && !m_ShuttingDown)
+			Shutdown(EditorExitCode::Success, quit->WriteRecovery, "editor.quit");
+		if (m_ShuttingDown || !Application::Get().IsRunning())
+		{
+			// Closing (the window, editor.quit, a stop signal, the idle timeout): the stopped scripts end
+			// without running another line, then the editor closes as usual.
+			LuaDebugger::Get().RequestAbort();
+			return;
+		}
+		if (!m_UI)
+		{
+			m_Remote->Pump();
+			m_Editor->GetDebugger().PumpAdapter();
+			m_Editor->KeepAliveWhileStopped();
+			if (LuaDebugger::Get().IsStopped())
+				m_Remote->GetServer().WaitForWork(StoppedPollInterval);
+			return;
+		}
+		Application& application = Application::Get();
+		if (!m_NestedFrames)
+		{
+			application.BeginNestedFrames();
+			m_NestedFrames = true;
+		}
+		application.RunNestedFrame([this](Timestep timestep) { UpdateWhileStopped(timestep); });
+	}
+
+	void EditorLayer::UpdateWhileStopped(Timestep timestep)
+	{
+		// The editor's own work only: the game, the engine's layer (assets, plugins, audio pumping) and
+		// the main-thread queue wait until the game continues.
+		m_UI->FlushCommands();
+		m_Remote->SetPaused(m_UI->IsRemotePaused());
+		m_Remote->Pump(GuiPumpBudget);
+		m_Editor->GetDebugger().PumpAdapter();
+		m_Editor->KeepAliveWhileStopped();
+		UpdateRemoteActivity();
+		m_UI->OnUpdate(timestep);
+	}
+
+	void EditorLayer::OnDebuggerResumed()
+	{
+		if (!m_NestedFrames)
+			return;
+		m_NestedFrames = false;
+		Application::Get().FinishNestedFrames();
 	}
 
 	void EditorLayer::WaitForNextFrame()
@@ -300,6 +385,9 @@ namespace Melaphyre {
 		}
 		else if (m_Editor->HasNetworkSession())
 			timeout = NetworkKeepAliveInterval;
+		// A debug adapter client's messages do not wake the RPC server: answer them promptly anyway.
+		if (m_Editor->GetDebugger().HasAdapterClient())
+			timeout = std::min(timeout, StoppedPollInterval);
 		m_Remote->GetServer().WaitForWork(timeout);
 	}
 
@@ -308,7 +396,11 @@ namespace Melaphyre {
 		MP_PROFILE_FUNCTION();
 
 		if (m_UI && !m_ShuttingDown)
+		{
+			m_InUIFrame = true;
 			m_UI->Draw();
+			m_InUIFrame = false;
+		}
 	}
 
 	void EditorLayer::OnEvent(Event& event)

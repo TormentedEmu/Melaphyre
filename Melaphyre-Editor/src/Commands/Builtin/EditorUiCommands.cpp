@@ -67,7 +67,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Summary("Opens an editor panel (and focuses it unless focus is false). Windowed editor only.")
 			.Params(Schema::Object().Required("window", Schema::Enum(GetEditorWindowIds())).Property("focus", Schema::Boolean().Default(true)))
 			.Result(Schema::Object().Required("window", Schema::String()))
-			.Flags(CommandFlags::Idempotent)
+			.Flags(CommandFlags::Idempotent | CommandFlags::DebuggerSafe)
 			.Errors({ ErrorCode::ViewUnavailable })
 			.Example("Show the console", Json{ { "window", "Console" } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
@@ -84,7 +84,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Summary("Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3). Windowed editor only.")
 			.Params(Schema::Object().Required("name", Schema::String().MinLength(1).MaxLength(64)))
 			.Result(Schema::Object().Required("name", Schema::String()))
-			.Flags(CommandFlags::Idempotent)
+			.Flags(CommandFlags::Idempotent | CommandFlags::DebuggerSafe)
 			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::NotFound })
 			.Example("The default layout", Json{ { "name", "Default" } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {

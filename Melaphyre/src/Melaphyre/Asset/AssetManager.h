@@ -107,6 +107,16 @@ namespace Melaphyre {
 		// Applies finished background imports and waits for the rest, up to `timeout`; true when none is
 		// left. Applying sends the usual events (AssetEvent::Reloaded for re-imports).
 		bool WaitForImports(std::chrono::milliseconds timeout);
+		// While held, finished imports are not applied (they wait in the queue) and WaitForImports returns
+		// at once: the Lua debugger holds them while the game is stopped in the middle of a frame, because
+		// assets are only swapped between frames. Counted.
+		void HoldImports() { m_ImportHolds++; }
+		void ReleaseImports()
+		{
+			if (m_ImportHolds > 0)
+				m_ImportHolds--;
+		}
+		bool AreImportsHeld() const { return m_ImportHolds > 0; }
 
 		// While one exists, RequestAsset imports on the main thread and waits for imports in flight
 		// (exact renders: screenshots, thumbnails).
@@ -258,6 +268,7 @@ namespace Melaphyre {
 		std::map<uint64_t, PendingImport> m_PendingImports;
 		std::unordered_map<AssetHandle, uint64_t> m_ImportingHandles; // 0 = requested, not yet submitted
 		uint32_t m_SynchronousImports = 0;
+		uint32_t m_ImportHolds = 0;
 		uint64_t m_ImportsCompleted = 0;
 		uint64_t m_ImportsFailed = 0;
 		std::vector<std::pair<uint64_t, AssetEventCallback>> m_Listeners;

@@ -29,6 +29,7 @@ namespace Melaphyre {
 	class BuildPanel;
 	class CommandRegistry;
 	class ConsolePanel;
+	class DebuggerPanel;
 	class EditorContext;
 	class EditorPanel;
 	class EditorViewportService;
@@ -96,6 +97,10 @@ namespace Melaphyre {
 		void OnUpdate(float deltaTime);
 		// The whole UI, inside an ImGui frame.
 		void Draw();
+		// Runs the commands the panels queued while drawing (Docs/Design/Editor.md §5.3), outside the ImGui
+		// frame: at the start of the next update (and in the Lua debugger's stop loop), so game scripts a
+		// command runs can stop in the debugger while the UI keeps drawing.
+		void FlushCommands();
 		// Window events: game input routing while the Game view owns input, file drops.
 		void OnEvent(Event& event);
 		// The project changed (open, create, close): saves the previous project's layout and view state,
@@ -123,6 +128,8 @@ namespace Melaphyre {
 		// Applies what changed in GetPreferences() since `previous` (the style, the Scene camera's fly
 		// speed); the Preferences window calls it while an edit is in progress and saves when it ends.
 		void ApplyPreferences(const EditorPreferences& previous);
+		// Starts or stops the Lua debug adapter server as Preferences > Network says.
+		void ApplyDebugAdapterPreference();
 		ShortcutRegistry& GetShortcuts() { return m_Shortcuts; }
 		FileDialog& GetFileDialog() { return *m_FileDialog; }
 		ThumbnailCache* GetThumbnails() { return m_Thumbnails.get(); }
@@ -173,6 +180,9 @@ namespace Melaphyre {
 		// frame later), then it is dropped: a panel focused later must not start renaming.
 		void RequestRename();
 		bool ConsumeRenameRequest();
+		// Shows a script in the Debugger window at a line (double-click on a script or a console error).
+		void ShowInDebugger(std::string script, int line);
+		DebuggerPanel* GetDebugger() { return m_Debugger; }
 		// Opens a script in the external editor (Preferences > External Tools) at a line. Without a
 		// configured editor, or when it is not found (a hint names the fix), the script opens with the
 		// system's default program.
@@ -294,6 +304,7 @@ namespace Melaphyre {
 		int m_CascadeSlot = 0;
 		GameViewPanel* m_GameView = nullptr;
 		ConsolePanel* m_Console = nullptr;
+		DebuggerPanel* m_Debugger = nullptr;
 		ProjectBrowserPanel* m_Browser = nullptr;
 		BuildPanel* m_Build = nullptr;
 		Scope<ProjectLauncherPanel> m_Launcher;

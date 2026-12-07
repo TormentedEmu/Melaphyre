@@ -52,6 +52,11 @@ namespace Melaphyre {
 		// Remote control: the status bar pulses after remote commands and lists the last ones.
 		bool ShowRemoteActivity = true;
 
+		// Lua debugger: the Debug Adapter Protocol server for VS Code (127.0.0.1 only; off by default,
+		// because a client's evaluate runs any Lua in the game).
+		bool LuaDebugAdapterEnabled = false;
+		uint16_t LuaDebugAdapterPort = 4711;
+
 		// Moves a project to the front of the recent list (deduplicated, capped).
 		void AddRecentProject(const std::string& path);
 		void RemoveRecentProject(const std::string& path);

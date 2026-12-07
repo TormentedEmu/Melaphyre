@@ -2,8 +2,12 @@
 
 #include "Commands/CommandRegistry.h"
 #include "Editor/EditorContext.h"
+#include "Editor/EditorDebugger.h"
+
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Panels/BuildPanel.h"
 #include "Panels/ConsolePanel.h"
+#include "Panels/DebuggerPanel.h"
 #include "Panels/GameViewPanel.h"
 #include "Panels/HierarchyPanel.h"
 #include "Panels/InspectorPanel.h"
@@ -153,6 +157,9 @@ namespace Melaphyre {
 		m_Panels.push_back(CreateScope<PreferencesPanel>(*this));
 		m_Panels.push_back(CreateScope<UndoHistoryPanel>(*this));
 		m_Panels.push_back(CreateScope<ShortcutsPanel>(*this));
+		auto debugger = CreateScope<DebuggerPanel>(*this);
+		m_Debugger = debugger.get();
+		m_Panels.push_back(std::move(debugger));
 		m_Launcher = CreateScope<ProjectLauncherPanel>(*this);
 
 		auto resolve = [this](std::string_view id) -> std::string {
@@ -165,6 +172,8 @@ namespace Melaphyre {
 		GameViewPanel* gameView = m_GameView;
 		m_Editor.SetCursorListener([gameView](const CursorState& state) { gameView->OnCursorRequest(state); });
 		OnProjectChanged();
+		if (m_Preferences.LuaDebugAdapterEnabled)
+			ApplyDebugAdapterPreference();
 	}
 
 	EditorUI::~EditorUI()
@@ -229,6 +238,32 @@ namespace Melaphyre {
 			m_Host.RefreshStyle();
 		if (m_Viewports && m_Preferences.FlySpeed != previous.FlySpeed)
 			m_Viewports->GetCamera().SetFlySpeed(m_Preferences.FlySpeed);
+		if (m_Preferences.LuaDebugAdapterEnabled != previous.LuaDebugAdapterEnabled || m_Preferences.LuaDebugAdapterPort != previous.LuaDebugAdapterPort)
+			ApplyDebugAdapterPreference();
+	}
+
+	void EditorUI::ApplyDebugAdapterPreference()
+	{
+		EditorDebugger& debugger = m_Editor.GetDebugger();
+		if (!m_Preferences.LuaDebugAdapterEnabled)
+		{
+			debugger.StopAdapter();
+			return;
+		}
+		if (Result<uint16_t> started = debugger.StartAdapter(m_Preferences.LuaDebugAdapterPort); started.IsError())
+		{
+			NotificationSpecification notification;
+			notification.Severity = NotificationSeverity::Warning;
+			notification.Title = "The Lua debug adapter cannot start";
+			notification.Message = fmt::format("{}\nChoose another port in Preferences > Network.", started.GetError());
+			m_Editor.GetNotifications().Post(std::move(notification));
+		}
+	}
+
+	void EditorUI::ShowInDebugger(std::string script, int line)
+	{
+		if (m_Debugger)
+			m_Debugger->ShowScript(std::move(script), line);
 	}
 
 	void EditorUI::SetRemoteActivity(RemoteActivity activity)
@@ -809,6 +844,14 @@ namespace Melaphyre {
 		});
 		// The focused Hierarchy or Project panel renames (ConsumeRenameRequest).
 		add("Edit/Rename", "Rename", global, { ImGuiKey_F2 }, [this] { RequestRename(); });
+		// The Lua debugger (they also work over the Game view, like Play and Pause).
+		add("Debug/Continue", "Continue", global, { ImGuiKey_F5 }, [this] { m_Debugger->Continue(); }, false, true);
+		add("Debug/Pause", "Pause Scripts", global, { ImGuiKey_F6 }, [this] { m_Debugger->Pause(); }, false, true);
+		add("Debug/StepOver", "Step Over", global, { ImGuiKey_F10 }, [this] { m_Debugger->Step(LuaStepKind::Over); }, true, true);
+		add("Debug/StepInto", "Step Into", global, { ImGuiKey_F11 }, [this] { m_Debugger->Step(LuaStepKind::In); }, true, true);
+		add("Debug/StepOut", "Step Out", global, { ImGuiMod_Shift | ImGuiKey_F11 }, [this] { m_Debugger->Step(LuaStepKind::Out); }, true, true);
+		add("Debug/ToggleBreakpoint", "Toggle Breakpoint", global, { ImGuiKey_F9 }, [this] { m_Debugger->ToggleBreakpointAtSelection(); });
+		add("Window/Debugger", "Debugger", global, { ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G }, [this] { ShowWindow("Debugger"); });
 	}
 
 	// --- Frame ----------------------------------------------------------------------------------------
@@ -1083,17 +1126,23 @@ namespace Melaphyre {
 		m_FileDialog->Draw(m_Editor.HasProject() ? m_Editor.GetProjectDirectory() : std::filesystem::path());
 		DrawNotifications();
 
-		// UI edits run now that every panel has drawn (Docs/Design/Editor.md §5.3).
-		m_Queue.Flush(m_Commands, &m_Editor.GetNotifications());
-		for (const std::string& key : m_MergeKeysToClose)
-			m_Editor.GetUndo().CloseMergeSession(key);
-		m_MergeKeysToClose.clear();
 		// A rename request lasts this frame and the next: a panel focused later must not act on it.
 		if (m_RenameRequestFrame >= 0 && ImGui::GetFrameCount() - m_RenameRequestFrame >= 1)
 			m_RenameRequestFrame = -1;
 		// A quit whose prompt or Save As was cancelled, or whose save failed, is over.
 		if (m_QuitPending && !m_UnsavedPrompt && !m_UnsavedPromptOpen && !m_FileDialog->IsOpen() && m_Queue.IsEmpty())
 			m_QuitPending = false;
+	}
+
+	void EditorUI::FlushCommands()
+	{
+		// UI edits run now that every panel has drawn (Docs/Design/Editor.md §5.3), between frames. While
+		// the game is stopped in the debugger a queued command may be the one it stopped in: the commands
+		// queued since (Continue, Step) still run.
+		m_Queue.Flush(m_Commands, &m_Editor.GetNotifications(), LuaDebugger::Get().IsStopped());
+		for (const std::string& key : m_MergeKeysToClose)
+			m_Editor.GetUndo().CloseMergeSession(key);
+		m_MergeKeysToClose.clear();
 	}
 
 	void EditorUI::DrawCreateEntityMenu(UUID parent)
@@ -1345,7 +1394,7 @@ namespace Melaphyre {
 		{
 			if (ImGui::BeginMenu("General"))
 			{
-				for (const char* id : { "Scene", "Game", "Inspector", "Hierarchy", "Project", "Console", "UndoHistory" })
+				for (const char* id : { "Scene", "Game", "Inspector", "Hierarchy", "Project", "Console", "UndoHistory", "Debugger" })
 				{
 					EditorPanel* panel = FindPanel(id);
 					if (panel && ImGui::MenuItem(panel->GetTitle().c_str(), label(fmt::format("Window/{}", id)).c_str(), panel->IsOpen()))

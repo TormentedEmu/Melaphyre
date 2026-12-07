@@ -59,6 +59,7 @@ namespace Melaphyre {
 
 		LuaError = 1401,
 		LuaTimeout = 1402,
+		DebuggerStopped = 1403,
 
 		BuildFailed = 1501,
 		BuildVerificationFailed = 1502,

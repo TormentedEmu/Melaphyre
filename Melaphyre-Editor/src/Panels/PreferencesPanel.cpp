@@ -128,6 +128,16 @@ namespace Melaphyre {
 					ImGui::Checkbox("##polyhaven", &preferences.PolyHavenEnabled);
 					Widgets::PropertyLabel("Show Remote Activity", "The status bar's remote control icon pulses after remote commands and lists the last ones");
 					ImGui::Checkbox("##remote", &preferences.ShowRemoteActivity);
+					Widgets::PropertyLabel("Lua Debug Adapter", "Lets VS Code (or another Debug Adapter Protocol client) attach to the Lua debugger on 127.0.0.1. A client can run any Lua in the game: use it on your own machine only.");
+					ImGui::Checkbox("##dap", &preferences.LuaDebugAdapterEnabled);
+					Widgets::PropertyLabel("Debug Adapter Port", "The TCP port on 127.0.0.1 (applied when the edit ends)");
+					// Applied on release: every keystroke would restart the server.
+					int port = m_EditingAdapterPort ? m_PendingAdapterPort : static_cast<int>(preferences.LuaDebugAdapterPort);
+					ImGui::InputInt("##dapport", &port, 0, 0);
+					m_EditingAdapterPort = ImGui::IsItemActive();
+					m_PendingAdapterPort = port;
+					if (ImGui::IsItemDeactivatedAfterEdit())
+						preferences.LuaDebugAdapterPort = static_cast<uint16_t>(std::min(std::max(port, 1), 65535));
 					break;
 				}
 			}

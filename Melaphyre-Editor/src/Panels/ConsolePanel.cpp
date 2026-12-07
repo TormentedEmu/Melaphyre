@@ -199,8 +199,9 @@ namespace Melaphyre {
 		if (ImGui::Selectable("##entry", selected, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
 		{
 			m_SelectedSequence = entry.Sequence;
+			// A double-click shows the line in the Debugger (its link in the details opens the script editor).
 			if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && entry.Location)
-				GetUI().OpenScriptEditor(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), entry.Location->File), entry.Location->Line);
+				GetUI().ShowInDebugger(entry.Location->File, static_cast<int>(entry.Location->Line));
 		}
 		ImGui::PopStyleColor();
 		ImGui::SameLine(ImGui::GetStyle().ItemSpacing.x);

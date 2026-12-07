@@ -6,6 +6,8 @@
 #include "Melaphyre/Core/Base.h"
 
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,7 +29,10 @@ namespace Melaphyre {
 		// Switches the project, the scene or the play state (or quits): undo cannot span it, so it is
 		// refused inside an atomic editor.batch.
 		NonTransactional = BIT(6),
-		RequiresViewport = BIT(7)  // needs the viewport service (the scene renderer)
+		RequiresViewport = BIT(7), // needs the viewport service (the scene renderer)
+		// Runs while the game is stopped in the Lua debugger (Docs/Design/LuaDebugger.md §7.1): it never
+		// runs game scripts or changes the playing scene. Read-only commands may run anyway.
+		DebuggerSafe = BIT(8)
 	};
 
 	constexpr uint32_t operator|(CommandFlags left, CommandFlags right)
@@ -63,6 +68,26 @@ namespace Melaphyre {
 
 	std::string_view CommandSourceName(CommandSource source);
 
+	// The answer of a command that completes after its handler returned (the debug.* commands that wait
+	// for the game to stop, Docs/Design/LuaDebugger.md §7.2). A caller that can wait (the JSON-RPC
+	// server) offers a slot in CommandOptions; a handler that defers puts an answer there and returns at
+	// once (its return value is not sent); Complete() delivers the real answer later, on the main thread.
+	class CommandAnswer
+	{
+	public:
+		using Callback = std::function<void(const CommandResult& result)>;
+
+		// The first call wins; later ones are ignored.
+		void Complete(CommandResult result);
+		bool IsComplete() const { return m_Result.has_value(); }
+		const std::optional<CommandResult>& GetResult() const { return m_Result; }
+		// Called once with the answer (at once when it is already complete); null to stop listening.
+		void SetCallback(Callback callback);
+	private:
+		std::optional<CommandResult> m_Result;
+		Callback m_Callback;
+	};
+
 	struct CommandOptions
 	{
 		CommandSource Source = CommandSource::UI;
@@ -71,6 +96,8 @@ namespace Melaphyre {
 		std::string MergeKey;
 		// Replaces the command's title in the undo history.
 		std::string UndoName;
+		// Non-null: the caller can wait for a deferred answer (CommandAnswer).
+		Ref<CommandAnswer>* DeferredAnswer = nullptr;
 	};
 
 	struct CommandExample

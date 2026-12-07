@@ -1,5 +1,7 @@
 #include "Commands/Builtin/BuiltinCommands.h"
 
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
+
 #include "Melaphyre/Scene/Scene.h"
 
 #include <spdlog/fmt/fmt.h>
@@ -189,21 +191,25 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "play.stop", "Exit play mode")
 			.Summary("Stops playing and returns to the edit scene, exactly as it was before play.start.")
+			.Description("While the game is stopped in the Lua debugger the stopped scripts end first without running another line (no OnDisable or OnDestroy), and play stops as soon as they have unwound: the result says `stopping`.")
 			.Result(Definition("PlayState"))
-			.Flags(CommandFlags::NonTransactional)
+			.Flags(CommandFlags::NonTransactional | CommandFlags::DebuggerSafe)
 			.PlayMode(PlayModePolicy::PlayOnly)
 			.Errors({ ErrorCode::WrongPlayMode })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			if (std::optional<CommandError> stopped = context.GetEditor().StopPlay())
 				return *stopped;
-			return PlayStateResult(context);
+			Json result = PlayStateResult(context);
+			if (context.GetEditor().IsStopPlayPending())
+				result["stopping"] = true;
+			return result;
 		});
 
 		CommandBuilder(registry, "play.pause", "Pause or resume")
 			.Summary("Pauses (paused: true, default) or resumes play mode.")
 			.Params(Schema::Object().Property("paused", Schema::Boolean().Default(true)))
 			.Result(Definition("PlayState"))
-			.Flags(CommandFlags::NonTransactional | CommandFlags::Idempotent)
+			.Flags(CommandFlags::NonTransactional | CommandFlags::Idempotent | CommandFlags::DebuggerSafe)
 			.PlayMode(PlayModePolicy::PlayOnly)
 			.Errors({ ErrorCode::WrongPlayMode })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
@@ -301,11 +307,13 @@ namespace Melaphyre::BuiltinCommands {
 			Json value = nullptr;
 			bool satisfied = false;
 			uint64_t frames = 0;
+			const uint64_t stops = LuaDebugger::Get().GetStopCount();
 			while (frames < limit && editor.IsPlaying())
 			{
 				editor.StepFrames(1);
 				frames++;
-				if (!editor.IsPlaying())
+				// Stopped in the Lua debugger meanwhile: the wait ends (its caller was told at the stop).
+				if (!editor.IsPlaying() || LuaDebugger::Get().GetStopCount() != stops)
 					break;
 				if (params.contains("seconds") && editor.GetPlayTime() - startTime + 1e-9 >= context.GetNumber("seconds"))
 				{

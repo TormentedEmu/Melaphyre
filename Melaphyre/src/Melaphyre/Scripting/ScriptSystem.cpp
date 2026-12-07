@@ -839,6 +839,11 @@ namespace Melaphyre {
 		return fmt::format("{}:{} on entity '{}' ({})", className, what, entityName, instance->EntityID);
 	}
 
+	bool ScriptSystem::IsRunningScripts() const
+	{
+		return m_Context && m_Context->GetBudget().GetDepth() > 0;
+	}
+
 	std::optional<ScriptInstanceInfo> ScriptSystem::GetInstanceInfo(uint32_t instanceId) const
 	{
 		const Instance* instance = FindInstance(instanceId);

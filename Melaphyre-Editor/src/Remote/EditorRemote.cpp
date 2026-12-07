@@ -39,11 +39,23 @@ namespace Melaphyre {
 	EditorRemote::EditorRemote(CommandRegistry& registry, EditorContext& editor)
 		: m_Registry(registry), m_Editor(editor)
 	{
+		LuaDebugger::Get().AddListener(this);
 	}
 
 	EditorRemote::~EditorRemote()
 	{
+		LuaDebugger::Get().RemoveListener(this);
 		Stop();
+	}
+
+	void EditorRemote::OnDebugStopped(const LuaStopInfo& stop)
+	{
+		// The requests that ran the game into the stop are answered now; their own results are dropped.
+		m_Server.AnswerInFlight(CommandError::Make(ErrorCode::DebuggerStopped, fmt::format("The game stopped in the Lua debugger during this command: {}", stop.Description),
+			"Inspect it with debug.stackTrace, debug.variables and debug.evaluate, then continue with debug.continue (add \"wait\" to run until the next stop). The command ends early once the game continues.")
+				.WithData("stop", stop.Description)
+				.WithData("script", stop.Path)
+				.WithData("line", stop.Line));
 	}
 
 	Expected<FileLock> EditorRemote::LockProject(const std::filesystem::path& projectDirectory)
@@ -179,15 +191,16 @@ namespace Melaphyre {
 	{
 		if (!m_Server.IsRunning())
 			return;
-		CommandOptions options;
-		options.Source = CommandSource::Remote;
-		auto execute = [this, &options](const RpcRequest& request) -> CommandResult {
+		auto execute = [this](const RpcRequest& request, Ref<CommandAnswer>* deferred) -> CommandResult {
 			if (m_Paused && request.Method != "editor.info")
 				return CommandError::Make(ErrorCode::Busy, "Remote control is paused by the user", "Ask the person at the editor to resume remote control (status bar).").WithData("reason", "Remote control paused by the user");
 			m_RecentCommands.push_back(ShortenMethodName(request.Method));
 			while (m_RecentCommands.size() > MaxRecentCommands)
 				m_RecentCommands.pop_front();
 			m_CommandCount++;
+			CommandOptions options;
+			options.Source = CommandSource::Remote;
+			options.DeferredAnswer = deferred;
 			return m_Registry.Execute(request.Method, request.Params, options);
 		};
 		m_Server.Pump(execute, budget);

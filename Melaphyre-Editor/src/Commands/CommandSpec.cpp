@@ -27,6 +27,30 @@ namespace Melaphyre {
 		return "ui";
 	}
 
+	void CommandAnswer::Complete(CommandResult result)
+	{
+		if (m_Result)
+			return;
+		m_Result = std::move(result);
+		if (m_Callback)
+		{
+			const Callback callback = std::move(m_Callback);
+			m_Callback = nullptr;
+			callback(*m_Result);
+		}
+	}
+
+	void CommandAnswer::SetCallback(Callback callback)
+	{
+		m_Callback = std::move(callback);
+		if (m_Result && m_Callback)
+		{
+			const Callback ready = std::move(m_Callback);
+			m_Callback = nullptr;
+			ready(*m_Result);
+		}
+	}
+
 	std::string_view CommandSpec::GetFamily() const
 	{
 		const size_t dot = Name.find('.');
@@ -45,6 +69,7 @@ namespace Melaphyre {
 			{ CommandFlags::Network, "network" },
 			{ CommandFlags::NonTransactional, "nonTransactional" },
 			{ CommandFlags::RequiresViewport, "requiresViewport" },
+			{ CommandFlags::DebuggerSafe, "debuggerSafe" },
 		};
 		for (const auto& [flag, name] : table)
 		{

@@ -222,6 +222,9 @@ namespace Melaphyre {
 		std::optional<ScriptInstanceInfo> GetInstanceInfo(uint32_t instanceId) const;
 		// Whether the scene runs (OnRuntimeStart until OnRuntimeStop): its Lua state is debuggable.
 		bool IsRunning() const { return m_Running; }
+		// Script code is on the stack (an engine call into Lua has not returned): the scene must not be
+		// stopped or replaced now.
+		bool IsRunningScripts() const;
 	private:
 		struct Instance
 		{

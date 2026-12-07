@@ -9,6 +9,11 @@
 #include <lobject.h>
 #include <lstate.h>
 
+// The structures read below are Lua 5.4.9's. Upgrading Lua: check every field used in this file against
+// the new lstate.h, lobject.h and ldebug.h (Docs/Design/LuaDebugger.md §9, Melaphyre/vendor/README.md),
+// then update this version.
+static_assert(LUA_VERSION_RELEASE_NUM == 50409, "LuaInternals reads Lua 5.4.9's private structures: check them against this Lua version");
+
 #include <algorithm>
 #include <memory>
 #include <string>

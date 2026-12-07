@@ -324,7 +324,7 @@ namespace Melaphyre {
 		const std::string_view chunk = m_BreakpointChunks.empty() ? std::string_view() : LuaInternals::GetSource(debug);
 		const auto watched = chunk.empty() ? m_BreakpointChunks.end() : std::find_if(m_BreakpointChunks.begin(), m_BreakpointChunks.end(), [chunk](const WatchedChunk& candidate) { return candidate.Chunk == chunk; });
 		std::vector<uint32_t> candidates;
-		if (watched != m_BreakpointChunks.end())
+		if (watched != m_BreakpointChunks.end() && std::binary_search(watched->Lines.begin(), watched->Lines.end(), debug->currentline))
 		{
 			for (const BreakpointState& breakpoint : *watched->Breakpoints)
 			{
@@ -551,6 +551,8 @@ namespace Melaphyre {
 		step.Context = &context;
 		step.Thread = T;
 		// The innermost Lua frame of the thread (a stop in an error handler starts below it).
+		if (!lua_checkstack(T, 2))
+			return Error("the Lua stack is exhausted");
 		lua_Debug frame;
 		const int first = T == stop.Thread ? stop.BaseLevel : 0;
 		for (int level = first; lua_getstack(T, level, &frame); level++)
@@ -772,7 +774,7 @@ namespace Melaphyre {
 
 	// --- Breakpoints -------------------------------------------------------------------------------
 
-	Result<std::vector<LuaBreakpoint>> LuaDebugger::SetBreakpoints(std::string_view path, std::span<const LuaBreakpointRequest> requests)
+	Result<std::vector<LuaBreakpoint>> LuaDebugger::SetBreakpoints(std::string_view path, std::span<const LuaBreakpointRequest> requests, const ILuaDebugListener* origin)
 	{
 		Result<std::string> normalized = NormalizeScriptPath(path);
 		if (normalized.IsError())
@@ -820,8 +822,10 @@ namespace Melaphyre {
 				rule = Trim(rule);
 				uint64_t count = 0;
 				const auto [end, error] = std::from_chars(rule.data(), rule.data() + rule.size(), count);
-				if (rule.empty() || error != std::errc() || end != rule.data() + rule.size() || (state.Rule == HitRule::Multiple && count == 0))
-					return Error("breakpoints[{}].hitCondition '{}' is not valid (use N, ==N, >=N, >N or %N with a whole number N)", i, request.HitCondition);
+				// N, ==N and %N with N = 0 could never stop.
+				const bool never = count == 0 && (state.Rule == HitRule::Multiple || state.Rule == HitRule::Equal);
+				if (rule.empty() || error != std::errc() || end != rule.data() + rule.size() || never)
+					return Error("breakpoints[{}].hitCondition '{}' is not valid (use N, ==N, >=N, >N or %N with a whole number N; N, ==N and %N need 1 or more)", i, request.HitCondition);
 				state.RuleCount = count;
 			}
 			if (!state.Info.LogMessage.empty())
@@ -834,12 +838,35 @@ namespace Melaphyre {
 		}
 
 		const Result<std::vector<int>> lines = GetCodeLines(*normalized);
+		std::vector<BreakpointState> previous;
+		if (auto existing = m_Breakpoints.find(*normalized); existing != m_Breakpoints.end())
+			previous = existing->second;
+		std::vector<bool> kept(previous.size(), false);
 		std::vector<LuaBreakpoint> result;
+		std::vector<LuaBreakpoint> added;
 		for (BreakpointState& state : states)
 		{
-			state.Info.Id = m_NextBreakpointId++;
+			// Clients send a script's whole list when one of its breakpoints changes: one asked for again
+			// unchanged keeps its id and hit count (and so its %N progress).
+			size_t same = previous.size();
+			for (size_t j = 0; j < previous.size() && same == previous.size(); j++)
+			{
+				const LuaBreakpoint& before = previous[j].Info;
+				if (!kept[j] && before.RequestedLine == state.Info.RequestedLine && before.Condition == state.Info.Condition && before.HitCondition == state.Info.HitCondition && before.LogMessage == state.Info.LogMessage)
+					same = j;
+			}
+			if (same < previous.size())
+			{
+				kept[same] = true;
+				state.Info.Id = previous[same].Info.Id;
+				state.Info.Hits = previous[same].Info.Hits;
+			}
+			else
+				state.Info.Id = m_NextBreakpointId++;
 			Bind(state, lines);
 			result.push_back(state.Info);
+			if (same == previous.size())
+				added.push_back(state.Info);
 		}
 		if (states.empty())
 			m_Breakpoints.erase(*normalized);
@@ -847,6 +874,29 @@ namespace Melaphyre {
 			m_Breakpoints[*normalized] = std::move(states);
 		RebuildBreakpointChunks();
 		UpdateMasks();
+
+		// The other clients (a debug adapter's client while the editor changes breakpoints, and the other
+		// way round) hear what changed; the one that asked has the answer.
+		std::vector<LuaBreakpoint> removed;
+		for (size_t j = 0; j < previous.size(); j++)
+		{
+			if (!kept[j])
+				removed.push_back(previous[j].Info);
+		}
+		for (const LuaBreakpoint& breakpoint : removed)
+		{
+			Notify([&](ILuaDebugListener& listener) {
+				if (&listener != origin)
+					listener.OnBreakpointRemoved(breakpoint);
+			});
+		}
+		for (const LuaBreakpoint& breakpoint : added)
+		{
+			Notify([&](ILuaDebugListener& listener) {
+				if (&listener != origin)
+					listener.OnBreakpointAdded(breakpoint);
+			});
+		}
 		return result;
 	}
 
@@ -872,7 +922,17 @@ namespace Melaphyre {
 	{
 		m_BreakpointChunks.clear();
 		for (auto& [path, states] : m_Breakpoints)
-			m_BreakpointChunks.push_back(WatchedChunk{ "@" + path, path, &states });
+		{
+			WatchedChunk watched{ "@" + path, path, &states, {} };
+			for (const BreakpointState& state : states)
+			{
+				if (state.Info.Verified)
+					watched.Lines.push_back(state.Info.Line);
+			}
+			std::sort(watched.Lines.begin(), watched.Lines.end());
+			watched.Lines.erase(std::unique(watched.Lines.begin(), watched.Lines.end()), watched.Lines.end());
+			m_BreakpointChunks.push_back(std::move(watched));
+		}
 	}
 
 	Result<std::vector<int>> LuaDebugger::GetCodeLines(std::string_view path)
@@ -932,6 +992,9 @@ namespace Melaphyre {
 			if (before.Line != state.Info.Line || before.Verified != state.Info.Verified || before.Message != state.Info.Message)
 				changed.push_back(state.Info);
 		}
+		// The lines the line hook looks for moved with the bindings.
+		if (!changed.empty())
+			RebuildBreakpointChunks();
 		for (const LuaBreakpoint& breakpoint : changed)
 			Notify([&](ILuaDebugListener& listener) { listener.OnBreakpointChanged(breakpoint); });
 	}

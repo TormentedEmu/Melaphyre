@@ -160,7 +160,11 @@ namespace Melaphyre {
 		// Nothing caught the error: the debugger may stop here, where the stack is still intact.
 		if (LuaDebugger* debugger = context.GetDebugger())
 		{
+			// Code run during the stop (an evaluation's engine calls) reports its own errors through the
+			// same pending slot: this error's location and traceback are kept aside meanwhile.
+			ScriptError saved = pending;
 			debugger->OnUncaughtError(context, L, message);
+			context.GetPendingError() = std::move(saved);
 			// Play stopped while the game was stopped here: the call ends without another line running.
 			if (context.IsAborting())
 			{

@@ -38,6 +38,15 @@ namespace Melaphyre {
 			return std::string_view(source + 1);
 		}
 
+		// Room for the pushes of one inspection step. Lua guarantees free slots only on entry to a C
+		// function: after lua_call with LUA_MULTRET (an evaluation's results) none are left. Every
+		// function here that pushes reserves first; the error ends the inspection cleanly.
+		void ReserveStack(lua_State* L)
+		{
+			if (!lua_checkstack(L, LUA_MINSTACK))
+				ScriptRaise(L, "the Lua stack is exhausted");
+		}
+
 		bool IsNative(const lua_Debug& frame)
 		{
 			return (frame.what && std::string_view(frame.what) == "C") || SourcePathOf(frame.source).empty();
@@ -560,6 +569,13 @@ namespace Melaphyre {
 		return m_Stop->Threads[threadIndex].Thread == m_Stop->Thread ? m_Stop->BaseLevel : 0;
 	}
 
+	Result<void> LuaDebugger::CheckFrame(uint32_t frameId) const
+	{
+		if (Result<std::pair<size_t, int>> resolved = ResolveFrame(frameId); resolved.IsError())
+			return Error(resolved.GetError());
+		return {};
+	}
+
 	Result<std::pair<size_t, int>> LuaDebugger::ResolveFrame(uint32_t frameId) const
 	{
 		if (Result<void> stopped = RequireStop(); stopped.IsError())
@@ -730,6 +746,7 @@ namespace Melaphyre {
 	LuaVariable LuaDebugger::DescribeValue(lua_State* E, int index, std::string name, std::string evaluateName)
 	{
 		index = lua_absindex(E, index);
+		ReserveStack(E);
 		LuaVariable variable;
 		variable.Name = std::move(name);
 		variable.EvaluateName = std::move(evaluateName);
@@ -828,6 +845,7 @@ namespace Melaphyre {
 	void LuaDebugger::ListTable(lua_State* E, int tableIndex, const std::string& parentName, LuaVariableFilter filter, size_t start, size_t limit, std::vector<LuaVariable>& variables)
 	{
 		tableIndex = lua_absindex(E, tableIndex);
+		ReserveStack(E);
 		// The keys go into a scratch table (keys may be any value); C++ sorts their order.
 		lua_createtable(E, 64, 0);
 		const int keys = lua_gettop(E);
@@ -891,6 +909,7 @@ namespace Melaphyre {
 	void LuaDebugger::ListUserdata(lua_State* E, int index, const std::string& parentName, std::vector<LuaVariable>& variables)
 	{
 		index = lua_absindex(E, index);
+		ReserveStack(E);
 		bool listed = false;
 		// Component proxies iterate their fields (__pairs): the reflected values, current.
 		if (lua_getmetatable(E, index))
@@ -1175,6 +1194,7 @@ namespace Melaphyre {
 			varargs++;
 		}
 		lua_call(E, varargs, LUA_MULTRET);
+		ReserveStack(E);
 		// Results stay above `base`; the chunk and the access userdata are removed below them.
 		const int results = lua_gettop(E) - accessIndex;
 		lua_remove(E, accessIndex);

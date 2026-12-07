@@ -74,6 +74,8 @@ namespace Melaphyre {
 		void OnDebugContinued() override;
 		void OnDebugOutput(std::string_view text, std::string_view path, int line) override;
 		void OnBreakpointChanged(const LuaBreakpoint& breakpoint) override;
+		void OnBreakpointAdded(const LuaBreakpoint& breakpoint) override;
+		void OnBreakpointRemoved(const LuaBreakpoint& breakpoint) override;
 	private:
 		void HandleRequest(int64_t sequence, const std::string& command, const nlohmann::json& arguments);
 		void Respond(int64_t requestSequence, const std::string& command, const nlohmann::json& body);

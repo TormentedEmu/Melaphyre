@@ -16,6 +16,8 @@ namespace Melaphyre {
 
 		constexpr std::string_view FilterUncaught = "uncaught";
 		constexpr std::string_view FilterAll = "all";
+		// Like debug.setBreakpoints: the line hook and each condition's evaluation scale with it.
+		constexpr size_t MaxBreakpointsPerScript = 1000;
 
 		std::string Lowercase(std::string_view text)
 		{
@@ -296,6 +298,8 @@ namespace Melaphyre {
 			{
 				if (!list->is_array())
 					return fail("setBreakpoints: arguments.breakpoints must be an array");
+				if (list->size() > MaxBreakpointsPerScript)
+					return fail(fmt::format("setBreakpoints: arguments.breakpoints has {} items; a script takes at most {}", list->size(), MaxBreakpointsPerScript));
 				for (size_t i = 0; i < list->size(); i++)
 				{
 					const Json& item = (*list)[i];
@@ -323,7 +327,7 @@ namespace Melaphyre {
 					breakpoints.push_back({ { "verified", false }, { "line", request.Line }, { "message", fmt::format("{} is not a script of this project (no Assets folder in its path)", clientPath) } });
 				return Respond(sequence, command, { { "breakpoints", breakpoints } });
 			}
-			Result<std::vector<LuaBreakpoint>> set = debugger.SetBreakpoints(*script, requests);
+			Result<std::vector<LuaBreakpoint>> set = debugger.SetBreakpoints(*script, requests, this);
 			if (set.IsError())
 				return fail(fmt::format("setBreakpoints: {}", set.GetError()));
 			for (const LuaBreakpoint& breakpoint : *set)
@@ -561,6 +565,17 @@ namespace Melaphyre {
 	void DebugAdapter::OnBreakpointChanged(const LuaBreakpoint& breakpoint)
 	{
 		SendEvent("breakpoint", { { "reason", "changed" }, { "breakpoint", MakeBreakpoint(breakpoint) } });
+	}
+
+	void DebugAdapter::OnBreakpointAdded(const LuaBreakpoint& breakpoint)
+	{
+		// Set in the editor (its gutter, debug.setBreakpoints): the client shows it too.
+		SendEvent("breakpoint", { { "reason", "new" }, { "breakpoint", MakeBreakpoint(breakpoint) } });
+	}
+
+	void DebugAdapter::OnBreakpointRemoved(const LuaBreakpoint& breakpoint)
+	{
+		SendEvent("breakpoint", { { "reason", "removed" }, { "breakpoint", { { "id", breakpoint.Id }, { "verified", false } } } });
 	}
 
 	void DebugAdapter::SendTerminated(std::optional<int> exitCode)

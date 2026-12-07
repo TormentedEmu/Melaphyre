@@ -163,8 +163,9 @@ namespace Melaphyre {
 			lua_pushcfunction(L, &CaughtErrorHandler);
 			lua_pushboolean(L, 1);
 			lua_rotate(L, 1, 2); // handler, true, function, arguments...
-			const int status = lua_pcallk(L, count - 1, LUA_MULTRET, 1, 2, &FinishProtectedCall);
-			return FinishProtectedCall(L, status, 2);
+			// The answer is `true` and the results: everything above the handler (extra 1).
+			const int status = lua_pcallk(L, count - 1, LUA_MULTRET, 1, 1, &FinishProtectedCall);
+			return FinishProtectedCall(L, status, 1);
 		}
 
 		int Xpcall(lua_State* L)
@@ -180,6 +181,7 @@ namespace Melaphyre {
 			lua_pushboolean(L, 1);
 			lua_pushvalue(L, 1);
 			lua_rotate(L, 3, 2); // function, handler, true, function, arguments...
+			// The answer is `true` and the results: everything above the function and the handler (extra 2).
 			const int status = lua_pcallk(L, count - 2, LUA_MULTRET, 2, 2, &FinishProtectedCall);
 			return FinishProtectedCall(L, status, 2);
 		}

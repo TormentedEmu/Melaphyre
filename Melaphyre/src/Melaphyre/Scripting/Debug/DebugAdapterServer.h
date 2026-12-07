@@ -55,6 +55,8 @@ namespace Melaphyre {
 		void Wake();
 
 		bool HasClient() const { return m_Adapter != nullptr; }
+		// The last connection or message handled (main thread); the server's start before any.
+		std::chrono::steady_clock::time_point GetLastActivity() const { return m_LastActivity; }
 		// The client sent configurationDone (its breakpoints are set): --lua-debug-wait starts the game.
 		bool IsClientConfigured() const { return m_Adapter && m_Adapter->IsConfigured(); }
 		// The debuggee ends: the client hears "terminated" (and "exited" with the code).
@@ -97,6 +99,7 @@ namespace Melaphyre {
 		std::unique_ptr<DebugAdapter> m_Adapter;
 		DebugAdapterFraming m_Framing;
 		uint32_t m_PumpDepth = 0;
+		std::chrono::steady_clock::time_point m_LastActivity = std::chrono::steady_clock::now();
 	};
 
 }

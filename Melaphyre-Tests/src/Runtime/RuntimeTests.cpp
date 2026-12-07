@@ -655,7 +655,8 @@ return Paced
 		const std::filesystem::path runtime = GetRuntimeExecutable();
 		const std::vector<std::string> arguments = { "--project", project.GetDirectoryText(), "--no-graphics", "--frame-rate", "60", "--frames", "36000", "--lua-debug-port", std::to_string(port), "--lua-debug-wait" };
 		Result<ProcessResult> game = Error("not run");
-		std::thread gameThread([&]() { game = Process::Run(runtime, arguments, runtime.parent_path(), std::chrono::seconds(300)); });
+		// Bounded: a game nobody attaches to waits under --lua-debug-wait until this ends it.
+		std::thread gameThread([&]() { game = Process::Run(runtime, arguments, runtime.parent_path(), std::chrono::seconds(180)); });
 		std::optional<TcpStream> client;
 		// However the test leaves (a failed REQUIRE throws), the game's thread is joined, and a connected
 		// client first tells the game to end.
@@ -676,12 +677,17 @@ return Paced
 			}
 		} guard{ gameThread, client };
 
-		// The game starts in its own time: try to connect until it listens (bounded).
-		for (int attempt = 0; attempt < 600 && !client; attempt++)
+		// The game starts in its own time: try to connect until it listens, for at most a minute. A refused
+		// loopback connection fails at once on POSIX (on Windows it waits out its timeout), so the attempts
+		// are paced by the clock, not counted.
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+		while (!client && std::chrono::steady_clock::now() < deadline)
 		{
 			Result<TcpStream> connected = TcpStream::Connect(port, std::chrono::milliseconds(100));
 			if (connected)
 				client = std::move(*connected);
+			else
+				std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		}
 		if (!client)
 		{

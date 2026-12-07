@@ -34,9 +34,13 @@ namespace {
 
 		void OnDebugOutput(std::string_view text, [[maybe_unused]] std::string_view path, [[maybe_unused]] int line) override { Messages.emplace_back(text); }
 		void OnBreakpointChanged(const LuaBreakpoint& breakpoint) override { Changed.push_back(breakpoint); }
+		void OnBreakpointAdded(const LuaBreakpoint& breakpoint) override { Added.push_back(breakpoint); }
+		void OnBreakpointRemoved(const LuaBreakpoint& breakpoint) override { Removed.push_back(breakpoint); }
 
 		std::vector<std::string> Messages;
 		std::vector<LuaBreakpoint> Changed;
+		std::vector<LuaBreakpoint> Added;
+		std::vector<LuaBreakpoint> Removed;
 	};
 
 	std::vector<LuaBreakpoint> SetLines(std::string_view path, std::initializer_list<int> lines)
@@ -189,6 +193,17 @@ TEST_CASE("LuaDebugger: breakpoints move to the next line with code or are unver
 	refused = LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Stepper.lua", std::span(&bad, 1));
 	REQUIRE(refused.IsError());
 	CHECK(refused.GetError().find("breakpoints[0].hitCondition") != std::string::npos);
+	// Counts that could never stop are refused like %0; >=0 and >0 are fine.
+	for (const char* never : { "0", "==0", "%0" })
+	{
+		bad.HitCondition = never;
+		CHECK(LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Stepper.lua", std::span(&bad, 1)).IsError());
+	}
+	for (const char* fine : { ">=0", ">0", "1", "==1" })
+	{
+		bad.HitCondition = fine;
+		CHECK(LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Stepper.lua", std::span(&bad, 1)).IsOk());
+	}
 	bad.HitCondition.clear();
 	bad.LogMessage = "value {x";
 	refused = LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Stepper.lua", std::span(&bad, 1));
@@ -734,11 +749,16 @@ return Errors
 
 	SUBCASE("uncaught only")
 	{
+		fixture.AddScript("Broken", "local Broken = {}\nfunction Broken:OnCreate()\n\terror('broken create')\nend\nreturn Broken\n");
 		LuaDebugger::Get().SetExceptionFilters(LuaExceptionFilters{ true, false });
 		std::string valueAtStop;
 		host.SetHandler([&](LuaDebugger& debugger, const LuaStopInfo& stop) {
 			if (stop.Line == 11)
+			{
 				valueAtStop = Evaluate(debugger, "tostring(value)");
+				// Script code the evaluation runs fails with its own error, which must not replace this one.
+				static_cast<void>(debugger.Evaluate("self.entity:AddScript('Assets/Scripts/Broken.lua')"));
+			}
 			static_cast<void>(debugger.Continue());
 		});
 		ScriptLogCapture log;
@@ -749,8 +769,9 @@ return Errors
 		CHECK(stop.Line == 11);
 		CHECK(stop.ExceptionText.find("attempt to index a nil value") != std::string::npos);
 		CHECK(valueAtStop == "\"nil\"");
-		// The error then faults the behaviour as usual (its coroutine stops with it).
-		CHECK(log.Contains({ "Errors:OnStart", "attempt to index a nil value" }));
+		// The error then faults the behaviour as usual (its coroutine stops with it), with its traceback.
+		CHECK(log.Contains({ "Errors:OnStart", "attempt to index a nil value", "stack traceback" }));
+		CHECK(log.Contains({ "Broken:OnCreate", "broken create" }));
 	}
 
 	SUBCASE("all errors: caught ones at the throw point (pcall still returns false), then uncaught ones")
@@ -1055,6 +1076,147 @@ TEST_CASE("LuaDebugger: code lines of a script")
 	REQUIRE(gaps.IsOk());
 	CHECK(*gaps == std::vector<int>{ 1, 4 });
 	CHECK(LuaInternals::CollectCodeLines("local = 1", "Bad.lua").IsError());
+}
+
+TEST_CASE("LuaDebugger: pcall and xpcall answer like Lua's own, breaking on caught errors or not")
+{
+	ScriptingFixture fixture;
+	TestDebugHost host;
+	fixture.Start();
+	// Each record: how many values the call returned, then the values. The expected text is what Lua's
+	// own pcall and xpcall (lbaselib.c) return, also across a yield inside the protected call.
+	constexpr std::string_view Probe = R"lua(
+local results = {}
+local function record(...)
+	local parts = { tostring(select('#', ...)) }
+	for i = 1, select('#', ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+	results[#results + 1] = table.concat(parts, ',')
+end
+local function handler(m) return 'handled ' .. tostring(m) end
+record(pcall(function() end))
+record(pcall(function() return 'a' end))
+record(pcall(function() return 'a', 'b', 'c' end))
+record(pcall(function(x, y) return y, x end, 1, 2))
+record(pcall(error, 'boom'))
+record(xpcall(function() end, handler))
+record(xpcall(function() return 'x', 'y' end, handler))
+record(xpcall(error, handler, 'boom'))
+local waiting = coroutine.wrap(function()
+	record(pcall(function() coroutine.yield(); return 'after', 'yield' end))
+	record(xpcall(function() coroutine.yield(); return 'x' end, handler))
+	record(pcall(function() coroutine.yield() end))
+end)
+waiting()
+waiting()
+waiting()
+waiting()
+return table.concat(results, ';')
+)lua";
+	const std::string expected = "1,true;2,true,a;4,true,a,b,c;3,true,2,1;2,false,boom;1,true;3,true,x,y;2,false,handled boom;3,true,after,yield;2,true,x;1,true";
+	host.SetHandler([](LuaDebugger& debugger, const LuaStopInfo&) { static_cast<void>(debugger.Continue()); });
+	LuaDebugger::Get().SetExceptionFilters(LuaExceptionFilters{ false, false });
+	CHECK(fixture.Run(Probe) == expected);
+	CHECK(host.GetStops().empty());
+	LuaDebugger::Get().SetExceptionFilters(LuaExceptionFilters{ false, true });
+	CHECK(fixture.Run(Probe) == expected);
+	// With the filter on, the two caught errors stopped where they were raised.
+	CHECK(host.GetStops().size() == 2);
+}
+
+TEST_CASE("LuaDebugger: evaluation results of any number and size are described")
+{
+	ScriptingFixture fixture;
+	TestDebugHost host;
+	fixture.AddScript("Holder", R"lua(local Holder = {}
+function Holder:OnStart()
+	local list = {}
+	for i = 1, 300 do list[i] = i end
+	self.list = list
+end
+return Holder
+)lua");
+	fixture.CreateEntityWithScripts("Holder", { fixture.GetAssets().FindScript("Assets/Scripts/Holder.lua").value_or(0) });
+	SetLines("Assets/Scripts/Holder.lua", { 5 });
+	std::vector<std::string> errors;
+	uint32_t many = 0;
+	std::string manyValue;
+	uint32_t unpacked = 0;
+	size_t listed = 0;
+	host.SetHandler([&](LuaDebugger& debugger, const LuaStopInfo&) {
+		// lua_call leaves no free stack slot above many results: describing them must make room first.
+		if (Result<LuaEvaluation> result = debugger.Evaluate("1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, { speed = 5 }"))
+		{
+			many = result->ResultCount;
+			manyValue = result->Value;
+		}
+		else
+			errors.push_back(result.GetError());
+		if (Result<LuaEvaluation> result = debugger.Evaluate("table.unpack(list)"))
+			unpacked = result->ResultCount;
+		else
+			errors.push_back(result.GetError());
+		if (Result<LuaEvaluation> result = debugger.Evaluate("list"))
+		{
+			if (Result<std::vector<LuaVariable>> children = debugger.GetVariables(result->VariablesReference, LuaVariableFilter::All, 0, 1000))
+				listed = children->size();
+		}
+		static_cast<void>(debugger.Continue());
+	});
+	fixture.Step(1);
+	CHECK(errors.empty());
+	CHECK(many == 18);
+	CHECK(manyValue.find("speed = 5") != std::string::npos);
+	CHECK(unpacked == 300);
+	CHECK(listed == 300);
+}
+
+TEST_CASE("LuaDebugger: a script's breakpoints set again keep their ids and hits, and other clients hear of changes")
+{
+	ScriptingFixture fixture;
+	TestDebugHost host;
+	OutputRecorder other;
+	fixture.AddScript("Ticker", R"lua(local Ticker = {}
+function Ticker:OnUpdate(dt)
+	self.a = (self.a or 0) + 1
+	self.b = (self.b or 0) + 1
+	self.c = (self.c or 0) + 1
+end
+return Ticker
+)lua");
+	fixture.CreateEntityWithScripts("Ticker", { fixture.GetAssets().FindScript("Assets/Scripts/Ticker.lua").value_or(0) });
+	host.SetHandler([](LuaDebugger& debugger, const LuaStopInfo&) { static_cast<void>(debugger.Continue()); });
+	const std::vector<LuaBreakpoint> first = SetLines("Assets/Scripts/Ticker.lua", { 3, 4 });
+	REQUIRE(first.size() == 2);
+	fixture.Step(2);
+	CHECK(host.GetStops().size() == 4);
+	other.Added.clear();
+	other.Removed.clear();
+
+	// A client sends the script's whole list: line 3 unchanged, line 4 dropped, line 5 new.
+	const std::vector<LuaBreakpointRequest> again = { LuaBreakpointRequest{ 3 }, LuaBreakpointRequest{ 5 } };
+	Result<std::vector<LuaBreakpoint>> second = LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Ticker.lua", again);
+	REQUIRE(second.IsOk());
+	REQUIRE(second->size() == 2);
+	CHECK((*second)[0].Id == first[0].Id);
+	CHECK((*second)[0].Hits == 2);
+	CHECK((*second)[1].Id != first[1].Id);
+	CHECK((*second)[1].Hits == 0);
+	REQUIRE(other.Added.size() == 1);
+	CHECK(other.Added[0].Line == 5);
+	REQUIRE(other.Removed.size() == 1);
+	CHECK(other.Removed[0].Id == first[1].Id);
+
+	// The client that set them hears nothing (it has the answer); a changed condition is a new breakpoint.
+	other.Added.clear();
+	other.Removed.clear();
+	std::vector<LuaBreakpointRequest> own = again;
+	own[1].Condition = "self.c > 1";
+	Result<std::vector<LuaBreakpoint>> third = LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Ticker.lua", own, &other);
+	REQUIRE(third.IsOk());
+	CHECK((*third)[0].Id == first[0].Id);
+	CHECK((*third)[1].Id != (*second)[1].Id);
+	CHECK(other.Added.empty());
+	CHECK(other.Removed.empty());
 }
 
 // Not part of the test run (it measures time and checks nothing): Melaphyre-Tests --no-skip

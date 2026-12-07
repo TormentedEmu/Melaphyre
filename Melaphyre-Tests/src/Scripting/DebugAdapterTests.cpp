@@ -294,6 +294,7 @@ TEST_CASE("DebugAdapter: a session over loopback TCP")
 	DebugAdapterServerSpecification specification;
 	REQUIRE(server.Start(specification).IsOk());
 	REQUIRE(server.GetPort() != 0);
+	const std::chrono::steady_clock::time_point started = server.GetLastActivity();
 
 	Result<TcpStream> connected = TcpStream::Connect(server.GetPort(), std::chrono::milliseconds(2000));
 	REQUIRE(connected.IsOk());
@@ -320,6 +321,9 @@ TEST_CASE("DebugAdapter: a session over loopback TCP")
 	exchange(2);
 	REQUIRE(received.size() >= 2);
 	CHECK(server.HasClient());
+	// The connection and its message count as activity (a headless editor's idle timeout reads it).
+	const bool active = server.GetLastActivity() > started;
+	CHECK(active);
 	CHECK(received[0]["command"] == "initialize");
 	CHECK(received[0]["success"] == true);
 	CHECK(received[1]["event"] == "initialized");
@@ -356,4 +360,54 @@ TEST_CASE("DebugAdapter: a session over loopback TCP")
 	CHECK_FALSE(LuaDebugger::Get().IsSessionActive());
 	server.Stop();
 	CHECK_FALSE(server.IsRunning());
+}
+
+TEST_CASE("DebugAdapter: breakpoints set in the editor reach the client as events, its own do not")
+{
+	ScriptingFixture fixture;
+	TestDebugHost host;
+	fixture.AddScript("Counter", CounterSource);
+	DebugAdapterOptions options;
+	options.ProjectDirectory = std::filesystem::path("Projects") / "Demo";
+	TestClient client(options);
+	const std::string file = client.GetAdapter().ToClientPath("Assets/Scripts/Counter.lua");
+	client.Request("initialize", { { "adapterID", "melaphyre" } });
+	client.Request("attach");
+	auto breakpointEvents = [&] {
+		std::vector<Json> events;
+		for (const Json& message : client.Received)
+		{
+			if (message["type"] == "event" && message["event"] == "breakpoint")
+				events.push_back(message["body"]);
+		}
+		return events;
+	};
+
+	Json own = client.Request("setBreakpoints", { { "source", { { "path", file } } }, { "breakpoints", Json::array({ { { "line", 3 } } }) } });
+	REQUIRE(own["success"] == true);
+	const Json ownId = own["body"]["breakpoints"][0]["id"];
+	CHECK(breakpointEvents().empty());
+
+	// The editor sets the script's list (its gutter, debug.setBreakpoints): line 3 again, line 4 new.
+	const std::vector<LuaBreakpointRequest> fromEditor = { LuaBreakpointRequest{ 3 }, LuaBreakpointRequest{ 4 } };
+	REQUIRE(LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Counter.lua", fromEditor).IsOk());
+	std::vector<Json> events = breakpointEvents();
+	REQUIRE(events.size() == 1);
+	CHECK(events[0]["reason"] == "new");
+	CHECK(events[0]["breakpoint"]["line"] == 4);
+	CHECK(events[0]["breakpoint"]["source"]["path"] == file);
+	// Then drops line 3: the client hears of the id it knows.
+	REQUIRE(LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Counter.lua", std::span(fromEditor).subspan(1)).IsOk());
+	events = breakpointEvents();
+	REQUIRE(events.size() == 2);
+	CHECK(events[1]["reason"] == "removed");
+	CHECK(events[1]["breakpoint"]["id"] == ownId);
+
+	// A list longer than a script takes is refused, like debug.setBreakpoints refuses it.
+	Json many = Json::array();
+	for (int i = 0; i < 1001; i++)
+		many.push_back({ { "line", 3 } });
+	Json refused = client.Request("setBreakpoints", { { "source", { { "path", file } } }, { "breakpoints", many } });
+	CHECK(refused["success"] == false);
+	CHECK(refused["message"].get<std::string>().find("at most 1000") != std::string::npos);
 }

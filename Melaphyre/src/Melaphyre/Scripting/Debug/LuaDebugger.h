@@ -187,6 +187,10 @@ namespace Melaphyre {
 		virtual void OnDebugOutput([[maybe_unused]] std::string_view text, [[maybe_unused]] std::string_view path, [[maybe_unused]] int line) {}
 		// A breakpoint's binding changed (its script loaded, changed or was found).
 		virtual void OnBreakpointChanged([[maybe_unused]] const LuaBreakpoint& breakpoint) {}
+		// Another client set a script's breakpoints (SetBreakpoints with another origin): these are new, and
+		// these are gone. Breakpoints it asked for again unchanged keep their ids and hit counts.
+		virtual void OnBreakpointAdded([[maybe_unused]] const LuaBreakpoint& breakpoint) {}
+		virtual void OnBreakpointRemoved([[maybe_unused]] const LuaBreakpoint& breakpoint) {}
 	};
 
 	// The Lua debugger (Docs/Design/LuaDebugger.md): line breakpoints with conditions, hit counts and
@@ -226,7 +230,9 @@ namespace Melaphyre {
 		// Replaces the breakpoints of one script (a project path, "Assets/Scripts/Player.lua"). Each binds
 		// to its line or the next line with code, or is unverified with a message. The error names the
 		// first invalid request field.
-		Result<std::vector<LuaBreakpoint>> SetBreakpoints(std::string_view path, std::span<const LuaBreakpointRequest> requests);
+		// `origin`, when it is a listener, is not told of the change (it has the answer); every other
+		// listener hears of the breakpoints added and removed.
+		Result<std::vector<LuaBreakpoint>> SetBreakpoints(std::string_view path, std::span<const LuaBreakpointRequest> requests, const ILuaDebugListener* origin = nullptr);
 		std::vector<LuaBreakpoint> GetBreakpoints() const;
 		void ClearBreakpoints();
 		void SetExceptionFilters(const LuaExceptionFilters& filters) { m_Exceptions = filters; }
@@ -261,6 +267,10 @@ namespace Melaphyre {
 		Result<LuaStackTrace> GetStackTrace(uint32_t threadId, uint32_t startFrame = 0, uint32_t levels = 0);
 		Result<std::vector<LuaScope>> GetScopes(uint32_t frameId);
 		Result<std::vector<LuaVariable>> GetVariables(uint32_t reference, LuaVariableFilter filter = LuaVariableFilter::All, uint32_t start = 0, uint32_t count = 0);
+		// Whether a frame id or a variables reference names something of the current stop (callers report
+		// a bad id as a bad argument, apart from errors of the code they run).
+		Result<void> CheckFrame(uint32_t frameId) const;
+		bool HasReference(uint32_t reference) const { return m_Stop && reference > 0 && reference <= m_Stop->References.size(); }
 		// Runs `expression` (or statements) in a frame (default: the innermost Lua frame of the stop),
 		// with its locals, upvalues and varargs visible and assignable. Breakpoints do not trigger
 		// inside; the instruction budget applies.
@@ -428,6 +438,7 @@ namespace Melaphyre {
 			std::string Chunk;
 			std::string Path;
 			std::vector<BreakpointState>* Breakpoints = nullptr;
+			std::vector<int> Lines; // the lines verified breakpoints bind to, sorted
 		};
 		std::vector<WatchedChunk> m_BreakpointChunks;
 		uint32_t m_NextBreakpointId = 1;

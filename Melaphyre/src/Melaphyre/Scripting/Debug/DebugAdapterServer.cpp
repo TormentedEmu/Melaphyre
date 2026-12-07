@@ -30,6 +30,7 @@ namespace Melaphyre {
 		m_Listener = std::move(*listener);
 		m_Port = m_Listener.GetPort();
 		m_Running = true;
+		m_LastActivity = std::chrono::steady_clock::now();
 		m_Acceptor = std::thread([this] { AcceptLoop(); });
 		MP_CORE_INFO("Lua debug adapter listening on 127.0.0.1:{}", m_Port);
 		return {};
@@ -218,7 +219,10 @@ namespace Melaphyre {
 					m_HasClient = true;
 			}
 			if (pending)
+			{
+				m_LastActivity = std::chrono::steady_clock::now();
 				OpenConnection(std::move(*pending));
+			}
 		}
 		if (!m_Connection)
 			return;
@@ -241,6 +245,7 @@ namespace Melaphyre {
 			}
 			if (!*message)
 				break;
+			m_LastActivity = std::chrono::steady_clock::now();
 			// Handling a message may stop the game (a step finishing at once is not possible, but a
 			// listener may run the host's loop): the adapter is checked again each time.
 			m_Adapter->HandleMessage(**message);

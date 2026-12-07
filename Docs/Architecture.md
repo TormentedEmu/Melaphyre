@@ -112,7 +112,8 @@ run from anywhere.
 Core ─┬─ Events, Math, Debug (profiling)
       ├─ Reflection ── Scene ──┬─ Asset ──┬─ UI ── Renderer ── ImGui
       │                        │          ├─ Particles ──┘ (the renderer draws the simulations)
-      │                        │          ├─ Audio
+      │                        │          ├─ Audio (its mixer settings type, AudioMixerSettings, is part of Project:
+      │                        │          │         Project includes Audio/AudioMixerSettings.h, plain data only)
       │                        │          ├─ Physics ─┬─ Animation (root motion moves characters)
       │                        │          │            └─ Navigation (bakes static colliders; Recast/Detour)
       │                        │          └─ Networking (+ Project settings; ENet only in Platform/ENet)
@@ -920,7 +921,8 @@ MyGame/
 `MaxFrameRate` = 1000), `Physics` (gravity, fixed timestep, 32 layer names, collision matrix),
 `Scripting` (Lua limits), `Network` (port, bind address, max clients, tick and send rates, interpolation
 delay, timeout, message size and rate limits; §4.19, `NetworkSettings::Validate`), `Input` (action maps;
-§4.22), `Tags`, `StartScene`.
+§4.22), `Audio` (mixer buses, volumes and effects; §4.10, `AudioMixerSettings::Validate`), `Tags`,
+`StartScene`.
 
 ### 4.14 Editor (`Melaphyre-Editor`)
 
@@ -1401,9 +1403,11 @@ players can rebind controls and scripts work with keyboards and gamepads alike.
   next accepted control in a fixed order; cancel control; device filter; the action is suppressed until
   released). `InputActionSystem` (`ISceneSystem` "Input", order -300) owns one per running scene and updates
   it in `OnBeginFrame` from `Input::GetActiveState()`.
-- `InputBindingOverrides`: the player's overrides, `Map/Action/slot` → path, shared by every scene, saved
-  after each change to `<user data>/Prefs/<project>.input.yaml` and reloaded when the project changes; test
-  runs of the player and the unit tests use temporary files.
+- `InputBindingOverrides`: the player's overrides, `Map/Action/slot` → path (and the slot's project control
+  when it was rebound: a slot holding another control ignores it), shared by every scene, saved after each
+  change to `<user data>/Prefs/<project>.input.yaml` and reloaded when the project changes; bad entries are
+  skipped, files that cannot be read or are newer are never overwritten, unparseable ones are kept as
+  `.corrupt`; test runs of the player and the unit tests use temporary files.
 - Lua `InputActions` (and `Input.GetAxis`), C# `Melaphyre.InputActions` (through `InvokeEngineJson`),
   Project Settings ▸ Input, `inputActions.*` commands.
 

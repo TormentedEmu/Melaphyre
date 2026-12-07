@@ -16,9 +16,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 
 namespace Melaphyre {
+
+	static_assert(MaxNavMeshGridHeight == RC_SPAN_MAX_HEIGHT);
 
 	namespace {
 
@@ -34,7 +37,7 @@ namespace Melaphyre {
 
 			void Triangle(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& center)
 			{
-				if (Full())
+				if (Full() || !Math::IsFinite(a) || !Math::IsFinite(b) || !Math::IsFinite(c))
 					return;
 				const glm::vec3 normal = glm::cross(b - a, c - a);
 				const bool outward = glm::dot(normal, (a + b + c) / 3.0f - center) >= 0.0f;
@@ -142,21 +145,27 @@ namespace Melaphyre {
 			return false;
 		}
 
+		// False when the collider is left out: no size, or a transform or size that is not finite.
 		template<typename T>
-		void AppendCollider(GeometryWriter& writer, const T& collider, const glm::mat4& world)
+		bool AppendCollider(GeometryWriter& writer, const T& collider, const glm::mat4& world)
 		{
+			if (!Math::IsFinite(world))
+				return false;
 			glm::vec3 position;
 			glm::quat rotation;
 			glm::vec3 scale;
 			DecomposeColliderTransform(world, position, rotation, scale);
 			const EffectiveCollider effective = ComputeEffectiveCollider(collider, scale);
 			if (!effective.Valid)
-				return;
+				return true; // nothing to bake, as in physics (no warning)
 			const glm::vec3 center = position + rotation * effective.Center;
+			if (!Math::IsFinite(center) || !Math::IsFinite(rotation) || !Math::IsFinite(effective.HalfExtents) || !std::isfinite(effective.Radius) || !std::isfinite(effective.HalfCylinderHeight))
+				return false;
 			if (effective.Type == ColliderType::Box)
 				AppendBox(writer, center, rotation, effective.HalfExtents);
 			else
 				AppendCapsule(writer, center, rotation, effective.Radius, effective.Type == ColliderType::Capsule ? effective.HalfCylinderHeight : 0.0f);
+			return true;
 		}
 
 		// Recast objects freed on every path.
@@ -221,21 +230,18 @@ namespace Melaphyre {
 					addMesh(renderer->Mesh);
 				continue;
 			}
+			auto addCollider = [&](const auto& collider) {
+				if (AppendCollider(writer, collider, world))
+					geometry.SourceCount++;
+				else
+					geometry.Warnings.push_back(fmt::format("'{}': its collider's position, rotation or size is not finite; it was left out", name));
+			};
 			if (const BoxColliderComponent* box = entity.TryGetComponent<BoxColliderComponent>(); box && !box->IsTrigger)
-			{
-				AppendCollider(writer, *box, world);
-				geometry.SourceCount++;
-			}
+				addCollider(*box);
 			if (const SphereColliderComponent* sphere = entity.TryGetComponent<SphereColliderComponent>(); sphere && !sphere->IsTrigger)
-			{
-				AppendCollider(writer, *sphere, world);
-				geometry.SourceCount++;
-			}
+				addCollider(*sphere);
 			if (const CapsuleColliderComponent* capsule = entity.TryGetComponent<CapsuleColliderComponent>(); capsule && !capsule->IsTrigger)
-			{
-				AppendCollider(writer, *capsule, world);
-				geometry.SourceCount++;
-			}
+				addCollider(*capsule);
 			if (const MeshColliderComponent* mesh = entity.TryGetComponent<MeshColliderComponent>(); mesh && !mesh->IsTrigger)
 			{
 				const MeshRendererComponent* renderer = entity.TryGetComponent<MeshRendererComponent>();
@@ -253,6 +259,19 @@ namespace Melaphyre {
 
 		if (geometry.Indices.empty())
 			return Error("there is no geometry to bake (no static colliders or meshes on the surface's layers)");
+		// CollectNavMeshGeometry leaves out what is not finite; other callers are checked here.
+		if (geometry.Indices.size() % 3 != 0 || geometry.Vertices.size() > static_cast<size_t>(std::numeric_limits<int>::max()) || geometry.Indices.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+			return Error("the geometry is not a list of triangles");
+		for (const glm::vec3& vertex : geometry.Vertices)
+		{
+			if (!Math::IsFinite(vertex))
+				return Error("the geometry has points that are not finite");
+		}
+		for (uint32_t index : geometry.Indices)
+		{
+			if (index >= geometry.Vertices.size())
+				return Error("the geometry has a triangle index past its {} points", geometry.Vertices.size());
+		}
 		const float values[] = { settings.AgentRadius, settings.AgentHeight, settings.MaxSlope, settings.StepHeight, settings.CellSize, settings.CellHeight, settings.MinRegionArea };
 		for (float value : values)
 		{
@@ -267,16 +286,24 @@ namespace Melaphyre {
 		const float* vertices = &geometry.Vertices[0].x;
 		std::vector<int> triangles(geometry.Indices.begin(), geometry.Indices.end());
 
+		// Voxel counts are worked out in float and checked before any cast to int (a cast of a count past
+		// the int range is undefined).
+		const float walkableHeight = std::ceil(settings.AgentHeight / settings.CellHeight);
+		const float walkableClimb = std::floor(settings.StepHeight / settings.CellHeight);
+		const float walkableRadius = std::ceil(settings.AgentRadius / settings.CellSize);
+		if (!(walkableHeight <= 255.0f && walkableClimb <= 255.0f && walkableRadius <= 255.0f))
+			return Error("the agent is too large for the voxel size (more than 255 voxels): raise VoxelSize");
+
 		rcConfig config{};
 		config.cs = settings.CellSize;
 		config.ch = settings.CellHeight;
 		config.walkableSlopeAngle = settings.MaxSlope;
-		config.walkableHeight = static_cast<int>(std::ceil(settings.AgentHeight / config.ch));
-		config.walkableClimb = static_cast<int>(std::floor(settings.StepHeight / config.ch));
-		config.walkableRadius = static_cast<int>(std::ceil(settings.AgentRadius / config.cs));
+		config.walkableHeight = static_cast<int>(walkableHeight);
+		config.walkableClimb = static_cast<int>(walkableClimb);
+		config.walkableRadius = static_cast<int>(walkableRadius);
 		config.maxEdgeLen = static_cast<int>(12.0f / config.cs);
 		config.maxSimplificationError = 1.3f;
-		config.minRegionArea = static_cast<int>(settings.MinRegionArea / (config.cs * config.cs));
+		config.minRegionArea = static_cast<int>(std::min(settings.MinRegionArea / (config.cs * config.cs), 1.0e9f));
 		config.mergeRegionArea = 400;
 		config.maxVertsPerPoly = DT_VERTS_PER_POLYGON;
 		config.detailSampleDist = config.cs * 6.0f;
@@ -284,11 +311,20 @@ namespace Melaphyre {
 		rcCalcBounds(vertices, vertexCount, config.bmin, config.bmax);
 		// A little room above the highest point, so agents fit on top of it.
 		config.bmax[1] += settings.AgentHeight;
+		const float spanX = (config.bmax[0] - config.bmin[0]) / config.cs;
+		const float spanY = (config.bmax[1] - config.bmin[1]) / config.ch;
+		const float spanZ = (config.bmax[2] - config.bmin[2]) / config.cs;
+		if (!std::isfinite(spanX) || !std::isfinite(spanY) || !std::isfinite(spanZ))
+			return Error("the geometry's bounds are not finite");
+		// rcCalcGridSize rounds to the nearest voxel.
+		const float width = std::floor(spanX + 0.5f);
+		const float depth = std::floor(spanZ + 0.5f);
+		if (width > static_cast<float>(MaxNavMeshGridSize) || depth > static_cast<float>(MaxNavMeshGridSize))
+			return Error("the geometry spans {:.0f} x {:.0f} voxels (at most {} per side): raise VoxelSize or bake a smaller area (CollectChildrenOnly, IncludeLayers)", width, depth, MaxNavMeshGridSize);
+		// Recast stores span heights in 13 bits: a taller level would be flattened at the top.
+		if (std::ceil(spanY) > static_cast<float>(MaxNavMeshGridHeight))
+			return Error("the geometry is {:.0f} voxels high (at most {}; voxels are half VoxelSize high): raise VoxelSize or bake a smaller area (CollectChildrenOnly, IncludeLayers)", std::ceil(spanY), MaxNavMeshGridHeight);
 		rcCalcGridSize(config.bmin, config.bmax, config.cs, &config.width, &config.height);
-		if (config.width > MaxNavMeshGridSize || config.height > MaxNavMeshGridSize)
-			return Error("the geometry spans {} x {} voxels (at most {} per side): raise VoxelSize or bake a smaller area (CollectChildrenOnly, IncludeLayers)", config.width, config.height, MaxNavMeshGridSize);
-		if (config.walkableHeight > 255 || config.walkableClimb > 255 || config.walkableRadius > 255)
-			return Error("the agent is too large for the voxel size (more than 255 voxels): raise VoxelSize");
 
 		rcContext context(false);
 		RecastPointer<rcHeightfield> solid(rcAllocHeightfield());

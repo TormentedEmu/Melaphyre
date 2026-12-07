@@ -15,7 +15,7 @@ namespace Melaphyre {
 
 	namespace {
 
-		using OverrideMap = std::map<std::string, std::string, std::less<>>;
+		using OverrideMap = InputBindingOverrides::OverrideMap;
 
 		struct OverrideStore
 		{
@@ -23,8 +23,26 @@ namespace Melaphyre {
 			std::filesystem::path LoadedFile; // the file Entries came from
 			OverrideMap Entries;
 			bool Loaded = false;
+			bool Protected = false;     // the file could not be read or is newer: never overwrite it
+			bool MoveAsCorrupt = false; // the file could not be parsed: rename it before the first save
 			uint64_t Version = 0;
 		};
+
+		// The FileVersion a document declares (0 when it cannot be told).
+		int ReadFileVersion(std::string_view yaml)
+		{
+			try
+			{
+				const YAML::Node root = YAML::Load(std::string(yaml));
+				int version = 0;
+				if (root.IsMap() && root["FileVersion"] && YAML::convert<int>::decode(root["FileVersion"], version))
+					return version;
+			}
+			catch (const YAML::Exception&)
+			{
+			}
+			return 0;
+		}
 
 		OverrideStore& GetStore()
 		{
@@ -73,32 +91,61 @@ namespace Melaphyre {
 			store.Loaded = true;
 			store.LoadedFile = file;
 			store.Entries.clear();
+			store.Protected = false;
+			store.MoveAsCorrupt = false;
 			store.Version++;
 			if (file.empty() || !FileSystem::Exists(file))
 				return;
 			Result<std::string> text = FileSystem::ReadText(file);
 			if (text.IsError())
 			{
-				MP_CORE_WARN("Input binding overrides could not be read, using the project's bindings: {}", text.GetError());
+				// Perhaps only for now (another program holds the file): keep it as it is.
+				store.Protected = true;
+				MP_CORE_WARN("Input binding overrides could not be read, using the project's bindings (changes are not saved this session): {}", text.GetError());
 				return;
 			}
-			Result<OverrideMap> entries = InputBindingOverrides::Deserialize(*text);
-			if (entries.IsError())
+			if (ReadFileVersion(*text) > InputBindingOverrides::FileVersion)
 			{
-				MP_CORE_WARN("Input binding overrides file '{}' is invalid, using the project's bindings: {}", file, entries.GetError());
+				store.Protected = true;
+				MP_CORE_WARN("Input binding overrides file '{}' was written by a newer engine; it is not used or overwritten", file);
 				return;
 			}
-			store.Entries = std::move(entries).GetValue();
+			Result<InputBindingOverrides::ParsedFile> parsed = InputBindingOverrides::Deserialize(*text);
+			if (parsed.IsError())
+			{
+				store.MoveAsCorrupt = true;
+				MP_CORE_WARN("Input binding overrides file '{}' is invalid, using the project's bindings (it is kept as .corrupt at the next save): {}", file, parsed.GetError());
+				return;
+			}
+			for (const std::string& skipped : parsed->Skipped)
+				MP_CORE_WARN("Input binding overrides file '{}': skipping {}", file, skipped);
+			store.Entries = std::move(parsed->Entries);
 		}
 
 		// A failed save keeps the overrides for the session: the player's controls still work.
 		void Save()
 		{
-			const OverrideStore& store = GetStore();
+			OverrideStore& store = GetStore();
 			if (store.LoadedFile.empty())
 			{
 				MP_CORE_WARN("Input binding overrides are not saved: there is no user data directory");
 				return;
+			}
+			if (store.Protected)
+			{
+				MP_CORE_WARN("Input binding overrides are not saved: '{}' could not be read or is newer, and is left as it is", store.LoadedFile);
+				return;
+			}
+			if (store.MoveAsCorrupt)
+			{
+				std::error_code error;
+				std::filesystem::rename(store.LoadedFile, std::filesystem::path(store.LoadedFile).concat(".corrupt"), error);
+				if (error)
+				{
+					MP_CORE_WARN("Input binding overrides are not saved: the invalid file '{}' could not be kept as .corrupt: {}", store.LoadedFile, error.message());
+					return;
+				}
+				store.MoveAsCorrupt = false;
 			}
 			if (Result<void> created = FileSystem::CreateDirectories(store.LoadedFile.parent_path()); created.IsError())
 			{
@@ -137,6 +184,14 @@ namespace Melaphyre {
 
 	std::optional<std::string> InputBindingOverrides::Find(std::string_view key)
 	{
+		std::optional<InputBindingOverride> entry = FindEntry(key);
+		if (!entry)
+			return std::nullopt;
+		return entry->Path;
+	}
+
+	std::optional<InputBindingOverride> InputBindingOverrides::FindEntry(std::string_view key)
+	{
 		EnsureLoaded();
 		const OverrideMap& entries = GetStore().Entries;
 		auto it = entries.find(key);
@@ -145,28 +200,42 @@ namespace Melaphyre {
 		return it->second;
 	}
 
-	const std::map<std::string, std::string, std::less<>>& InputBindingOverrides::GetAll()
+	const InputBindingOverrides::OverrideMap& InputBindingOverrides::GetAll()
 	{
 		EnsureLoaded();
 		return GetStore().Entries;
 	}
 
-	Result<void> InputBindingOverrides::Set(std::string_view key, std::string_view path)
+	bool InputBindingOverrides::CanSave()
+	{
+		EnsureLoaded();
+		return !GetStore().Protected;
+	}
+
+	Result<void> InputBindingOverrides::Set(std::string_view key, std::string_view path, std::string_view defaultPath)
 	{
 		if (Result<void> valid = ValidateKey(key); valid.IsError())
 			return valid;
 		Result<InputControl> control = InputControl::Parse(path);
 		if (control.IsError())
 			return Error(control.GetError());
+		InputBindingOverride entry;
+		entry.Path = control->GetPath();
+		if (!defaultPath.empty())
+		{
+			Result<InputControl> original = InputControl::Parse(defaultPath);
+			if (original.IsError())
+				return Error("default: {}", original.GetError());
+			entry.Default = original->GetPath();
+		}
 		EnsureLoaded();
 		OverrideStore& store = GetStore();
-		const std::string canonical = control->GetPath();
 		auto it = store.Entries.find(key);
-		if (it != store.Entries.end() && it->second == canonical)
+		if (it != store.Entries.end() && it->second == entry)
 			return {};
 		if (it == store.Entries.end() && store.Entries.size() >= MaxEntries)
 			return Error("the input binding overrides hold the maximum of {} entries", MaxEntries);
-		store.Entries[std::string(key)] = canonical;
+		store.Entries[std::string(key)] = std::move(entry);
 		store.Version++;
 		Save();
 		return {};
@@ -213,14 +282,20 @@ namespace Melaphyre {
 		store.Version++;
 	}
 
-	std::string InputBindingOverrides::Serialize(const std::map<std::string, std::string, std::less<>>& entries)
+	std::string InputBindingOverrides::Serialize(const OverrideMap& entries)
 	{
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "FileVersion" << YAML::Value << FileVersion;
 		out << YAML::Key << "Overrides" << YAML::Value << YAML::BeginMap;
-		for (const auto& [key, path] : entries)
-			out << YAML::Key << key << YAML::Value << path;
+		for (const auto& [key, entry] : entries)
+		{
+			out << YAML::Key << key << YAML::Value << YAML::Flow << YAML::BeginMap;
+			out << YAML::Key << "Path" << YAML::Value << entry.Path;
+			if (!entry.Default.empty())
+				out << YAML::Key << "Default" << YAML::Value << entry.Default;
+			out << YAML::EndMap;
+		}
 		out << YAML::EndMap;
 		out << YAML::EndMap;
 		std::string text = out.c_str();
@@ -228,7 +303,7 @@ namespace Melaphyre {
 		return text;
 	}
 
-	Result<std::map<std::string, std::string, std::less<>>> InputBindingOverrides::Deserialize(std::string_view yaml)
+	Result<InputBindingOverrides::ParsedFile> InputBindingOverrides::Deserialize(std::string_view yaml)
 	{
 		try
 		{
@@ -240,27 +315,68 @@ namespace Melaphyre {
 				return Error("invalid FileVersion");
 			if (version > FileVersion)
 				return Error("the file was written by a newer engine (FileVersion {})", version);
-			OverrideMap entries;
+			ParsedFile parsed;
 			const YAML::Node overrides = root["Overrides"];
 			if (!overrides || overrides.IsNull())
-				return entries;
+				return parsed;
 			if (!overrides.IsMap())
 				return Error("Overrides must map slots to control paths");
+			// Each entry on its own: one bad entry must not cost the player the others.
 			for (const auto& entry : overrides)
 			{
-				if (!entry.first.IsScalar() || !entry.second.IsScalar())
-					return Error("Overrides must map slots to control paths");
-				if (entries.size() >= MaxEntries)
-					return Error("more than {} overrides", MaxEntries);
+				if (!entry.first.IsScalar())
+				{
+					parsed.Skipped.push_back("an entry whose key is not text");
+					continue;
+				}
 				const std::string key = entry.first.Scalar();
+				if (parsed.Entries.size() >= MaxEntries)
+				{
+					parsed.Skipped.push_back(fmt::format("'{}' and later entries (more than {})", key, MaxEntries));
+					break;
+				}
 				if (Result<void> valid = ValidateKey(key); valid.IsError())
-					return Error("Overrides: {}", valid.GetError());
-				Result<InputControl> control = InputControl::Parse(entry.second.Scalar());
+				{
+					parsed.Skipped.push_back(valid.GetError());
+					continue;
+				}
+				// Version 1: "key: path"; version 2: "key: {Path, Default}".
+				std::string path;
+				std::string original;
+				if (entry.second.IsScalar())
+					path = entry.second.Scalar();
+				else if (entry.second.IsMap() && entry.second["Path"] && entry.second["Path"].IsScalar())
+				{
+					path = entry.second["Path"].Scalar();
+					if (const YAML::Node value = entry.second["Default"]; value && value.IsScalar())
+						original = value.Scalar();
+				}
+				else
+				{
+					parsed.Skipped.push_back(fmt::format("'{}': expected a control path", key));
+					continue;
+				}
+				Result<InputControl> control = InputControl::Parse(path);
 				if (control.IsError())
-					return Error("Overrides.{}: {}", key, control.GetError());
-				entries[key] = control->GetPath();
+				{
+					parsed.Skipped.push_back(fmt::format("'{}': {}", key, control.GetError()));
+					continue;
+				}
+				InputBindingOverride value;
+				value.Path = control->GetPath();
+				if (!original.empty())
+				{
+					Result<InputControl> parsedDefault = InputControl::Parse(original);
+					if (parsedDefault.IsError())
+					{
+						parsed.Skipped.push_back(fmt::format("'{}': default: {}", key, parsedDefault.GetError()));
+						continue;
+					}
+					value.Default = parsedDefault->GetPath();
+				}
+				parsed.Entries[key] = std::move(value);
 			}
-			return entries;
+			return parsed;
 		}
 		catch (const YAML::Exception& exception)
 		{

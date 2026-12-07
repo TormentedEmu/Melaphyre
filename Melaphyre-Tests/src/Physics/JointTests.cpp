@@ -399,6 +399,34 @@ TEST_SUITE("Physics")
 		}
 	}
 
+	TEST_CASE("Joints: EnableCollision changed in play keeps the joint where it is (regression)")
+	{
+		// It used to re-anchor the joint at the current poses: a hinge's angle jumped back to zero.
+		PhysicsTestWorld world;
+		Entity base = world.CreateDynamicBox("Base", glm::vec3(0.0f, 3.0f, 0.0f), glm::vec3(1.0f), 7650);
+		base.GetComponent<RigidbodyComponent>().IsKinematic = true;
+		Entity arm = world.CreateDynamicBox("Arm", glm::vec3(1.0f, 3.0f, 0.0f), glm::vec3(1.0f, 0.2f, 0.2f), 7651);
+		arm.GetComponent<RigidbodyComponent>().Interpolate = false;
+		HingeJointComponent& hinge = arm.AddComponent<HingeJointComponent>();
+		hinge.ConnectedBody = base.GetUUID();
+		hinge.Anchor = glm::vec3(-0.5f, 0.0f, 0.0f);
+		hinge.Axis = glm::vec3(0.0f, 0.0f, 1.0f);
+		world.Start();
+		world.Step(30);
+		PhysicsScene& physics = world.GetPhysics();
+		const float angleBefore = physics.GetJointState(arm, JointType::Hinge)->Angle;
+		REQUIRE(angleBefore < -10.0f);
+		for (const bool enable : { true, false })
+		{
+			CAPTURE(enable);
+			const float angle = physics.GetJointState(arm, JointType::Hinge)->Angle;
+			arm.GetComponent<HingeJointComponent>().EnableCollision = enable;
+			world.Step(1);
+			REQUIRE(physics.GetJointCount() == 1);
+			CHECK(std::abs(physics.GetJointState(arm, JointType::Hinge)->Angle - angle) < 5.0f);
+		}
+	}
+
 	TEST_CASE("Joints: slider limits and motors, rope distances and swing twist cones hold")
 	{
 		PhysicsTestWorld world;
@@ -483,6 +511,18 @@ TEST_SUITE("Physics")
 		DistanceJointComponent& distance = reversed.AddComponent<DistanceJointComponent>();
 		distance.MinDistance = 2.0f;
 		distance.MaxDistance = 1.0f;
+		// The warning names the value that is not finite.
+		Entity limit = world.CreateDynamicBox("Limit", glm::vec3(12.0f, 1.0f, 0.0f), glm::vec3(1.0f), 7804);
+		limit.AddComponent<HingeJointComponent>().MaxAngle = std::numeric_limits<float>::infinity();
+		// Connected to an active entity without a body: reported (regression: it paused silently). Connected
+		// to an inactive entity: paused without a warning, like the entity itself.
+		Entity bodiless = world.CreateEntity("Bodiless", glm::vec3(15.0f, 3.0f, 0.0f), 7805);
+		Entity hanging = world.CreateDynamicBox("Hanging", glm::vec3(15.0f, 1.0f, 0.0f), glm::vec3(1.0f), 7806);
+		hanging.AddComponent<PointJointComponent>().ConnectedBody = bodiless.GetUUID();
+		Entity sleeping = world.CreateDynamicBox("Sleeping", glm::vec3(18.0f, 3.0f, 0.0f), glm::vec3(1.0f), 7807);
+		sleeping.SetActive(false);
+		Entity waiting = world.CreateDynamicBox("Waiting", glm::vec3(18.0f, 1.0f, 0.0f), glm::vec3(1.0f), 7808);
+		waiting.AddComponent<PointJointComponent>().ConnectedBody = sleeping.GetUUID();
 		world.Start();
 		world.Step(5);
 		CHECK(world.GetPhysics().GetJointCount() == 0);
@@ -490,6 +530,16 @@ TEST_SUITE("Physics")
 		CHECK(log.Count(LogLevel::Warning, "connected to its own body") == 1);
 		CHECK(log.Count(LogLevel::Warning, "Axis must be a finite, non-zero vector") == 1);
 		CHECK(log.Count(LogLevel::Warning, "MinDistance (2) is greater than MaxDistance (1)") == 1);
+		CHECK(log.Count(LogLevel::Warning, "MaxAngle is not finite") == 1);
+		CHECK(log.Count(LogLevel::Warning, "connected to 'Bodiless', which has no body of its own") == 1);
+		CHECK(log.Count(LogLevel::Warning, "'Sleeping'") == 0);
+		CHECK_FALSE(world.GetPhysics().GetJointState(hanging, JointType::Point)->Connected);
+		// The inactive entity enabled again: the waiting joint connects.
+		sleeping.SetActive(true);
+		world.Step(1);
+		CHECK(world.GetPhysics().GetJointState(waiting, JointType::Point)->Connected);
+		CHECK(world.GetPhysics().GetJointCount() == 1);
+		waiting.RemoveComponent<PointJointComponent>();
 		// Fixed: simulated from the next step.
 		broken.GetComponent<HingeJointComponent>().Axis = glm::vec3(0.0f, 0.0f, 1.0f);
 		world.Step(1);
@@ -571,5 +621,12 @@ TEST_SUITE("Physics")
 		hinge.Axis = glm::vec3(std::numeric_limits<float>::quiet_NaN());
 		AppendSceneJointWireframes(scene, wireframes);
 		CHECK(wireframes.Lines.size() == 3);
+		// The same JointWireframes again next frame: the scratch is reused, the result the same.
+		const size_t scratch = wireframes.Entities.capacity();
+		CHECK(scratch > 0);
+		wireframes.Clear();
+		AppendSceneJointWireframes(scene, wireframes);
+		CHECK(wireframes.Lines.size() == 3);
+		CHECK(wireframes.Entities.capacity() == scratch);
 	}
 }

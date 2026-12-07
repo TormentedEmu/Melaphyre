@@ -15,6 +15,9 @@ namespace Melaphyre {
 	struct JointWireframes
 	{
 		std::vector<WireLine> Lines;
+		// Scratch for AppendSceneJointWireframes: keep one JointWireframes across frames and nothing is
+		// allocated once both vectors have grown.
+		std::vector<entt::entity> Entities;
 
 		void Clear() { Lines.clear(); }
 	};

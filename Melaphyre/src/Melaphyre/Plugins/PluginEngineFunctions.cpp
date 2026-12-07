@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Input/InputActionSystem.h"
+#include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Navigation/NavigationSystem.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -61,6 +62,8 @@ namespace Melaphyre {
 			const double number = value->get<double>();
 			if (!std::isfinite(number))
 				return Error("{} must be finite", name);
+			if (!Math::IsFiniteFloat(number))
+				return Error("{} is out of the float range (got {})", name, number);
 			return static_cast<float>(number);
 		}
 
@@ -444,9 +447,9 @@ namespace Melaphyre {
 			glm::vec3 result(0.0f);
 			for (size_t i = 0; i < 3; i++)
 			{
-				if (!(*value)[i].is_number() || !std::isfinite((*value)[i].get<double>()))
-					return Error("{} must be three finite numbers", name);
-				result[static_cast<glm::length_t>(i)] = (*value)[i].get<float>();
+				if (!(*value)[i].is_number() || !Math::IsFiniteFloat((*value)[i].get<double>()))
+					return Error("{} must be three finite numbers in the float range", name);
+				result[static_cast<glm::length_t>(i)] = static_cast<float>((*value)[i].get<double>());
 			}
 			return result;
 		}

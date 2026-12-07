@@ -83,6 +83,17 @@ namespace Melaphyre {
 			return IsFinite(axis) && glm::dot(axis, axis) > 1.0e-12f;
 		}
 
+		// The first field of `fields` that is not finite (named for the warning), or "".
+		std::string_view FirstNonFinite(std::initializer_list<std::pair<std::string_view, float>> fields)
+		{
+			for (const auto& [name, value] : fields)
+			{
+				if (!IsFinite(value))
+					return name;
+			}
+			return {};
+		}
+
 		// Values a constraint cannot be made from; ranges the Inspector enforces are clamped instead.
 		Result<void> ValidateJoint(const JointSnapshot& snapshot)
 		{
@@ -95,29 +106,27 @@ namespace Melaphyre {
 			{
 				if (!IsUsableAxis(hinge->Axis))
 					return Error("Axis must be a finite, non-zero vector");
-				for (float value : { hinge->MinAngle, hinge->MaxAngle, hinge->MotorTargetVelocity, hinge->MotorMaxTorque, hinge->SpringTargetAngle, hinge->SpringFrequency, hinge->SpringDamping, hinge->FrictionTorque })
-				{
-					if (!IsFinite(value))
-						return Error("a hinge value is not finite");
-				}
+				if (const std::string_view field = FirstNonFinite({ { "MinAngle", hinge->MinAngle }, { "MaxAngle", hinge->MaxAngle }, { "MotorTargetVelocity", hinge->MotorTargetVelocity },
+						{ "MotorMaxTorque", hinge->MotorMaxTorque }, { "SpringTargetAngle", hinge->SpringTargetAngle }, { "SpringFrequency", hinge->SpringFrequency },
+						{ "SpringDamping", hinge->SpringDamping }, { "FrictionTorque", hinge->FrictionTorque } });
+					!field.empty())
+					return Error("{} is not finite", field);
 			}
 			else if (const auto* slider = std::get_if<SliderJointComponent>(&snapshot))
 			{
 				if (!IsUsableAxis(slider->Axis))
 					return Error("Axis must be a finite, non-zero vector");
-				for (float value : { slider->MinDistance, slider->MaxDistance, slider->MotorTargetVelocity, slider->MotorMaxForce, slider->FrictionForce })
-				{
-					if (!IsFinite(value))
-						return Error("a slider value is not finite");
-				}
+				if (const std::string_view field = FirstNonFinite({ { "MinDistance", slider->MinDistance }, { "MaxDistance", slider->MaxDistance }, { "MotorTargetVelocity", slider->MotorTargetVelocity },
+						{ "MotorMaxForce", slider->MotorMaxForce }, { "FrictionForce", slider->FrictionForce } });
+					!field.empty())
+					return Error("{} is not finite", field);
 			}
 			else if (const auto* distance = std::get_if<DistanceJointComponent>(&snapshot))
 			{
-				for (float value : { distance->MinDistance, distance->MaxDistance, distance->SpringFrequency, distance->SpringDamping })
-				{
-					if (!IsFinite(value))
-						return Error("a distance value is not finite");
-				}
+				if (const std::string_view field = FirstNonFinite({ { "MinDistance", distance->MinDistance }, { "MaxDistance", distance->MaxDistance }, { "SpringFrequency", distance->SpringFrequency },
+						{ "SpringDamping", distance->SpringDamping } });
+					!field.empty())
+					return Error("{} is not finite", field);
 				if (distance->MinDistance >= 0.0f && distance->MaxDistance >= 0.0f && distance->MinDistance > distance->MaxDistance)
 					return Error("MinDistance ({}) is greater than MaxDistance ({})", distance->MinDistance, distance->MaxDistance);
 			}
@@ -125,11 +134,10 @@ namespace Melaphyre {
 			{
 				if (!IsUsableAxis(swingTwist->TwistAxis) || !IsFinite(swingTwist->SwingAxis))
 					return Error("TwistAxis must be a finite, non-zero vector and SwingAxis finite");
-				for (float value : { swingTwist->NormalConeAngle, swingTwist->PlaneConeAngle, swingTwist->TwistMinAngle, swingTwist->TwistMaxAngle, swingTwist->FrictionTorque })
-				{
-					if (!IsFinite(value))
-						return Error("a swing twist value is not finite");
-				}
+				if (const std::string_view field = FirstNonFinite({ { "NormalConeAngle", swingTwist->NormalConeAngle }, { "PlaneConeAngle", swingTwist->PlaneConeAngle },
+						{ "TwistMinAngle", swingTwist->TwistMinAngle }, { "TwistMaxAngle", swingTwist->TwistMaxAngle }, { "FrictionTorque", swingTwist->FrictionTorque } });
+					!field.empty())
+					return Error("{} is not finite", field);
 				if (swingTwist->TwistMinAngle > swingTwist->TwistMaxAngle)
 					return Error("TwistMinAngle ({}) is greater than TwistMaxAngle ({})", swingTwist->TwistMinAngle, swingTwist->TwistMaxAngle);
 			}
@@ -137,6 +145,7 @@ namespace Melaphyre {
 		}
 
 		// The fields the constraint's frames come from: a change re-anchors the joint at the current poses.
+		// (EnableCollision rebuilds the constraint with the frames it has.)
 		bool FramesDiffer(const JointSnapshot& a, const JointSnapshot& b)
 		{
 			if (a.index() != b.index())
@@ -144,7 +153,7 @@ namespace Melaphyre {
 			const JointSettings& left = GetSettings(a);
 			const JointSettings& right = GetSettings(b);
 			if (left.ConnectedBody != right.ConnectedBody || left.Anchor != right.Anchor || left.AutoConfigureConnectedAnchor != right.AutoConfigureConnectedAnchor ||
-				left.ConnectedAnchor != right.ConnectedAnchor || left.EnableCollision != right.EnableCollision)
+				left.ConnectedAnchor != right.ConnectedAnchor)
 				return true;
 			if (const auto* hinge = std::get_if<HingeJointComponent>(&a))
 				return hinge->Axis != std::get<HingeJointComponent>(b).Axis;
@@ -286,18 +295,18 @@ namespace Melaphyre {
 		}
 
 		// The constraint in world space, from the bodies' poses and the joint's frames.
-		JPH::Ref<JPH::TwoBodyConstraintSettings> MakeSettings(const JointSnapshot& snapshot, const BodyPose& pose1, const JointFrames& frames, const std::optional<BodyPose>& pose2)
+		JPH::Ref<JPH::TwoBodyConstraintSettings> MakeSettings(const JointSnapshot& snapshot, const BodyPose& ownPose, const JointFrames& frames, const std::optional<BodyPose>& connectedPose)
 		{
 			const JointSettings& common = GetSettings(snapshot);
 			const auto [localPrimary, localSecondary] = GetLocalAxes(snapshot);
 			// Jolt measures body 2 relative to body 1: the joint's own body is body 2, so angles, positions and
 			// motors are those of the joint's entity relative to what it is connected to (Unity's sign).
-			const glm::vec3 point2 = ToWorldPoint(pose1, common.Anchor);
-			const glm::vec3 axis2 = glm::normalize(pose1.Rotation * localPrimary);
-			const glm::vec3 normal2 = glm::normalize(pose1.Rotation * localSecondary);
-			const glm::vec3 point1 = pose2 ? pose2->Position + pose2->Rotation * frames.Point2 : frames.Point2;
-			const glm::vec3 axis1 = glm::normalize(pose2 ? pose2->Rotation * frames.Axis2 : frames.Axis2);
-			const glm::vec3 normal1 = glm::normalize(pose2 ? pose2->Rotation * frames.Normal2 : frames.Normal2);
+			const glm::vec3 point2 = ToWorldPoint(ownPose, common.Anchor);
+			const glm::vec3 axis2 = glm::normalize(ownPose.Rotation * localPrimary);
+			const glm::vec3 normal2 = glm::normalize(ownPose.Rotation * localSecondary);
+			const glm::vec3 point1 = connectedPose ? connectedPose->Position + connectedPose->Rotation * frames.ConnectedPoint : frames.ConnectedPoint;
+			const glm::vec3 axis1 = glm::normalize(connectedPose ? connectedPose->Rotation * frames.ConnectedAxis : frames.ConnectedAxis);
+			const glm::vec3 normal1 = glm::normalize(connectedPose ? connectedPose->Rotation * frames.ConnectedNormal : frames.ConnectedNormal);
 
 			switch (snapshot.index())
 			{
@@ -520,13 +529,13 @@ namespace Melaphyre {
 			return;
 		const JointSettings& settings = GetSettings(current);
 
-		// Body 1: the joint entity's own rigidbody.
+		// The joint entity's own rigidbody.
 		BodyRecord* first = FindRecord(record.Entity);
-		const bool hasBody1 = first != nullptr && first->Type == RecordType::Rigidbody && first->Main.IsValid();
-		// Body 2: the connected entity's own body, or the world.
+		const bool hasOwnBody = first != nullptr && first->Type == RecordType::Rigidbody && first->Main.IsValid();
+		// The connected entity's own body, or the world.
 		BodyRecord* second = nullptr;
-		bool usable = hasBody1;
-		if (!hasBody1 && !registry.all_of<RigidbodyComponent>(record.Handle) && Entity(record.Handle, &SceneRef).IsActiveInHierarchy())
+		bool usable = hasOwnBody;
+		if (!hasOwnBody && !registry.all_of<RigidbodyComponent>(record.Handle) && Entity(record.Handle, &SceneRef).IsActiveInHierarchy())
 			WarnOnce(record.Entity, PhysicsWarning::JointWithoutRigidbody, fmt::format("its {} needs a Rigidbody on the same entity; the joint does nothing", JointTypeToComponentName(record.Type)));
 		if (settings.ConnectedBody.IsValid())
 		{
@@ -541,9 +550,19 @@ namespace Melaphyre {
 			else
 			{
 				second = FindRecord(settings.ConnectedBody);
-				// An inactive connected entity (or one without a body of its own) pauses the joint.
+				// An inactive connected entity (or one without a body of its own) pauses the joint. Only the
+				// inactive one is expected (it comes back when it is enabled again): the other is reported.
 				if (second == nullptr || second->Type == RecordType::Character || !second->Main.IsValid())
+				{
+					if (connected.IsActiveInHierarchy())
+					{
+						const std::string_view reason = second != nullptr && second->Type == RecordType::Character ? "a CharacterController, which joints cannot hold" : "no body of its own (a Rigidbody, or colliders not under one)";
+						WarnOnce(record.Entity, PhysicsWarning::JointConnectedNoBody,
+							fmt::format("its {} is connected to '{}', which has {}; the joint does nothing", JointTypeToComponentName(record.Type), connected.GetName(), reason));
+					}
+					second = nullptr;
 					usable = false;
+				}
 			}
 		}
 
@@ -565,67 +584,70 @@ namespace Melaphyre {
 			return;
 		}
 
-		const uint32_t body1 = first->Main.ID.GetIndexAndSequenceNumber();
-		const bool body2Valid = second != nullptr;
-		const uint32_t body2 = body2Valid ? second->Main.ID.GetIndexAndSequenceNumber() : 0;
-		const bool bodiesChanged = record.Constraint == nullptr || record.Body1 != body1 || record.Body2Valid != body2Valid || (body2Valid && record.Body2 != body2);
+		const uint32_t ownBody = first->Main.ID.GetIndexAndSequenceNumber();
+		const bool hasConnectedBody = second != nullptr;
+		const uint32_t connectedBody = hasConnectedBody ? second->Main.ID.GetIndexAndSequenceNumber() : 0;
+		const bool bodiesChanged = record.Constraint == nullptr || record.OwnBody != ownBody || record.HasConnectedBody != hasConnectedBody || (hasConnectedBody && record.ConnectedBodyID != connectedBody);
+		// EnableCollision only changes the collision pair: the constraint is made again with the frames it has.
+		const bool collisionChanged = record.CollisionEnabled != settings.EnableCollision;
 		JPH::BodyInterface& bodies = GetBodyInterface();
-		if (framesChanged || bodiesChanged)
+		if (framesChanged || bodiesChanged || collisionChanged)
 		{
 			RemoveConstraint(record);
-			BodyPose pose1;
+			BodyPose ownPose;
 			JPH::RVec3 position;
 			JPH::Quat rotation;
 			bodies.GetPositionAndRotation(first->Main.ID, position, rotation);
-			pose1 = { FromJolt(position), glm::normalize(FromJolt(rotation)), first->CachedScale };
-			std::optional<BodyPose> pose2;
+			ownPose = { FromJolt(position), glm::normalize(FromJolt(rotation)), first->CachedScale };
+			std::optional<BodyPose> connectedPose;
 			if (second != nullptr)
 			{
 				bodies.GetPositionAndRotation(second->Main.ID, position, rotation);
-				pose2 = BodyPose{ FromJolt(position), glm::normalize(FromJolt(rotation)), second->CachedScale };
+				connectedPose = BodyPose{ FromJolt(position), glm::normalize(FromJolt(rotation)), second->CachedScale };
 			}
 			// Frames are remade when their space changed: another connected entity, or the world instead of a
 			// body (the connected entity was destroyed: the joint holds on where it is).
-			if (framesChanged || !record.HasFrames || record.FramesBody2 != settings.ConnectedBody || record.FramesInWorld != !pose2.has_value())
+			if (framesChanged || !record.HasFrames || record.FramesConnectedEntity != settings.ConnectedBody || record.FramesInWorld != !connectedPose.has_value())
 			{
-				// Body 2's frame is where body 1's is now: the joint starts satisfied.
+				// The connected frame is where the own one is now: the joint starts satisfied.
 				const auto [localPrimary, localSecondary] = GetLocalAxes(current);
-				const glm::vec3 point1 = ToWorldPoint(pose1, settings.Anchor);
-				const glm::vec3 axis = glm::normalize(pose1.Rotation * localPrimary);
-				const glm::vec3 normal = glm::normalize(pose1.Rotation * localSecondary);
-				glm::vec3 point2 = point1;
+				const glm::vec3 ownPoint = ToWorldPoint(ownPose, settings.Anchor);
+				const glm::vec3 axis = glm::normalize(ownPose.Rotation * localPrimary);
+				const glm::vec3 normal = glm::normalize(ownPose.Rotation * localSecondary);
+				glm::vec3 connectedPoint = ownPoint;
 				if (!settings.AutoConfigureConnectedAnchor)
-					point2 = pose2 ? ToWorldPoint(*pose2, settings.ConnectedAnchor) : settings.ConnectedAnchor;
-				const glm::quat inverse2 = pose2 ? glm::inverse(pose2->Rotation) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-				record.Frames.Point2 = pose2 ? inverse2 * (point2 - pose2->Position) : point2;
-				record.Frames.Axis2 = inverse2 * axis;
-				record.Frames.Normal2 = inverse2 * normal;
-				record.Frames.InitialDistance = glm::length(point2 - point1);
-				record.FramesBody2 = settings.ConnectedBody;
-				record.FramesInWorld = !pose2.has_value();
+					connectedPoint = connectedPose ? ToWorldPoint(*connectedPose, settings.ConnectedAnchor) : settings.ConnectedAnchor;
+				const glm::quat connectedInverse = connectedPose ? glm::inverse(connectedPose->Rotation) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+				record.Frames.ConnectedPoint = connectedPose ? connectedInverse * (connectedPoint - connectedPose->Position) : connectedPoint;
+				record.Frames.ConnectedAxis = connectedInverse * axis;
+				record.Frames.ConnectedNormal = connectedInverse * normal;
+				record.Frames.InitialDistance = glm::length(connectedPoint - ownPoint);
+				record.FramesConnectedEntity = settings.ConnectedBody;
+				record.FramesInWorld = !connectedPose.has_value();
 				record.HasFrames = true;
 			}
 
-			JPH::Ref<JPH::TwoBodyConstraintSettings> constraintSettings = MakeSettings(current, pose1, record.Frames, pose2);
+			JPH::Ref<JPH::TwoBodyConstraintSettings> constraintSettings = MakeSettings(current, ownPose, record.Frames, connectedPose);
 			const JPH::BodyLockInterfaceNoLock& locks = System->GetBodyLockInterfaceNoLock();
-			JPH::Body* jolt1 = locks.TryGetBody(first->Main.ID);
-			JPH::Body* jolt2 = second != nullptr ? locks.TryGetBody(second->Main.ID) : &JPH::Body::sFixedToWorld;
-			if (constraintSettings == nullptr || jolt1 == nullptr || jolt2 == nullptr)
+			JPH::Body* ownJolt = locks.TryGetBody(first->Main.ID);
+			JPH::Body* connectedJolt = second != nullptr ? locks.TryGetBody(second->Main.ID) : &JPH::Body::sFixedToWorld;
+			if (constraintSettings == nullptr || ownJolt == nullptr || connectedJolt == nullptr)
 				return;
 			// The connected body (or the world) is Jolt's body 1 (see MakeSettings).
-			record.Constraint = static_cast<JPH::TwoBodyConstraint*>(constraintSettings->Create(*jolt2, *jolt1));
+			record.Constraint = static_cast<JPH::TwoBodyConstraint*>(constraintSettings->Create(*connectedJolt, *ownJolt));
 			ApplyTunables(*record.Constraint, current, record.Frames);
 			System->AddConstraint(record.Constraint);
-			record.Body1 = body1;
-			record.Body2 = body2;
-			record.Body2Valid = body2Valid;
+			record.OwnBody = ownBody;
+			record.ConnectedBodyID = connectedBody;
+			record.HasConnectedBody = hasConnectedBody;
+			record.CollisionEnabled = settings.EnableCollision;
 			if (!settings.EnableCollision && second != nullptr)
 			{
 				if (JointFilter == nullptr)
 					JointFilter = new JoltJointCollisionFilter();
-				bodies.SetCollisionGroup(first->Main.ID, JPH::CollisionGroup(JointFilter, body1, 0));
-				bodies.SetCollisionGroup(second->Main.ID, JPH::CollisionGroup(JointFilter, body2, 0));
-				JointFilter->AddPair(body1, body2);
+				bodies.SetCollisionGroup(first->Main.ID, JPH::CollisionGroup(JointFilter, ownBody, 0));
+				bodies.SetCollisionGroup(second->Main.ID, JPH::CollisionGroup(JointFilter, connectedBody, 0));
+				JointFilter->AddPair(ownBody, connectedBody);
 				record.CollisionPair = true;
 			}
 		}
@@ -711,7 +733,7 @@ namespace Melaphyre {
 		const uint32_t key = body.GetIndexAndSequenceNumber();
 		for (auto& [jointKey, record] : Joints)
 		{
-			if (record.Constraint != nullptr && (record.Body1 == key || (record.Body2Valid && record.Body2 == key)))
+			if (record.Constraint != nullptr && (record.OwnBody == key || (record.HasConnectedBody && record.ConnectedBodyID == key)))
 				RemoveConstraint(record);
 		}
 	}
@@ -723,7 +745,7 @@ namespace Melaphyre {
 		System->RemoveConstraint(record.Constraint);
 		record.Constraint = nullptr;
 		if (record.CollisionPair && JointFilter != nullptr)
-			JointFilter->RemovePair(record.Body1, record.Body2);
+			JointFilter->RemovePair(record.OwnBody, record.ConnectedBodyID);
 		record.CollisionPair = false;
 	}
 

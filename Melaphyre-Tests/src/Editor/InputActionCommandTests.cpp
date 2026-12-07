@@ -129,6 +129,11 @@ TEST_SUITE("Editor")
 		state = fixture.Call("inputActions.control", Json{ { "disableMaps", Json::array({ "Player" }) } });
 		CHECK(state["maps"]["Player"] == false);
 		fixture.Fail("inputActions.control", Json{ { "enableMaps", Json::array({ "Menu" }) } }, ErrorCode::NotFound);
+		// A bad name later in the request changes nothing (regression: earlier maps were already applied).
+		fixture.Fail("inputActions.control", Json{ { "enableMaps", Json::array({ "Player", "Bogus" }) } }, ErrorCode::NotFound);
+		CHECK(fixture.Call("inputActions.state")["maps"]["Player"] == false);
+		fixture.Fail("inputActions.control", Json{ { "enableMaps", Json::array({ "Player" }) }, { "rebind", Json{ { "action", "Jump" }, { "slot", 99 } } } }, ErrorCode::InvalidValue);
+		CHECK(fixture.Call("inputActions.state")["maps"]["Player"] == false);
 		fixture.Call("inputActions.control", Json{ { "enableMaps", Json::array({ "Player" }) } });
 
 		// An interactive rebind completes with the next injected button.

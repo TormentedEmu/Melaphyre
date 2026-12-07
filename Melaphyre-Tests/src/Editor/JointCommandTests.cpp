@@ -26,6 +26,8 @@ TEST_SUITE("Editor")
 		fixture.Fail("joints.create", Json{ { "entity", "Loose" }, { "type", "Hinge" } }, ErrorCode::ComponentMissing);
 		fixture.Fail("joints.create", Json{ { "entity", "Door" }, { "type", "Hinge" }, { "connectedBody", "Door" } }, ErrorCode::InvalidValue);
 		fixture.Fail("joints.create", Json{ { "entity", "Door" }, { "type", "Hinge" }, { "axis", Json::array({ 0, 0, 0 }) } }, ErrorCode::InvalidValue);
+		// Past the float range: refused, not cast.
+		fixture.Fail("joints.create", Json{ { "entity", "Door" }, { "type", "Hinge" }, { "anchor", Json::array({ 1e300, 0, 0 }) } }, ErrorCode::InvalidValue);
 		fixture.Fail("joints.create", Json{ { "entity", "Door" }, { "type", "Hinge" }, { "values", Json{ { "Spin", 1 } } } }, ErrorCode::FieldNotFound);
 
 		const size_t history = fixture.GetEditor().GetUndo().GetHistory().size();

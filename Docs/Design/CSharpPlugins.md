@@ -204,7 +204,9 @@ against the sections above, with the reason:
   `ManagedApi::OnNetworkEvent` for `Melaphyre.Network`, Networking.md §8.2; version 3 added
   `NativeApi::InvokeEngineJson`, one generic entry for engine services called by name
   (`"InputActions.IsPressed"`, `"AudioMixer.SetVolume"`, `"NavMesh.FindPath"`, `Plugins/PluginEngineFunctions.cpp`), so new
-  services need no ABI change): `CreateEntity`, `Add/RemoveComponent` and the registration functions take
+  services need no ABI change, and `ManagedApi::OnEngineEvent(name, dataJson)`, its counterpart for engine
+  events sent to every plugin (`"JointBreak"` → `Plugin.OnJointBreak`, `PluginPhysicsBridge.h`); the host
+  refuses a managed table with any entry missing, `DotNetHost::IsValidManagedApi`): `CreateEntity`, `Add/RemoveComponent` and the registration functions take
   an error writer; `RegisterEditorCommand`/`RegisterScriptFunction` take the plugin ID and
   `RegisterScriptFunction` a description; `UnregisterPlugin` was added. `ManagedApi::LoadPlugin` receives
   the ID chosen by the engine (registrations made during `OnLoad` need it) and returns 1/0;

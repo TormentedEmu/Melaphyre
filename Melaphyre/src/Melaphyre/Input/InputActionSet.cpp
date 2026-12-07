@@ -140,6 +140,7 @@ namespace Melaphyre {
 		if (!m_Actions.empty())
 			InputBindingOverrides::GetAll();
 		m_OverridesVersion = InputBindingOverrides::GetVersion();
+		m_DefaultAxes.clear();
 		for (CompiledAction& compiled : m_Actions)
 		{
 			const InputActionMapDefinition& map = m_Settings.Maps[compiled.Map];
@@ -166,14 +167,21 @@ namespace Melaphyre {
 		{
 			compiled.Parts[part] = ParseOrNone(definition.Paths[part]);
 			const uint32_t slot = firstSlot + part;
-			const std::optional<std::string> path = InputBindingOverrides::Find(InputBindingOverrides::MakeKey(map, action.Name, slot));
-			if (!path)
+			const std::optional<InputBindingOverride> entry = InputBindingOverrides::FindEntry(InputBindingOverrides::MakeKey(map, action.Name, slot));
+			if (!entry)
 				continue;
-			const InputControl control = ParseOrNone(*path);
+			// Slots are numbered by position: an override made for another project control is stale.
+			if (!entry->Default.empty() && entry->Default != compiled.Parts[part].GetPath())
+			{
+				MP_CORE_WARN("Input: ignoring the override '{}' of {}/{} slot {}: it replaced '{}', and the slot is now '{}'", entry->Path, map, action.Name, slot, entry->Default,
+					compiled.Parts[part].GetPath());
+				continue;
+			}
+			const InputControl control = ParseOrNone(entry->Path);
 			if (control.IsValid() && FitsDefinition(action.Type, definition.Composite, control))
 				compiled.Parts[part] = control;
 			else
-				MP_CORE_WARN("Input: ignoring the override '{}' of {}/{} slot {}: it does not fit the slot", *path, map, action.Name, slot);
+				MP_CORE_WARN("Input: ignoring the override '{}' of {}/{} slot {}: it does not fit the slot", entry->Path, map, action.Name, slot);
 		}
 		if (!definition.Modifier.empty())
 		{
@@ -310,6 +318,31 @@ namespace Melaphyre {
 		return value;
 	}
 
+	std::optional<float> InputActionSet::ReadDefaultAxis(std::string_view name, const InputState& state)
+	{
+		RefreshOverrides();
+		auto it = m_DefaultAxes.find(name);
+		if (it == m_DefaultAxes.end())
+		{
+			// Only default Value actions are kept (a handful): other names are not cached, so scripts asking
+			// for many names cannot grow the map.
+			const InputActionMapDefinition* map = nullptr;
+			const InputActionDefinition* action = InputActionSettings::GetDefault().FindAction(name, &map);
+			if (!action || action->Type != InputActionType::Value)
+				return std::nullopt;
+			std::vector<CompiledBinding> bindings;
+			uint32_t slot = 0;
+			for (uint32_t binding = 0; binding < action->Bindings.size(); binding++)
+			{
+				bindings.push_back(CompileBinding(map->Name, *action, binding, slot));
+				slot += action->Bindings[binding].GetPartCount();
+			}
+			it = m_DefaultAxes.emplace(std::string(name), std::move(bindings)).first;
+		}
+		bool tapped = false;
+		return EvaluateBindings(it->second, InputActionType::Value, state, tapped).Value;
+	}
+
 	std::optional<uint32_t> InputActionSet::FindAction(std::string_view name) const
 	{
 		auto it = m_ActionLookup.find(name);
@@ -427,7 +460,7 @@ namespace Melaphyre {
 		const std::string key = GetOverrideKey(action, slot);
 		if (control->GetPath() == ParseOrNone(binding.Paths[resolved->second]).GetPath())
 			InputBindingOverrides::RemoveKey(key);
-		else if (Result<void> set = InputBindingOverrides::Set(key, control->GetPath()); set.IsError())
+		else if (Result<void> set = InputBindingOverrides::Set(key, control->GetPath(), ParseOrNone(binding.Paths[resolved->second]).GetPath()); set.IsError())
 			return set;
 		RefreshOverrides();
 		return {};

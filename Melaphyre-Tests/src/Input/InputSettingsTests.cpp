@@ -168,6 +168,9 @@ TEST_SUITE("Input")
 		CHECK(Contains(SettingsError(R"({"Maps": [{"Name": "P", "Actions": [{"Name": "Jump", "Bindings": [{"Path": "Keyboard/Space", "Modifier": "Gamepad/LeftX"}]}]}]})"), "Modifier: 'Gamepad/LeftX' is not a button"));
 		CHECK(Contains(SettingsError(R"({"Maps": [{"Name": "P", "Actions": [{"Name": "Jump", "Bindings": [{"Path": "Keyboard/Space", "DeadZone": 1.5}]}]}]})"), "DeadZone: must be 0 to 0.95"));
 		CHECK(Contains(SettingsError(R"({"Maps": [{"Name": "P", "Actions": [{"Name": "Jump", "Bindings": [{"Path": "Keyboard/Space", "Scale": 1e9}]}]}]})"), "Scale: must be a finite number"));
+		// Past the float range: reported, never cast (a cast of such a double is undefined).
+		CHECK(Contains(SettingsError(R"({"Maps": [{"Name": "P", "Actions": [{"Name": "Jump", "Bindings": [{"Path": "Keyboard/Space", "Scale": -1e300}]}]}]})"), "Scale: must be a finite number"));
+		CHECK(Contains(SettingsError(R"({"Maps": [{"Name": "P", "Actions": [{"Name": "Jump", "Bindings": [{"Path": "Keyboard/Space", "DeadZone": 1e300}]}]}]})"), "DeadZone: must be 0 to 0.95"));
 		CHECK(Contains(SettingsError(R"({"Maps": [{"Name": "P", "Actions": [{"Name": "Jump", "Bindings": [{"Path": 5}]}]}]})"), "Bindings[0].Path: expected a string"));
 
 		// Limits on counts come before any element is read.
@@ -209,18 +212,23 @@ TEST_SUITE("Input")
 		CHECK(Contains(broken.GetError(), "Input.Maps[0] 'Player'.Actions[0] 'Jump'.Bindings[0].Path: unknown key 'Jump'"));
 	}
 
-	TEST_CASE("InputBindingOverrides: the file is validated and a broken one counts as empty")
+	TEST_CASE("InputBindingOverrides: the file is validated entry by entry")
 	{
 		ScopedInputOverrides scope;
 		CHECK(InputBindingOverrides::GetAll().empty());
-		CHECK(InputBindingOverrides::Set("Player/Jump/0", "keyboard/j").IsOk());
+		CHECK(InputBindingOverrides::Set("Player/Jump/0", "keyboard/j", "keyboard/space").IsOk());
 		CHECK(InputBindingOverrides::Find("Player/Jump/0") == std::optional<std::string>("Keyboard/J"));
-		// Saved at once, canonical.
+		CHECK(InputBindingOverrides::FindEntry("Player/Jump/0")->Default == "Keyboard/Space");
+		// Saved at once, canonical, with the slot's project control.
 		Result<std::string> text = FileSystem::ReadText(scope.GetFile());
 		REQUIRE(text.IsOk());
-		CHECK(Contains(*text, "Player/Jump/0: Keyboard/J"));
+		INFO(*text);
+		CHECK(Contains(*text, "FileVersion: 2"));
+		CHECK(Contains(*text, "Player/Jump/0: {Path: Keyboard/J, Default: Keyboard/Space}"));
 		InputBindingOverrides::Reload();
 		CHECK(InputBindingOverrides::Find("Player/Jump/0") == std::optional<std::string>("Keyboard/J"));
+		CHECK(InputBindingOverrides::FindEntry("Player/Jump/0")->Default == "Keyboard/Space");
+		CHECK(Contains(InputBindingOverrides::Set("Player/Jump/0", "Keyboard/J", "Keyboard/Nope").GetError(), "default: "));
 
 		CHECK(Contains(InputBindingOverrides::Set("Jump/0", "Keyboard/J").GetError(), "not an override key"));
 		CHECK(Contains(InputBindingOverrides::Set("Player/Jump/x", "Keyboard/J").GetError(), "no valid slot"));
@@ -232,18 +240,74 @@ TEST_SUITE("Input")
 		CHECK(InputBindingOverrides::GetAll().empty());
 		CHECK(InputBindingOverrides::GetVersion() > version);
 
-		CHECK(InputBindingOverrides::Deserialize("FileVersion: 1\nOverrides:\n  P/A/1: Gamepad/B\n").IsOk());
+		// Version 1 files (a path per key, no default) still load.
+		Result<InputBindingOverrides::ParsedFile> legacy = InputBindingOverrides::Deserialize("FileVersion: 1\nOverrides:\n  P/A/1: Gamepad/B\n");
+		REQUIRE(legacy.IsOk());
+		CHECK(legacy->Entries.at("P/A/1") == InputBindingOverride{ "Gamepad/B", "" });
 		CHECK(Contains(InputBindingOverrides::Deserialize("FileVersion: 9\n").GetError(), "newer engine"));
 		CHECK(Contains(InputBindingOverrides::Deserialize("Overrides: {}\n").GetError(), "FileVersion"));
 		CHECK(Contains(InputBindingOverrides::Deserialize("FileVersion: 1\nOverrides: [1, 2]\n").GetError(), "must map slots"));
-		CHECK(Contains(InputBindingOverrides::Deserialize("FileVersion: 1\nOverrides:\n  P/A/0: Keyboard/Nope\n").GetError(), "unknown key 'Nope'"));
 		CHECK(Contains(InputBindingOverrides::Deserialize("FileVersion: 1\nOverrides: {a: [\n").GetError(), "invalid YAML"));
+		// Bad entries are skipped one by one; the others stay (regression: one bad entry emptied the file).
+		Result<InputBindingOverrides::ParsedFile> mixed = InputBindingOverrides::Deserialize(
+			"FileVersion: 2\nOverrides:\n  P/A/0: Keyboard/Nope\n  P/A/1: {Path: Keyboard/K, Default: Keyboard/L}\n  P/A/2: [1]\n  P/A/3: {Path: Keyboard/M, Default: Keyboard/Nah}\n  Bad: Keyboard/N\n");
+		REQUIRE(mixed.IsOk());
+		CHECK(mixed->Entries.size() == 1);
+		CHECK(mixed->Entries.at("P/A/1") == InputBindingOverride{ "Keyboard/K", "Keyboard/L" });
+		REQUIRE(mixed->Skipped.size() == 4);
+		CHECK(Contains(mixed->Skipped[0], "'P/A/0': "));
+		CHECK(Contains(mixed->Skipped[0], "unknown key 'Nope'"));
+		CHECK(Contains(mixed->Skipped[1], "'P/A/2': expected a control path"));
+		CHECK(Contains(mixed->Skipped[2], "'P/A/3': default: "));
+		CHECK(Contains(mixed->Skipped[3], "'Bad' is not an override key"));
 
-		// A broken file is the player's: reported, then treated as empty.
+		// A file with a bad entry: the entry is reported and skipped, the rest is used.
 		LogCapture log;
-		REQUIRE(FileSystem::WriteTextAtomic(scope.GetFile(), "FileVersion: 1\nOverrides:\n  P/A/0: Keyboard/Nope\n").IsOk());
+		REQUIRE(FileSystem::WriteTextAtomic(scope.GetFile(), "FileVersion: 1\nOverrides:\n  P/A/0: Keyboard/Nope\n  P/A/1: Keyboard/K\n").IsOk());
+		InputBindingOverrides::Reload();
+		CHECK(InputBindingOverrides::GetAll().size() == 1);
+		CHECK(InputBindingOverrides::Find("P/A/1") == std::optional<std::string>("Keyboard/K"));
+		CHECK(log.Contains("skipping 'P/A/0'"));
+	}
+
+	TEST_CASE("InputBindingOverrides: files that cannot be read or are newer are never overwritten, unparseable ones are kept (regression)")
+	{
+		// The store used to start empty and write that over the player's file at the next change.
+		ScopedInputOverrides scope;
+		LogCapture log;
+
+		const std::string newer = "FileVersion: 99\nOverrides:\n  P/A/0: {Path: Keyboard/K}\n";
+		REQUIRE(FileSystem::WriteTextAtomic(scope.GetFile(), newer).IsOk());
 		InputBindingOverrides::Reload();
 		CHECK(InputBindingOverrides::GetAll().empty());
-		CHECK(log.Contains("Input binding overrides file"));
+		CHECK_FALSE(InputBindingOverrides::CanSave());
+		REQUIRE(InputBindingOverrides::Set("P/A/1", "Keyboard/L").IsOk());
+		// Applies for the session, the file stays as it was.
+		CHECK(InputBindingOverrides::Find("P/A/1") == std::optional<std::string>("Keyboard/L"));
+		CHECK(*FileSystem::ReadText(scope.GetFile()) == newer);
+		CHECK(log.Contains("written by a newer engine"));
+		CHECK(log.Contains("are not saved"));
+
+		// A file that cannot be read (here a folder in its place) is left alone too.
+		REQUIRE(std::filesystem::remove(scope.GetFile()));
+		REQUIRE(FileSystem::CreateDirectories(scope.GetFile()).IsOk());
+		InputBindingOverrides::Reload();
+		CHECK_FALSE(InputBindingOverrides::CanSave());
+		REQUIRE(InputBindingOverrides::Set("P/A/1", "Keyboard/L").IsOk());
+		CHECK(std::filesystem::is_directory(scope.GetFile()));
+		REQUIRE(std::filesystem::remove(scope.GetFile()));
+
+		// Unparseable: kept as .corrupt at the first save, then the new overrides are written.
+		const std::string broken = "FileVersion: 2\nOverrides: {P/A/0: [\n";
+		REQUIRE(FileSystem::WriteTextAtomic(scope.GetFile(), broken).IsOk());
+		InputBindingOverrides::Reload();
+		CHECK(InputBindingOverrides::GetAll().empty());
+		CHECK(InputBindingOverrides::CanSave());
+		REQUIRE(InputBindingOverrides::Set("P/A/2", "Keyboard/M").IsOk());
+		const std::filesystem::path kept = std::filesystem::path(scope.GetFile()).concat(".corrupt");
+		REQUIRE(FileSystem::Exists(kept));
+		CHECK(*FileSystem::ReadText(kept) == broken);
+		InputBindingOverrides::Reload();
+		CHECK(InputBindingOverrides::Find("P/A/2") == std::optional<std::string>("Keyboard/M"));
 	}
 }

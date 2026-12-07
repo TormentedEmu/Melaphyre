@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Input/InputControl.h"
+#include "Melaphyre/Math/Math.h"
 
 #include <cmath>
 
@@ -181,11 +182,11 @@ namespace Melaphyre {
 			Result<double> deadZone = ReadNumber(value, "DeadZone", where, 0.0);
 			if (deadZone.IsError())
 				return Error(deadZone.GetError());
-			binding.DeadZone = static_cast<float>(*deadZone);
+			binding.DeadZone = Math::SaturateToFloat(*deadZone); // ValidateBinding reports values out of range
 			Result<double> scale = ReadNumber(value, "Scale", where, 1.0);
 			if (scale.IsError())
 				return Error(scale.GetError());
-			binding.Scale = static_cast<float>(*scale);
+			binding.Scale = Math::SaturateToFloat(*scale);
 			return binding;
 		}
 

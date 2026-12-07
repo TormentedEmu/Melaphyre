@@ -109,7 +109,6 @@ namespace Melaphyre {
 			glm::vec3 PreviousPosition = glm::vec3(0.0f); // world space, last update
 			glm::vec3 Velocity = glm::vec3(0.0f);         // world space, measured over the last frame
 			AssetHandle VoiceClip = 0;                    // the clip handle the main voice plays
-			std::string BusName;                          // the mixer bus its voices feed (resolved OutputBus)
 			AssetHandle FailedClip = 0;                   // the clip a "cannot play" warning was given for
 			uint64_t SeenSerial = 0;
 			bool HasPreviousPosition = false;

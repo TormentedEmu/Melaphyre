@@ -40,19 +40,24 @@ motion.
    sphere and capsule colliders (Unity's scale rules from `ColliderGeometry`; spheres and capsules as 12 x 6
    segment meshes) and mesh colliders; `RenderMeshes` takes MeshRenderers. Triggers are skipped. Mesh
    triangles come from the same provider as mesh colliders (`LoadMeshColliderFromAssets`); mirrored
-   transforms flip winding back to counter-clockwise. A source that cannot be read is a warning in the
-   result. At most 4 M triangles.
+   transforms flip winding back to counter-clockwise. A source that cannot be read, or whose transform or
+   size is not finite, is a warning in the result. At most 4 M triangles.
 2. **Voxelize** (Recast, `rcConfig` from the surface): cell size `VoxelSize` (0 = AgentRadius / 3), cell
    height half of it, walkable height/climb/radius in voxels, max edge 12 m, simplification 1.3, regions
-   smaller than `MinRegionArea` dropped, detail sampling 6 cells. Grids above 2048 x 2048 voxels are refused
-   ("raise VoxelSize"). Rasterize, filter (low obstacles, ledges, low headroom), compact, erode by the agent
+   smaller than `MinRegionArea` dropped, detail sampling 6 cells. Voxel counts are computed in float and
+   checked before any conversion to int: grids above 2048 x 2048 voxels, levels more than 8191 voxels high
+   (Recast keeps span heights in 13 bits and would flatten the rest; voxels are half `VoxelSize` high) and
+   agents above 255 voxels are refused with the reason ("raise VoxelSize"); bounds that are not finite are
+   refused too. Rasterize, filter (low obstacles, ledges, low headroom), compact, erode by the agent
    radius, regions (watershed), contours, polygons (6 vertices per polygon) and height detail.
 3. **Detour tile** (`dtCreateNavMeshData`, one tile at (0, 0, 0), bounding-volume tree built): every polygon
    gets area 0 and flag 1 (walkable). Polygons above 32767 or vertices above 65534 are refused.
 
 `navigation.bake` writes the result next to the scene (`Assets/Scenes/Level.navmesh`; with several surfaces
-the entity's ID is appended; a surface keeps its file on re-bakes), imports it (a new or the same handle) and
-assigns `NavMeshData` (undoable; the file write is undone too).
+the entity's ID is appended; a surface keeps its file on re-bakes when the file is one of this scene's names,
+so a scene saved under another name, or a surface copied from another scene, never overwrites the other
+scene's navmesh), imports it at once also with import workers (a new or the same handle) and assigns
+`NavMeshData` (undoable; the file write is undone too).
 
 ## 3. The NavMesh asset
 
@@ -93,14 +98,17 @@ tests check (`GetNavigationAssertFailureCount`).
 in `OnUpdate` moves the agent the same frame; not in Simulate mode):
 
 - Loads the first active baked `NavMeshSurface` in hierarchy order (others are warned about). It looks again
-  when the surfaces or their `NavMeshData` change (a hash over the surface components): agents are then put
-  on the new navmesh.
+  when the surfaces or their `NavMeshData` change (a hash over the surface components and their navmeshes'
+  asset versions, so a re-import with the same handle counts): agents are then put on the new navmesh.
 - `NavMeshQuery`: `dtNavMesh` + `dtNavMeshQuery` (4096 nodes) + a filter that includes every polygon. The
   search box for "points on the navmesh" is the baked agent's size (2·radius, height, 2·radius).
-- `dtCrowd` (256 agents, four avoidance qualities, Recast's demo settings). Each frame: agents are synced in
+- `dtCrowd` (256 agents, four avoidance qualities, Recast's demo settings), made for agents up to 4 x the
+  baked `AgentRadius` (at least 1 m, at most 8 navmesh widths): a larger `Radius` is clamped to that with
+  one warning (the crowd's proximity grid is sized for it). Each frame: agents are synced in
   UUID order (added, removed, parameters, `IsStopped`), the crowd updates with the frame's delta, and each
   agent's position (plus `BaseOffset`), yaw (towards its horizontal velocity at `AngularSpeed`; forward is
-  −Z) and runtime fields are written back. `remainingDistance` is the length through Detour's corner
+  −Z) and runtime fields are written back (not through a parent scaled to zero: the agent keeps its local
+  position until the parent can be inverted again). `remainingDistance` is the length through Detour's corner
   look-ahead plus the straight line from the last corner when the path continues beyond it.
 - Arrival: within `max(StoppingDistance, 0.05)` the agent's path ends (`hasPath` false); with a stopping
   distance it brakes from there, so it rests a braking distance (v²/2a) closer. An unreachable destination
@@ -147,18 +155,25 @@ entity's position each frame). `UpdateRotation` false leaves turning to scripts 
 
 ## 8. Errors and limits
 
-Bakes: 4 M triangles, 2048 x 2048 voxels, 255 voxels of agent size, 32767 polygons, 65534 vertices.
+Bakes: 4 M triangles, 2048 x 2048 voxels, 8191 voxels high, 255 voxels of agent size, 32767 polygons, 65534
+vertices.
 Runtime: 256 agents (the rest warn once), paths up to 512 polygons; points within 1e6 m of the origin;
 `SamplePosition` searches at most 32 navmesh widths around the point. Errors name the entity and what to change.
 
 ## 9. Test plan
 
 - `Melaphyre-Tests/src/Navigation/NavigationTests.cpp`: collection (triggers, bodies, slopes, empty scenes,
-  too many voxels), paths around a wall, raycasts, sample positions; file round trip, every truncation,
+  colliders that are not finite), bakes too wide, too tall or with too large an agent at legal voxel sizes,
+  raw geometry with points past the float range, NaN or bad indices, the outline drawn once per edge, paths
+  around a wall, raycasts, sample positions; file round trip, every truncation,
   corrupted header fields and array entries one by one, 300 rounds of deterministic bit flips that must be
   refused or stay safe to query; agents walking around a wall, stopping distance, `IsStopped`, `Stop`, `Warp`,
   scripts moving the entity; two agents avoiding each other; determinism (two runs identical); missing
-  navmeshes and off-mesh agents; reflection methods and runtime fields.
+  navmeshes and off-mesh agents; agents wider than the crowd (clamped, one warning); agents under a parent
+  scaled to zero; reflection methods and runtime fields.
+- `Editor/NavigationCommandTests.cpp`: bakes, re-bakes and undo; with import workers the new navmesh is loaded
+  when the command returns and a play scene follows a re-import; a scene saved under another name writes its
+  own file.
 - Lua `Navigation/NavMesh.test.lua` (with `Test.BakeNavMesh`), editor `navigation.*` command tests, a C#
   plugin test, and the FeatureTest `Navigation` suite on a baked `.navmesh` asset (also inside the export's
   archive).

@@ -101,14 +101,16 @@ namespace Melaphyre {
 					return { { &Delay, 0 }, { &Splitter, 1 } };
 				return { { GetInput(), 0 } };
 			}
+		};
 
-			void Detach()
-			{
-				for (const auto& [node, bus] : GetOutputs())
-					ma_node_detach_output_bus(node, bus);
-				if (Type == AudioEffectType::Delay)
-					ma_node_detach_output_bus(&Splitter, 0);
-			}
+		// One connection inside a bus: an output bus of one node into another node.
+		struct BusEdge
+		{
+			ma_node* From = nullptr;
+			ma_uint32 Bus = 0;
+			ma_node* To = nullptr;
+
+			bool operator==(const BusEdge&) const = default;
 		};
 
 		// The miniaudio objects of one bus. Never moves (miniaudio keeps pointers).
@@ -117,6 +119,7 @@ namespace Melaphyre {
 			ma_node_base Input{};
 			GainNode Gain;
 			std::vector<Scope<EffectNode>> Effects;
+			std::vector<BusEdge> Edges; // input -> effects -> gain, as attached now
 			bool InputInitialized = false;
 			bool GainInitialized = false;
 		};
@@ -244,7 +247,6 @@ namespace Melaphyre {
 						ma_splitter_node_uninit(&node.Splitter, nullptr);
 						break;
 					}
-					ma_node_attach_output_bus(&node.Splitter, 0, &node.Delay, 0);
 					ma_node_set_output_bus_volume(&node.Splitter, 1, effect.Dry);
 					break;
 				}
@@ -274,30 +276,49 @@ namespace Melaphyre {
 			node.Initialized = false;
 		}
 
-		// Input -> enabled effects -> gain: rewired when an effect is switched on or off.
+		// Input -> enabled effects -> gain: rewired when an effect is switched on or off. Only the connections
+		// that change are touched (re-attaching one detaches it for a moment, which could cost the mix a block).
 		void WireBus(BusState& state)
 		{
 			BusNodes& nodes = *state.Nodes;
+			std::vector<BusEdge> wanted;
 			std::vector<std::pair<ma_node*, ma_uint32>> previous = { { &nodes.Input, 0 } };
 			auto feed = [&](ma_node* next) {
 				for (const auto& [node, bus] : previous)
-					ma_node_attach_output_bus(node, bus, next, 0);
+					wanted.push_back({ node, bus, next });
 			};
 			for (size_t i = 0; i < nodes.Effects.size(); i++)
 			{
 				EffectNode& effect = *nodes.Effects[i];
 				if (!effect.Initialized || !state.Effects[i].Enabled)
-				{
-					if (effect.Initialized)
-						effect.Detach();
 					continue;
-				}
 				if (effect.Type == AudioEffectType::Delay)
-					ma_node_attach_output_bus(&effect.Splitter, 0, &effect.Delay, 0);
+					wanted.push_back({ &effect.Splitter, 0, &effect.Delay });
 				feed(effect.GetInput());
 				previous = effect.GetOutputs();
 			}
 			feed(&nodes.Gain);
+			for (const BusEdge& edge : nodes.Edges)
+			{
+				if (std::find(wanted.begin(), wanted.end(), edge) == wanted.end())
+					ma_node_detach_output_bus(edge.From, edge.Bus);
+			}
+			for (const BusEdge& edge : wanted)
+			{
+				if (std::find(nodes.Edges.begin(), nodes.Edges.end(), edge) == nodes.Edges.end())
+					ma_node_attach_output_bus(edge.From, edge.Bus, edge.To, 0);
+			}
+			nodes.Edges = std::move(wanted);
+		}
+
+		// Empties a delay line (call while the delay is detached: the audio thread does not read it then), so a
+		// delay switched on again does not replay echoes from before.
+		void ClearDelay(EffectNode& node)
+		{
+			ma_delay& delay = node.Delay.delay;
+			if (delay.pBuffer != nullptr)
+				ma_silence_pcm_frames(delay.pBuffer, delay.bufferSizeInFrames, ma_format_f32, delay.config.channels);
+			delay.cursor = 0;
 		}
 
 		void DestroyNodes(MixerData& data)
@@ -427,7 +448,8 @@ namespace Melaphyre {
 		{
 			BusState& state = data.Buses.emplace_back();
 			state.Definition = definition;
-			state.Volume = state.FadeTarget = definition.Volume;
+			// Below MinVolume is silence anyway: a fade from -200 dB would stay silent for most of its time.
+			state.Volume = state.FadeTarget = std::clamp(definition.Volume, AudioMixerSettings::MinVolume, AudioMixerSettings::MaxVolume);
 			state.Muted = definition.Mute;
 			state.Soloed = definition.Solo;
 			state.Effects = definition.Effects;
@@ -578,10 +600,15 @@ namespace Melaphyre {
 		switch (parameter)
 		{
 			case AudioEffectParameter::Enabled:
-				settings.Enabled = value != 0.0f;
+			{
+				const bool enable = value != 0.0f;
+				if (node && enable && !settings.Enabled && settings.Type == AudioEffectType::Delay)
+					ClearDelay(*node);
+				settings.Enabled = enable;
 				if (node)
 					WireBus(state);
 				return {};
+			}
 			case AudioEffectParameter::Cutoff:
 			{
 				if (isDelay)

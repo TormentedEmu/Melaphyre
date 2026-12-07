@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "Asset/AssetTestUtils.h"
+
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Navigation/NavMeshBuilder.h"
@@ -14,6 +16,8 @@
 
 #include <DetourNavMesh.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -145,7 +149,22 @@ TEST_SUITE("Navigation")
 		CHECK(data->GetBoundsMax().x == doctest::Approx(10.0f).epsilon(0.05));
 		CHECK(data->GetSettings().AgentRadius == 0.5f);
 		CHECK(data->GetSettings().CellSize == doctest::Approx(0.5f / 3.0f));
-		CHECK_FALSE(data->GetEdgeLines().empty());
+		// The outline: each edge once, also the ones two polygons share.
+		const std::vector<glm::vec3>& edges = data->GetEdgeLines();
+		REQUIRE_FALSE(edges.empty());
+		CHECK(edges.size() % 2 == 0);
+		std::vector<std::array<float, 6>> segments;
+		for (size_t i = 0; i + 1 < edges.size(); i += 2)
+		{
+			std::array<float, 3> a = { edges[i].x, edges[i].y, edges[i].z };
+			std::array<float, 3> b = { edges[i + 1].x, edges[i + 1].y, edges[i + 1].z };
+			if (b < a)
+				std::swap(a, b);
+			segments.push_back({ a[0], a[1], a[2], b[0], b[1], b[2] });
+		}
+		std::sort(segments.begin(), segments.end());
+		CHECK(std::adjacent_find(segments.begin(), segments.end()) == segments.end());
+		CHECK(&data->GetEdgeLines() == &edges);
 
 		Result<Scope<NavMeshQuery>> query = NavMeshQuery::Create(*data);
 		REQUIRE(query.IsOk());
@@ -192,10 +211,74 @@ TEST_SUITE("Navigation")
 		Entity emptySurface = empty.CreateEntityWithUUID(UUID(9102), "Surface");
 		emptySurface.AddComponent<NavMeshSurfaceComponent>();
 		CHECK(Contains(BakeNavMesh(CollectNavMeshGeometry(emptySurface, {}), MakeNavMeshBakeSettings(emptySurface.GetComponent<NavMeshSurfaceComponent>())).GetError(), "no geometry to bake"));
-		// Too many voxels for the voxel size.
+		// A voxel size below the minimum.
 		NavMeshSurfaceComponent& fine = surface.GetComponent<NavMeshSurfaceComponent>();
 		fine.VoxelSize = 0.005f;
-		CHECK(BakeNavMesh(CollectNavMeshGeometry(surface, {}), MakeNavMeshBakeSettings(fine)).IsError());
+		CHECK(Contains(BakeNavMesh(CollectNavMeshGeometry(surface, {}), MakeNavMeshBakeSettings(fine)).GetError(), "must be at least 0.01"));
+	}
+
+	TEST_CASE("Navigation: bakes too wide, too tall or with too large an agent for the voxel size are refused with the reason (regression)")
+	{
+		const auto bakeError = [](Entity surface) {
+			Result<Ref<NavMeshData>> baked = BakeNavMesh(CollectNavMeshGeometry(surface, {}), MakeNavMeshBakeSettings(surface.GetComponent<NavMeshSurfaceComponent>()));
+			return baked.IsError() ? baked.GetError() : std::string();
+		};
+		// 400 m at 0.1 m voxels: 4000 voxels across (the legal voxel size used to be refused first).
+		Scene wide("Wide");
+		AddBox(wide, "Field", glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(400.0f, 1.0f, 10.0f), 9150);
+		Entity wideSurface = wide.CreateEntityWithUUID(UUID(9151), "Surface");
+		wideSurface.AddComponent<NavMeshSurfaceComponent>().VoxelSize = 0.1f;
+		CHECK(Contains(bakeError(wideSurface), "the geometry spans 4000 x 100 voxels (at most 2048 per side)"));
+		// The same field at 0.25 m voxels bakes.
+		wideSurface.GetComponent<NavMeshSurfaceComponent>().VoxelSize = 0.25f;
+		CHECK(bakeError(wideSurface).empty());
+
+		// 500 m high at 0.05 m voxel height: past Recast's 8191 span heights (it used to flatten the top).
+		Scene tall("Tall");
+		AddBox(tall, "Ground", glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(10.0f, 1.0f, 10.0f), 9160);
+		AddBox(tall, "Roof", glm::vec3(0.0f, 500.0f, 0.0f), glm::vec3(10.0f, 1.0f, 10.0f), 9161);
+		Entity tallSurface = tall.CreateEntityWithUUID(UUID(9162), "Surface");
+		tallSurface.AddComponent<NavMeshSurfaceComponent>().VoxelSize = 0.1f;
+		CHECK(Contains(bakeError(tallSurface), "voxels high (at most 8191"));
+		tallSurface.GetComponent<NavMeshSurfaceComponent>().VoxelSize = 0.2f;
+		CHECK(bakeError(tallSurface).empty());
+
+		// A 30 m tall agent at 0.05 m voxel height: 600 voxels.
+		Scene giant("Giant");
+		AddBox(giant, "Ground", glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(10.0f, 1.0f, 10.0f), 9170);
+		Entity giantSurface = giant.CreateEntityWithUUID(UUID(9171), "Surface");
+		NavMeshSurfaceComponent& giantSettings = giantSurface.AddComponent<NavMeshSurfaceComponent>();
+		giantSettings.VoxelSize = 0.1f;
+		giantSettings.AgentHeight = 30.0f;
+		CHECK(Contains(bakeError(giantSurface), "the agent is too large for the voxel size"));
+
+		// Settings past every limit (BakeNavMesh's own callers) and bounds past the float range are refused
+		// before any cast to int.
+		NavMeshBakeSettings huge = MakeNavMeshBakeSettings(giantSettings);
+		huge.AgentHeight = 1.0e30f;
+		CHECK(Contains(BakeNavMesh(CollectNavMeshGeometry(giantSurface, {}), huge).GetError(), "the agent is too large"));
+		NavMeshInputGeometry far;
+		far.Vertices = { glm::vec3(-3.0e38f, 0.0f, 0.0f), glm::vec3(3.0e38f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f) };
+		far.Indices = { 0, 1, 2 };
+		CHECK(Contains(BakeNavMesh(far, MakeNavMeshBakeSettings(wideSurface.GetComponent<NavMeshSurfaceComponent>())).GetError(), "bounds are not finite"));
+		far.Vertices[0] = glm::vec3(-1.0e30f, 0.0f, 0.0f);
+		far.Vertices[1] = glm::vec3(1.0e30f, 0.0f, 0.0f);
+		CHECK(Contains(BakeNavMesh(far, MakeNavMeshBakeSettings(wideSurface.GetComponent<NavMeshSurfaceComponent>())).GetError(), "voxels (at most 2048 per side)"));
+		far.Vertices[0] = glm::vec3(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f);
+		CHECK(Contains(BakeNavMesh(far, MakeNavMeshBakeSettings(wideSurface.GetComponent<NavMeshSurfaceComponent>())).GetError(), "points that are not finite"));
+		far.Vertices[0] = glm::vec3(0.0f);
+		far.Indices[2] = 7;
+		CHECK(Contains(BakeNavMesh(far, MakeNavMeshBakeSettings(wideSurface.GetComponent<NavMeshSurfaceComponent>())).GetError(), "triangle index past its 3 points"));
+
+		// A collider whose transform is not finite is left out with a warning (its triangles would poison the
+		// bounds).
+		Entity broken = AddBox(giant, "Broken", glm::vec3(std::numeric_limits<float>::infinity(), 0.0f, 0.0f), glm::vec3(1.0f), 9172);
+		giant.UpdateWorldTransforms();
+		const NavMeshInputGeometry geometry = CollectNavMeshGeometry(giantSurface, {});
+		CHECK(geometry.SourceCount == 1);
+		REQUIRE(geometry.Warnings.size() == 1);
+		CHECK(Contains(geometry.Warnings[0], "'Broken': its collider's position, rotation or size is not finite"));
+		broken.GetTransform().Translation = glm::vec3(0.0f);
 	}
 
 	TEST_CASE("Navigation: navmesh files round-trip and malformed or truncated files are refused")
@@ -528,6 +611,62 @@ TEST_SUITE("Navigation")
 		REQUIRE(*navigation.Warp(agent, glm::vec3(2.0f, 0.0f, 2.0f)));
 		Step(scene, 1);
 		CHECK(navigation.GetAgentCount() == 1);
+		scene.OnRuntimeStop();
+	}
+
+	TEST_CASE("Navigation: agents wider than the crowd allows are clamped with one warning (regression)")
+	{
+		// The crowd is made for agents up to 4 x the baked AgentRadius (2 m here); a 10 m agent used to scan
+		// its grid with a 120 m query range every frame.
+		Scene scene("Giant");
+		Entity surface = MakeLevel(scene);
+		BakedSurface baked(surface);
+		Entity giant = AddAgent(scene, "Giant", glm::vec3(-4.0f, 0.0f, 3.0f), 9650);
+		giant.GetComponent<NavMeshAgentComponent>().Radius = 10.0f;
+		Tests::LogCapture log;
+		scene.OnRuntimeStart();
+		NavigationSystem& navigation = *NavigationSystem::Get(scene);
+		Step(scene, 1);
+		REQUIRE(navigation.GetAgentCount() == 1);
+		REQUIRE(*navigation.SetDestination(giant, glm::vec3(-4.0f, 0.0f, -3.0f)));
+		// Another parameter edit applies the parameters again: still one warning.
+		giant.GetComponent<NavMeshAgentComponent>().Speed = 4.0f;
+		Step(scene, 120);
+		CHECK(Position(scene, giant).z < 0.0f);
+		size_t warnings = 0;
+		for (const LogEntry& entry : log.GetEntries())
+			warnings += Contains(entry.Message, "'Giant' has Radius 10 but the navmesh's agents reach 2 at most") ? 1 : 0;
+		INFO(log.Describe());
+		CHECK(warnings == 1);
+		scene.OnRuntimeStop();
+	}
+
+	TEST_CASE("Navigation: an agent under a parent scaled to zero keeps its local position (regression)")
+	{
+		// The parent's world matrix has no inverse: writing the agent's position through it made it NaN.
+		Scene scene("Flat");
+		Entity surface = MakeLevel(scene);
+		BakedSurface baked(surface);
+		Entity holder = scene.CreateEntityWithUUID(UUID(9660), "Holder");
+		holder.GetTransform().Translation = glm::vec3(-4.0f, 0.0f, 3.0f);
+		holder.GetTransform().Scale = glm::vec3(0.0f);
+		Entity agent = AddAgent(scene, "Flat", glm::vec3(0.0f), 9661);
+		REQUIRE(scene.SetParent(agent, holder, false).IsOk());
+		scene.OnRuntimeStart();
+		NavigationSystem& navigation = *NavigationSystem::Get(scene);
+		Step(scene, 1);
+		REQUIRE(navigation.GetAgentCount() == 1);
+		REQUIRE(*navigation.SetDestination(agent, glm::vec3(-4.0f, 0.0f, -3.0f)));
+		Step(scene, 30);
+		const glm::vec3 local = agent.GetTransform().Translation;
+		CHECK(std::isfinite(local.x));
+		CHECK(std::isfinite(local.y));
+		CHECK(std::isfinite(local.z));
+		CHECK(local == glm::vec3(0.0f));
+		// The parent scaled back: the agent follows the crowd again.
+		holder.GetTransform().Scale = glm::vec3(1.0f);
+		Step(scene, 30);
+		CHECK(agent.GetTransform().Translation != glm::vec3(0.0f));
 		scene.OnRuntimeStop();
 	}
 

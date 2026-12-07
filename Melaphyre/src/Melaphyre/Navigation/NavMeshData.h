@@ -50,10 +50,14 @@ namespace Melaphyre {
 		glm::vec3 GetBoundsMin() const { return m_BoundsMin; }
 		glm::vec3 GetBoundsMax() const { return m_BoundsMax; }
 
-		// The walkable polygons' outlines in world space (debug drawing): pairs of points, one pair per edge.
-		std::vector<glm::vec3> GetEdgeLines() const;
+		// The walkable polygons' outlines in world space (debug drawing): pairs of points, one pair per edge
+		// (an edge two polygons share once). Made with the navmesh, so drawing it every frame allocates nothing.
+		const std::vector<glm::vec3>& GetEdgeLines() const { return m_EdgeLines; }
+	private:
+		void BuildEdgeLines();
 	private:
 		std::vector<uint8_t> m_TileData;
+		std::vector<glm::vec3> m_EdgeLines;
 		NavMeshBakeSettings m_Settings;
 		uint32_t m_PolygonCount = 0;
 		uint32_t m_VertexCount = 0;

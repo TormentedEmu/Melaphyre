@@ -45,9 +45,9 @@ namespace Melaphyre {
 	// own frame comes from its component (Anchor, axes) at every rebuild.
 	struct JointFrames
 	{
-		glm::vec3 Point2 = glm::vec3(0.0f);
-		glm::vec3 Axis2 = glm::vec3(1.0f, 0.0f, 0.0f);
-		glm::vec3 Normal2 = glm::vec3(0.0f, 1.0f, 0.0f);
+		glm::vec3 ConnectedPoint = glm::vec3(0.0f);
+		glm::vec3 ConnectedAxis = glm::vec3(1.0f, 0.0f, 0.0f);
+		glm::vec3 ConnectedNormal = glm::vec3(0.0f, 1.0f, 0.0f);
 		float InitialDistance = 0.0f; // distance joints: the anchors' distance when the frames were made
 	};
 
@@ -60,12 +60,15 @@ namespace Melaphyre {
 		bool HasSnapshot = false;
 		bool HasFrames = false;     // frames are made at the first creation and after frame edits
 		JointFrames Frames;
-		UUID FramesBody2 = 0;       // the entity Frames' body 2 refers to (0: the world)
-		bool FramesInWorld = false; // body 2's frames are in world space
+		UUID FramesConnectedEntity = 0; // the entity the connected frame refers to (0: the world)
+		bool FramesInWorld = false; // the connected frame is in world space
 		JPH::Ref<JPH::TwoBodyConstraint> Constraint;
-		uint32_t Body1 = 0;         // BodyID::GetIndexAndSequenceNumber() of the bodies in use
-		uint32_t Body2 = 0;         // Body2Valid false: the world
-		bool Body2Valid = false;
+		// BodyID::GetIndexAndSequenceNumber() of the bodies in use. The joint's own body is Jolt's body 2 and the
+		// connected one (or the world) Jolt's body 1 (JoltSceneJoints.cpp, MakeSettings).
+		uint32_t OwnBody = 0;
+		uint32_t ConnectedBodyID = 0;   // HasConnectedBody false: the world
+		bool HasConnectedBody = false;
+		bool CollisionEnabled = false;  // EnableCollision as the constraint was made with
 		bool CollisionPair = false; // the pair is in the collision filter
 		bool Broken = false;        // broke this step; the component is removed after the break events
 	};

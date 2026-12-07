@@ -131,7 +131,8 @@ namespace Melaphyre {
 		MP_PROFILE_FUNCTION();
 
 		const entt::registry& registry = scene.GetRegistry();
-		std::vector<entt::entity> entities;
+		std::vector<entt::entity>& entities = out.Entities;
+		entities.clear();
 		auto collect = [&](auto view) {
 			for (entt::entity entity : view)
 				entities.push_back(entity);

@@ -471,7 +471,6 @@ namespace Melaphyre {
 			MP_CORE_WARN("AudioSource on '{}': there is no mixer bus '{}'; it plays on {}", entity.GetName(), requested, AudioMixerSettings::MasterBus);
 			source.WarnedUnknownBus = true;
 		}
-		source.BusName = AudioMixer::GetBusName(AudioMixer::ResolveBus(requested));
 		return GetSceneBus(requested);
 	}
 
@@ -850,15 +849,19 @@ namespace Melaphyre {
 				source.State = PlaybackState::Stopped;
 			}
 
-			// OutputBus changed: the voices move to the new bus.
-			if (AudioMixer::GetBusName(AudioMixer::ResolveBus(component.OutputBus)) != source.BusName)
+			// Every voice plays on the OutputBus's scene bus: a changed OutputBus moves them, also when
+			// PlayOneShot or Play already resolved the new bus this frame.
+			if (source.Voice || !source.OneShots.empty())
 			{
 				if (AudioBus* bus = GetSourceBus(entity, source))
 				{
-					if (source.Voice)
+					if (source.Voice && source.Voice->GetBus() != bus->Get())
 						source.Voice->SetBus(*bus);
 					for (OneShot& oneShot : source.OneShots)
-						oneShot.Voice->SetBus(*bus);
+					{
+						if (oneShot.Voice->GetBus() != bus->Get())
+							oneShot.Voice->SetBus(*bus);
+					}
 				}
 			}
 			if (source.Voice)

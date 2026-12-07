@@ -88,7 +88,8 @@ child buses' gain nodes ──────────────────�
 - **Input** is a passthrough node every feeder attaches to, so switching an effect on or off rewires only the
   bus's own chain and never moves its feeders.
 - **Effects** are `ma_lpf_node`, `ma_hpf_node` and `ma_delay_node`. A disabled effect is detached from the
-  chain (no processing, no latency).
+  chain (no processing, no latency). Switching one only touches the connections that change (the bus keeps
+  a list of its edges), and a delay switched on again starts with an empty line (no echoes from before).
 - **Gain** is our passthrough node (miniaudio hands a passthrough node one buffer for input and output) that
   scales the frames in place, ramping to a new gain over the engine's `VolumeSmoothingFrames` (no clicks; the
   tests use 0). The main thread stores the target gain in an atomic; only the audio thread touches the ramp.
@@ -149,9 +150,11 @@ Project Settings ▸ Audio lists the buses: name, parent, volume slider (dB), mu
 effects (type, enabled, parameters) with add and remove buttons. Every edit is a command.
 
 - `audio.mixer`: the settings, and in play mode the runtime volumes, mutes, solos and effective gains.
-- `audio.setBus {name, parent?, volume?, mute?, solo?, effects?}`: adds or changes a bus (undoable, saved).
+- `audio.setBus {bus: {Name, Parent?, Volume?, Mute?, Solo?, Effects?}}`: adds a bus or replaces the bus with
+  the same name, fields as in the project file (undoable, saved).
 - `audio.removeBus {name}`: removes a bus; its children move to its parent. Master cannot be removed.
-- `audio.setVolume {bus, volume, fade?}`: a runtime volume in play mode (like a game's slider).
+- `audio.setVolume {bus, volume?, mute?, solo?, fade?}`: a bus's runtime volume (dB, with an optional fade in
+  seconds), mute and solo in play mode (like a game's slider); play stop restores the project's values.
 - `project.getSettings` / `project.setSettings` carry the whole `Audio` section.
 
 ## 8. Errors and limits
@@ -166,9 +169,10 @@ miniaudio refuses logs an error and leaves that effect out of the chain.
 - `Melaphyre-Tests/src/Audio/AudioMixerTests.cpp` (offline engine, constant and sine clips): -6 dB gives
   half amplitude (0.501), mute and -80 dB give silence, a parent's volume scales its children, solo silences
   the other buses but keeps the soloed bus's ancestors, fades reach their target in unscaled time, a low-pass
-  filter attenuates a 10 kHz sine and keeps a 100 Hz one, a high-pass the opposite, the delay echoes, a
-  source moves buses while playing, unknown buses play on Master with one warning, `Configure` and engine
-  restarts keep scenes playing.
+  filter attenuates a 10 kHz sine and keeps a 100 Hz one, a high-pass the opposite, the delay echoes and
+  starts empty when switched on again, a source moves buses while playing (also a one-shot started in the
+  frame of the change), unknown buses play on Master with one warning, project volumes below -80 dB start at
+  -80, `Configure` and engine restarts keep scenes playing.
 - `AudioMixerSettingsTests`: defaults, validation errors (names, parents, cycles, ranges, limits), the Value
   round trip, project files with and without the section.
 - Lua `Audio/AudioMixer.test.lua`, editor `audio.*` command and UI tests, a C# plugin test, and the FeatureTest

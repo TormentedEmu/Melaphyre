@@ -5433,7 +5433,7 @@ Example — A surface shader and its parameters:
 
 **Bake a navmesh.** Bakes a NavMeshSurface (default: the scene's first) from the scene's static geometry, writes it as a .navmesh asset next to the scene and assigns it to the surface.
 
-The surface's fields choose the geometry (UseGeometry: static colliders or static MeshRenderers; CollectChildrenOnly; IncludeLayers) and the agent (AgentRadius, AgentHeight, MaxSlope, StepHeight, VoxelSize). Entities with a Rigidbody, CharacterController or NavMeshAgent (or under one) never bake. Re-baking overwrites the surface's file. Save the scene afterwards (scene.save).
+The surface's fields choose the geometry (UseGeometry: static colliders or static MeshRenderers; CollectChildrenOnly; IncludeLayers) and the agent (AgentRadius, AgentHeight, MaxSlope, StepHeight, VoxelSize). Entities with a Rigidbody, CharacterController or NavMeshAgent (or under one) never bake. The file is <scene folder>/<scene>.navmesh (<scene>-<entity id>.navmesh with several surfaces); re-baking overwrites it, never another scene's file (a scene saved under a new name gets its own). Save the scene afterwards (scene.save).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|

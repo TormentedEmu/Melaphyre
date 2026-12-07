@@ -58,6 +58,7 @@ namespace Melaphyre {
 		JointWithoutRigidbody,
 		JointConnectedMissing,
 		JointConnectedSelf,
+		JointConnectedNoBody,
 		JointInvalid
 	};
 

@@ -288,6 +288,7 @@ namespace Melaphyre {
 		data->m_BoundsMax = glm::vec3(header.bmax[0], header.bmax[1], header.bmax[2]);
 		data->m_TileData = std::move(tileData);
 		data->m_Settings = settings;
+		data->BuildEdgeLines();
 		return data;
 	}
 
@@ -346,11 +347,12 @@ namespace Melaphyre {
 		return bytes;
 	}
 
-	std::vector<glm::vec3> NavMeshData::GetEdgeLines() const
+	void NavMeshData::BuildEdgeLines()
 	{
-		std::vector<glm::vec3> lines;
+		std::vector<glm::vec3>& lines = m_EdgeLines;
+		lines.clear();
 		if (m_TileData.size() < sizeof(dtMeshHeader))
-			return lines;
+			return;
 		const std::span<const uint8_t> bytes(m_TileData);
 		const dtMeshHeader header = ReadAt<dtMeshHeader>(bytes, 0);
 		const TileLayout layout = ComputeLayout(header);
@@ -363,11 +365,15 @@ namespace Melaphyre {
 			const dtPoly poly = ReadAt<dtPoly>(bytes, layout.Polys + static_cast<size_t>(p) * sizeof(dtPoly));
 			for (int j = 0; j < poly.vertCount; j++)
 			{
+				// An edge shared with a polygon of this tile (neis = its index + 1) is drawn by the lower index.
+				const unsigned short neighbour = poly.neis[j];
+				if (neighbour != 0 && (neighbour & DT_EXT_LINK) == 0 && static_cast<int>(neighbour) - 1 < p)
+					continue;
 				lines.push_back(vertex(poly.verts[j]));
 				lines.push_back(vertex(poly.verts[(j + 1) % poly.vertCount]));
 			}
 		}
-		return lines;
+		lines.shrink_to_fit();
 	}
 
 }

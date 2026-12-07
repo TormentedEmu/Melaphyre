@@ -152,25 +152,34 @@ scene: each scene starts with the settings' `Enabled` values.
 ## 4. Overrides (`Input/InputBindingOverrides`)
 
 The player's rebound controls: a map from `"<Map>/<Action>/<slot>"` (slots from 0) to a canonical control
-path, shared by every scene of the process and saved after every change to
-`<user data>/Prefs/<project>.input.yaml` (next to the Prefs; `FileVersion` 1, written atomically):
+path and the project control the slot had when it was rebound, shared by every scene of the process and saved
+after every change to `<user data>/Prefs/<project>.input.yaml` (next to the Prefs; `FileVersion` 2, written
+atomically):
 
 ```yaml
-FileVersion: 1
+FileVersion: 2
 Overrides:
-  Player/Jump/0: Keyboard/J
-  Player/Move/4: Gamepad/RightStick
+  Player/Jump/0: {Path: Keyboard/J, Default: Keyboard/Space}
+  Player/Move/4: {Path: Gamepad/RightStick, Default: Gamepad/LeftStick}
 ```
+
+- Slots are numbered by position. An override whose `Default` is not the slot's project control any more
+  (a binding inserted before it, another default) is ignored with a warning instead of landing on the wrong
+  binding; the player rebinds that slot again. Version 1 files (`Player/Jump/0: Keyboard/J`, no default)
+  still load; their overrides apply to whatever the slot holds until it is rebound.
 
 - Loaded lazily, and again when another project becomes active (`Engine::OpenProjectAssets` reloads) or
   the file changes (`SetFile`); `GetVersion` counts changes so each scene's set recompiles at its next frame.
 - Setting a slot to the project's own path removes the override. `ResetBindingOverrides()` removes the
   overrides of the game's actions only; keys of actions the settings no longer define stay in the file
   (harmless, ignored) until a reset of everything (`Remove("")`).
-- The file is the player's: an unreadable or invalid file is a warning and counts as empty; an override that
-  does not fit its slot (a 2D control on a button slot) is ignored with a warning; a file that cannot be
-  written is a warning (the override still applies for the session). Limits: 4096 entries, keys of two
-  valid names and a slot below 128, paths that parse.
+- The file is the player's: an invalid entry is skipped with a warning and the others are used; a file that
+  cannot be read (another program holds it) or that a newer engine wrote counts as empty and is **never
+  overwritten** (`CanSave()` is false; changes apply for the session); a file that is not YAML or not an
+  overrides file is renamed to `<file>.corrupt` before the next save. An override that does not fit its slot
+  (a 2D control on a button slot) is ignored with a warning; a file that cannot be written is a warning (the
+  override still applies for the session). Limits: 4096 entries, keys of two valid names and a slot below
+  128, paths that parse. The Prefs file (`ScriptPrefs`) follows the same rules.
 - Test runs of the game player (`--test`) use a temporary file deleted at the end (like the Prefs), and the
   unit tests one per process (and per `ScriptingFixture`), so tests never read or change the player's.
 
@@ -237,7 +246,7 @@ the audio mixer and navigation use too, so a new service needs no new interop en
 | Invalid `Input` section in a `.mproj` | the project fails to load with the element named (`Input.Maps[0] 'Player'.Actions[2] 'Jump'.Bindings[1].Path: unknown key 'Spcae'`); nothing half-applies |
 | Invalid action through commands | `InvalidValue` with the same message; the settings stay unchanged |
 | Counts | 64 maps, 256 actions per map, 32 bindings per action (checked before elements are read), names ≤ 64, paths ≤ 64 characters |
-| Overrides file | invalid → warning, empty; unfitting entry → ignored with a warning; unwritable → warning |
+| Overrides file | invalid entry → skipped with a warning; unreadable or newer → empty, never overwritten; unparseable → kept as `.corrupt`; stale or unfitting entry → ignored with a warning; unwritable → warning |
 | Scripts | unknown actions, maps, slots, devices or cancel paths raise Lua errors naming the call |
 
 Per frame the evaluation allocates nothing; one action costs its bindings' control reads.
@@ -246,11 +255,13 @@ Per frame the evaluation allocates nothing; one action costs its bindings' contr
 
 - `Melaphyre-Tests/src/Input/InputSettingsTests.cpp`: path parsing and display names, reading every control
   kind (any gamepad, +Y up, triggers), defaults round-trip through values and JSON, every validation error
-  names its element, the project file round-trips and an invalid section refuses it, the overrides file
-  format and a broken file.
+  names its element (numbers past the float range too), the project file round-trips and an invalid section
+  refuses it, the overrides file format (version 1 and 2, bad entries skipped one by one), and files that
+  cannot be read or are newer (never overwritten) or unparseable (kept as `.corrupt`).
 - `InputActionSetTests.cpp`: presses, releases and taps; composites, dead zones (radial, rescaled; mouse cut),
   scale and modifiers; disambiguation, map names and flags; overrides (persist, refuse, reset, unfitting
-  entries); interactive rebinding (buttons, devices, cancel, sticks crossing, suppression until release).
+  entries, entries whose slot now holds another project control); default axes for `Input.GetAxis` compiled
+  once; interactive rebinding (buttons, devices, cancel, sticks crossing, suppression until release).
 - `Melaphyre-Tests/Lua/Core/InputActions.test.lua`: every Lua member with injected input.
 - `Editor/InputActionCommandTests.cpp` (commands, undo, `project.setSettings`, play-mode state and a rebind by
   injected input), `Editor/InputActionUiTests.cpp` (the Input page through the UI harness).

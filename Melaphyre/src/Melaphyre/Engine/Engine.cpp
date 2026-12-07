@@ -91,7 +91,9 @@ namespace Melaphyre {
 				lines.AddLine(line.Start, line.End, InvalidColor, 1.0f);
 			// Joint anchors, axes and limits with the colliders they connect.
 			constexpr glm::vec4 JointColor(1.0f, 0.65f, 0.15f, 1.0f);
-			JointWireframes joints;
+			// Reused every frame (the renderer calls this on the main thread): no allocation once grown.
+			static JointWireframes joints;
+			joints.Clear();
 			AppendSceneJointWireframes(scene, joints);
 			for (const WireLine& line : joints.Lines)
 				lines.AddLine(line.Start, line.End, JointColor, 1.0f);
@@ -113,7 +115,7 @@ namespace Melaphyre {
 				const Ref<NavMeshData> navmesh = AssetManager::GetAsset<NavMeshData>(data);
 				if (!navmesh)
 					continue;
-				const std::vector<glm::vec3> edges = navmesh->GetEdgeLines();
+				const std::vector<glm::vec3>& edges = navmesh->GetEdgeLines();
 				for (size_t i = 0; i + 1 < edges.size(); i += 2)
 					lines.AddLine(edges[i] + Lift, edges[i + 1] + Lift, NavMeshColor, 1.0f);
 			}

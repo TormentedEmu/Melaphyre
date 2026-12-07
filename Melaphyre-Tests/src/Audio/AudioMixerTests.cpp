@@ -284,6 +284,48 @@ TEST_SUITE("Audio")
 		scene->OnRuntimeStop();
 	}
 
+	TEST_CASE("AudioMixer: a delay switched off and on again starts empty (regression)")
+	{
+		ScopedAudioEngine audio;
+		AddClips(audio);
+		AudioMixerSettings settings = MakeSettings();
+		AudioBusEffect delay;
+		delay.Type = AudioEffectType::Delay;
+		delay.DelayTime = 0.05f;
+		delay.Feedback = 0.9f; // a long tail
+		delay.Wet = 1.0f;
+		delay.Dry = 0.0f;
+		settings.FindBus("UI")->Effects.push_back(delay);
+		ScopedMixer mixer(settings);
+		Ref<Scene> scene = CreateRef<Scene>("DelayToggle");
+		AddListener(*scene);
+		Entity pulse = AddBusSource(*scene, PulseClip, "UI", false);
+		pulse.GetComponent<AudioSourceComponent>().Loop = false;
+		scene->OnRuntimeStart();
+		GetAudioSystem(*scene).Play(pulse);
+		CHECK(Peak(RunFrame(*scene, audio, 4800)) > 0.5f); // echoes ring
+		const uint32_t ui = Bus("UI");
+		REQUIRE(AudioMixer::SetEffectParameter(ui, 0, AudioEffectParameter::Enabled, 0.0f).IsOk());
+		RunFrame(*scene, audio, 800);
+		REQUIRE(AudioMixer::SetEffectParameter(ui, 0, AudioEffectParameter::Enabled, 1.0f).IsOk());
+		// Nothing plays now: echoes from before the switch would be stale.
+		CHECK(Peak(RunFrame(*scene, audio, 9600)) == 0.0f);
+		scene->OnRuntimeStop();
+	}
+
+	TEST_CASE("AudioMixer: project volumes below -80 dB start at -80 dB, so fades from them are heard")
+	{
+		ScopedAudioEngine audio;
+		AudioMixerSettings settings = MakeSettings();
+		settings.FindBus("Music")->Volume = -200.0f;
+		ScopedMixer mixer(settings);
+		const uint32_t music = Bus("Music");
+		CHECK(AudioMixer::GetVolume(music) == AudioMixerSettings::MinVolume);
+		REQUIRE(AudioMixer::SetVolume(music, 0.0f, 1.0f).IsOk());
+		AudioMixer::Update(0.5f);
+		CHECK(AudioMixer::GetVolume(music) == doctest::Approx(-40.0f));
+	}
+
 	TEST_CASE("AudioMixer: a delay bus repeats a sound after its delay time")
 	{
 		ScopedAudioEngine audio;
@@ -368,6 +410,27 @@ TEST_SUITE("Audio")
 		scene->OnRuntimeStop();
 	}
 
+	TEST_CASE("AudioMixer: a bus change in the frame of a PlayOneShot moves the playing voice too (regression)")
+	{
+		ScopedAudioEngine audio;
+		AddClips(audio);
+		ScopedMixer mixer(MakeSettings());
+		Ref<Scene> scene = CreateRef<Scene>("SameFrame");
+		AddListener(*scene);
+		Entity source = AddBusSource(*scene, OneClip, "Music");
+		scene->OnRuntimeStart();
+		CHECK(Settle(*scene, audio) == doctest::Approx(1.0f));
+		// The one-shot resolves the new bus first; the looping voice must follow it all the same.
+		source.GetComponent<AudioSourceComponent>().OutputBus = "Effects";
+		GetAudioSystem(*scene).PlayOneShot(source, PulseClip, 0.25f);
+		AudioMixer::SetMuted(Bus("Effects"), true);
+		CHECK(Settle(*scene, audio) == 0.0f);
+		AudioMixer::SetMuted(Bus("Effects"), false);
+		AudioMixer::SetMuted(Bus("Music"), true);
+		CHECK(Settle(*scene, audio) == doctest::Approx(1.0f));
+		scene->OnRuntimeStop();
+	}
+
 	TEST_CASE("AudioMixer: Configure and engine restarts rebuild the graph under playing scenes")
 	{
 		ScopedAudioEngine audio;
@@ -401,6 +464,22 @@ TEST_SUITE("Audio")
 		CHECK(AudioMixer::GetSettings() == AudioMixerSettings::MakeDefault());
 		CHECK(Settle(*scene, audio) == doctest::Approx(1.0f));
 		scene->OnRuntimeStop();
+
+		// A new audio engine gets the buses of the current settings (its own nodes).
+		AudioMixer::Configure(quieter);
+		const uint64_t beforeRestart = AudioMixer::GetGraphVersion();
+		{
+			ScopedAudioEngine restarted;
+			AddClips(restarted);
+			CHECK(AudioMixer::GetGraphVersion() > beforeRestart);
+			CHECK(AudioMixer::GetBusCount() == quieter.Buses.size());
+			Ref<Scene> next = CreateRef<Scene>("Restarted");
+			AddListener(*next);
+			AddBusSource(*next, OneClip, "Music");
+			next->OnRuntimeStart();
+			CHECK(Settle(*next, restarted) == doctest::Approx(0.501f).epsilon(0.002));
+			next->OnRuntimeStop();
+		}
 	}
 
 	TEST_CASE("AudioMixerSettings: defaults, validation and the Value round trip")

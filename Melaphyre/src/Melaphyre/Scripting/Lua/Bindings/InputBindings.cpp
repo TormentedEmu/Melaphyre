@@ -192,9 +192,17 @@ namespace Melaphyre {
 			Scene* scene = LuaContext::From(state).GetScene();
 			if (InputActionSystem* system = scene ? scene->GetSystem<InputActionSystem>() : nullptr)
 			{
-				const InputActionSet& actions = system->GetActions();
+				InputActionSet& actions = system->GetActions();
 				if (std::optional<uint32_t> action = actions.FindAction(name); action && actions.GetDefinition(*action).Type == InputActionType::Value)
 					return actions.GetValue(*action).Value;
+				// The default axes the project removed: compiled once into the scene's set.
+				if (const InputState* input = GetState())
+				{
+					if (std::optional<float> value = actions.ReadDefaultAxis(name, *input))
+						return *value;
+				}
+				else if (const InputActionDefinition* fallback = InputActionSettings::GetDefault().FindAction(name); fallback && fallback->Type == InputActionType::Value)
+					return 0.0;
 			}
 			const Ref<Project>& project = Project::GetActive();
 			const InputActionSettings& settings = project ? project->GetSettings().Input : InputActionSettings::GetDefault();

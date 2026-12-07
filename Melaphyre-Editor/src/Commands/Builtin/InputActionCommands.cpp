@@ -118,8 +118,8 @@ namespace Melaphyre::BuiltinCommands {
 		Json OverridesJson()
 		{
 			Json overrides = Json::object();
-			for (const auto& [key, path] : InputBindingOverrides::GetAll())
-				overrides[key] = path;
+			for (const auto& [key, entry] : InputBindingOverrides::GetAll())
+				overrides[key] = entry.Path;
 			return overrides;
 		}
 
@@ -376,6 +376,8 @@ namespace Melaphyre::BuiltinCommands {
 			InputActionSet* actions = PlayActions(context, error);
 			if (!actions)
 				return *error;
+			// Everything is resolved before anything changes: a bad name leaves the state as it was.
+			std::vector<std::pair<uint32_t, bool>> mapChanges;
 			for (const char* key : { "enableMaps", "disableMaps" })
 			{
 				if (!params.contains(key))
@@ -385,10 +387,11 @@ namespace Melaphyre::BuiltinCommands {
 					const std::optional<uint32_t> map = actions->FindMap(name.get<std::string>());
 					if (!map)
 						return MapNotFound(actions->GetSettings(), name.get<std::string>());
-					actions->SetMapEnabled(*map, std::string_view(key) == "enableMaps");
+					mapChanges.emplace_back(*map, std::string_view(key) == "enableMaps");
 				}
 			}
-			if (context.GetBool("cancelRebind"))
+			// A new rebind replaces a waiting one, and it is the only step that can still fail: it goes first.
+			if (context.GetBool("cancelRebind") && !params.contains("rebind"))
 				actions->CancelRebind();
 			if (params.contains("rebind"))
 			{
@@ -407,6 +410,8 @@ namespace Melaphyre::BuiltinCommands {
 				if (Result<void> started = actions->StartRebind(*action, static_cast<uint32_t>(rebind["slot"].get<int64_t>()), options); started.IsError())
 					return CommandError::Make(ErrorCode::InvalidValue, started.GetError()).WithData("field", std::string("rebind"));
 			}
+			for (const auto& [map, enabled] : mapChanges)
+				actions->SetMapEnabled(map, enabled);
 			return StateJson(*actions);
 		});
 	}

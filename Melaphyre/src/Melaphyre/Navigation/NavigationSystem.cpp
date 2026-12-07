@@ -32,10 +32,12 @@ namespace Melaphyre {
 			return CreateScope<NavigationSystem>(scene);
 		}
 
-		dtCrowdAgentParams MakeParameters(const NavMeshAgentComponent& agent)
+		dtCrowdAgentParams MakeParameters(const NavMeshAgentComponent& agent, float maxRadius)
 		{
 			dtCrowdAgentParams parameters{};
-			parameters.radius = std::max(0.05f, std::isfinite(agent.Radius) ? agent.Radius : 0.5f);
+			// The crowd's proximity grid and placement boxes are sized for its largest radius: a larger agent
+			// would scan thousands of grid cells a frame (collisionQueryRange is 12 x the radius).
+			parameters.radius = std::clamp(std::isfinite(agent.Radius) ? agent.Radius : 0.5f, 0.05f, std::max(0.05f, maxRadius));
 			parameters.height = std::max(0.1f, std::isfinite(agent.Height) ? agent.Height : 2.0f);
 			parameters.maxAcceleration = std::max(0.0f, std::isfinite(agent.Acceleration) ? agent.Acceleration : 0.0f);
 			parameters.maxSpeed = std::max(0.0f, std::isfinite(agent.Speed) ? agent.Speed : 0.0f);
@@ -59,7 +61,20 @@ namespace Melaphyre {
 		{
 			TransformComponent& transform = entity.GetComponent<TransformComponent>();
 			const Entity parent = entity.GetParent();
-			transform.Translation = parent ? glm::vec3(glm::inverse(scene.GetWorldTransform(parent)) * glm::vec4(position, 1.0f)) : position;
+			if (!parent)
+			{
+				transform.Translation = position;
+				return;
+			}
+			// A parent scaled to zero (or not finite) has no inverse: the agent keeps its local position
+			// instead of becoming NaN.
+			const glm::mat4& parentWorld = scene.GetWorldTransform(parent);
+			const float determinant = glm::determinant(glm::mat3(parentWorld));
+			if (!std::isfinite(determinant) || std::abs(determinant) < 1.0e-12f)
+				return;
+			const glm::vec3 local(glm::inverse(parentWorld) * glm::vec4(position, 1.0f));
+			if (Math::IsFinite(local))
+				transform.Translation = local;
 		}
 
 		float WrapAngle(float radians)
@@ -157,12 +172,17 @@ namespace Melaphyre {
 	{
 		uint64_t signature = 0x9E3779B97F4A7C15ull;
 		const entt::registry& registry = m_Scene.GetRegistry();
+		const AssetManagerBase& assets = AssetManager::GetActive();
 		for (entt::entity entity : registry.view<NavMeshSurfaceComponent>())
 		{
-			const uint64_t handle = static_cast<uint64_t>(registry.get<NavMeshSurfaceComponent>(entity).NavMeshData);
+			const AssetHandle navMesh = registry.get<NavMeshSurfaceComponent>(entity).NavMeshData;
+			const uint64_t handle = static_cast<uint64_t>(navMesh);
 			const uint64_t id = static_cast<uint64_t>(registry.get<IDComponent>(entity).ID);
+			// A re-import (another bake, a file change) keeps the handle and bumps the version.
+			const uint64_t version = handle != 0 ? assets.GetAssetVersion(navMesh) : 0;
 			// Order-independent: a sum of mixed values.
-			signature += (handle * 0xBF58476D1CE4E5B9ull) ^ (id * 0x94D049BB133111EBull) ^ (registry.all_of<WorldTransformComponent>(entity) && registry.get<WorldTransformComponent>(entity).ActiveInHierarchy ? 1u : 0u);
+			signature += (handle * 0xBF58476D1CE4E5B9ull) ^ (id * 0x94D049BB133111EBull) ^ (version * 0xD6E8FEB86659FD93ull) ^
+				(registry.all_of<WorldTransformComponent>(entity) && registry.get<WorldTransformComponent>(entity).ActiveInHierarchy ? 1u : 0u);
 		}
 		return signature;
 	}
@@ -231,6 +251,7 @@ namespace Melaphyre {
 			m_Data = std::move(data);
 			m_Query = std::move(query).GetValue();
 			m_Crowd = crowd;
+			m_MaxAgentRadius = maxRadius;
 		}
 		return m_Query != nullptr;
 	}
@@ -333,7 +354,7 @@ namespace Melaphyre {
 			state.WarnedOffMesh = true;
 			return false;
 		}
-		const dtCrowdAgentParams parameters = MakeParameters(component);
+		const dtCrowdAgentParams parameters = MakeAgentParameters(state, component);
 		const int index = m_Crowd->addAgent(&position.x, &parameters);
 		if (index < 0)
 		{
@@ -371,7 +392,7 @@ namespace Melaphyre {
 		if (!force && state.SpeedLimit == component.Speed && state.AccelerationLimit == component.Acceleration && state.RadiusApplied == component.Radius && state.HeightApplied == component.Height &&
 			state.AvoidanceApplied == component.ObstacleAvoidance && state.QualityApplied == component.AvoidanceQuality)
 			return;
-		const dtCrowdAgentParams parameters = MakeParameters(component);
+		const dtCrowdAgentParams parameters = MakeAgentParameters(state, component);
 		m_Crowd->updateAgentParameters(state.CrowdIndex, &parameters);
 		state.SpeedLimit = component.Speed;
 		state.AccelerationLimit = component.Acceleration;
@@ -379,6 +400,19 @@ namespace Melaphyre {
 		state.HeightApplied = component.Height;
 		state.AvoidanceApplied = component.ObstacleAvoidance;
 		state.QualityApplied = component.AvoidanceQuality;
+	}
+
+	dtCrowdAgentParams NavigationSystem::MakeAgentParameters(AgentState& state, const NavMeshAgentComponent& component)
+	{
+		const dtCrowdAgentParams parameters = MakeParameters(component, m_MaxAgentRadius);
+		if (parameters.radius < component.Radius && !state.WarnedRadius)
+		{
+			const Entity entity(state.Handle, &m_Scene);
+			MP_CORE_WARN("Navigation: the NavMeshAgent of '{}' has Radius {} but the navmesh's agents reach {} at most (4 x its AgentRadius, at least 1); it avoids others as {}", entity.GetName(), component.Radius,
+				m_MaxAgentRadius, parameters.radius);
+		}
+		state.WarnedRadius = parameters.radius < component.Radius;
+		return parameters;
 	}
 
 	void NavigationSystem::RequestTarget(AgentState& state)

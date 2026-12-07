@@ -14,6 +14,7 @@
 #include <vector>
 
 class dtCrowd;
+struct dtCrowdAgentParams;
 
 namespace Melaphyre {
 
@@ -69,6 +70,7 @@ namespace Melaphyre {
 			bool Stopped = false;       // IsStopped as last applied
 			bool Arrived = false;
 			bool WarnedOffMesh = false;
+			bool WarnedRadius = false;  // Radius beyond the crowd's largest was reported
 			bool Seen = false;
 			float SpeedLimit = -1.0f;   // parameters as last applied
 			float AccelerationLimit = -1.0f;
@@ -79,7 +81,8 @@ namespace Melaphyre {
 		};
 
 		// Loads the navmesh of the first baked surface; looks again when the surfaces or their baked
-		// navmeshes change (a bake at run time, a surface added): agents are then placed on the new one.
+		// navmeshes change (a bake at run time, a surface added, a navmesh re-imported): agents are then
+		// placed on the new one.
 		bool EnsureNavMesh();
 		uint64_t ComputeSurfaceSignature() const;
 		void DropNavMesh();
@@ -87,6 +90,8 @@ namespace Melaphyre {
 		bool AddAgent(UUID id, AgentState& state, const NavMeshAgentComponent& component);
 		void RemoveAgent(AgentState& state);
 		void ApplyParameters(AgentState& state, const NavMeshAgentComponent& component, bool force);
+		// The crowd parameters of an agent; a Radius beyond the crowd's largest is clamped (warned once).
+		dtCrowdAgentParams MakeAgentParameters(AgentState& state, const NavMeshAgentComponent& component);
 		void RequestTarget(AgentState& state);
 		void WriteBack(Timestep timestep);
 		AgentState* FindAgent(Entity entity);
@@ -97,6 +102,7 @@ namespace Melaphyre {
 		Ref<NavMeshData> m_Data;
 		Scope<NavMeshQuery> m_Query;
 		dtCrowd* m_Crowd = nullptr;
+		float m_MaxAgentRadius = 0.0f; // the crowd's (dtCrowd::init)
 		bool m_LookedForNavMesh = false;
 		uint64_t m_SurfaceSignature = 0;
 		bool m_WarnedNoNavMesh = false;

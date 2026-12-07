@@ -1,6 +1,7 @@
 #include "Commands/Builtin/BuiltinCommands.h"
 
 #include "Melaphyre/Audio/AudioMixer.h"
+#include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 
@@ -225,7 +226,8 @@ namespace Melaphyre::BuiltinCommands {
 			if (params.contains("volume"))
 			{
 				const double fade = params.contains("fade") ? context.GetNumber("fade") : 0.0;
-				if (Result<void> set = AudioMixer::SetVolume(*bus, static_cast<float>(context.GetNumber("volume")), static_cast<float>(fade)); set.IsError())
+				// Saturated, not cast: a double past the float range is undefined as a float (SetVolume clamps).
+				if (Result<void> set = AudioMixer::SetVolume(*bus, Math::SaturateToFloat(context.GetNumber("volume")), static_cast<float>(fade)); set.IsError())
 					return CommandError::Make(ErrorCode::InvalidValue, set.GetError()).WithData("field", std::string("volume"));
 			}
 			if (params.contains("mute"))

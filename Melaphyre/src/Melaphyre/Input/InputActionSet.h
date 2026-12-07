@@ -121,6 +121,10 @@ namespace Melaphyre {
 		// The value of an action of map `map` evaluated now from `state`, without per-frame bookkeeping
 		// (Input.GetAxis without a running scene). Overrides apply; map enable flags do not.
 		static InputActionValue Evaluate(std::string_view map, const InputActionDefinition& action, const InputState& state);
+		// Input.GetAxis for an axis the settings do not define as a Value action: the default action of that
+		// name ("Horizontal", "Vertical"), compiled once (again after override changes) and read from `state`;
+		// std::nullopt when the defaults have no such Value action either.
+		std::optional<float> ReadDefaultAxis(std::string_view name, const InputState& state);
 	private:
 		struct CompiledBinding
 		{
@@ -171,6 +175,8 @@ namespace Melaphyre {
 		// "Map/Action" and "Action" (first map wins); transparent, so lookups by string_view never allocate.
 		std::map<std::string, uint32_t, std::less<>> m_ActionLookup;
 		uint64_t m_OverridesVersion = 0;
+		// ReadDefaultAxis's compiled default Value actions, by name.
+		std::map<std::string, std::vector<CompiledBinding>, std::less<>> m_DefaultAxes;
 		RebindState m_Rebind;
 		// Rebinding needs crossings: the axis deflections of the previous frame.
 		std::array<float, GamepadAxisCount> m_PreviousAxes{};

@@ -38,9 +38,9 @@ namespace Melaphyre::BuiltinCommands {
 			glm::vec3 result(0.0f);
 			for (size_t i = 0; i < 3; i++)
 			{
-				if (!(*value)[i].is_number() || !std::isfinite((*value)[i].get<double>()))
+				if (!(*value)[i].is_number() || !Math::IsFiniteFloat((*value)[i].get<double>()))
 					return std::nullopt;
-				result[static_cast<glm::length_t>(i)] = (*value)[i].get<float>();
+				result[static_cast<glm::length_t>(i)] = static_cast<float>((*value)[i].get<double>());
 			}
 			return result;
 		}

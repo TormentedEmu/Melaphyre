@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Navigation/NavMeshBuilder.h"
 #include "Melaphyre/Navigation/NavMeshData.h"
 #include "Melaphyre/Navigation/NavigationComponents.h"
@@ -39,9 +40,9 @@ namespace Melaphyre::BuiltinCommands {
 			glm::vec3 result(0.0f);
 			for (size_t i = 0; i < 3; i++)
 			{
-				if (!(*value)[i].is_number() || !std::isfinite((*value)[i].get<double>()))
+				if (!(*value)[i].is_number() || !Math::IsFiniteFloat((*value)[i].get<double>()))
 					return std::nullopt;
-				result[static_cast<glm::length_t>(i)] = (*value)[i].get<float>();
+				result[static_cast<glm::length_t>(i)] = static_cast<float>((*value)[i].get<double>());
 			}
 			return result;
 		}
@@ -67,26 +68,33 @@ namespace Melaphyre::BuiltinCommands {
 			return CommandError::Make(ErrorCode::ComponentMissing, "The scene has no NavMeshSurface", "Add one to an entity (component.add {\"component\": \"NavMeshSurface\"}), usually the level's root.");
 		}
 
-		// Where a surface's navmesh is written: its current file, else "<scene folder>/<scene>.navmesh".
+		std::string NormalizedOr(std::string path)
+		{
+			Result<std::string> normal = AssetPath::Normalize(path);
+			return normal.IsOk() ? *normal : path;
+		}
+
+		// Where a surface's navmesh is written: "<scene folder>/<scene>.navmesh" ("<scene>-<entity id>" when
+		// the scene has several surfaces). The surface's current file is kept when it is one of this scene's
+		// names (one surface then several, or the other way); a file of another scene (the surface came with
+		// a copied scene or prefab) is never overwritten.
 		std::string NavMeshPathFor(CommandContext& context, Entity surface)
 		{
-			const NavMeshSurfaceComponent& component = surface.GetComponent<NavMeshSurfaceComponent>();
-			if (static_cast<uint64_t>(component.NavMeshData) != 0)
-			{
-				if (const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(component.NavMeshData); metadata && metadata->Path.ends_with(".navmesh"))
-					return metadata->Path;
-			}
 			const std::string& scenePath = context.GetEditor().GetScenePath();
 			const std::string stem = scenePath.empty() ? std::string("Scene") : AssetPath::GetStem(scenePath);
 			const std::string folder = scenePath.empty() ? std::string("Assets") : AssetPath::GetDirectory(scenePath);
-			// Several surfaces in one scene get their entity's name too.
+			const std::string single = NormalizedOr(fmt::format("{}/{}.navmesh", folder, stem));
+			const std::string several = NormalizedOr(fmt::format("{}/{}-{}.navmesh", folder, stem, static_cast<uint64_t>(surface.GetUUID())));
+			const NavMeshSurfaceComponent& component = surface.GetComponent<NavMeshSurfaceComponent>();
+			if (static_cast<uint64_t>(component.NavMeshData) != 0)
+			{
+				if (const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(component.NavMeshData); metadata && (metadata->Path == single || metadata->Path == several))
+					return metadata->Path;
+			}
 			size_t surfaces = 0;
 			for (const Entity& entity : context.GetScene().GetEntitiesInHierarchyOrder())
 				surfaces += entity.HasComponent<NavMeshSurfaceComponent>() ? 1 : 0;
-			const std::string name = surfaces > 1 ? fmt::format("{}-{}", stem, static_cast<uint64_t>(surface.GetUUID())) : stem;
-			std::string path = fmt::format("{}/{}.navmesh", folder, name);
-			Result<std::string> normal = AssetPath::Normalize(path);
-			return normal.IsOk() ? *normal : path;
+			return surfaces > 1 ? several : single;
 		}
 
 		Json DataJson(const NavMeshData& data)
@@ -102,7 +110,8 @@ namespace Melaphyre::BuiltinCommands {
 		CommandBuilder(registry, "navigation.bake", "Bake a navmesh")
 			.Summary("Bakes a NavMeshSurface (default: the scene's first) from the scene's static geometry, writes it as a .navmesh asset next to the scene and assigns it to the surface.")
 			.Description("The surface's fields choose the geometry (UseGeometry: static colliders or static MeshRenderers; CollectChildrenOnly; IncludeLayers) and the agent (AgentRadius, AgentHeight, MaxSlope, StepHeight, VoxelSize). "
-						 "Entities with a Rigidbody, CharacterController or NavMeshAgent (or under one) never bake. Re-baking overwrites the surface's file. Save the scene afterwards (scene.save).")
+						 "Entities with a Rigidbody, CharacterController or NavMeshAgent (or under one) never bake. The file is <scene folder>/<scene>.navmesh (<scene>-<entity id>.navmesh with several surfaces); re-baking overwrites it, "
+						 "never another scene's file (a scene saved under a new name gets its own). Save the scene afterwards (scene.save).")
 			.Params(Schema::Object().Property("entity", Schema::Ref("EntityRef").Description("The entity with the NavMeshSurface.")))
 			.Result(Schema::Object()
 					.Required("entity", Schema::Ref("EntityInfo"))
@@ -141,6 +150,9 @@ namespace Melaphyre::BuiltinCommands {
 			const std::vector<uint8_t> bytes = (*baked)->Serialize();
 			if (Result<void> written = FileSystem::WriteBinaryAtomic(file, bytes); written.IsError())
 				return CommandError::Make(ErrorCode::IoError, written.GetError()).WithData("path", path);
+			// The new navmesh is loaded before the command returns, also with import workers (a re-import
+			// would otherwise keep the old one until a later frame).
+			AssetManagerBase::ScopedSynchronousImports synchronous(*assets);
 			AssetHandle handle = 0;
 			if (const AssetRecord* record = assets->GetRegistry().FindByExactPath(path))
 			{

@@ -65,12 +65,14 @@ in world space. The connected body (or `Body::sFixedToWorld`) is Jolt's body 1 a
 2, because Jolt measures body 2 relative to body 1: that gives the Unity signs above without negating limits
 and motors.
 
-- **Frames.** Body 2's frame comes from the component every time (`Anchor` and the axes through the body's pose
-  and scale). Body 1's frame is computed once, where body 2's frame is when the joint is first made (or from
-  `ConnectedAnchor`), and kept in the connected entity's local space: a joint rebuilt later (a collider edit
+- **Frames.** The joint's own frame (Jolt's body 2) comes from the component every time (`Anchor` and the axes
+  through the body's pose and scale). The connected frame (Jolt's body 1) is computed once, where the own frame
+  is when the joint is first made (or from `ConnectedAnchor`), and kept in the connected entity's local space
+  (`JointFrames::ConnectedPoint`, `ConnectedAxis`, `ConnectedNormal`): a joint rebuilt later (a collider edit
   rebuilt a body) keeps its rest pose, its hinge angle zero and its distances instead of re-anchoring at the
-  current poses. Frames are made again when frame fields change (connected body, anchors, axes, collision) or
-  when the connected entity disappears (the joint then holds on to the world where it is).
+  current poses. Frames are made again when frame fields change (connected body, anchors, axes) or when the
+  connected entity disappears (the joint then holds on to the world where it is). `EnableCollision` is not a
+  frame field: changing it makes the constraint and its collision pair again with the frames it has.
 - **Axes.** A hinge or slider's normal (its angle zero) is a fixed perpendicular of its axis; a swing twist's
   plane axis is `SwingAxis` made perpendicular to `TwistAxis`.
 - **Limits, motors, springs, friction** are set on the live constraint (`SetLimits`, motor state and target,
@@ -97,7 +99,9 @@ Jolt constraints keep `Body*` pointers, so a constraint must never outlive a bod
 - `Stop` removes every constraint before the bodies. Destroying an entity destroys its bodies at once (with
   their constraints); a joint whose component or entity went away is dropped at the next step.
 - A joint without a body pauses: its entity inactive, its Rigidbody missing, the connected entity inactive or
-  without a body of its own. It acts again when both bodies exist.
+  without a body of its own. It acts again when both bodies exist. Only the inactive cases are silent: a missing
+  Rigidbody and an active connected entity without a body of its own (no Rigidbody, no collider outside a
+  Rigidbody's hierarchy, or a CharacterController) warn once (§8).
 - Scene files and Play mode copy the components like any other (reflection); a scene that starts makes every
   joint at its first step from the authored poses.
 
@@ -142,6 +146,7 @@ contact recording off.
 | A joint on an entity without a Rigidbody | one warning; the joint does nothing |
 | Connected to itself | one warning; the joint does nothing |
 | `ConnectedBody` naming an entity that does not exist | one warning; the joint holds on to the world |
+| `ConnectedBody` naming an active entity without a body of its own (no Rigidbody, no collider outside a Rigidbody's hierarchy, or a CharacterController) | one warning; the joint does nothing until the entity has a body |
 | Non-finite values, a zero axis, `MinDistance > MaxDistance`, `TwistMinAngle > TwistMaxAngle` (structs written directly; reflection already clamps ranges and rejects non-finite numbers) | one warning naming the field; no constraint until fixed |
 | Scripts and commands | reflection errors name the field; methods name the joint and argument count |
 
@@ -151,8 +156,10 @@ contact recording off.
   place), a pendulum's period within 2 % of 2π√(L/g), a chain of point joints keeps its links, a joint breaks
   with the event and loses its component while a stronger one holds about the weight, constraints follow
   rebuilt bodies (same angle), activation, a destroyed connected entity, removal and destruction, collision
-  between joined bodies only with `EnableCollision`, slider limits and motor, rope distance, swing twist cone,
-  invalid joints reported, the methods through reflection, determinism with 0 and 4 workers, the gizmos.
+  between joined bodies only with `EnableCollision` (and an `EnableCollision` edit in play keeps the angle),
+  slider limits and motor, rope distance, swing twist cone, invalid joints reported (the field named, a
+  connected entity without a body), the methods through reflection, determinism with 0 and 4 workers, the
+  gizmos.
 - `Melaphyre-Tests/Lua/Physics/Joints.test.lua`: fields, every method and `OnJointBreak` from Lua.
 - `Editor/JointCommandTests.cpp`: `joints.create` and `joints.list`, undo, play-mode state.
 - `Plugins/PluginLifecycleTests.cpp`: C# `OnJointBreak` and a joint method through `ComponentProxy`.

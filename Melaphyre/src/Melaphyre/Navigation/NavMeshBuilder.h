@@ -29,7 +29,8 @@ namespace Melaphyre {
 
 	// Limits that keep a bake's memory and time bounded.
 	inline constexpr uint64_t MaxNavMeshTriangles = 4u * 1024u * 1024u;
-	inline constexpr int MaxNavMeshGridSize = 2048; // voxels along X or Z
+	inline constexpr int MaxNavMeshGridSize = 2048;   // voxels along X or Z
+	inline constexpr int MaxNavMeshGridHeight = 8191; // voxels along Y (Recast's RC_SPAN_MAX_HEIGHT)
 
 	// The bake settings of a surface (VoxelSize 0 = AgentRadius / 3; voxel height half of that).
 	NavMeshBakeSettings MakeNavMeshBakeSettings(const NavMeshSurfaceComponent& surface);

@@ -1,3 +1,4 @@
+#include "Asset/AssetTestUtils.h"
 #include "Input/InputTestUtils.h"
 
 #include "Melaphyre/Input/InputActionSettings.h"
@@ -302,6 +303,61 @@ TEST_SUITE("Input")
 		actions.ResetBindingOverrides(std::nullopt);
 		CHECK_FALSE(InputBindingOverrides::Find("Test/Jump/0").has_value());
 		CHECK(InputBindingOverrides::Find("Elsewhere/Fly/0").has_value());
+	}
+
+	TEST_CASE("InputActionSet: default axes a project removed are compiled once for Input.GetAxis (regression)")
+	{
+		// Input.GetAxis used to compile the default action at every call, repeating its warnings each time.
+		ScopedInputOverrides overrides;
+		InputActionSet actions;
+		actions.Configure(MakeSettings({ MakeAction("Jump", InputActionType::Button, { Path("Keyboard/Space") }) }));
+		CHECK_FALSE(actions.FindAction("Horizontal").has_value());
+		// An override that does not fit its slot warns when the default axis is compiled.
+		REQUIRE(InputBindingOverrides::Set("Player/Horizontal/4", "Gamepad/LeftStick").IsOk());
+		InputState state;
+		state.InjectKey(KeyCode::D, true);
+		state.BeginFrame();
+		LogCapture log;
+		for (int call = 0; call < 3; call++)
+		{
+			const std::optional<float> value = actions.ReadDefaultAxis("Horizontal", state);
+			REQUIRE(value.has_value());
+			CHECK(*value == 1.0f);
+		}
+		size_t warnings = 0;
+		for (const LogEntry& entry : log.GetEntries())
+			warnings += entry.Message.find("Player/Horizontal slot 4") != std::string::npos ? 1 : 0;
+		CHECK(warnings == 1);
+		// Names the defaults do not have as Value actions: nothing (and nothing kept for them).
+		CHECK_FALSE(actions.ReadDefaultAxis("Jump", state).has_value());
+		CHECK_FALSE(actions.ReadDefaultAxis("Nope", state).has_value());
+		state.EndFrame();
+	}
+
+	TEST_CASE("InputActionSet: an override whose slot now holds another project control is ignored (regression)")
+	{
+		// Slots are numbered by position: a binding inserted before a rebound one used to hand its override to
+		// the inserted binding.
+		ScopedInputOverrides overrides;
+		InputActionSet actions;
+		actions.Configure(MakeSettings({ MakeAction("Jump", InputActionType::Button, { Path("Keyboard/Space") }) }));
+		const uint32_t jump = *actions.FindAction("Jump");
+		REQUIRE(actions.SetBindingOverride(jump, 0, "Keyboard/J").IsOk());
+		CHECK(InputBindingOverrides::FindEntry("Test/Jump/0")->Default == "Keyboard/Space");
+
+		LogCapture log;
+		InputActionSet changed;
+		changed.Configure(MakeSettings({ MakeAction("Jump", InputActionType::Button, { Path("Keyboard/E"), Path("Keyboard/Space") }) }));
+		const uint32_t changedJump = *changed.FindAction("Jump");
+		CHECK(changed.GetBindings(changedJump)[0].Path == "Keyboard/E");
+		CHECK_FALSE(changed.GetBindings(changedJump)[0].Overridden);
+		CHECK(changed.GetBindings(changedJump)[1].Path == "Keyboard/Space");
+		CHECK(log.Contains("it replaced 'Keyboard/Space', and the slot is now 'Keyboard/E'"));
+
+		// Overrides from version 1 files (no default) still apply to whatever the slot holds.
+		REQUIRE(InputBindingOverrides::Set("Test/Jump/1", "Keyboard/K").IsOk());
+		changed.RefreshOverrides();
+		CHECK(changed.GetBindings(changedJump)[1].Path == "Keyboard/K");
 	}
 
 	TEST_CASE("InputActionSet: removing one slot's override keeps the slots whose numbers start the same (regression)")

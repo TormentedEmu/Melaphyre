@@ -94,6 +94,17 @@ namespace Melaphyre {
 			return gpu ? ProfilerModel::FormatDuration(ProfileToMilliseconds(*gpu)) : std::string("none");
 		}
 
+		// Text over the graph's bars, on a backing of the graph's colour so it stays readable.
+		void GraphLabel(ImDrawList* draw, ImVec2 position, std::string_view text)
+		{
+			const ImVec2 size = ImGui::CalcTextSize(text.data(), text.data() + text.size());
+			const float pad = 2.0f * ImGui::GetStyle().FontScaleDpi;
+			ImVec4 backing = Theme::ProfilerGraphBg;
+			backing.w = 0.85f;
+			draw->AddRectFilled(ImVec2(position.x - pad, position.y), ImVec2(position.x + size.x + pad, position.y + size.y), ImGui::ColorConvertFloat4ToU32(backing), pad);
+			draw->AddText(position, ImGui::ColorConvertFloat4ToU32(Theme::TextDisabled), text.data(), text.data() + text.size());
+		}
+
 		// Indents a table cell by a tree depth (ImGui::Indent(0) would indent by the default spacing).
 		class IndentScope
 		{
@@ -361,14 +372,14 @@ namespace Melaphyre {
 				continue;
 			const float y = cpuMax.y - milliseconds / cpuScale * cpuHeight;
 			draw->AddLine(ImVec2(cpuMin.x, y), ImVec2(cpuMax.x, y), grid);
-			draw->AddText(ImVec2(cpuMin.x + 4.0f * scale, y - ImGui::GetTextLineHeight()), ImGui::ColorConvertFloat4ToU32(Theme::TextDisabled), milliseconds < 20.0f ? "16.7 ms (60 fps)" : "33.3 ms (30 fps)");
+			GraphLabel(draw, ImVec2(cpuMin.x + 4.0f * scale, y - ImGui::GetTextLineHeight()), milliseconds < 20.0f ? "16.7 ms (60 fps)" : "33.3 ms (30 fps)");
 		}
 		const ImU32 label = ImGui::ColorConvertFloat4ToU32(Theme::TextDisabled);
-		draw->AddText(ImVec2(cpuMax.x - ImGui::CalcTextSize("CPU").x - 4.0f * scale, cpuMin.y + 2.0f * scale), label, "CPU");
-		draw->AddText(ImVec2(gpuMax.x - ImGui::CalcTextSize("GPU").x - 4.0f * scale, gpuMin.y + 2.0f * scale), label, "GPU");
-		draw->AddText(ImVec2(cpuMin.x + 4.0f * scale, cpuMin.y + 2.0f * scale), label, ProfilerModel::FormatDuration(cpuScale).c_str());
+		GraphLabel(draw, ImVec2(cpuMax.x - ImGui::CalcTextSize("CPU").x - 4.0f * scale, cpuMin.y + 2.0f * scale), "CPU");
+		GraphLabel(draw, ImVec2(gpuMax.x - ImGui::CalcTextSize("GPU").x - 4.0f * scale, gpuMin.y + 2.0f * scale), "GPU");
+		GraphLabel(draw, ImVec2(cpuMin.x + 4.0f * scale, cpuMin.y + 2.0f * scale), ProfilerModel::FormatDuration(cpuScale));
 		if (anyGpu)
-			draw->AddText(ImVec2(gpuMin.x + 4.0f * scale, gpuMin.y + 2.0f * scale), label, ProfilerModel::FormatDuration(gpuScale).c_str());
+			GraphLabel(draw, ImVec2(gpuMin.x + 4.0f * scale, gpuMin.y + 2.0f * scale), ProfilerModel::FormatDuration(gpuScale));
 		else
 		{
 			const ProfileGpuInfo gpu = frames.GetGpuInfo();

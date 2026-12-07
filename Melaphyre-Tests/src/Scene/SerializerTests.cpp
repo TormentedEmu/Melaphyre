@@ -7,6 +7,7 @@
 #include "Melaphyre/Core/LogBuffer.h"
 #include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
+#include "Melaphyre/Physics/JointComponents.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -72,6 +73,18 @@ namespace {
 		rigidbody.Mass = 12.5f;
 		rigidbody.FreezeRotation = glm::bvec3(true, false, true);
 		crate.AddComponent<AudioSourceComponent>().Loop = true;
+		auto& hinge = crate.AddComponent<HingeJointComponent>();
+		hinge.Axis = { 0.0f, 1.0f, 0.0f };
+		hinge.UseMotor = true;
+		hinge.MotorTargetVelocity = 45.0f;
+		hinge.BreakTorque = 250.0f;
+		crate.AddComponent<FixedJointComponent>().Anchor = { 0.0f, 1.0f, 0.0f };
+		auto& sliderJoint = crate.AddComponent<SliderJointComponent>();
+		sliderJoint.UseLimits = true;
+		sliderJoint.MaxDistance = 2.5f;
+		crate.AddComponent<DistanceJointComponent>().MaxDistance = 3.0f;
+		crate.AddComponent<PointJointComponent>().EnableCollision = true;
+		crate.AddComponent<SwingTwistJointComponent>().PlaneConeAngle = 20.0f;
 
 		Entity child = scene->CreateEntity("Handle", crate);
 		child.AddComponent<SphereColliderComponent>().Radius = 0.25f;

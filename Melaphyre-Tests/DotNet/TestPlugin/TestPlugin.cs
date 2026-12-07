@@ -25,6 +25,7 @@ namespace TestPlugin
 
 		private static readonly List<string> s_Events = new();
 		private static readonly List<string> s_NetworkEvents = new();
+		private static readonly List<JointBreak> s_JointBreaks = new();
 		private static string s_ThrowIn = string.Empty;
 
 		public override void OnLoad()
@@ -60,6 +61,7 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.NetworkTalk", "Sends, broadcasts and spawns (the prefab's ID), then uses the identity.", NetworkTalk);
 			ScriptBridge.Register("TestPlugin.NetworkEvents", "The network callbacks so far.", _ => s_NetworkEvents.ToArray());
 			ScriptBridge.Register("TestPlugin.InputActions", "Reads and edits the input actions, then starts a keyboard rebind of Jump.", _ => UseInputActions());
+			ScriptBridge.Register("TestPlugin.JointBreaks", "The joint breaks so far, and IsConnected of an entity's HingeJoint (by name).", JointBreaks);
 			ScriptBridge.Register("TestPlugin.InputRebind", "The rebind's result; then removes every override.", _ => FinishRebind());
 		}
 
@@ -78,6 +80,8 @@ namespace TestPlugin
 		public override void OnFixedUpdate(float fixedDeltaTime) => Record("OnFixedUpdate");
 
 		public override void OnPeerConnected(uint peer) => s_NetworkEvents.Add($"connected:{peer}");
+
+		public override void OnJointBreak(JointBreak info) => s_JointBreaks.Add(info);
 
 		public override void OnPeerDisconnected(uint peer, string reason) => s_NetworkEvents.Add($"disconnected:{peer}:{reason}");
 
@@ -238,6 +242,13 @@ namespace TestPlugin
 			InputActions.StartRebind("Jump", 0, "Keyboard/Escape", "Keyboard");
 			report["waiting"] = InputActions.RebindStatus.ToString();
 			return report;
+		}
+
+		private static object JointBreaks(JsonElement[] arguments)
+		{
+			Entity? hinged = Scene.FindEntityByName(arguments[0].GetString() ?? string.Empty);
+			bool? connected = hinged?.GetComponent("HingeJoint")?.Invoke<bool>("IsConnected");
+			return new { Breaks = s_JointBreaks.ToArray(), HingeConnected = connected };
 		}
 
 		private static object FinishRebind()

@@ -119,7 +119,7 @@ Core ─┬─ Events, Math, Debug (profiling)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services, ENet transport)
 Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Renderer (read-only queries), Input
-Plugins (C#)     → Scene, Networking, Input, Scripting bridge, editor command registry (through an interface)
+Plugins (C#)     → Scene, Networking, Input, Physics (joint breaks), Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
 

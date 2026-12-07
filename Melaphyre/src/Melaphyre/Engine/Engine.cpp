@@ -18,6 +18,7 @@
 #include "Melaphyre/Particles/ParticleSceneSystem.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Physics/ColliderWireframes.h"
+#include "Melaphyre/Physics/JointWireframes.h"
 #include "Melaphyre/Physics/PhysicsAssets.h"
 #include "Melaphyre/Physics/PhysicsMethods.h"
 #include "Melaphyre/Physics/PhysicsScene.h"
@@ -80,6 +81,12 @@ namespace Melaphyre {
 				lines.AddLine(line.Start, line.End, TriggerColor, 1.0f);
 			for (const WireLine& line : wireframes.Invalid)
 				lines.AddLine(line.Start, line.End, InvalidColor, 1.0f);
+			// Joint anchors, axes and limits with the colliders they connect.
+			constexpr glm::vec4 JointColor(1.0f, 0.65f, 0.15f, 1.0f);
+			JointWireframes joints;
+			AppendSceneJointWireframes(scene, joints);
+			for (const WireLine& line : joints.Lines)
+				lines.AddLine(line.Start, line.End, JointColor, 1.0f);
 		}
 
 		bool IsGraphicsValidationEnabled(const EngineSpecification& specification)

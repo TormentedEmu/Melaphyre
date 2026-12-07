@@ -932,6 +932,12 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "CapsuleCollider"): CapsuleCollider|nil
 ---@overload fun(self: Entity, name: "MeshCollider"): MeshCollider|nil
 ---@overload fun(self: Entity, name: "CharacterController"): CharacterController|nil
+---@overload fun(self: Entity, name: "FixedJoint"): FixedJoint|nil
+---@overload fun(self: Entity, name: "HingeJoint"): HingeJoint|nil
+---@overload fun(self: Entity, name: "SliderJoint"): SliderJoint|nil
+---@overload fun(self: Entity, name: "DistanceJoint"): DistanceJoint|nil
+---@overload fun(self: Entity, name: "PointJoint"): PointJoint|nil
+---@overload fun(self: Entity, name: "SwingTwistJoint"): SwingTwistJoint|nil
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource|nil
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener|nil
 ---@overload fun(self: Entity, name: "Animator"): Animator|nil
@@ -971,6 +977,12 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "CapsuleCollider"): CapsuleCollider
 ---@overload fun(self: Entity, name: "MeshCollider"): MeshCollider
 ---@overload fun(self: Entity, name: "CharacterController"): CharacterController
+---@overload fun(self: Entity, name: "FixedJoint"): FixedJoint
+---@overload fun(self: Entity, name: "HingeJoint"): HingeJoint
+---@overload fun(self: Entity, name: "SliderJoint"): SliderJoint
+---@overload fun(self: Entity, name: "DistanceJoint"): DistanceJoint
+---@overload fun(self: Entity, name: "PointJoint"): PointJoint
+---@overload fun(self: Entity, name: "SwingTwistJoint"): SwingTwistJoint
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener
 ---@overload fun(self: Entity, name: "Animator"): Animator
@@ -1409,6 +1421,187 @@ function CharacterController:IsGrounded() end
 ---The velocity of the last Move (m/s).
 ---@return Vec3
 function CharacterController:GetVelocity() end
+
+---Glues this rigidbody to another one (or to the world).
+---@class FixedJoint : Component
+---@field connectedBody Entity|nil An entity with a Rigidbody; empty = the world.
+---@field anchor Vec3 Where the joint attaches, in this entity's local space.
+---@field autoConfigureConnectedAnchor boolean The connected body's anchor is where Anchor is when the joint starts.
+---@field connectedAnchor Vec3 The connected body's anchor in its local space (world space for the world), when not configured automatically.
+---@field breakForce number Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field breakTorque number Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field enableCollision boolean Whether the two bodies still collide with each other.
+local FixedJoint = {}
+
+---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
+---@return boolean
+function FixedJoint:IsConnected() end
+
+---The force (N) the joint applied in the last physics step: what BreakForce is compared with.
+---@return number
+function FixedJoint:GetForce() end
+
+---The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with.
+---@return number
+function FixedJoint:GetTorque() end
+
+---Lets this rigidbody rotate about one axis only: doors, wheels, levers.
+---@class HingeJoint : Component
+---@field connectedBody Entity|nil An entity with a Rigidbody; empty = the world.
+---@field anchor Vec3 Where the joint attaches, in this entity's local space.
+---@field autoConfigureConnectedAnchor boolean The connected body's anchor is where Anchor is when the joint starts.
+---@field connectedAnchor Vec3 The connected body's anchor in its local space (world space for the world), when not configured automatically.
+---@field breakForce number Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field breakTorque number Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field enableCollision boolean Whether the two bodies still collide with each other.
+---@field axis Vec3 The rotation axis in local space.
+---@field useLimits boolean Use Limits (UseLimits).
+---@field minAngle number Degrees from the start orientation. Range [-180, 0].
+---@field maxAngle number Max Angle (MaxAngle). Range [0, 180].
+---@field useMotor boolean Use Motor (UseMotor).
+---@field motorTargetVelocity number Degrees per second. Range [-1000000000, 1000000000].
+---@field motorMaxTorque number Newton metres. Range [0, 1000000000].
+---@field useSpring boolean Use Spring (UseSpring).
+---@field springTargetAngle number The angle the spring pulls towards (when the motor is off). Range [-180, 180].
+---@field springFrequency number Hertz. Range [0, 1000].
+---@field springDamping number 1 = critically damped. Range [0, 100].
+---@field frictionTorque number Newton metres resisting rotation. Range [0, 1000000000].
+local HingeJoint = {}
+
+---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
+---@return boolean
+function HingeJoint:IsConnected() end
+
+---The force (N) the joint applied in the last physics step: what BreakForce is compared with.
+---@return number
+function HingeJoint:GetForce() end
+
+---The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with.
+---@return number
+function HingeJoint:GetTorque() end
+
+---The current angle in degrees from the orientation the joint started in.
+---@return number
+function HingeJoint:GetAngle() end
+
+---Lets this rigidbody move along one axis only: drawers, pistons, elevators.
+---@class SliderJoint : Component
+---@field connectedBody Entity|nil An entity with a Rigidbody; empty = the world.
+---@field anchor Vec3 Where the joint attaches, in this entity's local space.
+---@field autoConfigureConnectedAnchor boolean The connected body's anchor is where Anchor is when the joint starts.
+---@field connectedAnchor Vec3 The connected body's anchor in its local space (world space for the world), when not configured automatically.
+---@field breakForce number Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field breakTorque number Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field enableCollision boolean Whether the two bodies still collide with each other.
+---@field axis Vec3 The movement axis in local space.
+---@field useLimits boolean Use Limits (UseLimits).
+---@field minDistance number Metres from the start position. Range [-1000000000, 0].
+---@field maxDistance number Max Distance (MaxDistance). Range [0, 1000000000].
+---@field useMotor boolean Use Motor (UseMotor).
+---@field motorTargetVelocity number Metres per second. Range [-1000000000, 1000000000].
+---@field motorMaxForce number Newtons. Range [0, 1000000000].
+---@field frictionForce number Newtons resisting movement. Range [0, 1000000000].
+local SliderJoint = {}
+
+---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
+---@return boolean
+function SliderJoint:IsConnected() end
+
+---The force (N) the joint applied in the last physics step: what BreakForce is compared with.
+---@return number
+function SliderJoint:GetForce() end
+
+---The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with.
+---@return number
+function SliderJoint:GetTorque() end
+
+---The current position along the axis in metres from the start.
+---@return number
+function SliderJoint:GetPosition() end
+
+---Keeps the anchors of two bodies within a distance range: ropes, chains, rods, springs.
+---@class DistanceJoint : Component
+---@field connectedBody Entity|nil An entity with a Rigidbody; empty = the world.
+---@field anchor Vec3 Where the joint attaches, in this entity's local space.
+---@field autoConfigureConnectedAnchor boolean The connected body's anchor is where Anchor is when the joint starts.
+---@field connectedAnchor Vec3 The connected body's anchor in its local space (world space for the world), when not configured automatically.
+---@field breakForce number Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field breakTorque number Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field enableCollision boolean Whether the two bodies still collide with each other.
+---@field minDistance number Metres; negative = the distance when the joint starts. Range [-1, 1000000000].
+---@field maxDistance number Metres; negative = the distance when the joint starts. Range [-1, 1000000000].
+---@field springFrequency number Hertz; 0 = rigid limits. Range [0, 1000].
+---@field springDamping number Spring Damping (SpringDamping). Range [0, 100].
+local DistanceJoint = {}
+
+---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
+---@return boolean
+function DistanceJoint:IsConnected() end
+
+---The force (N) the joint applied in the last physics step: what BreakForce is compared with.
+---@return number
+function DistanceJoint:GetForce() end
+
+---The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with.
+---@return number
+function DistanceJoint:GetTorque() end
+
+---The current distance between the anchors in metres.
+---@return number
+function DistanceJoint:GetDistance() end
+
+---A ball and socket: the anchors stay together, any rotation.
+---@class PointJoint : Component
+---@field connectedBody Entity|nil An entity with a Rigidbody; empty = the world.
+---@field anchor Vec3 Where the joint attaches, in this entity's local space.
+---@field autoConfigureConnectedAnchor boolean The connected body's anchor is where Anchor is when the joint starts.
+---@field connectedAnchor Vec3 The connected body's anchor in its local space (world space for the world), when not configured automatically.
+---@field breakForce number Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field breakTorque number Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field enableCollision boolean Whether the two bodies still collide with each other.
+local PointJoint = {}
+
+---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
+---@return boolean
+function PointJoint:IsConnected() end
+
+---The force (N) the joint applied in the last physics step: what BreakForce is compared with.
+---@return number
+function PointJoint:GetForce() end
+
+---The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with.
+---@return number
+function PointJoint:GetTorque() end
+
+---Limits rotation to a cone and a twist range: shoulders, hips and other ragdoll joints.
+---@class SwingTwistJoint : Component
+---@field connectedBody Entity|nil An entity with a Rigidbody; empty = the world.
+---@field anchor Vec3 Where the joint attaches, in this entity's local space.
+---@field autoConfigureConnectedAnchor boolean The connected body's anchor is where Anchor is when the joint starts.
+---@field connectedAnchor Vec3 The connected body's anchor in its local space (world space for the world), when not configured automatically.
+---@field breakForce number Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field breakTorque number Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000].
+---@field enableCollision boolean Whether the two bodies still collide with each other.
+---@field twistAxis Vec3 The limb's axis in local space.
+---@field swingAxis Vec3 A local axis perpendicular to TwistAxis: the plane cone's axis.
+---@field normalConeAngle number Half angle of the swing towards the normal (TwistAxis x SwingAxis), degrees. Range [0, 180].
+---@field planeConeAngle number Half angle of the swing in the plane, degrees. Range [0, 180].
+---@field twistMinAngle number Degrees about TwistAxis. Range [-180, 180].
+---@field twistMaxAngle number Twist Max Angle (TwistMaxAngle). Range [-180, 180].
+---@field frictionTorque number Newton metres resisting rotation. Range [0, 1000000000].
+local SwingTwistJoint = {}
+
+---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
+---@return boolean
+function SwingTwistJoint:IsConnected() end
+
+---The force (N) the joint applied in the last physics step: what BreakForce is compared with.
+---@return number
+function SwingTwistJoint:GetForce() end
+
+---The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with.
+---@return number
+function SwingTwistJoint:GetTorque() end
 
 ---Plays an audio clip, in 3D or 2D.
 ---@class AudioSource : Component
@@ -1926,6 +2119,7 @@ local NetworkTransform = {}
 ---@field OnTriggerEnter? fun(self: Behaviour, other: Entity) Called when another collider enters a trigger.
 ---@field OnTriggerStay? fun(self: Behaviour, other: Entity) Called every physics step while another collider is inside a trigger.
 ---@field OnTriggerExit? fun(self: Behaviour, other: Entity) Called when another collider leaves a trigger.
+---@field OnJointBreak? fun(self: Behaviour, info: JointBreak) Called when a joint of this entity breaks (its BreakForce or BreakTorque was exceeded); the joint component is removed right after.
 local Behaviour = {}
 
 ---Runs routine as a coroutine owned by this behaviour, right away until its first wait; returns its id. Stopped when the behaviour is destroyed, its entity is deactivated, or it fails.
@@ -1948,6 +2142,14 @@ function Behaviour:IsEnabled() end
 ---Enables or disables the behaviour; OnEnable/OnDisable run at once. Coroutines keep running.
 ---@param enabled boolean
 function Behaviour:SetEnabled(enabled) end
+
+---The table passed to OnJointBreak (a new table per call).
+---@class JointBreak
+---@field joint string The joint's component name ("HingeJoint", ...).
+---@field connectedBody Entity|nil The connected entity, or nil when the joint held on to the world.
+---@field force number The force (N) in the step that broke the joint.
+---@field torque number The torque (N m) in the step that broke the joint.
+local JointBreak = {}
 
 ---The table passed to OnCollisionEnter/Stay/Exit (a new table per call).
 ---@class Collision

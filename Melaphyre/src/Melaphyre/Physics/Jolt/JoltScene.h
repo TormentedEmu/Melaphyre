@@ -7,6 +7,7 @@
 #include "Melaphyre/Core/UUID.h"
 #include "Melaphyre/Physics/Jolt/JoltBodyRecord.h"
 #include "Melaphyre/Physics/Jolt/JoltContactListener.h"
+#include "Melaphyre/Physics/Jolt/JoltJointRecord.h"
 #include "Melaphyre/Physics/Jolt/JoltLayers.h"
 #include "Melaphyre/Physics/PhysicsScene.h"
 #include "Melaphyre/Physics/PhysicsTypes.h"
@@ -53,7 +54,11 @@ namespace Melaphyre {
 		BodyLimit,
 		NoBody,
 		KinematicVelocity,
-		NonFinitePose
+		NonFinitePose,
+		JointWithoutRigidbody,
+		JointConnectedMissing,
+		JointConnectedSelf,
+		JointInvalid
 	};
 
 	// The physics state of an entity that has physics components, re-resolved when a scene notification
@@ -254,6 +259,21 @@ namespace Melaphyre {
 		ContactEventMask GetEventMask(UUID entity) const;
 		void RefreshEventMask(BodyRecord& record);
 
+		// --- Joints (JoltSceneJoints.cpp) -----------------------------------------------------------
+		// Records new joint components, drops removed ones and brings every constraint up to date: creates
+		// it once both bodies exist, rebuilds it when its bodies or frames changed, updates limits, motors and
+		// springs in place. After the bodies (ApplyStructuralChanges, SyncTransforms).
+		void SyncJoints();
+		void SyncJoint(JointRecord& record);
+		// Joints whose constraint force or torque passed their break limits in the last Update.
+		void CheckJointBreaks(float fixedTimestep);
+		void DispatchJointBreaks();
+		// Removes the constraints that use a body; called before the body is removed or reshaped (Jolt
+		// constraints hold Body pointers). The joints are made again at the next SyncJoints.
+		void DetachJointsOfBody(JPH::BodyID body);
+		void RemoveConstraint(JointRecord& record);
+		void RemoveAllJoints();
+
 		// --- Helpers --------------------------------------------------------------------------------
 		Entity GetEntity(UUID id) const;
 		BodyRecord* FindRecord(UUID owner) const;
@@ -312,6 +332,11 @@ namespace Melaphyre {
 		std::unordered_map<UUID, std::unordered_set<PairKey, PairKeyHash>> PairsOfEntity;
 		std::unordered_map<uint32_t, std::unordered_set<PairKey, PairKeyHash>> PairsOfBody; // by PairState::BodyA/BodyB
 		std::vector<QueuedContactEvent> Events;
+
+		// Joints by (entity, type): ordered, so constraints are made and checked in a fixed order.
+		std::map<std::pair<UUID, JointType>, JointRecord> Joints;
+		JPH::Ref<JoltJointCollisionFilter> JointFilter;
+		std::vector<PendingJointBreak> PendingBreaks;
 
 		// Scratch buffers reused every step (no per-step allocations in the steady state).
 		std::vector<std::pair<uint32_t, BodyRecord*>> WriteOrder;

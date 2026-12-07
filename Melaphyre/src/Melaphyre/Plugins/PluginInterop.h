@@ -176,6 +176,9 @@ namespace Melaphyre::Interop {
 		int32_t (*InvokeHandler)(int32_t handlerId, InteropString argumentsJson, void* context, WriteStringFn writeResult);
 		// A network event of the context scene (NetworkEvent... kinds), forwarded to every plugin.
 		void (*OnNetworkEvent)(int32_t kind, uint32_t peer, InteropString name, InteropString dataJson, uint64_t target);
+		// An engine event of the context scene ("JointBreak", PluginPhysicsBridge.h) with its data as a JSON
+		// object, forwarded to every plugin.
+		void (*OnEngineEvent)(InteropString name, InteropString dataJson);
 	};
 
 	// ScriptCore's entry point (Melaphyre.Interop.Host.Initialize): validates the native table, keeps a

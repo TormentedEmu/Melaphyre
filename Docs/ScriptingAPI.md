@@ -1092,6 +1092,142 @@ A capsule character moved by scripts that slides along walls and climbs steps.
 | `IsGrounded` | method | `CharacterController:IsGrounded(): boolean` | Whether the last Move ended on walkable ground. |
 | `GetVelocity` | method | `CharacterController:GetVelocity(): Vec3` | The velocity of the last Move (m/s). |
 
+### FixedJoint (component)
+
+Glues this rigidbody to another one (or to the world).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `IsConnected` | method | `FixedJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `FixedJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `FixedJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+
+### HingeJoint (component)
+
+Lets this rigidbody rotate about one axis only: doors, wheels, levers.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `axis` | property | `Vec3` | The rotation axis in local space. |
+| `useLimits` | property | `boolean` | Use Limits (UseLimits). |
+| `minAngle` | property | `number` | Degrees from the start orientation. Range [-180, 0]. |
+| `maxAngle` | property | `number` | Max Angle (MaxAngle). Range [0, 180]. |
+| `useMotor` | property | `boolean` | Use Motor (UseMotor). |
+| `motorTargetVelocity` | property | `number` | Degrees per second. Range [-1000000000, 1000000000]. |
+| `motorMaxTorque` | property | `number` | Newton metres. Range [0, 1000000000]. |
+| `useSpring` | property | `boolean` | Use Spring (UseSpring). |
+| `springTargetAngle` | property | `number` | The angle the spring pulls towards (when the motor is off). Range [-180, 180]. |
+| `springFrequency` | property | `number` | Hertz. Range [0, 1000]. |
+| `springDamping` | property | `number` | 1 = critically damped. Range [0, 100]. |
+| `frictionTorque` | property | `number` | Newton metres resisting rotation. Range [0, 1000000000]. |
+| `IsConnected` | method | `HingeJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `HingeJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `HingeJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+| `GetAngle` | method | `HingeJoint:GetAngle(): number` | The current angle in degrees from the orientation the joint started in. |
+
+### SliderJoint (component)
+
+Lets this rigidbody move along one axis only: drawers, pistons, elevators.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `axis` | property | `Vec3` | The movement axis in local space. |
+| `useLimits` | property | `boolean` | Use Limits (UseLimits). |
+| `minDistance` | property | `number` | Metres from the start position. Range [-1000000000, 0]. |
+| `maxDistance` | property | `number` | Max Distance (MaxDistance). Range [0, 1000000000]. |
+| `useMotor` | property | `boolean` | Use Motor (UseMotor). |
+| `motorTargetVelocity` | property | `number` | Metres per second. Range [-1000000000, 1000000000]. |
+| `motorMaxForce` | property | `number` | Newtons. Range [0, 1000000000]. |
+| `frictionForce` | property | `number` | Newtons resisting movement. Range [0, 1000000000]. |
+| `IsConnected` | method | `SliderJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `SliderJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `SliderJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+| `GetPosition` | method | `SliderJoint:GetPosition(): number` | The current position along the axis in metres from the start. |
+
+### DistanceJoint (component)
+
+Keeps the anchors of two bodies within a distance range: ropes, chains, rods, springs.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `minDistance` | property | `number` | Metres; negative = the distance when the joint starts. Range [-1, 1000000000]. |
+| `maxDistance` | property | `number` | Metres; negative = the distance when the joint starts. Range [-1, 1000000000]. |
+| `springFrequency` | property | `number` | Hertz; 0 = rigid limits. Range [0, 1000]. |
+| `springDamping` | property | `number` | Spring Damping (SpringDamping). Range [0, 100]. |
+| `IsConnected` | method | `DistanceJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `DistanceJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `DistanceJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+| `GetDistance` | method | `DistanceJoint:GetDistance(): number` | The current distance between the anchors in metres. |
+
+### PointJoint (component)
+
+A ball and socket: the anchors stay together, any rotation.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `IsConnected` | method | `PointJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `PointJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `PointJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+
+### SwingTwistJoint (component)
+
+Limits rotation to a cone and a twist range: shoulders, hips and other ragdoll joints.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `twistAxis` | property | `Vec3` | The limb's axis in local space. |
+| `swingAxis` | property | `Vec3` | A local axis perpendicular to TwistAxis: the plane cone's axis. |
+| `normalConeAngle` | property | `number` | Half angle of the swing towards the normal (TwistAxis x SwingAxis), degrees. Range [0, 180]. |
+| `planeConeAngle` | property | `number` | Half angle of the swing in the plane, degrees. Range [0, 180]. |
+| `twistMinAngle` | property | `number` | Degrees about TwistAxis. Range [-180, 180]. |
+| `twistMaxAngle` | property | `number` | Twist Max Angle (TwistMaxAngle). Range [-180, 180]. |
+| `frictionTorque` | property | `number` | Newton metres resisting rotation. Range [0, 1000000000]. |
+| `IsConnected` | method | `SwingTwistJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `SwingTwistJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `SwingTwistJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+
 ### AudioSource (component)
 
 Plays an audio clip, in 3D or 2D.
@@ -1511,6 +1647,18 @@ A script instance (self in the lifecycle callbacks): the class table returned by
 | `OnTriggerEnter` | callback | `Behaviour.OnTriggerEnter(other: Entity)` | Called when another collider enters a trigger. |
 | `OnTriggerStay` | callback | `Behaviour.OnTriggerStay(other: Entity)` | Called every physics step while another collider is inside a trigger. |
 | `OnTriggerExit` | callback | `Behaviour.OnTriggerExit(other: Entity)` | Called when another collider leaves a trigger. |
+| `OnJointBreak` | callback | `Behaviour.OnJointBreak(info: JointBreak)` | Called when a joint of this entity breaks (its BreakForce or BreakTorque was exceeded); the joint component is removed right after. |
+
+### JointBreak (table)
+
+The table passed to OnJointBreak (a new table per call).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `joint` | field | `string` | The joint's component name ("HingeJoint", ...). |
+| `connectedBody` | field | `Entity\|nil` | The connected entity, or nil when the joint held on to the world. |
+| `force` | field | `number` | The force (N) in the step that broke the joint. |
+| `torque` | field | `number` | The torque (N m) in the step that broke the joint. |
 
 ### Collision (table)
 

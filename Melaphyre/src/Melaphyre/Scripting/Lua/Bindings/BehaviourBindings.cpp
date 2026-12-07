@@ -127,6 +127,13 @@ namespace Melaphyre {
 		AddCallback(binder, "OnTriggerEnter", "(other: Entity)", "Called when another collider enters a trigger.");
 		AddCallback(binder, "OnTriggerStay", "(other: Entity)", "Called every physics step while another collider is inside a trigger.");
 		AddCallback(binder, "OnTriggerExit", "(other: Entity)", "Called when another collider leaves a trigger.");
+		AddCallback(binder, "OnJointBreak", "(info: JointBreak)", "Called when a joint of this entity breaks (its BreakForce or BreakTorque was exceeded); the joint component is removed right after.");
+
+		binder.GetRegistry().AddType("JointBreak", LuaApiTypeKind::Table, "The table passed to OnJointBreak (a new table per call).");
+		binder.RecordMember("JointBreak", "joint", LuaApiKind::Field, {}, "string", "The joint's component name (\"HingeJoint\", ...).", true);
+		binder.RecordMember("JointBreak", "connectedBody", LuaApiKind::Field, {}, "Entity|nil", "The connected entity, or nil when the joint held on to the world.", true);
+		binder.RecordMember("JointBreak", "force", LuaApiKind::Field, {}, "number", "The force (N) in the step that broke the joint.", true);
+		binder.RecordMember("JointBreak", "torque", LuaApiKind::Field, {}, "number", "The torque (N m) in the step that broke the joint.", true);
 
 		binder.GetRegistry().AddType("Collision", LuaApiTypeKind::Table, "The table passed to OnCollisionEnter/Stay/Exit (a new table per call).");
 		binder.RecordMember("Collision", "entity", LuaApiKind::Field, {}, "Entity", "The other entity.", true);

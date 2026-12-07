@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 147 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 149 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -24,6 +24,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [hdri](#hdri) | `hdri.apply`, `hdri.categories`, `hdri.download`, `hdri.info`, `hdri.search` |
 | [input](#input) | `input.clear`, `input.gamepad`, `input.key`, `input.mouseButton`, `input.mouseMove`, `input.scroll`, `input.sequence`, `input.state` |
 | [inputActions](#inputActions) | `inputActions.control`, `inputActions.get`, `inputActions.override`, `inputActions.removeAction`, `inputActions.setAction`, `inputActions.setMap`, `inputActions.state` |
+| [joints](#joints) | `joints.create`, `joints.list` |
 | [log](#log) | `log.clear`, `log.read` |
 | [lua](#lua) | `lua.api`, `lua.attach`, `lua.check`, `lua.detach`, `lua.exec`, `lua.setProperty` |
 | [material](#material) | `material.assign`, `material.create`, `material.get`, `material.set` |
@@ -4234,6 +4235,203 @@ Result:
 ```
 
 Errors: `WrongPlayMode` (and `InvalidParams`).
+
+## joints
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `joints.create` | Adds a joint component to an entity with a Rigidbody, placed from world positions, connected to another body or to the world. | undoable | any |
+| `joints.list` | Returns every joint of the open scene (or of the given entities) with its type, connected body and world anchors; in play mode also whether it acts, its force, torque and angle or position. | readOnly, idempotent | any |
+
+### joints.create
+
+**Create a joint.** Adds a joint component to an entity with a Rigidbody, placed from world positions, connected to another body or to the world.
+
+type: Fixed, Hinge, Slider, Distance, Point or SwingTwist (the HingeJoint, ... components). `anchor` is a world position (default: the entity's origin); `axis` a world direction for hinges, sliders and swing twist joints (default +X in the entity's space). Distance joints get the connected anchor at `connectedAnchor` (a world position; default the connected entity's origin, or the anchor for the world). `values` sets other fields by name ("UseLimits", "MaxAngle", "BreakForce", ...). Replaces an existing joint of the same type. Joints act from the next physics step.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `type` | "Fixed" \| "Hinge" \| "Slider" \| "Distance" \| "Point" \| "SwingTwist" | yes |  |  |
+| `connectedBody` | EntityRef |  |  | An entity with a Rigidbody; omit for the world. |
+| `anchor` | number[] [3..3] |  |  |  |
+| `axis` | number[] [3..3] |  |  |  |
+| `connectedAnchor` | number[] [3..3] |  |  |  |
+| `values` | object |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "type": {
+      "type": "string"
+    },
+    "connectedBody": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EntityInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "anchor": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "World position of the anchor."
+    },
+    "connectedAnchor": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "World position of the connected anchor (when not configured automatically)."
+    },
+    "connected": {
+      "type": "boolean",
+      "description": "Play mode: the constraint exists."
+    },
+    "force": {
+      "type": "number",
+      "description": "Play mode: newtons in the last step."
+    },
+    "torque": {
+      "type": "number",
+      "description": "Play mode: newton metres in the last step."
+    },
+    "angle": {
+      "type": "number",
+      "description": "Play mode, hinges: degrees from the start orientation."
+    },
+    "position": {
+      "type": "number",
+      "description": "Play mode: slider metres from the start, or the distance joint's length."
+    },
+    "transient": {
+      "type": "boolean",
+      "description": "Play mode: the joint is gone when play stops."
+    }
+  },
+  "required": [
+    "entity",
+    "type",
+    "connectedBody",
+    "anchor"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference`, `ComponentMissing`, `InvalidValue`, `FieldNotFound` (and `InvalidParams`).
+
+Example — A door hinged at its left edge:
+
+```json
+{"entity":"Door","type":"Hinge","anchor":[-0.5,1,0],"axis":[0,1,0],"values":{"UseLimits":true,"MinAngle":0,"MaxAngle":100}}
+```
+
+Example — A chain link hanging from the previous one:
+
+```json
+{"entity":"Link2","type":"Point","connectedBody":"Link1","anchor":[0,4.5,0]}
+```
+
+### joints.list
+
+**List joints.** Returns every joint of the open scene (or of the given entities) with its type, connected body and world anchors; in play mode also whether it acts, its force, torque and angle or position.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1024] |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "joints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "type": {
+            "type": "string"
+          },
+          "connectedBody": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/EntityInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anchor": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "World position of the anchor."
+          },
+          "connectedAnchor": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "World position of the connected anchor (when not configured automatically)."
+          },
+          "connected": {
+            "type": "boolean",
+            "description": "Play mode: the constraint exists."
+          },
+          "force": {
+            "type": "number",
+            "description": "Play mode: newtons in the last step."
+          },
+          "torque": {
+            "type": "number",
+            "description": "Play mode: newton metres in the last step."
+          },
+          "angle": {
+            "type": "number",
+            "description": "Play mode, hinges: degrees from the start orientation."
+          },
+          "position": {
+            "type": "number",
+            "description": "Play mode: slider metres from the start, or the distance joint's length."
+          }
+        },
+        "required": [
+          "entity",
+          "type",
+          "connectedBody",
+          "anchor"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "joints"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference` (and `InvalidParams`).
 
 ## log
 

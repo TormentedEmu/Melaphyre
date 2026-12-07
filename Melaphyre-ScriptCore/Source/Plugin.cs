@@ -69,5 +69,13 @@ namespace Melaphyre
 		public virtual void OnNetworkMessage(uint peer, string name, JsonElement data, Entity? target)
 		{
 		}
+
+		/// <summary>
+		/// A joint of the playing scene broke: its force or torque went past BreakForce or BreakTorque. The joint's
+		/// component is removed right after (Docs/Design/Joints.md §5).
+		/// </summary>
+		public virtual void OnJointBreak(JointBreak info)
+		{
+		}
 	}
 }

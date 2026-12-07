@@ -159,6 +159,43 @@ namespace Melaphyre.Interop
 			}
 		}
 
+		/// <summary>Engine events: "JointBreak" (a joint of the scene broke).</summary>
+		public static void DispatchEngineEvent(string name, string dataJson)
+		{
+			if (name != "JointBreak")
+				return;
+			JointBreak jointBreak;
+			using (JsonDocument document = JsonDocument.Parse(string.IsNullOrEmpty(dataJson) ? "{}" : dataJson))
+			{
+				JsonElement data = document.RootElement;
+				ulong connected = ulong.Parse(data.GetProperty("ConnectedBody").GetString() ?? "0", System.Globalization.CultureInfo.InvariantCulture);
+				jointBreak = new JointBreak(
+					new Entity(ulong.Parse(data.GetProperty("Entity").GetString() ?? "0", System.Globalization.CultureInfo.InvariantCulture)),
+					data.GetProperty("Joint").GetString() ?? string.Empty,
+					connected == 0 ? null : new Entity(connected),
+					data.GetProperty("Force").GetSingle(),
+					data.GetProperty("Torque").GetSingle());
+			}
+			foreach (LoadedPlugin plugin in s_Snapshot)
+			{
+				foreach (PluginInstance instance in plugin.Instances)
+				{
+					if (instance.Faulted || !instance.Loaded || instance.ActiveScenes == 0)
+						continue;
+					using PluginContext.Scope scope = PluginContext.Enter(plugin);
+					try
+					{
+						instance.Plugin.OnJointBreak(jointBreak);
+					}
+					catch (Exception exception)
+					{
+						instance.Faulted = true;
+						Native.Log(LogLevel.Error, $"Plugin '{plugin.Name}' ({instance.TypeName}): OnJointBreak threw {exception}\nIts scene callbacks are disabled until the plugin is reloaded.");
+					}
+				}
+			}
+		}
+
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private static void LoadInContext(string assemblyPath, string name, int id, ref WeakReference? contextReference)
 		{

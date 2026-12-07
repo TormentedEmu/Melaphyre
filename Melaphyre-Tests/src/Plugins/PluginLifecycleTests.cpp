@@ -7,6 +7,7 @@
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
+#include "Melaphyre/Physics/JointComponents.h"
 #include "Melaphyre/Plugins/NativeApi.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Plugins/PluginRegistry.h"
@@ -322,6 +323,32 @@ namespace Melaphyre::Tests {
 			CHECK(InputBindingOverrides::GetAll().empty());
 			scene.OnRuntimeStop();
 			Input::SetActiveState(previous);
+		}
+
+		TEST_CASE("DotNet: plugins hear joint breaks and call joint methods through ComponentProxy")
+		{
+			ScopedTestPlugin plugin;
+			Scene scene("Joints");
+			Entity weight = scene.CreateEntity("Weight");
+			weight.GetTransform().Translation = glm::vec3(0.0f, 3.0f, 0.0f);
+			weight.AddComponent<BoxColliderComponent>();
+			weight.AddComponent<RigidbodyComponent>().Mass = 10.0f;
+			weight.AddComponent<FixedJointComponent>().BreakForce = 20.0f;
+			Entity door = scene.CreateEntity("Door");
+			door.AddComponent<BoxColliderComponent>();
+			door.AddComponent<RigidbodyComponent>();
+			door.AddComponent<HingeJointComponent>();
+			scene.OnRuntimeStart();
+			StepFrames(scene, 3);
+			const nlohmann::json report = CallValue("TestPlugin.JointBreaks", nlohmann::json::array({ "Door" }));
+			INFO("Report: " << report.dump());
+			REQUIRE(report["Breaks"].size() == 1);
+			CHECK(report["Breaks"][0]["Entity"] == std::to_string(static_cast<uint64_t>(weight.GetUUID())));
+			CHECK(report["Breaks"][0]["Joint"] == "FixedJoint");
+			CHECK(report["Breaks"][0]["ConnectedBody"].is_null());
+			CHECK(report["Breaks"][0]["Force"].get<double>() > 20.0);
+			CHECK(report["HingeConnected"] == true);
+			scene.OnRuntimeStop();
 		}
 
 		TEST_CASE("DotNet: a plugin loaded while a scene plays joins it")

@@ -815,6 +815,7 @@ namespace Melaphyre {
 			if (record.Main.IsValid())
 			{
 				RemovePairsOfBody(record.Main, exits);
+				DetachJointsOfBody(record.Main.ID);
 				Bodies.erase(record.Main.ID.GetIndexAndSequenceNumber());
 				record.Main.ID = JPH::BodyID();
 			}
@@ -832,6 +833,8 @@ namespace Melaphyre {
 			return;
 
 		RemovePairsOfBody(body, exits);
+		// Jolt constraints hold the body's address: none may outlive it.
+		DetachJointsOfBody(body.ID);
 		JPH::AABox bounds;
 		{
 			JPH::BodyLockRead lock(System->GetBodyLockInterface(), body.ID);
@@ -1107,6 +1110,8 @@ namespace Melaphyre {
 
 		// The old sub-shape IDs mean nothing for the new shape: contacts are found again next step.
 		SuspendPairsOfBody(body);
+		// Constraints keep points relative to the old centre of mass: they are made again this step.
+		DetachJointsOfBody(body.ID);
 
 		JPH::BodyInterface& bodies = GetBodyInterface();
 		JPH::AABox bounds;

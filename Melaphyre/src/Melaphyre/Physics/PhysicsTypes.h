@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Physics/JointComponents.h"
 #include "Melaphyre/Scene/Entity.h"
 
 #include <glm/glm.hpp>
@@ -123,10 +124,23 @@ namespace Melaphyre {
 		Entity OtherBodyEntity;
 	};
 
+	// A joint whose constraint force or torque went past its BreakForce or BreakTorque in a fixed step
+	// (Docs/Design/Joints.md §5). The joint no longer acts; its component is removed right after the event,
+	// like Unity's OnJointBreak.
+	struct JointBreakEvent
+	{
+		Entity JointEntity;
+		JointType Type = JointType::Fixed;
+		Entity ConnectedEntity; // invalid when the joint held on to the world
+		float Force = 0.0f;     // newtons, in the step that broke it
+		float Torque = 0.0f;    // newton metres
+	};
+
 	// Receives contact events on the main thread after each fixed step, sorted by entity pair,
-	// kind and phase (deterministic). Handlers may call any physics or scene API; structural
-	// changes take effect at the next step. Exit events caused by destroying an entity are delivered
-	// from the destruction itself, while the destroyed entity is still valid (pending destroy).
+	// kind and phase (deterministic), then joint breaks in (entity, joint type) order. Handlers may call
+	// any physics or scene API; structural changes take effect at the next step. Exit events caused by
+	// destroying an entity are delivered from the destruction itself, while the destroyed entity is still
+	// valid (pending destroy).
 	class IPhysicsContactHandler
 	{
 	public:
@@ -134,6 +148,9 @@ namespace Melaphyre {
 
 		virtual void OnCollision(const CollisionEvent& event) = 0;
 		virtual void OnTrigger(const TriggerEvent& event) = 0;
+		virtual void OnJointBreak([[maybe_unused]] const JointBreakEvent& event) {}
+		// Contacts are recorded only while some handler wants them (handlers of joint breaks alone do not).
+		virtual bool WantsContacts() const { return true; }
 	};
 
 }

@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/ColorSpace.h"
 #include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Particles/ParticleComponents.h"
+#include "Melaphyre/Renderer/RadixSort.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -55,6 +56,14 @@ namespace Melaphyre {
 		float SanitizeAngle(float degrees, float fallback)
 		{
 			return std::isfinite(degrees) ? degrees : fallback;
+		}
+
+		// A component through its storage, looked up once per extraction: registry.try_get finds the storage
+		// in a hash map on every call, which dominated extracting tens of thousands of entities.
+		template<typename Storage>
+		auto TryGet(const Storage* storage, entt::entity entity) -> decltype(&storage->get(entity))
+		{
+			return storage && storage->contains(entity) ? &storage->get(entity) : nullptr;
 		}
 
 		// The rows of an affine matrix, as the skinning shader reads them.
@@ -114,7 +123,6 @@ namespace Melaphyre {
 	{
 		m_DrawItems.clear();
 		m_OpaqueFrontToBack.clear();
-		m_OpaqueByState.clear();
 		m_Transparent.clear();
 		m_ShadowCasters.clear();
 		m_ShadowCasterBounds = AABB();
@@ -133,7 +141,23 @@ namespace Melaphyre {
 		m_SkinningJobs.clear();
 		m_HasSkyLight = false;
 		m_HasPostProcess = false;
+		m_LastMesh = {};
+		m_LastMaterial = {};
 		m_Stats = {};
+	}
+
+	const GpuMesh* RenderScene::LookUpMesh(AssetHandle handle, IRenderResourceProvider& resources)
+	{
+		if (!m_LastMesh.Valid || m_LastMesh.Handle != handle)
+			m_LastMesh = { handle, resources.GetMesh(handle), true };
+		return m_LastMesh.Mesh;
+	}
+
+	const GpuMaterial* RenderScene::LookUpMaterial(AssetHandle handle, IRenderResourceProvider& resources)
+	{
+		if (!m_LastMaterial.Valid || m_LastMaterial.Handle != handle)
+			m_LastMaterial = { handle, resources.GetMaterial(handle), true };
+		return m_LastMaterial.Material;
 	}
 
 	uint32_t RenderScene::AddPickEntry(UUID uuid)
@@ -148,53 +172,61 @@ namespace Melaphyre {
 
 		Clear();
 		m_Frustum = camera.GetCullingFrustum();
-		entt::registry& registry = scene.GetRegistry();
+		const entt::registry& registry = scene.GetRegistry();
+		const auto* infos = registry.storage<EntityInfoComponent>();
+		const auto* skyLights = registry.storage<SkyLightComponent>();
+		const auto* postProcesses = registry.storage<PostProcessComponent>();
+		const auto* transforms = registry.storage<WorldTransformComponent>();
+		const auto* meshRenderers = registry.storage<MeshRendererComponent>();
+		const auto* skinnedRenderers = registry.storage<SkinnedMeshRendererComponent>();
+		const auto* lights = registry.storage<LightComponent>();
+		const auto* texts = registry.storage<TextRendererComponent>();
+		const auto* sprites = registry.storage<SpriteRendererComponent>();
+		const auto* particleSystems = registry.storage<ParticleSystemComponent>();
+		const auto* cameras = registry.storage<CameraComponent>();
+		const auto* audioSources = registry.storage<AudioSourceComponent>();
+		const auto* rectTransforms = registry.storage<RectTransformComponent>();
 
 		// Hierarchy order (parents first, siblings in order); an inactive entity hides its subtree.
-		m_Stack.assign(scene.GetRootEntities().rbegin(), scene.GetRootEntities().rend());
-		const size_t entityCount = scene.GetEntityCount();
+		const std::span<const Scene::HierarchyNode> hierarchy = scene.GetHierarchyOrder();
+		m_ActiveNodes.resize(hierarchy.size());
 		uint32_t order = 0;
-		size_t visits = 0;
-		while (!m_Stack.empty())
+		for (size_t index = 0; index < hierarchy.size(); index++)
 		{
-			if (++visits > entityCount)
-				break; // a cycle; Scene reports it
-			const UUID uuid = m_Stack.back();
-			m_Stack.pop_back();
-			const Entity entity = scene.GetEntityByUUID(uuid);
-			if (!entity)
+			const Scene::HierarchyNode& node = hierarchy[index];
+			const entt::entity handle = node.Handle;
+			const UUID uuid = node.ID;
+			const EntityInfoComponent* info = TryGet(infos, handle);
+			const bool parentActive = node.Parent == Scene::HierarchyNode::NoParent || m_ActiveNodes[node.Parent] != 0;
+			m_ActiveNodes[index] = parentActive && info && info->Active ? 1 : 0;
+			if (m_ActiveNodes[index] == 0)
 				continue;
-			const entt::entity handle = entity.GetHandle();
-			const EntityInfoComponent& info = registry.get<EntityInfoComponent>(handle);
-			if (!info.Active)
-				continue;
-			if (const RelationshipComponent* relationship = registry.try_get<RelationshipComponent>(handle))
-				m_Stack.insert(m_Stack.end(), relationship->Children.rbegin(), relationship->Children.rend());
 
-			if (const SkyLightComponent* skyLight = registry.try_get<SkyLightComponent>(handle); skyLight && !m_HasSkyLight)
+			if (const SkyLightComponent* skyLight = TryGet(skyLights, handle); skyLight && !m_HasSkyLight)
 			{
 				m_SkyLight = *skyLight;
 				m_HasSkyLight = true;
 			}
-			if (const PostProcessComponent* postProcess = registry.try_get<PostProcessComponent>(handle); postProcess && !m_HasPostProcess)
+			if (const PostProcessComponent* postProcess = TryGet(postProcesses, handle); postProcess && !m_HasPostProcess)
 			{
 				m_PostProcess = *postProcess;
 				m_HasPostProcess = true;
 			}
 
-			const WorldTransformComponent* transform = registry.try_get<WorldTransformComponent>(handle);
+			const WorldTransformComponent* transform = TryGet(transforms, handle);
 			if (!transform)
 				continue;
 			const glm::mat4& world = transform->Matrix;
 			const uint32_t entityOrder = order++;
-			const MeshRendererComponent* meshRenderer = registry.try_get<MeshRendererComponent>(handle);
-			const SkinnedMeshRendererComponent* skinnedRenderer = registry.try_get<SkinnedMeshRendererComponent>(handle);
-			const LightComponent* light = registry.try_get<LightComponent>(handle);
-			const TextRendererComponent* text = registry.try_get<TextRendererComponent>(handle);
-			const SpriteRendererComponent* sprite = registry.try_get<SpriteRendererComponent>(handle);
-			const bool particles = registry.all_of<ParticleSystemComponent>(handle);
+			const MeshRendererComponent* meshRenderer = TryGet(meshRenderers, handle);
+			const SkinnedMeshRendererComponent* skinnedRenderer = TryGet(skinnedRenderers, handle);
+			const LightComponent* light = TryGet(lights, handle);
+			const TextRendererComponent* text = TryGet(texts, handle);
+			const SpriteRendererComponent* sprite = TryGet(sprites, handle);
+			const bool particles = particleSystems && particleSystems->contains(handle);
+			const bool hasCamera = cameras && cameras->contains(handle);
 			const bool editorItems = settings.CollectEditorItems;
-			const bool hasIcon = editorItems && (light || particles || registry.all_of<CameraComponent>(handle) || registry.all_of<AudioSourceComponent>(handle));
+			const bool hasIcon = editorItems && (light || particles || hasCamera || (audioSources && audioSources->contains(handle)));
 			if (!meshRenderer && !skinnedRenderer && !light && !text && !sprite && !particles && !hasIcon)
 				continue;
 
@@ -202,7 +234,7 @@ namespace Melaphyre {
 			{
 				m_Stats.SkippedRenderers++;
 				if (m_WarnedEntities.insert(uuid).second)
-					MP_CORE_WARN("Entity '{}' ({}) has a non-finite world transform and is not rendered", info.Name, uuid);
+					MP_CORE_WARN("Entity '{}' ({}) has a non-finite world transform and is not rendered", info->Name, uuid);
 				continue;
 			}
 
@@ -235,7 +267,7 @@ namespace Melaphyre {
 			}
 
 			// A TextRenderer with a RectTransform is UI text: its canvas draws it (Renderer2D).
-			if (text && !text->Text.empty() && !registry.all_of<RectTransformComponent>(handle))
+			if (text && !text->Text.empty() && !(rectTransforms && rectTransforms->contains(handle)))
 			{
 				TextItem item;
 				item.Entity = handle;
@@ -263,7 +295,7 @@ namespace Melaphyre {
 					icon.Icon = EditorIcon::Light;
 					icon.Color = glm::vec4(glm::clamp(light->Color, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f);
 				}
-				else if (registry.all_of<CameraComponent>(handle))
+				else if (hasCamera)
 				{
 					icon.Icon = EditorIcon::Camera;
 					icon.Color = glm::vec4(0.9f, 0.9f, 0.9f, 1.0f);
@@ -279,7 +311,7 @@ namespace Melaphyre {
 					icon.Color = glm::vec4(0.55f, 0.8f, 1.0f, 1.0f);
 				}
 				m_IconItems.push_back(icon);
-				if (registry.all_of<CameraComponent>(handle))
+				if (hasCamera)
 					m_CameraItems.push_back({ world, handle });
 			}
 		}
@@ -290,7 +322,7 @@ namespace Melaphyre {
 
 	void RenderScene::AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources)
 	{
-		const GpuMesh* mesh = resources.GetMesh(renderer.Mesh);
+		const GpuMesh* mesh = LookUpMesh(renderer.Mesh, resources);
 		if (!mesh)
 		{
 			m_Stats.SkippedRenderers++;
@@ -301,7 +333,7 @@ namespace Melaphyre {
 
 	void RenderScene::AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning)
 	{
-		const GpuMesh* mesh = resources.GetMesh(renderer.Mesh);
+		const GpuMesh* mesh = LookUpMesh(renderer.Mesh, resources);
 		if (!mesh)
 		{
 			m_Stats.SkippedRenderers++;
@@ -389,7 +421,7 @@ namespace Melaphyre {
 			if (submesh.IndexCount == 0)
 				continue;
 			const AssetHandle materialHandle = index < materials.size() ? materials[index] : AssetHandle(0);
-			const GpuMaterial* material = resources.GetMaterial(materialHandle);
+			const GpuMaterial* material = LookUpMaterial(materialHandle, resources);
 			if (!material)
 				continue;
 
@@ -543,28 +575,12 @@ namespace Melaphyre {
 		}
 		m_Stats.Transparent = static_cast<uint32_t>(m_Transparent.size());
 
-		// Prepass: front to back (early depth rejection).
-		m_DepthKeys.clear();
-		for (uint32_t index : m_OpaqueFrontToBack)
-			m_DepthKeys.emplace_back(m_DrawItems[index].ViewDepth, index);
-		std::sort(m_DepthKeys.begin(), m_DepthKeys.end());
-		for (size_t i = 0; i < m_DepthKeys.size(); i++)
-			m_OpaqueFrontToBack[i] = m_DepthKeys[i].second;
-
-		// Forward: by pipeline state, then material, then mesh (no overdraw after the prepass).
-		m_SortKeys.clear();
-		for (uint32_t index : m_OpaqueFrontToBack)
-		{
-			const DrawItem& item = m_DrawItems[index];
-			const uint64_t state = (item.Material->AlphaMode == MaterialAlphaMode::Mask ? 4u : 0u) | (item.Material->DoubleSided ? 2u : 0u) | (item.FrontFaceMirrored ? 1u : 0u);
-			const uint64_t material = item.Material->Generation & 0xFFFFFFFFFull;
-			const uint64_t mesh = std::hash<const void*>()(item.Mesh) & 0xFFFFFFull;
-			m_SortKeys.emplace_back((state << 60) | (material << 24) | mesh, index);
-		}
-		std::sort(m_SortKeys.begin(), m_SortKeys.end());
-		m_OpaqueByState.clear();
-		for (const auto& [key, index] : m_SortKeys)
-			m_OpaqueByState.push_back(index);
+		// Front to back (early depth rejection in the prepass); equal depths keep the hierarchy order. The
+		// passes batch these items by state, material and mesh (InstanceBatcher).
+		m_DepthKeys.resize(m_OpaqueFrontToBack.size());
+		for (size_t i = 0; i < m_OpaqueFrontToBack.size(); i++)
+			m_DepthKeys[i] = SortableFloatBits(m_DrawItems[m_OpaqueFrontToBack[i]].ViewDepth);
+		RadixSortByKey(m_DepthKeys, m_OpaqueFrontToBack, m_KeyScratch, m_IndexScratch);
 
 		// Transparent: back to front; ties keep the hierarchy order.
 		std::sort(m_Transparent.begin(), m_Transparent.end(), [this](uint32_t a, uint32_t b) {

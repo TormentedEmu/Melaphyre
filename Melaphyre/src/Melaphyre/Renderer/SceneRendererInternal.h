@@ -25,6 +25,10 @@ namespace Melaphyre {
 	inline constexpr uint32_t MaxShadowData = 32;
 	// Pick readbacks in flight; requests beyond the free slots wait for a later frame.
 	inline constexpr uint32_t PickSlotCount = 8;
+	// Mesh instances and instance indices the instance buffers hold at first (they double as needed).
+	inline constexpr uint32_t InitialInstanceCapacity = 1024;
+	// More instances or indices than this in one frame fail the frame (a 1 GiB instance buffer).
+	inline constexpr size_t MaxInstanceBufferElements = size_t(1) << 24;
 
 	// Size-dependent render targets with their framebuffers and binding sets, recreated on resize.
 	struct SceneRenderer::Targets

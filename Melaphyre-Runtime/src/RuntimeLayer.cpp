@@ -88,7 +88,7 @@ namespace Melaphyre {
 		{
 			m_Scene = CreateRendererDemoScene();
 			if (Renderer::IsInitialized())
-				m_Renderer = CreateScope<SceneRenderer>(SceneRendererSpecification{ .DebugName = "Runtime" });
+				m_Renderer = CreateScope<SceneRenderer>(SceneRendererSpecification{ .GameView = true, .DebugName = "Runtime" });
 			return;
 		}
 
@@ -263,6 +263,7 @@ namespace Melaphyre {
 		{
 			SceneRendererSpecification specification;
 			specification.DebugName = "Runtime";
+			specification.GameView = true;
 			if (const Ref<Project>& project = Project::GetActive())
 			{
 				specification.Width = project->GetSettings().Player.Width;

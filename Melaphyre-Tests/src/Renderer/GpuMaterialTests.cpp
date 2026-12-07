@@ -6,7 +6,6 @@
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
-#include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 #include "Renderer/GpuTestEnvironment.h"
 #include "Renderer/SceneRendererTestUtils.h"
 
@@ -46,47 +45,6 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
 #endif
 }
 )hlsl";
-
-	// A project with surface shaders whose asset manager is active while the test runs.
-	class ShaderProject
-	{
-	public:
-		ShaderProject()
-		{
-			if (!AssetImporterRegistry::FindByName("SurfaceShader"))
-				AssetImporterRegistry::Register(CreateScope<SurfaceShaderImporter>());
-			m_Manager = m_Project.CreateManager();
-			AssetManager::SetActive(m_Manager);
-		}
-
-		~ShaderProject() { AssetManager::SetActive(nullptr); }
-
-		ShaderProject(const ShaderProject&) = delete;
-		ShaderProject& operator=(const ShaderProject&) = delete;
-
-		AssetHandle AddShader(std::string_view path, std::string_view source)
-		{
-			m_Project.WriteText(path, source);
-			// Scanning registers the file and gives the watcher its first view of it (hot reload).
-			m_Manager->Scan();
-			Result<AssetHandle> handle = m_Manager->ResolveReference(path);
-			REQUIRE(handle.IsOk());
-			return *handle;
-		}
-
-		void Rewrite(std::string_view path, std::string_view source)
-		{
-			m_Project.WriteText(path, source);
-			m_Manager->PollFileChanges();
-			m_Manager->PollFileChanges();
-			m_Manager->Update();
-		}
-
-		EditorAssetManager& GetManager() { return *m_Manager; }
-	private:
-		TestProject m_Project;
-		Ref<EditorAssetManager> m_Manager;
-	};
 
 	glm::uvec2 Pixel(const SceneRenderer& renderer, const glm::vec3& point)
 	{
@@ -202,7 +160,7 @@ TEST_SUITE("GPU")
 		if (!Tests::HasShaderCompiler())
 			return;
 		GpuTestScope gpu;
-		ShaderProject project;
+		SurfaceShaderProject project;
 		const AssetHandle shader = project.AddShader("Assets/Shaders/Glow.hlsl", GlowShader);
 
 		MaterialProperties properties;
@@ -239,7 +197,7 @@ TEST_SUITE("GPU")
 		if (!Tests::HasShaderCompiler())
 			return;
 		GpuTestScope gpu;
-		ShaderProject project;
+		SurfaceShaderProject project;
 		const AssetHandle shader = project.AddShader("Assets/Shaders/Half.hlsl", HalfShader);
 		MaterialProperties properties;
 		properties.Shader = shader;
@@ -303,7 +261,7 @@ TEST_SUITE("GPU")
 		if (!Tests::HasShaderCompiler())
 			return;
 		GpuTestScope gpu;
-		ShaderProject project;
+		SurfaceShaderProject project;
 		const AssetHandle shader = project.AddShader("Assets/Shaders/Live.hlsl", "void Surface(SurfaceInput input, inout SurfaceOutput output)\n{\n\toutput.Emission = Missing;\n}\n");
 		MaterialProperties properties;
 		properties.Shader = shader;

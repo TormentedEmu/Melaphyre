@@ -11,6 +11,8 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <limits>
+#include <span>
 #include <vector>
 
 using namespace Melaphyre;
@@ -185,6 +187,111 @@ TEST_SUITE("Scene")
 		scene.UpdateWorldTransforms();
 		CHECK(NearMatrix(child.GetComponent<WorldTransformComponent>().Matrix, expectedChild));
 		CHECK(NearMatrix(parent.GetComponent<WorldTransformComponent>().Matrix, expectedParent));
+	}
+
+	TEST_CASE("Scene: the cached hierarchy order follows every change of the hierarchy")
+	{
+		Scene scene;
+		const auto names = [&scene]() {
+			std::vector<std::string> result;
+			for (const Scene::HierarchyNode& node : scene.GetHierarchyOrder())
+				result.push_back(scene.GetEntityByUUID(node.ID).GetName());
+			return result;
+		};
+		// The order matches GetEntitiesInHierarchyOrder and every parent position is right.
+		const auto consistent = [&scene]() {
+			const std::span<const Scene::HierarchyNode> order = scene.GetHierarchyOrder();
+			const std::vector<Entity> expected = scene.GetEntitiesInHierarchyOrder();
+			bool same = order.size() == expected.size();
+			for (size_t i = 0; same && i < order.size(); i++)
+			{
+				const Entity parent = expected[i].GetParent();
+				const bool parentRight = parent ? order[i].Parent != Scene::HierarchyNode::NoParent && order[order[i].Parent].ID == parent.GetUUID() : order[i].Parent == Scene::HierarchyNode::NoParent;
+				same = order[i].ID == expected[i].GetUUID() && order[i].Handle == expected[i].GetHandle() && parentRight;
+			}
+			return same;
+		};
+
+		Entity root = scene.CreateEntity("Root");
+		Entity a = scene.CreateEntity("A", root);
+		Entity b = scene.CreateEntity("B", root);
+		Entity leaf = scene.CreateEntity("Leaf", a);
+		CHECK(names() == std::vector<std::string>{ "Root", "A", "Leaf", "B" });
+		CHECK(consistent());
+
+		REQUIRE(scene.SetSiblingIndex(b, 0).IsOk());
+		CHECK(names() == std::vector<std::string>{ "Root", "B", "A", "Leaf" });
+		REQUIRE(scene.SetParent(leaf, b).IsOk());
+		CHECK(names() == std::vector<std::string>{ "Root", "B", "Leaf", "A" });
+		Entity late = scene.CreateEntity("Late");
+		CHECK(names() == std::vector<std::string>{ "Root", "B", "Leaf", "A", "Late" });
+		CHECK(consistent());
+
+		// A destroyed entity and a new one with its ID in its place (undo recreates entities like this).
+		const UUID leafID = leaf.GetUUID();
+		scene.DestroyEntity(leaf);
+		CHECK(names() == std::vector<std::string>{ "Root", "B", "A", "Late" });
+		Entity again = scene.CreateEntityWithUUID(leafID, "Again", b);
+		REQUIRE(again);
+		CHECK(names() == std::vector<std::string>{ "Root", "B", "Again", "A", "Late" });
+		CHECK(scene.GetHierarchyOrder()[2].Handle == again.GetHandle());
+		CHECK(consistent());
+
+		// Children written directly (as the serializer and reflection do) are noticed too.
+		std::vector<UUID>& children = root.GetComponent<RelationshipComponent>().Children;
+		std::swap(children[0], children[1]);
+		CHECK(names() == std::vector<std::string>{ "Root", "A", "B", "Again", "Late" });
+		CHECK(consistent());
+		scene.DestroyEntity(late);
+		CHECK(names() == std::vector<std::string>{ "Root", "A", "B", "Again" });
+	}
+
+	TEST_CASE("Scene: world transforms are kept for unchanged entities and follow every change")
+	{
+		Scene scene;
+		Entity parent = scene.CreateEntity("Parent");
+		Entity child = scene.CreateEntity("Child", parent);
+		Entity other = scene.CreateEntity("Other");
+		parent.GetTransform().Translation = { 1, 0, 0 };
+		child.GetTransform().Translation = { 0, 2, 0 };
+		other.GetTransform().Translation = { 0, 0, 5 };
+		const auto world = [](Entity entity) { return entity.GetComponent<WorldTransformComponent>().Matrix; };
+		scene.UpdateWorldTransforms();
+		CHECK(NearMatrix(world(child), glm::translate(glm::mat4(1.0f), glm::vec3(1, 2, 0))));
+
+		// A parent's change reaches its children; an unchanged entity keeps its matrix.
+		parent.GetTransform().Translation = { 3, 0, 0 };
+		scene.UpdateWorldTransforms();
+		CHECK(NearMatrix(world(child), glm::translate(glm::mat4(1.0f), glm::vec3(3, 2, 0))));
+		CHECK(NearMatrix(world(other), glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 5))));
+
+		// Reparenting without keeping the world transform: the same local values under another parent.
+		REQUIRE(scene.SetParent(child, other, false).IsOk());
+		scene.UpdateWorldTransforms();
+		CHECK(NearMatrix(world(child), glm::translate(glm::mat4(1.0f), glm::vec3(0, 2, 5))));
+
+		// A matrix written directly (the animation preview) is recomputed once invalidated.
+		WorldTransformComponent& cached = child.GetComponent<WorldTransformComponent>();
+		cached.Matrix = glm::scale(glm::mat4(1.0f), glm::vec3(9.0f));
+		cached.Invalidate();
+		scene.UpdateWorldTransforms();
+		CHECK(NearMatrix(world(child), glm::translate(glm::mat4(1.0f), glm::vec3(0, 2, 5))));
+
+		// Rotation and scale changes, and a non-finite value that comes back to the same finite one.
+		child.GetTransform().Scale = { 2, 2, 2 };
+		scene.UpdateWorldTransforms();
+		CHECK(NearMatrix(world(child), glm::translate(glm::mat4(1.0f), glm::vec3(0, 2, 5)) * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f))));
+		child.GetTransform().Translation.x = std::numeric_limits<float>::quiet_NaN();
+		scene.UpdateWorldTransforms();
+		CHECK(std::isnan(world(child)[3][0]));
+		child.GetTransform().Translation.x = 0.0f;
+		scene.UpdateWorldTransforms();
+		CHECK(NearMatrix(world(child), glm::translate(glm::mat4(1.0f), glm::vec3(0, 2, 5)) * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f))));
+
+		// The composed local matrix is the one of translate * rotate * scale.
+		const glm::quat rotation = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1, 2, 3)));
+		const glm::mat4 expected = glm::translate(glm::mat4(1.0f), glm::vec3(1, -2, 3)) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), glm::vec3(2, -1, 0.5f));
+		CHECK(NearMatrix(Math::ComposeTransform(glm::vec3(1, -2, 3), rotation, glm::vec3(2, -1, 0.5f)), expected, 1e-6f));
 	}
 
 	TEST_CASE("Scene: SetParent keeps the world transform")

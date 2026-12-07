@@ -117,7 +117,7 @@ Core ─┬─ Events, Math, Debug (profiling)
       │                        │          └─ Networking (+ Project settings; ENet only in Platform/ENet)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services, ENet transport)
-Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Renderer (read-only queries), Input
+Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Renderer (queries, quality settings), Input
 Plugins (C#)     → Scene, Networking, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
@@ -258,11 +258,15 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 
 - `Scene::CreateEntity(name, parent = {})`, `CreateEntityWithUUID`, `DestroyEntity`
   (deferred to end of frame while running; immediate in edit mode), `DuplicateEntity`,
-  `FindEntityByName`, `FindEntitiesWithTag`, `GetEntityByUUID` (hash map), `GetPrimaryCamera`.
+  `FindEntityByName`, `FindEntitiesWithTag`, `GetEntityByUUID` (EnTT's flat `dense_map`), `GetPrimaryCamera`.
 - Hierarchy: `RelationshipComponent { Parent, Children (ordered) }`; `Entity::SetParent(p,
-  keepWorldTransform)`; cycles rejected. World transforms are cached in
-  `WorldTransformComponent` (runtime, not serialized) and recomputed for dirty subtrees before
-  physics, scripts' late update and rendering.
+  keepWorldTransform)`; cycles rejected. `GetHierarchyOrder()` keeps the entity handles in hierarchy
+  order with each parent's position, checks them against the live hierarchy on every call (one linear
+  pass, no lookups) and rebuilds them when anything moved; the per-frame walks use it
+  ([Design/Instancing.md](Design/Instancing.md) §2). World transforms are cached in
+  `WorldTransformComponent` (runtime, not serialized) and brought up to date before physics, scripts'
+  late update and rendering: an entity whose local transform, parent and parent matrix are unchanged
+  keeps its matrix (code that writes a matrix itself calls `WorldTransformComponent::Invalidate`).
 - Active state: `EntityInfoComponent::Active` is "activeSelf"; `IsActiveInHierarchy()` also
   checks ancestors. Inactive entities do not render, simulate, play audio or run scripts.
   `Entity::SetActive` / `Scene::SetEntityActive` (and `SetComponentField` on `EntityInfo`) tell the
@@ -574,6 +578,16 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
     cone angles are half angles. `ShadowSoftness` scales the light size (sun 0.5 degrees, local lights
     5 cm; 0 = hard 1.5-texel PCF); `ShadowBias` and `ShadowNormalBias` are metres at a 1 cm shadow
     texel and scale with the actual texel size.
+  - Instanced drawing ([`Design/Instancing.md`](Design/Instancing.md)): every mesh draw of every pass
+    (shadows, depth, forward, transparent, selection outline, wireframe) is an instanced draw over the
+    frame's instance buffers (`InstanceData`: world matrix rows, pick ID, flags; an instance index list
+    per pass and shadow view). `InstanceBatcher` groups the visible items that share a mesh, submesh,
+    material (where the pass binds it) and pipeline state, deterministically (generation keys, stable radix
+    sort, allocation-free in steady state); blended items share a draw only with their neighbours in
+    back-to-front order. `RenderSettings::Instancing` (`Renderer::SetRenderSettings`, Lua
+    `Graphics.instancing`) turns batching off for comparisons; `SceneRendererStats` counts draw calls,
+    batches, instances and triangles; renderers with `SceneRendererSpecification::GameView` publish them
+    (`Renderer::GetGameStats`, Lua `Graphics.stats`, `view.getStats`).
   - Debug lines: `DebugDraw::Line/Ray/Box/Sphere` (process-wide, with durations; `EngineLayer` ages
     them), `SceneRenderer::GetDebugDrawList()` (one frame), and providers the engine installs for
     modules the renderer does not depend on: scripts' `Debug.Draw*` (`Renderer::SetScriptLineProvider`)

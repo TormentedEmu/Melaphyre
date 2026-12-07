@@ -2,6 +2,7 @@
 
 #include "Editor/EditorTestUtils.h"
 #include "Renderer/GpuTestEnvironment.h"
+#include "Renderer/SceneRendererTestUtils.h"
 
 #include "Editor/ViewportService.h"
 #include "Viewport/EditorViewportService.h"
@@ -10,6 +11,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Renderer/Renderer.h"
 
+#include <spdlog/fmt/fmt.h>
 #include <stb_image.h>
 
 #include <cmath>
@@ -96,6 +98,7 @@ TEST_SUITE("Editor")
 			fixture.Fail(command, Json::object(), ErrorCode::ViewUnavailable);
 		fixture.Fail("view.frame", Json::object(), ErrorCode::ViewUnavailable);
 		fixture.Fail("view.pick", Json{ { "x", 1 }, { "y", 1 } }, ErrorCode::ViewUnavailable);
+		fixture.Fail("view.getStats", Json::object(), ErrorCode::ViewUnavailable);
 		// Headless editors have no window.
 		const CommandError screenshot = fixture.Fail("editor.screenshot", Json::object(), ErrorCode::ViewUnavailable);
 		CHECK(screenshot.Message.find("windowed editor") != std::string::npos);
@@ -169,6 +172,7 @@ TEST_SUITE("Editor")
 		{
 			fixture.Fail("view.screenshot", Json::object(), ErrorCode::GpuUnavailable);
 			fixture.Fail("view.pick", Json{ { "x", 10 }, { "y", 10 } }, ErrorCode::GpuUnavailable);
+			fixture.Fail("view.getStats", Json::object(), ErrorCode::GpuUnavailable);
 		}
 	}
 
@@ -223,6 +227,38 @@ TEST_SUITE("GPU")
 		const CommandError noCamera = fixture.Fail("view.screenshot", Json{ { "width", 64 }, { "height", 64 } }, ErrorCode::GpuUnavailable);
 		CHECK(noCamera.Message.find("primary camera") != std::string::npos);
 		CHECK(fixture.Call("view.screenshot", Json{ { "view", "scene" }, { "width", 64 }, { "height", 64 }, { "returnData", false } })["width"] == 64);
+	}
+
+	TEST_CASE("GPU editor viewport: view.getStats reports the instanced draws of repeated objects")
+	{
+		Tests::GpuTestScope scope;
+		Tests::ScopedRenderSettings settings;
+		Tests::EditorFixture fixture(true, "3DStarter");
+		ScopedViewport viewport(fixture);
+		for (int i = 0; i < 8; i++)
+			fixture.CreateEntity(Json{ { "name", fmt::format("Crate {}", i) }, { "preset", "Cube" }, { "position", Json::array({ i - 4, 0.5, 0 }) } });
+
+		const Json instanced = fixture.Call("view.getStats");
+		CHECK(instanced["view"] == "game");
+		CHECK(instanced["instancing"] == true);
+		CHECK(instanced["visible"].get<int>() >= 8);
+		// The crates share a mesh and a material: far fewer draws than instances.
+		CHECK(instanced["batches"].get<int>() + 8 < instanced["instances"].get<int>());
+		CHECK(instanced["drawCalls"].get<int>() > 0);
+		CHECK(instanced["triangles"].get<int>() > 0);
+
+		// Without instancing every instance is its own draw; the same instances and triangles.
+		settings.SetInstancing(false);
+		const Json separate = fixture.Call("view.getStats");
+		CHECK(separate["instancing"] == false);
+		CHECK(separate["batches"] == separate["instances"]);
+		CHECK(separate["instances"] == instanced["instances"]);
+		CHECK(separate["triangles"] == instanced["triangles"]);
+
+		const Json scene = fixture.Call("view.getStats", Json{ { "view", "scene" } });
+		CHECK(scene["view"] == "scene");
+		CHECK(scene["visible"].get<int>() > 0);
+		fixture.Fail("view.getStats", Json{ { "view", "side" } }, ErrorCode::InvalidParams);
 	}
 
 	TEST_CASE("GPU editor viewport: play.wait and play.step render nothing; captures render once")

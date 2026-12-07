@@ -1494,6 +1494,30 @@ The view the game draws into (the window, or the editor's Game view) and the mou
 | `cursorVisible` | property | `boolean` | Whether the mouse cursor is shown over the view (Unity's Cursor.visible). |
 | `cursorLockMode` | property | `"None"\|"Locked"\|"Confined"` | None: the cursor moves freely; Locked: it stays at the centre and Input.mouseDelta keeps reporting movement (mouse look); Confined: it cannot leave the view. |
 
+### Graphics (namespace)
+
+Rendering quality settings of every view (like Unity's QualitySettings) and the statistics of the game's last frame. The settings are not reset when the scene changes.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `instancing` | property | `boolean` | Draws objects that share a mesh, a material and pipeline state together (instanced draws; the default). Off draws every object separately: the same image, for comparing frame times. |
+| `stats` | property (read-only) | `GraphicsStats` | The statistics of the last frame drawn for the game (the window, or the editor's Game view), as a new table; zeros before the first frame and without graphics. |
+
+### GraphicsStats (table)
+
+What one frame drew (Graphics.stats).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `drawCalls` | field | `integer` | Draw calls outside the shadow maps: meshes, sprites, canvases, particles and overlays. |
+| `shadowDrawCalls` | field | `integer` | Draw calls of the shadow maps. |
+| `batches` | field | `integer` | Mesh draw calls of every pass (each draws one or more instances). |
+| `instances` | field | `integer` | Mesh instances those draws drew: the mesh draw calls the frame would take without instancing. |
+| `triangles` | field | `integer` | Triangles of every mesh instance in every pass. |
+| `renderables` | field | `integer` | Submeshes of the active mesh renderers. |
+| `visible` | field | `integer` | Of those, the ones inside the camera's view. |
+| `instancing` | field | `boolean` | Whether the frame was drawn with instancing. |
+
 ### UI (namespace)
 
 The running scene's game UI: keyboard and gamepad focus, the element under the pointer, event listeners and the standard elements. Elements also send their events to their own behaviours as methods: OnClick(), OnValueChanged(value), OnSelect(), OnDeselect(), OnSubmit(), OnCancel() (also sent to the ancestors), OnPointerEnter(), OnPointerExit(), OnPointerDown(), OnPointerUp().

@@ -16,6 +16,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
 | 9. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
 | 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
+| 11. Instancing and LOD | Instanced drawing of repeated meshes in every pass (deterministic batching, per-instance data, the same image with instancing off) · render statistics in the editor, Lua and commands · the scene-side costs of many objects (world transform cache, cached hierarchy order) | 🔄 on `feature/instancing`: stage 1 (instancing) done |
 
 ## Log
 
@@ -288,8 +289,27 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `asset.*` support, Lua `Material` members and `MeshRenderer` reflection methods (C#), export of the
   compiled shaders (games never compile), FeatureTest coverage and the `Projects/ShaderShowcase` sample.
 
+- 2026-12-07 — Instancing, stage 1 (`feature/instancing`, `Docs/Design/Instancing.md`): every mesh draw of
+  every pass (shadows, depth, forward, transparent, selection outline, wireframe) is an instanced draw over
+  per-frame instance buffers (world matrix rows, pick ID, flags; an instance index list per pass and shadow
+  view). `InstanceBatcher` groups visible items that share a mesh, submesh, material (where the pass binds
+  it) and pipeline state, by generation keys with a stable radix sort; blended items share a draw only with
+  their back-to-front neighbours (and never across a particle batch). Surface shaders keep their contract
+  (`ObjectOrigin` per instance). `Graphics.instancing` turns batching off with the same image (pixel-exact
+  GPU tests); `SceneRendererStats` gains batches, instances and per-instance triangles, published for the
+  game (`Graphics.stats`, `view.getStats`, the Game view overlay). Profiling showed the scene walks cost
+  more than the draws: world transforms are now kept for unchanged entities, the hierarchy order is cached
+  and checked instead of looked up per child, the walks fetch EnTT storages once, the entity map is a flat
+  `dense_map`, and extraction remembers its last mesh and material. Release, 1920 × 1080, shadows on:
+  10,000 static cubes from 11.1 to 3.2 ms per frame (90 to 311 fps, 3.4×), 50,000 from 57.4 to 15.0 ms (17
+  to 67 fps, 3.8×); with instancing off the same build takes 8.4 and 35.4 ms.
+
 ## Known gaps
 
+- Instancing (`Docs/Design/Instancing.md` §9): culling and batching run on the CPU per instance (no GPU
+  culling or indirect draws); one instance record per submesh of a renderer; skinned renderers are never
+  batched (each has its own skinned vertex buffers); blended objects batch only with their neighbours in
+  back-to-front order.
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
   such as wind or displacement, no custom lighting functions; toon shading is an Unlit surface reading
   `GetMainLight`, without shadows); two shading models (no subsurface, cloth or clear coat); no `#include` of

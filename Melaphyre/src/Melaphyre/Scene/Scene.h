@@ -11,6 +11,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -72,7 +73,23 @@ namespace Melaphyre {
 		size_t GetEntityCount() const { return m_EntityMap.size(); }
 
 		// --- Hierarchy --------------------------------------------------------------------------
+		// One entity of the hierarchy order and the position of its parent's node in that order.
+		struct HierarchyNode
+		{
+			static constexpr uint32_t NoParent = 0xFFFFFFFFu;
+
+			entt::entity Handle = entt::null;
+			UUID ID = 0;
+			uint32_t Parent = NoParent; // a root's
+			uint32_t ChildCount = 0;    // when the order was built (it is checked against the live hierarchy)
+		};
+
 		const std::vector<UUID>& GetRootEntities() const { return m_RootEntities; }
+		// Every entity reachable from the roots, parents before children, siblings in order, with the
+		// position of each parent: the per-frame walks (world transforms, rendering) iterate it instead of
+		// looking every child up by its ID. Each call compares it with the live hierarchy (one linear pass,
+		// no lookups) and rebuilds it when anything moved; the span is valid until the next call.
+		std::span<const HierarchyNode> GetHierarchyOrder();
 		// Every entity, parents before children, siblings in order.
 		std::vector<Entity> GetEntitiesInHierarchyOrder() const;
 		// Where an entity sits in that order: its sibling indices from the root down. Positions compare
@@ -93,9 +110,11 @@ namespace Melaphyre {
 		void SetEntityActive(Entity entity, bool active);
 
 		// --- Transforms -------------------------------------------------------------------------
-		// Recomputes every cached WorldTransformComponent from the local transforms, and reports
-		// active-in-hierarchy changes nobody announced (direct writes of EntityInfoComponent::Active)
-		// to the running systems (ISceneSystem::OnEntityActiveChanged).
+		// Brings every cached WorldTransformComponent up to date with the local transforms (entities whose
+		// local transform, parent and parent matrix are unchanged keep their matrix; code that writes a matrix
+		// itself calls WorldTransformComponent::Invalidate), and reports active-in-hierarchy changes nobody
+		// announced (direct writes of EntityInfoComponent::Active) to the running systems
+		// (ISceneSystem::OnEntityActiveChanged).
 		void UpdateWorldTransforms();
 		// The world matrix computed now from the local transforms (never stale).
 		glm::mat4 GetWorldTransform(Entity entity) const;
@@ -200,20 +219,32 @@ namespace Melaphyre {
 		// running systems hear about each change (OnEntityActiveChanged).
 		void RefreshActiveStates(Entity root, bool notify);
 		void NotifyActiveChanges(const std::vector<UUID>& changed);
+		bool IsHierarchyOrderCurrent() const;
+		void RebuildHierarchyOrder();
 	private:
 		std::string m_Name;
 		entt::registry m_Registry;
-		std::unordered_map<UUID, entt::entity> m_EntityMap;
+		// A flat hash map: the hierarchy walks (world transforms, rendering) look up every entity by its ID
+		// several times per frame, and its packed storage keeps those lookups in cache.
+		entt::dense_map<UUID, entt::entity> m_EntityMap;
 		std::vector<UUID> m_RootEntities;
 
 		std::vector<RunningSystem> m_Systems;
-		struct TransformWorkItem
+		// The hierarchy order of GetHierarchyOrder(): the nodes, every node's children (in node order) and
+		// the roots it was built from. Not reusable after a build that met a cycle or a dangling child.
+		std::vector<HierarchyNode> m_HierarchyOrder;
+		std::vector<UUID> m_HierarchyChildren;
+		std::vector<UUID> m_HierarchyRoots;
+		bool m_HierarchyOrderReusable = false;
+		std::vector<std::pair<UUID, uint32_t>> m_HierarchyStack; // reused by the rebuild: an ID and its parent's node
+		// UpdateWorldTransforms(): per node, its world matrix and whether it is active and was recomputed.
+		struct TransformState
 		{
-			UUID ID;
-			glm::mat4 ParentWorld;
-			bool ParentActive = true;
+			const glm::mat4* World = nullptr;
+			bool Active = true;
+			bool Changed = false;
 		};
-		std::vector<TransformWorkItem> m_TransformStack; // reused by UpdateWorldTransforms()
+		std::vector<TransformState> m_TransformStates;
 		std::vector<UUID> m_PendingDestroy;
 		std::unordered_set<UUID> m_PendingDestroySet;
 

@@ -20,12 +20,20 @@
 #include "Lighting.hlsli"
 #include "Surface.hlsli"
 
-MeshVaryings MainVS(MeshVertexInput input)
+MeshVaryings MainVS(MeshVertexInput input, uint instanceID : SV_InstanceID)
 {
-	return TransformMeshVertex(input);
+	return TransformMeshVertex(input, instanceID);
 }
 
-float3 DebugColor(uint mode, ShadingSurface s, float3 baseColor, float metallic, float aoTerm)
+// Colours of LOD levels 0-7 in the LOD debug view (objects outside a LOD group are grey).
+float3 LODColor(uint levelPlusOne)
+{
+	const float3 colors[8] = { float3(0.2, 0.9, 0.2), float3(0.95, 0.85, 0.15), float3(0.95, 0.45, 0.1), float3(0.9, 0.15, 0.15),
+		float3(0.75, 0.2, 0.85), float3(0.2, 0.45, 0.95), float3(0.2, 0.85, 0.85), float3(0.95, 0.95, 0.95) };
+	return levelPlusOne == 0 ? float3(0.35, 0.35, 0.35) : colors[(levelPlusOne - 1) & 7];
+}
+
+float3 DebugColor(uint mode, ShadingSurface s, float3 baseColor, float metallic, float aoTerm, InstanceData instance)
 {
 	switch (mode)
 	{
@@ -38,13 +46,15 @@ float3 DebugColor(uint mode, ShadingSurface s, float3 baseColor, float metallic,
 			return s.ViewDepth < g_View.ShadowDistance ? colors[SelectCascade(s.ViewDepth)] * baseColor : baseColor * 0.25;
 		}
 		case DebugViewRoughness: return s.PerceptualRoughness.xxx;
+		case DebugViewLODLevel: return LODColor(InstanceLODLevel(instance)) * (0.35 + 0.65 * saturate(dot(s.N, normalize(float3(0.3, 0.9, 0.4)))));
 		default: return metallic.xxx;
 	}
 }
 
 float4 MainPS(MeshVaryings input, bool isFrontFace : SV_IsFrontFace) : SV_Target0
 {
-	const SurfaceInput surfaceInput = MakeSurfaceInput(input, isFrontFace, MatrixOrigin(g_Draw.World));
+	const InstanceData instance = LoadInstance(input.InstanceIndex);
+	const SurfaceInput surfaceInput = MakeSurfaceInput(input, isFrontFace, InstanceOrigin(instance));
 	const SurfaceOutput surface = EvaluateSurface(surfaceInput);
 
 	// Alpha.
@@ -60,6 +70,8 @@ float4 MainPS(MeshVaryings input, bool isFrontFace : SV_IsFrontFace) : SV_Target
 #if MP_SHADING_MODEL == MP_SHADING_MODEL_UNLIT
 	if (g_View.DebugView == DebugViewNormal)
 		return float4(surfaceInput.Normal * 0.5 + 0.5, alpha);
+	if (g_View.DebugView == DebugViewLODLevel)
+		return float4(LODColor(InstanceLODLevel(instance)), alpha);
 	if (g_View.DebugView != DebugViewNone)
 		return float4(surface.Albedo, alpha);
 	// Half-float targets: keep large values finite.
@@ -94,9 +106,9 @@ float4 MainPS(MeshVaryings input, bool isFrontFace : SV_IsFrontFace) : SV_Target
 	s.Pixel = input.Position.xy;
 
 	if (g_View.DebugView != DebugViewNone)
-		return float4(DebugColor(g_View.DebugView, s, surface.Albedo, metallic, aoTerm), alpha);
+		return float4(DebugColor(g_View.DebugView, s, surface.Albedo, metallic, aoTerm, instance), alpha);
 
-	const bool receiveShadows = (g_Draw.DrawFlags & DrawFlagReceiveShadows) != 0;
+	const bool receiveShadows = (instance.Flags & InstanceFlagReceiveShadows) != 0;
 	float3 color = EvaluateLights(s, receiveShadows) + EvaluateEnvironment(s);
 	color += surface.Emission;
 	// Half-float targets: keep large values finite.

@@ -21,6 +21,8 @@ Build and test as in the `build-and-test` skill.
 | `Renderer/Renderer.h`, `RendererContext.h` | process-wide init; shared layouts, samplers, defaults, shadow maps, `PipelineCache`, `IBLProcessor`, `RenderResourceCache` |
 | `Renderer/SceneRenderer.h` (+ `SceneRendererPasses/Post/Overlays.cpp`) | one per viewport: extraction, passes, picking, screenshots |
 | `Renderer/RenderScene.h`, `CascadedShadows.h`, `TextLayout.h`, `RenderCamera.h` | CPU parts (unit-tested without a GPU) |
+| `Renderer/InstanceBatching.h`, `RadixSort.h` | instanced draws: per-item `InstanceData`, the batches of every pass, the stable radix sort (`Docs/Design/Instancing.md`) |
+| `Renderer/RenderSettings.h` | process-wide quality settings (`Renderer::Get/SetRenderSettings`: instancing) and `Renderer::GetGameStats()` |
 | `Renderer/RenderResourceCache.h` | GPU meshes, textures, materials, environments, fonts by asset handle + version |
 | `Renderer/Renderer2D.h`, `ParticleRenderer.h` | sprites and canvases; particle instances, sorting and per-emitter draws (the `particles` skill) |
 | `Renderer/DebugDraw.h`, `DemoScene.h` | C++ debug lines; the demo scene of the runtime and editor |
@@ -156,6 +158,13 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
    `BlendPreset`, formats) and call `m_Context->GetPipelines().Get(key)`; null means "logged, skip".
 4. Record it in the right place of `SceneRenderer::RenderInternal` (buffer writes only in `UploadFrameData`,
    before the first render pass), wrap it in a `nvrhi::utils::ScopedMarker`, count draws in `m_Stats`.
+   A pass that draws meshes draws **batches** (`Docs/Design/Instancing.md`): its shaders include
+   `Include/MeshInstances.hlsli` (instances at `t9`/`t10` of its space-1 layout, which declares
+   `InstanceBufferSlot`/`InstanceIndexBufferSlot`), its batches are built in `PrepareInstances`
+   (`InstanceBatcher`, a `BatchPass` for what may share a draw), and each batch is one `drawIndexed` with
+   `InstanceCount` and the first instance in the push constants (`DrawInstances`, `DrawShadowInstances`,
+   `DrawOverlayInstances`, which also count `Batches`, `Instances` and `Triangles`). Vertex stages that
+   feed the depth-tested passes transform with `InstanceWorldPosition` (`precise`, bit-identical).
 5. Test it in `Melaphyre-Tests/src/Renderer/GpuSceneRendererTests.cpp` with region statistics
    (`SceneRendererTestUtils.h`: `RenderImage`, `Image::MeanLumaAround`, `Pixel()` projection), and add its
    permutations to the coverage test.
@@ -176,7 +185,11 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
 
 ## Debug the scene renderer
 
-- `SceneRendererOptions::DebugView`: base colour, normals, AO, cascades, roughness, metallic.
+- `SceneRendererOptions::DebugView`: base colour, normals, AO, cascades, roughness, metallic, LOD level.
+- Instancing: `Renderer::SetRenderSettings({ .Instancing = false })` (Lua `Graphics.instancing = false`)
+  draws one instance per draw with the same shaders and the same image; compare `SceneRendererStats`
+  (`Batches`, `Instances`) or `view.getStats`. Opt-in timings: `Melaphyre-Tests --no-skip
+  --test-case="Instancing benchmark*"` in Release.
 - `MP_RENDER_TEST_OUTPUT=<dir>` makes the scene renderer GPU tests write their images as PNG files.
 - Typical validation messages and their causes are in AGENTS.md "Known gotchas" (push-constant slots,
   read-only depth, unconsumed vertex attributes, demote-to-helper).

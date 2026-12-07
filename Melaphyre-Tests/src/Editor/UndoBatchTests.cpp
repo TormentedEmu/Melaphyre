@@ -8,6 +8,7 @@
 
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Renderer/SceneRenderer.h"
 
 #include <spdlog/fmt/fmt.h>
 
@@ -54,9 +55,11 @@ namespace {
 		void SetGameResolution(const GameViewResolution& resolution) override { Resolution = resolution; }
 
 		Result<std::optional<UUID>> Pick([[maybe_unused]] ViewportKind view, [[maybe_unused]] const glm::vec2& pixel) override { return Picked; }
+		Result<SceneRendererStats> RenderStats([[maybe_unused]] ViewportKind view) override { return Stats; }
 		glm::uvec2 GetViewSize([[maybe_unused]] ViewportKind view) const override { return glm::uvec2(1280, 720); }
 
 		ViewportCaptureRequest LastRequest;
+		SceneRendererStats Stats;
 		SceneCameraState Camera;
 		std::vector<UUID> Framed;
 		bool FramedAnimated = false;

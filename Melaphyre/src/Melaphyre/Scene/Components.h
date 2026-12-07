@@ -63,6 +63,19 @@ namespace Melaphyre {
 	{
 		glm::mat4 Matrix = glm::mat4(1.0f);
 		bool ActiveInHierarchy = true;
+
+		// Code that writes Matrix itself (the edit-mode animation preview) calls this, so the next
+		// UpdateWorldTransforms() recomputes it from the local transform again.
+		void Invalidate() { m_Composed = false; }
+	private:
+		friend class Scene;
+		// What Matrix was composed from: UpdateWorldTransforms() keeps the matrices of entities whose local
+		// transform and parent are the ones of the last update, under parents whose matrices it kept too.
+		glm::vec3 m_Translation = glm::vec3(0.0f);
+		glm::quat m_Rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+		glm::vec3 m_Scale = glm::vec3(1.0f);
+		UUID m_Parent = 0;
+		bool m_Composed = false;
 	};
 
 	// --- Rendering ------------------------------------------------------------------------------

@@ -1949,6 +1949,24 @@ function Prefs.Save() end
 ---@field cursorLockMode "None"|"Locked"|"Confined" None: the cursor moves freely; Locked: it stays at the centre and Input.mouseDelta keeps reporting movement (mouse look); Confined: it cannot leave the view.
 Screen = {}
 
+---Rendering quality settings of every view (like Unity's QualitySettings) and the statistics of the game's last frame. The settings are not reset when the scene changes.
+---@class GraphicsNamespace
+---@field instancing boolean Draws objects that share a mesh, a material and pipeline state together (instanced draws; the default). Off draws every object separately: the same image, for comparing frame times.
+---@field stats GraphicsStats The statistics of the last frame drawn for the game (the window, or the editor's Game view), as a new table; zeros before the first frame and without graphics. (read-only)
+Graphics = {}
+
+---What one frame drew (Graphics.stats).
+---@class GraphicsStats
+---@field drawCalls integer Draw calls outside the shadow maps: meshes, sprites, canvases, particles and overlays.
+---@field shadowDrawCalls integer Draw calls of the shadow maps.
+---@field batches integer Mesh draw calls of every pass (each draws one or more instances).
+---@field instances integer Mesh instances those draws drew: the mesh draw calls the frame would take without instancing.
+---@field triangles integer Triangles of every mesh instance in every pass.
+---@field renderables integer Submeshes of the active mesh renderers.
+---@field visible integer Of those, the ones inside the camera's view.
+---@field instancing boolean Whether the frame was drawn with instancing.
+local GraphicsStats = {}
+
 ---The running scene's game UI: keyboard and gamepad focus, the element under the pointer, event listeners and the standard elements. Elements also send their events to their own behaviours as methods: OnClick(), OnValueChanged(value), OnSelect(), OnDeselect(), OnSubmit(), OnCancel() (also sent to the ancestors), OnPointerEnter(), OnPointerExit(), OnPointerDown(), OnPointerUp().
 ---@class UINamespace
 ---@field focused Entity|nil The Button, Toggle or Slider with the keyboard and gamepad focus, or nil. Setting it moves the focus (nil clears it); OnSelect and OnDeselect follow at the next frame.

@@ -635,46 +635,118 @@ namespace Melaphyre {
 		}
 	}
 
-	void Scene::UpdateWorldTransforms()
+	bool Scene::IsHierarchyOrderCurrent() const
+	{
+		if (!m_HierarchyOrderReusable || m_HierarchyRoots != m_RootEntities)
+			return false;
+		const auto* ids = m_Registry.storage<IDComponent>();
+		const auto* relationships = m_Registry.storage<RelationshipComponent>();
+		if (!ids || !relationships)
+			return false;
+		// Every node is still the same entity with the same children in the same order (destroyed entities
+		// fail valid(); a new entity with an old ID has another handle).
+		size_t child = 0;
+		for (const HierarchyNode& node : m_HierarchyOrder)
+		{
+			if (!m_Registry.valid(node.Handle) || !ids->contains(node.Handle) || ids->get(node.Handle).ID != node.ID || !relationships->contains(node.Handle))
+				return false;
+			const std::vector<UUID>& children = relationships->get(node.Handle).Children;
+			if (children.size() != node.ChildCount || !std::equal(children.begin(), children.end(), m_HierarchyChildren.begin() + static_cast<ptrdiff_t>(child)))
+				return false;
+			child += node.ChildCount;
+		}
+		return true;
+	}
+
+	void Scene::RebuildHierarchyOrder()
 	{
 		MP_PROFILE_FUNCTION();
 
-		std::vector<TransformWorkItem>& stack = m_TransformStack;
+		m_HierarchyOrder.clear();
+		m_HierarchyChildren.clear();
+		m_HierarchyRoots = m_RootEntities;
+		m_HierarchyOrderReusable = true;
+		std::vector<std::pair<UUID, uint32_t>>& stack = m_HierarchyStack;
 		stack.clear();
 		for (auto it = m_RootEntities.rbegin(); it != m_RootEntities.rend(); ++it)
-			stack.push_back({ *it, glm::mat4(1.0f), true });
-
-		// Active states written directly since they were last reported (empty, no allocation, normally).
-		std::vector<UUID> activeChanges;
+			stack.emplace_back(*it, HierarchyNode::NoParent);
+		const auto& relationships = m_Registry.storage<RelationshipComponent>();
 		size_t visited = 0;
 		while (!stack.empty())
 		{
 			if (++visited > m_EntityMap.size())
 			{
 				MP_CORE_ERROR("Scene '{}': the hierarchy contains a cycle", m_Name);
+				m_HierarchyOrderReusable = false;
 				break;
 			}
-			const TransformWorkItem item = stack.back();
+			const auto [id, parent] = stack.back();
 			stack.pop_back();
-			auto found = m_EntityMap.find(item.ID);
-			if (found == m_EntityMap.end())
+			const auto found = m_EntityMap.find(id);
+			if (found == m_EntityMap.end() || !relationships.contains(found->second))
+			{
+				// A dangling reference: an entity created later with this ID would not change any list.
+				m_HierarchyOrderReusable = false;
 				continue;
+			}
+			const std::vector<UUID>& children = relationships.get(found->second).Children;
+			const uint32_t node = static_cast<uint32_t>(m_HierarchyOrder.size());
+			m_HierarchyOrder.push_back({ found->second, id, parent, static_cast<uint32_t>(children.size()) });
+			m_HierarchyChildren.insert(m_HierarchyChildren.end(), children.begin(), children.end());
+			for (auto it = children.rbegin(); it != children.rend(); ++it)
+				stack.emplace_back(*it, node);
+		}
+	}
 
-			const entt::entity handle = found->second;
-			const glm::mat4 world = item.ParentWorld * m_Registry.get<TransformComponent>(handle).GetLocalMatrix();
-			WorldTransformComponent& cached = m_Registry.get<WorldTransformComponent>(handle);
-			cached.Matrix = world;
-			const bool active = item.ParentActive && m_Registry.get<EntityInfoComponent>(handle).Active;
+	std::span<const Scene::HierarchyNode> Scene::GetHierarchyOrder()
+	{
+		if (!IsHierarchyOrderCurrent())
+			RebuildHierarchyOrder();
+		return m_HierarchyOrder;
+	}
+
+	void Scene::UpdateWorldTransforms()
+	{
+		MP_PROFILE_FUNCTION();
+
+		const std::span<const HierarchyNode> order = GetHierarchyOrder();
+		m_TransformStates.resize(order.size());
+		// Active states written directly since they were last reported (empty, no allocation, normally).
+		std::vector<UUID> activeChanges;
+		// The storages, looked up once: registry.get finds a component's storage in a hash map per call.
+		auto& transforms = m_Registry.storage<TransformComponent>();
+		auto& worlds = m_Registry.storage<WorldTransformComponent>();
+		auto& infos = m_Registry.storage<EntityInfoComponent>();
+		for (size_t index = 0; index < order.size(); index++)
+		{
+			const HierarchyNode& node = order[index];
+			// Parents come first: their state is final.
+			const TransformState* parent = node.Parent == HierarchyNode::NoParent ? nullptr : &m_TransformStates[node.Parent];
+			const UUID parentID = parent ? order[node.Parent].ID : UUID(0);
+			const TransformComponent& transform = transforms.get(node.Handle);
+			WorldTransformComponent& cached = worlds.get(node.Handle);
+			// The same local values (exactly) under the same parent, whose matrix was kept too, give the same
+			// matrix: static entities cost no matrix work (Docs/Design/Instancing.md §7). NaN never compares
+			// equal, so non-finite transforms are recomputed every time, as before.
+			const bool changed = (parent && parent->Changed) || !cached.m_Composed || cached.m_Parent != parentID || cached.m_Translation != transform.Translation || cached.m_Rotation != transform.Rotation || cached.m_Scale != transform.Scale;
+			if (changed)
+			{
+				const glm::mat4 local = transform.GetLocalMatrix();
+				cached.Matrix = parent ? *parent->World * local : local;
+				cached.m_Translation = transform.Translation;
+				cached.m_Rotation = transform.Rotation;
+				cached.m_Scale = transform.Scale;
+				cached.m_Parent = parentID;
+				cached.m_Composed = true;
+			}
+			const bool active = (!parent || parent->Active) && infos.get(node.Handle).Active;
 			if (cached.ActiveInHierarchy != active)
 			{
 				cached.ActiveInHierarchy = active;
 				if (!m_Systems.empty())
-					activeChanges.push_back(item.ID);
+					activeChanges.push_back(node.ID);
 			}
-
-			const std::vector<UUID>& children = m_Registry.get<RelationshipComponent>(handle).Children;
-			for (auto it = children.rbegin(); it != children.rend(); ++it)
-				stack.push_back({ *it, world, active });
+			m_TransformStates[index] = { &cached.Matrix, active, changed };
 		}
 		// After the traversal: systems may change the hierarchy while they are told.
 		NotifyActiveChanges(activeChanges);

@@ -223,6 +223,10 @@ namespace Melaphyre {
 		m_HistogramBuffer = device.CreateBuffer(histogram);
 		if (!m_FrameBuffer || !m_ViewBuffer || !m_LightBuffer || !m_ShadowBuffer || !m_ExposureBuffer || !m_HistogramBuffer)
 			return false;
+		// The instance buffers exist from the start (binding sets reference them) and grow with the scenes.
+		if (!EnsureBufferCapacity(m_InstanceBuffer, m_InstanceCapacity, InitialInstanceCapacity, sizeof(Interop::InstanceData), "Mesh Instances") ||
+			!EnsureBufferCapacity(m_InstanceIndexBuffer, m_InstanceIndexCapacity, InitialInstanceCapacity, sizeof(uint32_t), "Mesh Instance Indices"))
+			return false;
 
 		bool created = false;
 		RunGpuWork(device, "SceneRenderer::CreateDeviceObjects", [&]() {
@@ -245,7 +249,11 @@ namespace Melaphyre {
 			p.FXAALayout = nvrhiDevice->createBindingLayout(layout(0, nvrhi::ShaderType::Pixel).addItem(Item::Texture_SRV(0)).addItem(Item::Sampler(0)).addItem(Item::PushConstants(0, sizeof(Interop::FXAAConstants))));
 			p.BlitLayout = nvrhiDevice->createBindingLayout(layout(0, nvrhi::ShaderType::Pixel).addItem(Item::Texture_SRV(0)).addItem(Item::Sampler(0)).addItem(Item::PushConstants(0, sizeof(Interop::BlitConstants))));
 			p.OutlineLayout = nvrhiDevice->createBindingLayout(layout(0, nvrhi::ShaderType::Pixel).addItem(Item::Texture_SRV(0)).addItem(Item::PushConstants(0, sizeof(Interop::OutlineConstants))));
-			p.OverlayMeshLayout = nvrhiDevice->createBindingLayout(layout(1, nvrhi::ShaderType::AllGraphics).addItem(Item::ConstantBuffer(0)).addItem(Item::PushConstants(PushConstantSlotWithCB, sizeof(Interop::OverlayDrawConstants))));
+			p.OverlayMeshLayout = nvrhiDevice->createBindingLayout(layout(1, nvrhi::ShaderType::AllGraphics)
+					.addItem(Item::ConstantBuffer(0))
+					.addItem(Item::StructuredBuffer_SRV(InstanceBufferSlot))
+					.addItem(Item::StructuredBuffer_SRV(InstanceIndexBufferSlot))
+					.addItem(Item::PushConstants(PushConstantSlotWithCB, sizeof(Interop::OverlayDrawConstants))));
 			p.GridLayout = nvrhiDevice->createBindingLayout(layout(1, nvrhi::ShaderType::AllGraphics).addItem(Item::ConstantBuffer(0)).addItem(Item::PushConstants(PushConstantSlotWithCB, sizeof(Interop::GridConstants))));
 			p.LineLayout = nvrhiDevice->createBindingLayout(layout(1, nvrhi::ShaderType::AllGraphics).addItem(Item::ConstantBuffer(0)).addItem(Item::StructuredBuffer_SRV(0)).addItem(Item::PushConstants(PushConstantSlotWithCB, sizeof(Interop::LineDrawConstants))));
 			p.TextLayout = nvrhiDevice->createBindingLayout(layout(1, nvrhi::ShaderType::AllGraphics).addItem(Item::ConstantBuffer(0)).addItem(Item::StructuredBuffer_SRV(0)).addItem(Item::Texture_SRV(1)).addItem(Item::Sampler(0)).addItem(Item::PushConstants(PushConstantSlotWithCB, sizeof(Interop::TextDrawConstants))));
@@ -271,15 +279,6 @@ namespace Melaphyre {
 														   .addItem(nvrhi::BindingSetItem::Sampler(2, m_Context->GetPointClampSampler()))
 														   .addItem(nvrhi::BindingSetItem::Sampler(3, m_Context->GetShadowCompareSampler())),
 				m_Context->GetFrameLayout());
-			m_ShadowSet = nvrhiDevice->createBindingSet(nvrhi::BindingSetDesc().addItem(nvrhi::BindingSetItem::PushConstants(0, sizeof(Interop::ShadowDrawConstants))), m_Context->GetShadowLayout());
-			m_ViewLiteSet = nvrhiDevice->createBindingSet(nvrhi::BindingSetDesc()
-															  .addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_ViewBuffer))
-															  .addItem(nvrhi::BindingSetItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::DrawConstants))),
-				m_Context->GetViewLiteLayout());
-			m_OverlayViewSet = nvrhiDevice->createBindingSet(nvrhi::BindingSetDesc()
-																 .addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_ViewBuffer))
-																 .addItem(nvrhi::BindingSetItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::OverlayDrawConstants))),
-				p.OverlayMeshLayout);
 			m_GridViewSet = nvrhiDevice->createBindingSet(nvrhi::BindingSetDesc()
 															  .addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_ViewBuffer))
 															  .addItem(nvrhi::BindingSetItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::GridConstants))),
@@ -298,9 +297,9 @@ namespace Melaphyre {
 			const bool picksCreated = std::all_of(m_PickSlots.begin(), m_PickSlots.end(), [](const PickSlot& slot) { return slot.Staging && slot.Query; });
 
 			created = m_CommandList && p.AODepthLayout && p.GTAOLayout && p.AOFilterLayout && p.HistogramLayout && p.ExposureLayout && p.BloomLayout && p.CompositeLayout && p.FXAALayout && p.BlitLayout && p.OutlineLayout &&
-				p.OverlayMeshLayout && p.GridLayout && p.LineLayout && p.TextLayout && p.IconLayout && p.HistogramPipeline && p.ExposurePipeline && p.ExposureSet && m_FrameSet && m_ShadowSet && m_ViewLiteSet && m_OverlayViewSet && m_GridViewSet &&
-				m_IconViewSet && picksCreated;
+				p.OverlayMeshLayout && p.GridLayout && p.LineLayout && p.TextLayout && p.IconLayout && p.HistogramPipeline && p.ExposurePipeline && p.ExposureSet && m_FrameSet && m_GridViewSet && m_IconViewSet && picksCreated;
 		});
+		created = created && CreateInstanceBindingSets();
 		// A 2D or particle renderer that fails is logged and draws nothing; the 3D scene still renders.
 		if (created)
 		{
@@ -571,11 +570,48 @@ namespace Melaphyre {
 		return true;
 	}
 
+	bool SceneRenderer::CreateInstanceBindingSets()
+	{
+		if (m_InstanceSetsGeneration == m_InstanceBuffersGeneration && m_ShadowSet && m_ViewLiteSet && m_OverlayViewSet)
+			return true;
+		using SetItem = nvrhi::BindingSetItem;
+		nvrhi::BindingSetHandle shadow;
+		nvrhi::BindingSetHandle viewLite;
+		nvrhi::BindingSetHandle overlay;
+		RunGpuWork(m_Context->GetDevice(), "SceneRenderer::CreateInstanceBindingSets", [&]() {
+			nvrhi::IDevice* device = m_Context->GetNvrhiDevice();
+			shadow = device->createBindingSet(nvrhi::BindingSetDesc()
+												  .addItem(SetItem::StructuredBuffer_SRV(InstanceBufferSlot, m_InstanceBuffer))
+												  .addItem(SetItem::StructuredBuffer_SRV(InstanceIndexBufferSlot, m_InstanceIndexBuffer))
+												  .addItem(SetItem::PushConstants(0, sizeof(Interop::ShadowDrawConstants))),
+				m_Context->GetShadowLayout());
+			viewLite = device->createBindingSet(nvrhi::BindingSetDesc()
+													.addItem(SetItem::ConstantBuffer(0, m_ViewBuffer))
+													.addItem(SetItem::StructuredBuffer_SRV(InstanceBufferSlot, m_InstanceBuffer))
+													.addItem(SetItem::StructuredBuffer_SRV(InstanceIndexBufferSlot, m_InstanceIndexBuffer))
+													.addItem(SetItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::DrawConstants))),
+				m_Context->GetViewLiteLayout());
+			overlay = device->createBindingSet(nvrhi::BindingSetDesc()
+												   .addItem(SetItem::ConstantBuffer(0, m_ViewBuffer))
+												   .addItem(SetItem::StructuredBuffer_SRV(InstanceBufferSlot, m_InstanceBuffer))
+												   .addItem(SetItem::StructuredBuffer_SRV(InstanceIndexBufferSlot, m_InstanceIndexBuffer))
+												   .addItem(SetItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::OverlayDrawConstants))),
+				m_Pipelines->OverlayMeshLayout);
+		});
+		if (!shadow || !viewLite || !overlay)
+			return false;
+		m_ShadowSet = shadow;
+		m_ViewLiteSet = viewLite;
+		m_OverlayViewSet = overlay;
+		m_InstanceSetsGeneration = m_InstanceBuffersGeneration;
+		return true;
+	}
+
 	void SceneRenderer::UpdateViewBindingSet(const GpuEnvironment* environment)
 	{
 		const Targets& t = *m_Targets;
 		const uint64_t environmentGeneration = environment ? environment->Generation : 0;
-		if (m_ViewSet && m_ViewSetEnvironment == environmentGeneration && m_ViewSetTargetsGeneration == t.Generation)
+		if (m_ViewSet && m_ViewSetEnvironment == environmentGeneration && m_ViewSetTargetsGeneration == t.Generation && m_ViewSetInstanceGeneration == m_InstanceBuffersGeneration)
 			return;
 
 		nvrhi::ITexture* prefiltered = environment ? environment->Lighting.Prefiltered.Get() : m_Context->GetBlackCube();
@@ -593,12 +629,15 @@ namespace Melaphyre {
 			.addItem(SetItem::StructuredBuffer_SRV(6, sh))
 			.addItem(SetItem::Texture_SRV(7, t.AmbientOcclusion))
 			.addItem(SetItem::Texture_SRV(8, radiance, nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::TextureCube))
+			.addItem(SetItem::StructuredBuffer_SRV(InstanceBufferSlot, m_InstanceBuffer))
+			.addItem(SetItem::StructuredBuffer_SRV(InstanceIndexBufferSlot, m_InstanceIndexBuffer))
 			.addItem(SetItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::DrawConstants)));
 		RunGpuWork(m_Context->GetDevice(), "SceneRenderer::UpdateViewBindingSet", [&]() {
 			m_ViewSet = m_Context->GetNvrhiDevice()->createBindingSet(desc, m_Context->GetViewLayout());
 		});
 		m_ViewSetEnvironment = environmentGeneration;
 		m_ViewSetTargetsGeneration = t.Generation;
+		m_ViewSetInstanceGeneration = m_InstanceBuffersGeneration;
 	}
 
 	bool SceneRenderer::Render(Scene& scene, const SceneRendererOptions& options)
@@ -684,6 +723,9 @@ namespace Melaphyre {
 		device.ExecuteCommandList(m_CommandList);
 		m_Stats.Renderer2D = m_Renderer2D->GetStats();
 		m_Stats.DrawCalls = m_Stats.Renderer2D.UIBatches;
+		m_Stats.Instancing = Renderer::GetRenderSettings().Instancing;
+		if (m_Specification.GameView)
+			Renderer::SetGameStats(m_Stats);
 		m_FrameIndex++;
 		return m_Renderer2D->HasUI();
 	}
@@ -739,6 +781,8 @@ namespace Melaphyre {
 		}
 		if (m_Particles)
 			m_Particles->Prepare(scene, m_RenderScene, camera);
+		if (!PrepareInstances(scene, options))
+			return false;
 
 		// Uploads of assets used this frame run before the frame's commands.
 		resources.Flush();
@@ -768,7 +812,7 @@ namespace Melaphyre {
 			ExposurePass(options);
 			BloomPass();
 			CompositePass();
-			OverlayPass(scene, options);
+			OverlayPass(options);
 			m_CommandList->endMarker();
 			m_CommandList->close();
 		});
@@ -795,6 +839,8 @@ namespace Melaphyre {
 		}
 		m_Stats.Scene = m_RenderScene.GetStats();
 		m_Stats.Lights = m_Stats.Scene.Lights;
+		if (m_Specification.GameView)
+			Renderer::SetGameStats(m_Stats);
 		m_FrameIndex++;
 		return true;
 	}

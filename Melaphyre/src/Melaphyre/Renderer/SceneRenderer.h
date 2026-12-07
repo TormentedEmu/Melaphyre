@@ -4,6 +4,7 @@
 #include "Melaphyre/Core/Result.h"
 #include "Melaphyre/Core/UUID.h"
 #include "Melaphyre/Renderer/DebugDraw.h"
+#include "Melaphyre/Renderer/InstanceBatching.h"
 #include "Melaphyre/Renderer/RenderCamera.h"
 #include "Melaphyre/Renderer/ParticleRenderer.h"
 #include "Melaphyre/Renderer/Renderer2D.h"
@@ -56,7 +57,8 @@ namespace Melaphyre {
 		AmbientOcclusion,
 		Cascades,
 		Roughness,
-		Metallic
+		Metallic,
+		LODLevel // the LOD level each object shows (LODGroup), grey outside LOD groups
 	};
 
 	// Quality settings (Docs/Design/SceneRenderer.md §12.4, §13). They will move to the project settings.
@@ -78,6 +80,9 @@ namespace Melaphyre {
 		uint32_t Height = 720;
 		// Editor views keep an entity-ID target (picking) and a selection mask (outline).
 		bool EditorView = false;
+		// Renders what the player sees (the runtime, the editor's Game view): its statistics become the
+		// game's (Renderer::GetGameStats, Lua's Graphics.stats).
+		bool GameView = false;
 		std::string DebugName = "Scene Renderer";
 		SceneRendererSettings Settings;
 	};
@@ -120,9 +125,16 @@ namespace Melaphyre {
 	struct SceneRendererStats
 	{
 		uint64_t FrameIndex = 0;
+		// Draw calls outside the shadow maps (meshes, sprites, canvases, particles, overlays) and of the shadow
+		// maps.
 		uint32_t DrawCalls = 0;
 		uint32_t ShadowDrawCalls = 0;
-		uint64_t Triangles = 0;
+		// Instanced mesh draws in every pass (shadows, depth, colour, outline, wireframe) and the instances
+		// they drew: Instances is the number of mesh draw calls the frame would take without instancing.
+		uint32_t Batches = 0;
+		uint32_t Instances = 0;
+		bool Instancing = true;       // RenderSettings::Instancing during the frame
+		uint64_t Triangles = 0;       // of every mesh instance in every pass
 		uint32_t Lights = 0;
 		uint32_t ShadowedLights = 0; // cascaded + local
 		uint32_t TextGlyphs = 0;
@@ -262,12 +274,21 @@ namespace Melaphyre {
 		void PrepareLines(Scene& scene, const SceneRendererOptions& options);
 		void UpdateViewBindingSet(const GpuEnvironment* environment);
 		bool EnsureBufferCapacity(nvrhi::BufferHandle& buffer, uint32_t& capacity, uint32_t required, uint32_t stride, const char* name);
+		// The frame's instanced draws (Docs/Design/Instancing.md §4): instance data, the batches of every pass
+		// and the shadow views; grows the instance buffers (false: they could not be created, nothing is drawn).
+		bool PrepareInstances(Scene& scene, const SceneRendererOptions& options);
+		void PrepareShadowViews();
+		void PrepareOutline(Scene& scene, const SceneRendererOptions& options);
+		// The binding sets that reference the instance buffers (view-lite, shadow, overlay mesh); the view set
+		// follows in UpdateViewBindingSet.
+		bool CreateInstanceBindingSets();
 		nvrhi::IBindingSet* GetTextBindingSet(const GpuFont& font);
 
 		// Passes (SceneRendererPasses.cpp, SceneRendererPost.cpp, SceneRendererOverlays.cpp).
 		void UploadFrameData(const SceneRendererOptions& options);
 		void ShadowPass();
-		void DrawShadowCasters(nvrhi::IFramebuffer* framebuffer, const nvrhi::Viewport& viewport, const glm::mat4& viewProjection, bool mirrored, const glm::vec3* sphereCenter, float sphereRadius);
+		// Draws the batches of one shadow view (InstanceBatcher::BuildShadowView).
+		void DrawShadowCasters(nvrhi::IFramebuffer* framebuffer, const nvrhi::Viewport& viewport, const glm::mat4& viewProjection, bool mirrored, uint32_t view);
 		void PrepassPass();
 		void IconPickPass(const SceneRendererOptions& options);
 		void PickCopyPass();
@@ -275,13 +296,18 @@ namespace Melaphyre {
 		void ForwardPass();
 		void SkyboxPass();
 		void TransparentPass();
-		void DrawTransparentItem(const DrawItem& item, uint32_t burley, const nvrhi::Viewport& viewport);
+		void DrawTransparentBatch(const DrawBatch& batch, uint32_t burley, const nvrhi::Viewport& viewport);
 		void ExposurePass(const SceneRendererOptions& options);
 		void BloomPass();
 		void CompositePass();
-		void OverlayPass(Scene& scene, const SceneRendererOptions& options);
-		void DrawMesh(const DrawItem& item, uint32_t drawFlags);
-		void SelectionPass(Scene& scene, const SceneRendererOptions& options);
+		void OverlayPass(const SceneRendererOptions& options);
+		// Draws a batch's instances with the bound state (push constants: DrawConstants or ShadowDrawConstants
+		// with `constants`' FirstInstance set here) and counts it.
+		void DrawInstances(const DrawBatch& batch);
+		void DrawShadowInstances(const DrawBatch& batch, Interop::ShadowDrawConstants& constants);
+		void DrawOverlayInstances(const DrawBatch& batch, Interop::OverlayDrawConstants& constants);
+		void CountInstances(const DrawBatch& batch);
+		void SelectionPass(const SceneRendererOptions& options);
 		void GridPass(const SceneRendererOptions& options);
 		void WireframePass();
 		void LinePass();
@@ -312,6 +338,13 @@ namespace Melaphyre {
 		nvrhi::BufferHandle m_GlyphBuffer;
 		uint32_t m_LineCapacity = 0;
 		uint32_t m_GlyphCapacity = 0;
+		// Mesh instances (Interop::InstanceData) and the instance index list of the frame's batches; the
+		// generation counts reallocations (binding sets that reference them are rebuilt).
+		nvrhi::BufferHandle m_InstanceBuffer;
+		nvrhi::BufferHandle m_InstanceIndexBuffer;
+		uint32_t m_InstanceCapacity = 0;
+		uint32_t m_InstanceIndexCapacity = 0;
+		uint64_t m_InstanceBuffersGeneration = 0;
 		bool m_ExposureInitialized = false;
 
 		// Binding sets that do not depend on the viewport size.
@@ -325,6 +358,8 @@ namespace Melaphyre {
 		nvrhi::BindingSetHandle m_ViewSet;
 		uint64_t m_ViewSetEnvironment = 0; // GpuEnvironment::Generation, 0 = none
 		uint64_t m_ViewSetTargetsGeneration = 0;
+		uint64_t m_ViewSetInstanceGeneration = 0;
+		uint64_t m_InstanceSetsGeneration = 0; // of the view-lite, shadow and overlay sets
 		struct TextBindingSet
 		{
 			nvrhi::BindingSetHandle Set;
@@ -335,6 +370,15 @@ namespace Melaphyre {
 
 		// Per-frame state.
 		RenderScene m_RenderScene;
+		InstanceBatcher m_Instances;
+		// Shadow views of the frame's batches: per cascade, and per local shadow (a spot light's view, or the
+		// first of a point light's six faces); NoShadowView when it draws nothing.
+		static constexpr uint32_t NoShadowView = 0xFFFFFFFFu;
+		std::array<uint32_t, ShadowMath::CascadeCount> m_CascadeShadowViews = {};
+		std::vector<uint32_t> m_LocalShadowViews;
+		std::vector<float> m_ParticleDepths;
+		std::vector<uint32_t> m_OutlineSelected;
+		std::vector<uint32_t> m_OutlineChildren;
 		RenderCamera m_Camera;
 		Interop::ViewConstants m_ViewConstants = {};
 		ShadowMath::CascadeSet m_Cascades;

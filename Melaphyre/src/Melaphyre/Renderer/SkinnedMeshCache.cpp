@@ -102,6 +102,7 @@ namespace Melaphyre {
 		mesh->Bounds = source.Bounds;
 		mesh->Name = source.Name;
 		mesh->Version = source.Version;
+		mesh->Generation = m_Context.AllocateGeneration();
 		mesh->VertexCount = source.VertexCount;
 
 		instance.Mesh = std::move(mesh);

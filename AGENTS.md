@@ -720,3 +720,19 @@ changes.
   must be checked with `IsScalar()` before `Scalar()`.
 - **The HLSL struct `Surface` is `ShadingSurface`**: `Surface` is the user's surface function
   (`Include/Surface.hlsli`); engine shaders name their shading inputs `ShadingSurface`.
+- **`git stash` is shared by every worktree of the repository**: a `stash pop` meant for one's own entry
+  applied another agent's newer stash (from another worktree) to the wrong branch. Do not stash in a
+  shared repository; commit to a work branch or use another worktree, and never pop an entry you did not
+  push (`git stash list` shows the branch each came from).
+- **Python on Windows writes the ANSI code page by default**: a patch script's `open(path, "w")` wrote `§`
+  as one cp1252 byte into a header, and MSVC failed every file including it (C4828). Scripts that write
+  sources pass `encoding="utf-8"` (and `newline=""` to keep line ends).
+- **`registry.get`/`try_get` find the component's storage in a hash map on every call**: a walk over tens of
+  thousands of entities spent most of its time there. Hot loops fetch `registry.storage<T>()` once and use
+  `contains`/`get` on it (`RenderScene::Extract`, `Scene::UpdateWorldTransforms`).
+- **World matrices are cached by their inputs**: `UpdateWorldTransforms` keeps an entity's matrix while its
+  local transform, parent and parent matrix are unchanged, so code that writes
+  `WorldTransformComponent::Matrix` itself (the animation preview) must call `Invalidate()`, or the written
+  matrix survives the next update.
+- **dxc's `SV_InstanceID` does not include the draw's first instance** (it subtracts `BaseInstance`, as D3D
+  does): instanced draws pass their first instance in push constants (`DrawConstants::FirstInstance`).

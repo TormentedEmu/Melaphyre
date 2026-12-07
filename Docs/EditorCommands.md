@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 144 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 145 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -33,7 +33,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
 | [scene](#scene) | `scene.get`, `scene.info`, `scene.list`, `scene.new`, `scene.open`, `scene.save` |
 | [ui](#ui) | `ui.create`, `ui.layout`, `ui.setAnchors`, `ui.setRect` |
-| [view](#view) | `view.frame`, `view.getCamera`, `view.pick`, `view.screenshot`, `view.setCamera`, `view.setGameResolution`, `view.setOptions` |
+| [view](#view) | `view.frame`, `view.getCamera`, `view.getStats`, `view.pick`, `view.screenshot`, `view.setCamera`, `view.setGameResolution`, `view.setOptions` |
 
 ## animation
 
@@ -7425,6 +7425,7 @@ Example — Inset a stretched panel by 24 units:
 |---|---|---|---|
 | `view.frame` | Moves the Scene view's camera so the entities (default: the selection) and their children fill the view, like F in the Scene view. | idempotent, requiresViewport | any |
 | `view.getCamera` | Returns the Scene view's editor camera (position, rotation, pivot, distance, projection). | readOnly, idempotent, requiresViewport | any |
+| `view.getStats` | Renders the Scene or Game view at its current size and returns that frame's statistics: draw calls, instanced batches and their instances, triangles and visible objects. | readOnly, requiresViewport | any |
 | `view.pick` | Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none. | readOnly, requiresViewport | any |
 | `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
 | `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport | any |
@@ -7533,6 +7534,80 @@ Result:
 ```
 
 Errors: `ViewUnavailable` (and `InvalidParams`).
+
+### view.getStats
+
+**Get rendering statistics.** Renders the Scene or Game view at its current size and returns that frame's statistics: draw calls, instanced batches and their instances, triangles and visible objects.
+
+`instances` is the number of mesh draws the frame would take without instancing; `batches` the instanced draws that drew them (shadow maps included). Graphics.instancing in Lua switches instancing off for comparisons.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `view` | "scene" \| "game" |  | `"game"` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "view": {
+      "type": "string",
+      "enum": [
+        "scene",
+        "game"
+      ]
+    },
+    "drawCalls": {
+      "type": "integer",
+      "description": "Draw calls outside the shadow maps (meshes, sprites, canvases, particles, overlays)."
+    },
+    "shadowDrawCalls": {
+      "type": "integer"
+    },
+    "batches": {
+      "type": "integer",
+      "description": "Mesh draw calls of every pass."
+    },
+    "instances": {
+      "type": "integer",
+      "description": "Mesh instances those draws drew."
+    },
+    "triangles": {
+      "type": "integer"
+    },
+    "renderables": {
+      "type": "integer",
+      "description": "Submeshes of active mesh renderers."
+    },
+    "visible": {
+      "type": "integer",
+      "description": "Renderables inside the camera's view."
+    },
+    "lights": {
+      "type": "integer"
+    },
+    "instancing": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "view",
+    "drawCalls",
+    "shadowDrawCalls",
+    "batches",
+    "instances",
+    "triangles",
+    "renderables",
+    "visible",
+    "lights",
+    "instancing"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable`, `GpuUnavailable` (and `InvalidParams`).
 
 ### view.pick
 

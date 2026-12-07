@@ -251,10 +251,10 @@ namespace Melaphyre {
 		}
 	}
 
-	void SceneRenderer::OverlayPass(Scene& scene, const SceneRendererOptions& options)
+	void SceneRenderer::OverlayPass(const SceneRendererOptions& options)
 	{
 		nvrhi::utils::ScopedMarker marker(m_CommandList, "Overlays");
-		SelectionPass(scene, options);
+		SelectionPass(options);
 		if (options.Grid)
 			GridPass(options);
 		if (options.Wireframe)
@@ -271,68 +271,89 @@ namespace Melaphyre {
 			m_Renderer2D->RenderUI(m_CommandList, options.UI == UIRenderMode::World ? m_Targets->OutputDepthFramebuffer.Get() : m_Targets->OutputFramebuffer.Get());
 	}
 
-	void SceneRenderer::SelectionPass(Scene& scene, const SceneRendererOptions& options)
+	void SceneRenderer::PrepareOutline(Scene& scene, const SceneRendererOptions& options)
+	{
+		m_OutlineSelected.clear();
+		m_OutlineChildren.clear();
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		if (options.SelectionOutline && !options.Selection.empty() && m_Targets->MaskFramebuffer)
+		{
+			m_SelectionSet.clear();
+			m_SelectionSet.insert(options.Selection.begin(), options.Selection.end());
+			entt::registry& registry = scene.GetRegistry();
+			for (uint32_t index = 0; index < items.size(); index++)
+			{
+				const DrawItem& item = items[index];
+				if (!item.Visible || !registry.valid(item.Entity))
+					continue;
+				if (m_SelectionSet.contains(registry.get<IDComponent>(item.Entity).ID))
+					m_OutlineSelected.push_back(index);
+				else if (IsDescendantOfSelection(registry, scene, item.Entity, m_SelectionSet))
+					m_OutlineChildren.push_back(index);
+			}
+		}
+		m_Instances.BuildOutline(items, m_OutlineSelected, m_OutlineChildren);
+	}
+
+	void SceneRenderer::DrawOverlayInstances(const DrawBatch& batch, Interop::OverlayDrawConstants& constants)
+	{
+		constants.FirstInstance = batch.FirstInstance;
+		m_CommandList->setPushConstants(&constants, sizeof(constants));
+		const DrawItem& item = m_RenderScene.GetDrawItems()[batch.Item];
+		const GpuSubmesh& submesh = item.Mesh->Submeshes[item.Submesh];
+		m_CommandList->drawIndexed(nvrhi::DrawArguments().setVertexCount(submesh.IndexCount).setStartIndexLocation(submesh.IndexOffset).setStartVertexLocation(submesh.BaseVertex).setInstanceCount(batch.InstanceCount));
+		m_Stats.DrawCalls++;
+		CountInstances(batch);
+	}
+
+	void SceneRenderer::SelectionPass(const SceneRendererOptions& options)
 	{
 		const Targets& t = *m_Targets;
-		if (!options.SelectionOutline || options.Selection.empty() || !t.MaskFramebuffer)
+		const std::span<const DrawBatch> selected = m_Instances.GetSelectedBatches();
+		const std::span<const DrawBatch> children = m_Instances.GetChildBatches();
+		if (!t.MaskFramebuffer || (selected.empty() && children.empty()))
 			return;
 		nvrhi::utils::ScopedMarker marker(m_CommandList, "Selection Outline");
-		m_SelectionSet.clear();
-		m_SelectionSet.insert(options.Selection.begin(), options.Selection.end());
 
 		const Pipelines& p = *m_Pipelines;
 		PipelineCache& pipelines = m_Context->GetPipelines();
 		m_CommandList->clearTextureFloat(t.SelectionMask, nvrhi::AllSubresources, nvrhi::Color(0.0f));
-		entt::registry& registry = scene.GetRegistry();
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.MaskFramebuffer);
-		bool any = false;
-		for (const DrawItem& item : m_RenderScene.GetDrawItems())
+		// Visible parts (depth-tested) and occluded parts; the mask keeps the maximum.
+		for (int pass = 0; pass < 2; pass++)
 		{
-			if (!item.Visible || !registry.valid(item.Entity))
+			PipelineKey key;
+			key.VertexShader = p.OverlayMeshVS;
+			key.PixelShader = p.SelectionMaskPS;
+			key.InputLayout = m_Context->GetInputLayout(VertexLayout::PositionOnly);
+			key.BindingLayouts[0] = p.OverlayMeshLayout;
+			key.Cull = nvrhi::RasterCullMode::None;
+			key.Depth = pass == 0 ? DepthMode::TestOnly : DepthMode::None;
+			key.Blend[0] = BlendPreset::Max;
+			key.ColorFormats[0] = MaskFormat;
+			key.DepthFormat = DepthFormat;
+			nvrhi::IGraphicsPipeline* pipeline = pipelines.Get(key);
+			if (!pipeline)
 				continue;
-			const UUID uuid = registry.get<IDComponent>(item.Entity).ID;
-			float value = 0.0f;
-			if (m_SelectionSet.contains(uuid))
-				value = 1.0f;
-			else if (IsDescendantOfSelection(registry, scene, item.Entity, m_SelectionSet))
-				value = 0.7f;
-			else
-				continue;
-			any = true;
-
-			// Visible parts (depth-tested) and occluded parts; the mask keeps the maximum.
-			for (int pass = 0; pass < 2; pass++)
+			for (int group = 0; group < 2; group++)
 			{
-				PipelineKey key;
-				key.VertexShader = p.OverlayMeshVS;
-				key.PixelShader = p.SelectionMaskPS;
-				key.InputLayout = m_Context->GetInputLayout(VertexLayout::PositionOnly);
-				key.BindingLayouts[0] = p.OverlayMeshLayout;
-				key.Cull = nvrhi::RasterCullMode::None;
-				key.Depth = pass == 0 ? DepthMode::TestOnly : DepthMode::None;
-				key.Blend[0] = BlendPreset::Max;
-				key.ColorFormats[0] = MaskFormat;
-				key.DepthFormat = DepthFormat;
-				nvrhi::IGraphicsPipeline* pipeline = pipelines.Get(key);
-				if (!pipeline)
-					continue;
-				nvrhi::GraphicsState state;
-				state.setPipeline(pipeline).setFramebuffer(t.MaskFramebuffer).addBindingSet(m_OverlayViewSet);
-				state.viewport.addViewportAndScissorRect(viewport);
-				state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Positions).setSlot(0).setOffset(0));
-				state.setIndexBuffer(nvrhi::IndexBufferBinding().setBuffer(item.Mesh->Indices).setFormat(item.Mesh->IndexFormat).setOffset(0));
-				m_CommandList->setGraphicsState(state);
-				Interop::OverlayDrawConstants constants;
-				constants.World = item.World;
-				constants.Color = glm::vec4(pass == 0 ? value : 0.4f, 0.0f, 0.0f, 0.0f);
-				m_CommandList->setPushConstants(&constants, sizeof(constants));
-				const GpuSubmesh& submesh = item.Mesh->Submeshes[item.Submesh];
-				m_CommandList->drawIndexed(nvrhi::DrawArguments().setVertexCount(submesh.IndexCount).setStartIndexLocation(submesh.IndexOffset).setStartVertexLocation(submesh.BaseVertex));
-				m_Stats.DrawCalls++;
+				Interop::OverlayDrawConstants constants = {};
+				// Selected entities 1, their descendants 0.7; occluded parts 0.4.
+				constants.Color = glm::vec4(pass == 0 ? (group == 0 ? 1.0f : 0.7f) : 0.4f, 0.0f, 0.0f, 0.0f);
+				for (const DrawBatch& batch : group == 0 ? selected : children)
+				{
+					const DrawItem& item = items[batch.Item];
+					nvrhi::GraphicsState state;
+					state.setPipeline(pipeline).setFramebuffer(t.MaskFramebuffer).addBindingSet(m_OverlayViewSet);
+					state.viewport.addViewportAndScissorRect(viewport);
+					state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Positions).setSlot(0).setOffset(0));
+					state.setIndexBuffer(nvrhi::IndexBufferBinding().setBuffer(item.Mesh->Indices).setFormat(item.Mesh->IndexFormat).setOffset(0));
+					m_CommandList->setGraphicsState(state);
+					DrawOverlayInstances(batch, constants);
+				}
 			}
 		}
-		if (!any)
-			return;
 
 		PipelineKey key;
 		key.VertexShader = p.FullscreenVS;
@@ -410,23 +431,23 @@ namespace Melaphyre {
 		if (!pipeline)
 			return;
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.OutputDepthFramebuffer);
-		for (const DrawItem& item : m_RenderScene.GetDrawItems())
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		Interop::OverlayDrawConstants constants = {};
+		constants.Color = WireframeColor;
+		// Every visible item is in one forward or transparent batch, which shares a mesh and submesh.
+		for (const std::span<const DrawBatch> batches : { m_Instances.GetForwardBatches(), m_Instances.GetTransparentBatches() })
 		{
-			if (!item.Visible)
-				continue;
-			nvrhi::GraphicsState state;
-			state.setPipeline(pipeline).setFramebuffer(t.OutputDepthFramebuffer).addBindingSet(m_OverlayViewSet);
-			state.viewport.addViewportAndScissorRect(viewport);
-			state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Positions).setSlot(0).setOffset(0));
-			state.setIndexBuffer(nvrhi::IndexBufferBinding().setBuffer(item.Mesh->Indices).setFormat(item.Mesh->IndexFormat).setOffset(0));
-			m_CommandList->setGraphicsState(state);
-			Interop::OverlayDrawConstants constants;
-			constants.World = item.World;
-			constants.Color = WireframeColor;
-			m_CommandList->setPushConstants(&constants, sizeof(constants));
-			const GpuSubmesh& submesh = item.Mesh->Submeshes[item.Submesh];
-			m_CommandList->drawIndexed(nvrhi::DrawArguments().setVertexCount(submesh.IndexCount).setStartIndexLocation(submesh.IndexOffset).setStartVertexLocation(submesh.BaseVertex));
-			m_Stats.DrawCalls++;
+			for (const DrawBatch& batch : batches)
+			{
+				const DrawItem& item = items[batch.Item];
+				nvrhi::GraphicsState state;
+				state.setPipeline(pipeline).setFramebuffer(t.OutputDepthFramebuffer).addBindingSet(m_OverlayViewSet);
+				state.viewport.addViewportAndScissorRect(viewport);
+				state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Positions).setSlot(0).setOffset(0));
+				state.setIndexBuffer(nvrhi::IndexBufferBinding().setBuffer(item.Mesh->Indices).setFormat(item.Mesh->IndexFormat).setOffset(0));
+				m_CommandList->setGraphicsState(state);
+				DrawOverlayInstances(batch, constants);
+			}
 		}
 	}
 

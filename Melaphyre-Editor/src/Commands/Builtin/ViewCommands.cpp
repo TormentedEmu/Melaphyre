@@ -6,6 +6,7 @@
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Renderer/SceneRenderer.h"
 
 #include <spdlog/fmt/fmt.h>
 
@@ -349,6 +350,43 @@ namespace Melaphyre::BuiltinCommands {
 				return CommandError::Make(ErrorCode::GpuUnavailable, fmt::format("view.pick: {}", picked.GetError()));
 			Entity entity = *picked ? context.GetScene().GetEntityByUUID(**picked) : Entity();
 			return Json{ { "entity", entity ? CommandContext::EntityInfo(entity) : Json(nullptr) } };
+		});
+
+		CommandBuilder(registry, "view.getStats", "Get rendering statistics")
+			.Summary("Renders the Scene or Game view at its current size and returns that frame's statistics: draw calls, instanced batches and their instances, triangles and visible objects.")
+			.Description("`instances` is the number of mesh draws the frame would take without instancing; `batches` the instanced draws that drew them (shadow maps included). Graphics.instancing in Lua switches instancing off for comparisons.")
+			.Params(Schema::Object().Property("view", Schema::Enum({ "scene", "game" }).Default("game")))
+			.Result(Schema::Object()
+					.Required("view", Schema::Enum({ "scene", "game" }))
+					.Required("drawCalls", Schema::Integer().Description("Draw calls outside the shadow maps (meshes, sprites, canvases, particles, overlays)."))
+					.Required("shadowDrawCalls", Schema::Integer())
+					.Required("batches", Schema::Integer().Description("Mesh draw calls of every pass."))
+					.Required("instances", Schema::Integer().Description("Mesh instances those draws drew."))
+					.Required("triangles", Schema::Integer())
+					.Required("renderables", Schema::Integer().Description("Submeshes of active mesh renderers."))
+					.Required("visible", Schema::Integer().Description("Renderables inside the camera's view."))
+					.Required("lights", Schema::Integer())
+					.Required("instancing", Schema::Boolean()))
+			.Flags(CommandFlags::ReadOnly | CommandFlags::RequiresViewport)
+			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::GpuUnavailable })
+			.Handler([](CommandContext& context, const Json&) -> CommandResult {
+			const std::string view = context.GetString("view");
+			IViewportService* viewport = context.GetEditor().GetViewportService();
+			if (!viewport)
+				return Unavailable(view);
+			Result<SceneRendererStats> stats = viewport->RenderStats(view == "scene" ? ViewportKind::Scene : ViewportKind::Game);
+			if (stats.IsError())
+				return CommandError::Make(ErrorCode::GpuUnavailable, fmt::format("view.getStats: {}", stats.GetError()));
+			return Json{ { "view", view },
+				{ "drawCalls", stats->DrawCalls },
+				{ "shadowDrawCalls", stats->ShadowDrawCalls },
+				{ "batches", stats->Batches },
+				{ "instances", stats->Instances },
+				{ "triangles", stats->Triangles },
+				{ "renderables", stats->Scene.Renderables },
+				{ "visible", stats->Scene.Visible },
+				{ "lights", stats->Lights },
+				{ "instancing", stats->Instancing } };
 		});
 	}
 

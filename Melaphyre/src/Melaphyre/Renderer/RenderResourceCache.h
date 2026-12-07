@@ -55,6 +55,7 @@ namespace Melaphyre {
 		std::vector<AABB> JointBounds; // skinned meshes only: bind-pose bounds per joint (culling)
 		std::string Name;
 		uint64_t Version = 0;
+		uint64_t Generation = 0; // unique per build: a stable sort key (instanced draws)
 		uint32_t VertexCount = 0;
 		uint32_t JointCount = 0; // skinned meshes only: the joints the vertices refer to
 

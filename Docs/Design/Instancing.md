@@ -1,0 +1,265 @@
+# Instanced drawing and level of detail
+
+Status: implemented on `feature/instancing`. Extends [SceneRenderer.md](SceneRenderer.md) (passes,
+bindings) and [Materials.md](Materials.md) (surface shaders); contract in
+[Architecture §4.8](../Architecture.md#48-renderer-melaphyrerenderer-platformvulkan).
+
+The review's item 7: "Batch repeated meshes. Instanced drawing for entities that share a mesh and a
+material should raise the measured ceiling several times over in scenes that repeat objects. Add LOD
+after that." Before this work every mesh was its own draw call in every pass and only frustum culling
+reduced the work: 10,000 static cubes ran at 90 frames per second and 50,000 at 17 (§7).
+
+| Stage | What | Where |
+|-------|------|-------|
+| 1 | Instanced drawing in every pass, render statistics, the scene-side costs of many objects | `Renderer/InstanceBatching.*`, `Renderer/SceneRenderer*.cpp`, `shaders/Include/MeshInstances.hlsli`, `Scene/Scene.cpp` |
+
+Contents: 1 Principles · 2 Where the time went · 3 Instance data and shaders · 4 Batching ·
+6 Settings, statistics and tools · 7 Measurements · 8 Tests · 9 Limits and rejected alternatives
+
+---
+
+## 1. Principles
+
+1. **One shader path.** Every mesh draw of every pass reads its object from an instance buffer; a
+   draw without instancing is an instanced draw of one. There is no second set of shaders to keep in
+   step, and turning instancing off (`RenderSettings::Instancing`, Lua `Graphics.instancing`) draws
+   the same pixels with one draw per object, which is what the comparisons and the image tests use.
+2. **The same image.** Batching never changes what is drawn: opaque draws are order-independent after
+   the depth prepass (the forward pass tests `GreaterEqual` without writing depth), blended draws keep
+   their back-to-front order exactly (§4.4), and the prepass, forward and overlay passes compute
+   positions with the same `precise` code.
+3. **Deterministic.** Batches are sorted by keys built from build generations (never addresses), with a
+   stable radix sort: the same scene loaded the same way batches the same way.
+4. **No per-frame heap churn.** Every container keeps its capacity; the instance buffers grow by
+   doubling and are rebuilt only then.
+
+---
+
+## 2. Where the time went
+
+Profiling the 50,000-cube benchmark (§7) with the engine's Chrome-trace instrumentation
+(`MP_ENABLE_PROFILING`) after instancing showed that draw submission had been only part of the cost:
+
+| Per frame, 50,000 static cubes | With instancing only | After stage 1 |
+|---|---|---|
+| `Scene::UpdateWorldTransforms` (three times a frame) | 26 ms | 5.6 ms |
+| `RenderScene::Extract` | 13 ms | 7.0 ms |
+| Batching (`SceneRenderer::PrepareInstances`) | 4 ms | 3.0 ms |
+| Recording the draws | — | a dozen draws per pass |
+
+(The first column is a profile of the runtime once draws were instanced; the second the opt-in CPU benchmark
+`Instancing benchmark: world transforms, extraction and batching of 50,000 cubes`, one transform update
+measured and multiplied by three.)
+
+So stage 1 also removes the per-object overheads of the scene walks (§5):
+
+- **World transforms** keep an entity's matrix when its local transform, its parent and its parent's
+  matrix are exactly what they were at the last update (`WorldTransformComponent` remembers the inputs it
+  was composed from). Static entities cost no matrix work; anything that moves, re-parents or is
+  invalidated is recomputed, and its children with it. The one piece of code that writes world
+  matrices itself, the edit-mode animation preview, calls `WorldTransformComponent::Invalidate()`.
+  `Math::ComposeTransform` builds `translate · rotate · scale` directly instead of with two matrix
+  products (the same values).
+- **The hierarchy order** (`Scene::GetHierarchyOrder`) is kept between walks: entity handles in
+  hierarchy order with the position of each parent, compared on every call with the live hierarchy
+  (the roots, and each node's handle, ID and child list: one linear pass without hash lookups) and
+  rebuilt when anything moved. Children written directly (the serializer, reflection) are noticed like
+  `SetParent`; a build that met a cycle or a dangling child reference is never reused, so those keep the
+  old behaviour (an error per walk, the dangling child skipped). The world transforms and the render
+  extraction walk it instead of looking every child up by its ID.
+- **Component lookups** in those walks go through storages fetched once per walk: EnTT's
+  `registry.get`/`try_get` find the storage in a hash map on every call. The entity map is EnTT's flat
+  `dense_map`. Extraction remembers the last mesh and material it resolved (repeated objects use the
+  same ones; each lookup was two hash-map searches).
+
+---
+
+## 3. Instance data and shaders
+
+### 3.1 Data
+
+`ShaderInterop/DrawConstants.h`:
+
+```cpp
+struct InstanceData          // 64 bytes, one per draw item (submesh of a renderer) and frame
+{
+	float4 WorldRow0;        // the rows of the affine world matrix, translation in w
+	float4 WorldRow1;
+	float4 WorldRow2;
+	uint PickID;             // 0 = not pickable
+	uint Flags;              // InstanceFlagMirrored, InstanceFlagReceiveShadows; bits 8-15 LOD level + 1
+	uint Padding0, Padding1;
+};
+struct DrawConstants { uint FirstInstance; uint Padding0, Padding1, Padding2; };      // push, 16 B
+struct ShadowDrawConstants { float4x4 ShadowViewProjection; uint FirstInstance; ... }; // push, 80 B
+```
+
+Two structured buffers per SceneRenderer, in space 1 of every layout that draws meshes (view,
+view-lite, shadow, overlay mesh) at `t9` and `t10`:
+
+- `g_Instances` (`StructuredBuffer<InstanceData>`): one record per draw item, written once per frame.
+- `g_InstanceIndices` (`StructuredBuffer<uint>`): the instance index list. A batch's instances are
+  `g_InstanceIndices[FirstInstance + SV_InstanceID]`; every pass appends its own lists (depth, forward,
+  transparent, each shadow view, the outline), so a shadow view or the outline does not copy 64-byte
+  records but 4-byte indices. With 50,000 objects and four cascades that is 3.2 MB of instance data and
+  about 1.2 MB of indices per frame.
+
+`SV_InstanceID` does not include the draw's first instance in dxc's SPIR-V (it subtracts
+`BaseInstance`, as D3D does), so the first instance travels in the push constants.
+
+### 3.2 Shaders
+
+`Include/MeshInstances.hlsli` declares the buffers and the helpers (`LoadInstanceIndex`, `LoadInstance`,
+`InstanceWorldPosition`, `InstanceWorldLinear`, `InstanceOrigin`, `InstanceMirror`, `InstanceLODLevel`).
+`SceneBindings.hlsli` includes it under `MP_BIND_VIEW`; `ShadowDepth.hlsl` and `OverlayMesh.hlsl`
+include it directly.
+
+- Vertex stages read the instance and transform with it. `InstanceWorldPosition` is `precise` and is the
+  only position transform of the prepass, the forward pass and the mesh overlays, so their depths stay
+  bit-identical (the forward pass and the selection mask test against the prepass depth).
+- `MeshVaryings` (forward, masked prepass, masked shadows) gains `nointerpolation uint InstanceIndex`
+  at location 6. Pixel stages read the instance there: the object origin for `SurfaceInput.ObjectOrigin`,
+  the receive-shadows flag, the pick ID, the LOD level of the debug view. The opaque prepass passes the
+  pick ID itself.
+- **The surface shader contract is unchanged**: user code sees the same `SurfaceInput` (including
+  `ObjectOrigin`, now per instance) and `SurfaceOutput`. Surface programs are compiled from the
+  engine's embedded sources, whose hash keys the shader cache, so existing projects recompile once.
+
+### 3.3 Upload and synchronization
+
+`SceneRenderer::UploadFrameData` writes both buffers with `writeBuffer` before the first pass. NVRHI
+copies the data into upload memory at recording time and recycles that memory only after the GPU
+finished the command list, and the copy into the device-local buffer is ordered after the previous
+frame's draws by the barrier NVRHI's state tracking inserts. So the CPU never writes memory the GPU
+reads, and several `Render()` calls of one renderer in a frame (captures, picks) are safe. The buffers
+start at 1,024 entries and double when a frame needs more (at most 2^24); the binding sets that
+reference them are recreated then (`m_InstanceBuffersGeneration`).
+
+---
+
+## 4. Batching (`Renderer/InstanceBatching.h`)
+
+`InstanceBatcher` turns the extracted draw items into the batches of each pass; `SceneRenderer`
+owns one and fills it in `PrepareInstances`, after extraction, the shadow cascades and the particle
+batches are known and before the uploads.
+
+### 4.1 What shares a draw
+
+| Pass | Shares a draw when |
+|------|--------------------|
+| Depth prepass | same mesh and submesh, winding (mirrored or not), cull mode; masked items: the same material |
+| Forward (opaque, transparent) | same mesh, submesh, material and winding |
+| Shadows | same mesh, submesh, winding, cull mode; masked and blended items (alpha-tested shadows): the same material |
+| Selection outline | same mesh and submesh (no culling, no material), and the same mask value (selected or child) |
+
+"Same material" means the same `GpuMaterial`: two renderers with one `.mat` share it; a renderer's
+material instance (a script changed a parameter) or a material with a surface shader is its own
+material, so they batch with renderers of that same material only. The pipeline (shaders, surface
+program, shading model, alpha mode, cull mode, winding) follows from the key. Skinned renderers draw
+their own skinned vertex buffers (`SkinnedMeshCache`), so they are never batched with others; nothing
+in the code treats them specially. `ReceiveShadows` and mirroring for the normals are per instance and
+do not split batches.
+
+The sort key (`MakeBatchKey`): state bits (masked, double-sided, mirrored winding) in the top three bits,
+then 25 bits of the material's build generation, 24 of the mesh's and 12 of the submesh index. Keys only
+group; `CanShareBatch` compares the real objects, so a generation sharing key bits with another can only
+split a batch, never merge two.
+
+### 4.2 Order
+
+- **Depth**: the items front to back (RenderScene), sorted stably by key, so each batch's instances stay
+  front to back; the batches then go front to back by their nearest instance. Without instancing this is
+  exactly the old front-to-back order.
+- **Forward**: by key: pipeline state, then material, then mesh (the old order).
+- **Shadows**: the casters are sorted once per frame; each view (four cascades, a spot tile, six faces per
+  point light) walks that order, culls each caster against the view (and the light's sphere) and appends
+  runs of survivors.
+- **Selection outline**: the selected entities' items, then their descendants' items, each sorted by key.
+- **Wireframe** (editor): the forward and transparent batches.
+
+### 4.3 Sorting
+
+`RadixSortByKey` (`Renderer/RadixSort.h`) is a stable least-significant-digit radix sort over 64-bit keys
+that skips byte passes in which every key has the same digit; `RenderScene` sorts depths with it too
+(`SortableFloatBits`). It allocates nothing once its scratch vectors are large enough.
+
+### 4.4 Blended objects
+
+Transparent items keep their back-to-front order exactly. **Only neighbours in that order share a draw**,
+and only single-sided ones: a double-sided blended item draws its back faces, then its front faces, so
+two of them in one draw would put the second's back faces over the first's front faces. A run also ends
+where a particle batch is drawn between two items (`TransparentPass` merges meshes and particle emitters
+by view depth); the batcher replays that merge with the particle batches' depths. Vulkan rasterizes the
+instances of a draw in order, so a merged run blends exactly like separate draws. A field of panes of one
+material, or a row of windows, becomes one draw; unrelated transparent objects stay separate.
+
+---
+
+## 6. Settings, statistics and tools
+
+- **`RenderSettings`** (`Renderer/RenderSettings.h`, `Renderer::Get/SetRenderSettings`): process-wide
+  quality settings every SceneRenderer applies. `Instancing` (default on) is the debug switch. Lua:
+  `Graphics.instancing`.
+- **`SceneRendererStats`**: `DrawCalls` (outside the shadow maps, as before), `ShadowDrawCalls`,
+  `Batches` (mesh draws of every pass), `Instances` (the instances they drew: the mesh draw calls the
+  frame would take without instancing), `Triangles` (every instance in every pass), `Instancing`, and the
+  scene counts (`Scene.Renderables`, `Scene.Visible`).
+- A renderer created with `SceneRendererSpecification::GameView` (the runtime, the editor's Game view)
+  publishes its statistics after each frame (`Renderer::GetGameStats`); Lua reads them as
+  `Graphics.stats` (`GraphicsStats`).
+- The editor's Game view statistics overlay shows draw calls, shadow draw calls, batches, instances,
+  triangles and visible objects; the `view.getStats` command renders the Scene or Game view and returns
+  the same numbers.
+
+---
+
+## 7. Measurements
+
+The benchmark is the review's: a Release runtime in a 1920 × 1080 window with VSync off and shadows on
+(one directional light with four cascades and a sky light), N static cubes on a grid, frame times averaged
+over 300 frames after 120 warm-up frames. Machine: Intel Core i7-11700K, NVIDIA GeForce RTX 3090 Ti,
+Windows 11, driver Vulkan 1.4.341. A script spawns the cubes (`Builtin/Cube`, one default material, two
+metres apart) at start; the camera sees all of them.
+
+| Cubes | Before (main, 806ffc2) | After stage 1 | Speed-up | Instancing off (same build) |
+|---|---|---|---|---|
+| 10,000 | 11.06 ms (90 fps) | 3.22 ms (311 fps) | 3.4× | 8.37 ms (119 fps) |
+| 50,000 | 57.36 ms (17.4 fps) | 15.03 ms (67 fps) | 3.8× | 35.42 ms (28 fps) |
+
+Medians of three runs (before: two runs, 11.06/11.37 and 57.36/57.18 ms). Another agent's builds and tests
+shared the machine during the runs, so single runs vary by about 10 %. "Instancing off" keeps the scene-side
+improvements of §2 and draws every cube separately: instanced drawing accounts for 2.6× at 10,000 cubes and
+2.4× at 50,000 on top of them. At 50,000 cubes the frame is now CPU-bound in the scene walks (extraction about
+7 ms, transforms about 6 ms) rather than in draw submission.
+
+---
+
+## 8. Tests
+
+- `Renderer/InstanceBatchingTests.cpp` (CPU): the radix sort against `std::stable_sort`, float key order,
+  what may share a draw in each pass, instance data, forward and depth order, transparent runs (double-sided
+  items, particles between items), shadow views, the outline, and that a rebuilt frame gives the same
+  batches without growing its buffers.
+- `Renderer/GpuInstancingTests.cpp` (GPU): instanced and separate draws give byte-identical images for a
+  scene of opaque, masked, mirrored, blended and shadowed objects (sun, spot and point shadows), and for
+  surface-shader materials (one varying per instance origin, one masked); picking and the selection outline
+  of instanced objects; exact statistics of a known scene with and without instancing; the game view's
+  published statistics.
+- `Scene/SceneTests.cpp`: the cached hierarchy order follows every kind of change (including direct writes
+  of children and an entity recreated with an old ID); world transforms are kept and recomputed exactly
+  when they should be.
+- `Editor/ViewportCommandTests.cpp`: `view.getStats`. `Lua/Rendering/Graphics.test.lua`: the Lua API.
+- `Renderer/InstancingBenchmarkTests.cpp`: opt-in benchmarks (`--no-skip --test-case="Instancing benchmark*"`).
+
+---
+
+## 9. Limits and rejected alternatives
+
+- **One record per draw item.** A renderer with several submeshes writes one instance record per
+  submesh. Sharing a record per entity would save memory for multi-material meshes only.
+- **No GPU culling or indirect draws.** Culling stays on the CPU per instance (the batches only hold
+  visible instances), which keeps picking, statistics and determinism simple; GPU-driven culling would
+  remove the per-instance CPU cost entirely and is the next step for scenes far beyond 50,000 objects.
+- **Duplicating instance data per pass** (no index list) was rejected: four shadow cascades would copy
+  every record four more times (16 MB per frame at 50,000 objects instead of about 1.2 MB of indices).
+- **Batching non-adjacent transparent items** would reorder blending; only neighbours share a draw.

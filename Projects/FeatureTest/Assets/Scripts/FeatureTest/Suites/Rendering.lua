@@ -1,6 +1,7 @@
--- Rendering: the main camera and screen conversions, and the fields of every rendering component
--- (Camera, Light, SkyLight, PostProcess, MeshRenderer, TextRenderer, SpriteRenderer). The renderer draws whatever these
--- tests leave in the scene for a frame (headless runs render offscreen when a GPU exists).
+-- Rendering: the main camera and screen conversions, the fields of every rendering component
+-- (Camera, Light, SkyLight, PostProcess, MeshRenderer, TextRenderer, SpriteRenderer), and the Graphics
+-- settings and statistics. The renderer draws whatever these tests leave in the scene for a frame (headless
+-- runs render offscreen when a GPU exists).
 local T = require("Scripts.FeatureTest.Harness")
 local describe, it, expect, afterEach = T.describe, T.it, T.expect, T.afterEach
 
@@ -196,5 +197,32 @@ describe("Rendering components", function()
 		sprite.sprite = Assets.Find("Builtin/RoundedRect")
 		expect(sprite.sprite.path):toBe("Builtin/RoundedRect")
 		Coroutine.WaitForFrames(1)
+	end)
+end)
+
+describe("Graphics", function()
+	afterEach(function()
+		Graphics.instancing = true
+	end)
+
+	it("switches instancing and reports the game's frame statistics", function()
+		expect(Graphics.instancing):toBe(true)
+		Coroutine.WaitForFrames(1)
+		local stats = Graphics.stats
+		for _, name in ipairs({ "drawCalls", "shadowDrawCalls", "batches", "instances", "triangles", "renderables", "visible" }) do
+			expect(math.type(stats[name])):toBe("integer")
+		end
+		-- Every instance is drawn by some batch; without graphics every count is 0.
+		expect(stats.batches <= stats.instances):toBe(true)
+		expect(stats.visible <= stats.renderables):toBe(true)
+		expect(stats.instancing):toBe(true)
+
+		-- Without instancing every instance is its own draw (the same image).
+		Graphics.instancing = false
+		expect(Graphics.instancing):toBe(false)
+		Coroutine.WaitForFrames(2)
+		local separate = Graphics.stats
+		expect(separate.batches):toBe(separate.instances)
+		expect(separate.instancing == false or separate.drawCalls == 0):toBe(true)
 	end)
 end)

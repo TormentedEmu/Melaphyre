@@ -12,6 +12,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Scene/Prefab.h"
 #include "Melaphyre/Scripting/Lua/Bindings/LuaComponentProxy.h"
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
@@ -89,6 +90,8 @@ namespace Melaphyre::Tests {
 				ScriptEngine::SetCursorHandler({});
 				ScriptEngine::ResetHostRequests();
 				ScriptEngine::SetScreenSize(std::nullopt);
+				// Graphics.* quality settings are process-wide.
+				Renderer::SetRenderSettings({});
 				for (AssetHandle handle : m_Driver.MemoryAssets)
 					AssetManager::RemoveMemoryAsset(handle);
 			}

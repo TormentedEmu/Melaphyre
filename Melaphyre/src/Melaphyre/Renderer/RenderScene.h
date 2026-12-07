@@ -71,6 +71,7 @@ namespace Melaphyre {
 		float ViewDepth = 0.0f;  // of the bounds centre along the camera's forward
 		uint32_t PickID = 0;     // index + 1 into the pick table
 		uint32_t EntityOrder = 0; // hierarchy order
+		uint32_t LODLevel = 0;   // the LOD level + 1 its LOD group shows (0: not in a LOD group)
 		entt::entity Entity = entt::null;
 		bool Mirrored = false; // the world transform mirrors (normals and tangents follow it)
 		// The triangles' winding is mirrored on screen (culling): unlike Mirrored, it includes the
@@ -174,10 +175,9 @@ namespace Melaphyre {
 		// The joint matrices of every skinned renderer this frame and the dispatches that read them.
 		std::span<const Interop::SkinMatrix> GetSkinMatrices() const { return m_SkinMatrices; }
 		std::span<const SkinningJob> GetSkinningJobs() const { return m_SkinningJobs; }
-		// Visible opaque and alpha-masked items, front to back (prepass).
+		// Visible opaque and alpha-masked items, front to back; equal depths keep the hierarchy order (the
+		// depth and forward passes batch them, InstanceBatcher).
 		std::span<const uint32_t> GetOpaqueFrontToBack() const { return m_OpaqueFrontToBack; }
-		// The same items grouped by pipeline state, material and mesh (forward pass).
-		std::span<const uint32_t> GetOpaqueByState() const { return m_OpaqueByState; }
 		// Visible blended items, back to front; ties keep the hierarchy order.
 		std::span<const uint32_t> GetTransparentBackToFront() const { return m_Transparent; }
 		// Every shadow-casting item (visible or not).
@@ -215,6 +215,10 @@ namespace Melaphyre {
 		};
 
 		uint32_t AddPickEntry(UUID uuid);
+		// The provider's mesh and material, remembered for the next renderer: repeated objects use the same
+		// ones, and the lookups are hash-map searches (pointers stay valid for the frame).
+		const GpuMesh* LookUpMesh(AssetHandle handle, IRenderResourceProvider& resources);
+		const GpuMaterial* LookUpMaterial(AssetHandle handle, IRenderResourceProvider& resources);
 		void AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources);
 		void AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning);
 		// One draw item per submesh; `worldBounds` (posed skinned meshes) replaces the submeshes' bounds.
@@ -226,7 +230,6 @@ namespace Melaphyre {
 	private:
 		std::vector<DrawItem> m_DrawItems;
 		std::vector<uint32_t> m_OpaqueFrontToBack;
-		std::vector<uint32_t> m_OpaqueByState;
 		std::vector<uint32_t> m_Transparent;
 		std::vector<uint32_t> m_ShadowCasters;
 		AABB m_ShadowCasterBounds;
@@ -251,9 +254,25 @@ namespace Melaphyre {
 		bool m_HasSkyLight = false;
 		bool m_HasPostProcess = false;
 
-		std::vector<UUID> m_Stack;
+		std::vector<uint8_t> m_ActiveNodes; // per hierarchy node: active in the hierarchy
 		std::vector<std::pair<uint64_t, uint32_t>> m_SortKeys;
-		std::vector<std::pair<float, uint32_t>> m_DepthKeys;
+		std::vector<uint64_t> m_DepthKeys;
+		std::vector<uint64_t> m_KeyScratch;
+		std::vector<uint32_t> m_IndexScratch;
+		struct MeshLookup
+		{
+			AssetHandle Handle = 0;
+			const GpuMesh* Mesh = nullptr;
+			bool Valid = false;
+		};
+		struct MaterialLookup
+		{
+			AssetHandle Handle = 0;
+			const GpuMaterial* Material = nullptr;
+			bool Valid = false;
+		};
+		MeshLookup m_LastMesh;
+		MaterialLookup m_LastMaterial;
 		std::unordered_set<UUID> m_WarnedEntities;
 		std::unordered_set<UUID> m_WarnedSkins;
 		bool m_WarnedLightLimit = false;

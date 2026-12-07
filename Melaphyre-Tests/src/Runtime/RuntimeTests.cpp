@@ -12,6 +12,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <charconv>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -487,7 +489,7 @@ return Paced
 			{ "--project", project.GetDirectoryText(), "--server", "--quit-on-disconnect" },
 			{ "--demo-scene", "--server" },
 			{ "--project", project.GetDirectoryText(), "--lua-debug-wait" },
-			{ "--project", project.GetDirectoryText(), "--lua-debug-port", "0" },
+			{ "--project", project.GetDirectoryText(), "--lua-debug-port", "-1" },
 			{ "--project", project.GetDirectoryText(), "--lua-debug-port", "70000" },
 		};
 		for (const std::vector<std::string>& arguments : invalid)
@@ -650,13 +652,21 @@ return Paced
 		const ProcessResult prepared = RunRuntime({ "--project", project.GetDirectoryText(), "--no-graphics", "--frames", "1" });
 		REQUIRE(prepared.ExitCode == 0);
 
-		// --lua-debug-wait: the game waits for the client's configuration, so the breakpoint stops the first update.
-		const uint16_t port = ReserveLoopbackPort();
+		// --lua-debug-port 0: the game listens on a free TCP port and names it in its log's attach line. No
+		// port is reserved beforehand: one free for UDP, or free a moment ago, may be one the game cannot
+		// bind (Windows excludes TCP port ranges). --lua-debug-wait: the game waits for the client's
+		// configuration, so the breakpoint stops the first update.
+		TemporaryDirectory logs("MelaphyreDebugLog");
+		const std::filesystem::path logFile = logs / "player.log";
 		const std::filesystem::path runtime = GetRuntimeExecutable();
-		const std::vector<std::string> arguments = { "--project", project.GetDirectoryText(), "--no-graphics", "--frame-rate", "60", "--frames", "36000", "--lua-debug-port", std::to_string(port), "--lua-debug-wait" };
+		const std::vector<std::string> arguments = { "--project", project.GetDirectoryText(), "--no-graphics", "--frame-rate", "60", "--frames", "36000", "--lua-debug-port", "0", "--lua-debug-wait", "--log-file", FileSystem::ToUTF8(logFile) };
 		Result<ProcessResult> game = Error("not run");
-		// Bounded: a game nobody attaches to waits under --lua-debug-wait until this ends it.
-		std::thread gameThread([&]() { game = Process::Run(runtime, arguments, runtime.parent_path(), std::chrono::seconds(180)); });
+		std::atomic<bool> exited = false;
+		// Bounded: a game nobody attaches to waits under --lua-debug-wait until this timeout ends it.
+		std::thread gameThread([&]() {
+			game = Process::Run(runtime, arguments, runtime.parent_path(), std::chrono::seconds(120));
+			exited = true;
+		});
 		std::optional<TcpStream> client;
 		// However the test leaves (a failed REQUIRE throws), the game's thread is joined, and a connected
 		// client first tells the game to end.
@@ -677,22 +687,41 @@ return Paced
 			}
 		} guard{ gameThread, client };
 
-		// The game starts in its own time: try to connect until it listens, for at most a minute. A refused
-		// loopback connection fails at once on POSIX (on Windows it waits out its timeout), so the attempts
-		// are paced by the clock, not counted.
+		// The game starts in its own time: read its port from the log (flushed at least every second), then
+		// connect, for at most a minute in all. Attempts are paced by the clock, not counted: a refused
+		// loopback connection fails at once on POSIX.
+		constexpr std::string_view AttachLine = "attach a Debug Adapter Protocol client (VS Code) to 127.0.0.1:";
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-		while (!client && std::chrono::steady_clock::now() < deadline)
+		std::optional<uint16_t> port;
+		while (!client && !exited && std::chrono::steady_clock::now() < deadline)
 		{
-			Result<TcpStream> connected = TcpStream::Connect(port, std::chrono::milliseconds(100));
-			if (connected)
-				client = std::move(*connected);
-			else
-				std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			if (!port)
+			{
+				const std::string log = FileSystem::ReadText(logFile).ValueOr(std::string());
+				if (const size_t at = log.find(AttachLine); at != std::string::npos)
+				{
+					const char* digits = log.data() + at + AttachLine.size();
+					uint16_t value = 0;
+					if (const auto [end, error] = std::from_chars(digits, log.data() + log.size(), value); error == std::errc() && value != 0)
+						port = value;
+				}
+			}
+			if (port)
+			{
+				if (Result<TcpStream> connected = TcpStream::Connect(*port, std::chrono::milliseconds(500)); connected)
+				{
+					client = std::move(*connected);
+					break;
+				}
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		}
 		if (!client)
 		{
 			gameThread.join();
-			FAIL("the game never listened for a debugger: " << (game ? game->StdOut + game->StdErr : game.GetError()));
+			const std::string log = FileSystem::ReadText(logFile).ValueOr(std::string());
+			FAIL("the game never listened for a debugger: " << (game ? game->StdOut + game->StdErr : game.GetError()) << "\nlog:\n"
+															<< log);
 		}
 		DebugAdapterFraming framing;
 		std::vector<nlohmann::json> received;

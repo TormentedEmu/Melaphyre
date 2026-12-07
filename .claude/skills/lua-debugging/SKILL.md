@@ -82,7 +82,9 @@ stay set (they are the editor's) until `debug.setBreakpoints` clears them.
 `debug.startAdapter {"port": 4711}` (or Preferences > Network > Lua Debug Adapter) in the editor, or
 `Melaphyre-Runtime --project <dir> --lua-debug-port 4711 --lua-debug-wait` for the game player; then a
 launch configuration with `"debugServer": 4711` (Docs/Design/LuaDebugger.md §8). 127.0.0.1 only; a
-client can run any Lua in the game.
+client can run any Lua in the game. Port 0 picks a free port: the player's log names it ("attach a Debug
+Adapter Protocol client (VS Code) to 127.0.0.1:N"), and `debug.startAdapter` answers it; scripts and tests
+should use 0 and read the port back rather than pick one (Windows excludes some TCP port ranges).
 
 ## 7. Changing the debugger
 

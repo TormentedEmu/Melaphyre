@@ -1150,7 +1150,7 @@ the tests share it; the UI only runs in the windowed editor.
   scenes after the frame's update (old scene stopped, new one started), `Application.targetFrameRate`
   drives a `FrameLimiter` (`Platform::SleepUntil`), and `ResetHostRequests` runs at shutdown.
 - `--lua-debug-port N` serves the Lua debugger's Debug Adapter Protocol on 127.0.0.1:N (VS Code attaches;
-  off by default), `--lua-debug-wait` loads the start scene once a client has attached and configured.
+  off by default; 0 picks a free port, named in the log's attach line), `--lua-debug-wait` loads the start scene once a client has attached and configured.
   While the game is stopped the window answers its events (showing the last frame) and the adapter its
   requests; a client's `terminate` (or the window's close) ends the stopped scripts and quits
   (`Design/LuaDebugger.md` §3).

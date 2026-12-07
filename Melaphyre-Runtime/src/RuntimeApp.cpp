@@ -189,7 +189,7 @@ namespace Melaphyre {
 		commandLine.AddOption("connect", "ADDRESS[:PORT]", "Connect to a server when each scene starts (port: --port, else the project's Network.Port)");
 		commandLine.AddOption("port", "N", "The port of --server or --host (0: any free port, logged) or of --connect");
 		commandLine.AddFlag("quit-on-disconnect", "With --connect: end the run when the connection ends (exit code 0 when the server closed it, 1 otherwise)");
-		commandLine.AddOption("lua-debug-port", "N", "Serve the Lua debugger's Debug Adapter Protocol on 127.0.0.1:N for VS Code or another client (off by default: a client can run any Lua in the game)");
+		commandLine.AddOption("lua-debug-port", "N", "Serve the Lua debugger's Debug Adapter Protocol on 127.0.0.1:N for VS Code or another client; 0 picks a free port, which the log's \"attach ... to 127.0.0.1:N\" line names (off by default: a client can run any Lua in the game)");
 		commandLine.AddFlag("lua-debug-wait", "With --lua-debug-port: start the first scene once a debugger client has attached and set its breakpoints");
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("demo-scene", "Show the renderer's built-in demo scene instead of a game");
@@ -253,7 +253,8 @@ namespace Melaphyre {
 			return { nullptr, ReportUsageError(commandLine, network.GetError()) };
 		if (std::optional<std::string> port = commandLine.GetValue("lua-debug-port"))
 		{
-			Result<uint16_t> value = ParsePort(*port, 1, "lua-debug-port");
+			// 0: any free port (the attach line in the log names it).
+			Result<uint16_t> value = ParsePort(*port, 0, "lua-debug-port");
 			if (value.IsError())
 				return { nullptr, ReportUsageError(commandLine, value.GetError()) };
 			runtime.LuaDebugPort = *value;

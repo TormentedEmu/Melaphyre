@@ -186,10 +186,10 @@ namespace Melaphyre {
 				Read(debugger, "AdapterEnabled", preferences.LuaDebugAdapterEnabled, "LuaDebugger", warnings);
 				int port = preferences.LuaDebugAdapterPort;
 				Read(debugger, "AdapterPort", port, "LuaDebugger", warnings);
-				if (port >= 1 && port <= 65535)
+				if (port >= 0 && port <= 65535)
 					preferences.LuaDebugAdapterPort = static_cast<uint16_t>(port);
 				else if (warnings)
-					warnings->push_back(fmt::format("LuaDebugger.AdapterPort: {} is not a port (1-65535); the default is kept", port));
+					warnings->push_back(fmt::format("LuaDebugger.AdapterPort: {} is not a port (0-65535; 0: any free port); the default is kept", port));
 			}
 		}
 		catch (const YAML::Exception& exception)

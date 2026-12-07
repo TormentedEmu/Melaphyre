@@ -353,6 +353,13 @@ Start the adapter first: in the editor Preferences > Network > Lua Debug Adapter
 {"port": 4711}`); for the game player `Melaphyre-Runtime --project <dir> --lua-debug-port 4711
 --lua-debug-wait` (the game starts once VS Code has set its breakpoints).
 
+**Port 0.** Everywhere a port is given, 0 means "any free port": `--lua-debug-port 0` (the log's line
+"Lua debugger: attach a Debug Adapter Protocol client (VS Code) to 127.0.0.1:N" names it),
+`debug.startAdapter {"port": 0}` (the answer and `debug.getState`'s `adapter.port` name it) and the
+Preferences port (its tooltip names it). Tests and tools that start a player use 0 and read the port back:
+a port picked beforehand may be taken meanwhile, or lie in a TCP range Windows excludes
+(`netsh int ipv4 show excludedportrange protocol=tcp`) even when it is free for UDP.
+
 **Security.** `evaluate` and `setVariable` run any Lua in the game (which can reach every engine API the
 game can). The server is off by default, listens on 127.0.0.1 only, serves one client, and is meant for
 the developer's own machine; never forward the port.

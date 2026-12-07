@@ -16,7 +16,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
 | 9. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
 | 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
-| 11. Gameplay | Input actions (maps, composites, dead zones, modifiers, rebinding saved for the player) · physics joints · audio buses and mixing · navigation (Recast/Detour) · GameplayDemo sample | 🔄 on `feature/gameplay` |
+| 11. Gameplay | Input actions (maps, composites, dead zones, modifiers, rebinding saved for the player) · physics joints · audio buses and mixing · navigation (Recast/Detour) · GameplayDemo sample | ✅ on `feature/gameplay` (awaiting merge) |
 
 ## Log
 
@@ -329,6 +329,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `SetDestination`, `Stop`, `Warp` and runtime `hasPath`, `remainingDistance`, `isStopped`, `velocity`; Lua
   `NavMesh.FindPath/Raycast/SamplePosition`, C# `Melaphyre.NavMesh`, `navigation.*` commands, the Scene
   view's navmesh and path overlay, and FeatureTest coverage on a baked asset.
+
+- 2026-12-07 — GameplayDemo (`Projects/GameplayDemo`, built with the editor's commands): an arena with a
+  hunter that chases the player along the navmesh while it sees them, a patroller, a door on a motor-driven
+  hinge, a swinging chain of point joints, a pause menu whose sliders set the Music and Effects buses, and
+  input actions with a rebindable Jump; its self-test runs in "Sample games" and CTest.
 
 ## Known gaps
 

@@ -1,0 +1,66 @@
+FileVersion: 1
+Project:
+  Name: GameplayDemo
+  Version: 1.0
+  StartScene: Assets/Scenes/Main.scene
+  AssetDirectory: Assets
+Player:
+  WindowTitle: Gameplay Demo
+  Width: 1280
+  Height: 720
+  Fullscreen: false
+  VSync: true
+  Resizable: true
+Physics:
+  Gravity: [0, -9.81, 0]
+  FixedTimestep: 0.016666668
+  Layers:
+    0: Default
+    1: TransparentFX
+    2: Ignore Raycast
+    4: Water
+    5: UI
+  IgnoredCollisions:
+    []
+Scripting:
+  MemoryLimitMB: 512
+  InstructionBudget: 250000000
+  DefinitionBudget: 10000000
+Input:
+  Maps:
+    - Name: Player
+      Enabled: true
+      Actions:
+        - Name: Move
+          Type: Vector2
+          Bindings:
+            - Composite: Vector2
+              Up: Keyboard/W
+              Down: Keyboard/S
+              Left: Keyboard/A
+              Right: Keyboard/D
+            - Path: Gamepad/LeftStick
+              DeadZone: 0.15
+        - Name: Jump
+          Type: Button
+          Bindings:
+            - Path: Keyboard/Space
+            - Path: Gamepad/A
+    - Name: Menu
+      Enabled: true
+      Actions:
+        - Name: Pause
+          Type: Button
+          Bindings:
+            - Path: Keyboard/Escape
+            - Path: Gamepad/Start
+Audio:
+  Buses:
+    - Name: Master
+      Parent: ""
+    - Name: Music
+      Volume: -6
+    - Name: Effects
+    - Name: Voice
+    - Name: UI
+Tags: [Untagged, MainCamera, Player, EditorOnly, Respawn, Finish, GameController, Enemy]

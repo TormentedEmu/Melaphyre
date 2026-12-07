@@ -98,6 +98,9 @@ namespace Melaphyre::BuiltinCommands {
 				{ "MaxMessagesPerSecond", network.MaxMessagesPerSecond } };
 			json["Input"] = ValueToJson(settings.Input.ToValue());
 			json["Audio"] = ValueToJson(settings.Audio.ToValue());
+			json["Rendering"] = Json{ { "Instancing", settings.Rendering.Instancing },
+				{ "LODBias", JsonUtils::Number(settings.Rendering.LODBias) },
+				{ "MaximumLODLevel", settings.Rendering.MaximumLODLevel } };
 			json["Tags"] = settings.Tags;
 			return json;
 		}
@@ -139,7 +142,7 @@ namespace Melaphyre::BuiltinCommands {
 		// Reads the whole settings document (current settings with the patch merged in).
 		Expected<ProjectSettings> SettingsFromJson(CommandContext& context, const Json& json, const ProjectSettings& current)
 		{
-			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Tags" }))
+			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Tags" }))
 				return *keys;
 			ProjectSettings settings = current;
 
@@ -293,6 +296,21 @@ namespace Melaphyre::BuiltinCommands {
 				settings.Audio = std::move(mixer).GetValue();
 			}
 
+			const Json& rendering = Member(json, "Rendering");
+			if (std::optional<CommandError> keys = CheckKeys(rendering, "Rendering", { "Instancing", "LODBias", "MaximumLODLevel" }))
+				return *keys;
+			if (!Member(rendering, "Instancing").is_boolean())
+				return BadValue("Rendering.Instancing", "expected true or false");
+			settings.Rendering.Instancing = Member(rendering, "Instancing").get<bool>();
+			const std::optional<double> bias = JsonUtils::GetNumber(rendering, "LODBias");
+			if (!bias || !std::isfinite(*bias) || *bias < RenderingSettings::MinLODBias || *bias > RenderingSettings::MaxLODBias)
+				return BadValue("Rendering.LODBias", fmt::format("expected a number from {} to {} (1: LOD groups switch at their thresholds)", RenderingSettings::MinLODBias, RenderingSettings::MaxLODBias));
+			settings.Rendering.LODBias = static_cast<float>(*bias);
+			const std::optional<int64_t> level = JsonUtils::GetInteger(rendering, "MaximumLODLevel");
+			if (!level || *level < 0 || *level > static_cast<int64_t>(RenderingSettings::MaxLODLevel))
+				return BadValue("Rendering.MaximumLODLevel", fmt::format("expected a whole number from 0 (every level) to {}", RenderingSettings::MaxLODLevel));
+			settings.Rendering.MaximumLODLevel = static_cast<uint32_t>(*level);
+
 			const Json& tags = Member(json, "Tags");
 			if (!tags.is_array())
 				return BadValue("Tags", "expected an array of tag names");
@@ -406,9 +424,9 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "project.getSettings", "Get project settings")
-			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Tags) as stored in the .mproj file.")
-			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{\"Maps\": [{\"Name\", \"Enabled\", \"Actions\": [{\"Name\", \"Type\": \"Button\"|\"Value\"|\"Vector2\", \"Bindings\": [{\"Path\": \"Keyboard/Space\"} or {\"Composite\": \"Axis\", \"Negative\", \"Positive\"} or {\"Composite\": \"Vector2\", \"Up\", \"Down\", \"Left\", \"Right\"}, optional \"Modifier\", \"DeadZone\", \"Scale\"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time.")
-			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Tags" }).Description("Only this section.")))
+			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file.")
+			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs when no script sets `Application.targetFrameRate` (0 = unpaced). `Physics.Layers`: the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions`: the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{\"Maps\": [{\"Name\", \"Enabled\", \"Actions\": [{\"Name\", \"Type\": \"Button\"|\"Value\"|\"Vector2\", \"Bindings\": [{\"Path\": \"Keyboard/Space\"} or {\"Composite\": \"Axis\", \"Negative\", \"Positive\"} or {\"Composite\": \"Vector2\", \"Up\", \"Down\", \"Left\", \"Right\"}, optional \"Modifier\", \"DeadZone\", \"Scale\"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time. `Rendering`: `Instancing`, `LODBias` (0.01 to 100), `MaximumLODLevel` (0 to 7).")
+			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Tags" }).Description("Only this section.")))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
@@ -417,7 +435,7 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "project.setSettings", "Change project settings")
 			.Summary("Changes project settings with a JSON merge patch and saves the .mproj file.")
-			.Description("RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{\"Project\": {\"Version\": \"1.2.0\"}, \"Player\": {\"Width\": 800, \"Height\": 600}, \"Physics\": {\"Gravity\": [0, -20, 0]}, \"Tags\": [\"Untagged\", \"Player\", \"Enemy\"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play).")
+			.Description("RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{\"Project\": {\"Version\": \"1.2.0\"}, \"Player\": {\"Width\": 800, \"Height\": 600}, \"Physics\": {\"Gravity\": [0, -20, 0]}, \"Tags\": [\"Untagged\", \"Player\", \"Enemy\"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play); `Rendering` applies at once.")
 			.Params(Schema::Object().Required("settings", Schema::Object().AnyProperties().MinProperties(1)))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent | CommandFlags::RequiresProject)

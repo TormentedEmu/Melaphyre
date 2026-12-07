@@ -15,7 +15,8 @@ namespace Melaphyre {
 
 	// Project Settings (Docs/Design/Editor.md §13.8): Player, Physics (gravity, fixed step, the layer
 	// collision matrix), Scripting, Network, Input (action maps, Docs/Design/InputActions.md §7), Audio (mixer
-	// buses, Docs/Design/AudioMixer.md §7), Tags and Layers, and Scenes (start scene). Every change is a project.setSettings
+	// buses, Docs/Design/AudioMixer.md §7), Rendering (instancing, LOD bias; Docs/Design/Instancing.md §6), Tags
+	// and Layers, and Scenes (start scene). Every change is a project.setSettings
 	// merge patch (undoable, written to the .mproj at once). Drag fields edit a local copy and send one
 	// patch when released: one undo entry and one file write per gesture.
 	class ProjectSettingsPanel final : public EditorPanel
@@ -41,6 +42,7 @@ namespace Melaphyre {
 		void DrawNetwork(const Json& settings);
 		void DrawInput(const Json& settings);
 		void DrawAudio(const Json& settings);
+		void DrawRendering(const Json& settings);
 		// A drag field for one number of the Audio page: shows the drag in progress, returns the value to
 		// store when the drag ends with a change.
 		std::optional<float> DragAudioValue(const char* id, const std::string& key, float stored, float speed, float minimum, float maximum, const char* format);

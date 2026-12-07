@@ -107,6 +107,7 @@ namespace Melaphyre {
 				case SceneShading::Roughness: return "Roughness";
 				case SceneShading::Metallic: return "Metallic";
 				case SceneShading::Cascades: return "Shadow Cascades";
+				case SceneShading::LODLevels: return "LOD Levels";
 			}
 			return "Lit";
 		}

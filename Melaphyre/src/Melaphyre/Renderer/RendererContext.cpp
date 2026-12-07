@@ -162,6 +162,8 @@ namespace Melaphyre {
 				.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(6))
 				.addItem(nvrhi::BindingLayoutItem::Texture_SRV(7))
 				.addItem(nvrhi::BindingLayoutItem::Texture_SRV(8))
+				.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(InstanceBufferSlot))
+				.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(InstanceIndexBufferSlot))
 				.addItem(nvrhi::BindingLayoutItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::DrawConstants)));
 			m_ViewLayout = device->createBindingLayout(view);
 
@@ -169,6 +171,8 @@ namespace Melaphyre {
 			viewLite.setVisibility(nvrhi::ShaderType::AllGraphics)
 				.setRegisterSpaceAndDescriptorSet(1)
 				.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(0))
+				.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(InstanceBufferSlot))
+				.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(InstanceIndexBufferSlot))
 				.addItem(nvrhi::BindingLayoutItem::PushConstants(PushConstantSlotWithCB, sizeof(Interop::DrawConstants)));
 			m_ViewLiteLayout = device->createBindingLayout(viewLite);
 
@@ -189,7 +193,11 @@ namespace Melaphyre {
 			m_MaterialLayout = device->createBindingLayout(material);
 
 			nvrhi::BindingLayoutDesc shadow;
-			shadow.setVisibility(nvrhi::ShaderType::AllGraphics).setRegisterSpaceAndDescriptorSet(1).addItem(nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Interop::ShadowDrawConstants)));
+			shadow.setVisibility(nvrhi::ShaderType::AllGraphics)
+				.setRegisterSpaceAndDescriptorSet(1)
+				.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(InstanceBufferSlot))
+				.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(InstanceIndexBufferSlot))
+				.addItem(nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Interop::ShadowDrawConstants)));
 			m_ShadowLayout = device->createBindingLayout(shadow);
 
 			// NVRHI's Vulkan back end assigns locations in this order; the HLSL inputs match (MeshVertex.hlsli).

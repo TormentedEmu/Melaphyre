@@ -102,6 +102,10 @@ add_test(NAME "Sample games: ShaderShowcase"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/ShaderShowcase/ShaderShowcase.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("Sample games: ShaderShowcase" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
+add_test(NAME "Sample games: InstancingDemo"
+	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/InstancingDemo/InstancingDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
+	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("Sample games: InstancingDemo" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
 add_test(NAME "Sample games: GameplayDemo"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/GameplayDemo/GameplayDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")

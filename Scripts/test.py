@@ -50,6 +50,7 @@ SAMPLE_GAMES = [
     ("UIDemo", mpbuild.ROOT / "Projects" / "UIDemo" / "UIDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
     ("EffectsDemo", mpbuild.ROOT / "Projects" / "EffectsDemo" / "EffectsDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
     ("ShaderShowcase", mpbuild.ROOT / "Projects" / "ShaderShowcase" / "ShaderShowcase.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
+    ("InstancingDemo", mpbuild.ROOT / "Projects" / "InstancingDemo" / "InstancingDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
     ("GameplayDemo", mpbuild.ROOT / "Projects" / "GameplayDemo" / "GameplayDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
 ]
 

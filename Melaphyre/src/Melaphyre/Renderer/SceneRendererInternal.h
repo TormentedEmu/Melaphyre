@@ -25,6 +25,12 @@ namespace Melaphyre {
 	inline constexpr uint32_t MaxShadowData = 32;
 	// Pick readbacks in flight; requests beyond the free slots wait for a later frame.
 	inline constexpr uint32_t PickSlotCount = 8;
+	// Mesh instances and instance indices the instance buffers hold at first (they double as needed).
+	inline constexpr uint32_t InitialInstanceCapacity = 1024;
+	// The largest instance buffer: the storage buffer range every Vulkan device supports
+	// (maxStorageBufferRange >= 2^27 bytes, and NVRHI binds whole buffers). More instances or indices than
+	// fit fail the frame (2,097,152 instance records, 33,554,432 indices).
+	inline constexpr size_t MaxStorageBufferBytes = size_t(1) << 27;
 
 	// Size-dependent render targets with their framebuffers and binding sets, recreated on resize.
 	struct SceneRenderer::Targets

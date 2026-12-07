@@ -158,7 +158,10 @@ namespace Melaphyre {
 				local = glm::translate(glm::mat4(1.0f), pose.Translation) * glm::mat4_cast(pose.Rotation) * glm::scale(glm::mat4(1.0f), pose.Scale);
 			}
 			const glm::mat4 world = item.ParentWorld * local;
-			registry.get<WorldTransformComponent>(entity.GetHandle()).Matrix = world;
+			WorldTransformComponent& cached = registry.get<WorldTransformComponent>(entity.GetHandle());
+			cached.Matrix = world;
+			// Not from the local transform: the next UpdateWorldTransforms() must recompute it.
+			cached.Invalidate();
 			for (UUID child : registry.get<RelationshipComponent>(entity.GetHandle()).Children)
 				stack.push_back({ child, world });
 		}

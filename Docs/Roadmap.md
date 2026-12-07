@@ -17,6 +17,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 9. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
 | 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
 | 11. Gameplay | Input actions (maps, composites, dead zones, modifiers, rebinding saved for the player) · physics joints · audio buses and mixing · navigation (Recast/Detour) · GameplayDemo sample | ✅ on `feature/gameplay` (awaiting merge) |
+| 12. Instancing and LOD | Instanced drawing of repeated meshes in every pass (deterministic batching, per-instance data, the same image with instancing off) · render statistics in the editor, Lua and commands · the scene-side costs of many objects (world transform cache, cached hierarchy order) · LODGroup (levels by size on screen per view, LOD bias and maximum level in the project's Rendering settings and `Graphics`, ForceLOD, `_LOD<n>` model nodes, Inspector bar, LOD Levels shading, `lod.*` commands, Lua and C#) · InstancingDemo sample | ✅ on `feature/instancing` |
 
 ## Log
 
@@ -335,8 +336,68 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   hinge, a swinging chain of point joints, a pause menu whose sliders set the Music and Effects buses, and
   input actions with a rebindable Jump; its self-test runs in "Sample games" and CTest.
 
+- 2026-12-07 — Instancing, stage 1 (`feature/instancing`, `Docs/Design/Instancing.md`): every mesh draw of
+  every pass (shadows, depth, forward, transparent, selection outline, wireframe) is an instanced draw over
+  per-frame instance buffers (world matrix rows, pick ID, flags; an instance index list per pass and shadow
+  view). `InstanceBatcher` groups visible items that share a mesh, submesh, material (where the pass binds
+  it) and pipeline state, by generation keys with a stable radix sort; blended items share a draw only with
+  their back-to-front neighbours (and never across a particle batch). Surface shaders keep their contract
+  (`ObjectOrigin` per instance). `Graphics.instancing` turns batching off with the same image (pixel-exact
+  GPU tests); `SceneRendererStats` gains batches, instances and per-instance triangles, published for the
+  game (`Graphics.stats`, `view.getStats`, the Game view overlay). Profiling showed the scene walks cost
+  more than the draws: world transforms are now kept for unchanged entities, the hierarchy order is cached
+  and checked instead of looked up per child, the walks fetch EnTT storages once, the entity map is a flat
+  `dense_map`, and extraction remembers its last mesh and material. Release, 1920 × 1080, shadows on:
+  10,000 static cubes from 11.1 to 3.2 ms per frame (90 to 311 fps, 3.4×), 50,000 from 57.4 to 15.0 ms (17
+  to 67 fps, 3.8×); with instancing off the same build takes 8.4 and 35.4 ms.
+
+- 2026-12-07 — LOD, stage 2 (`feature/instancing`, `Docs/Design/Instancing.md` §5): the `LODGroup` component
+  (Unity's model: levels of renderer entities with screen-relative height thresholds, the culled range below
+  the last, `LocalReferencePoint` and `Size`, `ForceLOD`). Every view picks each group's level from its own
+  camera during extraction (deterministic: no time or hysteresis) and skips the other levels' renderers in
+  every pass, so shadows, picking and the outline follow the level drawn; levels of many groups batch as
+  instances. Quality settings `LODBias` and `MaximumLODLevel` join `Instancing` in `RenderSettings`, start
+  from the project's new `Rendering` settings section (Project Settings window, `project.setSettings`) and
+  change at run time through `Graphics.lodBias` / `Graphics.maximumLODLevel`; play mode's changes end with
+  it. glTF and FBX models whose nodes are named `<name>_LOD<n>` instantiate with LOD groups (bounds from the
+  meshes). Editor: an Inspector bar with the level the main camera shows and Recalculate Bounds, the Scene
+  view's "LOD Levels" shading, `lod.setup` / `lod.recalculateBounds` / `lod.state`; Lua `GetCurrentLOD`,
+  `RecalculateBounds`, statistics `lodGroups` / `lodHidden`; C# `LODGroup`.
+
+- 2026-12-07 — Instancing and LOD, stage 3 (`feature/instancing`): the `Projects/InstancingDemo` sample, made
+  with the editor's batch commands: a field of thousands of trees and rocks (prefabs of generated glTF models
+  with `_LOD0`–`_LOD2` nodes), a flying camera, the frame rate and `Graphics.stats` on screen, I to switch
+  instancing and B to cycle the LOD bias, a self-test in the "Sample games" suite and CTest, and a benchmark
+  scene. Review fixes: binding sets after a failed buffer growth, the storage buffer limit, more than eight
+  `_LOD<n>` nodes, hidden skinned renderers keeping their buffers.
+
+- 2026-12-07 — LOD review round (`feature/instancing`): nested groups (a `_LOD<n>` node inside another
+  group's level is listed as a nested group and culled while that level is hidden; a renderer two unrelated
+  groups list draws only while both show it); the selection's CPU cost cut (flat arrays rebuilt only when a
+  change touches them: the scene's new change log of created and destroyed entities, LOD-group and parent
+  versions, a group's `LevelsVersion`; selection during the hierarchy walk, stamped
+  marks, hidden renderers leaving the walk early); the demo's levels end at Unity's 1 % culled range.
+  Release, 1920 × 1080, the demo's field: 10,000 objects 7.95 ms with LOD and 7.84 ms without (12× fewer
+  triangles), 50,000 objects 31.9 against 38.8 ms; without instancing 12.7 / 13.4 and 40.6 / 54.1 ms
+  (Instancing.md §7). Also: the SV_InstanceID rule corrected, the instance-limit error logged once, docs.
+  Then entity creation and destruction stopped rebuilding the groups (a scene change log, components looked
+  up by handle): spawning one entity per frame next to 50,000 groups went from 71.8 to 47.5 ms (54.1 without
+  LOD).
+
 ## Known gaps
 
+- Instancing (`Docs/Design/Instancing.md` §9): culling and batching run on the CPU per instance (no GPU
+  culling or indirect draws); one instance record per submesh of a renderer; skinned renderers are never
+  batched (each has its own skinned vertex buffers); blended objects batch only with their neighbours in
+  back-to-front order.
+- Scene: creating or destroying any entity rebuilds the cached hierarchy order of the whole scene (2 ms at
+  40,000 entities, 15 ms at 200,000 per frame that spawns; `Docs/Design/Instancing.md` §7); an incremental
+  update would make spawning next to large scenes cheap.
+- LOD (`Docs/Design/Instancing.md` §5.6, §7, §9): levels switch without a cross-fade (no dithered
+  transition); no automatic generation of simplified levels at import (models bring their own `_LOD<n>`
+  meshes, no meshoptimizer); shadow maps use the level the camera's view selected; the selection runs on the
+  main thread and hidden levels are still entities in the walk (the demo's 10,000 objects: level with no LOD;
+  50,000: 18 % faster).
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
   such as wind or displacement, no custom lighting functions; toon shading is an Unlit surface reading
   `GetMainLight`, without shadows); two shading models (no subsurface, cloth or clear coat); no `#include` of

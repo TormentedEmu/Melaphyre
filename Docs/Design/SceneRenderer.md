@@ -414,7 +414,11 @@ avoids optional storage formats (`R8`, `R16F`, `R11G11B10F`) and `*WithoutFormat
 | 0 Frame | once per frame | `FrameConstants` (volatile CB), BRDF LUT, 4 static samplers |
 | 1 View (or pass) | per view, per pass | `ViewConstants` (volatile), lights, shadows, IBL, AO; post passes put their own inputs here |
 | 2 Material | per material | `MaterialConstants`, 5 textures, 5 samplers |
-| push constants | per draw / dispatch | `DrawConstants` (72 B) or pass parameters (≤ 128 B, nvrhi.h:81 **[V]**) |
+| push constants | per draw / dispatch | `DrawConstants` (16 B: the draw's first instance) or pass parameters (≤ 128 B, nvrhi.h:81 **[V]**) |
+
+Mesh draws are instanced ([Instancing.md](Instancing.md)): every layout of a pass that draws meshes (view,
+view-lite, shadow, overlay mesh) also holds the frame's instance buffers in space 1 at `t9`
+(`InstanceData`: world matrix rows, pick ID, flags) and `t10` (the instance index list).
 
 All layouts use `setRegisterSpaceAndDescriptorSet(space)`: NVRHI then places each layout at the
 descriptor set equal to its register space and fills holes with an empty set layout, independent of
@@ -464,6 +468,8 @@ nvrhi::BindingLayoutHandle CreateViewLayout(nvrhi::IDevice* device)
 		.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(6))     // EnvironmentSH (9 x float4)
 		.addItem(nvrhi::BindingLayoutItem::Texture_SRV(7))              // AmbientOcclusion
 		.addItem(nvrhi::BindingLayoutItem::Texture_SRV(8))              // RadianceEnvironment (skybox)
+		.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(9))     // g_Instances (InstanceData)
+		.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(10))    // g_InstanceIndices (per pass)
 		.addItem(nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Interop::DrawConstants)));
 	return device->createBindingLayout(desc);
 }
@@ -483,7 +489,8 @@ nvrhi::BindingLayoutHandle CreateMaterialLayout(nvrhi::IDevice* device)
 }
 ```
 
-Shadow pipelines use a space-1 layout that holds only `PushConstants(0, sizeof(Interop::ShadowDrawConstants))`.
+Shadow pipelines use a space-1 layout that holds the instance buffers (`StructuredBuffer_SRV(9)` and `(10)`,
+Docs/Design/Instancing.md §3) and `PushConstants(0, sizeof(Interop::ShadowDrawConstants))`.
 Post-processing, GTAO, IBL and overlay passes define their own space-1 layouts (inputs as `Texture_SRV`,
 outputs as render targets, parameters as push constants). Binding sets: Frame (one), View (per
 SceneRenderer; recreated through the cache when the AO texture, IBL textures or sizes change),
@@ -515,6 +522,8 @@ TextureCube<float4> g_PrefilteredEnvironment : register(t5, space1);
 StructuredBuffer<float4> g_EnvironmentSH : register(t6, space1);
 Texture2D<float> g_AmbientOcclusion : register(t7, space1);
 TextureCube<float4> g_RadianceEnvironment : register(t8, space1);
+StructuredBuffer<InstanceData> g_Instances : register(t9, space1);      // Include/MeshInstances.hlsli
+StructuredBuffer<uint> g_InstanceIndices : register(t10, space1);
 [[vk::push_constant]] ConstantBuffer<DrawConstants> g_Draw;
 
 ConstantBuffer<MaterialConstants> g_Material : register(b0, space2);
@@ -652,21 +661,34 @@ struct MaterialConstants
 };                               // 80
 MP_INTEROP_END
 
-// ShaderInterop/DrawConstants.h  (push constants)
-MP_INTEROP_CONSTANT(uint, DrawFlagMirrored, 1u << 0)
-MP_INTEROP_CONSTANT(uint, DrawFlagReceiveShadows, 1u << 1)
+// ShaderInterop/DrawConstants.h  (per-instance data and push constants; Instancing.md §3)
+MP_INTEROP_CONSTANT(uint, InstanceFlagMirrored, 1u << 0)
+MP_INTEROP_CONSTANT(uint, InstanceFlagReceiveShadows, 1u << 1)
 
 MP_INTEROP_BEGIN
+struct InstanceData              // structured buffer t9, space 1
+{
+	float4 WorldRow0;            // 0: affine world matrix rows (translation in w)
+	float4 WorldRow1;            // 16
+	float4 WorldRow2;            // 32
+	uint PickID;                 // 48: 0 = not pickable
+	uint Flags;                  // 52: InstanceFlag*, bits 8-15 LOD level + 1
+	uint Padding0;               // 56
+	uint Padding1;               // 60
+};                               // 64
 struct DrawConstants
 {
-	float4x4 World;              // 0
-	uint PickID;                 // 64: 0 = not pickable
-	uint DrawFlags;              // 68
-};                               // 72
+	uint FirstInstance;          // 0: into the instance index list (t10)
+	uint Padding0;               // 4
+	uint Padding1;               // 8
+	uint Padding2;               // 12
+};                               // 16
 struct ShadowDrawConstants
 {
-	float4x4 WorldShadowViewProjection; // 0
-};                                      // 64
+	float4x4 ShadowViewProjection; // 0
+	uint FirstInstance;            // 64
+	uint Padding0, Padding1, Padding2;
+};                                 // 80
 MP_INTEROP_END
 
 // ShaderInterop/LightData.h
@@ -711,8 +733,9 @@ static_assert(offsetof(Interop::ViewConstants, CascadeViewProjection) == 480);
 static_assert(offsetof(Interop::ViewConstants, ShadowMapParams) == 784);
 static_assert(sizeof(Interop::MaterialConstants) == 80);
 static_assert(offsetof(Interop::MaterialConstants, UVSetMask) == 60);
-static_assert(sizeof(Interop::DrawConstants) == 72 && sizeof(Interop::DrawConstants) <= nvrhi::c_MaxPushConstantSize);
-static_assert(sizeof(Interop::ShadowDrawConstants) == 64);
+static_assert(sizeof(Interop::InstanceData) == 64);
+static_assert(sizeof(Interop::DrawConstants) == 16 && sizeof(Interop::DrawConstants) <= nvrhi::c_MaxPushConstantSize);
+static_assert(sizeof(Interop::ShadowDrawConstants) == 80);
 static_assert(sizeof(Interop::LightData) == 64);
 static_assert(offsetof(Interop::LightData, TypeAndShadow) == 28);
 static_assert(sizeof(Interop::ShadowData) == 96);
@@ -873,10 +896,13 @@ Per SceneRenderer per frame:
    `Builtin/DefaultMaterial`. World AABB = transformed local AABB (Arvo's method), frustum-culled.
    `Mirrored = determinant(mat3(World)) < 0`.
 3. **Lists**: `Opaque` (Opaque + Mask) and `Transparent` (Blend).
-   - Prepass order: front to back by view depth of the bounds centre.
-   - Forward order: by `(PipelineKey, material, mesh)` (no overdraw after the prepass).
+   - Opaque items front to back by view depth of the bounds centre (a stable radix sort); the passes
+     batch them into instanced draws ([Instancing.md](Instancing.md) §4): the prepass by state and mesh
+     with batches front to back by their nearest instance, the forward pass by `(pipeline state,
+     material, mesh)` (no overdraw after the prepass).
    - Transparent order: back to front by view depth of the world-AABB centre, ties by entity order
-     (stable, deterministic). Known limitation: intersecting transparent objects (no OIT).
+     (stable, deterministic); only neighbours in that order share a draw. Known limitation:
+     intersecting transparent objects (no OIT).
 4. **Lights** (§12.2): directional lights always; point/spot culled by their range sphere. More than
    `MaxLights = 256` → keep the 256 highest scores (`luminance(Color × Intensity) / max(distance², 1)`),
    warn once.
@@ -915,7 +941,8 @@ Details:
 - **1 Shadows** (§12.4–12.8). Clear each used slice/face/the atlas to 0 with
   `clearDepthStencilTexture`. Opaque casters: `PositionOnly` layout, no pixel shader. Masked: `PositionUV`
   + material set + discard. Cull Back (None for double-sided; mirrored variants as in §3.4; point
-  faces mirrored). Push constant `WorldShadowViewProjection` per draw.
+  faces mirrored). Instanced per shadow view; push constants: the view's `ShadowViewProjection` and the
+  batch's first instance.
 - **2 Prepass**. Framebuffer `{PrepassNormal, EntityID (editor)} + SceneDepth`. Clears: depth 0,
   normal 0, ID 0. Outputs octahedral **view-space interpolated vertex normal** (not normal-mapped: less
   noise for GTAO; flipped for back faces of double-sided materials) and `PickID`.
@@ -1024,9 +1051,9 @@ Vertex shader: world position `mul(World, float4(p, 1))`; normal through the cof
 (handles non-uniform and negative scale without an inverse):
 
 ```hlsl
-float3x3 m = (float3x3)g_Draw.World;                             // rows r0, r1, r2
+float3x3 m = InstanceWorldLinear(instance);                       // rows r0, r1, r2
 float3x3 cofactor = float3x3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
-float mirror = (g_Draw.DrawFlags & DrawFlagMirrored) ? -1.0 : 1.0; // sign(det), decided on the CPU
+float mirror = InstanceMirror(instance);                           // sign(det), decided on the CPU
 float3 normalWorld = normalize(mul(cofactor, input.Normal) * mirror);   // = inverse-transpose direction
 float3 tangentWorld = normalize(mul(m, input.Tangent.xyz));
 float tangentSign = input.Tangent.w * mirror;                     // mirrored basis flips the bitangent

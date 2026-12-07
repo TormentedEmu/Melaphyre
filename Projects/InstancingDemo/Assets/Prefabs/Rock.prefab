@@ -1,0 +1,82 @@
+FileVersion: 2
+Prefab: Rock
+Entities:
+  - Entity: 4271232887736061469
+    EntityInfo:
+      Name: Rock
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [6570088107970510674, 15456567548364489708, 9272730561993191650]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    LODGroup:
+      Levels:
+        - ScreenRelativeHeight: 0.05
+          Renderers: [!entity 6570088107970510674]
+        - ScreenRelativeHeight: 0.02
+          Renderers: [!entity 15456567548364489708]
+        - ScreenRelativeHeight: 0.01
+          Renderers: [!entity 9272730561993191650]
+      LocalReferencePoint: [0.01918, 0.30055, 0.0035749972]
+      Size: 1.21941
+      ForceLOD: -1
+  - Entity: 6570088107970510674
+    EntityInfo:
+      Name: Rock_LOD0
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4271232887736061469
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 546848265132062291
+      Materials: [8620075656684737318]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 15456567548364489708
+    EntityInfo:
+      Name: Rock_LOD1
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4271232887736061469
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 9024547198968481957
+      Materials: [8620075656684737318]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9272730561993191650
+    EntityInfo:
+      Name: Rock_LOD2
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4271232887736061469
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 6917929151372566708
+      Materials: [8620075656684737318]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 4

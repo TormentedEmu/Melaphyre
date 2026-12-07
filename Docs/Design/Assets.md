@@ -908,6 +908,12 @@ struct ModelDescription
   stem, one entity per node with `Transform` (+ `MeshRenderer { Mesh, Materials (with
   MaterialRemaps applied), CastShadows: true, ReceiveShadows: true }`, `Camera`, `Light`), in node
   order. Instances are plain entities in 1.0 (no prefab link to the model; Known gap).
+- Level of detail (Unity's convention, glTF and FBX alike): an entity with two or more children named
+  `<name>_LOD<n>` (different `n`, `_lod` in any case) gets a `LODGroup` whose level `k` shows the
+  renderers under the `k`-th lowest `n`; the file's scene roots count as children of the root entity.
+  Default thresholds 0.5, 0.25, ... halving (the last 0.01), bounds from the meshes
+  (`Asset/LODGroupSetup.h`, Design/Instancing.md §5.4). Built at instantiation from the node names, so
+  the import cache and importer versions are unaffected.
 
 Coordinate conventions: glTF is right-handed, +Y up, metres, front of the asset faces +Z; cameras and
 spot/directional lights point down their local −Z; UV (0,0) is the top-left image corner; front faces

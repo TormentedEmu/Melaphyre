@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Melaphyre/Core/Result.h"
+#include "Melaphyre/Renderer/RenderSettings.h"
 #include "Melaphyre/Renderer/RendererContext.h"
 
 #include <functional>
@@ -10,6 +11,7 @@ namespace Melaphyre {
 	class DebugDrawList;
 	class GraphicsDevice;
 	class Scene;
+	struct SceneRendererStats;
 
 	// Adds lines for a scene from a module the renderer does not depend on (scripting's Debug.Draw*,
 	// physics' collider outlines). Engine::Initialize installs them.
@@ -33,6 +35,16 @@ namespace Melaphyre {
 		// Collider outlines for the editor overlay (SceneRendererOptions::ShowColliders).
 		static void SetColliderLineProvider(SceneLineProvider provider);
 		static const SceneLineProvider& GetColliderLineProvider();
+
+		// Quality settings of every SceneRenderer (instancing, LOD bias, the most detailed LOD level); they do
+		// not need graphics, so scripts of headless runs can set them. Values out of range are clamped; a NaN
+		// bias keeps the old one.
+		static const RenderSettings& GetRenderSettings();
+		static void SetRenderSettings(const RenderSettings& settings);
+		// The statistics of the last frame rendered for the player (SceneRendererSpecification::GameView:
+		// the runtime, the editor's Game view); zeros before the first. Lua's Graphics.stats reads them.
+		static const SceneRendererStats& GetGameStats();
+		static void SetGameStats(const SceneRendererStats& stats);
 		// Baked navmeshes and agent paths for the editor overlay (SceneRendererOptions::Navigation).
 		static void SetNavigationLineProvider(SceneLineProvider provider);
 		static const SceneLineProvider& GetNavigationLineProvider();

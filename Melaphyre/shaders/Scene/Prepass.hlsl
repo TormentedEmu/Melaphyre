@@ -1,8 +1,9 @@
 // Depth + normal (+ entity ID) prepass (Docs/Design/SceneRenderer.md §11, pass 2). Writes the
 // octahedral view-space vertex normal (not normal-mapped: less noise for GTAO; flipped for back faces)
-// and, with MP_WRITE_PICK_ID=1, the draw's pick ID. MP_ALPHA_MASK=1 evaluates the surface (the
+// and, with MP_WRITE_PICK_ID=1, the instance's pick ID. MP_ALPHA_MASK=1 evaluates the surface (the
 // material's, or a user surface shader's with MP_CUSTOM_SURFACE=1) and discards below the cutoff; those
-// draws read the full mesh vertex and the frame constants (Docs/Design/Materials.md §3).
+// draws read the full mesh vertex and the frame constants (Docs/Design/Materials.md §3). Draws are
+// instanced (Docs/Design/Instancing.md §3).
 
 #ifndef MP_ALPHA_MASK
 	#define MP_ALPHA_MASK 0
@@ -29,15 +30,16 @@
 typedef MeshVaryings VSOutput;
 
 // VertexLayout::Full.
-VSOutput MainVS(MeshVertexInput input)
+VSOutput MainVS(MeshVertexInput input, uint instanceID : SV_InstanceID)
 {
-	return TransformMeshVertex(input);
+	return TransformMeshVertex(input, instanceID);
 }
 #else
 struct VSOutput
 {
 	float4 Position : SV_Position;
 	[[vk::location(0)]] float3 ViewNormal : NORMAL;
+	[[vk::location(1)]] nointerpolation uint PickID : PICKID;
 };
 
 // VertexLayout::PositionNormal.
@@ -47,12 +49,14 @@ struct PrepassVertexInput
 	[[vk::location(1)]] float3 Normal : NORMAL;
 };
 
-VSOutput MainVS(PrepassVertexInput input)
+VSOutput MainVS(PrepassVertexInput input, uint instanceID : SV_InstanceID)
 {
+	const InstanceData instance = LoadInstance(DrawInstanceIndex(instanceID));
 	VSOutput output;
 	float3 worldPosition;
-	TransformPosition(input.Position, worldPosition, output.Position);
-	output.ViewNormal = mul((float3x3)g_View.View, TransformNormal(input.Normal));
+	TransformPosition(instance, input.Position, worldPosition, output.Position);
+	output.ViewNormal = mul((float3x3)g_View.View, TransformNormal(instance, input.Normal));
+	output.PickID = instance.PickID;
 	return output;
 }
 #endif
@@ -68,7 +72,8 @@ struct PSOutput
 PSOutput MainPS(VSOutput input, bool isFrontFace : SV_IsFrontFace)
 {
 #if MP_ALPHA_MASK
-	const SurfaceInput surfaceInput = MakeSurfaceInput(input, isFrontFace, MatrixOrigin(g_Draw.World));
+	const InstanceData instance = LoadInstance(input.InstanceIndex);
+	const SurfaceInput surfaceInput = MakeSurfaceInput(input, isFrontFace, InstanceOrigin(instance));
 	if (EvaluateSurface(surfaceInput).Alpha < g_Material.AlphaCutoff)
 		discard;
 	// The vertex normal, already flipped for back faces.
@@ -82,7 +87,11 @@ PSOutput MainPS(VSOutput input, bool isFrontFace : SV_IsFrontFace)
 	PSOutput output;
 	output.Normal = EncodeOctahedral(normal);
 #if MP_WRITE_PICK_ID
-	output.PickID = g_Draw.PickID;
+	#if MP_ALPHA_MASK
+	output.PickID = instance.PickID;
+	#else
+	output.PickID = input.PickID;
+	#endif
 #endif
 	return output;
 }

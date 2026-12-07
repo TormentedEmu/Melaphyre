@@ -1,0 +1,25 @@
+FileVersion: 1
+Handle: 5264048493568942023
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: None
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+SubAssets:
+  - {Key: Material0, Name: "Stone", Type: Material, Handle: 8620075656684737318}
+  - {Key: Mesh0, Name: "Rock LOD0", Type: StaticMesh, Handle: 546848265132062291}
+  - {Key: Mesh1, Name: "Rock LOD1", Type: StaticMesh, Handle: 9024547198968481957}
+  - {Key: Mesh2, Name: "Rock LOD2", Type: StaticMesh, Handle: 6917929151372566708}

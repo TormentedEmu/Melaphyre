@@ -21,6 +21,9 @@ Build and test as in the `build-and-test` skill.
 | `Renderer/Renderer.h`, `RendererContext.h` | process-wide init; shared layouts, samplers, defaults, shadow maps, `PipelineCache`, `IBLProcessor`, `RenderResourceCache` |
 | `Renderer/SceneRenderer.h` (+ `SceneRendererPasses/Post/Overlays.cpp`) | one per viewport: extraction, passes, picking, screenshots |
 | `Renderer/RenderScene.h`, `CascadedShadows.h`, `TextLayout.h`, `RenderCamera.h` | CPU parts (unit-tested without a GPU) |
+| `Renderer/InstanceBatching.h`, `RadixSort.h` | instanced draws: per-item `InstanceData`, the batches of every pass, the stable radix sort (`Docs/Design/Instancing.md`) |
+| `Renderer/RenderSettings.h` | process-wide quality settings (instancing, LOD bias, maximum LOD level; `Renderer::Get/SetRenderSettings`, the project's `Rendering` section applies them); `Renderer::GetGameStats()` (Renderer.h) has the game view's last statistics |
+| `Renderer/LODSelection.h`, `LODGroupRegistration.cpp`, `Asset/LODGroupSetup.h` | level of detail: the selection math, the `LODGroup` component's registration and methods, groups from `_LOD<n>` nodes and bounds from meshes (`Docs/Design/Instancing.md` §5) |
 | `Renderer/RenderResourceCache.h` | GPU meshes, textures, materials, environments, fonts by asset handle + version |
 | `Renderer/Renderer2D.h`, `ParticleRenderer.h` | sprites and canvases; particle instances, sorting and per-emitter draws (the `particles` skill) |
 | `Renderer/DebugDraw.h`, `DemoScene.h` | C++ debug lines; the demo scene of the runtime and editor |
@@ -156,6 +159,13 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
    `BlendPreset`, formats) and call `m_Context->GetPipelines().Get(key)`; null means "logged, skip".
 4. Record it in the right place of `SceneRenderer::RenderInternal` (buffer writes only in `UploadFrameData`,
    before the first render pass), wrap it in a `nvrhi::utils::ScopedMarker`, count draws in `m_Stats`.
+   A pass that draws meshes draws **batches** (`Docs/Design/Instancing.md`): its shaders include
+   `Include/MeshInstances.hlsli` (instances at `t9`/`t10` of its space-1 layout, which declares
+   `InstanceBufferSlot`/`InstanceIndexBufferSlot`), its batches are built in `PrepareInstances`
+   (`InstanceBatcher`, a `BatchPass` for what may share a draw), and each batch is one `drawIndexed` with
+   `InstanceCount` and the first instance in the push constants (`DrawInstances`, `DrawShadowInstances`,
+   `DrawOverlayInstances`, which also count `Batches`, `Instances` and `Triangles`). Vertex stages that
+   feed the depth-tested passes transform with `InstanceWorldPosition` (`precise`, bit-identical).
 5. Test it in `Melaphyre-Tests/src/Renderer/GpuSceneRendererTests.cpp` with region statistics
    (`SceneRendererTestUtils.h`: `RenderImage`, `Image::MeanLumaAround`, `Pixel()` projection), and add its
    permutations to the coverage test.
@@ -174,9 +184,42 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
    `SurfaceProgram` + `ShaderCompiler::GetSurfaceJobs()` entry (the `materials` skill). Editing an include
    recompiles every project's surface shaders once (the embedded sources' hash is their cache key).
 
+## Level of detail
+
+- `LODGroupComponent` lists levels (renderer entities or nested groups + `ScreenRelativeHeight`);
+  `RenderScene::Extract` calls `SelectLODs` with the view's camera and skips the renderers of the levels
+  not shown, so every pass (shadows included) and picking see the same level. New per-view geometry must
+  read the extracted draw items, never walk `MeshRendererComponent`s itself, or it will draw every level
+  at once.
+- `SelectLODs` works on flat arrays (`BuildLODCache`) rebuilt only when a change touches them
+  (`IsLODCacheCurrent`: `Scene::GetLODGroupVersion`, `GetParentVersion`, the change log
+  `GetStructureChange`) or a group's `LevelsVersion` changes: code that edits `Levels` in place calls
+  `MarkLevelsChanged()`. A cache of your own over scene entities can read the change log the same way;
+  look components up by handle rather than keeping pointers (a destroy moves components in storages).
+  `RenderScene::GetLODCacheBuilds()` lets tests check a cache is kept.
+- Extraction skips a hidden LOD renderer early unless its entity is stamped in `m_ExtractsMore`: a new
+  component type the walk reads must be stamped there too (AGENTS.md).
+- Selection is a pure function (`LODSelection::SelectLevel` / `ChooseLevel`): test it on the CPU at known
+  distances (`Renderer/LODTests.cpp`); `GetCurrentLOD` and `lod.state` use `EffectiveLevel` (enclosing
+  groups among the ancestors) with the main camera. `MaximumLODLevel` keeps culled groups culled;
+  `ForceLOD` past the last level culls.
+- Models: `ModelInstantiator` calls `LODGroupSetup::AddFromChildNames` for every instantiated entity
+  (glTF and FBX); a descendant with `_LOD<n>` children of its own is listed as a nested group. Synthetic
+  test models: `Melaphyre-Tests/Assets/Synthetic/{glTF,FBX}/lod_levels.*`, `glTF/nested_lod.gltf`
+  (`generate.py`).
+- Example: `Projects/InstancingDemo` (thousands of prefabs of `_LOD<n>` models, statistics on screen, a
+  self-test in the "Sample games" suite and a benchmark scene).
+- Look at it: the Scene view's "LOD Levels" shading (`view.setOptions {"shading": "lodLevels"}`,
+  `RenderDebugView::LODLevel`; the level travels in `InstanceData::Flags` bits 8-15), the Inspector bar,
+  `Graphics.stats.lodGroups` / `lodHidden`.
+
 ## Debug the scene renderer
 
-- `SceneRendererOptions::DebugView`: base colour, normals, AO, cascades, roughness, metallic.
+- `SceneRendererOptions::DebugView`: base colour, normals, AO, cascades, roughness, metallic, LOD level.
+- Instancing: `Renderer::SetRenderSettings({ .Instancing = false })` (Lua `Graphics.instancing = false`)
+  draws one instance per draw with the same shaders and the same image; compare `SceneRendererStats`
+  (`Batches`, `Instances`) or `view.getStats`. Opt-in timings: `Melaphyre-Tests --no-skip
+  --test-case="Instancing benchmark*"` in Release.
 - `MP_RENDER_TEST_OUTPUT=<dir>` makes the scene renderer GPU tests write their images as PNG files.
 - Typical validation messages and their causes are in AGENTS.md "Known gotchas" (push-constant slots,
   read-only depth, unconsumed vertex attributes, demote-to-helper).

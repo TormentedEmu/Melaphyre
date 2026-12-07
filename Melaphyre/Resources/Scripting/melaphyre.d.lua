@@ -926,6 +926,7 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight|nil
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess|nil
 ---@overload fun(self: Entity, name: "SpriteRenderer"): SpriteRenderer|nil
+---@overload fun(self: Entity, name: "LODGroup"): LODGroup|nil
 ---@overload fun(self: Entity, name: "Rigidbody"): Rigidbody|nil
 ---@overload fun(self: Entity, name: "BoxCollider"): BoxCollider|nil
 ---@overload fun(self: Entity, name: "SphereCollider"): SphereCollider|nil
@@ -973,6 +974,7 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess
 ---@overload fun(self: Entity, name: "SpriteRenderer"): SpriteRenderer
+---@overload fun(self: Entity, name: "LODGroup"): LODGroup
 ---@overload fun(self: Entity, name: "Rigidbody"): Rigidbody
 ---@overload fun(self: Entity, name: "BoxCollider"): BoxCollider
 ---@overload fun(self: Entity, name: "SphereCollider"): SphereCollider
@@ -1302,6 +1304,22 @@ local PostProcess = {}
 ---@field sortingLayer integer Lower layers draw first. Range [-32768, 32767].
 ---@field orderInLayer integer Within a layer, lower orders draw first. Range [-32768, 32767].
 local SpriteRenderer = {}
+
+---Shows one level of detail of an object at a time, chosen by its size on screen.
+---@class LODGroup : Component
+---@field levels { ScreenRelativeHeight: number, Renderers: (Entity|nil)[] }[] The most detailed level first: each shows its renderers while the object's height on screen is at least its ScreenRelativeHeight.
+---@field localReferencePoint Vec3 The object's centre in the entity's space (RecalculateBounds sets it).
+---@field size number The object's largest extent in the entity's space (RecalculateBounds sets it). Range [0.0001, 1000000].
+---@field forceLOD integer -1: chosen by size on screen; else always this level (past the last: none). Range [-1, 8].
+local LODGroup = {}
+
+---The level the main camera shows now (-1: none, the group is culled, an enclosing group hides it, or there is no main camera).
+---@return integer
+function LODGroup:GetCurrentLOD() end
+
+---Sets Size and LocalReferencePoint from the bounds of every level's meshes; false when no renderer has a mesh.
+---@return boolean
+function LODGroup:RecalculateBounds() end
 
 ---Simulates the entity as a dynamic or kinematic body.
 ---@class Rigidbody : Component
@@ -2302,6 +2320,28 @@ function Prefs.Save() end
 ---@field cursorVisible boolean Whether the mouse cursor is shown over the view (Unity's Cursor.visible).
 ---@field cursorLockMode "None"|"Locked"|"Confined" None: the cursor moves freely; Locked: it stays at the centre and Input.mouseDelta keeps reporting movement (mouse look); Confined: it cannot leave the view.
 Screen = {}
+
+---Rendering quality settings of every view (like Unity's QualitySettings) and the statistics of the game's last frame. The settings start from the project's Rendering settings and are not reset when the scene changes.
+---@class GraphicsNamespace
+---@field instancing boolean Draws objects that share a mesh, a material and pipeline state together (instanced draws; the default). Off draws every object separately: the same image, for comparing frame times.
+---@field lodBias number Multiplies every LOD group's size on screen before its level is chosen: above 1 keeps detailed levels longer, below 1 switches to coarser ones sooner (0.01 to 100, default 1).
+---@field maximumLODLevel integer The most detailed LOD level drawn: 0 draws every level, 1 never draws LOD 0, and so on (0 to 7; a group with fewer levels uses its last).
+---@field stats GraphicsStats The statistics of the last frame drawn for the game (the window, or the editor's Game view), as a new table; zeros before the first frame and without graphics. (read-only)
+Graphics = {}
+
+---What one frame drew (Graphics.stats).
+---@class GraphicsStats
+---@field drawCalls integer Draw calls outside the shadow maps: meshes, sprites, canvases, particles and overlays.
+---@field shadowDrawCalls integer Draw calls of the shadow maps.
+---@field batches integer Mesh draw calls of every pass (each draws one or more instances).
+---@field instances integer Mesh instances those draws drew: the mesh draw calls the frame would take without instancing.
+---@field triangles integer Triangles of every mesh instance in every pass.
+---@field renderables integer Submeshes of the active mesh renderers that LOD groups did not hide.
+---@field visible integer Of those, the ones inside the camera's view.
+---@field lodGroups integer Active LOD groups.
+---@field lodHidden integer Renderers the LOD groups hid (other levels, culled groups).
+---@field instancing boolean Whether the frame was drawn with instancing.
+local GraphicsStats = {}
 
 ---The running scene's game UI: keyboard and gamepad focus, the element under the pointer, event listeners and the standard elements. Elements also send their events to their own behaviours as methods: OnClick(), OnValueChanged(value), OnSelect(), OnDeselect(), OnSubmit(), OnCancel() (also sent to the ancestors), OnPointerEnter(), OnPointerExit(), OnPointerDown(), OnPointerUp().
 ---@class UINamespace

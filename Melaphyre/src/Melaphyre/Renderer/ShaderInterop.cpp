@@ -55,9 +55,11 @@ namespace Melaphyre::Interop {
 	static_assert(offsetof(MaterialConstants, UVTransformRow0) == 48 && offsetof(MaterialConstants, UVSetMask) == 60);
 	static_assert(offsetof(MaterialConstants, UVTransformRow1) == 64 && offsetof(MaterialConstants, MaterialFlags) == 76);
 
-	static_assert(sizeof(DrawConstants) == 72 && sizeof(DrawConstants) <= nvrhi::c_MaxPushConstantSize && IsGpuCopyable<DrawConstants>);
-	static_assert(offsetof(DrawConstants, PickID) == 64 && offsetof(DrawConstants, DrawFlags) == 68);
-	static_assert(sizeof(ShadowDrawConstants) == 128 && offsetof(ShadowDrawConstants, World) == 64);
+	static_assert(sizeof(InstanceData) == 64 && IsGpuCopyable<InstanceData>);
+	static_assert(offsetof(InstanceData, WorldRow1) == 16 && offsetof(InstanceData, WorldRow2) == 32);
+	static_assert(offsetof(InstanceData, PickID) == 48 && offsetof(InstanceData, Flags) == 52);
+	static_assert(sizeof(DrawConstants) == 16 && sizeof(DrawConstants) <= nvrhi::c_MaxPushConstantSize && IsGpuCopyable<DrawConstants>);
+	static_assert(sizeof(ShadowDrawConstants) == 80 && offsetof(ShadowDrawConstants, FirstInstance) == 64);
 
 	static_assert(sizeof(LightData) == 64 && IsGpuCopyable<LightData>);
 	static_assert(offsetof(LightData, Range) == 12 && offsetof(LightData, Color) == 16 && offsetof(LightData, TypeAndShadow) == 28);
@@ -77,7 +79,7 @@ namespace Melaphyre::Interop {
 	static_assert(sizeof(AOFilterConstants) == 48 && offsetof(AOFilterConstants, Flags) == 32);
 	static_assert(sizeof(IBLConstants) == 32);
 	static_assert(sizeof(GridConstants) == 32);
-	static_assert(sizeof(OverlayDrawConstants) == 80);
+	static_assert(sizeof(OverlayDrawConstants) == 32 && offsetof(OverlayDrawConstants, FirstInstance) == 16);
 	static_assert(sizeof(OutlineConstants) == 48);
 	static_assert(sizeof(LineDrawConstants) == 16);
 	static_assert(sizeof(TextDrawConstants) == 80 && offsetof(TextDrawConstants, FirstGlyph) == 68);

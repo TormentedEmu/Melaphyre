@@ -41,6 +41,11 @@ namespace Melaphyre {
 	// [[vk::push_constant]] blocks ignore the slot.
 	inline constexpr uint32_t PushConstantSlotWithCB = 1;
 
+	// The instance buffers of mesh draws (space 1, Include/MeshInstances.hlsli): every layout of a pass that
+	// draws meshes (view, view-lite, shadow, the editor's mesh overlays) declares them at these slots.
+	inline constexpr uint32_t InstanceBufferSlot = 9;
+	inline constexpr uint32_t InstanceIndexBufferSlot = 10;
+
 	// Shared state of every SceneRenderer: binding layouts, samplers, default textures, the BRDF lookup
 	// table, the shadow maps (rendered by each SceneRenderer before it reads them; command lists execute
 	// in order on one queue), pipelines, the mip generator, the IBL processor and the GPU asset cache.

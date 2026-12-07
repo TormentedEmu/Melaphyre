@@ -43,6 +43,7 @@ namespace Melaphyre {
 				case SceneShading::Roughness: return RenderDebugView::Roughness;
 				case SceneShading::Metallic: return RenderDebugView::Metallic;
 				case SceneShading::Cascades: return RenderDebugView::Cascades;
+				case SceneShading::LODLevels: return RenderDebugView::LODLevel;
 				case SceneShading::Lit:
 				case SceneShading::LitWireframe: return RenderDebugView::None;
 			}
@@ -109,6 +110,8 @@ namespace Melaphyre {
 			SceneRendererSpecification specification;
 			// Editor views keep the entity-ID target: the Game view is pickable too (view.pick).
 			specification.EditorView = true;
+			// The Game view's statistics are the game's (Lua's Graphics.stats).
+			specification.GameView = &renderer == &m_GameView;
 			specification.DebugName = name;
 			renderer = CreateScope<SceneRenderer>(specification);
 		}
@@ -525,6 +528,18 @@ namespace Melaphyre {
 		if (picked && !m_Editor.GetActiveScene().GetEntityByUUID(*picked))
 			picked.reset();
 		return picked;
+	}
+
+	Result<SceneRendererStats> EditorViewportService::RenderStats(ViewportKind view)
+	{
+		SceneRenderer* renderer = view == ViewportKind::Scene ? EnsureRenderer(m_SceneView, "Editor Scene View") : EnsureRenderer(m_GameView, "Editor Game View");
+		if (!renderer)
+			return Error("the scene renderer is not available (no GPU device)");
+		const glm::uvec2 size = GetViewSize(view);
+		const bool rendered = view == ViewportKind::Scene ? RenderScene(*renderer, size, true, m_LastFrame) : RenderGame(*renderer, size, m_LastFrame);
+		if (!rendered && view == ViewportKind::Game)
+			return Error("the scene has no active primary camera");
+		return renderer->GetStats();
 	}
 
 	glm::uvec2 EditorViewportService::GetViewSize(ViewportKind view) const

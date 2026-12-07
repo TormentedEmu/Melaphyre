@@ -1,7 +1,10 @@
 #pragma once
 
+#include "Asset/AssetTestUtils.h"
+#include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Renderer/RenderSettings.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -56,5 +59,42 @@ namespace Melaphyre::Tests {
 	AssetHandle CreateTexture(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba);
 	// A rotation whose forward (-Z) points along `direction`.
 	glm::quat LookRotation(const glm::vec3& direction);
+
+	// A project with surface shaders whose asset manager is active while the test runs (GPU tests check
+	// HasShaderCompiler() first).
+	class SurfaceShaderProject
+	{
+	public:
+		SurfaceShaderProject();
+		~SurfaceShaderProject();
+
+		SurfaceShaderProject(const SurfaceShaderProject&) = delete;
+		SurfaceShaderProject& operator=(const SurfaceShaderProject&) = delete;
+
+		// Writes and registers a shader file; returns its handle.
+		AssetHandle AddShader(std::string_view path, std::string_view source);
+		// Rewrites a shader file and lets the asset manager notice (hot reload).
+		void Rewrite(std::string_view path, std::string_view source);
+		EditorAssetManager& GetManager() { return *m_Manager; }
+	private:
+		TestProject m_Project;
+		Ref<EditorAssetManager> m_Manager;
+	};
+
+	// Restores the process-wide render settings (Renderer::SetRenderSettings) when it goes out of scope.
+	class ScopedRenderSettings
+	{
+	public:
+		ScopedRenderSettings();
+		~ScopedRenderSettings();
+
+		ScopedRenderSettings(const ScopedRenderSettings&) = delete;
+		ScopedRenderSettings& operator=(const ScopedRenderSettings&) = delete;
+
+		void SetInstancing(bool instancing);
+		void Set(const RenderSettings& settings);
+	private:
+		RenderSettings m_Saved;
+	};
 
 }

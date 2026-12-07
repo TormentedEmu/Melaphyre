@@ -137,11 +137,15 @@ MP_INTEROP_BEGIN
 		float Opacity;       // 28
 	}; // 32
 
+	// Mesh overlays draw instances like the scene passes (InstanceData through the instance index list).
 	struct OverlayDrawConstants
 	{
-		float4x4 World;  // 0
-		float4 Color;    // 64: selection mask value in x (SelectionMask), sRGB colour (Wireframe)
-	}; // 80
+		float4 Color;       // 0: selection mask value in x (SelectionMask), sRGB colour (Wireframe)
+		uint FirstInstance; // 16
+		uint Padding0;      // 20
+		uint Padding1;      // 24
+		uint Padding2;      // 28
+	}; // 32
 
 	struct OutlineConstants
 	{

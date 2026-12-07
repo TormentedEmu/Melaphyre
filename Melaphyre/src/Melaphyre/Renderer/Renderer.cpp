@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
+#include "Melaphyre/Renderer/SceneRenderer.h"
 
 namespace Melaphyre {
 
@@ -11,6 +12,8 @@ namespace Melaphyre {
 		Scope<RendererContext> s_Context;
 		SceneLineProvider s_ScriptLines;
 		SceneLineProvider s_ColliderLines;
+		RenderSettings s_RenderSettings;
+		SceneRendererStats s_GameStats;
 		SceneLineProvider s_NavigationLines;
 
 	}
@@ -71,6 +74,29 @@ namespace Melaphyre {
 	const SceneLineProvider& Renderer::GetColliderLineProvider()
 	{
 		return s_ColliderLines;
+	}
+
+	const RenderSettings& Renderer::GetRenderSettings()
+	{
+		return s_RenderSettings;
+	}
+
+	void Renderer::SetRenderSettings(const RenderSettings& settings)
+	{
+		s_RenderSettings.Instancing = settings.Instancing;
+		if (!std::isnan(settings.LODBias))
+			s_RenderSettings.LODBias = std::min(std::max(settings.LODBias, RenderSettings::MinLODBias), RenderSettings::MaxLODBias);
+		s_RenderSettings.MaximumLODLevel = std::min(settings.MaximumLODLevel, RenderSettings::MaxLODLevels - 1);
+	}
+
+	const SceneRendererStats& Renderer::GetGameStats()
+	{
+		return s_GameStats;
+	}
+
+	void Renderer::SetGameStats(const SceneRendererStats& stats)
+	{
+		s_GameStats = stats;
 	}
 
 	void Renderer::SetNavigationLineProvider(SceneLineProvider provider)

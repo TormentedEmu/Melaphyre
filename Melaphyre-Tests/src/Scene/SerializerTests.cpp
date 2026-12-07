@@ -197,6 +197,18 @@ namespace {
 		particles.RenderMode = ParticleRenderMode::StretchedBillboard;
 		particles.BlendMode = ParticleBlendMode::Additive;
 		particles.Texture = UUID(6100);
+
+		// A LOD group whose levels reference two child renderers (and one entity outside the scene).
+		Entity tree = scene->CreateEntity("Tree");
+		Entity treeNear = scene->CreateEntity("Tree_LOD0", tree);
+		treeNear.AddComponent<MeshRendererComponent>().Mesh = UUID(4400);
+		Entity treeFar = scene->CreateEntity("Tree_LOD1", tree);
+		treeFar.AddComponent<MeshRendererComponent>().Mesh = UUID(4401);
+		LODGroupComponent& lod = tree.AddComponent<LODGroupComponent>();
+		lod.Levels = { { 0.6f, { treeNear.GetUUID() } }, { 0.05f, { treeFar.GetUUID(), UUID(77) } } };
+		lod.LocalReferencePoint = glm::vec3(0.0f, 1.5f, 0.0f);
+		lod.Size = 3.25f;
+		lod.ForceLOD = 1;
 		return scene;
 	}
 
@@ -541,6 +553,9 @@ TEST_SUITE("Project")
 		settings.Scripting.InstructionBudget = 0;
 		settings.Scripting.DefinitionBudget = 123'456;
 		settings.Tags.push_back("Block");
+		settings.Rendering.Instancing = false;
+		settings.Rendering.LODBias = 0.75f;
+		settings.Rendering.MaximumLODLevel = 2;
 
 		const std::string text = ProjectSerializer::Serialize(settings);
 		std::vector<std::string> warnings;
@@ -571,6 +586,9 @@ TEST_SUITE("Project")
 		CHECK(loaded->Scripting.InstructionBudget == 0);
 		CHECK(loaded->Scripting.DefinitionBudget == 123'456);
 		CHECK(std::find(loaded->Tags.begin(), loaded->Tags.end(), "Block") != loaded->Tags.end());
+		CHECK_FALSE(loaded->Rendering.Instancing);
+		CHECK(loaded->Rendering.LODBias == 0.75f);
+		CHECK(loaded->Rendering.MaximumLODLevel == 2);
 		CHECK(ProjectSerializer::Serialize(*loaded) == text);
 	}
 
@@ -587,6 +605,9 @@ TEST_SUITE("Project")
 		CHECK(loaded->Scripting.MemoryLimitMB == defaults.MemoryLimitMB);
 		CHECK(loaded->Scripting.InstructionBudget == defaults.InstructionBudget);
 		CHECK(loaded->Scripting.DefinitionBudget == defaults.DefinitionBudget);
+		CHECK(loaded->Rendering.Instancing);
+		CHECK(loaded->Rendering.LODBias == 1.0f);
+		CHECK(loaded->Rendering.MaximumLODLevel == 0);
 
 		// A version that YAML reads as a number stays the text written.
 		Result<ProjectSettings> numeric = ProjectSerializer::Deserialize("Project: { Name: x, Version: 1.10 }");
@@ -610,6 +631,12 @@ TEST_SUITE("Project")
 			CHECK(ProjectSerializer::Deserialize(fmt::format("Project: {{ Name: x }}\nNetwork: {}", network)).IsError());
 		}
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nNetwork: { Port: 0, BindAddress: 192.168.0.10, TickRate: 240, SendRate: 240 }").IsOk());
+		for (const char* rendering : { "{ LODBias: 0 }", "{ LODBias: 101 }", "{ LODBias: .nan }", "{ LODBias: many }", "{ MaximumLODLevel: 8 }", "{ MaximumLODLevel: -1 }", "{ Instancing: maybe }" })
+		{
+			INFO(rendering);
+			CHECK(ProjectSerializer::Deserialize(fmt::format("Project: {{ Name: x }}\nRendering: {}", rendering)).IsError());
+		}
+		CHECK(ProjectSerializer::Deserialize("Project: { Name: x }\nRendering: { Instancing: false, LODBias: 100, MaximumLODLevel: 7 }").IsOk());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, AssetDirectory: /abs }").IsError());
 		CHECK(ProjectSerializer::Deserialize("FileVersion: 7\nProject: { Name: x }").IsError());
 		CHECK(ProjectSerializer::Deserialize("Project: { Name: x, Version: '' }").IsError());

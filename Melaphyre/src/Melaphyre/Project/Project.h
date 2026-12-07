@@ -94,6 +94,22 @@ namespace Melaphyre {
 		static bool IsIPv4Address(std::string_view text);
 	};
 
+	// Rendering quality (Docs/Design/Instancing.md §6): the renderer's RenderSettings when the project opens
+	// (and again when the editor leaves Play); scripts change them at run time (Lua's Graphics namespace).
+	struct RenderingSettings
+	{
+		static constexpr float MinLODBias = 0.01f;
+		static constexpr float MaxLODBias = 100.0f;
+		static constexpr uint32_t MaxLODLevel = 7;
+
+		bool Instancing = true;       // instanced drawing of repeated meshes (off: one draw per object)
+		float LODBias = 1.0f;         // multiplies LOD groups' sizes on screen (MinLODBias to MaxLODBias)
+		uint32_t MaximumLODLevel = 0; // the most detailed LOD level drawn (0 to MaxLODLevel)
+
+		// Fails with a message naming the first setting out of range.
+		Result<void> Validate() const;
+	};
+
 	// The settings stored in a project's .mproj file (Docs/Architecture.md §4.13).
 	struct ProjectSettings
 	{
@@ -116,6 +132,7 @@ namespace Melaphyre {
 		InputActionSettings Input = InputActionSettings::MakeDefault();
 		// The mixer's buses (Docs/Design/AudioMixer.md): a project without an Audio section gets the defaults.
 		AudioMixerSettings Audio = AudioMixerSettings::MakeDefault();
+		RenderingSettings Rendering;
 		std::vector<std::string> Tags = { "Untagged", "MainCamera", "Player", "EditorOnly", "Respawn", "Finish", "GameController" };
 	};
 

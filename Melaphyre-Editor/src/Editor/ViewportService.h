@@ -14,6 +14,8 @@
 
 namespace Melaphyre {
 
+	struct SceneRendererStats;
+
 	enum class ViewportKind
 	{
 		Game = 0, // the active scene's primary camera (edit mode too)
@@ -57,7 +59,8 @@ namespace Melaphyre {
 		AmbientOcclusion,
 		Roughness,
 		Metallic,
-		Cascades      // shadow cascade colours
+		Cascades,     // shadow cascade colours
+		LODLevels     // the LOD level each object shows (LODGroup), grey outside LOD groups
 	};
 
 	std::string_view SceneShadingName(SceneShading shading);
@@ -139,6 +142,9 @@ namespace Melaphyre {
 
 		// The entity drawn at a pixel of a view at its current size (top-left origin); nullopt for none.
 		virtual Result<std::optional<UUID>> Pick(ViewportKind view, const glm::vec2& pixel) = 0;
+		// Renders a view now at its current size and returns that frame's statistics (draw calls, instanced
+		// batches, triangles; Docs/Design/Instancing.md §6).
+		virtual Result<SceneRendererStats> RenderStats(ViewportKind view) = 0;
 		// The size the view renders at now.
 		virtual glm::uvec2 GetViewSize(ViewportKind view) const = 0;
 	};

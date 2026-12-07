@@ -1,0 +1,82 @@
+FileVersion: 2
+Prefab: Tree
+Entities:
+  - Entity: 12554775581452652904
+    EntityInfo:
+      Name: Tree
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [13512268479866193557, 10964598477101732738, 6869852920695646260]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    LODGroup:
+      Levels:
+        - ScreenRelativeHeight: 0.12
+          Renderers: [!entity 13512268479866193557]
+        - ScreenRelativeHeight: 0.04
+          Renderers: [!entity 10964598477101732738]
+        - ScreenRelativeHeight: 0.01
+          Renderers: [!entity 6869852920695646260]
+      LocalReferencePoint: [0, 1.641455, 0.0019850135]
+      Size: 3.28291
+      ForceLOD: -1
+  - Entity: 13512268479866193557
+    EntityInfo:
+      Name: Tree_LOD0
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12554775581452652904
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 4315463153997338031
+      Materials: [5817973421048118849, 1691098856776050760]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 10964598477101732738
+    EntityInfo:
+      Name: Tree_LOD1
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12554775581452652904
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 3988137253981461097
+      Materials: [5817973421048118849, 1691098856776050760]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 6869852920695646260
+    EntityInfo:
+      Name: Tree_LOD2
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12554775581452652904
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 2668645298696884496
+      Materials: [5817973421048118849, 1691098856776050760]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 4

@@ -63,6 +63,19 @@ namespace Melaphyre {
 	{
 		glm::mat4 Matrix = glm::mat4(1.0f);
 		bool ActiveInHierarchy = true;
+
+		// Code that writes Matrix itself (the edit-mode animation preview) calls this, so the next
+		// UpdateWorldTransforms() recomputes it from the local transform again.
+		void Invalidate() { m_Composed = false; }
+	private:
+		friend class Scene;
+		// What Matrix was composed from: UpdateWorldTransforms() keeps the matrices of entities whose local
+		// transform and parent are the ones of the last update, under parents whose matrices it kept too.
+		glm::vec3 m_Translation = glm::vec3(0.0f);
+		glm::quat m_Rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+		glm::vec3 m_Scale = glm::vec3(1.0f);
+		UUID m_Parent = 0;
+		bool m_Composed = false;
 	};
 
 	// --- Rendering ------------------------------------------------------------------------------
@@ -132,6 +145,42 @@ namespace Melaphyre {
 		std::vector<UUID> Bones;            // the entity of each skeleton joint (0 or missing: bind pose)
 		bool CastShadows = true;
 		bool ReceiveShadows = true;
+	};
+
+	// One level of a LOD group (Docs/Design/Instancing.md §5): the renderers it shows, and the group's
+	// screen-relative height below which the next level takes over.
+	struct LODLevel
+	{
+		float ScreenRelativeHeight = 0.5f; // 0 to 1: the group's height on screen over the view's height
+		// Entities whose MeshRenderer or SkinnedMeshRenderer this level shows, and nested LOD groups, which are
+		// culled while this level is hidden.
+		std::vector<UUID> Renderers;
+	};
+
+	// A process-wide counter for LODGroupComponent::LevelsVersion (never 0).
+	uint64_t NextLODLevelsVersion();
+
+	// Shows one level of detail of an object at a time, chosen per view by its size on screen (Unity's
+	// LODGroup): level i while the group's screen-relative height (times Graphics.lodBias) is at least
+	// Levels[i].ScreenRelativeHeight, nothing below the last level's (culled). Renderers no level lists are
+	// not affected. Shadows use the level the view shows.
+	struct LODGroupComponent
+	{
+		static constexpr uint32_t MaxLevels = 8;
+
+		// The most detailed first.
+		std::vector<LODLevel> Levels;
+		// The object's centre and largest extent in the entity's space (RecalculateBounds sets them).
+		glm::vec3 LocalReferencePoint = glm::vec3(0.0f);
+		float Size = 1.0f;
+		// -1: chosen by size on screen; else always this level (past the last: none).
+		int32_t ForceLOD = -1;
+		// Changes with Levels (not serialized): the renderer keeps the groups' renderer lists flattened and
+		// rebuilds them when it changes. The Levels setter of scripts, commands and files sets it; C++ code that
+		// edits Levels in place calls MarkLevelsChanged().
+		uint64_t LevelsVersion = NextLODLevelsVersion();
+
+		void MarkLevelsChanged() { LevelsVersion = NextLODLevelsVersion(); }
 	};
 
 	// --- Animation ------------------------------------------------------------------------------

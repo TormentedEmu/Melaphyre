@@ -1,9 +1,12 @@
 #include "Renderer/SceneRendererTestUtils.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/Importers/AssetImporter.h"
 #include "Melaphyre/Asset/Texture2D.h"
 #include "Melaphyre/Core/Buffer.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Renderer/Renderer.h"
+#include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 
 #include <doctest/doctest.h>
 
@@ -204,6 +207,59 @@ namespace Melaphyre::Tests {
 		post.FXAAEnabled = false;
 		post.Exposure = 0.0f;
 		return post;
+	}
+
+	SurfaceShaderProject::SurfaceShaderProject()
+	{
+		if (!AssetImporterRegistry::FindByName("SurfaceShader"))
+			AssetImporterRegistry::Register(CreateScope<SurfaceShaderImporter>());
+		m_Manager = m_Project.CreateManager();
+		AssetManager::SetActive(m_Manager);
+	}
+
+	SurfaceShaderProject::~SurfaceShaderProject()
+	{
+		AssetManager::SetActive(nullptr);
+	}
+
+	AssetHandle SurfaceShaderProject::AddShader(std::string_view path, std::string_view source)
+	{
+		m_Project.WriteText(path, source);
+		// Scanning registers the file and gives the watcher its first view of it (hot reload).
+		m_Manager->Scan();
+		Result<AssetHandle> handle = m_Manager->ResolveReference(path);
+		REQUIRE(handle.IsOk());
+		return *handle;
+	}
+
+	void SurfaceShaderProject::Rewrite(std::string_view path, std::string_view source)
+	{
+		m_Project.WriteText(path, source);
+		m_Manager->PollFileChanges();
+		m_Manager->PollFileChanges();
+		m_Manager->Update();
+	}
+
+	ScopedRenderSettings::ScopedRenderSettings()
+		: m_Saved(Renderer::GetRenderSettings())
+	{
+	}
+
+	ScopedRenderSettings::~ScopedRenderSettings()
+	{
+		Renderer::SetRenderSettings(m_Saved);
+	}
+
+	void ScopedRenderSettings::SetInstancing(bool instancing)
+	{
+		RenderSettings settings = Renderer::GetRenderSettings();
+		settings.Instancing = instancing;
+		Renderer::SetRenderSettings(settings);
+	}
+
+	void ScopedRenderSettings::Set(const RenderSettings& settings)
+	{
+		Renderer::SetRenderSettings(settings);
 	}
 
 }

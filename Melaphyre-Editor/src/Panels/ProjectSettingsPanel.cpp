@@ -31,7 +31,7 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Tags and Layers", "Scenes" };
+		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Tags and Layers", "Scenes" };
 
 		constexpr const char* ActionTypes[] = { "Button", "Value", "Vector2" };
 
@@ -218,7 +218,8 @@ namespace Melaphyre {
 			case 3: DrawNetwork(settings); break;
 			case 4: DrawInput(settings); break;
 			case 5: DrawAudio(settings); break;
-			case 6: DrawTagsAndLayers(settings); break;
+			case 6: DrawRendering(settings); break;
+			case 7: DrawTagsAndLayers(settings); break;
 			default: DrawScenes(settings); break;
 		}
 		ImGui::EndDisabled();
@@ -915,6 +916,29 @@ namespace Melaphyre {
 		}
 		if (changed)
 			Patch(Json{ { "Audio", Json{ { "Buses", buses } } } });
+	}
+
+	void ProjectSettingsPanel::DrawRendering(const Json& settings)
+	{
+		const Json rendering = settings.value("Rendering", Json::object());
+		ImGui::TextDisabled("Quality settings every view starts from; scripts change them at run time (Graphics.*).");
+		if (!Widgets::BeginProperties("rendering"))
+			return;
+		bool instancing = rendering.value("Instancing", true);
+		Widgets::PropertyLabel("Instancing", "Draw objects that share a mesh, a material and pipeline state together (off: one draw per object, the same image)");
+		if (ImGui::Checkbox("##instancing", &instancing))
+			Patch(Json{ { "Rendering", Json{ { "Instancing", instancing } } } });
+		float bias = static_cast<float>(JsonUtils::GetNumber(rendering, "LODBias").value_or(1.0));
+		Widgets::PropertyLabel("LOD Bias", "Multiplies LOD groups' sizes on screen: above 1 keeps detailed levels longer, below 1 switches to coarser ones sooner");
+		if (ImGui::InputFloat("##lodBias", &bias, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+			Patch(Json{ { "Rendering", Json{ { "LODBias", JsonUtils::Number(std::min(std::max(bias, RenderingSettings::MinLODBias), RenderingSettings::MaxLODBias)) } } } });
+		int level = static_cast<int>(JsonUtils::GetInteger(rendering, "MaximumLODLevel").value_or(0));
+		Widgets::PropertyLabel("Maximum LOD Level", "The most detailed LOD level drawn (0: every level)");
+		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+		if (ImGui::InputInt("##maximumLODLevel", &level, 1, 1))
+			Patch(Json{ { "Rendering", Json{ { "MaximumLODLevel", std::min(std::max(level, 0), static_cast<int>(RenderingSettings::MaxLODLevel)) } } } });
+		ImGui::PopItemFlag();
+		Widgets::EndProperties();
 	}
 
 	void ProjectSettingsPanel::DrawTagsAndLayers(const Json& settings)

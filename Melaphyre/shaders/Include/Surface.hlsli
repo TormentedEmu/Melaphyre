@@ -107,12 +107,6 @@ float3 SurfaceViewDirection(float3 worldPosition)
 }
 #endif
 
-// The translation column of a world matrix.
-float3 MatrixOrigin(float4x4 world)
-{
-	return float3(world[0][3], world[1][3], world[2][3]);
-}
-
 SurfaceInput MakeSurfaceInput(MeshVaryings varyings, bool isFrontFace, float3 objectOrigin)
 {
 	SurfaceInput input;

@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/ColorSpace.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
+#include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Renderer/RendererContext.h"
 #include "Melaphyre/Renderer/SceneRendererInternal.h"
 
@@ -48,13 +49,6 @@ namespace Melaphyre {
 		nvrhi::DrawArguments SubmeshArguments(const GpuSubmesh& submesh)
 		{
 			return nvrhi::DrawArguments().setVertexCount(submesh.IndexCount).setStartIndexLocation(submesh.IndexOffset).setStartVertexLocation(submesh.BaseVertex);
-		}
-
-		bool SphereIntersectsBox(const glm::vec3& center, float radius, const AABB& box)
-		{
-			const glm::vec3 closest = glm::clamp(center, box.Min, box.Max);
-			const glm::vec3 offset = closest - center;
-			return glm::dot(offset, offset) <= radius * radius;
 		}
 
 		glm::vec3 LinearColor(const glm::vec4& color)
@@ -161,6 +155,14 @@ namespace Melaphyre {
 			m_CommandList->writeBuffer(m_LineBuffer, m_LineSegments.data(), m_LineSegments.size() * sizeof(Interop::LineSegment));
 		if (!m_Glyphs.empty())
 			m_CommandList->writeBuffer(m_GlyphBuffer, m_Glyphs.data(), m_Glyphs.size() * sizeof(Interop::TextGlyph));
+		// The instance buffers are written once per frame (NVRHI copies the data at recording time, so later
+		// frames never race the GPU; Docs/Design/Instancing.md §3.3).
+		const std::span<const Interop::InstanceData> instances = m_Instances.GetInstances();
+		if (!instances.empty())
+			m_CommandList->writeBuffer(m_InstanceBuffer, instances.data(), instances.size_bytes());
+		const std::span<const uint32_t> instanceIndices = m_Instances.GetInstanceIndices();
+		if (!instanceIndices.empty())
+			m_CommandList->writeBuffer(m_InstanceIndexBuffer, instanceIndices.data(), instanceIndices.size_bytes());
 		if (m_Renderer2D)
 			m_Renderer2D->Upload(m_CommandList);
 		if (m_Particles)
@@ -171,6 +173,116 @@ namespace Melaphyre {
 			m_CommandList->writeBuffer(m_ExposureBuffer, &exposure, sizeof(exposure));
 			m_ExposureInitialized = true;
 		}
+	}
+
+	// --- Instances -------------------------------------------------------------------------------------
+
+	bool SceneRenderer::PrepareInstances(Scene& scene, const SceneRendererOptions& options)
+	{
+		MP_PROFILE_FUNCTION();
+
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		const bool instancing = Renderer::GetRenderSettings().Instancing;
+		m_Stats.Instancing = instancing;
+		m_Instances.Begin(items, instancing);
+		m_Instances.BuildDepth(items, m_RenderScene.GetOpaqueFrontToBack());
+		m_Instances.BuildForward(items, m_RenderScene.GetOpaqueFrontToBack());
+		m_ParticleDepths.clear();
+		if (m_Particles)
+		{
+			for (const ParticleBatch& batch : m_Particles->GetBatches())
+				m_ParticleDepths.push_back(batch.ViewDepth);
+		}
+		m_Instances.BuildTransparent(items, m_RenderScene.GetTransparentBackToFront(), m_ParticleDepths);
+		PrepareShadowViews();
+		PrepareOutline(scene, options);
+
+		// The buffers grow to the frame's needs; binding sets that reference them are rebuilt.
+		const nvrhi::IBuffer* instanceBuffer = m_InstanceBuffer;
+		const nvrhi::IBuffer* indexBuffer = m_InstanceIndexBuffer;
+		const size_t instanceCount = std::max<size_t>(m_Instances.GetInstances().size(), 1);
+		const size_t indexCount = std::max<size_t>(m_Instances.GetInstanceIndices().size(), 1);
+		const uint64_t limit = m_Specification.MaxInstanceBufferBytes > 0 ? std::min<uint64_t>(m_Specification.MaxInstanceBufferBytes, MaxStorageBufferBytes) : MaxStorageBufferBytes;
+		const bool fits = instanceCount * sizeof(Interop::InstanceData) <= limit && indexCount * sizeof(uint32_t) <= limit;
+		const bool allocated = fits && EnsureBufferCapacity(m_InstanceBuffer, m_InstanceCapacity, static_cast<uint32_t>(instanceCount), sizeof(Interop::InstanceData), "Mesh Instances") &&
+			EnsureBufferCapacity(m_InstanceIndexBuffer, m_InstanceIndexCapacity, static_cast<uint32_t>(indexCount), sizeof(uint32_t), "Mesh Instance Indices");
+		// Binding sets that hold a replaced buffer are rebuilt, also after a frame that then failed.
+		if (m_InstanceBuffer.Get() != instanceBuffer || m_InstanceIndexBuffer.Get() != indexBuffer)
+			m_InstanceBuffersGeneration++;
+		if (!allocated)
+		{
+			// Once until a frame fits again: a scene over the limit would log every frame.
+			if (!m_InstanceLimitReported)
+				MP_CORE_ERROR("SceneRenderer '{}': no instance buffers for {} mesh instances and {} instance indices (at most {} bytes each); frames are not rendered until they fit", m_Specification.DebugName, instanceCount, indexCount, limit);
+			m_InstanceLimitReported = true;
+			return false;
+		}
+		m_InstanceLimitReported = false;
+		return CreateInstanceBindingSets();
+	}
+
+	void SceneRenderer::PrepareShadowViews()
+	{
+		m_CascadeShadowViews.fill(NoShadowView);
+		m_LocalShadowViews.clear();
+		if (!m_Specification.Settings.Shadows || m_RenderScene.GetShadowCasters().empty())
+			return;
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		m_Instances.SortShadowCasters(items, m_RenderScene.GetShadowCasters());
+		if (m_HasCascades)
+		{
+			for (uint32_t cascade = 0; cascade < ShadowMath::CascadeCount; cascade++)
+				m_CascadeShadowViews[cascade] = m_Instances.BuildShadowView(items, Frustum::FromMatrix(m_Cascades.Cascades[cascade].ViewProjection), nullptr, 0.0f);
+		}
+
+		const std::span<const Interop::ShadowData> shadowData = m_RenderScene.GetShadowData();
+		const uint32_t pointSlices = m_Context->GetPointShadowCubes()->getDesc().arraySize;
+		for (const LocalShadow& shadow : m_RenderScene.GetLocalShadows())
+		{
+			if (shadow.Type == LightType::Spot)
+			{
+				m_LocalShadowViews.push_back(m_Instances.BuildShadowView(items, Frustum::FromMatrix(shadowData[shadow.ShadowIndex].ViewProjection), &shadow.Position, shadow.Range));
+				continue;
+			}
+			// A point light's six faces are consecutive views; the first is recorded.
+			uint32_t first = NoShadowView;
+			for (uint32_t face = 0; face < 6 && shadow.Slot * 6 + face < pointSlices; face++)
+			{
+				const uint32_t view = m_Instances.BuildShadowView(items, Frustum::FromMatrix(ShadowMath::MakePointShadowFaceMatrix(shadow.Position, face, shadow.Range)), &shadow.Position, shadow.Range);
+				if (face == 0)
+					first = view;
+			}
+			m_LocalShadowViews.push_back(first);
+		}
+	}
+
+	void SceneRenderer::CountInstances(const DrawBatch& batch)
+	{
+		const GpuSubmesh& submesh = m_RenderScene.GetDrawItems()[batch.Item].Mesh->Submeshes[m_RenderScene.GetDrawItems()[batch.Item].Submesh];
+		m_Stats.Batches++;
+		m_Stats.Instances += batch.InstanceCount;
+		m_Stats.Triangles += static_cast<uint64_t>(submesh.IndexCount / 3) * batch.InstanceCount;
+	}
+
+	void SceneRenderer::DrawInstances(const DrawBatch& batch)
+	{
+		Interop::DrawConstants constants = {};
+		constants.FirstInstance = batch.FirstInstance;
+		m_CommandList->setPushConstants(&constants, sizeof(constants));
+		const DrawItem& item = m_RenderScene.GetDrawItems()[batch.Item];
+		m_CommandList->drawIndexed(SubmeshArguments(item.Mesh->Submeshes[item.Submesh]).setInstanceCount(batch.InstanceCount));
+		m_Stats.DrawCalls++;
+		CountInstances(batch);
+	}
+
+	void SceneRenderer::DrawShadowInstances(const DrawBatch& batch, Interop::ShadowDrawConstants& constants)
+	{
+		constants.FirstInstance = batch.FirstInstance;
+		m_CommandList->setPushConstants(&constants, sizeof(constants));
+		const DrawItem& item = m_RenderScene.GetDrawItems()[batch.Item];
+		m_CommandList->drawIndexed(SubmeshArguments(item.Mesh->Submeshes[item.Submesh]).setInstanceCount(batch.InstanceCount));
+		m_Stats.ShadowDrawCalls++;
+		CountInstances(batch);
 	}
 
 	// --- Shadows ---------------------------------------------------------------------------------------
@@ -191,7 +303,7 @@ namespace Melaphyre {
 				if (!m_CascadeFramebuffers[cascade])
 					m_CascadeFramebuffers[cascade] = device->createFramebuffer(nvrhi::FramebufferDesc().setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(cascades).setArraySlice(cascade)));
 				m_CommandList->clearDepthStencilTexture(cascades, nvrhi::TextureSubresourceSet(0, 1, cascade, 1), true, 0.0f, false, 0);
-				DrawShadowCasters(m_CascadeFramebuffers[cascade], nvrhi::Viewport(resolution, resolution), m_Cascades.Cascades[cascade].ViewProjection, false, nullptr, 0.0f);
+				DrawShadowCasters(m_CascadeFramebuffers[cascade], nvrhi::Viewport(resolution, resolution), m_Cascades.Cascades[cascade].ViewProjection, false, m_CascadeShadowViews[cascade]);
 			}
 		}
 
@@ -205,21 +317,23 @@ namespace Melaphyre {
 				m_SpotFramebuffer = device->createFramebuffer(nvrhi::FramebufferDesc().setDepthAttachment(atlas));
 			m_CommandList->clearDepthStencilTexture(atlas, nvrhi::AllSubresources, true, 0.0f, false, 0);
 			const float tile = static_cast<float>(atlas->getDesc().width / RendererContext::SpotAtlasTilesPerRow);
-			for (const LocalShadow& shadow : localShadows)
+			for (size_t index = 0; index < localShadows.size(); index++)
 			{
+				const LocalShadow& shadow = localShadows[index];
 				if (shadow.Type != LightType::Spot)
 					continue;
 				const float x = static_cast<float>(shadow.Slot % RendererContext::SpotAtlasTilesPerRow) * tile;
 				const float y = static_cast<float>(shadow.Slot / RendererContext::SpotAtlasTilesPerRow) * tile;
-				DrawShadowCasters(m_SpotFramebuffer, nvrhi::Viewport(x, x + tile, y, y + tile, 0.0f, 1.0f), shadowData[shadow.ShadowIndex].ViewProjection, false, &shadow.Position, shadow.Range);
+				DrawShadowCasters(m_SpotFramebuffer, nvrhi::Viewport(x, x + tile, y, y + tile, 0.0f, 1.0f), shadowData[shadow.ShadowIndex].ViewProjection, false, m_LocalShadowViews[index]);
 			}
 		}
 
 		nvrhi::ITexture* cubes = m_Context->GetPointShadowCubes();
 		const float pointResolution = static_cast<float>(cubes->getDesc().width);
 		m_PointFramebuffers.resize(cubes->getDesc().arraySize);
-		for (const LocalShadow& shadow : localShadows)
+		for (size_t index = 0; index < localShadows.size(); index++)
 		{
+			const LocalShadow& shadow = localShadows[index];
 			if (shadow.Type != LightType::Point)
 				continue;
 			for (uint32_t face = 0; face < 6; face++)
@@ -230,29 +344,27 @@ namespace Melaphyre {
 				if (!m_PointFramebuffers[slice])
 					m_PointFramebuffers[slice] = device->createFramebuffer(nvrhi::FramebufferDesc().setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(cubes).setArraySlice(slice)));
 				m_CommandList->clearDepthStencilTexture(cubes, nvrhi::TextureSubresourceSet(0, 1, slice, 1), true, 0.0f, false, 0);
-				// Cube faces are mirrored views (they match cube lookups): flipped winding.
-				DrawShadowCasters(m_PointFramebuffers[slice], nvrhi::Viewport(pointResolution, pointResolution), ShadowMath::MakePointShadowFaceMatrix(shadow.Position, face, shadow.Range), true, &shadow.Position, shadow.Range);
+				// Cube faces are mirrored views (they match cube lookups): flipped winding. PrepareShadowViews
+				// built the six faces' views one after another.
+				const uint32_t view = m_LocalShadowViews[index] == NoShadowView ? NoShadowView : m_LocalShadowViews[index] + face;
+				DrawShadowCasters(m_PointFramebuffers[slice], nvrhi::Viewport(pointResolution, pointResolution), ShadowMath::MakePointShadowFaceMatrix(shadow.Position, face, shadow.Range), true, view);
 			}
 		}
 	}
 
-	void SceneRenderer::DrawShadowCasters(nvrhi::IFramebuffer* framebuffer, const nvrhi::Viewport& viewport, const glm::mat4& viewProjection, bool mirrored, const glm::vec3* sphereCenter, float sphereRadius)
+	void SceneRenderer::DrawShadowCasters(nvrhi::IFramebuffer* framebuffer, const nvrhi::Viewport& viewport, const glm::mat4& viewProjection, bool mirrored, uint32_t view)
 	{
-		if (!framebuffer)
+		if (!framebuffer || view == NoShadowView)
 			return;
-		const Frustum frustum = Frustum::FromMatrix(viewProjection);
 		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
 		PipelineCache& pipelines = m_Context->GetPipelines();
 		const Pipelines& p = *m_Pipelines;
+		Interop::ShadowDrawConstants constants = {};
+		constants.ShadowViewProjection = viewProjection;
 
-		for (uint32_t index : m_RenderScene.GetShadowCasters())
+		for (const DrawBatch& batch : m_Instances.GetShadowBatches(view))
 		{
-			const DrawItem& item = items[index];
-			if (sphereCenter && !SphereIntersectsBox(*sphereCenter, sphereRadius, item.WorldBounds))
-				continue;
-			if (!frustum.Intersects(item.WorldBounds))
-				continue;
-
+			const DrawItem& item = items[batch.Item];
 			// Blended materials cast shadows where their alpha passes the cutoff, like masked ones. Masked draws
 			// evaluate the surface, which reads the frame constants (time) and the material.
 			const bool masked = item.Material->AlphaMode != MaterialAlphaMode::Opaque;
@@ -282,14 +394,7 @@ namespace Melaphyre {
 			else
 				state.addBindingSet(m_ShadowSet);
 			m_CommandList->setGraphicsState(state);
-			Interop::ShadowDrawConstants constants;
-			constants.WorldShadowViewProjection = viewProjection * item.World;
-			constants.World = item.World;
-			m_CommandList->setPushConstants(&constants, sizeof(constants));
-			const GpuSubmesh& submesh = item.Mesh->Submeshes[item.Submesh];
-			m_CommandList->drawIndexed(SubmeshArguments(submesh));
-			m_Stats.ShadowDrawCalls++;
-			m_Stats.Triangles += submesh.IndexCount / 3;
+			DrawShadowInstances(batch, constants);
 		}
 	}
 
@@ -308,9 +413,9 @@ namespace Melaphyre {
 		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
 		const bool pick = t.EntityID != nullptr;
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.PrepassFramebuffer);
-		for (uint32_t index : m_RenderScene.GetOpaqueFrontToBack())
+		for (const DrawBatch& batch : m_Instances.GetDepthBatches())
 		{
-			const DrawItem& item = items[index];
+			const DrawItem& item = items[batch.Item];
 			const bool masked = item.Material->AlphaMode == MaterialAlphaMode::Mask;
 			PipelineKey key;
 			key.VertexShader = p.PrepassVS[masked ? 1 : 0];
@@ -346,21 +451,8 @@ namespace Melaphyre {
 			state.viewport.addViewportAndScissorRect(viewport);
 			SetMeshBuffers(state, *item.Mesh, false);
 			m_CommandList->setGraphicsState(state);
-			DrawMesh(item, 0);
+			DrawInstances(batch);
 		}
-	}
-
-	void SceneRenderer::DrawMesh(const DrawItem& item, uint32_t drawFlags)
-	{
-		Interop::DrawConstants constants;
-		constants.World = item.World;
-		constants.PickID = item.PickID;
-		constants.DrawFlags = drawFlags | (item.Mirrored ? Interop::DrawFlagMirrored : 0u) | (item.ReceiveShadows ? Interop::DrawFlagReceiveShadows : 0u);
-		m_CommandList->setPushConstants(&constants, sizeof(constants));
-		const GpuSubmesh& submesh = item.Mesh->Submeshes[item.Submesh];
-		m_CommandList->drawIndexed(SubmeshArguments(submesh));
-		m_Stats.DrawCalls++;
-		m_Stats.Triangles += submesh.IndexCount / 3;
 	}
 
 	void SceneRenderer::IconPickPass(const SceneRendererOptions& options)
@@ -417,9 +509,9 @@ namespace Melaphyre {
 		const uint32_t burley = m_Specification.Settings.Diffuse == DiffuseModel::Burley ? 3 : 0;
 		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.ForwardFramebuffer);
-		for (uint32_t index : m_RenderScene.GetOpaqueByState())
+		for (const DrawBatch& batch : m_Instances.GetForwardBatches())
 		{
-			const DrawItem& item = items[index];
+			const DrawItem& item = items[batch.Item];
 			const bool masked = item.Material->AlphaMode == MaterialAlphaMode::Mask;
 			PipelineKey key;
 			key.VertexShader = p.ForwardVS;
@@ -440,7 +532,7 @@ namespace Melaphyre {
 			state.viewport.addViewportAndScissorRect(viewport);
 			SetMeshBuffers(state, *item.Mesh, false);
 			m_CommandList->setGraphicsState(state);
-			DrawMesh(item, 0);
+			DrawInstances(batch);
 		}
 	}
 
@@ -474,7 +566,7 @@ namespace Melaphyre {
 
 	void SceneRenderer::TransparentPass()
 	{
-		const std::span<const uint32_t> transparent = m_RenderScene.GetTransparentBackToFront();
+		const std::span<const DrawBatch> transparent = m_Instances.GetTransparentBatches();
 		const std::span<const ParticleBatch> particles = m_Particles ? m_Particles->GetBatches() : std::span<const ParticleBatch>();
 		const bool worldText = std::any_of(m_TextDraws.begin(), m_TextDraws.end(), [](const TextDraw& draw) { return draw.WorldSpace; });
 		if (transparent.empty() && particles.empty() && !worldText)
@@ -484,25 +576,27 @@ namespace Melaphyre {
 		const uint32_t burley = m_Specification.Settings.Diffuse == DiffuseModel::Burley ? 3 : 0;
 		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.ForwardFramebuffer);
-		// Both lists are back to front: merge them by view depth (a fire behind a window draws first).
+		// Both lists are back to front: merge them by view depth (a fire behind a window draws first). A mesh
+		// batch never spans a particle batch (InstanceBatcher::BuildTransparent), so its first item decides.
 		size_t mesh = 0;
 		size_t particle = 0;
 		while (mesh < transparent.size() || particle < particles.size())
 		{
-			const bool particleFirst = particle < particles.size() && (mesh == transparent.size() || particles[particle].ViewDepth > items[transparent[mesh]].ViewDepth);
+			const bool particleFirst = particle < particles.size() && (mesh == transparent.size() || particles[particle].ViewDepth > items[transparent[mesh].Item].ViewDepth);
 			if (particleFirst)
 				m_Particles->Render(m_CommandList, t.ForwardFramebuffer, static_cast<uint32_t>(particle++));
 			else
-				DrawTransparentItem(items[transparent[mesh++]], burley, viewport);
+				DrawTransparentBatch(transparent[mesh++], burley, viewport);
 		}
 		if (worldText)
 			TextPass(true);
 	}
 
-	void SceneRenderer::DrawTransparentItem(const DrawItem& item, uint32_t burley, const nvrhi::Viewport& viewport)
+	void SceneRenderer::DrawTransparentBatch(const DrawBatch& batch, uint32_t burley, const nvrhi::Viewport& viewport)
 	{
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
+		const DrawItem& item = m_RenderScene.GetDrawItems()[batch.Item];
 		// Double-sided surfaces draw their back faces first, so their front faces composite on top.
 		const nvrhi::RasterCullMode passes[2] = { nvrhi::RasterCullMode::Front, nvrhi::RasterCullMode::Back };
 		const uint32_t passCount = item.Material->DoubleSided ? 2 : 1;
@@ -527,7 +621,7 @@ namespace Melaphyre {
 			state.viewport.addViewportAndScissorRect(viewport);
 			SetMeshBuffers(state, *item.Mesh, false);
 			m_CommandList->setGraphicsState(state);
-			DrawMesh(item, 0);
+			DrawInstances(batch);
 		}
 	}
 

@@ -170,9 +170,9 @@ Joints are ordinary entities (the model's node hierarchy, as `ModelInstantiator`
 - Physics colliders on bones (hit boxes) follow them like any kinematic transform.
 - Edit mode shows the stored pose; moving a bone with the gizmo deforms the mesh live.
 
-The cost is one entity per joint (65 for the sample humanoid). World transforms are recomputed every
-frame anyway (`Scene::UpdateWorldTransforms` is a full traversal), and the renderer reads bone world
-matrices by UUID. An internal-pose mode (Unity's "Optimize Game Objects") is a documented extension.
+The cost is one entity per joint (65 for the sample humanoid). `Scene::UpdateWorldTransforms` walks every
+entity each frame but recomputes a matrix only when its local transform, parent or parent matrix changed
+(Instancing.md §2), so still bones cost a comparison, and the renderer reads bone world matrices by UUID. An internal-pose mode (Unity's "Optimize Game Objects") is a documented extension.
 
 ## 5. Runtime (`Melaphyre/Animation`)
 
@@ -325,9 +325,10 @@ used for frustum culling, shadow-caster culling, the cascade fit and outline sel
 Animators do not run in edit mode: the Scene and Game views show the stored pose (the imported rest
 pose, or bones the user moved). The Animator's Inspector offers a **preview**: choose a state, play or
 scrub its time. `AnimationPreview` samples the state's clip and writes the bones' (and their
-descendants') `WorldTransformComponent` matrices after the editor's transform update — runtime-only
-data, so the preview never changes the scene, its undo history or its files, and the next frame without
-the preview restores the stored pose. The preview stops on play, scene change or when its entity goes
+descendants') `WorldTransformComponent` matrices after the editor's transform update and calls
+`Invalidate()` on each (the transform update keeps a matrix whose inputs did not change, so without it a
+written matrix would survive) — runtime-only data, so the preview never changes the scene, its undo history
+or its files, and the next frame without the preview restores the stored pose. The preview stops on play, scene change or when its entity goes
 away. Command: `animation.preview` (§11).
 
 ## 10. Scripting

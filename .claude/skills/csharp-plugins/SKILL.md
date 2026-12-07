@@ -56,7 +56,7 @@ namespace Spawner
 		public override void OnFixedUpdate(float fixedDeltaTime) { }   // before physics steps
 		public override void OnNetworkMessage(uint peer, string name, JsonElement data, Entity? target) { } // the scene's network
 		// Typed component wrappers over ComponentProxy.Invoke: Animator.Of(entity)?.CrossFade("Run", 0.2f),
-		// ParticleSystem.Of(entity)?.Emit(30)
+		// ParticleSystem.Of(entity)?.Emit(30), LODGroup.Of(entity)?.CurrentLOD
 		public override void OnUpdate(float deltaTime)
 		{
 			// Named input actions of the project (Docs/Design/InputActions.md §8); slots count from 0.

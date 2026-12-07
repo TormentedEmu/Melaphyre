@@ -17,6 +17,7 @@ MP_INTEROP_CONSTANT(uint, DebugViewAmbientOcclusion, 3)
 MP_INTEROP_CONSTANT(uint, DebugViewCascades, 4)
 MP_INTEROP_CONSTANT(uint, DebugViewRoughness, 5)
 MP_INTEROP_CONSTANT(uint, DebugViewMetallic, 6)
+MP_INTEROP_CONSTANT(uint, DebugViewLODLevel, 7)
 
 MP_INTEROP_BEGIN
 

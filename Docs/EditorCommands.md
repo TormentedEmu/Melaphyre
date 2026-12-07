@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 160 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 164 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -26,6 +26,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [input](#input) | `input.clear`, `input.gamepad`, `input.key`, `input.mouseButton`, `input.mouseMove`, `input.scroll`, `input.sequence`, `input.state` |
 | [inputActions](#inputActions) | `inputActions.control`, `inputActions.get`, `inputActions.override`, `inputActions.removeAction`, `inputActions.setAction`, `inputActions.setMap`, `inputActions.state` |
 | [joints](#joints) | `joints.create`, `joints.list` |
+| [lod](#lod) | `lod.recalculateBounds`, `lod.setup`, `lod.state` |
 | [log](#log) | `log.clear`, `log.read` |
 | [lua](#lua) | `lua.api`, `lua.attach`, `lua.check`, `lua.detach`, `lua.exec`, `lua.setProperty` |
 | [material](#material) | `material.assign`, `material.create`, `material.get`, `material.set` |
@@ -37,7 +38,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
 | [scene](#scene) | `scene.get`, `scene.info`, `scene.list`, `scene.new`, `scene.open`, `scene.save` |
 | [ui](#ui) | `ui.create`, `ui.layout`, `ui.setAnchors`, `ui.setRect` |
-| [view](#view) | `view.frame`, `view.getCamera`, `view.pick`, `view.screenshot`, `view.setCamera`, `view.setGameResolution`, `view.setOptions` |
+| [view](#view) | `view.frame`, `view.getCamera`, `view.getStats`, `view.pick`, `view.screenshot`, `view.setCamera`, `view.setGameResolution`, `view.setOptions` |
 
 ## animation
 
@@ -4825,6 +4826,241 @@ Result:
 
 Errors: `EntityNotFound`, `AmbiguousReference` (and `InvalidParams`).
 
+## lod
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `lod.recalculateBounds` | Sets the Size and LocalReferencePoint of LOD groups from the bounds of every level's meshes. | undoable | any |
+| `lod.setup` | Gives an entity a LODGroup: from its children named <name>_LOD<n> (Unity's convention), or from explicit levels of renderer entities; then recalculates its bounds. | undoable | any |
+| `lod.state` | The level each LOD group shows from the main camera (the Game view's), with its screen-relative height and the quality settings applied. | readOnly, idempotent | any |
+
+### lod.recalculateBounds
+
+**Recalculate LOD group bounds.** Sets the Size and LocalReferencePoint of LOD groups from the bounds of every level's meshes.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..10000] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "screenRelativeHeight": {
+                  "type": "number"
+                },
+                "renderers": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/EntityInfo"
+                  }
+                }
+              },
+              "required": [
+                "screenRelativeHeight",
+                "renderers"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "size": {
+            "type": "number"
+          },
+          "localReferencePoint": {
+            "$ref": "#/$defs/Vec3"
+          },
+          "forceLOD": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entity",
+          "levels",
+          "size",
+          "localReferencePoint",
+          "forceLOD"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "groups"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue` (and `InvalidParams`).
+
+### lod.setup
+
+**Set up a LOD group.** Gives an entity a LODGroup: from its children named <name>_LOD<n> (Unity's convention), or from explicit levels of renderer entities; then recalculates its bounds.
+
+Without `levels`, two or more children named `<name>_LOD0`, `_LOD1`, ... become the levels (each shows the renderers in its subtree; a descendant that is a LOD group, or has `_LOD<n>` children itself, is listed as a nested group instead of its subtree) with default screen-relative heights (0.5, 0.25, ... halving; the last 0.01). With `levels`, each entry lists its renderers (or nested LOD groups, culled while the level is hidden) and optionally its height (the same defaults otherwise). An existing LODGroup is replaced. Thresholds and ForceLOD change with component.setField.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `levels` | object[] [1..8] |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "levels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "screenRelativeHeight": {
+            "type": "number"
+          },
+          "renderers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EntityInfo"
+            }
+          }
+        },
+        "required": [
+          "screenRelativeHeight",
+          "renderers"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "size": {
+      "type": "number"
+    },
+    "localReferencePoint": {
+      "$ref": "#/$defs/Vec3"
+    },
+    "forceLOD": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "entity",
+    "levels",
+    "size",
+    "localReferencePoint",
+    "forceLOD"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — From children Tree_LOD0, Tree_LOD1, Tree_LOD2:
+
+```json
+{"entity":"Tree"}
+```
+
+### lod.state
+
+**LOD levels shown.** The level each LOD group shows from the main camera (the Game view's), with its screen-relative height and the quality settings applied.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [..10000] |  |  | Default: every LOD group of the scene. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "camera": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UUID as a decimal string; use it in later calls."
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Absolute hierarchy path, \"/Parent/Child\"."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "lodBias": {
+      "type": "number"
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "level": {
+            "type": "integer",
+            "description": "-1: none (culled, or no camera)"
+          },
+          "screenRelativeHeight": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Times lodBias; null when the camera is at the group's reference point"
+          }
+        },
+        "required": [
+          "entity",
+          "level",
+          "screenRelativeHeight"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "camera",
+    "lodBias",
+    "groups"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing` (and `InvalidParams`).
+
 ## log
 
 | Command | Summary | Flags | Mode |
@@ -7066,7 +7302,7 @@ Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `project.create` | Creates a project folder from a template and opens it. | nonTransactional | editOnly |
-| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
+| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
 | `project.info` | Returns the open project's name, folder, start scene, open scene, asset count and recovery files. | readOnly, idempotent, requiresProject | any |
 | `project.open` | Opens a project (its folder or .mproj file) and its start scene. | nonTransactional | editOnly |
 | `project.recover` | Lists, restores or discards the recovery files a forced quit left in Library/Recovery. | requiresProject, nonTransactional | editOnly |
@@ -7168,13 +7404,13 @@ Example — A new 3D project:
 
 ### project.getSettings
 
-**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Tags) as stored in the .mproj file.
+**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file.
 
-Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{"Maps": [{"Name", "Enabled", "Actions": [{"Name", "Type": "Button"|"Value"|"Vector2", "Bindings": [{"Path": "Keyboard/Space"} or {"Composite": "Axis", "Negative", "Positive"} or {"Composite": "Vector2", "Up", "Down", "Left", "Right"}, optional "Modifier", "DeadZone", "Scale"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time.
+Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs when no script sets `Application.targetFrameRate` (0 = unpaced). `Physics.Layers`: the 32 layer names ("" = unused); `Physics.IgnoredCollisions`: the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{"Maps": [{"Name", "Enabled", "Actions": [{"Name", "Type": "Button"|"Value"|"Vector2", "Bindings": [{"Path": "Keyboard/Space"} or {"Composite": "Axis", "Negative", "Positive"} or {"Composite": "Vector2", "Up", "Down", "Left", "Right"}, optional "Modifier", "DeadZone", "Scale"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time. `Rendering`: `Instancing`, `LODBias` (0.01 to 100), `MaximumLODLevel` (0 to 7).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Input" \| "Audio" \| "Tags" |  |  | Only this section. |
+| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Input" \| "Audio" \| "Rendering" \| "Tags" |  |  | Only this section. |
 
 Result:
 
@@ -7488,7 +7724,7 @@ Errors: `IoError`, `InvalidValue` (and `InvalidParams`).
 
 **Change project settings.** Changes project settings with a JSON merge patch and saves the .mproj file.
 
-RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Project": {"Version": "1.2.0"}, "Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play).
+RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Project": {"Version": "1.2.0"}, "Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play); `Rendering` applies at once.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -8233,6 +8469,7 @@ Example — Inset a stretched panel by 24 units:
 |---|---|---|---|
 | `view.frame` | Moves the Scene view's camera so the entities (default: the selection) and their children fill the view, like F in the Scene view. | idempotent, requiresViewport | any |
 | `view.getCamera` | Returns the Scene view's editor camera (position, rotation, pivot, distance, projection). | readOnly, idempotent, requiresViewport | any |
+| `view.getStats` | Renders the Scene or Game view at its current size and returns that frame's statistics: draw calls, instanced batches and their instances, triangles and visible objects. | readOnly, requiresViewport | any |
 | `view.pick` | Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none. | readOnly, requiresViewport | any |
 | `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
 | `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport | any |
@@ -8341,6 +8578,90 @@ Result:
 ```
 
 Errors: `ViewUnavailable` (and `InvalidParams`).
+
+### view.getStats
+
+**Get rendering statistics.** Renders the Scene or Game view at its current size and returns that frame's statistics: draw calls, instanced batches and their instances, triangles and visible objects.
+
+`instances` is the number of mesh draws the frame would take without instancing; `batches` the instanced draws that drew them (shadow maps included). Graphics.instancing in Lua switches instancing off for comparisons.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `view` | "scene" \| "game" |  | `"game"` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "view": {
+      "type": "string",
+      "enum": [
+        "scene",
+        "game"
+      ]
+    },
+    "drawCalls": {
+      "type": "integer",
+      "description": "Draw calls outside the shadow maps (meshes, sprites, canvases, particles, overlays)."
+    },
+    "shadowDrawCalls": {
+      "type": "integer"
+    },
+    "batches": {
+      "type": "integer",
+      "description": "Mesh draw calls of every pass."
+    },
+    "instances": {
+      "type": "integer",
+      "description": "Mesh instances those draws drew."
+    },
+    "triangles": {
+      "type": "integer"
+    },
+    "renderables": {
+      "type": "integer",
+      "description": "Submeshes of active mesh renderers that LOD groups did not hide."
+    },
+    "visible": {
+      "type": "integer",
+      "description": "Renderables inside the camera's view."
+    },
+    "lodGroups": {
+      "type": "integer",
+      "description": "Active LOD groups."
+    },
+    "lodHidden": {
+      "type": "integer",
+      "description": "Renderers the LOD groups hid (other levels, culled groups)."
+    },
+    "lights": {
+      "type": "integer"
+    },
+    "instancing": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "view",
+    "drawCalls",
+    "shadowDrawCalls",
+    "batches",
+    "instances",
+    "triangles",
+    "renderables",
+    "visible",
+    "lodGroups",
+    "lodHidden",
+    "lights",
+    "instancing"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `ViewUnavailable`, `GpuUnavailable` (and `InvalidParams`).
 
 ### view.pick
 
@@ -8578,7 +8899,7 @@ Call it without parameters to read the options. They also apply to Scene view sc
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `shading` | "lit" \| "unlit" \| "litWireframe" \| "normals" \| "ambientOcclusion" \| "roughness" \| "metallic" \| "cascades" |  |  |  |
+| `shading` | "lit" \| "unlit" \| "litWireframe" \| "normals" \| "ambientOcclusion" \| "roughness" \| "metallic" \| "cascades" \| "lodLevels" |  |  |  |
 | `grid` | boolean |  |  |  |
 | `icons` | boolean |  |  |  |
 | `colliders` | boolean |  |  |  |
@@ -8609,7 +8930,8 @@ Result:
             "ambientOcclusion",
             "roughness",
             "metallic",
-            "cascades"
+            "cascades",
+            "lodLevels"
           ]
         },
         "grid": {

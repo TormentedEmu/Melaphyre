@@ -121,7 +121,7 @@ Core ─┬─ Events, Math, Debug (profiling)
       │                        │         and it reads the active Project's name and settings: one pair of modules)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services, ENet transport)
-Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Navigation, Renderer (read-only queries), Input
+Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Navigation, Renderer (queries, quality settings), Input
 Plugins (C#)     → Scene, Networking, Input, Physics (joint breaks), Audio (mixer), Navigation, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
@@ -263,11 +263,15 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 
 - `Scene::CreateEntity(name, parent = {})`, `CreateEntityWithUUID`, `DestroyEntity`
   (deferred to end of frame while running; immediate in edit mode), `DuplicateEntity`,
-  `FindEntityByName`, `FindEntitiesWithTag`, `GetEntityByUUID` (hash map), `GetPrimaryCamera`.
+  `FindEntityByName`, `FindEntitiesWithTag`, `GetEntityByUUID` (EnTT's flat `dense_map`), `GetPrimaryCamera`.
 - Hierarchy: `RelationshipComponent { Parent, Children (ordered) }`; `Entity::SetParent(p,
-  keepWorldTransform)`; cycles rejected. World transforms are cached in
-  `WorldTransformComponent` (runtime, not serialized) and recomputed for dirty subtrees before
-  physics, scripts' late update and rendering.
+  keepWorldTransform)`; cycles rejected. `GetHierarchyOrder()` keeps the entity handles in hierarchy
+  order with each parent's position, checks them against the live hierarchy on every call (one linear
+  pass, no lookups) and rebuilds them when anything moved; the per-frame walks use it
+  ([Design/Instancing.md](Design/Instancing.md) §2). World transforms are cached in
+  `WorldTransformComponent` (runtime, not serialized) and brought up to date before physics, scripts'
+  late update and rendering: an entity whose local transform, parent and parent matrix are unchanged
+  keeps its matrix (code that writes a matrix itself calls `WorldTransformComponent::Invalidate`).
 - Active state: `EntityInfoComponent::Active` is "activeSelf"; `IsActiveInHierarchy()` also
   checks ancestors. Inactive entities do not render, simulate, play audio or run scripts.
   `Entity::SetActive` / `Scene::SetEntityActive` (and `SetComponentField` on `EntityInfo`) tell the
@@ -335,6 +339,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `SkyLightComponent` | `Environment: Asset<EnvironmentMap>` (an HDR texture), `Intensity: 1`, `Rotation: 0` (degrees about Y), `ShowSkybox: true`, `SkyboxBlur: 0` (0–1) | First active one lights the scene (IBL + skybox) |
 | `PostProcessComponent` | `Exposure: 0` (EV compensation), `AutoExposure: false`, `Tonemapper: ACES\|AgX\|PBRNeutral\|Reinhard\|None`, `BloomEnabled: true`, `BloomIntensity: 0.04`, `BloomThreshold: 1`, `SSAOEnabled: true`, `SSAORadius: 0.5`, `SSAOIntensity: 1`, `FXAAEnabled: true`, `Gamma: 2.2` | First active one applies to every camera |
 | `ParticleSystemComponent` | `Duration: 5`, `Looping: true`, `Prewarm`, `StartDelay`/`StartLifetime: (5,5)`/`StartSpeed: (5,5)`/`StartSize: (1,1)`/`StartRotation` (vec2 ranges: random between x and y), `StartColor`, `RandomStartColor`, `StartColor2`, `GravityModifier`, `SimulationSpace: Local\|World`, `SimulationSpeed`, `UpdateMode`, `PlayOnAwake: true`, `MaxParticles: 1000`, `Seed: 0` (from the entity's ID), `StopAction: None\|Disable\|Destroy`, `ParticleCount` (runtime, read-only); emission (`RateOverTime: 10`, `RateOverDistance`, `Bursts`), shape (`Shape: Cone`, emit from volume or surface, radius, angle, arc, box size, randomize direction), modules (velocity with drag, colour gradient, size curve, rotation, noise, texture sheet), renderer (`RenderMode`, `Texture: Builtin/ParticleTexture`, `BlendMode: Alpha\|Additive`, `Intensity`, `SortMode`, stretch scales) | CPU simulation per entity (§4.20, `Design/Particles.md`); methods `Play`, `Pause`, `Stop(Clear)`, `Restart`, `Clear`, `Emit(Count)`, `Simulate(Seconds)`, `IsPlaying`, `IsPaused`, `IsEmitting`, `IsAlive` |
+| `LODGroupComponent` | `Levels: [{ ScreenRelativeHeight: 0.5, Renderers: [Entity] }]` (the most detailed first, at most 8), `LocalReferencePoint: (0,0,0)`, `Size: 1` (local units), `ForceLOD: -1` | Each view shows the first level whose threshold the group's height on screen (× `Graphics.lodBias`) reaches, none below the last (culled); a level may list nested groups (culled while it is hidden); a renderer two unrelated groups list draws only while both show it; models' `<name>_LOD<n>` nodes make one; methods `GetCurrentLOD`, `RecalculateBounds` (Design/Instancing.md §5) |
 | `SpriteRendererComponent` | `Sprite: Asset<Sprite>`, `Color: (1,1,1,1)`, `FlipX/FlipY: false` (mirror about the pivot), `DrawMode: Simple\|Sliced`, `Size: (1,1)` (world units, Sliced), `SortingLayer: 0`, `OrderInLayer: 0` | Unlit 2D image in the local XY plane facing +Z; drawn after transparent meshes by layer, order, then back to front, batched by texture (Design/UI.md §4) |
 | `RigidbodyComponent` | `Mass: 1`, `LinearDamping: 0.05`, `AngularDamping: 0.05`, `UseGravity: true`, `IsKinematic: false`, `Interpolate: true`, `ContinuousCollision: false`, `FreezePosition: bvec3`, `FreezeRotation: bvec3` | Unity semantics: a collider without a rigidbody is static |
 | `BoxColliderComponent` | `Size: (1,1,1)`, `Center: (0,0,0)`, `IsTrigger: false`, `Friction: 0.6`, `Restitution: 0` | Scaled by the transform's world scale |
@@ -582,6 +587,22 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
     cone angles are half angles. `ShadowSoftness` scales the light size (sun 0.5 degrees, local lights
     5 cm; 0 = hard 1.5-texel PCF); `ShadowBias` and `ShadowNormalBias` are metres at a 1 cm shadow
     texel and scale with the actual texel size.
+  - Instanced drawing ([`Design/Instancing.md`](Design/Instancing.md)): every mesh draw of every pass
+    (shadows, depth, forward, transparent, selection outline, wireframe) is an instanced draw over the
+    frame's instance buffers (`InstanceData`: world matrix rows, pick ID, flags; an instance index list
+    per pass and shadow view). `InstanceBatcher` groups the visible items that share a mesh, submesh,
+    material (where the pass binds it) and pipeline state, deterministically (generation keys, stable radix
+    sort, allocation-free in steady state); blended items share a draw only with their neighbours in
+    back-to-front order. `RenderSettings::Instancing` (`Renderer::SetRenderSettings`, Lua
+    `Graphics.instancing`) turns batching off for comparisons; `SceneRendererStats` counts draw calls,
+    batches, instances and triangles; renderers with `SceneRendererSpecification::GameView` publish them
+    (`Renderer::GetGameStats`, Lua `Graphics.stats`, `view.getStats`).
+  - Level of detail (Design/Instancing.md §5): `RenderScene::Extract` picks each active `LODGroup`'s
+    level from the view's camera (`LODSelection::SelectLevel`: screen-relative height × `LODBias`, the
+    first level reached, `MaximumLODLevel`, `ForceLOD`) and skips the renderers of the other levels in
+    every pass, shadows included. `RenderSettings` (`Instancing`, `LODBias`, `MaximumLODLevel`) start from
+    the project's `Rendering` settings (`Engine::ApplyProjectRenderSettings`: on opening a project, on a
+    settings change and when play mode stops) and change at run time through `Graphics.*`.
   - Debug lines: `DebugDraw::Line/Ray/Box/Sphere` (process-wide, with durations; `EngineLayer` ages
     them), `SceneRenderer::GetDebugDrawList()` (one frame), and providers the engine installs for
     modules the renderer does not depend on: scripts' `Debug.Draw*` (`Renderer::SetScriptLineProvider`)

@@ -3,8 +3,11 @@
 
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
+
+#include <atomic>
 
 namespace Melaphyre {
 
@@ -51,15 +54,83 @@ namespace Melaphyre {
 
 	}
 
+	namespace {
+
+		// Scene instance IDs come from one process-wide counter, so two scenes never share one.
+		uint64_t NextInstanceID()
+		{
+			static std::atomic<uint64_t> s_Next{ 1 };
+			return s_Next.fetch_add(1, std::memory_order_relaxed);
+		}
+
+	}
+
 	Scene::Scene(std::string name)
-		: m_Name(std::move(name))
+		: m_Name(std::move(name)), m_InstanceID(NextInstanceID())
 	{
+		ConnectStructureSignals();
 	}
 
 	Scene::~Scene()
 	{
 		if (m_IsRunning || m_IsSimulating)
 			StopSystems();
+		DisconnectStructureSignals();
+	}
+
+	void Scene::ConnectStructureSignals()
+	{
+		// Every entity has an ID (created and destroyed with it); LOD groups are what the renderer flattens
+		// (RenderScene's LOD cache).
+		m_Registry.on_construct<IDComponent>().connect<&Scene::OnEntityCreated>(*this);
+		m_Registry.on_destroy<IDComponent>().connect<&Scene::OnEntityDestroyed>(*this);
+		m_Registry.on_construct<LODGroupComponent>().connect<&Scene::OnLODGroupChanged>(*this);
+		m_Registry.on_update<LODGroupComponent>().connect<&Scene::OnLODGroupChanged>(*this);
+		m_Registry.on_destroy<LODGroupComponent>().connect<&Scene::OnLODGroupChanged>(*this);
+	}
+
+	void Scene::DisconnectStructureSignals()
+	{
+		m_Registry.on_construct<IDComponent>().disconnect(this);
+		m_Registry.on_destroy<IDComponent>().disconnect(this);
+		m_Registry.on_construct<LODGroupComponent>().disconnect(this);
+		m_Registry.on_update<LODGroupComponent>().disconnect(this);
+		m_Registry.on_destroy<LODGroupComponent>().disconnect(this);
+	}
+
+	void Scene::OnEntityCreated(entt::registry&, entt::entity entity)
+	{
+		RecordStructureChange(entity, true);
+	}
+
+	void Scene::OnEntityDestroyed(entt::registry&, entt::entity entity)
+	{
+		RecordStructureChange(entity, false);
+	}
+
+	void Scene::OnLODGroupChanged(entt::registry&, entt::entity)
+	{
+		m_LODGroupVersion++;
+	}
+
+	void Scene::RecordStructureChange(entt::entity entity, bool created)
+	{
+		if (m_StructureLog.empty())
+			m_StructureLog.resize(StructureLogCapacity);
+		StructureChange& change = m_StructureLog[m_StructureSequence % StructureLogCapacity];
+		change.Handle = entity;
+		// The ID is set when IDComponent is constructed (and still there while it is destroyed).
+		const IDComponent* id = m_Registry.try_get<IDComponent>(entity);
+		change.ID = id ? id->ID : UUID(0);
+		change.Created = created;
+		m_StructureSequence++;
+	}
+
+	const Scene::StructureChange* Scene::GetStructureChange(uint64_t sequence) const
+	{
+		if (sequence >= m_StructureSequence || m_StructureSequence - sequence > StructureLogCapacity || m_StructureLog.empty())
+			return nullptr;
+		return &m_StructureLog[sequence % StructureLogCapacity];
 	}
 
 	Ref<Scene> Scene::Copy(const Scene& source)
@@ -517,6 +588,7 @@ namespace Melaphyre {
 		}
 		if (entity.GetComponent<RelationshipComponent>().Parent != previousParent)
 		{
+			m_ParentVersion++;
 			for (RunningSystem& system : m_Systems)
 				system.System->OnEntityParentChanged(entity);
 			// Under an inactive parent the subtree becomes inactive in the hierarchy (and vice versa).
@@ -635,46 +707,118 @@ namespace Melaphyre {
 		}
 	}
 
-	void Scene::UpdateWorldTransforms()
+	bool Scene::IsHierarchyOrderCurrent() const
+	{
+		if (!m_HierarchyOrderReusable || m_HierarchyRoots != m_RootEntities)
+			return false;
+		const auto* ids = m_Registry.storage<IDComponent>();
+		const auto* relationships = m_Registry.storage<RelationshipComponent>();
+		if (!ids || !relationships)
+			return false;
+		// Every node is still the same entity with the same children in the same order (destroyed entities
+		// fail valid(); a new entity with an old ID has another handle).
+		size_t child = 0;
+		for (const HierarchyNode& node : m_HierarchyOrder)
+		{
+			if (!m_Registry.valid(node.Handle) || !ids->contains(node.Handle) || ids->get(node.Handle).ID != node.ID || !relationships->contains(node.Handle))
+				return false;
+			const std::vector<UUID>& children = relationships->get(node.Handle).Children;
+			if (children.size() != node.ChildCount || !std::equal(children.begin(), children.end(), m_HierarchyChildren.begin() + static_cast<ptrdiff_t>(child)))
+				return false;
+			child += node.ChildCount;
+		}
+		return true;
+	}
+
+	void Scene::RebuildHierarchyOrder()
 	{
 		MP_PROFILE_FUNCTION();
 
-		std::vector<TransformWorkItem>& stack = m_TransformStack;
+		m_HierarchyOrder.clear();
+		m_HierarchyChildren.clear();
+		m_HierarchyRoots = m_RootEntities;
+		m_HierarchyOrderReusable = true;
+		std::vector<std::pair<UUID, uint32_t>>& stack = m_HierarchyStack;
 		stack.clear();
 		for (auto it = m_RootEntities.rbegin(); it != m_RootEntities.rend(); ++it)
-			stack.push_back({ *it, glm::mat4(1.0f), true });
-
-		// Active states written directly since they were last reported (empty, no allocation, normally).
-		std::vector<UUID> activeChanges;
+			stack.emplace_back(*it, HierarchyNode::NoParent);
+		const auto& relationships = m_Registry.storage<RelationshipComponent>();
 		size_t visited = 0;
 		while (!stack.empty())
 		{
 			if (++visited > m_EntityMap.size())
 			{
 				MP_CORE_ERROR("Scene '{}': the hierarchy contains a cycle", m_Name);
+				m_HierarchyOrderReusable = false;
 				break;
 			}
-			const TransformWorkItem item = stack.back();
+			const auto [id, parent] = stack.back();
 			stack.pop_back();
-			auto found = m_EntityMap.find(item.ID);
-			if (found == m_EntityMap.end())
+			const auto found = m_EntityMap.find(id);
+			if (found == m_EntityMap.end() || !relationships.contains(found->second))
+			{
+				// A dangling reference: an entity created later with this ID would not change any list.
+				m_HierarchyOrderReusable = false;
 				continue;
+			}
+			const std::vector<UUID>& children = relationships.get(found->second).Children;
+			const uint32_t node = static_cast<uint32_t>(m_HierarchyOrder.size());
+			m_HierarchyOrder.push_back({ found->second, id, parent, static_cast<uint32_t>(children.size()) });
+			m_HierarchyChildren.insert(m_HierarchyChildren.end(), children.begin(), children.end());
+			for (auto it = children.rbegin(); it != children.rend(); ++it)
+				stack.emplace_back(*it, node);
+		}
+	}
 
-			const entt::entity handle = found->second;
-			const glm::mat4 world = item.ParentWorld * m_Registry.get<TransformComponent>(handle).GetLocalMatrix();
-			WorldTransformComponent& cached = m_Registry.get<WorldTransformComponent>(handle);
-			cached.Matrix = world;
-			const bool active = item.ParentActive && m_Registry.get<EntityInfoComponent>(handle).Active;
+	std::span<const Scene::HierarchyNode> Scene::GetHierarchyOrder()
+	{
+		if (!IsHierarchyOrderCurrent())
+			RebuildHierarchyOrder();
+		return m_HierarchyOrder;
+	}
+
+	void Scene::UpdateWorldTransforms()
+	{
+		MP_PROFILE_FUNCTION();
+
+		const std::span<const HierarchyNode> order = GetHierarchyOrder();
+		m_TransformStates.resize(order.size());
+		// Active states written directly since they were last reported (empty, no allocation, normally).
+		std::vector<UUID> activeChanges;
+		// The storages, looked up once: registry.get finds a component's storage in a hash map per call.
+		auto& transforms = m_Registry.storage<TransformComponent>();
+		auto& worlds = m_Registry.storage<WorldTransformComponent>();
+		auto& infos = m_Registry.storage<EntityInfoComponent>();
+		for (size_t index = 0; index < order.size(); index++)
+		{
+			const HierarchyNode& node = order[index];
+			// Parents come first: their state is final.
+			const TransformState* parent = node.Parent == HierarchyNode::NoParent ? nullptr : &m_TransformStates[node.Parent];
+			const UUID parentID = parent ? order[node.Parent].ID : UUID(0);
+			const TransformComponent& transform = transforms.get(node.Handle);
+			WorldTransformComponent& cached = worlds.get(node.Handle);
+			// The same local values (exactly) under the same parent, whose matrix was kept too, give the same
+			// matrix: static entities cost no matrix work (Docs/Design/Instancing.md §7). NaN never compares
+			// equal, so non-finite transforms are recomputed every time, as before.
+			const bool changed = (parent && parent->Changed) || !cached.m_Composed || cached.m_Parent != parentID || cached.m_Translation != transform.Translation || cached.m_Rotation != transform.Rotation || cached.m_Scale != transform.Scale;
+			if (changed)
+			{
+				const glm::mat4 local = transform.GetLocalMatrix();
+				cached.Matrix = parent ? *parent->World * local : local;
+				cached.m_Translation = transform.Translation;
+				cached.m_Rotation = transform.Rotation;
+				cached.m_Scale = transform.Scale;
+				cached.m_Parent = parentID;
+				cached.m_Composed = true;
+			}
+			const bool active = (!parent || parent->Active) && infos.get(node.Handle).Active;
 			if (cached.ActiveInHierarchy != active)
 			{
 				cached.ActiveInHierarchy = active;
 				if (!m_Systems.empty())
-					activeChanges.push_back(item.ID);
+					activeChanges.push_back(node.ID);
 			}
-
-			const std::vector<UUID>& children = m_Registry.get<RelationshipComponent>(handle).Children;
-			for (auto it = children.rbegin(); it != children.rend(); ++it)
-				stack.push_back({ *it, world, active });
+			m_TransformStates[index] = { &cached.Matrix, active, changed };
 		}
 		// After the traversal: systems may change the hierarchy while they are told.
 		NotifyActiveChanges(activeChanges);

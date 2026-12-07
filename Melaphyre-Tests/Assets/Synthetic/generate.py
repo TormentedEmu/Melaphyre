@@ -319,6 +319,40 @@ def write_gltf() -> None:
     write_json("misaligned.gltf", single_mesh(b, [{"attributes": {"POSITION": b.accessor([], FLOAT, "VEC3", view=misaligned_view, offset=2, count=3)}}]))
     write_json("missing_buffer.gltf", {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 36, "uri": "does_not_exist.bin"}]})
 
+    # LOD levels by name (Unity's convention, Docs/Design/Instancing.md): node "Tree" has children Tree_LOD0 (a
+    # unit quad), Tree_lod1 (lower case; a quad twice as large), Tree_LOD2 (a group whose child "Leaves" is the
+    # large quad 3 m up) and "Label" (no level). The scene's roots Rock_LOD0 and Rock_LOD1 make the model's
+    # root entity a group too; "Rock_LODx" is not a level.
+    b = Builder()
+    small = {"name": "Small", "primitives": [{"attributes": {"POSITION": b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True)},
+                                              "indices": b.accessor(QUAD_INDICES, UBYTE, "SCALAR")}]}
+    large = {"name": "Large", "primitives": [{"attributes": {"POSITION": b.accessor([2 * v for v in QUAD_POSITIONS], FLOAT, "VEC3", minmax=True)},
+                                              "indices": b.accessor(QUAD_INDICES, UBYTE, "SCALAR")}]}
+    nodes = [{"name": "Tree", "children": [1, 2, 3, 4]},
+             {"name": "Tree_LOD0", "mesh": 0},
+             {"name": "Tree_lod1", "mesh": 1},
+             {"name": "Tree_LOD2", "children": [5]},
+             {"name": "Label"},
+             {"name": "Leaves", "mesh": 1, "translation": [0, 3, 0]},
+             {"name": "Rock_LOD0", "mesh": 0, "translation": [5, 0, 0]},
+             {"name": "Rock_LOD1", "mesh": 1, "translation": [5, 0, 0]},
+             {"name": "Rock_LODx", "mesh": 0}]
+    write_json("lod_levels.gltf", b.document(scene=0, scenes=[{"nodes": [0, 6, 7, 8]}], nodes=nodes, meshes=[small, large]))
+
+    # Nested LOD groups: House_LOD0 holds the walls and a window that has levels of its own; House_LOD1 is one
+    # quad. The house's level 0 lists the window (a nested group), not the window's levels.
+    b = Builder()
+    small = {"name": "Small", "primitives": [{"attributes": {"POSITION": b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True)},
+                                              "indices": b.accessor(QUAD_INDICES, UBYTE, "SCALAR")}]}
+    nodes = [{"name": "House", "children": [1, 5]},
+             {"name": "House_LOD0", "children": [2, 3]},
+             {"name": "Walls", "mesh": 0},
+             {"name": "Window", "children": [4, 6], "translation": [0, 1, 0]},
+             {"name": "Window_LOD0", "mesh": 0},
+             {"name": "House_LOD1", "mesh": 0},
+             {"name": "Window_LOD1", "mesh": 0}]
+    write_json("nested_lod.gltf", b.document(scene=0, scenes=[{"nodes": [0]}], nodes=nodes, meshes=[small]))
+
 
 # --- Skins and animations (Docs/Design/Animation.md) ---------------------------------------------
 
@@ -655,6 +689,19 @@ def write_fbx() -> None:
     (FBX / "huge_joint.fbx").write_text(document.replace(tip_translation, tip_translation.replace("0,1,0", "0,1e300,0")), encoding="ascii", newline="\n")
     (FBX / "infinite_joint.fbx").write_text(document.replace(tip_translation, tip_translation.replace("0,1,0", "0,1e400,0")), encoding="ascii", newline="\n")
     (FBX / "singular_bind.fbx").write_text(document.replace(tip_link, "a: 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"), encoding="ascii", newline="\n")
+
+    # LOD levels by name: a null "Crate" with children Crate_LOD0 (a 1 m quad) and Crate_LOD1 (a 2 m quad), Y-up
+    # metres.
+    quad = [-0.5, -0.5, 0.0, 0.5, -0.5, 0.0, 0.5, 0.5, 0.0, -0.5, 0.5, 0.0]
+    objects = fbx_geometry(1001, "Small", quad, [[0, 1, 2, 3]])
+    objects += fbx_geometry(1002, "Large", [2 * v for v in quad], [[0, 1, 2, 3]])
+    objects += fbx_model(2001, "Crate", "Null", (0, 1, 0))
+    objects += fbx_model(2002, "Crate_LOD0", "Mesh")
+    objects += fbx_model(2003, "Crate_LOD1", "Mesh")
+    objects += fbx_material(3001, "Wood", (0.6, 0.4, 0.2))
+    connections = ['C: "OO",2001,0', 'C: "OO",2002,2001', 'C: "OO",2003,2001', 'C: "OO",1001,2002', 'C: "OO",1002,2003',
+                   'C: "OO",3001,2002', 'C: "OO",3001,2003']
+    (FBX / "lod_levels.fbx").write_text(fbx_document(fbx_global_settings(1, 1, 2, 1, 100.0), objects, connections), encoding="ascii", newline="\n")
 
     # Malformed: not an FBX file, a binary header with garbage after it, an ASCII file cut in half.
     (FBX / "not_fbx.fbx").write_bytes(b"this is not an FBX file\n")

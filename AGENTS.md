@@ -726,6 +726,36 @@ changes.
   must be checked with `IsScalar()` before `Scalar()`.
 - **The HLSL struct `Surface` is `ShadingSurface`**: `Surface` is the user's surface function
   (`Include/Surface.hlsli`); engine shaders name their shading inputs `ShadingSurface`.
+- **`git stash` is shared by every worktree of the repository**: a `stash pop` meant for one's own entry
+  applied another agent's newer stash (from another worktree) to the wrong branch. Do not stash in a
+  shared repository; commit to a work branch or use another worktree, and never pop an entry you did not
+  push (`git stash list` shows the branch each came from).
+- **Python on Windows writes the ANSI code page by default**: a patch script's `open(path, "w")` wrote `§`
+  as one cp1252 byte into a header, and MSVC failed every file including it (C4828). Scripts that write
+  sources pass `encoding="utf-8"` (and `newline=""` to keep line ends).
+- **`registry.get`/`try_get` find the component's storage in a hash map on every call**: a walk over tens of
+  thousands of entities spent most of its time there. Hot loops fetch `registry.storage<T>()` once and use
+  `contains`/`get` on it (`RenderScene::Extract`, `Scene::UpdateWorldTransforms`). Iterating a component
+  storage itself yields the **components**, not entities: iterate
+  `static_cast<const entt::sparse_set&>(*storage)` for the entities.
+- **World matrices are cached by their inputs**: `UpdateWorldTransforms` keeps an entity's matrix while its
+  local transform, parent and parent matrix are unchanged, so code that writes
+  `WorldTransformComponent::Matrix` itself (the animation preview) must call `Invalidate()`, or the written
+  matrix survives the next update.
+- **`LODGroupComponent::Levels` edited in place needs `MarkLevelsChanged()`**: the renderer keeps every
+  group's levels flattened and rebuilds them only when a change it can see touches them (LOD groups added,
+  replaced or removed, reparenting, a listed entity created or destroyed: `Scene`'s change log) or a
+  group's `LevelsVersion` changes. The reflected setter (scripts, commands, files) and replacing the
+  component do it; `group.Levels[0].Renderers.push_back(...)` in C++ does not.
+- **A component `RenderScene::Extract` reads must be stamped for hidden LOD renderers**: a renderer a LOD
+  group hides leaves the walk early unless its entity is stamped in `m_ExtractsMore` (lights, text, sprites,
+  particles, sky, post-processing, and cameras and audio sources for editor icons). A component type added
+  to the walk without a stamp is silently skipped on entities in hidden LOD levels; add it to the stamp
+  list and to the test "LOD: a hidden renderer's light, text, ... are still extracted".
+- **On Vulkan `SV_InstanceID` includes the draw's first instance**: dxc (without
+  `-fvk-support-nonzero-base-instance`) maps it to `InstanceIndex`, which counts from `firstInstance`, while
+  D3D's counts from 0. Instanced draws therefore keep `startInstanceLocation` at 0 and pass their first
+  instance in push constants (`DrawConstants::FirstInstance`), which reads the same on either convention.
 - **Input actions read +Y up, raw input does not**: `InputActions.ReadVector2("Move")` and the `Gamepad/LeftY`
   and `Mouse/Delta` controls report up as positive (Unity's Input System), while `Input.GetGamepadAxis` keeps
   GLFW's +Y down and triggers -1..1 (actions: 0..1). Mixing the two flips a game's vertical axis.

@@ -83,6 +83,7 @@ namespace Melaphyre {
 		const GameViewResolution& GetGameResolution() const override { return m_GameResolution; }
 		void SetGameResolution(const GameViewResolution& resolution) override;
 		Result<std::optional<UUID>> Pick(ViewportKind view, const glm::vec2& pixel) override;
+		Result<SceneRendererStats> RenderStats(ViewportKind view) override;
 		glm::uvec2 GetViewSize(ViewportKind view) const override;
 	private:
 		// The scene prepared for rendering (world transforms current in edit mode).

@@ -175,6 +175,12 @@ namespace Melaphyre::Tests {
 				CHECK(report["particlesDuration"].get<double>() == doctest::Approx(2.0));
 				CHECK(report["particlesOfChild"] == true);
 				CHECK(report["particlesEmit"].get<std::string>().find("ParticleSystem.Emit") != std::string::npos);
+				CHECK(report["lodSize"].get<double>() == doctest::Approx(3.0));
+				CHECK(report["lodForce"] == 1);
+				CHECK(report["lodLevels"] == 0);
+				CHECK(report["lodCurrent"] == -1); // no levels
+				CHECK(report["lodBounds"] == false); // no renderers
+				CHECK(report["lodOfChild"] == true);
 				CHECK(report["spaceDown"] == false);
 				CHECK(report["fixedDeltaTime"].get<double>() == doctest::Approx(scene.Get().GetFixedTimestep()));
 				CHECK(report["raycast"].get<std::string>().find("running scene with physics") != std::string::npos);

@@ -352,6 +352,7 @@ namespace Melaphyre {
 		GraphicsDevice& device = m_Context.GetDevice();
 		mesh.Name = asset->GetName();
 		mesh.Bounds = data.Bounds;
+		mesh.Generation = m_Context.AllocateGeneration();
 		const bool shortIndices = data.CanUse16BitIndices();
 		mesh.IndexFormat = shortIndices ? nvrhi::Format::R16_UINT : nvrhi::Format::R32_UINT;
 		const size_t indexBytes = static_cast<size_t>(indexCount) * (shortIndices ? 2 : 4);

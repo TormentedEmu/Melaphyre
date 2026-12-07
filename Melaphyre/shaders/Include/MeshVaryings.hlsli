@@ -25,6 +25,9 @@ struct MeshVaryings
 	[[vk::location(3)]] float2 UV0 : TEXCOORD0;
 	[[vk::location(4)]] float2 UV1 : TEXCOORD1;
 	[[vk::location(5)]] float4 Color : COLOR0;
+	// The object's index into g_Instances (MeshInstances.hlsli): pixel stages read its origin, flags and
+	// pick ID there.
+	[[vk::location(6)]] nointerpolation uint InstanceIndex : INSTANCE;
 };
 
 // Normals go through the cofactor matrix (the inverse transpose up to scale), which handles

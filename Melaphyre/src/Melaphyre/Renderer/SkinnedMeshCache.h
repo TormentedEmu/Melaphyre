@@ -52,6 +52,7 @@ namespace Melaphyre {
 		// Marks every instance unused; call before the scene is extracted.
 		void BeginFrame();
 		const GpuMesh* GetInstance(UUID entity, const GpuMesh& source) override;
+		void KeepInstance(UUID entity) override;
 		// Releases the instances the extraction did not ask for (command lists keep what the GPU still
 		// reads alive).
 		void EndExtraction();

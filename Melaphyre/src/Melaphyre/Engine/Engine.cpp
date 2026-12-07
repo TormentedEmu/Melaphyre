@@ -366,6 +366,19 @@ namespace Melaphyre {
 		return s_Specification;
 	}
 
+	void Engine::ApplyProjectRenderSettings()
+	{
+		static_assert(RenderingSettings::MinLODBias == RenderSettings::MinLODBias && RenderingSettings::MaxLODBias == RenderSettings::MaxLODBias);
+		static_assert(RenderingSettings::MaxLODLevel + 1 == RenderSettings::MaxLODLevels);
+		const Ref<Project>& project = Project::GetActive();
+		const RenderingSettings rendering = project ? project->GetSettings().Rendering : RenderingSettings();
+		RenderSettings settings;
+		settings.Instancing = rendering.Instancing;
+		settings.LODBias = rendering.LODBias;
+		settings.MaximumLODLevel = rendering.MaximumLODLevel;
+		Renderer::SetRenderSettings(settings);
+	}
+
 	Result<void> Engine::OpenProjectAssets()
 	{
 		MP_PROFILE_FUNCTION();
@@ -377,6 +390,7 @@ namespace Melaphyre {
 		const Ref<Project>& project = Project::GetActive();
 		if (!project)
 		{
+			ApplyProjectRenderSettings();
 			AssetManager::SetActive(nullptr);
 			ConnectAssetEvents();
 			return {};
@@ -385,6 +399,7 @@ namespace Melaphyre {
 		// The project's limits for every Lua state created from now on (scripting runs without a
 		// project with the engine's or the host's settings).
 		ScriptEngine::ApplyProjectSettings(project->GetSettings().Scripting);
+		ApplyProjectRenderSettings();
 
 		const std::filesystem::path directory = project->GetProjectDirectory();
 		// An exported game's assets live in its archive (Docs/Design/AssetPipeline.md §5); the editor's

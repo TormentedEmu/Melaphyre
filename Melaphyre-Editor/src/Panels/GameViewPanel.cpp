@@ -276,7 +276,9 @@ namespace Melaphyre {
 		if (GetUI().GetState().GameStats && viewports->GetGameViewRenderer())
 		{
 			const SceneRendererStats& stats = viewports->GetGameViewRenderer()->GetStats();
-			const std::string text = fmt::format("{:.0f} FPS  {:.2f} ms\n{} x {}\nDraw calls {}\nTriangles {}", io.Framerate, 1000.0f / std::max(io.Framerate, 0.001f), renderSize.x, renderSize.y, stats.DrawCalls, stats.Triangles);
+			const std::string text = fmt::format("{:.0f} FPS  {:.2f} ms\n{} x {}\nDraw calls {} (+{} shadow)\nBatches {} ({} instances{})\nTriangles {}\nVisible {} of {}\nLOD groups {} ({} hidden)", io.Framerate,
+				1000.0f / std::max(io.Framerate, 0.001f), renderSize.x, renderSize.y, stats.DrawCalls, stats.ShadowDrawCalls, stats.Batches, stats.Instances, stats.Instancing ? "" : ", instancing off", stats.Triangles, stats.Scene.Visible,
+				stats.Scene.Renderables, stats.Scene.LODGroups, stats.Scene.LODHidden);
 			const ImVec2 textSize = ImGui::CalcTextSize(text.c_str());
 			const ImVec2 boxMin(imageMin.x + imageSize.x - textSize.x - 20.0f, imageMin.y + 8.0f);
 			drawList->AddRectFilled(boxMin, ImVec2(boxMin.x + textSize.x + 12.0f, boxMin.y + textSize.y + 10.0f), Theme::ToU32(Theme::AppBg, 0.8f), 4.0f);

@@ -8,7 +8,7 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr std::array<std::string_view, 8> ShadingNames = { "lit", "unlit", "litWireframe", "normals", "ambientOcclusion", "roughness", "metallic", "cascades" };
+		constexpr std::array<std::string_view, 9> ShadingNames = { "lit", "unlit", "litWireframe", "normals", "ambientOcclusion", "roughness", "metallic", "cascades", "lodLevels" };
 		constexpr std::array<std::string_view, 8> AspectNames = { "free", "16:9", "16:10", "21:9", "4:3", "5:4", "9:16", "fixed" };
 
 	}

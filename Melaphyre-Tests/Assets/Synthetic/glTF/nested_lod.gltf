@@ -1,0 +1,113 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Melaphyre test generator"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "House",
+   "children": [
+    1,
+    5
+   ]
+  },
+  {
+   "name": "House_LOD0",
+   "children": [
+    2,
+    3
+   ]
+  },
+  {
+   "name": "Walls",
+   "mesh": 0
+  },
+  {
+   "name": "Window",
+   "children": [
+    4,
+    6
+   ],
+   "translation": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "name": "Window_LOD0",
+   "mesh": 0
+  },
+  {
+   "name": "House_LOD1",
+   "mesh": 0
+  },
+  {
+   "name": "Window_LOD1",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Small",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     },
+     "indices": 1
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 54,
+   "uri": "data:application/octet-stream;base64,AAAAvwAAAL8AAAAAAAAAPwAAAL8AAAAAAAAAPwAAAD8AAAAAAAAAvwAAAD8AAAAAAAECAAID"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 48
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48,
+   "byteLength": 6
+  }
+ ],
+ "accessors": [
+  {
+   "componentType": 5126,
+   "type": "VEC3",
+   "count": 4,
+   "bufferView": 0,
+   "min": [
+    -0.5,
+    -0.5,
+    0
+   ],
+   "max": [
+    0.5,
+    0.5,
+    0
+   ]
+  },
+  {
+   "componentType": 5121,
+   "type": "SCALAR",
+   "count": 6,
+   "bufferView": 1
+  }
+ ]
+}

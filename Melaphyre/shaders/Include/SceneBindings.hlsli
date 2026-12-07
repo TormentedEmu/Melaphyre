@@ -8,7 +8,8 @@
 //   MP_BIND_LIGHTING  space 1: lights, shadow maps, environment, ambient occlusion
 //   MP_BIND_MATERIAL  space 2: MaterialConstants and the five material textures (a surface shader's
 //                     generated code declares its parameters at b1 and its textures at t5-t8)
-// ViewConstants (space 1, b0) and the DrawConstants push constants are always declared.
+//   MP_BIND_VIEW      space 1: ViewConstants (b0), the DrawConstants push constants and the instance
+//                     buffers (t9, t10; MeshInstances.hlsli)
 
 #include "ShaderInterop/FrameConstants.h"
 #include "ShaderInterop/ViewConstants.h"
@@ -28,6 +29,7 @@ SamplerComparisonState g_ShadowCompare : register(s3, space0);
 #ifdef MP_BIND_VIEW
 ConstantBuffer<ViewConstants> g_View : register(b0, space1);
 [[vk::push_constant]] ConstantBuffer<DrawConstants> g_Draw;
+	#include "MeshInstances.hlsli"
 #endif
 
 #ifdef MP_BIND_LIGHTING

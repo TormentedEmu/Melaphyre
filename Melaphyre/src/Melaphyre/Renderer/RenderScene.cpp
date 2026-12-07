@@ -4,6 +4,8 @@
 #include "Melaphyre/Asset/ColorSpace.h"
 #include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Particles/ParticleComponents.h"
+#include "Melaphyre/Renderer/LODSelection.h"
+#include "Melaphyre/Renderer/RadixSort.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -55,6 +57,14 @@ namespace Melaphyre {
 		float SanitizeAngle(float degrees, float fallback)
 		{
 			return std::isfinite(degrees) ? degrees : fallback;
+		}
+
+		// A component through its storage, looked up once per extraction: registry.try_get finds the storage
+		// in a hash map on every call, which dominated extracting tens of thousands of entities.
+		template<typename Storage>
+		auto TryGet(const Storage* storage, entt::entity entity) -> decltype(&storage->get(entity))
+		{
+			return storage && storage->contains(entity) ? &storage->get(entity) : nullptr;
 		}
 
 		// The rows of an affine matrix, as the skinning shader reads them.
@@ -114,7 +124,6 @@ namespace Melaphyre {
 	{
 		m_DrawItems.clear();
 		m_OpaqueFrontToBack.clear();
-		m_OpaqueByState.clear();
 		m_Transparent.clear();
 		m_ShadowCasters.clear();
 		m_ShadowCasterBounds = AABB();
@@ -133,7 +142,23 @@ namespace Melaphyre {
 		m_SkinningJobs.clear();
 		m_HasSkyLight = false;
 		m_HasPostProcess = false;
+		m_LastMesh = {};
+		m_LastMaterial = {};
 		m_Stats = {};
+	}
+
+	const GpuMesh* RenderScene::LookUpMesh(AssetHandle handle, IRenderResourceProvider& resources)
+	{
+		if (!m_LastMesh.Valid || m_LastMesh.Handle != handle)
+			m_LastMesh = { handle, resources.GetMesh(handle), true };
+		return m_LastMesh.Mesh;
+	}
+
+	const GpuMaterial* RenderScene::LookUpMaterial(AssetHandle handle, IRenderResourceProvider& resources)
+	{
+		if (!m_LastMaterial.Valid || m_LastMaterial.Handle != handle)
+			m_LastMaterial = { handle, resources.GetMaterial(handle), true };
+		return m_LastMaterial.Material;
 	}
 
 	uint32_t RenderScene::AddPickEntry(UUID uuid)
@@ -148,53 +173,136 @@ namespace Melaphyre {
 
 		Clear();
 		m_Frustum = camera.GetCullingFrustum();
-		entt::registry& registry = scene.GetRegistry();
+		SelectLODs(scene, camera, settings);
+		const entt::registry& registry = scene.GetRegistry();
+		const auto* infos = registry.storage<EntityInfoComponent>();
+		const auto* skyLights = registry.storage<SkyLightComponent>();
+		const auto* postProcesses = registry.storage<PostProcessComponent>();
+		const auto* transforms = registry.storage<WorldTransformComponent>();
+		const auto* meshRenderers = registry.storage<MeshRendererComponent>();
+		const auto* skinnedRenderers = registry.storage<SkinnedMeshRendererComponent>();
+		const auto* lights = registry.storage<LightComponent>();
+		const auto* texts = registry.storage<TextRendererComponent>();
+		const auto* sprites = registry.storage<SpriteRendererComponent>();
+		const auto* particleSystems = registry.storage<ParticleSystemComponent>();
+		const auto* cameras = registry.storage<CameraComponent>();
+		const auto* audioSources = registry.storage<AudioSourceComponent>();
+		const auto* rectTransforms = registry.storage<RectTransformComponent>();
+		const auto* lodGroups = registry.storage<LODGroupComponent>();
+
+		// With LOD groups, the entities that have more to extract than renderers are stamped first (their
+		// storages are small), so a hidden renderer leaves the walk after one read. EVERY COMPONENT TYPE THE WALK
+		// BELOW READS, other than EntityInfo, WorldTransform and the mesh renderers, MUST BE STAMPED HERE: an
+		// unstamped one is silently skipped on entities in hidden LOD levels (AGENTS.md).
+		const bool lodMarks = m_LODGroups.size() > 0 && m_LODScene == &scene;
+		if (lodMarks)
+		{
+			m_ExtractStamp++;
+			if (m_ExtractStamp == 0)
+			{
+				std::fill(m_ExtractsMore.begin(), m_ExtractsMore.end(), 0u);
+				m_ExtractStamp = 1;
+			}
+			const auto stamp = [&](const auto* storage) {
+				if (!storage)
+					return;
+				for (const entt::entity entity : static_cast<const entt::sparse_set&>(*storage))
+				{
+					const size_t entityIndex = static_cast<size_t>(entt::to_entity(entity));
+					if (entityIndex >= m_ExtractsMore.size())
+						m_ExtractsMore.resize(entityIndex + 1, 0);
+					m_ExtractsMore[entityIndex] = m_ExtractStamp;
+				}
+			};
+			stamp(skyLights);
+			stamp(postProcesses);
+			stamp(lights);
+			stamp(texts);
+			stamp(sprites);
+			stamp(particleSystems);
+			if (settings.CollectEditorItems)
+			{
+				stamp(cameras);
+				stamp(audioSources);
+			}
+		}
 
 		// Hierarchy order (parents first, siblings in order); an inactive entity hides its subtree.
-		m_Stack.assign(scene.GetRootEntities().rbegin(), scene.GetRootEntities().rend());
-		const size_t entityCount = scene.GetEntityCount();
+		const std::span<const Scene::HierarchyNode> hierarchy = scene.GetHierarchyOrder();
+		m_ActiveNodes.resize(hierarchy.size());
 		uint32_t order = 0;
-		size_t visits = 0;
-		while (!m_Stack.empty())
+		for (size_t index = 0; index < hierarchy.size(); index++)
 		{
-			if (++visits > entityCount)
-				break; // a cycle; Scene reports it
-			const UUID uuid = m_Stack.back();
-			m_Stack.pop_back();
-			const Entity entity = scene.GetEntityByUUID(uuid);
-			if (!entity)
+			const Scene::HierarchyNode& node = hierarchy[index];
+			const entt::entity handle = node.Handle;
+			const UUID uuid = node.ID;
+			if (node.Parent != Scene::HierarchyNode::NoParent && m_ActiveNodes[node.Parent] == 0)
+			{
+				m_ActiveNodes[index] = 0;
 				continue;
-			const entt::entity handle = entity.GetHandle();
-			const EntityInfoComponent& info = registry.get<EntityInfoComponent>(handle);
-			if (!info.Active)
-				continue;
-			if (const RelationshipComponent* relationship = registry.try_get<RelationshipComponent>(handle))
-				m_Stack.insert(m_Stack.end(), relationship->Children.rbegin(), relationship->Children.rend());
+			}
 
-			if (const SkyLightComponent* skyLight = registry.try_get<SkyLightComponent>(handle); skyLight && !m_HasSkyLight)
+			// A renderer a LOD group hides leaves here, before its info, transform or renderers are looked at,
+			// unless something else on it is extracted (a light, text, particles, an icon); its children need
+			// its active state, so only a leaf skips its info.
+			const uint32_t entityIndex = static_cast<uint32_t>(entt::to_entity(handle));
+			const uint8_t lod = GetLODMark(entityIndex);
+			const auto has = [handle](const auto* storage) { return storage && storage->contains(handle); };
+			const bool hiddenAlone = lod == LODHiddenMark && lodMarks && !(entityIndex < m_ExtractsMore.size() && m_ExtractsMore[entityIndex] == m_ExtractStamp);
+			const uint32_t lodGroup = m_LODInlineFrame && entityIndex < m_LODGroupOf.size() ? m_LODGroupOf[entityIndex] : NoLODGroup;
+			if (hiddenAlone && node.ChildCount == 0 && lodGroup == NoLODGroup)
+			{
+				m_ActiveNodes[index] = 0;
+				if (skinning && has(skinnedRenderers))
+					skinning->KeepInstance(uuid);
+				continue;
+			}
+			const EntityInfoComponent* info = TryGet(infos, handle);
+			m_ActiveNodes[index] = info && info->Active ? 1 : 0;
+			if (m_ActiveNodes[index] == 0)
+				continue;
+			// A group selects its level before its descendants (its renderers) are visited; hidden by an
+			// enclosing group, it is culled.
+			const WorldTransformComponent* transform = TryGet(transforms, handle);
+			if (lodGroup != NoLODGroup)
+			{
+				const LODGroupComponent* group = TryGet(lodGroups, handle);
+				if (transform && group)
+					SelectLODInline(scene, lodGroup, *group, transform->Matrix, lod == LODHiddenMark, camera);
+			}
+			if (hiddenAlone)
+			{
+				if (skinning && has(skinnedRenderers))
+					skinning->KeepInstance(uuid);
+				continue;
+			}
+
+			// Every component read from here on (besides the renderers and the transform) must be stamped in
+			// m_ExtractsMore above, or hidden LOD renderers skip it.
+			if (const SkyLightComponent* skyLight = TryGet(skyLights, handle); skyLight && !m_HasSkyLight)
 			{
 				m_SkyLight = *skyLight;
 				m_HasSkyLight = true;
 			}
-			if (const PostProcessComponent* postProcess = registry.try_get<PostProcessComponent>(handle); postProcess && !m_HasPostProcess)
+			if (const PostProcessComponent* postProcess = TryGet(postProcesses, handle); postProcess && !m_HasPostProcess)
 			{
 				m_PostProcess = *postProcess;
 				m_HasPostProcess = true;
 			}
 
-			const WorldTransformComponent* transform = registry.try_get<WorldTransformComponent>(handle);
 			if (!transform)
 				continue;
 			const glm::mat4& world = transform->Matrix;
 			const uint32_t entityOrder = order++;
-			const MeshRendererComponent* meshRenderer = registry.try_get<MeshRendererComponent>(handle);
-			const SkinnedMeshRendererComponent* skinnedRenderer = registry.try_get<SkinnedMeshRendererComponent>(handle);
-			const LightComponent* light = registry.try_get<LightComponent>(handle);
-			const TextRendererComponent* text = registry.try_get<TextRendererComponent>(handle);
-			const SpriteRendererComponent* sprite = registry.try_get<SpriteRendererComponent>(handle);
-			const bool particles = registry.all_of<ParticleSystemComponent>(handle);
+			const MeshRendererComponent* meshRenderer = TryGet(meshRenderers, handle);
+			const SkinnedMeshRendererComponent* skinnedRenderer = TryGet(skinnedRenderers, handle);
+			const LightComponent* light = TryGet(lights, handle);
+			const TextRendererComponent* text = TryGet(texts, handle);
+			const SpriteRendererComponent* sprite = TryGet(sprites, handle);
+			const bool particles = particleSystems && particleSystems->contains(handle);
+			const bool hasCamera = cameras && cameras->contains(handle);
 			const bool editorItems = settings.CollectEditorItems;
-			const bool hasIcon = editorItems && (light || particles || registry.all_of<CameraComponent>(handle) || registry.all_of<AudioSourceComponent>(handle));
+			const bool hasIcon = editorItems && (light || particles || hasCamera || (audioSources && audioSources->contains(handle)));
 			if (!meshRenderer && !skinnedRenderer && !light && !text && !sprite && !particles && !hasIcon)
 				continue;
 
@@ -202,21 +310,34 @@ namespace Melaphyre {
 			{
 				m_Stats.SkippedRenderers++;
 				if (m_WarnedEntities.insert(uuid).second)
-					MP_CORE_WARN("Entity '{}' ({}) has a non-finite world transform and is not rendered", info.Name, uuid);
+					MP_CORE_WARN("Entity '{}' ({}) has a non-finite world transform and is not rendered", info->Name, uuid);
 				continue;
 			}
 
 			uint32_t pickID = 0;
 			const size_t before = m_DrawItems.size();
-			if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
-				AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources);
-			if (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0)
-				AddSkinnedMeshRenderer(scene, handle, uuid, *skinnedRenderer, world, entityOrder, resources, skinning);
+			// A LOD group may hide this entity's renderers (when it has more to extract; SelectLODs counted them)
+			// or tell the level they show.
+			if (lod == LODHiddenMark)
+			{
+				if (skinning && skinnedRenderer)
+					skinning->KeepInstance(uuid);
+			}
+			else
+			{
+				if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
+					AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources);
+				if (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0)
+					AddSkinnedMeshRenderer(scene, handle, uuid, *skinnedRenderer, world, entityOrder, resources, skinning);
+			}
 			if (m_DrawItems.size() > before)
 			{
 				pickID = AddPickEntry(uuid);
 				for (size_t i = before; i < m_DrawItems.size(); i++)
+				{
 					m_DrawItems[i].PickID = pickID;
+					m_DrawItems[i].LODLevel = lod;
+				}
 			}
 
 			if (light)
@@ -235,7 +356,7 @@ namespace Melaphyre {
 			}
 
 			// A TextRenderer with a RectTransform is UI text: its canvas draws it (Renderer2D).
-			if (text && !text->Text.empty() && !registry.all_of<RectTransformComponent>(handle))
+			if (text && !text->Text.empty() && !(rectTransforms && rectTransforms->contains(handle)))
 			{
 				TextItem item;
 				item.Entity = handle;
@@ -263,7 +384,7 @@ namespace Melaphyre {
 					icon.Icon = EditorIcon::Light;
 					icon.Color = glm::vec4(glm::clamp(light->Color, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f);
 				}
-				else if (registry.all_of<CameraComponent>(handle))
+				else if (hasCamera)
 				{
 					icon.Icon = EditorIcon::Camera;
 					icon.Color = glm::vec4(0.9f, 0.9f, 0.9f, 1.0f);
@@ -279,7 +400,7 @@ namespace Melaphyre {
 					icon.Color = glm::vec4(0.55f, 0.8f, 1.0f, 1.0f);
 				}
 				m_IconItems.push_back(icon);
-				if (registry.all_of<CameraComponent>(handle))
+				if (hasCamera)
 					m_CameraItems.push_back({ world, handle });
 			}
 		}
@@ -288,9 +409,460 @@ namespace Melaphyre {
 		SelectLights(settings);
 	}
 
+	void RenderScene::BuildLODCache(Scene& scene)
+	{
+		MP_PROFILE_FUNCTION();
+
+		m_LODCacheBuilds++;
+		m_LODScene = &scene;
+		m_LODSceneID = scene.GetInstanceID();
+		m_LODGroupVersion = scene.GetLODGroupVersion();
+		m_LODParentVersion = scene.GetParentVersion();
+		m_LODSequence = scene.GetStructureSequence();
+		m_LODStale = false;
+		m_LODUnresolved.clear();
+		std::fill(m_LODReferenced.begin(), m_LODReferenced.end(), uint8_t(0));
+		m_LODGroups.clear();
+		m_LODLevels.clear();
+		m_LODThresholds.clear();
+		m_LODRenderers.clear();
+		m_LODRendererGroups.clear();
+		m_LODRendererCounts.clear();
+		m_LODNestingOrder.clear();
+		m_LODShared = false;
+		m_LODMarkSize = 0;
+		const entt::registry& registry = scene.GetRegistry();
+		const auto* groups = registry.storage<LODGroupComponent>();
+		if (!groups)
+			return;
+		const auto reference = [this](entt::entity entity) {
+			const size_t entityIndex = static_cast<size_t>(entt::to_entity(entity));
+			if (entityIndex >= m_LODReferenced.size())
+				m_LODReferenced.resize(entityIndex + 1, 0);
+			m_LODReferenced[entityIndex] = 1;
+		};
+
+		// Every group in the storage's order (SelectLODs walks the storage alongside), its levels' thresholds and
+		// renderer handles in flat arrays.
+		for (const auto [entity, group] : groups->each())
+		{
+			LODGroupEntry& entry = m_LODGroups.emplace_back();
+			entry.Handle = entity;
+			entry.LevelsVersion = group.LevelsVersion;
+			reference(entity);
+			entry.FirstLevel = static_cast<uint32_t>(m_LODLevels.size());
+			entry.LevelCount = static_cast<uint32_t>(group.Levels.size());
+			for (const LODLevel& level : group.Levels)
+			{
+				m_LODThresholds.push_back(level.ScreenRelativeHeight);
+				LODLevelEntry& levelEntry = m_LODLevels.emplace_back();
+				levelEntry.FirstRenderer = static_cast<uint32_t>(m_LODRenderers.size());
+				levelEntry.RendererCount = static_cast<uint32_t>(level.Renderers.size());
+				for (UUID renderer : level.Renderers)
+				{
+					const Entity found = scene.GetEntityByUUID(renderer);
+					m_LODRenderers.push_back(found ? found.GetHandle() : entt::entity(entt::null));
+					if (found)
+						reference(found.GetHandle());
+					else if (static_cast<uint64_t>(renderer) != 0)
+						m_LODUnresolved.push_back(renderer);
+					m_LODRendererCounts.push_back(found && (found.HasComponent<MeshRendererComponent>() || found.HasComponent<SkinnedMeshRendererComponent>()) ? 1 : 0);
+					if (found)
+						m_LODMarkSize = std::max<size_t>(m_LODMarkSize, static_cast<size_t>(entt::to_entity(found.GetHandle())) + 1);
+				}
+			}
+		}
+
+		std::sort(m_LODUnresolved.begin(), m_LODUnresolved.end());
+
+		// Listed entities that are groups themselves (nested groups), and entities two groups list.
+		std::vector<uint32_t>& groupOf = m_LODGroupOf;
+		groupOf.clear();
+		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+		{
+			const size_t entityIndex = static_cast<size_t>(entt::to_entity(m_LODGroups[index].Handle));
+			if (entityIndex >= groupOf.size())
+				groupOf.resize(entityIndex + 1, NoLODGroup);
+			groupOf[entityIndex] = index;
+		}
+		std::vector<uint32_t>& listedBy = m_LODListedBy;
+		listedBy.clear();
+		m_LODRendererGroups.assign(m_LODRenderers.size(), NoLODGroup);
+		std::vector<uint32_t>& parents = m_LODParentCounts;
+		parents.assign(m_LODGroups.size(), 0);
+		std::vector<uint8_t>& involved = m_LODInvolved;
+		involved.assign(m_LODGroups.size(), 0);
+		bool nested = false;
+		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+		{
+			const LODGroupEntry& entry = m_LODGroups[index];
+			const uint32_t begin = entry.LevelCount > 0 ? m_LODLevels[entry.FirstLevel].FirstRenderer : 0;
+			const uint32_t end = entry.LevelCount > 0 ? m_LODLevels[entry.FirstLevel + entry.LevelCount - 1].FirstRenderer + m_LODLevels[entry.FirstLevel + entry.LevelCount - 1].RendererCount : 0;
+			for (uint32_t slot = begin; slot < end; slot++)
+			{
+				const entt::entity renderer = m_LODRenderers[slot];
+				if (renderer == entt::null)
+					continue;
+				const size_t rendererIndex = static_cast<size_t>(entt::to_entity(renderer));
+				if (rendererIndex < groupOf.size() && groupOf[rendererIndex] != NoLODGroup && groupOf[rendererIndex] != index)
+				{
+					m_LODRendererGroups[slot] = groupOf[rendererIndex];
+					parents[groupOf[rendererIndex]]++;
+					involved[index] = 1;
+					involved[groupOf[rendererIndex]] = 1;
+					nested = true;
+				}
+				if (rendererIndex >= listedBy.size())
+					listedBy.resize(rendererIndex + 1, NoLODGroup);
+				if (listedBy[rendererIndex] == NoLODGroup)
+					listedBy[rendererIndex] = index;
+				else
+					m_LODShared = true;
+				if (listedBy[rendererIndex] != index)
+				{
+					const UUID id = registry.get<IDComponent>(renderer).ID;
+					if (m_WarnedLODRenderers.insert(id).second)
+					{
+						MP_CORE_WARN("'{}' is listed by the LOD groups of '{}' and '{}': it draws only while both show it (list it in one group, or nest the groups)", registry.get<EntityInfoComponent>(renderer).Name,
+							registry.get<EntityInfoComponent>(m_LODGroups[listedBy[rendererIndex]].Handle).Name, registry.get<EntityInfoComponent>(entry.Handle).Name);
+					}
+				}
+			}
+		}
+		// The walk can select every group in passing when each lists only its own descendants, once.
+		m_LODInline = !m_LODShared;
+		for (uint32_t index = 0; index < m_LODGroups.size() && m_LODInline; index++)
+		{
+			const LODGroupEntry& entry = m_LODGroups[index];
+			for (uint32_t level = entry.FirstLevel; level < entry.FirstLevel + entry.LevelCount && m_LODInline; level++)
+			{
+				for (uint32_t slot = m_LODLevels[level].FirstRenderer; slot < m_LODLevels[level].FirstRenderer + m_LODLevels[level].RendererCount; slot++)
+				{
+					if (m_LODRenderers[slot] == entt::null)
+						continue;
+					bool descendant = false;
+					uint32_t depth = 0;
+					for (Entity parent = Entity(m_LODRenderers[slot], &scene).GetParent(); parent && depth < 4096; parent = parent.GetParent(), depth++)
+					{
+						if (parent.GetHandle() == entry.Handle)
+						{
+							descendant = true;
+							break;
+						}
+					}
+					if (!descendant)
+					{
+						m_LODInline = false;
+						break;
+					}
+				}
+			}
+		}
+		if (!nested)
+			return;
+
+		// Enclosing groups before the groups they list (Kahn's order); groups in a cycle of listings follow in
+		// storage order.
+		std::vector<uint8_t>& placed = m_LODPlaced;
+		placed.assign(m_LODGroups.size(), 0);
+		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+		{
+			if (involved[index] && parents[index] == 0)
+			{
+				m_LODNestingOrder.push_back(index);
+				placed[index] = 1;
+			}
+		}
+		for (size_t next = 0;; next++)
+		{
+			if (next == m_LODNestingOrder.size())
+			{
+				// What is left is in cycles: take the first such group in storage order.
+				uint32_t cyclic = NoLODGroup;
+				for (uint32_t index = 0; index < m_LODGroups.size() && cyclic == NoLODGroup; index++)
+				{
+					if (involved[index] && !placed[index])
+						cyclic = index;
+				}
+				if (cyclic == NoLODGroup)
+					break;
+				m_LODNestingOrder.push_back(cyclic);
+				placed[cyclic] = 1;
+			}
+			const LODGroupEntry& entry = m_LODGroups[m_LODNestingOrder[next]];
+			for (uint32_t level = entry.FirstLevel; level < entry.FirstLevel + entry.LevelCount; level++)
+			{
+				for (uint32_t slot = m_LODLevels[level].FirstRenderer; slot < m_LODLevels[level].FirstRenderer + m_LODLevels[level].RendererCount; slot++)
+				{
+					const uint32_t child = m_LODRendererGroups[slot];
+					if (child != NoLODGroup && !placed[child] && --parents[child] == 0)
+					{
+						m_LODNestingOrder.push_back(child);
+						placed[child] = 1;
+					}
+				}
+			}
+		}
+	}
+
+	bool RenderScene::IsLODCacheCurrent(const Scene& scene)
+	{
+		if (m_LODStale || m_LODScene != &scene || m_LODSceneID != scene.GetInstanceID() || m_LODGroupVersion != scene.GetLODGroupVersion() || m_LODParentVersion != scene.GetParentVersion())
+			return false;
+		// Created and destroyed entities since the last look: only those the cache refers to matter.
+		const uint64_t end = scene.GetStructureSequence();
+		for (uint64_t sequence = m_LODSequence; sequence < end; sequence++)
+		{
+			const Scene::StructureChange* change = scene.GetStructureChange(sequence);
+			if (!change)
+				return false; // further behind than the log holds
+			if (change->Created)
+			{
+				if (!m_LODUnresolved.empty() && std::binary_search(m_LODUnresolved.begin(), m_LODUnresolved.end(), change->ID))
+					return false;
+			}
+			else
+			{
+				const size_t entityIndex = static_cast<size_t>(entt::to_entity(change->Handle));
+				if (entityIndex < m_LODReferenced.size() && m_LODReferenced[entityIndex])
+					return false;
+			}
+		}
+		m_LODSequence = end;
+		return true;
+	}
+
+	void RenderScene::MarkLODLevels(uint32_t group, uint32_t selected)
+	{
+		const LODGroupEntry& entry = m_LODGroups[group];
+		const uint32_t stamp = m_LODStamp << 8;
+		for (uint32_t level = 0; level < entry.LevelCount; level++)
+		{
+			const LODLevelEntry& levelEntry = m_LODLevels[entry.FirstLevel + level];
+			const uint8_t mark = level == selected ? static_cast<uint8_t>(level + 1) : LODHiddenMark;
+			for (uint32_t slot = levelEntry.FirstRenderer; slot < levelEntry.FirstRenderer + levelEntry.RendererCount; slot++)
+			{
+				const entt::entity renderer = m_LODRenderers[slot];
+				if (renderer == entt::null)
+					continue;
+				m_LODMarks[static_cast<uint32_t>(entt::to_entity(renderer))] = stamp | mark;
+				if (mark == LODHiddenMark)
+					m_Stats.LODHidden += m_LODRendererCounts[slot];
+			}
+		}
+	}
+
+	void RenderScene::SelectLODInline(Scene& scene, uint32_t group, const LODGroupComponent& component, const glm::mat4& world, bool enclosingHidden, const RenderCamera& camera)
+	{
+		const LODGroupEntry& entry = m_LODGroups[group];
+		m_Stats.LODGroups++;
+		if (component.LevelsVersion != entry.LevelsVersion)
+		{
+			// Levels changed since the cache was built: this group straight from its component, the cache is
+			// rebuilt at the next selection.
+			m_LODStale = true;
+			const uint32_t selected = enclosingHidden ? LODSelection::Culled : LODSelection::SelectLevel(component, world, camera, m_LODQuality);
+			for (uint32_t level = 0; level < component.Levels.size(); level++)
+			{
+				for (UUID id : component.Levels[level].Renderers)
+				{
+					const Entity renderer = scene.GetEntityByUUID(id);
+					if (!renderer)
+						continue;
+					const uint8_t mark = level == selected ? static_cast<uint8_t>(level + 1) : LODHiddenMark;
+					LODMarkSlot(static_cast<uint32_t>(entt::to_entity(renderer.GetHandle()))) = (m_LODStamp << 8) | mark;
+					if (mark == LODHiddenMark && (renderer.HasComponent<MeshRendererComponent>() || renderer.HasComponent<SkinnedMeshRendererComponent>()))
+						m_Stats.LODHidden++;
+				}
+			}
+			return;
+		}
+		uint32_t selected = LODSelection::Culled;
+		if (!enclosingHidden)
+		{
+			const float height = component.ForceLOD >= 0 ? 0.0f : LODSelection::ScreenRelativeHeight(component.Size, component.LocalReferencePoint, world, camera) * m_LODQuality.LODBias;
+			selected = LODSelection::ChooseLevel(height, std::span<const float>(m_LODThresholds.data() + entry.FirstLevel, entry.LevelCount), component.ForceLOD, m_LODQuality);
+		}
+		MarkLODLevels(group, selected);
+	}
+
+	void RenderScene::ShowLOD(entt::entity renderer, uint8_t mark, uint32_t group)
+	{
+		if (renderer == entt::null)
+			return;
+		const uint32_t index = static_cast<uint32_t>(entt::to_entity(renderer));
+		const uint8_t current = GetLODMark(index);
+		if (current == LODHiddenMark)
+			return; // another group hides it: every group that lists a renderer must show it
+		LODMarkSlot(index) = (m_LODStamp << 8) | (current == 0 ? mark : std::min(current, mark));
+		m_LODShownBy[index] = group;
+	}
+
+	uint32_t& RenderScene::LODMarkSlot(uint32_t entityIndex)
+	{
+		if (entityIndex >= m_LODMarks.size())
+		{
+			m_LODMarks.resize(static_cast<size_t>(entityIndex) + 1, 0);
+			m_LODShownBy.resize(static_cast<size_t>(entityIndex) + 1, 0);
+		}
+		return m_LODMarks[entityIndex];
+	}
+
+	bool RenderScene::HideLOD(entt::entity renderer, uint32_t group)
+	{
+		if (renderer == entt::null)
+			return false;
+		const uint32_t index = static_cast<uint32_t>(entt::to_entity(renderer));
+		const uint8_t current = GetLODMark(index);
+		// Shown by another group, it is hidden; the same group showing it in its selected level keeps it (a
+		// renderer listed in several levels of one group).
+		if (current == 0 || (current != LODHiddenMark && m_LODShownBy[index] != group))
+		{
+			LODMarkSlot(index) = (m_LODStamp << 8) | LODHiddenMark;
+			return true;
+		}
+		return false;
+	}
+
+	void RenderScene::SelectLODs(Scene& scene, const RenderCamera& camera, const RenderSceneSettings& settings)
+	{
+		MP_PROFILE_FUNCTION();
+
+		// A new stamp makes every earlier mark void (entity indices are reused); after 2^24 selections the
+		// stamps start over on cleared marks.
+		m_LODStamp = (m_LODStamp + 1) & 0xFFFFFFu;
+		if (m_LODStamp == 0)
+		{
+			std::fill(m_LODMarks.begin(), m_LODMarks.end(), 0u);
+			m_LODStamp = 1;
+		}
+		m_LODInlineFrame = false;
+		const entt::registry& registry = scene.GetRegistry();
+		const auto* groups = registry.storage<LODGroupComponent>();
+		if (!groups || groups->empty())
+			return;
+		RenderSettings quality;
+		quality.LODBias = settings.LODBias;
+		quality.MaximumLODLevel = settings.MaximumLODLevel;
+		m_LODQuality = quality;
+
+		// Each group's own level. The flat cache follows the storage; a changed scene, structure or group's
+		// levels rebuild it first.
+		const auto* worlds = registry.storage<WorldTransformComponent>();
+		bool current = IsLODCacheCurrent(scene) && m_LODGroups.size() == groups->size();
+		if (!current)
+			BuildLODCache(scene);
+		if (m_LODMarks.size() < m_LODMarkSize)
+		{
+			m_LODMarks.resize(m_LODMarkSize, 0);
+			m_LODShownBy.resize(m_LODMarkSize, 0);
+		}
+		if (m_LODInline && m_LODGroups.size() == groups->size())
+		{
+			// The walk selects each group as it reaches it (SelectLODInline).
+			m_LODInlineFrame = true;
+			return;
+		}
+		current = m_LODGroups.size() == groups->size();
+		for (int attempt = 0; attempt < 2; attempt++)
+		{
+			if (!current)
+				BuildLODCache(scene);
+			m_LODSelected.resize(m_LODGroups.size());
+			current = m_LODGroups.size() == groups->size();
+			uint32_t index = 0;
+			for (const auto [entity, group] : groups->each())
+			{
+				if (!current)
+					break;
+				const LODGroupEntry& entry = m_LODGroups[index];
+				if (entry.Handle != entity || entry.LevelsVersion != group.LevelsVersion)
+				{
+					current = false;
+					break;
+				}
+				const WorldTransformComponent* world = TryGet(worlds, entity);
+				if (!world || !world->ActiveInHierarchy)
+				{
+					// An inactive group controls nothing.
+					m_LODSelected[index++] = LODInactive;
+					continue;
+				}
+				const float height = group.ForceLOD >= 0 ? 0.0f : LODSelection::ScreenRelativeHeight(group.Size, group.LocalReferencePoint, world->Matrix, camera) * quality.LODBias;
+				m_LODSelected[index++] = LODSelection::ChooseLevel(height, std::span<const float>(m_LODThresholds.data() + entry.FirstLevel, entry.LevelCount), group.ForceLOD, quality);
+			}
+			if (current)
+				break;
+		}
+		if (!current)
+			return;
+
+		// Nested groups: a group listed in a level its enclosing group does not show is culled, enclosing groups
+		// first so a culled group culls what it lists in turn.
+		for (uint32_t index : m_LODNestingOrder)
+		{
+			const uint32_t selected = m_LODSelected[index];
+			if (selected == LODInactive)
+				continue;
+			const LODGroupEntry& entry = m_LODGroups[index];
+			for (uint32_t level = 0; level < entry.LevelCount; level++)
+			{
+				if (level == selected)
+					continue;
+				const LODLevelEntry& levelEntry = m_LODLevels[entry.FirstLevel + level];
+				for (uint32_t slot = levelEntry.FirstRenderer; slot < levelEntry.FirstRenderer + levelEntry.RendererCount; slot++)
+				{
+					const uint32_t child = m_LODRendererGroups[slot];
+					if (child != NoLODGroup && m_LODSelected[child] != LODInactive)
+						m_LODSelected[child] = LODSelection::Culled;
+				}
+			}
+		}
+
+		// The marks. Without renderers listed twice each is marked once: shown with its level or hidden.
+		if (!m_LODShared)
+		{
+			for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+			{
+				const uint32_t selected = m_LODSelected[index];
+				if (selected == LODInactive)
+					continue;
+				m_Stats.LODGroups++;
+				MarkLODLevels(index, selected);
+			}
+			return;
+		}
+		// Per group its selected level's renderers shown, then every other level's hidden.
+		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+		{
+			const uint32_t selected = m_LODSelected[index];
+			if (selected == LODInactive)
+				continue;
+			m_Stats.LODGroups++;
+			const LODGroupEntry& entry = m_LODGroups[index];
+			if (selected < entry.LevelCount)
+			{
+				const LODLevelEntry& shown = m_LODLevels[entry.FirstLevel + selected];
+				for (uint32_t slot = shown.FirstRenderer; slot < shown.FirstRenderer + shown.RendererCount; slot++)
+					ShowLOD(m_LODRenderers[slot], static_cast<uint8_t>(selected + 1), index);
+			}
+			for (uint32_t level = 0; level < entry.LevelCount; level++)
+			{
+				if (level == selected)
+					continue;
+				const LODLevelEntry& hidden = m_LODLevels[entry.FirstLevel + level];
+				for (uint32_t slot = hidden.FirstRenderer; slot < hidden.FirstRenderer + hidden.RendererCount; slot++)
+				{
+					if (HideLOD(m_LODRenderers[slot], index))
+						m_Stats.LODHidden += m_LODRendererCounts[slot];
+				}
+			}
+		}
+	}
+
 	void RenderScene::AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources)
 	{
-		const GpuMesh* mesh = resources.GetMesh(renderer.Mesh);
+		const GpuMesh* mesh = LookUpMesh(renderer.Mesh, resources);
 		if (!mesh)
 		{
 			m_Stats.SkippedRenderers++;
@@ -301,7 +873,7 @@ namespace Melaphyre {
 
 	void RenderScene::AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning)
 	{
-		const GpuMesh* mesh = resources.GetMesh(renderer.Mesh);
+		const GpuMesh* mesh = LookUpMesh(renderer.Mesh, resources);
 		if (!mesh)
 		{
 			m_Stats.SkippedRenderers++;
@@ -389,7 +961,7 @@ namespace Melaphyre {
 			if (submesh.IndexCount == 0)
 				continue;
 			const AssetHandle materialHandle = index < materials.size() ? materials[index] : AssetHandle(0);
-			const GpuMaterial* material = resources.GetMaterial(materialHandle);
+			const GpuMaterial* material = LookUpMaterial(materialHandle, resources);
 			if (!material)
 				continue;
 
@@ -543,28 +1115,12 @@ namespace Melaphyre {
 		}
 		m_Stats.Transparent = static_cast<uint32_t>(m_Transparent.size());
 
-		// Prepass: front to back (early depth rejection).
-		m_DepthKeys.clear();
-		for (uint32_t index : m_OpaqueFrontToBack)
-			m_DepthKeys.emplace_back(m_DrawItems[index].ViewDepth, index);
-		std::sort(m_DepthKeys.begin(), m_DepthKeys.end());
-		for (size_t i = 0; i < m_DepthKeys.size(); i++)
-			m_OpaqueFrontToBack[i] = m_DepthKeys[i].second;
-
-		// Forward: by pipeline state, then material, then mesh (no overdraw after the prepass).
-		m_SortKeys.clear();
-		for (uint32_t index : m_OpaqueFrontToBack)
-		{
-			const DrawItem& item = m_DrawItems[index];
-			const uint64_t state = (item.Material->AlphaMode == MaterialAlphaMode::Mask ? 4u : 0u) | (item.Material->DoubleSided ? 2u : 0u) | (item.FrontFaceMirrored ? 1u : 0u);
-			const uint64_t material = item.Material->Generation & 0xFFFFFFFFFull;
-			const uint64_t mesh = std::hash<const void*>()(item.Mesh) & 0xFFFFFFull;
-			m_SortKeys.emplace_back((state << 60) | (material << 24) | mesh, index);
-		}
-		std::sort(m_SortKeys.begin(), m_SortKeys.end());
-		m_OpaqueByState.clear();
-		for (const auto& [key, index] : m_SortKeys)
-			m_OpaqueByState.push_back(index);
+		// Front to back (early depth rejection in the prepass); equal depths keep the hierarchy order. The
+		// passes batch these items by state, material and mesh (InstanceBatcher).
+		m_DepthKeys.resize(m_OpaqueFrontToBack.size());
+		for (size_t i = 0; i < m_OpaqueFrontToBack.size(); i++)
+			m_DepthKeys[i] = SortableFloatBits(m_DrawItems[m_OpaqueFrontToBack[i]].ViewDepth);
+		RadixSortByKey(m_DepthKeys, m_OpaqueFrontToBack, m_KeyScratch, m_IndexScratch);
 
 		// Transparent: back to front; ties keep the hierarchy order.
 		std::sort(m_Transparent.begin(), m_Transparent.end(), [this](uint32_t a, uint32_t b) {

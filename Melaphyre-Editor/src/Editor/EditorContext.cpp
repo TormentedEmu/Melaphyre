@@ -282,6 +282,8 @@ namespace Melaphyre {
 			// The mixer follows its settings at once; rebuilding it resets runtime volumes (a playing game's sliders).
 			if (m_Project->GetSettings().Audio != AudioMixer::GetSettings())
 				AudioMixer::Configure(m_Project->GetSettings().Audio);
+			// The views' quality settings at once (project.setSettings is refused during Play).
+			Engine::ApplyProjectRenderSettings();
 		}
 		m_StateVersion++;
 	}
@@ -669,8 +671,10 @@ namespace Melaphyre {
 	void EditorContext::RemovePlayHost()
 	{
 		// Requests made during play (cursor lock, frame-rate cap) end with it; the handler still
-		// sees the reset, so the window gets its cursor back.
+		// sees the reset, so the window gets its cursor back. Quality settings scripts changed
+		// (Graphics.*) go back to the project's.
 		ScriptEngine::ResetHostRequests();
+		Engine::ApplyProjectRenderSettings();
 		ScriptEngine::SetCursorHandler(nullptr);
 		ScriptEngine::SetSceneLoadHandler(nullptr);
 		ScriptEngine::SetScreenSize(std::nullopt);

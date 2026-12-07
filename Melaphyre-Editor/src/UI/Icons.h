@@ -114,5 +114,9 @@ namespace Melaphyre::Icons {
 	inline constexpr const char* Drive = ICON_FA_HARD_DRIVE;
 	inline constexpr const char* NewFolder = ICON_FA_FOLDER_PLUS;
 	inline constexpr const char* External = ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE;
+	inline constexpr const char* Debugger = ICON_FA_BUG;
+	inline constexpr const char* StepOver = ICON_FA_ARROW_TURN_DOWN;
+	inline constexpr const char* StepIn = ICON_FA_ARROW_RIGHT_TO_BRACKET;
+	inline constexpr const char* StepOut = ICON_FA_ARROW_RIGHT_FROM_BRACKET;
 
 }

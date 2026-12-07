@@ -859,6 +859,9 @@ function Debug.LogWarning(...) end
 ---@param ... any
 function Debug.LogError(...) end
 
+---Stops the game here in the Lua debugger, like a breakpoint, when one is attached (the editor, or a debug adapter attached to the game player); does nothing otherwise.
+function Debug.Break() end
+
 ---Draws a line for duration seconds (default: one frame). Color defaults to white.
 ---@param from Vec3
 ---@param to Vec3

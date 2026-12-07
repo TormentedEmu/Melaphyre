@@ -11,17 +11,18 @@ namespace Melaphyre {
 		m_Limit = limit;
 		// The hook is installed even when the limit is 0: a scope may still arm a limit of its own
 		// (class definitions). One C call per Interval instructions costs nothing measurable.
-		lua_sethook(L, &LuaBudget::Hook, LUA_MASKCOUNT, Interval);
+		LuaContext::From(L).SetHookCount(L, Interval);
 	}
 
-	void LuaBudget::Hook(lua_State* L, lua_Debug*)
+	void LuaBudget::OnCount(lua_State* L)
 	{
-		LuaBudget& budget = LuaContext::From(L).GetBudget();
+		LuaContext& context = LuaContext::From(L);
+		LuaBudget& budget = context.GetBudget();
 		if (budget.m_Depth == 0 || budget.m_ScopeLimit == 0)
 		{
 			// Unlimited (or Lua running outside an engine call, e.g. finalizers during teardown).
 			if (lua_gethookcount(L) != Interval)
-				lua_sethook(L, &LuaBudget::Hook, LUA_MASKCOUNT, Interval);
+				context.SetHookCount(L, Interval);
 			return;
 		}
 
@@ -33,7 +34,7 @@ namespace Melaphyre {
 			{
 				// A thread left escalated by an earlier call (coroutines keep their hook) is healed.
 				if (lua_gethookcount(L) != Interval)
-					lua_sethook(L, &LuaBudget::Hook, LUA_MASKCOUNT, Interval);
+					context.SetHookCount(L, Interval);
 				return;
 			}
 			budget.m_Exceeded = true;
@@ -41,7 +42,7 @@ namespace Melaphyre {
 
 		// From now on fire on every instruction: a script that catches this error with pcall is
 		// stopped again at the first instruction it runs outside that pcall.
-		lua_sethook(L, &LuaBudget::Hook, LUA_MASKCOUNT, 1);
+		context.SetHookCount(L, 1);
 		ScriptRaise(L, "script exceeded its instruction budget ({} instructions); possible infinite loop", budget.m_ScopeLimit);
 	}
 
@@ -60,6 +61,21 @@ namespace Melaphyre {
 	LuaBudgetScope::~LuaBudgetScope()
 	{
 		m_Budget.m_Depth--;
+	}
+
+	LuaBudgetSuspension::LuaBudgetSuspension(LuaBudget& budget)
+		: m_Budget(budget), m_Remaining(budget.m_Remaining), m_ScopeLimit(budget.m_ScopeLimit), m_Depth(budget.m_Depth), m_Exceeded(budget.m_Exceeded)
+	{
+		m_Budget.m_Depth = 0;
+		m_Budget.m_Exceeded = false;
+	}
+
+	LuaBudgetSuspension::~LuaBudgetSuspension()
+	{
+		m_Budget.m_Remaining = m_Remaining;
+		m_Budget.m_ScopeLimit = m_ScopeLimit;
+		m_Budget.m_Depth = m_Depth;
+		m_Budget.m_Exceeded = m_Exceeded;
 	}
 
 }

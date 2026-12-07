@@ -2,8 +2,12 @@
 
 #include "Commands/CommandRegistry.h"
 #include "Editor/EditorContext.h"
+#include "Editor/EditorDebugger.h"
+
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Panels/BuildPanel.h"
 #include "Panels/ConsolePanel.h"
+#include "Panels/DebuggerPanel.h"
 #include "Panels/GameViewPanel.h"
 #include "Panels/HierarchyPanel.h"
 #include "Panels/InspectorPanel.h"
@@ -153,6 +157,9 @@ namespace Melaphyre {
 		m_Panels.push_back(CreateScope<PreferencesPanel>(*this));
 		m_Panels.push_back(CreateScope<UndoHistoryPanel>(*this));
 		m_Panels.push_back(CreateScope<ShortcutsPanel>(*this));
+		auto debugger = CreateScope<DebuggerPanel>(*this);
+		m_Debugger = debugger.get();
+		m_Panels.push_back(std::move(debugger));
 		m_Launcher = CreateScope<ProjectLauncherPanel>(*this);
 
 		auto resolve = [this](std::string_view id) -> std::string {
@@ -165,6 +172,8 @@ namespace Melaphyre {
 		GameViewPanel* gameView = m_GameView;
 		m_Editor.SetCursorListener([gameView](const CursorState& state) { gameView->OnCursorRequest(state); });
 		OnProjectChanged();
+		if (m_Preferences.LuaDebugAdapterEnabled)
+			ApplyDebugAdapterPreference();
 	}
 
 	EditorUI::~EditorUI()
@@ -229,6 +238,40 @@ namespace Melaphyre {
 			m_Host.RefreshStyle();
 		if (m_Viewports && m_Preferences.FlySpeed != previous.FlySpeed)
 			m_Viewports->GetCamera().SetFlySpeed(m_Preferences.FlySpeed);
+		if (m_Preferences.LuaDebugAdapterEnabled != previous.LuaDebugAdapterEnabled || m_Preferences.LuaDebugAdapterPort != previous.LuaDebugAdapterPort)
+			ApplyDebugAdapterPreference();
+	}
+
+	void EditorUI::ApplyDebugAdapterPreference()
+	{
+		EditorDebugger& debugger = m_Editor.GetDebugger();
+		if (!m_Preferences.LuaDebugAdapterEnabled)
+		{
+			debugger.StopAdapter();
+			return;
+		}
+		if (Result<uint16_t> started = debugger.StartAdapter(m_Preferences.LuaDebugAdapterPort); started.IsError())
+		{
+			NotificationSpecification notification;
+			notification.Severity = NotificationSeverity::Warning;
+			notification.Title = "The Lua debug adapter cannot start";
+			notification.Message = fmt::format("{}\nChoose another port in Preferences > Network.", started.GetError());
+			m_Editor.GetNotifications().Post(std::move(notification));
+		}
+	}
+
+	void EditorUI::ShowInDebugger(std::string script, int line)
+	{
+		if (m_Debugger)
+			m_Debugger->ShowScript(std::move(script), line);
+	}
+
+	void EditorUI::OpenSourceLocation(const std::string& file, uint32_t line)
+	{
+		if (std::filesystem::path(file).extension() == ".lua")
+			ShowInDebugger(file, static_cast<int>(line));
+		else if (m_Editor.HasProject())
+			OpenScriptEditor(AssetPath::ToAbsolute(m_Editor.GetProjectDirectory(), file), line);
 	}
 
 	void EditorUI::SetRemoteActivity(RemoteActivity activity)
@@ -248,6 +291,14 @@ namespace Melaphyre {
 	{
 		// The flags cover the frame a modal is requested in: ImGui lists it from the next frame on.
 		return ImGui::GetTopMostPopupModal() != nullptr || m_FileDialog->IsOpen() || m_UnsavedPrompt.has_value() || m_UnsavedPromptOpen || m_ShowAbout;
+	}
+
+	std::optional<std::pair<ImVec2, ImVec2>> EditorUI::GetToolbarButtonRect(std::string_view id) const
+	{
+		const auto it = m_ToolbarButtons.find(id);
+		if (it == m_ToolbarButtons.end())
+			return std::nullopt;
+		return it->second;
 	}
 
 	std::optional<std::pair<ImVec2, ImVec2>> EditorUI::GetPromptButtonRect(std::string_view decision) const
@@ -608,21 +659,21 @@ namespace Melaphyre {
 	void EditorUI::TogglePlay()
 	{
 		if (m_Editor.IsPlaying())
-			Run("play.stop", Json::object());
+			Enqueue("play.stop", Json::object());
 		else
-			Run("play.start", Json::object());
+			Enqueue("play.start", Json::object());
 	}
 
 	void EditorUI::TogglePause()
 	{
 		if (m_Editor.IsPlaying())
-			Run("play.pause", Json{ { "paused", !m_Editor.IsPaused() } });
+			Enqueue("play.pause", Json{ { "paused", !m_Editor.IsPaused() } });
 	}
 
 	void EditorUI::Step()
 	{
 		if (m_Editor.IsPlaying())
-			Run("play.step", Json{ { "frames", 1 } });
+			Enqueue("play.step", Json{ { "frames", 1 } });
 	}
 
 	void EditorUI::DuplicateSelection()
@@ -759,8 +810,9 @@ namespace Melaphyre {
 			if (m_Build && !m_Editor.IsPlaying())
 				m_Build->Build(true);
 		});
-		add("Edit/Undo", "Undo", global, { ImGuiMod_Ctrl | ImGuiKey_Z }, [this] { Run("editor.undo", Json::object()); }, true);
-		add("Edit/Redo", "Redo", global, { ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z }, [this] { Run("editor.redo", Json::object()); }, true);
+		// Undo and redo in play mode may enable entities (their scripts run): queued.
+		add("Edit/Undo", "Undo", global, { ImGuiMod_Ctrl | ImGuiKey_Z }, [this] { Enqueue("editor.undo", Json::object()); }, true);
+		add("Edit/Redo", "Redo", global, { ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z }, [this] { Enqueue("editor.redo", Json::object()); }, true);
 		add("Edit/Play", "Play", global, { ImGuiMod_Ctrl | ImGuiKey_P }, [this] { TogglePlay(); }, false, true);
 		add("Edit/Pause", "Pause", global, { ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P }, [this] { TogglePause(); }, false, true);
 		add("Edit/Step", "Step", global, { ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_P }, [this] { Step(); }, false, true);
@@ -809,6 +861,14 @@ namespace Melaphyre {
 		});
 		// The focused Hierarchy or Project panel renames (ConsumeRenameRequest).
 		add("Edit/Rename", "Rename", global, { ImGuiKey_F2 }, [this] { RequestRename(); });
+		// The Lua debugger (they also work over the Game view, like Play and Pause).
+		add("Debug/Continue", "Continue", global, { ImGuiKey_F5 }, [this] { m_Debugger->Continue(); }, false, true);
+		add("Debug/Pause", "Pause Scripts", global, { ImGuiKey_F6 }, [this] { m_Debugger->Pause(); }, false, true);
+		add("Debug/StepOver", "Step Over", global, { ImGuiKey_F10 }, [this] { m_Debugger->Step(LuaStepKind::Over); }, true, true);
+		add("Debug/StepInto", "Step Into", global, { ImGuiKey_F11 }, [this] { m_Debugger->Step(LuaStepKind::In); }, true, true);
+		add("Debug/StepOut", "Step Out", global, { ImGuiMod_Shift | ImGuiKey_F11 }, [this] { m_Debugger->Step(LuaStepKind::Out); }, true, true);
+		add("Debug/ToggleBreakpoint", "Toggle Breakpoint", global, { ImGuiKey_F9 }, [this] { m_Debugger->ToggleBreakpointAtSelection(); });
+		add("Window/Debugger", "Debugger", global, { ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G }, [this] { ShowWindow("Debugger"); });
 	}
 
 	// --- Frame ----------------------------------------------------------------------------------------
@@ -941,14 +1001,27 @@ namespace Melaphyre {
 
 	void EditorUI::RequestQuit()
 	{
-		// The prompt is about the edit scene: play mode ends first, like Unity.
+		m_QuitPending = true;
+		// The prompt is about the edit scene: play mode ends first, like Unity. Ending it runs scripts
+		// (OnDisable, OnDestroy) that may stop in the debugger, so it is queued (this may run inside the
+		// window's close callback); a game stopped in the debugger ends once its scripts have unwound.
 		if (m_Editor.IsPlaying())
 		{
-			Run("play.stop", Json::object());
-			if (m_Editor.IsPlaying())
-				return; // the failure was notified; nothing is closed with a session running
+			m_QuitAfterPlay = true;
+			Enqueue("play.stop", Json::object(), {}, [this](const CommandResult& result) {
+				if (result.IsOk())
+					return;
+				// The failure was notified; nothing is closed with a session running.
+				m_QuitAfterPlay = false;
+				m_QuitPending = false;
+			});
+			return;
 		}
-		m_QuitPending = true;
+		PromptQuit();
+	}
+
+	void EditorUI::PromptQuit()
+	{
 		PromptUnsavedChanges([this](std::string_view policy) {
 			// "error": nothing to save (a clean scene, or an untitled one the prompt saved through Save
 			// As first); "discard": the person chose not to save.
@@ -1005,6 +1078,12 @@ namespace Melaphyre {
 			OnPlayStateChanged();
 		}
 		TrackSceneGeneration();
+		// A quit that waited for play mode to end goes on.
+		if (m_QuitAfterPlay && !m_Editor.IsPlaying())
+		{
+			m_QuitAfterPlay = false;
+			PromptQuit();
+		}
 		m_Editor.GetNotifications().Update(m_DeltaTime);
 		if (m_Console && m_Console->Poll() && m_State.ConsoleErrorPause && m_Editor.IsPlaying() && !m_Editor.IsPaused())
 			Run("play.pause", Json{ { "paused", true } });
@@ -1083,17 +1162,23 @@ namespace Melaphyre {
 		m_FileDialog->Draw(m_Editor.HasProject() ? m_Editor.GetProjectDirectory() : std::filesystem::path());
 		DrawNotifications();
 
-		// UI edits run now that every panel has drawn (Docs/Design/Editor.md §5.3).
-		m_Queue.Flush(m_Commands, &m_Editor.GetNotifications());
-		for (const std::string& key : m_MergeKeysToClose)
-			m_Editor.GetUndo().CloseMergeSession(key);
-		m_MergeKeysToClose.clear();
 		// A rename request lasts this frame and the next: a panel focused later must not act on it.
 		if (m_RenameRequestFrame >= 0 && ImGui::GetFrameCount() - m_RenameRequestFrame >= 1)
 			m_RenameRequestFrame = -1;
 		// A quit whose prompt or Save As was cancelled, or whose save failed, is over.
-		if (m_QuitPending && !m_UnsavedPrompt && !m_UnsavedPromptOpen && !m_FileDialog->IsOpen() && m_Queue.IsEmpty())
+		if (m_QuitPending && !m_QuitAfterPlay && !m_UnsavedPrompt && !m_UnsavedPromptOpen && !m_FileDialog->IsOpen() && m_Queue.IsEmpty())
 			m_QuitPending = false;
+	}
+
+	void EditorUI::FlushCommands()
+	{
+		// UI edits run now that every panel has drawn (Docs/Design/Editor.md §5.3), between frames. While
+		// the game is stopped in the debugger a queued command may be the one it stopped in: the commands
+		// queued since (Continue, Step) still run.
+		m_Queue.Flush(m_Commands, &m_Editor.GetNotifications(), LuaDebugger::Get().IsStopped());
+		for (const std::string& key : m_MergeKeysToClose)
+			m_Editor.GetUndo().CloseMergeSession(key);
+		m_MergeKeysToClose.clear();
 	}
 
 	void EditorUI::DrawCreateEntityMenu(UUID parent)
@@ -1226,9 +1311,9 @@ namespace Melaphyre {
 		{
 			const UndoSystem& undo = m_Editor.GetUndo();
 			if (ImGui::MenuItem("Undo", label("Edit/Undo").c_str(), false, undo.CanUndo()))
-				Run("editor.undo", Json::object());
+				Enqueue("editor.undo", Json::object());
 			if (ImGui::MenuItem("Redo", label("Edit/Redo").c_str(), false, undo.CanRedo()))
-				Run("editor.redo", Json::object());
+				Enqueue("editor.redo", Json::object());
 			if (ImGui::MenuItem("Undo History"))
 				ShowWindow("UndoHistory");
 			ImGui::Separator();
@@ -1345,7 +1430,7 @@ namespace Melaphyre {
 		{
 			if (ImGui::BeginMenu("General"))
 			{
-				for (const char* id : { "Scene", "Game", "Inspector", "Hierarchy", "Project", "Console", "UndoHistory" })
+				for (const char* id : { "Scene", "Game", "Inspector", "Hierarchy", "Project", "Console", "UndoHistory", "Debugger" })
 				{
 					EditorPanel* panel = FindPanel(id);
 					if (panel && ImGui::MenuItem(panel->GetTitle().c_str(), label(fmt::format("Window/{}", id)).c_str(), panel->IsOpen()))
@@ -1456,14 +1541,18 @@ namespace Melaphyre {
 			ImGui::SameLine((ImGui::GetWindowWidth() - playWidth) * 0.5f);
 			const bool playing = m_Editor.IsPlaying();
 			const bool paused = m_Editor.IsPaused();
+			auto record = [this](const char* id) { m_ToolbarButtons[id] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() }; };
 			if (ToolbarIcon("play", playing ? Icons::Stop : Icons::Play, playing, playing ? "Stop (Ctrl+P)" : "Play (Ctrl+P)"))
 				TogglePlay();
+			record("play");
 			ImGui::SameLine();
 			if (ToolbarIcon("pause", Icons::Pause, paused, "Pause (Ctrl+Shift+P)", playing))
 				TogglePause();
+			record("pause");
 			ImGui::SameLine();
 			if (ToolbarIcon("step", Icons::Step, false, "Step one frame (Ctrl+Alt+P)", playing && paused))
 				Step();
+			record("step");
 
 			// Layout on the right.
 			const float layoutWidth = 120.0f * scale;

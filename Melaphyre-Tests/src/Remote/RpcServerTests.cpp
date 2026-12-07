@@ -36,7 +36,7 @@ namespace {
 				while (!m_Stop)
 				{
 					m_Server.WaitForWork(std::chrono::milliseconds(20));
-					m_Server.Pump([this](const RpcRequest& request) -> CommandResult {
+					m_Server.Pump([this](const RpcRequest& request, Ref<CommandAnswer>*) -> CommandResult {
 						m_Executed++;
 						if (request.Method == "fail")
 							return CommandError::Make(ErrorCode::EntityNotFound, "nothing here");
@@ -448,5 +448,71 @@ TEST_SUITE("Remote")
 		CHECK(fixture.Call("entity.find", Json{ { "name", "Refused" } })["total"] == 0);
 		CHECK(fixture.Call("entity.find", Json{ { "name", "Resumed" } })["total"] == 1);
 		remote.Stop();
+	}
+
+	TEST_CASE("Remote: a request answered early drops its own result, and a deferred answer is sent when it completes")
+	{
+		RpcServer server;
+		RpcServerSpecification specification;
+		specification.Token = std::string(Token);
+		specification.AuthenticateResult = Json{ { "protocolVersion", 1 } };
+		REQUIRE(server.Start(specification).IsOk());
+		TcpStream stream = ConnectRaw(server.GetPort());
+		Authenticate(stream);
+
+		Ref<CommandAnswer> parked;
+		auto dispatcher = [&](const RpcRequest& request, Ref<CommandAnswer>* deferred) -> CommandResult {
+			if (request.Method == "early")
+			{
+				// What the editor does when the game stops in the Lua debugger inside a command.
+				server.AnswerInFlight(CommandError::Make(ErrorCode::DebuggerStopped, "stopped while running"));
+				return Json{ { "late", true } };
+			}
+			if (request.Method == "later" && deferred)
+			{
+				parked = CreateRef<CommandAnswer>();
+				*deferred = parked;
+				return Json{ { "ignored", true } };
+			}
+			return Json{ { "method", request.Method } };
+		};
+		auto pumpOnce = [&] {
+			server.WaitForWork(Timeout);
+			server.Pump(dispatcher);
+		};
+
+		REQUIRE(stream.SendLine(JsonUtils::Dump(JsonRpc::MakeRequest(1, "early", Json::object())), Timeout).IsOk());
+		pumpOnce();
+		const Json early = ReceiveJson(stream);
+		CHECK(early["id"] == 1);
+		CHECK(early["error"]["code"] == 1403);
+		// Only that answer was sent: the next response is the next request's.
+		REQUIRE(stream.SendLine(JsonUtils::Dump(JsonRpc::MakeRequest(2, "echo", Json::object())), Timeout).IsOk());
+		pumpOnce();
+		CHECK(ReceiveJson(stream)["id"] == 2);
+
+		REQUIRE(stream.SendLine(JsonUtils::Dump(JsonRpc::MakeRequest(3, "later", Json::object())), Timeout).IsOk());
+		pumpOnce();
+		REQUIRE(parked);
+		CHECK(server.GetDeferredCount() == 1);
+		// Other requests are answered meanwhile.
+		REQUIRE(stream.SendLine(JsonUtils::Dump(JsonRpc::MakeRequest(4, "echo", Json::object())), Timeout).IsOk());
+		pumpOnce();
+		CHECK(ReceiveJson(stream)["id"] == 4);
+		parked->Complete(Json{ { "stopped", true } });
+		const Json later = ReceiveJson(stream);
+		CHECK(later["id"] == 3);
+		CHECK(later["result"]["stopped"] == true);
+		CHECK(server.GetDeferredCount() == 0);
+		// A second completion is ignored.
+		parked->Complete(Json{ { "stopped", false } });
+
+		// Batches are answered as a whole, never early or deferred.
+		REQUIRE(stream.SendLine("[" + JsonUtils::Dump(JsonRpc::MakeRequest(5, "later", Json::object())) + "]", Timeout).IsOk());
+		pumpOnce();
+		const Json batch = ReceiveJson(stream);
+		REQUIRE(batch.is_array());
+		CHECK(batch[0]["result"]["method"] == "later");
+		server.Stop();
 	}
 }

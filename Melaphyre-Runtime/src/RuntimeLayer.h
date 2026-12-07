@@ -5,6 +5,8 @@
 #include "Melaphyre/Core/FrameLimiter.h"
 #include "Melaphyre/Core/Layer.h"
 #include "Melaphyre/Core/Result.h"
+#include "Melaphyre/Scripting/Debug/DebugAdapter.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 
 #include <glm/glm.hpp>
 #include <nvrhi/nvrhi.h>
@@ -18,6 +20,7 @@
 
 namespace Melaphyre {
 
+	class DebugAdapterServer;
 	class Scene;
 	class SceneRenderer;
 	struct CursorState;
@@ -69,6 +72,11 @@ namespace Melaphyre {
 		std::optional<uint16_t> NetworkPort;
 		// Client: the run ends when the connection ends (exit code 0 when the server closed it, else 1).
 		bool QuitOnDisconnect = false;
+		// --lua-debug-port: the Lua debugger's Debug Adapter Protocol server on 127.0.0.1 (VS Code attaches
+		// to it; Docs/Design/LuaDebugger.md §8). Empty: off. --lua-debug-wait: the start scene loads once a
+		// client attached and finished its configuration (so breakpoints in OnCreate and OnStart stop).
+		std::optional<uint16_t> LuaDebugPort;
+		bool LuaDebugWait = false;
 	};
 
 	// The game player (Melaphyre-Runtime): loads and starts the start scene of the active project,
@@ -83,7 +91,10 @@ namespace Melaphyre {
 	// them in test runs. Messages scripts and plugins write themselves (Debug.LogError, Log.Error) are
 	// the game's own output; games report failures through Application.Quit(exitCode). Push it above
 	// the EngineLayer.
-	class RuntimeLayer : public Layer
+	//
+	// With --lua-debug-port it hosts the Lua debugger: while the game is stopped at a breakpoint it keeps
+	// the window and the debug adapter answering (Docs/Design/LuaDebugger.md §3).
+	class RuntimeLayer : public Layer, public ILuaDebugHost, public IDebugAdapterHost
 	{
 	public:
 		explicit RuntimeLayer(const RuntimeSpecification& specification);
@@ -92,6 +103,12 @@ namespace Melaphyre {
 		void OnAttach() override;
 		void OnDetach() override;
 		void OnUpdate(Timestep timestep) override;
+
+		// ILuaDebugHost
+		std::optional<std::string> GetStopBlocker() override;
+		void PumpWhileStopped() override;
+		// IDebugAdapterHost
+		void TerminateDebuggee() override;
 	private:
 		void InstallHostServices();
 		void RemoveHostServices();
@@ -111,6 +128,11 @@ namespace Melaphyre {
 
 		void Render(Timestep timestep);
 		void Present();
+
+		// --lua-debug-port / --lua-debug-wait.
+		void StartDebugAdapter();
+		void WaitForDebugger();
+		void StopDebugAdapter();
 		// The frame-rate cap for this frame (<= 0: none), see RuntimeSpecification::FrameRate.
 		int32_t GetFrameRateCap() const;
 
@@ -132,6 +154,7 @@ namespace Melaphyre {
 		Ref<Scene> m_PendingScene; // Scene.Load: replaces m_Scene after the frame
 		std::string m_PendingScenePath;
 		Scope<SceneRenderer> m_Renderer;
+		Scope<DebugAdapterServer> m_DebugAdapter;
 		FrameLimiter m_FrameLimiter;
 		std::map<std::string, uint64_t> m_ApiCoverage; // coverage label -> uses, over every scene
 		std::string m_StartSceneReference; // what the run started with (verification report)

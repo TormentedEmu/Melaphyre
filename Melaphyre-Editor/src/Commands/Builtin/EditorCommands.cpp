@@ -322,7 +322,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("assets", Schema::Array(Schema::Ref("AssetRef")).MaxItems(10000))
 					.Property("mode", Schema::Enum({ "replace", "add", "remove", "toggle" }).Default("replace")))
 			.Result(Definition("Selection"))
-			.Flags(CommandFlags::Idempotent)
+			.Flags(CommandFlags::Idempotent | CommandFlags::DebuggerSafe)
 			.Errors({ ErrorCode::EntityNotFound, ErrorCode::AssetNotFound })
 			.Example("Select the player", Json{ { "entities", Json::array({ "Player" }) } })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
@@ -530,7 +530,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("save", Schema::Enum({ "none", "all" }).Default("none"))
 					.Property("force", Schema::Boolean().Default(false)))
 			.Result(Schema::Object().Required("recoveryWritten", Schema::Boolean()))
-			.Flags(CommandFlags::NonTransactional)
+			.Flags(CommandFlags::NonTransactional | CommandFlags::DebuggerSafe)
 			.Errors({ ErrorCode::UnsavedChanges })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			EditorContext& editor = context.GetEditor();

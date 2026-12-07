@@ -65,6 +65,13 @@ describe("Debug and print", function()
 		print("FeatureTest print", 42, true)
 	end)
 
+	it("runs on past Debug.Break without a debugger", function()
+		local reached = false
+		Debug.Break()
+		reached = true
+		expect(reached):toBe(true)
+	end)
+
 	it("draws debug lines for the renderer", function()
 		Debug.DrawLine(Vec3(0, 3, 0), Vec3(1, 3, 0))
 		Debug.DrawRay(Vec3(0, 3, 0), Vec3.up, Color.red, 0.1)

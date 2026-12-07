@@ -29,6 +29,8 @@ namespace Melaphyre {
 		ImGuiKey m_CapturedKey = ImGuiKey_None; // the key of the chord just captured, until released
 		float m_PendingUiScale = 1.0f;
 		bool m_EditingUiScale = false;
+		bool m_EditingAdapterPort = false;
+		int m_PendingAdapterPort = 0;
 		bool m_SavePending = false; // changed, written once no widget is active
 	};
 

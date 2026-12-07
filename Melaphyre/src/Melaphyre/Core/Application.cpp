@@ -137,6 +137,7 @@ namespace Melaphyre {
 		// A lost device is reported by the check at the start of the next iteration.
 		if (m_GraphicsContext && !m_GraphicsContext->BeginFrame())
 			return;
+		m_GraphicsFrameBegun = m_GraphicsContext != nullptr;
 
 		m_LayerIterationDepth++;
 		for (Scope<Layer>& layer : m_LayerStack)
@@ -152,8 +153,88 @@ namespace Melaphyre {
 		m_LayerIterationDepth--;
 		ApplyPendingLayerOperations();
 
-		if (m_GraphicsContext)
+		if (m_GraphicsContext && m_GraphicsFrameBegun)
 			m_GraphicsContext->EndFrame();
+		m_GraphicsFrameBegun = false;
+	}
+
+	void Application::RunNestedFrame(const std::function<void(Timestep)>& update)
+	{
+		MP_PROFILE_FUNCTION();
+
+		const double time = Platform::GetTime();
+		const Timestep timestep(m_Specification.FixedFrameTime.value_or(static_cast<float>(time - m_LastFrameTime)));
+		m_LastFrameTime = time;
+
+		if (m_Window)
+		{
+			m_Window->PollEvents();
+			m_Window->PollGamepads(m_InputState);
+			m_Minimized = m_Window->IsMinimized();
+		}
+		if (m_GraphicsContext && m_GraphicsContext->IsLost())
+		{
+			MP_CORE_CRITICAL("The GPU device was lost; '{}' is closing", m_Specification.Name);
+			m_ExitCode = 1;
+			m_Running = false;
+			return;
+		}
+		m_InputState.BeginFrame();
+		update(timestep);
+		if (m_Minimized || !m_Running)
+		{
+			m_InputState.EndFrame();
+			if (m_Running && m_Window)
+				m_Window->WaitEvents(MinimizedWaitTimeout);
+			return;
+		}
+		// The interrupted frame's graphics frame is used by the first nested frame; later ones begin
+		// their own.
+		if (m_GraphicsContext && !m_GraphicsFrameBegun)
+		{
+			if (!m_GraphicsContext->BeginFrame())
+			{
+				m_InputState.EndFrame();
+				return;
+			}
+			m_GraphicsFrameBegun = true;
+		}
+		if (m_UIFrameHost)
+		{
+			m_UIFrameHost->BeginUIFrame();
+			for (Scope<Layer>& layer : m_LayerStack)
+				layer->OnImGuiRender();
+			m_UIFrameHost->EndUIFrame();
+		}
+		if (m_GraphicsContext && m_GraphicsFrameBegun)
+			m_GraphicsContext->EndFrame();
+		m_GraphicsFrameBegun = false;
+		m_InputState.EndFrame();
+	}
+
+	void Application::BeginNestedFrames()
+	{
+		m_NestedFramesRestoreBegun = m_GraphicsFrameBegun;
+	}
+
+	void Application::FinishNestedFrames()
+	{
+		m_LastFrameTime = Platform::GetTime();
+		if (m_NestedFramesRestoreBegun && m_GraphicsContext && !m_GraphicsFrameBegun && !m_GraphicsContext->IsLost())
+			m_GraphicsFrameBegun = m_GraphicsContext->BeginFrame();
+	}
+
+	void Application::PollEventsWhileStopped(std::chrono::milliseconds wait)
+	{
+		if (m_Window)
+		{
+			m_Window->PollEvents();
+			m_Window->PollGamepads(m_InputState);
+			m_Minimized = m_Window->IsMinimized();
+			if (m_Running && wait.count() > 0)
+				m_Window->WaitEvents(std::chrono::duration<double>(wait).count());
+		}
+		m_LastFrameTime = Platform::GetTime();
 	}
 
 	void Application::Close()

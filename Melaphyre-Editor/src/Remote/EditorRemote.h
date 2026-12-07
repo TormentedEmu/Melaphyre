@@ -5,6 +5,7 @@
 #include "Remote/SessionFile.h"
 
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 
 #include <deque>
 #include <filesystem>
@@ -28,11 +29,15 @@ namespace Melaphyre {
 	// (Library/EditorLock: one editor per project) and the session file clients connect with. Requests
 	// run through the command registry on the main thread (Pump()). When the editor opens another
 	// project, the lock and the session file move with it.
-	class EditorRemote
+	//
+	// When the Lua debugger stops the game inside a request, the request is answered at once with
+	// DebuggerStopped (its client can then debug through other requests); debug.* commands that wait for
+	// a stop are answered later (deferred answers).
+	class EditorRemote final : public ILuaDebugListener
 	{
 	public:
 		EditorRemote(CommandRegistry& registry, EditorContext& editor);
-		~EditorRemote();
+		~EditorRemote() override;
 
 		EditorRemote(const EditorRemote&) = delete;
 		EditorRemote& operator=(const EditorRemote&) = delete;
@@ -65,6 +70,8 @@ namespace Melaphyre {
 
 		// Tries to lock a project for this process; the error names the editor holding it.
 		static Expected<FileLock> LockProject(const std::filesystem::path& projectDirectory);
+
+		void OnDebugStopped(const LuaStopInfo& stop) override;
 	private:
 		std::optional<CommandError> BindProject();
 		void ReleaseProject();

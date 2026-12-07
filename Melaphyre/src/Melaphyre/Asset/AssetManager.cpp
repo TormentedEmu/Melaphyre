@@ -618,6 +618,8 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
+		if (m_ImportHolds > 0)
+			return !HasPendingImports();
 		const auto deadline = std::chrono::steady_clock::now() + timeout;
 		SubmitImportRequests();
 		ApplyCompletedImports();
@@ -760,7 +762,7 @@ namespace Melaphyre {
 
 	void AssetManagerBase::ApplyCompletedImports()
 	{
-		if (!m_ImportQueue)
+		if (!m_ImportQueue || m_ImportHolds > 0)
 			return;
 		for (Scope<ImportJob>& job : m_ImportQueue->TakeCompleted())
 		{

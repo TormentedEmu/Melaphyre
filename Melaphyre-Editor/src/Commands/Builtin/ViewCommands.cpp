@@ -177,7 +177,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("orthographic", Schema::Boolean())
 					.Property("orthographicSize", Schema::Number().Minimum(0)))
 			.Result(CameraSchema())
-			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport)
+			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport | CommandFlags::DebuggerSafe)
 			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::InvalidValue })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			IViewportService* viewport = context.GetEditor().GetViewportService();
@@ -224,7 +224,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("entities", Schema::Array(Schema::Ref("EntityRef")).MinItems(1).MaxItems(10000).Description("Default: the selected entities."))
 					.Property("animate", Schema::Boolean().Default(false).Description("Ease the camera over 0.25 s (GUI) instead of jumping.")))
 			.Result(CameraSchema())
-			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport)
+			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport | CommandFlags::DebuggerSafe)
 			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::EntityNotFound, ErrorCode::InvalidValue })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			IViewportService* viewport = context.GetEditor().GetViewportService();
@@ -268,7 +268,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("ui", Schema::Boolean())
 					.Property("mode2D", Schema::Boolean()))
 			.Result(Schema::Object().Required("options", OptionsSchema()))
-			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport)
+			.Flags(CommandFlags::Idempotent | CommandFlags::RequiresViewport | CommandFlags::DebuggerSafe)
 			.Errors({ ErrorCode::ViewUnavailable })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			IViewportService* viewport = context.GetEditor().GetViewportService();

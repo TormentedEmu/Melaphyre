@@ -43,6 +43,15 @@ namespace Melaphyre {
 		// wait for the next frame.
 		void ResumeAll(const ScriptTime& time);
 
+		struct CoroutineInfo
+		{
+			uint32_t Id = 0;
+			uint32_t Owner = 0; // the behaviour instance
+			lua_State* Thread = nullptr;
+		};
+
+		// The coroutines whose threads exist (not yet closed), in start order: the debugger lists them.
+		std::vector<CoroutineInfo> GetCoroutines() const;
 		// Number of coroutines that have not finished or been stopped.
 		size_t GetActiveCount() const;
 		size_t GetActiveCount(uint32_t owner) const;

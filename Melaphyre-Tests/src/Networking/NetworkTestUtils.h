@@ -88,7 +88,9 @@ namespace Melaphyre::Tests {
 
 	// A free UDP port on 127.0.0.1 at the time of the call, for tests that start processes which must agree
 	// on a port (a server bound to port 0 cannot tell another process which port it got). Another program
-	// could take the port before it is used; nothing else on a test machine binds ports at random.
+	// could take the port before it is used; nothing else on a test machine binds ports at random. UDP only:
+	// never hand it to a TCP listener (a UDP-free port may be in a TCP range Windows excludes); TCP servers
+	// in tests listen on port 0 and report the port they got (the game player's attach line, session files).
 	uint16_t ReserveLoopbackPort();
 
 	// Steps `step` up to `maxSteps` times until `done` returns true; returns whether it did.

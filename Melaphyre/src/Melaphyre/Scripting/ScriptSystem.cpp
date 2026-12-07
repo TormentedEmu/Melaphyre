@@ -6,6 +6,7 @@
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/Lua/LuaCommon.h"
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/Lua/LuaCoroutineScheduler.h"
@@ -95,6 +96,9 @@ namespace Melaphyre {
 
 		m_Running = true;
 		ScriptEngine::OnSystemStarted();
+		// A state created before the scene ran (GetLuaContext) becomes debuggable now.
+		if (m_Context)
+			LuaDebugger::Get().Register(*m_Context);
 		// Contacts reach the behaviours through the scene's physics, when the scene has one.
 		if (PhysicsScene* physics = PhysicsScene::Get(m_Scene))
 		{
@@ -364,6 +368,9 @@ namespace Melaphyre {
 		}
 		m_Coroutines = CreateScope<LuaCoroutineScheduler>(*this, *m_Context);
 		m_Tweens = CreateScope<TweenRunner>(*m_Context);
+		// Only playing scenes are debugged (not the editor's edit-mode console state).
+		if (m_Running)
+			LuaDebugger::Get().Register(*m_Context);
 		return true;
 	}
 
@@ -808,6 +815,9 @@ namespace Melaphyre {
 		Instance* instance = FindInstance(instanceId);
 		if (!instance || instance->Faulted)
 			return;
+		// The debugger ended or refused the call: not the script's fault.
+		if (error.Aborted)
+			return;
 		if (error.Context.empty())
 			error.Context = DescribeInstance(instanceId, what);
 		MP_CORE_ERROR("{}{}{}", error.ToString(), error.Traceback.empty() ? "" : "\n", error.Traceback);
@@ -827,6 +837,28 @@ namespace Melaphyre {
 		Entity entity = m_Scene.GetEntityByUUID(instance->EntityID);
 		const std::string entityName = entity ? entity.GetName() : std::string("<destroyed>");
 		return fmt::format("{}:{} on entity '{}' ({})", className, what, entityName, instance->EntityID);
+	}
+
+	bool ScriptSystem::IsRunningScripts() const
+	{
+		return m_Context && m_Context->GetBudget().GetDepth() > 0;
+	}
+
+	std::optional<ScriptInstanceInfo> ScriptSystem::GetInstanceInfo(uint32_t instanceId) const
+	{
+		const Instance* instance = FindInstance(instanceId);
+		if (!instance)
+			return std::nullopt;
+		ScriptInstanceInfo info;
+		if (instance->Class)
+		{
+			info.ClassName = instance->Class->GetName();
+			info.ScriptPath = instance->Class->GetPath();
+		}
+		Entity entity = m_Scene.GetEntityByUUID(instance->EntityID);
+		info.EntityName = entity ? entity.GetName() : std::string("<destroyed>");
+		info.EntityID = instance->EntityID;
+		return info;
 	}
 
 	void ScriptSystem::HandlePanic(const std::exception& exception)
@@ -1162,6 +1194,8 @@ namespace Melaphyre {
 		std::optional<Value> result;
 		ScriptError error;
 		const std::string key(name);
+		// Raw reads only: allowed while the game is stopped in the debugger (the Inspector shows them).
+		LuaContext::InspectionScope inspection(*m_Context);
 		const bool read = m_Context->ProtectedInvoke([&](lua_State* L) -> int {
 			lua_rawgeti(L, LUA_REGISTRYINDEX, selfRef);
 			lua_pushlstring(L, key.data(), key.size());

@@ -755,6 +755,18 @@ TEST_SUITE("Editor")
 		CHECK(EditorPreferences::FromYaml("[unclosed").IsError());
 		CHECK(EditorPreferences::FromYaml("").IsOk());
 
+		// The Lua debug adapter's port: 0 picks a free one; beyond 65535 the default stays, with a warning.
+		warnings.clear();
+		loaded = EditorPreferences::FromYaml("FileVersion: 1\nLuaDebugger:\n  AdapterEnabled: true\n  AdapterPort: 0\n", &warnings);
+		REQUIRE(loaded.IsOk());
+		CHECK(loaded->LuaDebugAdapterEnabled);
+		CHECK(loaded->LuaDebugAdapterPort == 0);
+		CHECK(warnings.empty());
+		loaded = EditorPreferences::FromYaml("FileVersion: 1\nLuaDebugger:\n  AdapterPort: 70000\n", &warnings);
+		REQUIRE(loaded.IsOk());
+		CHECK(loaded->LuaDebugAdapterPort == EditorPreferences().LuaDebugAdapterPort);
+		CHECK(warnings.size() == 1);
+
 		EditorState state;
 		state.Tool = GizmoTool::Rotate;
 		state.Space = HandleSpace::Local;

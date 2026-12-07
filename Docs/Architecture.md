@@ -872,6 +872,19 @@ Lua numbers exactly). Built-in binding files also cover the modules Scripting de
 
 `Plugins.Call` is added by the C# plugin module through a binding module.
 
+- **Lua debugger** (`Scripting/Debug`; `Design/LuaDebugger.md`): `LuaDebugger::Get()` (process-wide,
+  main thread) holds line breakpoints by script path (conditions, hit conditions, logpoints; bound to the
+  next line with code, `Lua/LuaInternals` reads the compiled prototypes), exception filters (uncaught /
+  all, through the sandbox's own `pcall`/`xpcall`), pause and stepping (calls, returns, tail calls, errors,
+  coroutine waits), and the inspection of a stop (threads, frames with entity and behaviour, scopes,
+  variables, evaluation on an isolated thread with its own budget). Every running scene's `LuaContext`
+  registers; `LuaContext::Hook` is the one `lua_Hook` of every thread (count events → `LuaBudget`,
+  line/call/return → the debugger), and without breakpoints or a step only the count event is set. A stop
+  runs the host's loop (`ILuaDebugHost`) inside the hook: the game is frozen mid-frame while the editor or
+  the player keeps its UI and servers going; the state's gate refuses engine calls into scripts meanwhile
+  (`InspectionScope` reads excepted) and an abort gate ends every script at once when play stops while
+  stopped. `Debug.Break()` stops at the caller. `DebugAdapter`/`DebugAdapterServer` speak the Debug
+  Adapter Protocol on 127.0.0.1 (off by default).
 - **Tweens** (`Scripting/TweenRunner`, `Bindings/TweenBindings.cpp`; `Design/Animation.md` §10.2):
   `Tween.To(target, key, to, seconds, options)` and `Tween.Value(...)` animate numbers, vectors, colours
   and rotations with Penner's easings (`Math/Easing`), delays, loops and yoyo, on scaled or unscaled
@@ -1022,6 +1035,13 @@ As built (design: [`Design/Editor.md`](Design/Editor.md); recipe: the `editor-ui
   widgets (`RouteOverFocused`), the other global ones `RouteGlobal`, panel ones from their own window
   (`ProcessScope`); none run while a modal popup is open or a chord is being captured. Rename is the
   "Edit/Rename" action (F2), consumed by the focused Hierarchy or Project browser.
+- **Debugger window** (`Panels/DebuggerPanel`, `Design/LuaDebugger.md` §7.3): toolbar (Continue F5, Pause
+  F6, Step Over F10, Step Into F11, Step Out Shift+F11, break on errors), a read-only source view with the
+  current line and click-to-toggle breakpoints (F9), call stack, variables, watches and breakpoints; double
+  clicks on scripts (Project) and error rows (Console) show them there. While the game is stopped the
+  editor runs nested frames inside the stopped script (`EditorLayer::PumpWhileStopped`,
+  `Application::RunNestedFrame`); the UI's command queue is flushed between frames
+  (`EditorUI::FlushCommands`) so Play, Step and Stop can stop in scripts while the UI keeps drawing.
 - Quitting (window close, File > Exit): Play stops first, then the unsaved-changes prompt; a second close
   while it waits quits at once with a recovery file. Scripts open in the external editor command
   (`{file}`/`{line}` placeholders); with none, `.lua`/`.cs` files open in the system's editor for them
@@ -1070,7 +1090,11 @@ the tests share it; the UI only runs in the windowed editor.
   `inputActions.*` (get, setAction, removeAction, setMap, override, state, control; §4.22), `joints.*`
   (create from world positions, list with play-mode forces and angles; §4.9), `audio.*` (mixer, setBus,
   removeBus, setVolume; §4.10), `navigation.*` (bake, info, findPath; §4.23) and the
-  windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
+  windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`, and `debug.*` (the Lua
+  debugger: breakpoints, exception filters, continue/pause/step with `wait`, threads, stackTrace, scopes,
+  variables, evaluate, setVariable, source, startAdapter/stopAdapter; `Design/LuaDebugger.md` §7). While
+  the game is stopped in the debugger only `ReadOnly` and `DebuggerSafe` commands run; others answer
+  `DebuggerStopped`. C# plugin editor
   commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
   validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.
 - **JSON-RPC 2.0 over loopback TCP** (`Remote/RpcServer`): newline-delimited messages, each
@@ -1078,7 +1102,9 @@ the tests share it; the UI only runs in the windowed editor.
   timeout, not extended by trickled bytes, 64 KiB messages until then); 32 MiB message limit
   (`--max-message-mb`), nesting depth 64, 10,000 members per object, batches of 1,000 requests,
   8 connections, 256 queued requests per connection; reader and writer threads per connection, commands run on the main
-  thread (`EditorRemote::Pump`). The windowed editor's status bar can pause remote control: every
+  thread (`EditorRemote::Pump`). A single request still executing when the Lua debugger stops the game is
+  answered at once with `DebuggerStopped` (`RpcServer::AnswerInFlight`); `debug.*` waits answer later
+  through a `CommandAnswer` the server parks (`CommandOptions::DeferredAnswer`). The windowed editor's status bar can pause remote control: every
   request except `editor.info` then answers `Busy` (`data.reason`); `EditorRemote` keeps the last five
   command names (cut to 64 bytes) and a count for the status bar. Every serving editor holds `Library/EditorLock` and writes
   `Library/EditorSession.json` (`fileVersion`, `protocolVersion`, `pid`, `host`, `port`, `token`,
@@ -1123,6 +1149,11 @@ the tests share it; the UI only runs in the windowed editor.
   mode, `Scene.Load` parses the scene inside the call (errors are raised in the script) and swaps
   scenes after the frame's update (old scene stopped, new one started), `Application.targetFrameRate`
   drives a `FrameLimiter` (`Platform::SleepUntil`), and `ResetHostRequests` runs at shutdown.
+- `--lua-debug-port N` serves the Lua debugger's Debug Adapter Protocol on 127.0.0.1:N (VS Code attaches;
+  off by default; 0 picks a free port, named in the log's attach line), `--lua-debug-wait` loads the start scene once a client has attached and configured.
+  While the game is stopped the window answers its events (showing the last frame) and the adapter its
+  requests; a client's `terminate` (or the window's close) ends the stopped scripts and quits
+  (`Design/LuaDebugger.md` §3).
 - Failures: errors logged by the engine (the `Core` logger: script faults, asset, physics, audio,
   plugin and graphics failures) and the player's own failures (start scene missing, ...) are counted.
   Messages games write themselves (`Debug.LogError`, C# `Log.Error`) are their own output. A run with

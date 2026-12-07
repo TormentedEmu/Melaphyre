@@ -2,6 +2,7 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Math/Math.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 #include "Melaphyre/Scripting/Lua/LuaSandbox.h"
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
@@ -32,6 +33,21 @@ namespace Melaphyre {
 		int DebugLogError(lua_State* L)
 		{
 			LuaSandbox::LogFromScript(L, LogLevel::Error, LuaSandbox::JoinArguments(L, 1));
+			return 0;
+		}
+
+		// Stops here when a Lua debugger session is active (the editor, or a debug adapter attached to
+		// the game player); does nothing otherwise.
+		int DebugBreak(lua_State* L)
+		{
+			LuaContext& context = LuaContext::From(L);
+			if (LuaDebugger* debugger = context.GetDebugger())
+			{
+				debugger->OnBreakCall(context, L);
+				// Play stopped while the game was stopped here: the script ends without another line.
+				if (context.IsAborting())
+					LuaContext::RaiseAbort(L);
+			}
 			return 0;
 		}
 
@@ -152,6 +168,7 @@ namespace Melaphyre {
 			.RawFunction("Log", "(...: any)", "Logs the values (tostring, separated by tabs) at Info level with the caller's file:line.", &DebugLog)
 			.RawFunction("LogWarning", "(...: any)", "Logs the values at Warning level.", &DebugLogWarning)
 			.RawFunction("LogError", "(...: any)", "Logs the values at Error level (the script keeps running).", &DebugLogError)
+			.RawFunction("Break", "()", "Stops the game here in the Lua debugger, like a breakpoint, when one is attached (the editor, or a debug adapter attached to the game player); does nothing otherwise.", &DebugBreak)
 			.Function("DrawLine", "(from: Vec3, to: Vec3, color?: Color, duration?: number)", "Draws a line for duration seconds (default: one frame). Color defaults to white.", &DrawLine)
 			.Function("DrawRay", "(origin: Vec3, direction: Vec3, color?: Color, duration?: number)", "Draws a line from origin to origin + direction.", &DrawRay)
 			.Function("DrawWireBox", "(center: Vec3, size: Vec3, rotation?: Quat, color?: Color, duration?: number)", "Draws the edges of a box.", &DrawWireBox)

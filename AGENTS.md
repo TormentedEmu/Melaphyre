@@ -291,6 +291,7 @@ changes.
 | `assets` | load assets, .meta files and handles, text references, hot reload, add an importer |
 | `lua-api` | extend or change the Lua scripting API with docs, annotations and coverage tests |
 | `write-lua-scripts` | write game behaviours in Lua: properties, lifecycle, coroutines, common patterns |
+| `lua-debugging` | debug game scripts with the `debug.*` commands (breakpoints, conditions, logpoints, run to a stop, stack, variables, evaluate, stepping, errors), attach VS Code; change the Lua debugger |
 | `renderer` | add a render pass or shader; render tests |
 | `audio` | audio engine, clips, AudioSource playback and spatialization, the mixer's buses and effects (`AudioMixer`); deterministic audio tests |
 | `navigation` | NavMeshSurface baking (Recast), the .navmesh asset and its validation, NavMeshAgents (Detour crowd), NavMesh queries, `navigation.*` commands; navigation tests |
@@ -776,6 +777,28 @@ changes.
 - **Navigation agents move transforms**: a NavMeshAgent writes its entity's transform every frame; on a
   dynamic Rigidbody that teleports the body. Use a kinematic body, or `UpdatePosition = false` with a
   CharacterController moved by the agent's velocity.
+- **One `lua_Hook` per thread, and threads copy their creator's**: the instruction budget and the Lua
+  debugger share `LuaContext::Hook`; never call `lua_sethook` directly (`LuaContext::SetHookCount` keeps the
+  debugger's events), and change the debugger's events on every thread (`LuaInternals::ForEachThread`):
+  setting them on the main thread alone missed every coroutine suspended before.
+- **Lua turns hooks off on the hooked thread while a hook runs** (`allowhook = 0`): Lua run on that thread
+  from the hook (or the stop loop) has no instruction budget and no breakpoints. The debugger evaluates on a
+  fresh thread (`LuaDebugger::RunIsolated`) and turns the main thread's hooks back on meanwhile, because
+  engine calls (`ProtectedCall`, `ProtectedInvoke`) always run on the main thread and engine code indexes it
+  with the protected body's stack positions; never run code on the stopped thread, and never move an engine
+  call to another thread.
+- **Errors unwind without return hooks**: a step that waits for its frame's return never hears of an error
+  that unwound it; check whether the frame is still on the stack at the next line.
+- **The UI's command queue runs between frames** (`EditorUI::FlushCommands` at the start of the next update,
+  and in the Lua debugger's stop loop), not inside `Draw`: a queued Play, Step or Stop may stop in a script,
+  and the stop loop draws whole UI frames. So a UI action that can run game scripts (play controls, undo,
+  the quit's play.stop) must `Enqueue`, never `Run`, and nothing may run game scripts from a window event
+  (the game cannot stop there). Completions must not call ImGui; a UI test harness frame flushes after
+  `Render`.
+- **While the game is stopped in the Lua debugger it is frozen mid-frame**: a new command that can run game
+  scripts or change the playing scene must be neither `ReadOnly` nor `DebuggerSafe` (the registry then
+  answers `DebuggerStopped`), and engine calls into a stopped state are refused by `LuaContext::ProtectedCall`
+  unless they only read in an `InspectionScope`.
 - **Tests must not reach the player's files**: input binding overrides persist in the user data directory
   like Prefs. The test main, `ScriptingFixture` and `ScopedInputOverrides` redirect them, and `--test` runs of
   the game player use a temporary file; anything new that writes overrides needs one of these.

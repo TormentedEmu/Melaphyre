@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 164 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 182 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -20,6 +20,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [audio](#audio) | `audio.mixer`, `audio.removeBus`, `audio.setBus`, `audio.setVolume` |
 | [build](#build) | `build.export`, `build.run` |
 | [component](#component) | `component.add`, `component.call`, `component.copy`, `component.get`, `component.list`, `component.remove`, `component.reset`, `component.set`, `component.setField` |
+| [debug](#debug) | `debug.continue`, `debug.evaluate`, `debug.getBreakpoints`, `debug.getState`, `debug.pause`, `debug.scopes`, `debug.setBreakpoints`, `debug.setExceptionBreakpoints`, `debug.setVariable`, `debug.source`, `debug.stackTrace`, `debug.startAdapter`, `debug.stepIn`, `debug.stepOut`, `debug.stepOver`, `debug.stopAdapter`, `debug.threads`, `debug.variables` |
 | [editor](#editor) | `editor.batch`, `editor.commands`, `editor.describe`, `editor.history`, `editor.info`, `editor.notify`, `editor.openWindow`, `editor.quit`, `editor.redo`, `editor.screenshot`, `editor.select`, `editor.selection`, `editor.setLayout`, `editor.undo` |
 | [entity](#entity) | `entity.copy`, `entity.create`, `entity.destroy`, `entity.duplicate`, `entity.find`, `entity.get`, `entity.lookAt`, `entity.paste`, `entity.rename`, `entity.reorder`, `entity.setActive`, `entity.setLayer`, `entity.setParent`, `entity.setTag`, `entity.setTransform` |
 | [hdri](#hdri) | `hdri.apply`, `hdri.categories`, `hdri.download`, `hdri.info`, `hdri.search` |
@@ -2248,6 +2249,728 @@ Example — Raise only Y:
 {"entities":["Player"],"component":"Transform","field":"Translation/1","value":2.5}
 ```
 
+## debug
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `debug.continue` | Continues a stopped game; with wait, runs the game (frames back to back) until it stops again or the frames or game time run out. | requiresProject, debuggerSafe | playOnly |
+| `debug.evaluate` | Evaluates a Lua expression (or runs statements) in a frame of the stopped game, with its locals, upvalues and varargs visible and assignable. | debuggerSafe | any |
+| `debug.getBreakpoints` | Lists the breakpoints (all, or one script's) with where they bound and how often they were hit. | readOnly, idempotent | any |
+| `debug.getState` | Returns whether the game is stopped in the Lua debugger, where and why (with the innermost frames), and the breakpoint, exception and adapter settings. | readOnly, idempotent | any |
+| `debug.pause` | Stops the game at the next line any script runs; with wait, runs frames until that happens. | requiresProject, debuggerSafe | playOnly |
+| `debug.scopes` | Lists the scopes of a frame (Locals, Varargs, Upvalues, Globals) with their variable references. | readOnly, idempotent | any |
+| `debug.setBreakpoints` | Replaces the breakpoints of one script: lines, with optional conditions, hit conditions and logpoints. | idempotent, debuggerSafe | any |
+| `debug.setExceptionBreakpoints` | Stops the game where a script error is raised: errors nothing catches (uncaught), or also those pcall catches (all). | idempotent, debuggerSafe | any |
+| `debug.setVariable` | Assigns the value of a Lua expression to a variable of the stopped game: a local, upvalue or global of a frame, or a field of a table or object. | debuggerSafe | any |
+| `debug.source` | Returns a script's text as the game runs it (or as the project has it before it ran) and the lines that hold code (where breakpoints bind). | readOnly, idempotent | any |
+| `debug.stackTrace` | Returns the frames of a stopped thread: function, script, line, and the entity and behaviour each frame runs for. | readOnly, idempotent | any |
+| `debug.startAdapter` | Starts the Debug Adapter Protocol server on 127.0.0.1 so VS Code (or another DAP client) can attach to the editor's Lua debugger. | idempotent, debuggerSafe | any |
+| `debug.stepIn` | Runs to the next line, entering calls. | requiresProject, debuggerSafe | playOnly |
+| `debug.stepOut` | Runs until the stopped function returns, to the next line of its caller. | requiresProject, debuggerSafe | playOnly |
+| `debug.stepOver` | Runs to the next line of the stopped function (calls run through; a wait in a coroutine stops when that coroutine resumes). | requiresProject, debuggerSafe | playOnly |
+| `debug.stopAdapter` | Stops the Debug Adapter Protocol server (a connected client is disconnected; a stopped game continues). | idempotent, debuggerSafe | any |
+| `debug.threads` | Lists the Lua threads of the stopped game: the main thread and the coroutines (with their behaviours). | readOnly, idempotent | any |
+| `debug.variables` | Lists variables: a scope of a frame (default: the innermost frame's Locals) or the children of a table or object, expanded up to `depth` levels. | readOnly, idempotent | any |
+
+### debug.continue
+
+**Continue.** Continues a stopped game; with wait, runs the game (frames back to back) until it stops again or the frames or game time run out.
+
+Without `wait` the answer is the debugger's state at once. With `wait` the answer comes when the game stops (`stopped: true` with the stop: where, why, the innermost frames) or the limit is reached (`stopped: false`); this works whether or not the game was stopped, so it is how an agent runs to a breakpoint. Waits need a caller that can be answered later (JSON-RPC, MCP, the CLI); the Debugger panel continues without waiting.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `wait` | object |  |  | Run the game until it stops in the debugger, or until the frames or game time are used up; the answer comes then. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "stopped": {
+      "type": "boolean",
+      "description": "With wait: whether the game stopped."
+    },
+    "reason": {
+      "type": "string",
+      "description": "With wait: a stop reason (breakpoint, step, pause, exception, break), or frames, seconds, playEnded."
+    },
+    "state": {
+      "type": "string",
+      "description": "Without wait: the debugger's state, as debug.getState returns it."
+    },
+    "frames": {
+      "type": "integer"
+    },
+    "frame": {
+      "type": "integer",
+      "description": "The play frame the game stopped in."
+    },
+    "playing": {
+      "type": "boolean"
+    },
+    "stop": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Where and why it stopped, with the innermost frames (as debug.getState's stop); null while it runs."
+    }
+  }
+}
+```
+
+Errors: `NotAllowed`, `WrongPlayMode` (and `InvalidParams`).
+
+Example — Run until a breakpoint, at most 10 seconds of game time:
+
+```json
+{"wait":{"seconds":10}}
+```
+
+### debug.evaluate
+
+**Evaluate.** Evaluates a Lua expression (or runs statements) in a frame of the stopped game, with its locals, upvalues and varargs visible and assignable.
+
+Breakpoints do not stop inside the evaluation, and the script instruction budget bounds it. Assignments (`speed = 10`, `self.health = 100`) change the running game. Results come with a `reference` to expand tables and objects with debug.variables.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `expression` | string [1..65536] | yes |  |  |
+| `frame` | integer [1..] |  |  | Default: the innermost Lua frame of the stop. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    },
+    "results": {
+      "type": "integer"
+    },
+    "reference": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "value",
+    "type",
+    "results"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotAllowed`, `InvalidValue`, `LuaError` (and `InvalidParams`).
+
+Example — A local and a field of self:
+
+```json
+{"expression":"speed * 2, self.entity.name"}
+```
+
+### debug.getBreakpoints
+
+**List breakpoints.** Lists the breakpoints (all, or one script's) with where they bound and how often they were hit.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `script` | string [1..] |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "breakpoints": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "breakpoints"
+  ],
+  "additionalProperties": false
+}
+```
+
+### debug.getState
+
+**Debugger state.** Returns whether the game is stopped in the Lua debugger, where and why (with the innermost frames), and the breakpoint, exception and adapter settings.
+
+`state` is `stopped`, `running` (play mode with scripts) or `idle`. While stopped, the game is frozen in the middle of a frame: only read-only commands and the debug.* commands run.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "stopped",
+        "running",
+        "idle"
+      ]
+    },
+    "stop": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "state",
+    "stop"
+  ]
+}
+```
+
+### debug.pause
+
+**Pause scripts.** Stops the game at the next line any script runs; with wait, runs frames until that happens.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `wait` | object |  |  | Run the game until it stops in the debugger, or until the frames or game time are used up; the answer comes then. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "stopped": {
+      "type": "boolean",
+      "description": "With wait: whether the game stopped."
+    },
+    "reason": {
+      "type": "string",
+      "description": "With wait: a stop reason (breakpoint, step, pause, exception, break), or frames, seconds, playEnded."
+    },
+    "state": {
+      "type": "string",
+      "description": "Without wait: the debugger's state, as debug.getState returns it."
+    },
+    "frames": {
+      "type": "integer"
+    },
+    "frame": {
+      "type": "integer",
+      "description": "The play frame the game stopped in."
+    },
+    "playing": {
+      "type": "boolean"
+    },
+    "stop": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Where and why it stopped, with the innermost frames (as debug.getState's stop); null while it runs."
+    }
+  }
+}
+```
+
+Errors: `NotAllowed`, `WrongPlayMode` (and `InvalidParams`).
+
+Example — Stop in the next script that runs:
+
+```json
+{"wait":{"frames":60}}
+```
+
+### debug.scopes
+
+**Frame scopes.** Lists the scopes of a frame (Locals, Varargs, Upvalues, Globals) with their variable references.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `frame` | integer [1..] |  |  | A frame id from debug.stackTrace (default: the innermost Lua frame). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "frame": {
+      "type": "integer"
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "reference"
+        ]
+      }
+    }
+  },
+  "required": [
+    "frame",
+    "scopes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotAllowed`, `InvalidValue` (and `InvalidParams`).
+
+### debug.setBreakpoints
+
+**Set breakpoints.** Replaces the breakpoints of one script: lines, with optional conditions, hit conditions and logpoints.
+
+A breakpoint binds to its line or the next line with code; one that cannot bind is `verified: false` with a `message`. `condition` is a Lua expression read in the frame; `hitCondition` is N or ==N (the Nth hit), >=N, >N or %N (every Nth; N, ==N and %N need 1 or more); `logMessage` makes a logpoint that logs (with {expression} parts) and never stops. An empty list removes the script's breakpoints; breakpoints sent again unchanged keep their ids and hit counts. The Debugger panel and a debug adapter client share these breakpoints (the client hears of changes made here).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `script` | string [1..] | yes |  | A script path, e.g. Assets/Scripts/Player.lua. |
+| `breakpoints` | object[] [..1000] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "script": {
+      "type": "string"
+    },
+    "breakpoints": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "script",
+    "breakpoints"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue` (and `InvalidParams`).
+
+Example — Stop on line 12 when the player has no health:
+
+```json
+{"script":"Assets/Scripts/Player.lua","breakpoints":[{"line":12,"condition":"self.health <= 0"}]}
+```
+
+Example — Log the speed every frame without stopping:
+
+```json
+{"script":"Assets/Scripts/Player.lua","breakpoints":[{"line":20,"logMessage":"speed = {self.speed}"}]}
+```
+
+### debug.setExceptionBreakpoints
+
+**Break on errors.** Stops the game where a script error is raised: errors nothing catches (uncaught), or also those pcall catches (all).
+
+The stop happens before the stack unwinds, so the frames and locals of the error are there to inspect. Off by default.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `uncaught` | boolean |  | `false` | Errors no pcall catches (they would stop a behaviour). |
+| `all` | boolean |  | `false` | Every error, also those caught by pcall/xpcall. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "uncaught": {
+      "type": "boolean"
+    },
+    "all": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "uncaught",
+    "all"
+  ],
+  "additionalProperties": false
+}
+```
+
+### debug.setVariable
+
+**Set a variable.** Assigns the value of a Lua expression to a variable of the stopped game: a local, upvalue or global of a frame, or a field of a table or object.
+
+Pass `reference` (a scope's or a table's) or `frame` and `scope`, and the variable's `name` as debug.variables lists it ([1] for indices). `value` is a Lua expression read in the frame: `10`, `"text"`, `Vec3(0, 1, 0)`, `other`.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string [1..] | yes |  |  |
+| `value` | string [1..65536] | yes |  |  |
+| `reference` | integer [1..] |  |  |  |
+| `frame` | integer [1..] |  |  |  |
+| `scope` | string [1..] |  | `"Locals"` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "variable": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "variable"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotAllowed`, `InvalidValue`, `LuaError`, `NotFound` (and `InvalidParams`).
+
+Example — Give the player full health:
+
+```json
+{"name":"health","value":"100"}
+```
+
+### debug.source
+
+**Script source.** Returns a script's text as the game runs it (or as the project has it before it ran) and the lines that hold code (where breakpoints bind).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `script` | string [1..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "script": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "codeLines": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "running": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "script",
+    "text",
+    "codeLines",
+    "running"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound` (and `InvalidParams`).
+
+### debug.stackTrace
+
+**Stack trace.** Returns the frames of a stopped thread: function, script, line, and the entity and behaviour each frame runs for.
+
+Frame ids (for debug.variables, debug.evaluate) are valid until the game continues. Native frames (bindings, pcall) have no script.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `thread` | integer [1..] |  |  | Default: the thread that stopped. |
+| `start` | integer [0..] |  | `0` |  |
+| `levels` | integer [0..10000] |  | `0` | 0: every frame. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "thread": {
+      "type": "integer"
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "total": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "thread",
+    "frames",
+    "total"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotAllowed`, `InvalidValue` (and `InvalidParams`).
+
+### debug.startAdapter
+
+**Start the debug adapter.** Starts the Debug Adapter Protocol server on 127.0.0.1 so VS Code (or another DAP client) can attach to the editor's Lua debugger.
+
+Local connections only, one client at a time. A client's evaluate runs any Lua in the game: start it only on your own machine. Preferences > Network > Lua Debug Adapter starts it with the editor.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `port` | integer [0..65535] |  | `4711` | 0: a free port. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "port": {
+      "type": "integer"
+    },
+    "running": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "port",
+    "running"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `IoError` (and `InvalidParams`).
+
+### debug.stepIn
+
+**Step in.** Runs to the next line, entering calls.
+
+Only while the game is stopped. `thread` (from debug.threads) steps another coroutine: the step ends when that coroutine runs its next line. Without `wait` the answer is the debugger's state at once; with `wait` it comes when the game stops again (usually at once, within the same frame).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `thread` | integer [1..] |  |  | The thread to step (default: the stopped one). |
+| `wait` | object |  |  | Run the game until it stops in the debugger, or until the frames or game time are used up; the answer comes then. |
+
+Result:
+
+```json
+{
+  "type": "object"
+}
+```
+
+Errors: `NotAllowed`, `WrongPlayMode` (and `InvalidParams`).
+
+Example — Step and wait for the next line:
+
+```json
+{"wait":{"frames":1}}
+```
+
+### debug.stepOut
+
+**Step out.** Runs until the stopped function returns, to the next line of its caller.
+
+Only while the game is stopped. `thread` (from debug.threads) steps another coroutine: the step ends when that coroutine runs its next line. Without `wait` the answer is the debugger's state at once; with `wait` it comes when the game stops again (usually at once, within the same frame).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `thread` | integer [1..] |  |  | The thread to step (default: the stopped one). |
+| `wait` | object |  |  | Run the game until it stops in the debugger, or until the frames or game time are used up; the answer comes then. |
+
+Result:
+
+```json
+{
+  "type": "object"
+}
+```
+
+Errors: `NotAllowed`, `WrongPlayMode` (and `InvalidParams`).
+
+Example — Step and wait for the next line:
+
+```json
+{"wait":{"frames":1}}
+```
+
+### debug.stepOver
+
+**Step over.** Runs to the next line of the stopped function (calls run through; a wait in a coroutine stops when that coroutine resumes).
+
+Only while the game is stopped. `thread` (from debug.threads) steps another coroutine: the step ends when that coroutine runs its next line. Without `wait` the answer is the debugger's state at once; with `wait` it comes when the game stops again (usually at once, within the same frame).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `thread` | integer [1..] |  |  | The thread to step (default: the stopped one). |
+| `wait` | object |  |  | Run the game until it stops in the debugger, or until the frames or game time are used up; the answer comes then. |
+
+Result:
+
+```json
+{
+  "type": "object"
+}
+```
+
+Errors: `NotAllowed`, `WrongPlayMode` (and `InvalidParams`).
+
+Example — Step and wait for the next line:
+
+```json
+{"wait":{"frames":1}}
+```
+
+### debug.stopAdapter
+
+**Stop the debug adapter.** Stops the Debug Adapter Protocol server (a connected client is disconnected; a stopped game continues).
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "running": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "running"
+  ],
+  "additionalProperties": false
+}
+```
+
+### debug.threads
+
+**Stopped threads.** Lists the Lua threads of the stopped game: the main thread and the coroutines (with their behaviours).
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "threads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "threads"
+  ],
+  "additionalProperties": false
+}
+```
+
+### debug.variables
+
+**Variables.** Lists variables: a scope of a frame (default: the innermost frame's Locals) or the children of a table or object, expanded up to `depth` levels.
+
+Pass `reference` (from a scope, a variable or an evaluation) for its children, or `frame` and `scope`. Tables list their entries (sorted: indices, then names) and their metatable; engine objects (entities, components, vectors) their properties. References are valid until the game continues. `depth` (0-3) inlines children (at most 50 per level).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `reference` | integer [1..] |  |  |  |
+| `frame` | integer [1..] |  |  |  |
+| `scope` | string [1..] |  | `"Locals"` |  |
+| `filter` | "all" \| "indexed" \| "named" |  | `"all"` |  |
+| `start` | integer [0..] |  | `0` |  |
+| `count` | integer [0..100000] |  | `0` | 0: up to 2000. |
+| `depth` | integer [0..3] |  | `0` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "variables": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "reference": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "variables"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotAllowed`, `InvalidValue`, `NotFound` (and `InvalidParams`).
+
+Example — The innermost frame's locals with one level of children:
+
+```json
+{"depth":1}
+```
+
 ## editor
 
 | Command | Summary | Flags | Mode |
@@ -2258,13 +2981,13 @@ Example — Raise only Y:
 | `editor.history` | Lists the undo history: entry names, the current position and whether the scene has unsaved changes. | readOnly | any |
 | `editor.info` | Returns the editor's version and build identity, mode, process id, open project and play state. | readOnly, idempotent | any |
 | `editor.notify` | Shows a message to the person at the editor as a toast and logs it (headless: logs it). | readOnly | any |
-| `editor.openWindow` | Opens an editor panel (and focuses it unless focus is false). Windowed editor only. | idempotent | any |
-| `editor.quit` | Ends the editor process after answering; refuses unsaved changes unless saved or forced. | nonTransactional | any |
+| `editor.openWindow` | Opens an editor panel (and focuses it unless focus is false). Windowed editor only. | idempotent, debuggerSafe | any |
+| `editor.quit` | Ends the editor process after answering; refuses unsaved changes unless saved or forced. | nonTransactional, debuggerSafe | any |
 | `editor.redo` | Redoes changes undone with editor.undo. | nonTransactional | any |
 | `editor.screenshot` | Captures the whole editor window (menus, toolbar, panels, popups) as drawn in the last frame, as a PNG. | readOnly | any |
-| `editor.select` | Selects entities or assets (replace, add, remove or toggle); with neither, clears the selection. | idempotent | any |
+| `editor.select` | Selects entities or assets (replace, add, remove or toggle); with neither, clears the selection. | idempotent, debuggerSafe | any |
 | `editor.selection` | Returns the selected entities or assets. | readOnly, idempotent | any |
-| `editor.setLayout` | Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3). Windowed editor only. | idempotent | any |
+| `editor.setLayout` | Arranges the editor's panels with a layout preset (Default, Tall, Wide, 2 by 3). Windowed editor only. | idempotent, debuggerSafe | any |
 | `editor.undo` | Undoes the last changes (scene, assets, settings); in play mode, the play-mode changes. | nonTransactional | any |
 
 ### editor.batch
@@ -2622,7 +3345,7 @@ Result:
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `window` | string (13 names) | yes |  |  |
+| `window` | string (14 names) | yes |  |  |
 | `focus` | boolean |  | `true` |  |
 
 Result:
@@ -6686,11 +7409,11 @@ Errors: `EntityNotFound`, `AmbiguousReference`, `ComponentMissing`, `InvalidValu
 
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
-| `play.pause` | Pauses (paused: true, default) or resumes play mode. | idempotent, nonTransactional | playOnly |
+| `play.pause` | Pauses (paused: true, default) or resumes play mode. | idempotent, nonTransactional, debuggerSafe | playOnly |
 | `play.start` | Starts playing a copy of the scene (scripts and physics), or simulating (physics only); optionally paused. | nonTransactional | editOnly |
 | `play.state` | Returns the play state, frame count, game time, fixed timestep and the number of scheduled input events. | readOnly, idempotent | any |
 | `play.step` | Pauses, then runs exactly N frames of one fixed step each (deterministic), and returns the new state. | nonTransactional | playOnly |
-| `play.stop` | Stops playing and returns to the edit scene, exactly as it was before play.start. | nonTransactional | playOnly |
+| `play.stop` | Stops playing and returns to the edit scene, exactly as it was before play.start. | nonTransactional, debuggerSafe | playOnly |
 | `play.wait` | Runs frames back to back (fixed step) until N frames, N seconds of game time, or a Lua condition is true. | nonTransactional | playOnly |
 
 ### play.pause
@@ -6734,6 +7457,10 @@ Result:
     },
     "transient": {
       "type": "boolean"
+    },
+    "stopping": {
+      "type": "boolean",
+      "description": "play.stop while the game was stopped in the Lua debugger: play ends as soon as the stopped scripts have ended (before the next command runs)."
     }
   },
   "required": [
@@ -6792,6 +7519,10 @@ Result:
     },
     "transient": {
       "type": "boolean"
+    },
+    "stopping": {
+      "type": "boolean",
+      "description": "play.stop while the game was stopped in the Lua debugger: play ends as soon as the stopped scripts have ended (before the next command runs)."
     }
   },
   "required": [
@@ -6907,6 +7638,10 @@ Result:
     },
     "transient": {
       "type": "boolean"
+    },
+    "stopping": {
+      "type": "boolean",
+      "description": "play.stop while the game was stopped in the Lua debugger: play ends as soon as the stopped scripts have ended (before the next command runs)."
     }
   },
   "required": [
@@ -6930,6 +7665,8 @@ Example — One second of game time:
 ### play.stop
 
 **Exit play mode.** Stops playing and returns to the edit scene, exactly as it was before play.start.
+
+While the game is stopped in the Lua debugger the stopped scripts end first without running another line (no OnDisable or OnDestroy), and play stops as soon as they have unwound: the result says `stopping`.
 
 Parameters: none.
 
@@ -6966,6 +7703,10 @@ Result:
     },
     "transient": {
       "type": "boolean"
+    },
+    "stopping": {
+      "type": "boolean",
+      "description": "play.stop while the game was stopped in the Lua debugger: play ends as soon as the stopped scripts have ended (before the next command runs)."
     }
   },
   "required": [
@@ -8467,14 +9208,14 @@ Example — Inset a stretched panel by 24 units:
 
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
-| `view.frame` | Moves the Scene view's camera so the entities (default: the selection) and their children fill the view, like F in the Scene view. | idempotent, requiresViewport | any |
+| `view.frame` | Moves the Scene view's camera so the entities (default: the selection) and their children fill the view, like F in the Scene view. | idempotent, requiresViewport, debuggerSafe | any |
 | `view.getCamera` | Returns the Scene view's editor camera (position, rotation, pivot, distance, projection). | readOnly, idempotent, requiresViewport | any |
 | `view.getStats` | Renders the Scene or Game view at its current size and returns that frame's statistics: draw calls, instanced batches and their instances, triangles and visible objects. | readOnly, requiresViewport | any |
 | `view.pick` | Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none. | readOnly, requiresViewport | any |
 | `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
-| `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport | any |
+| `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport, debuggerSafe | any |
 | `view.setGameResolution` | Sets the Game view's aspect (free, 16:9, 16:10, 21:9, 4:3, 5:4, 9:16) or a fixed resolution; returns the size the game renders at and Screen.width/height report. | idempotent, requiresViewport | any |
-| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, navmeshes, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all. | idempotent, requiresViewport | any |
+| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, navmeshes, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all. | idempotent, requiresViewport, debuggerSafe | any |
 
 ### view.frame
 
@@ -9401,6 +10142,10 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
     },
     "transient": {
       "type": "boolean"
+    },
+    "stopping": {
+      "type": "boolean",
+      "description": "play.stop while the game was stopped in the Lua debugger: play ends as soon as the stopped scripts have ended (before the next command runs)."
     }
   },
   "required": [
@@ -9613,6 +10358,7 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
 | 1306 | `PathOutsideAssets` | The command makes assets, which live in the asset folder (`Assets/`). |
 | 1401 | `LuaError` | A Lua syntax or runtime error. |
 | 1402 | `LuaTimeout` | Lua code exceeded its instruction budget. |
+| 1403 | `DebuggerStopped` | The game is stopped in the Lua debugger: the command cannot run now, or it was running when the game stopped and ends once the game continues (`data.stop`). Use the debug.* commands. |
 | 1501 | `BuildFailed` | An export step failed, or the runtime is not built from the editor's sources (`data.step`, `data.detail`, `data.log`, `data.hint`). |
 | 1502 | `BuildVerificationFailed` | The exported game failed its headless run or did not prove it ran (`data.problems`, `data.report`, `data.log`, `data.exitCode`). |
 | 1601 | `NetworkError` | Connection failure, offline, or `curl` missing. |

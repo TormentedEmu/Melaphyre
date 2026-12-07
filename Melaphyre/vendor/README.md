@@ -154,6 +154,10 @@ Fonts and other data live outside `vendor/`:
 
 - Lua: `Implementation/LuaUserConfig.h` is forced into every Lua source file by `CMakeLists.txt`
   (fixed string-hash seed, C89 `os.date` conversions). Configuration only; no vendored file is edited.
+- Lua's private structures are read by the engine in one file, `Melaphyre/src/Melaphyre/Scripting/Lua/LuaInternals.cpp`
+  (the Lua debugger: `global_State`, `lua_State::allowhook`, `CallInfo`, `Proto`, `luaG_getfuncline`). A
+  `static_assert` pins it to 5.4.9: when Lua is upgraded, check those structures against the new
+  `lstate.h`, `lobject.h` and `ldebug.h` (Docs/Design/LuaDebugger.md §9), then update the assert.
 - `nvrhi/CMakeLists.txt`: the MSVC warning flags are only applied when NVRHI is the top-level
   project (the engine controls warnings), and `tools/nvrhi.natvis` is only listed when it exists
   (`tools/` is not vendored). Both edits are marked "Melaphyre local change".

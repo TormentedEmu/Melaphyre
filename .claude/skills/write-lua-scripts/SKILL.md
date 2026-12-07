@@ -281,7 +281,10 @@ return PauseMenu
 - Colliders created or moved this frame are invisible to `Physics.*` queries until the next fixed
   step.
 - `Time.unscaledDeltaTime` keeps running while `Time.timeScale` is 0: use it for pause menus.
-- Errors stop only the failing behaviour; read the log line (file:line and traceback) and fix it.
+- Errors stop only the failing behaviour; read the log line (file:line and traceback) and fix it. When the
+  log is not enough, stop the game at the line and look (the `lua-debugging` skill: breakpoints,
+  `debug.evaluate`, stepping; `debug.setExceptionBreakpoints {"uncaught": true}` stops where an error is
+  raised). `Debug.Break()` in a script stops there when a debugger is attached.
 - Endless loops are stopped by the instruction budget: wait in a coroutine instead of spinning.
 - No `io`, `os.execute`, `debug` or binary chunks: scripts are sandboxed.
 

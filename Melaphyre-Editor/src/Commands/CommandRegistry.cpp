@@ -5,6 +5,7 @@
 
 #include "Melaphyre/Core/Assert.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 
 #include <algorithm>
 
@@ -212,7 +213,19 @@ namespace Melaphyre {
 			return CommandError::Make(ErrorCode::WrongPlayMode, fmt::format("{} is not available in play mode", specification.Name), "Call play.stop first.").WithData("state", std::string(PlayStateName(editor))).WithData("allowed", "edit");
 		if (specification.PlayMode == PlayModePolicy::PlayOnly && !editor.IsPlaying())
 			return CommandError::Make(ErrorCode::WrongPlayMode, fmt::format("{} needs play mode", specification.Name), "Call play.start first (play.start {\"paused\": true} for deterministic tests).").WithData("state", "edit").WithData("allowed", "play");
-		if (specification.HasFlag(CommandFlags::NonTransactional) && editor.GetUndo().HasOpenTransaction())
+		// While the game is stopped in the Lua debugger it is frozen in the middle of a frame: only commands
+		// that cannot run its scripts or change the playing scene run (Docs/Design/LuaDebugger.md §7.1).
+		if (const LuaStopInfo* stop = LuaDebugger::Get().GetStop(); stop && !specification.HasFlag(CommandFlags::ReadOnly) && !specification.HasFlag(CommandFlags::DebuggerSafe))
+		{
+			return CommandError::Make(ErrorCode::DebuggerStopped, fmt::format("{} cannot run while the game is stopped in the Lua debugger ({})", specification.Name, stop->Description),
+				"Continue or step first (debug.continue, debug.stepOver, ...); read-only commands and the debug.* commands work while it is stopped.")
+				.WithData("stop", stop->Description);
+		}
+		// A command of an atomic batch may run game scripts that stop in the debugger: play.stop, play.pause
+		// and editor.quit (DebuggerSafe) still run then. play.stop only ends the stopped scripts at that
+		// point; play itself stops after the batch.
+		const bool stoppedInBatch = specification.HasFlag(CommandFlags::DebuggerSafe) && editor.IsGameCodeRunning();
+		if (specification.HasFlag(CommandFlags::NonTransactional) && editor.GetUndo().HasOpenTransaction() && !stoppedInBatch)
 			return CommandError::Make(ErrorCode::NotAllowed, fmt::format("{} switches the project, scene or play state and cannot run inside an atomic editor.batch", specification.Name), "Run the batch with \"atomic\": false, or call it outside the batch.");
 
 		UndoSystem& undo = editor.GetUndo();

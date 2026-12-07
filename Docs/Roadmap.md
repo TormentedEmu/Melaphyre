@@ -18,6 +18,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
 | 11. Gameplay | Input actions (maps, composites, dead zones, modifiers, rebinding saved for the player) · physics joints · audio buses and mixing · navigation (Recast/Detour) · GameplayDemo sample | ✅ on `feature/gameplay` (awaiting merge) |
 | 12. Instancing and LOD | Instanced drawing of repeated meshes in every pass (deterministic batching, per-instance data, the same image with instancing off) · render statistics in the editor, Lua and commands · the scene-side costs of many objects (world transform cache, cached hierarchy order) · LODGroup (levels by size on screen per view, LOD bias and maximum level in the project's Rendering settings and `Graphics`, ForceLOD, `_LOD<n>` model nodes, Inspector bar, LOD Levels shading, `lod.*` commands, Lua and C#) · InstancingDemo sample | ✅ on `feature/instancing` |
+| 13. Lua debugger | Breakpoints (conditions, hit counts, logpoints, bound to code lines), pause and stepping across calls, tail calls, errors and coroutine waits, breaks on errors, threads, stacks with entities and behaviours, variables, evaluation and assignment · the stop loop (the game frozen mid-frame, the editor and the player responsive) · `debug.*` commands with waits answered at the next stop · the Debugger window · Debug Adapter Protocol server for VS Code (editor and `--lua-debug-port`) · `Debug.Break()` | ✅ on `feature/luadebugger` |
 
 ## Log
 
@@ -384,6 +385,24 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   up by handle): spawning one entity per frame next to 50,000 groups went from 71.8 to 47.5 ms (54.1 without
   LOD).
 
+- 2026-12-08 — Lua debugger (`feature/luadebugger`, `Docs/Design/LuaDebugger.md`): one hook dispatcher shared
+  with the instruction budget; line breakpoints bound to the next code line (conditions, hit counts,
+  logpoints), pause, step in/over/out across calls, tail calls, errors and coroutine waits; breaks on
+  uncaught or all errors; threads, stacks naming the entity and behaviour, scopes, variables with stable
+  references, evaluation and assignment on an isolated thread under its own budget; `Debug.Break()`. The
+  game stops inside the hook in a nested stop loop: frozen mid-frame (engine calls into scripts refused,
+  imports held, network kept alive) while the editor keeps drawing and answering; Stop Play, window close
+  and quit while stopped end the stopped scripts without running another line. `debug.*` commands with
+  waits answered at the next stop and early `DebuggerStopped` answers for requests caught by a stop, the
+  Debugger window (source with gutter, call stack, variables, watches, breakpoints, F5/F6/F9/F10/F11), and a
+  Debug Adapter Protocol server for VS Code in the editor (Preferences, `debug.startAdapter`) and the game
+  player (`--lua-debug-port`, `--lua-debug-wait`). Cost on a script-heavy scene (200 behaviours, ~30 000 Lua
+  lines a frame): without a session 0.65 ms per frame in Release (4.98 in Debug), with a session and no
+  breakpoints 0.62 (4.86) — the same hook mask, so no overhead — and 1.26–1.41 ms (46–47) with a breakpoint
+  set (Lua's per-line trap). A review round fixed the budget of engine calls made by evaluations, coroutines
+  freed during a stop, a kept `_ENV` proxy, paging of big tables, a reentrant adapter pump and an abort that
+  let one more instruction run.
+
 ## Known gaps
 
 - Instancing (`Docs/Design/Instancing.md` §9): culling and batching run on the CPU per instance (no GPU
@@ -409,6 +428,15 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   per-parameter reset button (`material.set` with null resets).
 
 (Every `TODO` in code must reference an entry here.)
+
+- Lua debugger (`Docs/Design/LuaDebugger.md` §12): DAP threads are the Lua threads of the stopped state
+  (coroutines a script created appear only when they are the stopped one); errors inside a script's
+  `coroutine.wrap` stop where they leave the wrapper (uncaught), not at the throw point; no function or data
+  breakpoints, no "step into target"; the game player's window is not redrawn while stopped; JSON-RPC
+  batches and `editor.batch` are answered when they finish, not early at a stop; a `debug.*` wait runs its
+  frames back to back without redrawing the window (like `play.wait`); the Debugger window edits
+  breakpoint conditions only through `debug.setBreakpoints` (the gutter adds plain breakpoints); C# plugins
+  are debugged with .NET's own debuggers.
 
 - Input actions (`Docs/Design/InputActions.md` §1): gamepad controls read every connected pad (no per-player
   device assignment for local multiplayer); no interactions (hold, double tap), processors beyond dead zone

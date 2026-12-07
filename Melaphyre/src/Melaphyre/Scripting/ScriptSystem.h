@@ -116,6 +116,15 @@ namespace Melaphyre {
 		float Torque = 0.0f;
 	};
 
+	// Who a behaviour instance is, for the debugger's stack frames and error contexts.
+	struct ScriptInstanceInfo
+	{
+		std::string ClassName;  // "Player"
+		std::string ScriptPath; // "Assets/Scripts/Player.lua"
+		std::string EntityName; // "<destroyed>" once the entity is gone
+		UUID EntityID = 0;
+	};
+
 	// Runs the Lua behaviours of a playing scene (Docs/Design/Scripting.md §8): one sandboxed Lua
 	// state per running scene, created when the first script needs it and destroyed at
 	// OnRuntimeStop, so every Play starts fresh. Instances are created in hierarchy order and
@@ -210,6 +219,12 @@ namespace Melaphyre {
 		void Fault(uint32_t instanceId, std::string_view what, ScriptError error);
 		// The class name of an instance and its entity, for error contexts.
 		std::string DescribeInstance(uint32_t instanceId, std::string_view what) const;
+		std::optional<ScriptInstanceInfo> GetInstanceInfo(uint32_t instanceId) const;
+		// Whether the scene runs (OnRuntimeStart until OnRuntimeStop): its Lua state is debuggable.
+		bool IsRunning() const { return m_Running; }
+		// Script code is on the stack (an engine call into Lua has not returned): the scene must not be
+		// stopped or replaced now.
+		bool IsRunningScripts() const;
 	private:
 		struct Instance
 		{

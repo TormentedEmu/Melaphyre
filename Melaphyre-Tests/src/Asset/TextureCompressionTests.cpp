@@ -72,11 +72,13 @@ TEST_SUITE("Asset")
 {
 	TEST_CASE("TextureCompression: formats follow the usage and the source's channels")
 	{
-		CHECK(TextureCompression::ChooseFormat(TextureUsage::Color, 4) == TextureFormat::BC7_SRGB);
-		CHECK(TextureCompression::ChooseFormat(TextureUsage::Color, 1) == TextureFormat::BC7_SRGB);
-		CHECK(TextureCompression::ChooseFormat(TextureUsage::Normal, 3) == TextureFormat::BC5_UNORM);
-		CHECK(TextureCompression::ChooseFormat(TextureUsage::Linear, 4) == TextureFormat::BC7_UNORM);
-		CHECK(TextureCompression::ChooseFormat(TextureUsage::Linear, 1) == TextureFormat::BC4_UNORM);
+		CHECK(TextureCompression::ChooseFormat(TextureUsage::Color, false) == TextureFormat::BC7_SRGB);
+		CHECK(TextureCompression::ChooseFormat(TextureUsage::Color, true) == TextureFormat::BC7_SRGB);
+		CHECK(TextureCompression::ChooseFormat(TextureUsage::Normal, false) == TextureFormat::BC5_UNORM);
+		// One-channel data whose readers are unknown (a metallic-roughness map reads G and B) stays BC7;
+		// BC4 only where every reader samples .r.
+		CHECK(TextureCompression::ChooseFormat(TextureUsage::Linear, false) == TextureFormat::BC7_UNORM);
+		CHECK(TextureCompression::ChooseFormat(TextureUsage::Linear, true) == TextureFormat::BC4_UNORM);
 		CHECK(GetTextureLevelSize(TextureFormat::BC7_SRGB, 1, 1) == 16);
 		CHECK(GetTextureLevelSize(TextureFormat::BC4_UNORM, 5, 9) == 2 * 3 * 8);
 		TextureSpecification specification;
@@ -138,6 +140,14 @@ TEST_SUITE("Asset")
 				const double psnr = Psnr(source, decoded, test.Channels);
 				MESSAGE(TextureFormatToString(test.Format), " ", TextureCompressionQualityToString(quality), ": ", psnr, " dB");
 				CHECK(psnr >= test.MinimumPsnr);
+				if (test.Format == TextureFormat::BC4_UNORM)
+				{
+					// One channel, as the GPU samples BC4: (R, 0, 0, 1).
+					bool redOnly = true;
+					for (size_t i = 0; i < decoded.size(); i += 4)
+						redOnly = redOnly && decoded[i + 1] == 0 && decoded[i + 2] == 0 && decoded[i + 3] == 255;
+					CHECK(redOnly);
+				}
 				// Higher quality never does noticeably worse.
 				CHECK(psnr >= previous - 0.5);
 				previous = psnr;
@@ -159,7 +169,7 @@ TEST_SUITE("Asset")
 		CHECK(TextureCompression::Compress(chain, TextureFormat::BC7_UNORM, TextureCompressionQuality::Normal, &cancelled).IsError());
 	}
 
-	TEST_CASE("Texture import: the Compression setting stores block formats with their mips; ReadWrite stays uncompressed")
+	TEST_CASE("Texture import: the Compression setting stores block formats with their mips, and ReadWrite textures stay uncompressed")
 	{
 		TextureImportOptions options;
 		options.Compression = TextureCompressionQuality::Normal;
@@ -175,7 +185,10 @@ TEST_SUITE("Asset")
 		options.Usage = TextureUsage::Normal;
 		CHECK((*ImageDecoding::CreateTexture(MakeDecoded(16, 16, 3), options))->GetFormat() == TextureFormat::BC5_UNORM);
 		options.Usage = TextureUsage::Linear;
+		CHECK((*ImageDecoding::CreateTexture(MakeDecoded(16, 16, 1), options))->GetFormat() == TextureFormat::BC7_UNORM);
+		options.RedChannelOnly = true;
 		CHECK((*ImageDecoding::CreateTexture(MakeDecoded(16, 16, 1), options))->GetFormat() == TextureFormat::BC4_UNORM);
+		options.RedChannelOnly = false;
 		options.GenerateMipmaps = false;
 		CHECK((*ImageDecoding::CreateTexture(MakeDecoded(16, 16, 4), options))->GetSpecification().MipLevels == 1);
 
@@ -228,6 +241,16 @@ TEST_SUITE("Asset")
 		Result<Ref<Asset>> decoded = AssetCodecs::Read(AssetType::Texture2D, reader);
 		REQUIRE(decoded.IsOk());
 		CHECK(std::static_pointer_cast<Texture2D>(*decoded)->GetData().size() == cached->GetData().size());
+		// The level count follows width, height, format and the mipmap flag (bytes 10..13): a count the
+		// size cannot have, or one that does not match the data, is refused.
+		for (uint32_t levels : { 0u, 6u, 8u, 99u })
+		{
+			std::vector<uint8_t> damaged = bytes;
+			for (int i = 0; i < 4; i++)
+				damaged[10 + i] = static_cast<uint8_t>(levels >> (i * 8));
+			BinaryReader damagedReader(damaged);
+			CHECK(AssetCodecs::Read(AssetType::Texture2D, damagedReader).IsError());
+		}
 	}
 
 	// Opt-in (--no-skip), run in Release: the numbers in Docs/Design/AssetPipeline.md §8.2. A 1280x720
@@ -303,5 +326,33 @@ TEST_SUITE("Asset")
 		}
 		CHECK(sawColor);
 		CHECK(sawNormal);
+	}
+
+	TEST_CASE("TextureCompression: model textures are BC4 only when every use samples red")
+	{
+		TestProject project;
+		for (const char* name : { "Orm", "Occlusion", "Shared" })
+			project.Copy(GetSyntheticImage("rgba8.png"), fmt::format("Assets/Models/{}.png", name));
+		// Texture 0: occlusion and metallic-roughness (ORM); 1: occlusion only; 2: colour and occlusion.
+		project.WriteText("Assets/Models/Maps.gltf", R"({"asset":{"version":"2.0"},
+"images":[{"uri":"Orm.png"},{"uri":"Occlusion.png"},{"uri":"Shared.png"}],
+"textures":[{"source":0},{"source":1},{"source":2}],
+"materials":[{"occlusionTexture":{"index":0},"pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0}}},
+{"occlusionTexture":{"index":1}},
+{"occlusionTexture":{"index":2},"pbrMetallicRoughness":{"baseColorTexture":{"index":2}}}]})");
+		Ref<EditorAssetManager> manager = project.CreateManager();
+		manager->Scan();
+		const AssetHandle model = *manager->ResolveReference("Assets/Models/Maps.gltf");
+		ImportSettings settings = manager->GetRegistry().FindRecord(model)->Settings;
+		settings.Set("TextureCompression", Value::String("Normal"));
+		REQUIRE(manager->SetImportSettings(model, settings).IsOk());
+		const auto format = [&](int index) {
+			const Ref<Texture2D> texture = manager->GetAsset<Texture2D>(*manager->ResolveReference(fmt::format("Assets/Models/Maps.gltf#Texture{}", index)));
+			REQUIRE(texture);
+			return texture->GetFormat();
+		};
+		CHECK(format(0) == TextureFormat::BC7_UNORM);
+		CHECK(format(1) == TextureFormat::BC4_UNORM);
+		CHECK(format(2) == TextureFormat::BC7_SRGB);
 	}
 }

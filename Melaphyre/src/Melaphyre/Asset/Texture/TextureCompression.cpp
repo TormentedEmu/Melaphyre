@@ -180,13 +180,13 @@ namespace Melaphyre {
 		return TextureCompressionQuality::None;
 	}
 
-	TextureFormat TextureCompression::ChooseFormat(TextureUsage usage, uint32_t sourceChannels)
+	TextureFormat TextureCompression::ChooseFormat(TextureUsage usage, bool redChannelOnly)
 	{
 		switch (usage)
 		{
 			case TextureUsage::Color: return TextureFormat::BC7_SRGB;
 			case TextureUsage::Normal: return TextureFormat::BC5_UNORM;
-			case TextureUsage::Linear: return sourceChannels == 1 ? TextureFormat::BC4_UNORM : TextureFormat::BC7_UNORM;
+			case TextureUsage::Linear: return redChannelOnly ? TextureFormat::BC4_UNORM : TextureFormat::BC7_UNORM;
 		}
 		return TextureFormat::BC7_UNORM;
 	}
@@ -282,11 +282,12 @@ namespace Melaphyre {
 				switch (format)
 				{
 					case TextureFormat::BC4_UNORM:
+						// As GPUs sample a one-channel format: (R, 0, 0, 1).
 						rgbcx::unpack_bc4(source, block.data(), 4);
 						for (uint32_t i = 0; i < 16; i++)
 						{
-							block[i * 4 + 1] = block[i * 4];
-							block[i * 4 + 2] = block[i * 4];
+							block[i * 4 + 1] = 0;
+							block[i * 4 + 2] = 0;
 							block[i * 4 + 3] = 255;
 						}
 						break;

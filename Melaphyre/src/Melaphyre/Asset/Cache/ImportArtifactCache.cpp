@@ -111,14 +111,20 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		const std::vector<uint8_t> bytes = ImportArtifactFormat::Encode(artifact);
 		const std::filesystem::path file = GetArtifactPath(key);
 		const auto fail = [&](std::string_view reason) {
 			m_WriteFailures++;
 			MP_CORE_WARN("Import cache: cannot write '{}': {}", FileSystem::ToUTF8(file), reason);
 		};
-		if (bytes.size() > ImportArtifactFormat::MaxArtifactSize)
-			return fail("the artifact is too large");
+		Result<std::vector<uint8_t>> encoded = ImportArtifactFormat::EncodeVerified(artifact);
+		if (encoded.IsError())
+		{
+			// Not an error of the import: the asset simply imports from its source every time.
+			m_Uncacheable++;
+			MP_CORE_INFO("Import cache: not cached ({})", encoded.GetError());
+			return;
+		}
+		const std::vector<uint8_t>& bytes = *encoded;
 		if (Result<void> created = FileSystem::CreateDirectories(file.parent_path()); created.IsError())
 			return fail(created.GetError());
 
@@ -152,6 +158,7 @@ namespace Melaphyre {
 		statistics.Writes = m_Writes.load();
 		statistics.Rejected = m_Rejected.load();
 		statistics.WriteFailures = m_WriteFailures.load();
+		statistics.Uncacheable = m_Uncacheable.load();
 		return statistics;
 	}
 

@@ -65,7 +65,7 @@ namespace Melaphyre {
 		// Formats that are compressed already gain nothing from zstd.
 		bool IsWorthCompressing(std::string_view path)
 		{
-			static constexpr std::array<std::string_view, 9> Compressed = { ".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".flac", ".glb", ".zip", ".mpa" };
+			static constexpr std::array<std::string_view, 8> Compressed = { ".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".flac", ".glb", ".zip" };
 			const std::string extension = AssetPath::GetExtension(path); // lower case
 			return std::find(Compressed.begin(), Compressed.end(), extension) == Compressed.end();
 		}

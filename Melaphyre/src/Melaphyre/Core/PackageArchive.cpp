@@ -102,7 +102,8 @@ namespace Melaphyre {
 		const uint64_t declaredSize = footerReader.ReadU64();
 		if (!std::equal(EndMagic.begin(), EndMagic.end(), footer.begin() + 16) || declaredSize != fileSize)
 			return Error("'{}' is truncated or damaged (its footer does not match its size)", name);
-		if (tocOffset < HeaderSize || tocSize > fileSize || tocOffset > fileSize - FooterSize - tocSize)
+		// fileSize >= HeaderSize + FooterSize (above), so neither subtraction wraps.
+		if (tocOffset < HeaderSize || tocSize > fileSize - FooterSize || tocOffset > fileSize - FooterSize - tocSize)
 			return Error("'{}' is damaged: its table of contents lies outside the file", name);
 
 		std::vector<uint8_t> toc(static_cast<size_t>(tocSize));
@@ -113,7 +114,6 @@ namespace Melaphyre {
 
 		Ref<PackageArchive> archive = CreateRef<PackageArchive>();
 		archive->m_Path = file;
-		archive->m_DataEnd = tocOffset;
 		BinaryReader reader(toc);
 		const uint32_t count = reader.ReadCount(MinimumTocEntrySize, MaxEntries);
 		archive->m_Entries.reserve(count);
@@ -137,6 +137,8 @@ namespace Melaphyre {
 			entry.Compression = static_cast<PackageCompression>(compression);
 			if (entry.Size > MaxEntrySize || entry.StoredSize > MaxEntrySize)
 				return Error("'{}': '{}' is larger than an entry may be", name, entry.Path);
+			if (entry.Compression == PackageCompression::Zstd && entry.Size / MaxCompressionRatio > entry.StoredSize)
+				return Error("'{}' is damaged: '{}' declares {} bytes for {} stored bytes", name, entry.Path, entry.Size, entry.StoredSize);
 			if (entry.Compression == PackageCompression::None && entry.StoredSize != entry.Size)
 				return Error("'{}' is damaged: '{}' has {} stored bytes for {} bytes", name, entry.Path, entry.StoredSize, entry.Size);
 			if (entry.Offset < HeaderSize || entry.StoredSize > tocOffset || entry.Offset > tocOffset - entry.StoredSize)
@@ -272,8 +274,9 @@ namespace Melaphyre {
 			const size_t size = ZSTD_compress(compressed.data(), compressed.size(), bytes.data(), bytes.size(), m_Level);
 			if (ZSTD_isError(size))
 				return Error("cannot compress '{}': {}", path, ZSTD_getErrorName(size));
-			// Worth it only when it saves at least 5 %.
-			if (size < bytes.size() - bytes.size() / 20)
+			// Worth it only when it saves at least 5 % (and within the ratio readers accept, which zstd's
+			// output never passes).
+			if (size < bytes.size() - bytes.size() / 20 && bytes.size() / PackageArchive::MaxCompressionRatio <= size)
 			{
 				compressed.resize(size);
 				stored = compressed;

@@ -44,7 +44,7 @@ Objects:  {
 	Model: 2001, "Model::Cube", "Mesh" {
 		Version: 232
 		Properties70:  {
-			P: "Lcl Translation", "Lcl Translation", "", "A",0,0,0
+			P: "Lcl Translation", "Lcl Translation", "", "A",100,0,50
 			P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,0
 		}
 	}

@@ -2,8 +2,8 @@
 #include "SceneSerializer.h"
 
 #include "Melaphyre/Core/FileSystem.h"
-#include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Core/VirtualFileSystem.h"
+#include "Melaphyre/Reflection/Reflection.h"
 
 #include <nlohmann/json.hpp>
 #include <yaml-cpp/yaml.h>

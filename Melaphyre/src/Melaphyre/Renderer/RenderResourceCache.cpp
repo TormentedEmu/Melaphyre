@@ -24,6 +24,8 @@ namespace Melaphyre {
 
 	namespace {
 
+		bool s_ForceCpuBlockDecode = false;
+
 		// Bytes per vertex of a skinned mesh's skin buffer: four u16 joints, four unorm16 weights.
 		constexpr size_t SkinStride = 16;
 
@@ -540,6 +542,11 @@ namespace Melaphyre {
 		return uploaded;
 	}
 
+	void RenderResourceCache::SetForceCpuBlockDecode(bool force)
+	{
+		s_ForceCpuBlockDecode = force;
+	}
+
 	bool RenderResourceCache::BuildStoredTexture(AssetHandle handle, Texture2D& texture, TextureEntry& entry)
 	{
 		MP_PROFILE_FUNCTION();
@@ -555,7 +562,7 @@ namespace Melaphyre {
 		// Block formats the GPU cannot sample (no BC support) are decoded to RGBA8 here.
 		nvrhi::Format format = ToGpuFormat(specification.Format);
 		const bool compressed = IsBlockCompressedFormat(specification.Format);
-		const bool decode = compressed && (m_Context.GetNvrhiDevice()->queryFormatSupport(format) & nvrhi::FormatSupport::Texture) != nvrhi::FormatSupport::Texture;
+		const bool decode = compressed && (s_ForceCpuBlockDecode || (m_Context.GetNvrhiDevice()->queryFormatSupport(format) & nvrhi::FormatSupport::Texture) != nvrhi::FormatSupport::Texture);
 		if (decode)
 		{
 			if (ReportOnce(handle))

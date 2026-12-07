@@ -102,11 +102,22 @@ namespace Melaphyre {
 		cgltf_free(m_Data);
 	}
 
-	Result<Ref<GltfDocument>> GltfDocument::Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot)
+	Result<Ref<GltfDocument>> GltfDocument::Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot, std::vector<ImportFileRecord>* filesRead)
 	{
 		MP_PROFILE_FUNCTION();
 
 		Ref<GltfDocument> document = CreateRef<GltfDocument>(PrivateTag());
+		// Reported on every return: a missing buffer is a dependency the importer waits for.
+		struct ReportFiles
+		{
+			std::vector<ImportFileRecord>* Out;
+			const std::vector<ImportFileRecord>& Files;
+			~ReportFiles()
+			{
+				if (Out)
+					*Out = Files;
+			}
+		} report{ filesRead, document->m_Files };
 		document->m_Path = path.lexically_normal();
 		document->m_AllowedRoot = allowedRoot.empty() ? std::filesystem::path() : allowedRoot.lexically_normal();
 
@@ -299,7 +310,9 @@ namespace Melaphyre {
 		std::vector<int> otherLinearUses(data.textures_count, 0);
 		m_TextureUsedBothWays.assign(data.textures_count, false);
 
-		const auto use = [&](const cgltf_texture* texture, bool srgb, bool normal = false) {
+		std::vector<int> occlusionUses(data.textures_count, 0);
+		std::vector<int> otherUses(data.textures_count, 0);
+		const auto use = [&](const cgltf_texture* texture, bool srgb, bool normal = false, bool occlusion = false) {
 			if (!texture)
 				return;
 			const size_t index = cgltf_texture_index(&data, texture);
@@ -307,6 +320,11 @@ namespace Melaphyre {
 				normalUses[index]++;
 			else if (!srgb)
 				otherLinearUses[index]++;
+			// Occlusion reads only .r: such a texture may be stored as one channel (BC4).
+			if (occlusion)
+				occlusionUses[index]++;
+			else
+				otherUses[index]++;
 			if (firstUse[index] < 0)
 				firstUse[index] = srgb ? 1 : 0;
 			else if ((firstUse[index] == 1) != srgb)
@@ -324,16 +342,18 @@ namespace Melaphyre {
 			else if (material.has_pbr_specular_glossiness)
 				use(material.pbr_specular_glossiness.diffuse_texture.texture, true);
 			use(material.normal_texture.texture, false, true);
-			use(material.occlusion_texture.texture, false);
+			use(material.occlusion_texture.texture, false, false, true);
 			use(material.emissive_texture.texture, true);
 		}
 
 		m_TextureSrgb.resize(data.textures_count);
 		m_TextureNormal.resize(data.textures_count);
+		m_TextureRedOnly.resize(data.textures_count);
 		for (size_t t = 0; t < data.textures_count; t++)
 		{
 			m_TextureSrgb[t] = firstUse[t] != 0;
 			m_TextureNormal[t] = normalUses[t] > 0 && otherLinearUses[t] == 0;
+			m_TextureRedOnly[t] = occlusionUses[t] > 0 && otherUses[t] == 0;
 		}
 	}
 

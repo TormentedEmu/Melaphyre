@@ -39,9 +39,10 @@ namespace Melaphyre {
 	class TextureCompression
 	{
 	public:
-		// The block format for a texture of `usage` whose source had `sourceChannels` channels: BC7 sRGB
-		// for colour, BC5 for normal maps (X, Y), BC4 for single-channel data, BC7 otherwise.
-		static TextureFormat ChooseFormat(TextureUsage usage, uint32_t sourceChannels);
+		// The block format for a texture of `usage`: BC7 sRGB for colour, BC5 for normal maps (X, Y), BC4
+		// for data every reader samples through .r only (`redChannelOnly`: occlusion-only textures, which
+		// GPUs then sample as (R, 0, 0, 1)), BC7 otherwise.
+		static TextureFormat ChooseFormat(TextureUsage usage, bool redChannelOnly);
 
 		// Builds the mip chain of RGBA8 pixels: a 2x2 box filter (the last row or column repeated for odd
 		// sizes) in linear light for sRGB colour (alpha straight), on the values for linear data, and on
@@ -52,7 +53,8 @@ namespace Melaphyre {
 		// levels follow each other in the result. Returns an error when `cancelled` is set midway.
 		static Result<ScopedBuffer> Compress(const TextureMipChain& chain, TextureFormat format, TextureCompressionQuality quality, const std::atomic<bool>* cancelled = nullptr);
 
-		// Decodes one level of blocks to RGBA8 (BC4: grey in R, G, B; BC5: X, Y in R, G, B = 0).
+		// Decodes one level of blocks to RGBA8 as a GPU samples them (BC4: (R, 0, 0, 255)), except BC5,
+		// whose B is rebuilt as Z (sqrt(1 - X² - Y²)) so the fallback is an ordinary normal map.
 		static std::vector<uint8_t> Decompress(std::span<const uint8_t> blocks, TextureFormat format, uint32_t width, uint32_t height);
 	};
 

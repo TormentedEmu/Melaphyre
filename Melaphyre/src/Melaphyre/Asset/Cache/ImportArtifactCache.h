@@ -33,6 +33,7 @@ namespace Melaphyre {
 			uint64_t Writes = 0;
 			uint64_t Rejected = 0;      // damaged artifacts deleted
 			uint64_t WriteFailures = 0; // artifacts that could not be written (the imports still succeeded)
+			uint64_t Uncacheable = 0;   // results beyond the artifact format's limits (imported every time)
 		};
 
 		struct Usage
@@ -79,6 +80,7 @@ namespace Melaphyre {
 		std::atomic<uint64_t> m_Writes = 0;
 		std::atomic<uint64_t> m_Rejected = 0;
 		std::atomic<uint64_t> m_WriteFailures = 0;
+		std::atomic<uint64_t> m_Uncacheable = 0;
 	};
 
 }

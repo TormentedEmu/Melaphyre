@@ -2,8 +2,8 @@
 #include "Material.h"
 
 #include "Melaphyre/Core/FileSystem.h"
-#include "Melaphyre/Reflection/ValueSerialization.h"
 #include "Melaphyre/Core/VirtualFileSystem.h"
+#include "Melaphyre/Reflection/ValueSerialization.h"
 
 #include <yaml-cpp/yaml.h>
 

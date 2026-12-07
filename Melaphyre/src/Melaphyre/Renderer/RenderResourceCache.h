@@ -152,6 +152,10 @@ namespace Melaphyre {
 		size_t GetMaterialCount() const { return m_Materials.size(); }
 		size_t GetEnvironmentCount() const { return m_Environments.size(); }
 		uint64_t GetUploadCount() const { return m_UploadCount; }
+
+		// Tests: decode block-compressed textures on the CPU as on a GPU without BC support (textures
+		// uploaded afterwards).
+		static void SetForceCpuBlockDecode(bool force);
 	private:
 		struct TextureEntry
 		{

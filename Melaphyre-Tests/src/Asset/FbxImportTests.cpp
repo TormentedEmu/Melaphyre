@@ -8,6 +8,8 @@
 #include "Melaphyre/Asset/ModelInstantiator.h"
 #include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Asset/StaticMesh.h"
+#include "Melaphyre/Asset/Texture2D.h"
+#include "Melaphyre/Asset/Cache/ImportArtifactCache.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Scene/Components.h"
@@ -35,6 +37,14 @@ namespace {
 		return GetTestAssetsDirectory() / "Synthetic" / "FBX" / FileSystem::FromUTF8(name);
 	}
 
+	// Two polls make the watcher report a change (it waits for a stable size and time).
+	void ApplyFileChanges(EditorAssetManager& manager)
+	{
+		manager.PollFileChanges();
+		manager.PollFileChanges();
+		manager.Update();
+	}
+
 	const SubAssetEntry* FindEntry(const DirectImport& import, std::string_view key)
 	{
 		for (const SubAssetEntry& entry : import.GetSubAssets())
@@ -46,6 +56,15 @@ namespace {
 	}
 
 	// The mesh's bounds once its node places it (the axis conversion may live in the node's transform).
+	AABB PlacedBounds(const StaticMesh& mesh, const ModelNode& node)
+	{
+		const glm::mat4 transform = glm::translate(glm::mat4(1.0f), node.Translation) * glm::mat4_cast(node.Rotation) * glm::scale(glm::mat4(1.0f), node.Scale);
+		AABB bounds;
+		for (const glm::vec3& position : mesh.GetMeshData().Positions)
+			bounds.Expand(glm::vec3(transform * glm::vec4(position, 1.0f)));
+		return bounds;
+	}
+
 	glm::vec3 PlacedSize(const StaticMesh& mesh, const ModelNode& node, bool* topFacesUp = nullptr)
 	{
 		const glm::mat4 transform = glm::translate(glm::mat4(1.0f), node.Translation) * glm::mat4_cast(node.Rotation) * glm::scale(glm::mat4(1.0f), node.Scale);
@@ -129,6 +148,18 @@ TEST_SUITE("Asset")
 		CHECK(node.Mesh == import.GetHandle("Mesh0"));
 		CHECK(node.Materials == std::vector<AssetHandle>{ import.GetHandle("Material0") });
 		CHECK(import.CountMessages(ImportMessageSeverity::Error) == 0);
+
+		// Placed 1 m along +X and 0.5 m up; FlipFacing turns the frame about +Y (X and Z change sign).
+		const AABB placed = PlacedBounds(*mesh, node);
+		CHECK(placed.GetCenter().x == doctest::Approx(1.0f));
+		CHECK(placed.GetCenter().y == doctest::Approx(0.5f));
+		DirectImport flipped(GetSyntheticFbx("cube_zup_cm.fbx"));
+		flipped.GetSettings().Set("FlipFacing", Value::Bool(true));
+		REQUIRE(flipped.UpdateSubAssets().IsOk());
+		const AABB turned = PlacedBounds(*flipped.ImportAs<StaticMesh>("Mesh0"), flipped.ImportAs<Model>()->GetDescription().Nodes[0]);
+		CHECK(turned.GetCenter().x == doctest::Approx(-1.0f));
+		CHECK(turned.GetCenter().y == doctest::Approx(0.5f));
+		CHECK(turned.GetSize().y == doctest::Approx(6.0f));
 
 		// ImportScale applies after the conversion to metres.
 		DirectImport scaled(GetSyntheticFbx("cube_zup_cm.fbx"));
@@ -231,6 +262,24 @@ TEST_SUITE("Asset")
 		REQUIRE(model);
 		CHECK(model->GetDescription().Skins.empty());
 		CHECK(model->GetDescription().Animations.empty());
+	}
+
+	TEST_CASE("FBX import: non-finite transforms and singular bind matrices are refused")
+	{
+		DirectImport infinite(GetSyntheticFbx("infinite_joint.fbx"));
+		Result<void> table = infinite.UpdateSubAssets();
+		if (table.IsOk())
+		{
+			// ufbx keeps the overflowing value: the model and the skeleton refuse it.
+			CHECK(infinite.Import().IsError());
+			CHECK(infinite.Import("Skeleton0").IsError());
+		}
+
+		DirectImport singular(GetSyntheticFbx("singular_bind.fbx"));
+		REQUIRE(singular.UpdateSubAssets().IsOk());
+		Result<Ref<Asset>> skeleton = singular.Import("Skeleton0");
+		REQUIRE(skeleton.IsError());
+		CHECK(skeleton.GetError().find("singular") != std::string::npos);
 	}
 
 	TEST_CASE("FBX import: malformed files are errors, never crashes")
@@ -341,5 +390,36 @@ TEST_SUITE("Asset")
 		}
 		CHECK(bound);
 		CHECK(import.CountMessages(ImportMessageSeverity::Error) == 0);
+	}
+
+	TEST_CASE("FBX import: an image put where the texture search looks first makes the texture stale")
+	{
+		TestProject project;
+		project.Copy(GetSyntheticFbx("textured_cube.fbx"), "Assets/Models/Textured.fbx");
+		project.Copy(GetSyntheticImage("rgba8.png"), "Assets/Models/Wood.png");
+		Ref<EditorAssetManager> manager = project.CreateManager();
+		manager->Scan();
+		const AssetHandle texture = *manager->ResolveReference("Assets/Models/Textured.fbx#Texture0");
+		const Ref<Texture2D> first = manager->GetAsset<Texture2D>(texture);
+		REQUIRE(first);
+		CHECK(first->GetWidth() == 4); // found by the absolute file name's name, next to the model
+		CHECK(manager->GetArtifactCache()->GetStatistics().Writes == 1);
+
+		// The search looked for Textures/Wood.png first. An image there now: the stored artifact, made
+		// while that file was missing, is stale for a new session...
+		project.Copy(GetSyntheticImage("gradient64.png"), "Assets/Models/Textures/Wood.png");
+		{
+			Ref<EditorAssetManager> reopened = project.CreateManager();
+			reopened->Scan();
+			const Ref<Texture2D> found = reopened->GetAsset<Texture2D>(texture);
+			REQUIRE(found);
+			CHECK(found->GetWidth() == 64);
+			CHECK(reopened->GetArtifactCache()->GetStatistics().Hits == 0);
+		}
+		// ...and the open editor imports the texture again.
+		ApplyFileChanges(*manager);
+		const Ref<Texture2D> again = manager->GetAsset<Texture2D>(texture);
+		REQUIRE(again);
+		CHECK(again->GetWidth() == 64);
 	}
 }

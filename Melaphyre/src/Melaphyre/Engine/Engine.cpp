@@ -12,7 +12,9 @@
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Particles/ParticleSceneSystem.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Physics/ColliderWireframes.h"
@@ -31,8 +33,6 @@
 #include "Melaphyre/Scripting/ScriptSystem.h"
 #include "Melaphyre/UI/UIMethods.h"
 #include "Melaphyre/UI/UISystem.h"
-#include "Melaphyre/Core/PackageArchive.h"
-#include "Melaphyre/Core/VirtualFileSystem.h"
 
 namespace Melaphyre {
 
@@ -267,7 +267,7 @@ namespace Melaphyre {
 		PluginManager::Shutdown();
 		// Import workers use the registered importers: they stop before anything else (the manager itself
 		// may outlive this function in other owners' hands).
-		AssetManager::GetActive().SetImportThreads(0);
+		AssetManager::GetActive().StopImports();
 		AssetManager::SetActive(nullptr);
 		VirtualFileSystem::UnmountAll();
 		ScriptEngine::SetAssetProvider(nullptr);

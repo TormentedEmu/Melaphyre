@@ -80,16 +80,13 @@ namespace Melaphyre {
 		{
 			if (!file)
 				return MA_INVALID_ARGS;
-			VirtualFile& virtualFile = *ToFile(file);
-			int64_t base = 0;
+			// Positions before the start or past the end are refused (SeekRelative never overflows).
+			VirtualFile::SeekOrigin from = VirtualFile::SeekOrigin::Start;
 			if (origin == ma_seek_origin_current)
-				base = static_cast<int64_t>(virtualFile.Tell());
+				from = VirtualFile::SeekOrigin::Current;
 			else if (origin == ma_seek_origin_end)
-				base = static_cast<int64_t>(virtualFile.GetSize());
-			// Positions before the start or past the end are refused (no overflow: sizes are below 2^62).
-			if ((offset < 0 && -offset > base) || offset > static_cast<int64_t>(virtualFile.GetSize()))
-				return MA_BAD_SEEK;
-			return virtualFile.Seek(static_cast<uint64_t>(base + offset)) ? MA_SUCCESS : MA_BAD_SEEK;
+				from = VirtualFile::SeekOrigin::End;
+			return ToFile(file)->SeekRelative(offset, from) ? MA_SUCCESS : MA_BAD_SEEK;
 		}
 
 		ma_result OnTell(ma_vfs*, ma_vfs_file file, ma_int64* cursor)

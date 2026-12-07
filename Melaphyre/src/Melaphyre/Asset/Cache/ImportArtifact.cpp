@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/Cache/AssetCodecs.h"
 #include "Melaphyre/Core/BinaryStream.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/PlatformDetection.h"
 
 namespace Melaphyre {
@@ -14,8 +15,8 @@ namespace Melaphyre {
 		constexpr std::array<uint8_t, 8> EndMagic = { 'M', 'P', 'A', 'R', 'T', 'E', 'N', 'D' };
 		constexpr size_t HeaderSize = 24;
 		constexpr size_t TrailerSize = 16;
-		constexpr uint32_t MaxDependencies = 4096;
-		constexpr uint32_t MaxMessages = 4096;
+		constexpr uint32_t MaxDependencies = 1u << 16;
+		constexpr uint32_t MaxMessages = 1u << 16;
 
 		bool HasMagic(std::span<const uint8_t> bytes, const std::array<uint8_t, 8>& magic)
 		{
@@ -60,6 +61,7 @@ namespace Melaphyre {
 			writer.WriteString(dependency.Path);
 			writer.WriteU64(dependency.Size);
 			writer.WriteU64(dependency.Hash);
+			writer.WriteBool(dependency.Missing);
 		}
 		writer.WriteU32(static_cast<uint32_t>(artifact.Messages.size()));
 		for (const ImportMessage& message : artifact.Messages)
@@ -103,7 +105,7 @@ namespace Melaphyre {
 		BinaryReader reader(body);
 		ArtifactDecodeResult result;
 		ImportArtifact& artifact = result.Artifact;
-		artifact.KeyText = reader.ReadString();
+		artifact.KeyText = reader.ReadString(MaxKeyTextLength);
 		const uint16_t storedType = reader.ReadU16();
 		if (!reader.IsOk())
 			return Corrupt(reader.GetError());
@@ -112,7 +114,7 @@ namespace Melaphyre {
 		if (storedType != static_cast<uint16_t>(type))
 			return Corrupt(fmt::format("the artifact holds a {}, expected a {}", AssetTypeToString(static_cast<AssetType>(storedType)), AssetTypeToString(type)));
 
-		const uint32_t dependencyCount = reader.ReadCount(4 + 8 + 8, MaxDependencies);
+		const uint32_t dependencyCount = reader.ReadCount(4 + 8 + 8 + 1, MaxDependencies);
 		artifact.Dependencies.reserve(dependencyCount);
 		for (uint32_t i = 0; i < dependencyCount && reader.IsOk(); i++)
 		{
@@ -120,6 +122,10 @@ namespace Melaphyre {
 			dependency.Path = reader.ReadString();
 			dependency.Size = reader.ReadU64();
 			dependency.Hash = reader.ReadU64();
+			dependency.Missing = reader.ReadBool();
+			// Lookups read and hash these files: only relative paths inside the project are acceptable.
+			if (reader.IsOk() && !PackageArchive::IsValidEntryPath(dependency.Path))
+				reader.Fail(fmt::format("dependency {} has an invalid path", i));
 		}
 		const uint32_t messageCount = reader.ReadCount(1 + 4, MaxMessages);
 		artifact.Messages.reserve(messageCount);
@@ -145,6 +151,19 @@ namespace Melaphyre {
 		artifact.Object = *object;
 		result.Status = ArtifactDecodeStatus::Ok;
 		return result;
+	}
+
+	Result<std::vector<uint8_t>> ImportArtifactFormat::EncodeVerified(const ImportArtifact& artifact)
+	{
+		std::vector<uint8_t> bytes = Encode(artifact);
+		if (bytes.size() > MaxArtifactSize)
+			return Error("the artifact is larger than {} GiB", MaxArtifactSize >> 30);
+		// What a reader refuses must never be stored or shipped: it would be discarded on every load (and an
+		// export would ship neither the asset nor its source).
+		const ArtifactDecodeResult decoded = Decode(bytes, artifact.Object->GetAssetType(), [](std::string_view) { return true; });
+		if (decoded.Status != ArtifactDecodeStatus::Ok)
+			return Error("the artifact would not read back: {}", decoded.Error);
+		return bytes;
 	}
 
 	std::string_view ImportArtifactFormat::GetPlatformName()

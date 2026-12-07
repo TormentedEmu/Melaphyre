@@ -18,7 +18,8 @@ namespace Melaphyre {
 	{
 		std::string Path; // project-relative ("Assets/Models/Helmet.bin")
 		uint64_t Size = 0;
-		uint64_t Hash = 0; // XXH3-64 of the bytes
+		uint64_t Hash = 0;    // XXH3-64 of the bytes
+		bool Missing = false; // looked for and absent: the artifact is stale once the file appears
 
 		bool operator==(const ArtifactDependency&) const = default;
 	};
@@ -54,12 +55,19 @@ namespace Melaphyre {
 	public:
 		// The version of every encoding (container body and AssetCodecs); part of every key, so a bump
 		// makes all older artifacts unreachable.
-		static constexpr uint32_t FormatVersion = 2;
+		static constexpr uint32_t FormatVersion = 3;
+		// The version of the code shared by importers (ImageDecoding, TextureCompression, mesh processing,
+		// GltfDocument): bump it when their output changes, or stale artifacts keep hitting.
+		static constexpr uint32_t ImportCodeVersion = 1;
 		static constexpr uint32_t ContainerVersion = 1;
 		static constexpr uint64_t MaxArtifactSize = 4ull << 30;
+		static constexpr uint32_t MaxKeyTextLength = 16u << 20;
 
 		// `artifact.Object` must have a codec (AssetCodecs::Supports).
 		static std::vector<uint8_t> Encode(const ImportArtifact& artifact);
+		// Encode(), then Decode() of the result: an error when a reader would refuse the bytes (a limit of
+		// the decoder exceeded), so they are neither cached nor shipped.
+		static Result<std::vector<uint8_t>> EncodeVerified(const ImportArtifact& artifact);
 		// Checks the container (size, checksum, end marker), then asks `acceptKey` about the key text
 		// and `acceptDependencies` (optional) about the dependencies before decoding the object, which
 		// must be of `type`.

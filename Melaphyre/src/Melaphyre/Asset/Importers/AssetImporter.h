@@ -63,7 +63,8 @@ namespace Melaphyre {
 	{
 		std::filesystem::path Path; // absolute, lexically normal
 		uint64_t Size = 0;
-		uint64_t Hash = 0; // XXH3-64 of the bytes read
+		uint64_t Hash = 0;    // XXH3-64 of the bytes read
+		bool Missing = false; // looked for and not found (Size and Hash are 0)
 	};
 
 	// Everything an importer gets and returns. Importers are pure functions of this context: they
@@ -86,12 +87,16 @@ namespace Melaphyre {
 		// Set by background imports: a newer request or a closing project wants the result no more.
 		const std::atomic<bool>* Cancelled = nullptr;
 		std::vector<std::filesystem::path> Dependencies; // out: other files read (absolute)
-		std::vector<ImportFileRecord> FilesRead;         // out: every file read, the source included
+		std::vector<ImportFileRecord> FilesRead;         // out: every file read or looked for, the source included
 		std::vector<ImportMessage> Messages;             // out
+		bool InconsistentReads = false;                  // out: a file read twice gave different bytes
 
 		// Reads a file (refused outside the project) and records it in FilesRead, and in Dependencies
-		// unless it is the source.
+		// unless it is the source. A file that does not exist is recorded as missing.
 		Result<ScopedBuffer> ReadFile(const std::filesystem::path& path);
+		// Records a file an importer looked for and did not find (a texture searched in several places):
+		// the result is stale, and the asset re-imports, once the file appears.
+		void RecordMissing(const std::filesystem::path& path);
 		// Records a file read elsewhere (a parsed document shared between imports).
 		void RecordFile(const ImportFileRecord& record);
 		// Reads a file and appends its record to `records` (for readers that keep their own list).

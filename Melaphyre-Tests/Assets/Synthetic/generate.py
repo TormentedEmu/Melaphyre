@@ -8,7 +8,8 @@ Outputs (committed together with this script):
               gradient), TGA, BMP, Radiance HDR, a GIF (refused by the importer) and a non-image.
     glTF/     small .gltf files with embedded base64 buffers that cover accessor, topology,
               material, image and hierarchy features, plus malformed files that must fail cleanly.
-    FBX/      ASCII FBX 7.4: a Z-up centimetre cube, a skinned and animated bar, malformed files.
+    FBX/      ASCII FBX 7.4: a Z-up centimetre box, a skinned and animated bar, files with an
+              infinite joint translation and a singular bind matrix, malformed files.
 Run it again after editing; the tests depend on the exact values written here.
 """
 
@@ -576,10 +577,19 @@ def write_fbx() -> None:
     faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]]
     positions = [float(c) for corner in corners for c in corner]
     objects = fbx_geometry(1001, "Cube", positions, faces)
-    objects += fbx_model(2001, "Cube", "Mesh")
+    # Placed 1 m along +X and 0.5 m up (Z), so a turn about +Y (FlipFacing) shows.
+    objects += fbx_model(2001, "Cube", "Mesh", (100, 0, 50))
     objects += fbx_material(3001, "Red", (1.0, 0.0, 0.0))
     document = fbx_document(fbx_global_settings(2, 1, 1, -1, 1.0), objects, ['C: "OO",2001,0', 'C: "OO",1001,2001', 'C: "OO",3001,2001'])
     (FBX / "cube_zup_cm.fbx").write_text(document, encoding="ascii", newline="\n")
+
+    # The box with a diffuse image that is not embedded: the importer looks for its RelativeFilename
+    # (Textures/Wood.png) first, then for its absolute FileName's name next to the model (Wood.png).
+    texture = ('\tTexture: 5001, "Texture::Wood", "" {\n\t\tType: "TextureVideoClip"\n\t\tVersion: 202\n'
+               '\t\tTextureName: "Texture::Wood"\n\t\tFileName: "C:/Art/Wood.png"\n\t\tRelativeFilename: "Textures/Wood.png"\n\t}\n')
+    document = fbx_document(fbx_global_settings(2, 1, 1, -1, 1.0), objects + texture,
+                            ['C: "OO",2001,0', 'C: "OO",1001,2001', 'C: "OO",3001,2001', 'C: "OP",5001,3001, "DiffuseColor"'])
+    (FBX / "textured_cube.fbx").write_text(document, encoding="ascii", newline="\n")
 
     # A 2 m bar authored Y-up in metres, skinned to Root (y = 0) and Tip (y = 1); clips Bend (Tip turns
     # 90 degrees about Z in 1 s) and Lift (Root rises 1 m in 0.5 s).
@@ -632,6 +642,13 @@ def write_fbx() -> None:
     ]
     document = fbx_document(fbx_global_settings(1, 1, 2, 1, 100.0), objects, connections)
     (FBX / "skinned.fbx").write_text(document, encoding="ascii", newline="\n")
+
+    # Values the importer must refuse: an overflowing (infinite) joint translation, a singular bind matrix.
+    tip_translation = '"Lcl Translation", "Lcl Translation", "", "A",0,1,0'
+    tip_link = "a: 1,0,0,0,0,1,0,0,0,0,1,0,0,1,0,1"
+    assert document.count(tip_translation) == 1 and document.count(tip_link) == 1
+    (FBX / "infinite_joint.fbx").write_text(document.replace(tip_translation, tip_translation.replace("0,1,0", "0,1e400,0")), encoding="ascii", newline="\n")
+    (FBX / "singular_bind.fbx").write_text(document.replace(tip_link, "a: 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"), encoding="ascii", newline="\n")
 
     # Malformed: not an FBX file, a binary header with garbage after it, an ASCII file cut in half.
     (FBX / "not_fbx.fbx").write_bytes(b"this is not an FBX file\n")

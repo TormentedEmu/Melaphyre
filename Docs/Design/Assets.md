@@ -351,7 +351,7 @@ public:
 ```
 
 `AssetMetadata { AssetHandle Handle; AssetType Type; std::string Path; std::string SubAssetKey;
-AssetHandle Parent; ImportSettings Settings; AssetState State (Unloaded, Loaded, Missing, Failed); }`.
+AssetHandle Parent; ImportSettings Settings; AssetState State (Unloaded, Importing, Loaded, Missing, Failed); }`.
 `Path` is project-relative with `/` separators in the case found on disk (`Assets/Textures/a.png`).
 
 ### 7.2 EditorAssetManager

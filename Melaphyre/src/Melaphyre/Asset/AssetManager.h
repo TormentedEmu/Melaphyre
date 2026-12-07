@@ -94,8 +94,12 @@ namespace Melaphyre {
 		}
 
 		// Import worker threads (0: none, every import runs on the main thread). Changing the count
-		// cancels the imports in flight; their assets import again when next requested.
+		// cancels the imports in flight: first imports import again when next requested, re-imports of
+		// loaded assets are queued again on the new workers (or run at once without any).
 		void SetImportThreads(uint32_t count);
+		// Joins the workers and drops every import (shutdown): first imports return to Unloaded,
+		// re-imports are abandoned and the loaded objects stay.
+		void StopImports();
 		uint32_t GetImportThreads() const;
 		// Imports requested, queued, running or finished but not yet applied.
 		bool HasPendingImports() const;

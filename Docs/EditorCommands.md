@@ -616,6 +616,10 @@ Result:
       "type": "integer",
       "description": "Damaged artifacts found and deleted (the assets were imported again)."
     },
+    "uncacheable": {
+      "type": "integer",
+      "description": "Results beyond the artifact format's limits, not stored (imported every time)."
+    },
     "writeFailures": {
       "type": "integer"
     }
@@ -1039,6 +1043,7 @@ Result:
       "type": "string",
       "enum": [
         "Unloaded",
+        "Importing",
         "Loaded",
         "Missing",
         "Failed"

@@ -2,6 +2,7 @@
 
 #include "Asset/AssetTestUtils.h"
 
+#include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/Cache/AssetCodecs.h"
 #include "Melaphyre/Asset/Model.h"
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
@@ -11,8 +12,6 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/VirtualFileSystem.h"
-
-#include "Melaphyre/Asset/AssetPath.h"
 
 #include <chrono>
 #include <set>
@@ -37,18 +36,6 @@ namespace {
 	{
 		return { reinterpret_cast<const uint8_t*>(text.data()), text.size() };
 	}
-
-	// Unmounts the game folder when the test ends, whatever happens.
-	struct ScopedMount
-	{
-		std::filesystem::path Root;
-		ScopedMount(const std::filesystem::path& root, Ref<PackageArchive> archive)
-			: Root(root)
-		{
-			VirtualFileSystem::Mount(root, std::move(archive));
-		}
-		~ScopedMount() { VirtualFileSystem::Unmount(Root); }
-	};
 
 }
 

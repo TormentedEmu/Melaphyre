@@ -28,6 +28,9 @@ namespace Melaphyre {
 		bool ReadWrite = false;
 		// Block compression with CPU mips (Docs/Design/AssetPipeline.md §4); never for ReadWrite textures.
 		TextureCompressionQuality Compression = TextureCompressionQuality::None;
+		// Every reader samples only .r (set by model importers for occlusion-only textures): compressed
+		// as BC4. Files imported on their own never set it (their use is unknown).
+		bool RedChannelOnly = false;
 
 		static TextureImportOptions FromSettings(const ImportSettings& settings);
 		static const ImportSettingsSchema& GetSchema();

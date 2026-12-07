@@ -85,17 +85,27 @@ namespace Melaphyre {
 			return Error("'{}' is outside the project", FileSystem::ToUTF8(normal));
 		std::vector<ImportFileRecord> records;
 		Result<ScopedBuffer> bytes = ReadRecorded(normal, records);
+		// A missing file is recorded too: when it appears, the import is stale and its dependents re-import.
+		for (const ImportFileRecord& record : records)
+			RecordFile(record);
 		if (bytes.IsError())
 			return Error(bytes.GetError());
-		RecordFile(records.front());
 		return bytes;
+	}
+
+	void ImportContext::RecordMissing(const std::filesystem::path& path)
+	{
+		if (IsPathAllowed(path))
+			RecordFile({ path.lexically_normal(), 0, 0, true });
 	}
 
 	void ImportContext::RecordFile(const ImportFileRecord& record)
 	{
-		const bool known = std::any_of(FilesRead.begin(), FilesRead.end(), [&](const ImportFileRecord& file) { return file.Path == record.Path; });
-		if (!known)
+		const auto known = std::find_if(FilesRead.begin(), FilesRead.end(), [&](const ImportFileRecord& file) { return file.Path == record.Path; });
+		if (known == FilesRead.end())
 			FilesRead.push_back(record);
+		else if (known->Missing != record.Missing || known->Size != record.Size || known->Hash != record.Hash)
+			InconsistentReads = true; // read twice with different contents: the result is not cached
 		if (record.Path != SourcePath.lexically_normal() && std::find(Dependencies.begin(), Dependencies.end(), record.Path) == Dependencies.end())
 			Dependencies.push_back(record.Path);
 	}
@@ -104,7 +114,11 @@ namespace Melaphyre {
 	{
 		Result<ScopedBuffer> bytes = VirtualFileSystem::ReadBinary(path);
 		if (bytes.IsError())
+		{
+			if (!VirtualFileSystem::Exists(path))
+				records.push_back({ path.lexically_normal(), 0, 0, true });
 			return Error(bytes.GetError());
+		}
 		ImportFileRecord record;
 		record.Path = path.lexically_normal();
 		record.Size = bytes->Size();

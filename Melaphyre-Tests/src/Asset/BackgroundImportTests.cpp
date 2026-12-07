@@ -222,7 +222,7 @@ TEST_SUITE("Asset")
 		CHECK(status.Files.empty());
 	}
 
-	TEST_CASE("Background imports: a re-import keeps the old object until the swap; a failed one keeps it")
+	TEST_CASE("Background imports: a re-import keeps the old object until the swap, and a failed one keeps it")
 	{
 		GatedImports imports;
 		TestProject project;
@@ -407,5 +407,107 @@ TEST_SUITE("Asset")
 		for (size_t i = 0; i < count; i++)
 			CHECK(TextOf(manager->GetAsset(*manager->ResolveReference(fmt::format("Assets/F{}.gate", i)))) == fmt::format("open:{}", i));
 		CHECK(manager->GetImportStatus().Completed == count);
+	}
+
+	TEST_CASE("Background imports: changing the thread count keeps re-imports in flight")
+	{
+		GatedImports imports;
+		TestProject project;
+		project.WriteText("Assets/A.gate", "a:1");
+		Ref<EditorAssetManager> manager = CreateBackgroundManager(project, 1);
+		const AssetHandle a = *manager->ResolveReference("Assets/A.gate");
+		imports.Gate.Open("a");
+		manager->RequestAsset(a);
+		REQUIRE(manager->WaitForImports(WaitLimit));
+		REQUIRE(TextOf(manager->GetAsset(a)) == "a:1");
+
+		// A re-import waits at its gate when the workers change: it is asked for again on the new ones.
+		project.WriteText("Assets/A.gate", "b:2");
+		REQUIRE(manager->ReimportAsset(a).IsOk());
+		manager->Update();
+		REQUIRE(imports.Gate.WaitUntilStarted("b"));
+		manager->SetImportThreads(2);
+		CHECK(manager->HasPendingImports());
+		imports.Gate.Open("b");
+		REQUIRE(manager->WaitForImports(WaitLimit));
+		CHECK(TextOf(manager->GetAsset(a)) == "b:2");
+		CHECK(manager->GetAssetVersion(a) == 2);
+
+		// Without workers afterwards, it runs at once.
+		project.WriteText("Assets/A.gate", "c:3");
+		REQUIRE(manager->ReimportAsset(a).IsOk());
+		manager->Update();
+		REQUIRE(imports.Gate.WaitUntilStarted("c"));
+		imports.Gate.Open("c");
+		manager->SetImportThreads(0);
+		CHECK_FALSE(manager->HasPendingImports());
+		CHECK(TextOf(manager->GetAsset(a)) == "c:3");
+		CHECK(manager->GetAssetVersion(a) == 3);
+	}
+
+	TEST_CASE("Background imports: GetAsset racing workers on the same real files gives the same objects and artifacts")
+	{
+		TestProject project;
+		project.Copy(GetSyntheticImage("gradient64.png"), "Assets/Textures/Gradient.png");
+		project.Copy(GetKhronosModel("TextureCoordinateTest/glTF/TextureCoordinateTest.gltf"), "Assets/Models/Coords.gltf");
+		project.Copy(GetKhronosModel("TextureCoordinateTest/glTF/TextureCoordinateTest.bin"), "Assets/Models/TextureCoordinateTest.bin");
+		project.Copy(GetKhronosModel("TextureCoordinateTest/glTF/TextureCoordinateTemplate.png"), "Assets/Models/TextureCoordinateTemplate.png");
+
+		std::map<AssetHandle, std::vector<uint8_t>> expected;
+		std::vector<AssetHandle> handles;
+		{
+			EditorAssetManagerSpecification specification;
+			specification.ProjectDirectory = project.GetDirectory();
+			specification.HandleSeed = 1234;
+			specification.WatchFiles = false;
+			specification.UseImportCache = false;
+			EditorAssetManager synchronous(specification);
+			synchronous.Scan();
+			for (AssetHandle handle : synchronous.GetAllAssets())
+			{
+				const Ref<Asset> asset = synchronous.GetAsset(handle);
+				if (asset && AssetCodecs::Supports(asset->GetAssetType()))
+				{
+					expected[handle] = EncodeObject(*asset);
+					handles.push_back(handle);
+				}
+			}
+		}
+		REQUIRE(handles.size() >= 8);
+
+		// Every asset is asked for on the workers, then at once on the main thread: both import the same
+		// files at the same time and store the same artifacts.
+		const LogCapture log;
+		Ref<EditorAssetManager> manager = CreateBackgroundManager(project, 4);
+		for (AssetHandle handle : handles)
+			CHECK(manager->RequestAsset(handle) == nullptr);
+		manager->Update();
+		std::map<AssetHandle, Ref<Asset>> objects;
+		for (AssetHandle handle : handles)
+		{
+			objects[handle] = manager->GetAsset(handle);
+			REQUIRE(objects[handle]);
+			CHECK(EncodeObject(*objects[handle]) == expected[handle]);
+		}
+		REQUIRE(manager->WaitForImports(WaitLimit));
+		for (AssetHandle handle : handles)
+		{
+			CHECK(manager->GetAsset(handle) == objects[handle]); // the workers' results were superseded
+			CHECK(manager->GetAssetVersion(handle) == 1);
+		}
+		manager.reset();
+		CHECK(log.Count(LogLevel::Error) == 0);
+
+		// What they stored reads back intact.
+		Ref<EditorAssetManager> reopened = project.CreateManager();
+		reopened->Scan();
+		for (AssetHandle handle : handles)
+		{
+			const Ref<Asset> asset = reopened->GetAsset(handle);
+			REQUIRE(asset);
+			CHECK(EncodeObject(*asset) == expected[handle]);
+		}
+		CHECK(reopened->GetArtifactCache()->GetStatistics().Rejected == 0);
+		CHECK(reopened->GetArtifactCache()->GetStatistics().Hits > 0);
 	}
 }

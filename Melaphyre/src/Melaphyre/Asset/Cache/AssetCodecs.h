@@ -13,7 +13,7 @@ namespace Melaphyre {
 	// importer output (mesh invariants, texture sizes, node trees), so a damaged artifact fails instead
 	// of reaching the renderer.
 	//
-	// Bump ImportArtifact::FormatVersion whenever any encoding here changes.
+	// Bump ImportArtifactFormat::FormatVersion whenever any encoding here changes.
 	class AssetCodecs
 	{
 	public:

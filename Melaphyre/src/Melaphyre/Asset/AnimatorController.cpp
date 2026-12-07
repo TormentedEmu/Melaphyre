@@ -2,9 +2,9 @@
 #include "AnimatorController.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
-#include "Melaphyre/Core/VirtualFileSystem.h"
 
 #include <yaml-cpp/yaml.h>
 

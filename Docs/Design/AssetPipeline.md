@@ -47,7 +47,10 @@ is the slowest import the engine has) and **EnvironmentMap**. Not cached, with r
 | PluginAssembly | A path, not data. |
 
 Imports that report an error (a part failed) are not cached: the failure may be transient (a file
-locked by another program).
+locked by another program). Neither are imports that read one file twice with different contents, or
+whose source changed between the key and the read (§2.2), nor results the artifact reader would refuse
+(over its limits, §2.3): `ImportArtifactFormat::EncodeVerified` decodes what it is about to write, and
+a result that does not read back is counted as `Uncacheable` and imported every time.
 
 ### 2.2 The key
 
@@ -55,7 +58,9 @@ The key is the XXH3-64 of a canonical **key text**; the artifact stores the whol
 requires it to match byte for byte, so a 64-bit collision can never return the wrong artifact.
 
 ```text
-MelaphyreArtifact 1                      ArtifactFormatVersion (every codec's format)
+MelaphyreArtifact 3                      ImportArtifactFormat::FormatVersion (every codec's format)
+ImportCode: 1                            ImportArtifactFormat::ImportCodeVersion (shared import code)
+Libraries: stb 6b5799bae8a1, cgltf 1.15, ufbx 0.24.0, ...   vendored decoders and encoders
 Platform: windows-x64                    MP_PLATFORM_* and MP_ARCH_*
 Importer: Texture 2                      name and AssetImporter::GetVersion()
 Asset: 7345981230984512 Texture2D        handle, type and sub-asset key ("" for the main asset)
@@ -67,9 +72,24 @@ Source: 182311 9f3c51d0a2e4b6c8          size and XXH3-64 of the source file's b
 The handle is part of the key because imported objects embed handles (a model's nodes name its mesh
 sub-assets, a glTF material its textures). A moved file keeps its handle and therefore its artifacts.
 
+`ImportCode` and `Libraries` cover what the importers' own versions do not: code every importer shares
+(`ImageDecoding`, `TextureCompression`, `MeshProcessing`, `GltfDocument`) and the vendored libraries
+that decode and encode (`ImportLibraries` in `ImportPipeline.cpp`). Bump `ImportCodeVersion` when shared
+import code changes what it produces; update `ImportLibraries` with every vendored update of those
+libraries (AGENTS.md, Known gotchas).
+
 **Dependencies** (a `.gltf` file's `.bin` buffers and images) are only known after an import. The
 artifact lists each one as project path, size and XXH3-64; a lookup re-hashes them and misses when one
-differs or is gone.
+differs or is gone. Files an import **looked for and did not find** are dependencies too, marked
+missing: a buffer a `.gltf` names, or an FBX texture's candidate paths searched before the one found.
+The artifact is stale once such a file exists, and the watcher re-imports the dependents when it
+appears. A file an importer reads without recording it (`ImportContext::ReadFile` records) is simply
+not in the key: a change to it is not noticed, so importers must not do that.
+
+The **source guard**: an import's own reads record the hash of the bytes it got. A result is stored only
+when its source record matches the size and hash the key was made from, and when no file was read twice
+with different contents (`ImportContext::InconsistentReads`); `Run` and `Cook` share this check
+(`CheckStorable`), so an export cannot store a result that pairs an old hash with new content.
 
 **Hashes** are XXH3-64 (vendored xxHash 0.8.4): ~30 GB/s against FNV-1a's ~1 GB/s, which matters
 because every lookup hashes the source. Hashes are memoized per (path, size, modification time) until
@@ -99,9 +119,13 @@ patterns (artifacts are machine-local, but the format is portable so exports can
 
 **Reading untrusted bytes** (`BinaryReader`): every read checks the remaining size; every count is
 checked against the bytes left (a count of N elements of size S needs N·S bytes) before anything is
-allocated; enums are range-checked; strings are bounded (64 KiB); decoded objects are validated
-(`MeshData::Validate`, texture sizes against their format and mips, skeleton parents, animation key
-times). Any failure → the artifact is deleted, `Rejected` is counted, and the asset is imported.
+allocated; enums are range-checked; strings are bounded (the key text by 16 MiB, paths by 1024 bytes as
+in the importers, other strings by 64 KiB), dependency and message counts by 65,536; dependency paths
+must be relative project paths (no `..`, root, drive or backslash); decoded objects are validated
+(`MeshData::Validate`, texture sizes against their format and mips, finite model node transforms with
+unit rotations, finite joint transforms and inverse bind matrices, skeleton parents, animation key
+times). Any failure → the artifact is deleted, `Rejected` is counted, and the asset is imported. The
+writer applies the same limits (`EncodeVerified`), so nothing it stores is refused on the next read.
 
 **Writing**: a temporary file `<name>.<random>.tmp` beside the target, then a rename. There is no
 `fsync`: a torn write after a crash is caught by the length and checksum. Write failures are warnings
@@ -109,13 +133,14 @@ times). Any failure → the artifact is deleted, `Rejected` is counted, and the 
 
 ### 2.4 Size management
 
-- `EditorAssetManagerSpecification::ImportCacheMaxBytes` (default 4 GiB; the editor preference
-  *Import Cache Size*). When a project opens, and after writes push the total over the limit, the
+- `EditorAssetManagerSpecification::ImportCacheMaxBytes` (default 4 GiB; there is no editor preference
+  for it yet). When a project opens, and after writes push the total over the limit, the
   least recently used artifacts are deleted until the total is under 80 % of it. Recency is the file's
   modification time; a hit refreshes it.
 - Stale temporary files (older than an hour) are removed by the same pass.
-- `asset.cache` reports the folder, artifact count, bytes and this session's hits, misses, writes and
-  rejections; `asset.clearCache` deletes every artifact (the next loads import again).
+- `asset.cache` reports the folder, artifact count, bytes and this session's hits, misses, writes,
+  rejections and uncacheable results; `asset.clearCache` deletes every artifact (the next loads import
+  again).
 - Deleting `Library/` is always safe.
 
 ### 2.5 Where it runs
@@ -146,7 +171,9 @@ environment map) run on workers; the rest import synchronously.
 
 ### 3.2 Queue, ordering, cancellation
 
-- Workers: `AssetManagerBase::SetImportThreads` (0 = none, the default); the windowed editor sets
+- Workers: `AssetManagerBase::SetImportThreads` (0 = none, the default; a change joins the workers, first
+  imports in flight return to `Unloaded`, re-imports of loaded assets are asked for again on the new
+  workers or run at once without any); the windowed editor sets
   `EngineSpecification::AssetImportThreads = clamp(hardware threads / 2, 1, 4)`. The worker queue holds at most 64 jobs; more requests wait in a
   main-thread backlog and are submitted as slots free, so the main thread never blocks on submission.
 - One job per file and frame: requests for several assets of one file in a frame are merged, so a
@@ -170,8 +197,8 @@ environment map) run on workers; the rest import synchronously.
   rebuilds, as for a hot reload.
 - A re-import (file changed, `asset.reimport`, import settings) of a loaded asset keeps the previous
   object usable until the new one is swapped in; a failed re-import keeps it for good (as before).
-- `GetAsset` stays synchronous: for an asset whose first import is in flight it waits for that job
-  (pumping results in order), otherwise it imports at once.
+- `GetAsset` stays synchronous: it imports at once, also for an asset whose first import is queued or
+  running; the request is dropped and the worker's result, when it arrives, is ignored.
 - Renders that must be exact (`view.screenshot`) use `ScopedSynchronousImports`: it waits for imports in
   flight and makes `RequestAsset` behave like `GetAsset`. Material thumbnails, which are kept until the
   material changes, are retried later while the material or one of its textures imports.
@@ -181,8 +208,10 @@ environment map) run on workers; the rest import synchronously.
 
 ### 3.4 Commands and UI
 
-- `asset.importStatus`: queued, running, finished and failed counts, the files in progress, cache
-  statistics. `asset.waitForImports {"timeout": seconds}` pumps results until nothing is queued or
+- `asset.importStatus`: threads, requested, queued, running, finished, completed and failed counts and
+  the files in progress (`asset.cache` has the cache's statistics). `asset.info` reports the state
+  `Importing` while an asset's first import is in flight. `asset.waitForImports {"timeout": seconds}`
+  pumps results until nothing is queued or
   running (bounded; returns `timedOut`). Agents call it after changing files or settings and before
   reading state that depends on imports.
 - The status bar shows a progress indicator (`Importing 3/12 ...`) while jobs run.
@@ -213,9 +242,14 @@ their pixels).
 | Usage | Source | Format |
 |-------|--------|--------|
 | Color | any | `BC7_SRGB` |
-| Linear | one channel (grey) | `BC4_UNORM` |
-| Linear | otherwise | `BC7_UNORM` |
+| Linear | a model's occlusion map used in no other slot | `BC4_UNORM` |
+| Linear | otherwise (grey sources too) | `BC7_UNORM` |
 | Normal | any | `BC5_UNORM` (X, Y; the shader rebuilds Z) |
+
+BC4 keeps only red: it is chosen only where every reader samples `.r`, which today means the occlusion
+maps of glTF and FBX models whose texture is used in no other slot (`TextureImportOptions::RedChannelOnly`).
+A grey texture asset of its own may be read in any channel (a surface shader, a script, a UI image), so
+it gets BC7. The CPU decode of BC4 returns (R, 0, 0, 1), as the GPU samples it.
 
 16-bit sources are reduced to 8 bits before encoding. Quality levels map to bc7enc's uber levels and
 partition counts (Fast: uber 0, 16 partitions; Normal: uber 2, 64; High: uber 4, 64; perceptual channel
@@ -230,7 +264,8 @@ texture is used as a normal map and in no other linear slot.
 
 ### 4.3 Mips
 
-Compressed textures carry their whole mip chain, made on the CPU before encoding (`TextureMips`): 2×2
+Compressed textures carry their whole mip chain, made on the CPU before encoding
+(`TextureCompression::BuildMipChain`): 2×2
 box filter in linear light for colour (sRGB decoded, alpha straight), plain for linear data,
 renormalized vectors for normal maps; odd sizes repeat the last row/column, as the GPU generator did.
 Blocks are 4×4: levels smaller than a block are padded by repeating edge pixels. Uncompressed textures
@@ -244,7 +279,8 @@ gains `MipLevels` (stored levels).
 `RenderResourceCache` uploads the blocks when `queryFormatSupport` reports `Texture` for the format
 (desktop Vulkan has `textureCompressionBC`; MoltenVK on Apple Silicon too). Otherwise it decodes each
 level to RGBA8 on the CPU (one warning per texture) and uploads that. Levels larger than the device's
-limit are skipped instead of downsampled.
+limit are skipped instead of downsampled. Tests force the CPU branch with
+`RenderResourceCache::SetForceCpuBlockDecode` and compare it with the GPU's blocks.
 
 ---
 
@@ -256,7 +292,7 @@ limit are skipped instead of downsampled.
 <Out>/<Game>[.exe], shared libraries, Resources/, DotNet/   (unchanged)
 <Out>/Game/<Game>.mproj                                     project file (read before assets)
 <Out>/Game/Assets.mpak                                      every asset, the registry, cooked artifacts
-<Out>/Game/Plugins/...                                      C# plugins (the .NET loader needs files)
+<Out>/Game/Library/Plugins/<Name>/...                       C# plugins (the .NET loader needs files)
 ```
 
 `Assets.mpak` holds `AssetRegistry.yaml`, every file of `Assets/` that a game may read (without
@@ -276,8 +312,10 @@ are kept.
 Paths are relative, `/`-separated, unique, without `.`/`..` segments, backslashes, colons or a leading
 `/`. Entries are sorted by path (binary search). Compression per entry: `None` or `Zstd` (level 9 at
 export: about 50 MB/s to compress and 1.5 GB/s to decompress per core; higher levels gain little on game
-data and slow exports down); already-compressed formats (PNG, JPEG, Ogg, MP3, FLAC, GLB, artifacts of
-compressed textures) are stored as they are, and files that do not shrink by 5 % are stored too.
+data and slow exports down). Already-compressed formats (PNG, JPEG, Ogg, MP3, FLAC, GLB, ZIP) are stored
+without trying; everything else, cooked artifacts included, is compressed and kept compressed only when
+that saves at least 5 % (the blocks of compressed textures barely shrink, so their artifacts usually end
+up stored).
 
 **zstd** (Meta; BSD) is the compressor: decompression at ~1.5 GB/s per core, ratios near LZMA at high
 levels, a stable frame format with the content size in the header, and the standard choice for game
@@ -286,9 +324,19 @@ packages. Only `lib/common`, `lib/compress` and `lib/decompress` are vendored.
 **Untrusted input**: the reader checks the footer's size against the file size, the TOC's checksum,
 every entry's range inside the data area (no overlap with the header or TOC), lengths and counts
 against the bytes present, paths as above, each decompressed size against the entry's size (and
-`ZSTD_getFrameContentSize`), and every entry's checksum when it is read. Entries larger than 2 GiB
-are refused. A failure is an error naming the archive and entry; the game then fails to load that
-asset (or to start, for a broken TOC), never crashes. Fuzz-style tests flip and truncate every part.
+`ZSTD_getFrameContentSize`), and every entry's checksum when it is read whole. Entries larger than 2 GiB
+are refused, and a compressed entry may declare at most 32,768 bytes per stored byte
+(`MaxCompressionRatio`: a zstd block holds at most 128 KiB and its smallest form takes 4 bytes, so real
+frames stay below it), which bounds what a damaged entry makes a reader allocate. A failure is an
+error naming the archive and entry; the game then fails to load that asset (or to start, for a broken
+TOC), never crashes. Fuzz-style tests flip and truncate every part.
+
+**What a stream verifies**: `PackageArchive::Read` (whole entries: `VirtualFileSystem::ReadBinary` and
+`ReadText`, every importer, the registry, scenes, scripts) checks the size and the checksum.
+`VirtualFileSystem::Open` of a compressed entry reads it whole the same way. `Open` of a stored entry
+(miniaudio streaming Ogg/MP3/FLAC) checks only the entry's range, which the TOC's checksum covers:
+its bytes are read in place without a checksum, like a loose file, and the decoder treats them as
+untrusted input. Hashing them would mean reading a whole streamed song before playing it.
 
 ### 5.3 The virtual file system
 
@@ -348,9 +396,12 @@ need, a C++ exception-based API and its own scene graph) for no gain on FBX.
   only (`load_external_files` stays off: ufbx itself opens no file).
 - Animations: every take is baked (ufbx `ufbx_bake_anim`) into linear T/R/S keys per node at
   `AnimationSampleRate`, which the existing `AnimationClip` and Animator play unchanged.
-- Limits on top of ufbx's: file size (1 GiB), ufbx memory (4 GiB for loading and for each bake), nodes
-  (1 M, 1024 levels), vertices (16 M), indices (64 M), joints (65536), keys per clip (16 M) — the glTF
-  importer's budgets. ufbx is optimized in Debug too (its own vendor directory).
+- Limits on top of ufbx's: file size (512 MiB), ufbx memory (2 GiB of results and 1 GiB of scratch for
+  loading, 256 MiB of each per baked clip), nodes (1 M, 1024 levels), vertices (16 M), indices (64 M),
+  joints (65536), keys per clip (16 M) — the glTF importer's budgets for geometry. The memory caps come
+  from the UAL character (23.7 MB): 64 MiB of results and 8 MiB of scratch to load (2.8 and 0.34 times
+  the file), about 1 MiB per baked clip; the caps keep four to six times those ratios at the largest file
+  accepted. ufbx is optimized in Debug too (its own vendor directory).
 - Tested with generated ASCII FBX files (a Z-up centimetre box, a skinned bar with two takes, malformed
   files) and, when `MP_TEST_UAL_FBX` names it (the 23.7 MB file is not in the repository), the Universal
   Animation Library character (CC0): its 65 joints stand within 2 cm of the

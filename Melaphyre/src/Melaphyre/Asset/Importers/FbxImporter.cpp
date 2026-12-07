@@ -23,15 +23,23 @@
 #include <charconv>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <unordered_map>
 
 namespace Melaphyre {
 
 	namespace {
 
-		// The engine's budgets on top of ufbx's own checks (the glTF importer's limits).
-		constexpr uint64_t MaxFileSize = 1ull << 30;
-		constexpr size_t MaxMemory = 4ull << 30;
+		// The engine's budgets on top of ufbx's own checks (the glTF importer's limits for geometry). The
+		// memory caps bound what a hostile file can make the editor allocate. Measured on the Universal
+		// Animation Library's Unity FBX (23.7 MB, 65 joints): loading takes 64 MiB of results and 8 MiB of
+		// scratch (2.8 and 0.34 times the file), and baking one clip about 1 MiB. At the largest file
+		// accepted the load caps are four and six times those ratios; a clip's bake may use 256 times
+		// what the library's clips need.
+		constexpr uint64_t MaxFileSize = 512ull << 20;
+		constexpr size_t MaxLoadResultMemory = 2ull << 30;
+		constexpr size_t MaxLoadTempMemory = 1ull << 30;
+		constexpr size_t MaxBakeMemory = 256ull << 20; // per clip, for results and for scratch
 		constexpr size_t MaxVertices = 16u << 20;
 		constexpr size_t MaxIndices = 64u << 20;
 		constexpr size_t MaxNodes = 1u << 20;
@@ -74,6 +82,7 @@ namespace Melaphyre {
 			Unused = 0,
 			Color,
 			Normal,
+			Occlusion, // sampled through .r only
 			Linear
 		};
 
@@ -124,6 +133,32 @@ namespace Melaphyre {
 			return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 		}
 
+		bool IsFinite(const glm::vec4& value)
+		{
+			return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w);
+		}
+
+		// A unit quaternion, or nullopt for a non-finite or zero one (the glTF importer's rule).
+		std::optional<glm::quat> NormalizedRotation(const glm::quat& rotation)
+		{
+			const float length = glm::length(rotation);
+			if (!std::isfinite(length) || length < 1e-6f)
+				return std::nullopt;
+			return rotation / length;
+		}
+
+		// Translation, rotation (normalized) and scale of a node or joint; an error for non-finite values.
+		Result<void> ReadTransform(const ufbx_transform& transform, float importScale, glm::vec3& translation, glm::quat& rotation, glm::vec3& scale)
+		{
+			translation = ToVec3(transform.translation) * importScale;
+			scale = ToVec3(transform.scale);
+			const std::optional<glm::quat> normalized = NormalizedRotation(ToQuat(transform.rotation));
+			if (!IsFinite(translation) || !IsFinite(scale) || !normalized)
+				return Error("its transform is not finite");
+			rotation = *normalized;
+			return {};
+		}
+
 		AssetHandle FindHandle(const std::vector<SubAssetEntry>& entries, std::string_view key)
 		{
 			for (const SubAssetEntry& entry : entries)
@@ -138,9 +173,16 @@ namespace Melaphyre {
 		{
 			if (!map.texture)
 				return;
+			// A texture in several slots: colour keeps its first use, a normal map stays one when a colour
+			// slot shows it too, and data shared between slots is plain linear (also occlusion used anywhere
+			// else: one channel would lose what the other slot reads).
 			TextureUse& current = scene.Textures[map.texture->typed_id];
-			if (current == TextureUse::Unused || (current == TextureUse::Normal && use == TextureUse::Linear))
+			if (current == TextureUse::Unused)
 				current = use;
+			else if (current == use || current == TextureUse::Color || (current == TextureUse::Normal && use == TextureUse::Color))
+				return;
+			else
+				current = TextureUse::Linear;
 		}
 
 		Result<Ref<FbxScene>> LoadScene(ImportContext& context, const FbxSettings& settings)
@@ -178,8 +220,8 @@ namespace Melaphyre {
 			options.generate_missing_normals = true;
 			options.clean_skin_weights = true;
 			options.load_external_files = false; // textures are read below, inside the project only
-			options.temp_allocator.memory_limit = MaxMemory;
-			options.result_allocator.memory_limit = MaxMemory;
+			options.temp_allocator.memory_limit = MaxLoadTempMemory;
+			options.result_allocator.memory_limit = MaxLoadResultMemory;
 			ufbx_error error = {};
 			ufbx_scene* loaded = ufbx_load_memory(bytes->Data(), bytes->Size(), &options, &error);
 			if (!loaded)
@@ -218,7 +260,7 @@ namespace Melaphyre {
 				MarkTexture(*scene, pbr.base_color, TextureUse::Color);
 				MarkTexture(*scene, pbr.emission_color, TextureUse::Color);
 				MarkTexture(*scene, pbr.normal_map, TextureUse::Normal);
-				MarkTexture(*scene, pbr.ambient_occlusion, TextureUse::Linear);
+				MarkTexture(*scene, pbr.ambient_occlusion, TextureUse::Occlusion);
 			}
 
 			if (context.Cache)
@@ -476,13 +518,22 @@ namespace Melaphyre {
 					joint.Parent = FindCluster(skin, parent);
 				if (bone)
 				{
-					joint.Translation = ToVec3(bone->local_transform.translation) * settings.ImportScale;
-					joint.Rotation = ToQuat(bone->local_transform.rotation);
-					joint.Scale = ToVec3(bone->local_transform.scale);
+					if (Result<void> read = ReadTransform(bone->local_transform, settings.ImportScale, joint.Translation, joint.Rotation, joint.Scale); read.IsError())
+						return Error("joint \"{}\": {}", joint.Name, read.GetError());
 				}
-				// Model space (the skinned vertices' space) to the joint at bind time.
-				joint.InverseBindMatrix = glm::inverse(ToMat4(cluster.bind_to_world));
+				// Model space (the skinned vertices' space) to the joint at bind time; a singular bind matrix
+				// has no inverse.
+				const glm::mat4 bind = ToMat4(cluster.bind_to_world);
+				const float determinant = glm::determinant(bind);
+				if (!std::isfinite(determinant) || std::abs(determinant) < 1e-12f)
+					return Error("joint \"{}\" has a singular or non-finite bind matrix", joint.Name);
+				joint.InverseBindMatrix = glm::inverse(bind);
 				joint.InverseBindMatrix[3] = glm::vec4(glm::vec3(joint.InverseBindMatrix[3]) * settings.ImportScale, 1.0f);
+				for (int column = 0; column < 4; column++)
+				{
+					if (!IsFinite(joint.InverseBindMatrix[column]))
+						return Error("joint \"{}\" has a non-finite inverse bind matrix", joint.Name);
+				}
 			}
 			return std::static_pointer_cast<Asset>(CreateRef<Skeleton>(std::move(joints), skin.name.length > 0 ? ToString(skin.name) : fmt::format("Skeleton{}", index)));
 		}
@@ -546,8 +597,8 @@ namespace Melaphyre {
 			ufbx_bake_opts options = {};
 			options.resample_rate = settings.SampleRate;
 			options.trim_start_time = true;
-			options.temp_allocator.memory_limit = MaxMemory;
-			options.result_allocator.memory_limit = MaxMemory;
+			options.temp_allocator.memory_limit = MaxBakeMemory;
+			options.result_allocator.memory_limit = MaxBakeMemory;
 			ufbx_error error = {};
 			std::unique_ptr<ufbx_baked_anim, decltype(&ufbx_free_baked_anim)> baked(ufbx_bake_anim(&data, stack.anim, &options, &error), &ufbx_free_baked_anim);
 			if (!baked)
@@ -593,6 +644,22 @@ namespace Melaphyre {
 				}
 				if (!scaling.Times.empty())
 					channels.push_back(std::move(scaling));
+			}
+			// Keys as the glTF importer accepts them: finite values, unit rotations.
+			for (AnimationChannel& channel : channels)
+			{
+				for (glm::vec4& value : channel.Values)
+				{
+					if (!IsFinite(value))
+						return Error("animation \"{}\" has non-finite key values (node \"{}\")", name, channel.TargetPath.back());
+					if (channel.Property == AnimationProperty::Rotation)
+					{
+						const std::optional<glm::quat> rotation = NormalizedRotation(glm::quat(value.w, value.x, value.y, value.z));
+						if (!rotation)
+							return Error("animation \"{}\" has a zero rotation key (node \"{}\")", name, channel.TargetPath.back());
+						value = glm::vec4(rotation->x, rotation->y, rotation->z, rotation->w);
+					}
+				}
 			}
 			if (channels.empty())
 				return Error("animation \"{}\" animates no node of the model", name);
@@ -669,8 +736,12 @@ namespace Melaphyre {
 				candidates.push_back(folder / FileSystem::FromUTF8(ToString(texture.absolute_filename)).filename());
 			for (const std::filesystem::path& candidate : candidates)
 			{
-				if (context.IsPathAllowed(candidate) && VirtualFileSystem::Exists(candidate))
+				if (!context.IsPathAllowed(candidate))
+					continue;
+				if (VirtualFileSystem::Exists(candidate))
 					return context.ReadFile(candidate);
+				// A file put there later takes precedence: the import is stale then.
+				context.RecordMissing(candidate);
 			}
 			return Error("the image '{}' was not found next to the model", ToString(texture.filename));
 		}
@@ -692,6 +763,10 @@ namespace Melaphyre {
 			{
 				case TextureUse::Normal: options.Usage = TextureUsage::Normal; break;
 				case TextureUse::Linear: options.Usage = TextureUsage::Linear; break;
+				case TextureUse::Occlusion:
+					options.Usage = TextureUsage::Linear;
+					options.RedChannelOnly = true;
+					break;
 				default: options.Usage = TextureUsage::Color; break;
 			}
 			options.MaxSize = settings.TextureMaxSize;
@@ -720,9 +795,8 @@ namespace Melaphyre {
 					description.Nodes[static_cast<size_t>(node.Parent)].Children.push_back(static_cast<uint32_t>(i));
 				else
 					description.Roots.push_back(static_cast<uint32_t>(i));
-				node.Translation = ToVec3(source->local_transform.translation) * settings.ImportScale;
-				node.Rotation = ToQuat(source->local_transform.rotation);
-				node.Scale = ToVec3(source->local_transform.scale);
+				if (Result<void> read = ReadTransform(source->local_transform, settings.ImportScale, node.Translation, node.Rotation, node.Scale); read.IsError())
+					return Error("node \"{}\": {}", node.Name, read.GetError());
 				if (const ufbx_mesh* mesh = source->mesh)
 				{
 					node.Mesh = FindHandle(context.SubAssets, fmt::format("Mesh{}", mesh->typed_id));

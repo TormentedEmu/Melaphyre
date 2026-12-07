@@ -24,6 +24,16 @@ namespace Melaphyre {
 		virtual bool Seek(uint64_t position) = 0;
 		virtual uint64_t Tell() const = 0;
 		virtual uint64_t GetSize() const = 0;
+
+		enum class SeekOrigin : uint8_t
+		{
+			Start,
+			Current,
+			End
+		};
+		// Moves by `offset` from an origin, as C's fseek does; false (without moving) when the position would
+		// lie before the start or past the end. Every offset is safe, INT64_MIN and INT64_MAX included.
+		bool SeekRelative(int64_t offset, SeekOrigin origin);
 	};
 
 	// Where the runtime reads game data (Docs/Design/AssetPipeline.md §5.3): archives mounted at a

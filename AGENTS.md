@@ -672,6 +672,12 @@ changes.
   content, and the stale artifact then hits forever. Importers read through `ImportContext::ReadFile`,
   which hashes exactly the bytes it returns; results whose source hash differs from the key's are not
   stored.
+- **The import cache cannot see code changes**: an artifact keyed on stale code hits forever. Bump the
+  importer's `GetVersion()` when one importer's output changes, `ImportArtifactFormat::ImportCodeVersion`
+  when shared import code changes what it produces (`ImageDecoding`, `TextureCompression`, mesh
+  processing, `GltfDocument`), `ImportArtifactFormat::FormatVersion` when an encoding changes, and
+  `ImportLibraries` (`ImportPipeline.cpp`) with every vendored stb, cgltf, ufbx, bc7enc_rdo or MikkTSpace
+  update.
 - **An FBX cluster's `Transform` is geometry-to-bone, not the mesh's world matrix**: a hand-written FBX
   whose clusters stored the mesh matrix put every joint's bind at the origin. ufbx reads `Transform` as
   `geometry_to_bone` and derives `bind_to_world` from `TransformLink`; the importer builds glTF-style inverse

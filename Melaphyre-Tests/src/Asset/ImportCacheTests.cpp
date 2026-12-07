@@ -21,7 +21,9 @@
 #include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Core/Platform.h"
 
+#include <array>
 #include <chrono>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -139,6 +141,74 @@ namespace {
 		AssetCodecs::Write(asset, writer);
 		return writer.TakeBytes();
 	}
+
+	// Two polls make the watcher report a change (it waits for a stable size and time).
+	void ApplyFileChanges(EditorAssetManager& manager)
+	{
+		manager.PollFileChanges();
+		manager.PollFileChanges();
+		manager.Update();
+	}
+
+	// A glTF of `count` one-triangle meshes, each on its own node: a model with many sub-assets.
+	void WriteManyMeshModel(const TestProject& project, size_t count)
+	{
+		std::string meshes;
+		std::string nodes;
+		std::string roots;
+		for (size_t i = 0; i < count; i++)
+		{
+			const char* comma = i + 1 < count ? "," : "";
+			meshes += fmt::format("{{\"primitives\":[{{\"attributes\":{{\"POSITION\":0}}}}]}}{}", comma);
+			nodes += fmt::format("{{\"mesh\":{},\"translation\":[{},0,0]}}{}", i, i, comma);
+			roots += fmt::format("{}{}", i, comma);
+		}
+		project.WriteText("Assets/Models/Many.gltf",
+			fmt::format("{{\"asset\":{{\"version\":\"2.0\"}},\"buffers\":[{{\"uri\":\"Many.bin\",\"byteLength\":36}}],\"bufferViews\":[{{\"buffer\":0,\"byteLength\":36}}],"
+						"\"accessors\":[{{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]}}],"
+						"\"meshes\":[{}],\"nodes\":[{}],\"scenes\":[{{\"nodes\":[{}]}}],\"scene\":0}}",
+				meshes, nodes, roots));
+		const std::array<float, 9> positions = { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+		std::vector<uint8_t> buffer(sizeof(positions));
+		std::memcpy(buffer.data(), positions.data(), buffer.size());
+		REQUIRE(FileSystem::WriteBinary(project.GetPath("Assets/Models/Many.bin"), buffer).IsOk());
+	}
+
+	// ".changing" files are saved again while they import (an editor saving during an import): "before"
+	// is saved before the importer reads it, "twice" is read, saved and read again, "steady" is left alone.
+	class ChangingImporter : public AssetImporter
+	{
+	public:
+		std::string_view GetName() const override { return "Changing"; }
+		uint32_t GetVersion() const override { return 1; }
+		AssetType GetAssetType() const override { return AssetType::Material; }
+		std::vector<std::string> GetExtensions() const override { return { ".changing" }; }
+		bool UsesImportCache() const override { return true; }
+
+		Result<Ref<Asset>> Import(ImportContext& context) const override
+		{
+			Result<std::string> text = FileSystem::ReadText(context.SourcePath);
+			if (text.IsError())
+				return Error(text.GetError());
+			const auto save = [&]() { return FileSystem::WriteText(context.SourcePath, *text + "x"); };
+			if (text->starts_with("before"))
+			{
+				if (Result<void> saved = save(); saved.IsError())
+					return Error(saved.GetError());
+			}
+			Result<ScopedBuffer> bytes = context.ReadFile(context.SourcePath);
+			if (bytes.IsError())
+				return Error(bytes.GetError());
+			if (text->starts_with("twice"))
+			{
+				if (Result<void> saved = save(); saved.IsError())
+					return Error(saved.GetError());
+				if (Result<ScopedBuffer> again = context.ReadFile(context.SourcePath); again.IsError())
+					return Error(again.GetError());
+			}
+			return std::static_pointer_cast<Asset>(CreateRef<Material>(MaterialProperties{}, std::string(reinterpret_cast<const char*>(bytes->Data()), bytes->Size())));
+		}
+	};
 
 	std::vector<std::filesystem::path> ListArtifacts(const ImportArtifactCache& cache)
 	{
@@ -320,7 +390,7 @@ TEST_SUITE("Asset")
 		CHECK(reopened->GetDependents(*reopened->ResolveReference("Assets/Models/TextureCoordinateTemplate.png")) == std::vector<AssetHandle>{ model });
 	}
 
-	TEST_CASE("Import cache: settings, source and dependency changes miss; a reimport with the same inputs hits")
+	TEST_CASE("Import cache: settings, source and dependency changes miss, and a reimport with the same inputs hits")
 	{
 		TestProject project;
 		FillProject(project);
@@ -427,6 +497,10 @@ TEST_SUITE("Asset")
 		CHECK(identity.find(fmt::format("Platform: {}", ImportArtifactFormat::GetPlatformName())) != std::string::npos);
 		CHECK(identity.find(fmt::format("Importer: Texture {}", importer.GetVersion())) != std::string::npos);
 		CHECK(identity.find("Asset: 123456 Texture2D") != std::string::npos);
+		CHECK(identity.find(fmt::format("ImportCode: {}", ImportArtifactFormat::ImportCodeVersion)) != std::string::npos);
+		CHECK(identity.find("Libraries: ") != std::string::npos);
+		CHECK(identity.find("ufbx 0.24.0") != std::string::npos);
+		CHECK(identity.find("bc7enc_rdo ") != std::string::npos);
 		CHECK(identity.find("Usage: Color") != std::string::npos);
 
 		ImportContext linear = context;
@@ -442,7 +516,7 @@ TEST_SUITE("Asset")
 		CHECK(ImportPipeline::BuildKeyText(identity, 10, 1) != ImportPipeline::BuildKeyText(identity, 11, 1));
 	}
 
-	TEST_CASE("Import cache: trimming removes the least recently used artifacts; clearing removes all")
+	TEST_CASE("Import cache: trimming removes the least recently used artifacts, and clearing removes all")
 	{
 		TemporaryDirectory directory("MelaphyreImportCache");
 		ImportArtifactCache cache(directory.GetPath());
@@ -484,7 +558,7 @@ TEST_SUITE("Asset")
 		CHECK_FALSE(cache.IsOverLimit());
 	}
 
-	// Opt-in (--no-skip), run in Release: the numbers in Docs/Design/AssetPipeline.md §8. Opens a copy of a
+	// Opt-in (--no-skip), run in Release: the numbers in Docs/Design/AssetPipeline.md §8.1. Opens a copy of a
 	// project and loads every asset: without the cache, cold (filling it) and warm.
 	TEST_CASE("Import cache: open-project benchmark" * doctest::skip())
 	{
@@ -557,5 +631,142 @@ TEST_SUITE("Asset")
 		LoadAll(manager);
 		CHECK(manager.GetArtifactCache() == nullptr);
 		CHECK_FALSE(project.Exists("Library/ImportCache"));
+	}
+
+	TEST_CASE("Import cache: a model with 2000 sub-assets is stored and read back")
+	{
+		TestProject project;
+		WriteManyMeshModel(project, 2000);
+		{
+			Ref<EditorAssetManager> manager = project.CreateManager();
+			manager->Scan();
+			CHECK(manager->GetAllAssets(AssetType::StaticMesh).size() == 2000);
+			REQUIRE(manager->GetAsset<Model>(*manager->ResolveReference("Assets/Models/Many.gltf")));
+			const ImportArtifactCache::Statistics statistics = manager->GetArtifactCache()->GetStatistics();
+			CHECK(statistics.Writes == 1);
+			CHECK(statistics.Uncacheable == 0);
+		}
+		const std::vector<std::filesystem::path> artifacts = ListArtifacts(ImportArtifactCache(project.GetPath("Library/ImportCache")));
+		REQUIRE(artifacts.size() == 1);
+		// Its key text lists every sub-asset: more than the first format's 64 KiB limit on key texts.
+		CHECK(std::filesystem::file_size(artifacts[0]) > 64u * 1024u);
+
+		Ref<EditorAssetManager> reopened = project.CreateManager();
+		reopened->Scan();
+		const Ref<Model> model = reopened->GetAsset<Model>(*reopened->ResolveReference("Assets/Models/Many.gltf"));
+		REQUIRE(model);
+		CHECK(model->GetDescription().Nodes.size() == 2000);
+		const ImportArtifactCache::Statistics statistics = reopened->GetArtifactCache()->GetStatistics();
+		CHECK(statistics.Hits == 1);
+		CHECK(statistics.Rejected == 0);
+		CHECK(statistics.Writes == 0);
+	}
+
+	TEST_CASE("ImportArtifactFormat: large key texts round-trip, and results past the reader's limits are not stored")
+	{
+		const Ref<Asset> texture = MakeSampleAssets().front();
+		ImportArtifact large = MakeArtifact(texture);
+		large.KeyText = std::string(1u << 20, 'k');
+		const ArtifactDecodeResult decoded = ImportArtifactFormat::Decode(ImportArtifactFormat::Encode(large), AssetType::Texture2D, [&](std::string_view key) { return key == large.KeyText; });
+		CHECK(decoded.Status == ArtifactDecodeStatus::Ok);
+		CHECK(ImportArtifactFormat::EncodeVerified(large).IsOk());
+
+		// What the reader would refuse is never written: a key text over the limit, too many messages.
+		ImportArtifact oversized = MakeArtifact(texture);
+		oversized.KeyText = std::string(ImportArtifactFormat::MaxKeyTextLength + 1, 'k');
+		CHECK(ImportArtifactFormat::EncodeVerified(oversized).IsError());
+		ImportArtifact chatty = MakeArtifact(texture);
+		chatty.Messages.assign(70000, { ImportMessageSeverity::Info, "x" });
+		CHECK(ImportArtifactFormat::EncodeVerified(chatty).IsError());
+
+		TemporaryDirectory directory("MelaphyreImportCache");
+		ImportArtifactCache cache(directory.GetPath());
+		cache.Store(1, oversized);
+		cache.Store(2, chatty);
+		CHECK(cache.GetStatistics().Uncacheable == 2);
+		CHECK(cache.GetStatistics().Writes == 0);
+		CHECK_FALSE(FileSystem::Exists(cache.GetArtifactPath(1)));
+		CHECK_FALSE(FileSystem::Exists(cache.GetArtifactPath(2)));
+		cache.Store(3, large);
+		CHECK(cache.Load(3, large.KeyText, AssetType::Texture2D).has_value());
+	}
+
+	TEST_CASE("ImportArtifactFormat: dependency paths that are not relative project paths are corrupt")
+	{
+		const Ref<Asset> texture = MakeSampleAssets().front();
+		for (std::string_view path : { "../Outside.bin", "/etc/passwd", "C:/Windows/win.ini", "Assets/../../Outside.bin", "Assets\\a.bin", "Assets//a.bin", "" })
+		{
+			INFO(path);
+			ImportArtifact artifact = MakeArtifact(texture);
+			artifact.Dependencies = { { std::string(path), 1, 2, false } };
+			CHECK(DecodeAny(ImportArtifactFormat::Encode(artifact), AssetType::Texture2D).Status == ArtifactDecodeStatus::Corrupt);
+			CHECK(ImportArtifactFormat::EncodeVerified(artifact).IsError());
+		}
+		ImportArtifact valid = MakeArtifact(texture);
+		valid.Dependencies = { { "Assets/Models/a.bin", 1, 2, false }, { "Assets/Models/Textures/b.png", 0, 0, true } };
+		const ArtifactDecodeResult decoded = DecodeAny(ImportArtifactFormat::Encode(valid), AssetType::Texture2D);
+		REQUIRE(decoded.Status == ArtifactDecodeStatus::Ok);
+		CHECK(decoded.Artifact.Dependencies == valid.Dependencies);
+	}
+
+	TEST_CASE("Import cache: a file saved during an import is not stored, and cooking it fails or ships the new bytes")
+	{
+		AssetImporterRegistry::Register(CreateScope<ChangingImporter>());
+		struct Unregister
+		{
+			~Unregister() { AssetImporterRegistry::Unregister("Changing"); }
+		} unregister;
+		TestProject project;
+		project.WriteText("Assets/Steady.changing", "steady");
+		project.WriteText("Assets/Before.changing", "before");
+		project.WriteText("Assets/Twice.changing", "twice");
+		Ref<EditorAssetManager> manager = project.CreateManager();
+		manager->Scan();
+		ImportArtifactCache& cache = *manager->GetArtifactCache();
+
+		// The importer is cacheable: a file nobody saves is stored.
+		REQUIRE(manager->GetAsset(*manager->ResolveReference("Assets/Steady.changing")));
+		CHECK(cache.GetStatistics().Writes == 1);
+
+		// Saved between the key (made from the old bytes) and the read: storing would pair the old hash
+		// with the new content. The editor uses the object; nothing is stored.
+		const AssetHandle before = *manager->ResolveReference("Assets/Before.changing");
+		REQUIRE(manager->GetAsset(before));
+		CHECK(cache.GetStatistics().Writes == 1);
+		// Cooking ships what it read (the newest bytes) and stores nothing either.
+		Result<std::vector<uint8_t>> cooked = manager->CookAsset(before);
+		REQUIRE(cooked.IsOk());
+		CHECK(cache.GetStatistics().Writes == 1);
+
+		// Read twice with different contents: the object may mix both. Not stored, and not cooked.
+		const AssetHandle twice = *manager->ResolveReference("Assets/Twice.changing");
+		REQUIRE(manager->GetAsset(twice));
+		CHECK(cache.GetStatistics().Writes == 1);
+		Result<std::vector<uint8_t>> mixed = manager->CookAsset(twice);
+		REQUIRE(mixed.IsError());
+		CHECK(mixed.GetError().find("changed while it was being imported") != std::string::npos);
+		CHECK(cache.GetStatistics().Writes == 1);
+	}
+
+	TEST_CASE("Import cache: a glTF buffer that was missing imports the model again when it appears")
+	{
+		TestProject project;
+		project.Copy(GetKhronosModel("TextureCoordinateTest/glTF/TextureCoordinateTest.gltf"), "Assets/Models/Coords.gltf");
+		project.Copy(GetKhronosModel("TextureCoordinateTest/glTF/TextureCoordinateTemplate.png"), "Assets/Models/TextureCoordinateTemplate.png");
+		Ref<EditorAssetManager> manager = project.CreateManager();
+		manager->Scan();
+		const AssetHandle model = *manager->ResolveReference("Assets/Models/Coords.gltf");
+		{
+			const LogCapture log;
+			CHECK(manager->GetAsset(model) == nullptr);
+		}
+		CHECK(manager->GetAssetState(model) == AssetState::Failed);
+
+		// The buffer it looked for appears: the model is a dependent of that path and imports again.
+		project.Copy(GetKhronosModel("TextureCoordinateTest/glTF/TextureCoordinateTest.bin"), "Assets/Models/TextureCoordinateTest.bin");
+		ApplyFileChanges(*manager);
+		CHECK(manager->GetAssetState(model) != AssetState::Failed);
+		CHECK(manager->GetAsset<Model>(model));
+		CHECK(manager->GetAsset<StaticMesh>(*manager->ResolveReference("Assets/Models/Coords.gltf#Mesh0")));
 	}
 }

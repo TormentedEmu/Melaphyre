@@ -44,7 +44,8 @@ namespace Melaphyre {
 
 		// Parses, loads buffers, runs cgltf_validate and the engine's own checks (required
 		// extensions, alignment). `allowedRoot` empty = no restriction.
-		static Result<Ref<GltfDocument>> Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot);
+		// `filesRead` (optional) receives every file read or looked for, also when loading fails.
+		static Result<Ref<GltfDocument>> Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot, std::vector<ImportFileRecord>* filesRead = nullptr);
 
 		const cgltf_data& GetData() const { return *m_Data; }
 		const std::filesystem::path& GetPath() const { return m_Path; }
@@ -72,6 +73,8 @@ namespace Melaphyre {
 		// Whether texture `index` is used as a normal map and in no other linear slot (it may then be
 		// compressed to two channels).
 		bool IsNormalMap(size_t index) const { return index < m_TextureNormal.size() && m_TextureNormal[index]; }
+		// Whether texture `index` is used only as an occlusion map (sampled through .r alone).
+		bool IsRedChannelOnly(size_t index) const { return index < m_TextureRedOnly.size() && m_TextureRedOnly[index]; }
 
 		// The nodes a model instantiates: the default scene's (or the first scene's) root nodes, or
 		// every parentless node without scenes.
@@ -95,6 +98,7 @@ namespace Melaphyre {
 		std::vector<ImportFileRecord> m_Files;
 		std::vector<bool> m_TextureSrgb;
 		std::vector<bool> m_TextureNormal;
+		std::vector<bool> m_TextureRedOnly;
 		std::vector<bool> m_TextureUsedBothWays;
 		std::vector<const cgltf_node*> m_RootNodes;
 		std::vector<int32_t> m_NodeParents;

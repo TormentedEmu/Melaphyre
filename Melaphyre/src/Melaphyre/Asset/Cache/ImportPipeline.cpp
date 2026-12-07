@@ -5,6 +5,7 @@
 #include "Melaphyre/Asset/Cache/AssetCodecs.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -12,8 +13,12 @@ namespace Melaphyre {
 
 	namespace {
 
-		// The dependencies an artifact can record: every one read through the context (so its hash is
-		// that of the bytes the import used) and inside the project. nullopt when one is not.
+		// The vendored libraries whose output importers store (part of every key: an upgrade invalidates
+		// the artifacts it may change). Update with Melaphyre/vendor/README.md.
+		constexpr std::string_view ImportLibraries = "stb 6b5799bae8a1, cgltf 1.15, ufbx 0.24.0, bc7enc_rdo b9438627eef7, MikkTSpace 3e895b49d05e";
+
+		// The dependencies an artifact can record: every file read (or looked for) through the context,
+		// with the hash of the bytes the import used, inside the project. nullopt when one is not.
 		std::optional<std::vector<ArtifactDependency>> CollectDependencies(const ImportContext& context)
 		{
 			std::vector<ArtifactDependency> dependencies;
@@ -25,27 +30,44 @@ namespace Melaphyre {
 				std::optional<std::string> relative = AssetPath::MakeRelative(context.ProjectDirectory, record->Path);
 				if (!relative)
 					return std::nullopt;
-				dependencies.push_back({ std::move(*relative), record->Size, record->Hash });
+				dependencies.push_back({ std::move(*relative), record->Size, record->Hash, record->Missing });
 			}
 			return dependencies;
 		}
 
-	}
-
-	namespace {
-
-		// Whether every file an artifact lists still has the size and hash it had.
+		// Whether every file an artifact lists is still as it was: the same size and hash, or still missing.
 		std::function<bool(const std::vector<ArtifactDependency>&)> MakeDependencyCheck(const ImportContext& context, FileHashMemo& hashes)
 		{
 			return [&context, &hashes](const std::vector<ArtifactDependency>& dependencies) {
 				for (const ArtifactDependency& dependency : dependencies)
 				{
-					const std::optional<FileHashMemo::Digest> current = hashes.Get(AssetPath::ToAbsolute(context.ProjectDirectory, dependency.Path));
+					const std::filesystem::path path = AssetPath::ToAbsolute(context.ProjectDirectory, dependency.Path);
+					if (dependency.Missing)
+					{
+						if (VirtualFileSystem::Exists(path))
+							return false;
+						continue;
+					}
+					const std::optional<FileHashMemo::Digest> current = hashes.Get(path);
 					if (!current || current->Size != dependency.Size || current->Hash != dependency.Hash)
 						return false;
 				}
 				return true;
 			};
+		}
+
+		// The guard every stored artifact passes: the import read exactly the source the key names, read no
+		// file twice with different contents, and every other file it read (or looked for) can be checked
+		// later. Returns the dependencies to record.
+		std::optional<std::vector<ArtifactDependency>> CheckStorable(const ImportContext& context, const FileHashMemo::Digest& source)
+		{
+			if (context.InconsistentReads)
+				return std::nullopt;
+			const std::filesystem::path sourcePath = context.SourcePath.lexically_normal();
+			const auto sourceRecord = std::find_if(context.FilesRead.begin(), context.FilesRead.end(), [&](const ImportFileRecord& file) { return file.Path == sourcePath; });
+			if (sourceRecord == context.FilesRead.end() || sourceRecord->Missing || sourceRecord->Size != source.Size || sourceRecord->Hash != source.Hash)
+				return std::nullopt;
+			return CollectDependencies(context);
 		}
 
 	}
@@ -83,8 +105,9 @@ namespace Melaphyre {
 		YAML::Emitter settings;
 		ImportSettingsSerializer::Write(settings, context.Settings, true);
 
-		std::string text = fmt::format("MelaphyreArtifact {}\nPlatform: {}\nImporter: {} {}\nAsset: {} {} {}\nSettings: {}\n", ImportArtifactFormat::FormatVersion, ImportArtifactFormat::GetPlatformName(),
-			importer.GetName(), importer.GetVersion(), context.Handle, AssetTypeToString(type), context.SubAssetKey, settings.c_str());
+		std::string text = fmt::format("MelaphyreArtifact {}\nImportCode: {}\nLibraries: {}\nPlatform: {}\nImporter: {} {}\nAsset: {} {} {}\nSettings: {}\n", ImportArtifactFormat::FormatVersion,
+			ImportArtifactFormat::ImportCodeVersion, ImportLibraries, ImportArtifactFormat::GetPlatformName(), importer.GetName(), importer.GetVersion(), context.Handle, AssetTypeToString(type), context.SubAssetKey,
+			settings.c_str());
 		if (importer.HasSubAssets())
 		{
 			text += "SubAssets:";
@@ -115,9 +138,9 @@ namespace Melaphyre {
 		if (std::optional<ImportArtifact> artifact = cache->Load(key, keyText, expectedType, MakeDependencyCheck(context, hashes)))
 		{
 			context.Messages.insert(context.Messages.end(), artifact->Messages.begin(), artifact->Messages.end());
-			context.FilesRead.push_back({ context.SourcePath.lexically_normal(), source->Size, source->Hash });
+			context.FilesRead.push_back({ context.SourcePath.lexically_normal(), source->Size, source->Hash, false });
 			for (const ArtifactDependency& dependency : artifact->Dependencies)
-				context.RecordFile({ AssetPath::ToAbsolute(context.ProjectDirectory, dependency.Path).lexically_normal(), dependency.Size, dependency.Hash });
+				context.RecordFile({ AssetPath::ToAbsolute(context.ProjectDirectory, dependency.Path).lexically_normal(), dependency.Size, dependency.Hash, dependency.Missing });
 			return artifact->Object;
 		}
 
@@ -125,14 +148,7 @@ namespace Melaphyre {
 		Result<Ref<Asset>> imported = importer.RunImport(context);
 		if (imported.IsError() || !*imported || (*imported)->GetAssetType() != expectedType || context.HasErrors() || context.IsCancelled())
 			return imported;
-
-		// Stored only when the import read exactly the source the key names, and every other file it
-		// read can be checked later.
-		const std::filesystem::path sourcePath = context.SourcePath.lexically_normal();
-		const auto sourceRecord = std::find_if(context.FilesRead.begin(), context.FilesRead.end(), [&](const ImportFileRecord& file) { return file.Path == sourcePath; });
-		if (sourceRecord == context.FilesRead.end() || sourceRecord->Size != source->Size || sourceRecord->Hash != source->Hash)
-			return imported;
-		std::optional<std::vector<ArtifactDependency>> dependencies = CollectDependencies(context);
+		std::optional<std::vector<ArtifactDependency>> dependencies = CheckStorable(context, *source);
 		if (!dependencies)
 			return imported;
 
@@ -170,13 +186,17 @@ namespace Melaphyre {
 			return Error("the {} importer produced no {}", importer.GetName(), AssetTypeToString(type));
 		if (context.HasErrors())
 			return Error("the import reported errors (see the log)");
+		// A file read twice with different contents (saved during the export): the object may mix both.
+		if (context.InconsistentReads)
+			return Error("a file changed while it was being imported");
 
 		ImportArtifact artifact;
 		artifact.KeyText = keyText;
 		artifact.Object = *imported;
 		artifact.Messages.assign(context.Messages.begin() + static_cast<std::ptrdiff_t>(firstMessage), context.Messages.end());
-		// The editor's cache keeps it too when its dependencies can be checked later.
-		if (std::optional<std::vector<ArtifactDependency>> dependencies = CollectDependencies(context))
+		// The editor's cache keeps it only under the same guard as Run(): a source saved after the key was
+		// made must not pair the old hash with the new content.
+		if (std::optional<std::vector<ArtifactDependency>> dependencies = CheckStorable(context, *source))
 		{
 			artifact.Dependencies = std::move(*dependencies);
 			if (cache)

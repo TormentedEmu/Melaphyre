@@ -5,8 +5,6 @@
 #include "Melaphyre/Asset/Cache/ImportArtifactCache.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 
-#include <spdlog/fmt/fmt.h>
-
 #include <chrono>
 
 namespace Melaphyre::BuiltinCommands {
@@ -30,6 +28,7 @@ namespace Melaphyre::BuiltinCommands {
 				{ "misses", statistics.Misses },
 				{ "writes", statistics.Writes },
 				{ "rejected", statistics.Rejected },
+				{ "uncacheable", statistics.Uncacheable },
 				{ "writeFailures", statistics.WriteFailures },
 			};
 		}
@@ -76,6 +75,7 @@ namespace Melaphyre::BuiltinCommands {
 				.Property("misses", Schema::Integer())
 				.Property("writes", Schema::Integer())
 				.Property("rejected", Schema::Integer().Description("Damaged artifacts found and deleted (the assets were imported again)."))
+				.Property("uncacheable", Schema::Integer().Description("Results beyond the artifact format's limits, not stored (imported every time)."))
 				.Property("writeFailures", Schema::Integer());
 		}
 

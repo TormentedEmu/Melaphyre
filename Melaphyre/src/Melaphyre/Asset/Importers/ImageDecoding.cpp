@@ -324,7 +324,7 @@ namespace Melaphyre {
 
 		if (compress)
 		{
-			const TextureFormat format = TextureCompression::ChooseFormat(options.Usage, image.SourceChannels);
+			const TextureFormat format = TextureCompression::ChooseFormat(options.Usage, options.RedChannelOnly);
 			const TextureMipChain chain = TextureCompression::BuildMipChain(pixels.GetSpan(), width, height, options.Usage, options.GenerateMipmaps);
 			Result<ScopedBuffer> blocks = TextureCompression::Compress(chain, format, options.Compression, cancelled);
 			if (blocks.IsError())

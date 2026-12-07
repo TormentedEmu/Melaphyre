@@ -538,7 +538,37 @@ namespace Melaphyre {
 	{
 		if (count == GetImportThreads())
 			return;
-		// Joins the workers; every import in flight is dropped and its asset imports again when asked.
+		// A re-import of a loaded asset is asked for again on the new workers, or runs here without any,
+		// so its new version is not lost.
+		std::vector<AssetHandle> reimports;
+		for (const auto& [handle, sequence] : m_ImportingHandles)
+		{
+			if (GetAssetState(handle) == AssetState::Loaded)
+				reimports.push_back(handle);
+		}
+		StopImports();
+		if (count > 0)
+			m_ImportQueue = CreateScope<AssetImportQueue>(count);
+		std::sort(reimports.begin(), reimports.end(), [](AssetHandle left, AssetHandle right) { return static_cast<uint64_t>(left) < static_cast<uint64_t>(right); });
+		for (AssetHandle handle : reimports)
+		{
+			if (!m_Registry.FindOwner(handle))
+				continue;
+			if (m_ImportQueue)
+			{
+				QueueImport(handle);
+				continue;
+			}
+			Result<Ref<Asset>> asset = ImportAssetObject(handle);
+			if (asset.IsError())
+				MP_CORE_ERROR("Re-import failed, the previous version stays loaded: {}", asset.GetError());
+			else
+				ReplaceLoadedAsset(handle, *asset);
+		}
+	}
+
+	void AssetManagerBase::StopImports()
+	{
 		m_ImportQueue.reset();
 		m_PendingImports.clear();
 		m_ImportRequests.clear();
@@ -548,8 +578,6 @@ namespace Melaphyre {
 				m_Loaded.erase(loaded);
 		}
 		m_ImportingHandles.clear();
-		if (count > 0)
-			m_ImportQueue = CreateScope<AssetImportQueue>(count);
 	}
 
 	uint32_t AssetManagerBase::GetImportThreads() const

@@ -426,17 +426,19 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   scripts, scenes (`SceneAsset`, a reference loaded on demand), prefabs, and a `PluginAssembly`
   placeholder (registered by code as a memory asset until the plugin system owns it).
 - **Import cache** (`Asset/Cache`, [`Design/AssetPipeline.md`](Design/AssetPipeline.md) §2): importers
-  that opt in (`UsesImportCache`: textures, glTF, fonts, environment maps) keep their results in
+  that opt in (`UsesImportCache`: textures, glTF, FBX, fonts, environment maps) keep their results in
   `Library/ImportCache/<xx>/<key>.mpa`. The key is the XXH3-64 of a text naming the artifact format
-  version, platform, importer and version, handle, type, sub-asset key, normalized settings, the
+  version, the shared import code's version and the vendored libraries' versions, platform, importer
+  and version, handle, type, sub-asset key, normalized settings, the
   sub-asset table and the source's size and hash; the artifact stores that text (exact match), the
-  files the import read with their hashes (`ImportContext::ReadFile` records them), its messages
+  files the import read with their hashes and the files it looked for and missed
+  (`ImportContext::ReadFile`/`RecordMissing` record them), its messages
   (replayed on a hit) and the object (`AssetCodecs`). Artifacts are length-, checksum- and
   structure-checked, deleted when damaged, trimmed least-recently-used above
   `ImportCacheMaxBytes` (4 GiB); `asset.cache`/`asset.clearCache`.
 - **Texture compression** (`Asset/Texture/TextureCompression`, vendored bc7enc_rdo, `Design/AssetPipeline.md`
   §4): the `Compression` texture setting (`None` by default, `Fast`, `Normal`, `High`; glTF
-  `TextureCompression`) stores BC7 (sRGB colour, linear data), BC5 (normal maps) or BC4 (one channel)
+  `TextureCompression`) stores BC7 (sRGB colour, linear data), BC5 (normal maps) or BC4 (model occlusion maps)
   blocks with a CPU-made mip chain (`TextureSpecification::MipLevels`); `ReadWrite` textures stay
   uncompressed. The renderer uploads the blocks, or decodes them to RGBA8 when the GPU has no BC
   support; `ForwardPBR.hlsl` rebuilds normal-map Z from X and Y.
@@ -452,7 +454,8 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   (`LoadCookedAsset`). Archives are untrusted input: ranges, sizes, paths and checksums are checked.
 - **Background imports** (`AssetImportQueue`, `Design/AssetPipeline.md` §3): with import threads (the
   windowed editor: `EngineSpecification::AssetImportThreads`), `RequestAsset` queues importers that
-  `SupportsBackgroundImport()` on workers (one self-contained job per file and frame, a bounded queue
+  `SupportsBackgroundImport()` (textures, glTF, FBX, fonts, environment maps) on workers (one
+  self-contained job per file and frame, a bounded queue
   and a main-thread backlog) and returns `nullptr` (state `Importing`) until `Update()` swaps the result
   in; finished jobs are applied in submission order, re-imports keep the old object until then, a file
   that changes again cancels its job, and closing the project cancels and joins. `GetAsset` stays

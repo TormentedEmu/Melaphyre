@@ -7,12 +7,12 @@
 #include "Export/ExportJson.h"
 #include "Export/GameExporter.h"
 #include "Melaphyre/Asset/AssetRegistry.h"
-#include "Melaphyre/Core/PackageArchive.h"
-#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Core/PackageArchive.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Project/Project.h"
 
 #include <algorithm>

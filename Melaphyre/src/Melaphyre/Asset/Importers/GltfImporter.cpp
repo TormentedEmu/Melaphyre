@@ -788,6 +788,7 @@ namespace Melaphyre {
 
 			TextureImportOptions options;
 			options.Usage = srgb ? TextureUsage::Color : (document.IsNormalMap(index) ? TextureUsage::Normal : TextureUsage::Linear);
+			options.RedChannelOnly = !srgb && document.IsRedChannelOnly(index);
 			options.Filter = MapFilter(texture.sampler, options.GenerateMipmaps);
 			options.WrapU = texture.sampler ? MapWrap(texture.sampler->wrap_s) : TextureWrap::Repeat;
 			options.WrapV = texture.sampler ? MapWrap(texture.sampler->wrap_t) : TextureWrap::Repeat;
@@ -1320,9 +1321,14 @@ namespace Melaphyre {
 			Ref<GltfDocument> document = context.Cache ? context.Cache->Find<GltfDocument>(key) : nullptr;
 			if (!document)
 			{
-				Result<Ref<GltfDocument>> loaded = GltfDocument::Load(context.SourcePath, context.ProjectDirectory);
+				std::vector<ImportFileRecord> files;
+				Result<Ref<GltfDocument>> loaded = GltfDocument::Load(context.SourcePath, context.ProjectDirectory, &files);
 				if (loaded.IsError())
+				{
+					for (const ImportFileRecord& file : files)
+						context.RecordFile(file);
 					return Error(loaded.GetError());
+				}
 				document = *loaded;
 				if (context.Cache)
 					context.Cache->Store(key, document);

@@ -520,7 +520,11 @@ namespace Melaphyre {
 		Result<ImportArtifact> artifact = ImportPipeline::Cook(*importer, context, type, GetArtifactCache(), hashes);
 		if (artifact.IsError())
 			return Error("'{}{}{}': {}", record.Path, entry ? "#" : "", entry ? entry->Key : std::string(), artifact.GetError());
-		return ImportArtifactFormat::Encode(*artifact);
+		// Shipped only when the game can read it back; otherwise the export ships the source.
+		Result<std::vector<uint8_t>> encoded = ImportArtifactFormat::EncodeVerified(*artifact);
+		if (encoded.IsError())
+			return Error("'{}{}{}': {}", record.Path, entry ? "#" : "", entry ? entry->Key : std::string(), encoded.GetError());
+		return std::move(*encoded);
 	}
 
 	void EditorAssetManager::OnImported(const AssetRecord& record, const ImportContext& context)

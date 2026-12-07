@@ -44,6 +44,10 @@ namespace Melaphyre {
 		static constexpr uint64_t MaxEntrySize = 2ull << 30;
 		static constexpr uint32_t MaxEntries = 1u << 20;
 		static constexpr uint32_t MaxPathLength = 4096;
+		// A compressed entry may declare at most this many bytes per stored byte. A zstd block holds at most
+		// 128 KiB and the smallest (an RLE block) takes 4 bytes, so real frames stay below it; a damaged or
+		// hostile entry cannot make a reader allocate more than this multiple of what it read.
+		static constexpr uint64_t MaxCompressionRatio = 32768;
 
 		static Result<Ref<PackageArchive>> Open(const std::filesystem::path& file);
 
@@ -60,7 +64,6 @@ namespace Melaphyre {
 		static bool IsValidEntryPath(std::string_view path);
 	private:
 		std::filesystem::path m_Path;
-		uint64_t m_DataEnd = 0; // entries lie in [header, m_DataEnd)
 		std::vector<PackageEntry> m_Entries;
 	};
 

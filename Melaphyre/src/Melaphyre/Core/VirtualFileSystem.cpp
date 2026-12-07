@@ -136,6 +136,21 @@ namespace Melaphyre {
 
 	}
 
+	bool VirtualFile::SeekRelative(int64_t offset, SeekOrigin origin)
+	{
+		const uint64_t size = GetSize();
+		const uint64_t base = origin == SeekOrigin::Start ? 0 : origin == SeekOrigin::Current ? Tell()
+																							  : size;
+		if (offset < 0)
+		{
+			// -(offset + 1) + 1 is the distance back without negating INT64_MIN.
+			const uint64_t back = static_cast<uint64_t>(-(offset + 1)) + 1;
+			return back <= base && Seek(base - back);
+		}
+		const uint64_t forward = static_cast<uint64_t>(offset);
+		return base <= size && forward <= size - base && Seek(base + forward);
+	}
+
 	void VirtualFileSystem::Mount(const std::filesystem::path& root, Ref<PackageArchive> archive)
 	{
 		MountTable& table = GetMounts();

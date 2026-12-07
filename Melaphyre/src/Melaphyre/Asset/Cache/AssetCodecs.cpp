@@ -26,7 +26,8 @@ namespace Melaphyre {
 		// refused before it sizes anything (the byte checks of BinaryReader::ReadCount come first).
 		constexpr uint32_t MaxTextureDimension = 32768;
 		constexpr uint32_t MaxNodes = 1u << 20;
-		constexpr uint32_t MaxPathLength = 256;
+		// The importers' node path limit (GltfImporter, FbxImporter).
+		constexpr uint32_t MaxPathLength = 1024;
 
 		// --- Primitive helpers -----------------------------------------------------------------------
 
@@ -205,6 +206,13 @@ namespace Melaphyre {
 		bool IsFinite(const glm::vec3& value)
 		{
 			return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+		}
+
+		// Importers store normalized rotations; anything far from unit length is damage.
+		bool IsUnit(const glm::quat& rotation)
+		{
+			const float length = glm::length(rotation);
+			return std::isfinite(length) && std::abs(length - 1.0f) < 1e-3f;
 		}
 
 		// --- Texture2D ---------------------------------------------------------------------------------
@@ -451,6 +459,8 @@ namespace Melaphyre {
 				}
 				if (node.Skin < -1 || node.Skin >= static_cast<int32_t>(description.Skins.size()))
 					return Error("node {} uses skin {} of {}", index, node.Skin, description.Skins.size());
+				if (!IsFinite(node.Translation) || !IsFinite(node.Scale) || !IsUnit(node.Rotation))
+					return Error("node {} has a transform that is not finite or a rotation that is not a unit quaternion", index);
 			}
 			if (reached != count)
 				return Error("{} of {} nodes are not in the tree", count - reached, count);
@@ -557,6 +567,12 @@ namespace Melaphyre {
 			const int32_t count = static_cast<int32_t>(joints.size());
 			for (int32_t index = 0; index < count; index++)
 			{
+				const SkeletonJoint& joint = joints[index];
+				bool finite = IsFinite(joint.Translation) && IsFinite(joint.Scale) && IsUnit(joint.Rotation);
+				for (int column = 0; column < 4; column++)
+					finite = finite && IsFinite(glm::vec3(joint.InverseBindMatrix[column])) && std::isfinite(joint.InverseBindMatrix[column].w);
+				if (!finite)
+					return Error("invalid skeleton '{}': joint {} has a transform that is not finite", name, index);
 				// Walking up from every joint must reach a root within `count` steps (no cycles).
 				int32_t current = joints[index].Parent;
 				for (int32_t steps = 0; current != -1; steps++)

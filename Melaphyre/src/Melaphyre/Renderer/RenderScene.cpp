@@ -189,6 +189,41 @@ namespace Melaphyre {
 		const auto* audioSources = registry.storage<AudioSourceComponent>();
 		const auto* rectTransforms = registry.storage<RectTransformComponent>();
 
+		// With LOD groups, the entities that have more to extract than renderers are stamped first (their
+		// storages are small), so a hidden renderer leaves the walk after one read.
+		const bool lodMarks = m_LODGroups.size() > 0 && m_LODScene == &scene;
+		if (lodMarks)
+		{
+			m_ExtractStamp++;
+			if (m_ExtractStamp == 0)
+			{
+				std::fill(m_ExtractsMore.begin(), m_ExtractsMore.end(), 0u);
+				m_ExtractStamp = 1;
+			}
+			const auto stamp = [&](const auto* storage) {
+				if (!storage)
+					return;
+				for (const entt::entity entity : static_cast<const entt::sparse_set&>(*storage))
+				{
+					const size_t entityIndex = static_cast<size_t>(entt::to_entity(entity));
+					if (entityIndex >= m_ExtractsMore.size())
+						m_ExtractsMore.resize(entityIndex + 1, 0);
+					m_ExtractsMore[entityIndex] = m_ExtractStamp;
+				}
+			};
+			stamp(skyLights);
+			stamp(postProcesses);
+			stamp(lights);
+			stamp(texts);
+			stamp(sprites);
+			stamp(particleSystems);
+			if (settings.CollectEditorItems)
+			{
+				stamp(cameras);
+				stamp(audioSources);
+			}
+		}
+
 		// Hierarchy order (parents first, siblings in order); an inactive entity hides its subtree.
 		const std::span<const Scene::HierarchyNode> hierarchy = scene.GetHierarchyOrder();
 		m_ActiveNodes.resize(hierarchy.size());
@@ -210,10 +245,7 @@ namespace Melaphyre {
 			const uint32_t entityIndex = static_cast<uint32_t>(entt::to_entity(handle));
 			const uint8_t lod = GetLODMark(entityIndex);
 			const auto has = [handle](const auto* storage) { return storage && storage->contains(handle); };
-			const auto extractsMore = [&]() {
-				return has(skyLights) || has(postProcesses) || has(lights) || has(texts) || has(sprites) || has(particleSystems) || (settings.CollectEditorItems && (has(cameras) || has(audioSources)));
-			};
-			const bool hiddenAlone = lod == LODHiddenMark && !extractsMore();
+			const bool hiddenAlone = lod == LODHiddenMark && lodMarks && !(entityIndex < m_ExtractsMore.size() && m_ExtractsMore[entityIndex] == m_ExtractStamp);
 			const uint32_t lodGroup = m_LODInlineFrame && entityIndex < m_LODGroupOf.size() ? m_LODGroupOf[entityIndex] : NoLODGroup;
 			if (hiddenAlone && node.ChildCount == 0 && lodGroup == NoLODGroup)
 			{

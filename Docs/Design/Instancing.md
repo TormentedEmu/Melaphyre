@@ -281,9 +281,10 @@ view from the editor camera. Inactive groups control nothing.
   nothing is reset between frames and nothing is allocated once the arrays have grown. `LODHidden` counts
   the hidden renderers as they are marked.
 - **Extraction** reads an entity's mark first: a hidden renderer with nothing else to extract (no light,
-  text, sprite, particles or icon) and no children leaves before its info, transform, renderers or matrix
-  check are looked at (an inactive entity costs more); a hidden skinned renderer keeps its skinned
-  buffers, so switching levels never allocates GPU memory. Hidden renderers cost nothing in any pass.
+  text, sprite, particles or icon: those few entities are stamped once per extraction) and no children
+  leaves after two array reads, before its info, transform, renderers or matrix check are looked at (an
+  inactive entity costs more); a hidden skinned renderer keeps its skinned buffers, so switching levels
+  never allocates GPU memory. Hidden renderers cost nothing in any pass.
 
 - **Shadows** use the view's selection (as Unity does): shadow casters come from the same extraction. A
   distant object therefore casts the shadow of the level the camera sees, and a culled group casts none.
@@ -381,27 +382,35 @@ Medians of three runs (before: two runs, 11.06/11.37 and 57.36/57.18 ms). Anothe
 shared the machine during the runs, so single runs vary by about 10 %. "Instancing off" keeps the scene-side
 improvements of §2 and draws every cube separately: instanced drawing accounts for 2.6× at 10,000 cubes and
 2.4× at 50,000 on top of them. At 50,000 cubes the frame is now CPU-bound in the scene walks (extraction about
-7 ms, transforms about 6 ms) rather than in draw submission. After stage 2 the same build measures 3.31 and
-16.6 ms (a scene without LOD groups skips the selection), within the runs' spread.
+7 ms, transforms about 6 ms) rather than in draw submission. The final branch (with LOD and main's gameplay
+merged) measures 2.80 and 14.06 ms: a scene without LOD groups skips the selection.
 
 **LOD: the InstancingDemo field** (`Projects/InstancingDemo/Assets/Scenes/Benchmark.scene` at 1920 × 1080,
-the same conditions): N trees and rocks, each a group of three levels (Tree 664 / 92 / 18 triangles, Rock 320 /
-80 / 20; four entities per object), the camera standing still inside the field. "Without LOD" removes every
-group at start and keeps LOD 0 (the other levels inactive). Medians of three runs:
+the same conditions, nothing else running): N trees and rocks, each a group of three levels (Tree 664 / 92 /
+18 triangles, Rock 320 / 80 / 20; four entities per object; the last level ends at 1 % of the view height,
+Unity's default culled range), the camera standing still inside the field. "No LOD" removes every group at
+start and keeps LOD 0 (the other levels inactive). Medians of three runs:
 
 | Objects | Instancing + LOD | Instancing, no LOD | LOD, no instancing | Neither |
 |---|---|---|---|---|
-| 10,000 | 9.31 ms, 0.84 M triangles | 7.65 ms, 9.3 M triangles | 15.28 ms | 13.78 ms |
-| 50,000 | 45.1 ms, 1.2 M triangles | 42.6 ms, 22.9 M triangles | 65.7 ms | 57.6 ms |
+| 10,000 | 7.95 ms, 0.79 M triangles | 7.84 ms, 9.3 M triangles | 12.71 ms | 13.40 ms |
+| 50,000 | 31.93 ms, 0.95 M triangles | 38.79 ms, 22.9 M triangles | 40.56 ms | 54.11 ms |
 
-Instancing gives 1.6–1.8× at 10,000 objects and 1.35–1.5× at 50,000 (draws fall from 28,000–69,000 to 20–48).
-LOD cuts the triangles 11× and 19×, but **on this machine the frames are CPU-bound** (the RTX 3090 Ti draws
-23 M triangles in four cascades and the main view with time to spare), so it costs time instead: selecting
-the levels takes about 0.11 µs per group and view (1.1 ms for 10,000 groups, profiled), and the hidden levels'
-entities are still walked by the transform update and extraction (another 0.6 ms at 10,000). LOD pays off
-where the GPU is the limit (denser meshes, weaker GPUs, higher resolutions); making its CPU side cheaper is a
-Roadmap Known gap (§9). The 50,000-object field (200,000 entities) is dominated by the scene walks (world
-transforms three times a frame, extraction).
+Instancing gives 1.6–1.7× at 10,000 objects and 1.3–1.4× at 50,000 (draws fall from 26,000–69,000 to
+20–48). LOD cuts the triangles 12× and 24×. **The frames are CPU-bound on this machine** (the RTX 3090 Ti draws
+23 M triangles in four cascades and the main view with time to spare), so what LOD costs and saves on the CPU
+decides: at 50,000 objects the culled distant objects leave 41,000 instances of 69,000 and the frame is 18 %
+faster; at 10,000 few are culled (25,500 of 28,000) and LOD is level with no LOD (0.11 ms, 1.4 %, inside the
+runs' spread of 0.5 ms).
+
+What made the difference (profiled at 10,000 groups): the first version resolved every renderer's ID and read
+every level's vectors each frame and walked the hidden renderers like visible ones, 1.7 ms of selection and
+extraction. The groups are now flat arrays rebuilt only on structural changes; when groups list only their
+descendants (models, `lod.setup`) the walk selects each group as it reaches it, with its matrix at hand;
+marks carry a stamp instead of being reset; and a hidden leaf renderer leaves the walk after two array reads.
+What remains (about 0.3 ms at 10,000) is the selection math and the walk over the hidden levels' entities,
+which an inactive entity costs too. The 50,000-object field (200,000 entities) is dominated by the scene
+walks shared by both (world transforms three times a frame, extraction).
 
 ---
 
@@ -456,10 +465,9 @@ transforms three times a frame, extraction).
 - **Batching non-adjacent transparent items** would reorder blending; only neighbours share a draw.
 - **LOD: no cross-fade** (§5.6) and **no automatic LOD generation** at import: models bring their own
   `_LOD<n>` meshes. Generating simplified levels (meshoptimizer) is a Roadmap Known gap.
-- **LOD's CPU cost** (§7): selection per group and view on the main thread, and hidden levels still walked as
-  entities. Cheaper designs: a per-view list of each group's renderers so hidden ones are skipped without a
-  walk, change-driven handle validation instead of a per-frame ID check, selection in parallel jobs, or
-  GPU-driven LOD with indirect draws.
+- **LOD's CPU cost** (§7): selection runs per group and view on the main thread, and hidden levels are still
+  entities in the hierarchy walk (two array reads each). Parallel selection or GPU-driven LOD with indirect
+  draws would remove what remains; neither pays at these sizes.
 - **LOD selection per view, not per shadow view**: a shadow map shows the level its camera's view selected.
   Selecting from the light would change shadows when only the camera moves closer and would need a second
   extraction per light.

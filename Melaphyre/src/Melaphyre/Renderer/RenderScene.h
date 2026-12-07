@@ -328,6 +328,10 @@ namespace Melaphyre {
 		bool m_LODInline = false;
 		bool m_LODInlineFrame = false;
 		std::vector<uint32_t> m_LODGroupOf;           // per entity index: its group, or NoLODGroup
+		// Per entity index: the extraction's stamp when the entity has a component extracted besides its
+		// renderers (a light, text, sprite, particles, an icon), so a hidden renderer is checked with one read.
+		std::vector<uint32_t> m_ExtractsMore;
+		uint32_t m_ExtractStamp = 0;
 		RenderSettings m_LODQuality;
 		size_t m_LODMarkSize = 0;                     // the highest listed entity index + 1
 		std::vector<uint32_t> m_LODNestingOrder;      // groups in nesting relations, enclosing groups first

@@ -368,10 +368,17 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   with the editor's batch commands: a field of thousands of trees and rocks (prefabs of generated glTF models
   with `_LOD0`–`_LOD2` nodes), a flying camera, the frame rate and `Graphics.stats` on screen, I to switch
   instancing and B to cycle the LOD bias, a self-test in the "Sample games" suite and CTest, and a benchmark
-  scene. Release, 1920 × 1080: 10,000 objects 7.7 ms with instancing and 13.8 ms without (no LOD); with LOD
-  9.3 ms for 11× fewer triangles, because this machine's frames are CPU-bound (Instancing.md §7). Review
-  fixes: binding sets after a failed buffer growth, the storage buffer limit, more than eight `_LOD<n>`
-  nodes, hidden skinned renderers keeping their buffers, cached renderer handles for the selection.
+  scene. Review fixes: binding sets after a failed buffer growth, the storage buffer limit, more than eight
+  `_LOD<n>` nodes, hidden skinned renderers keeping their buffers.
+
+- 2026-12-07 — LOD review round (`feature/instancing`): nested groups (a `_LOD<n>` node inside another
+  group's level is listed as a nested group and culled while that level is hidden; a renderer two unrelated
+  groups list draws only while both show it); the selection's CPU cost cut (flat arrays rebuilt on the
+  scene's new structure version or a group's `LevelsVersion`, selection during the hierarchy walk, stamped
+  marks, hidden renderers leaving the walk early); the demo's levels end at Unity's 1 % culled range.
+  Release, 1920 × 1080, the demo's field: 10,000 objects 7.95 ms with LOD and 7.84 ms without (12× fewer
+  triangles), 50,000 objects 31.9 against 38.8 ms; without instancing 12.7 / 13.4 and 40.6 / 54.1 ms
+  (Instancing.md §7). Also: the SV_InstanceID rule corrected, the instance-limit error logged once, docs.
 
 ## Known gaps
 
@@ -382,8 +389,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - LOD (`Docs/Design/Instancing.md` §5.6, §7, §9): levels switch without a cross-fade (no dithered
   transition); no automatic generation of simplified levels at import (models bring their own `_LOD<n>`
   meshes, no meshoptimizer); shadow maps use the level the camera's view selected; the selection runs on the
-  main thread (about 0.11 µs per group and view) and hidden levels are still walked as entities, so CPU-bound
-  scenes get slower with LOD (10,000 groups: +1.7 ms).
+  main thread and hidden levels are still entities in the walk (the demo's 10,000 objects: level with no LOD;
+  50,000: 18 % faster).
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
   such as wind or displacement, no custom lighting functions; toon shading is an Unlit surface reading
   `GetMainLight`, without shadows); two shading models (no subsurface, cloth or clear coat); no `#include` of

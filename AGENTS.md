@@ -791,8 +791,10 @@ changes.
   that unwound it; check whether the frame is still on the stack at the next line.
 - **The UI's command queue runs between frames** (`EditorUI::FlushCommands` at the start of the next update,
   and in the Lua debugger's stop loop), not inside `Draw`: a queued Play, Step or Stop may stop in a script,
-  and the stop loop draws whole UI frames. Completions must not call ImGui; a UI test harness frame flushes
-  after `Render`.
+  and the stop loop draws whole UI frames. So a UI action that can run game scripts (play controls, undo,
+  the quit's play.stop) must `Enqueue`, never `Run`, and nothing may run game scripts from a window event
+  (the game cannot stop there). Completions must not call ImGui; a UI test harness frame flushes after
+  `Render`.
 - **While the game is stopped in the Lua debugger it is frozen mid-frame**: a new command that can run game
   scripts or change the playing scene must be neither `ReadOnly` nor `DebuggerSafe` (the registry then
   answers `DebuggerStopped`), and engine calls into a stopped state are refused by `LuaContext::ProtectedCall`

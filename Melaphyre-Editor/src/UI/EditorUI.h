@@ -112,6 +112,9 @@ namespace Melaphyre {
 		// Quits like File > Exit (Docs/Design/Editor.md §4.2): play mode stops, unsaved changes are saved
 		// or discarded through the prompt, then the host closes (IEditorUiHost::RequestClose).
 		// Cancelling the prompt (or the Save As dialog of an untitled scene) keeps the editor open.
+		// Runs nothing of the game itself (it is called from the window's close event, inside the
+		// platform's event callback): play.stop is queued, and the quit goes on once play has ended, also
+		// when the game was stopped in the Lua debugger.
 		void RequestQuit();
 		// Whether a quit waits for the person: its prompt or Save As dialog is open, or its save is queued.
 		bool IsQuitPending() const { return m_QuitPending; }
@@ -182,6 +185,9 @@ namespace Melaphyre {
 		bool ConsumeRenameRequest();
 		// Shows a script in the Debugger window at a line (double-click on a script or a console error).
 		void ShowInDebugger(std::string script, int line);
+		// A source location of a log line (double-click in the Console): a Lua script shows in the
+		// Debugger window, other files (C# errors) open in the script editor.
+		void OpenSourceLocation(const std::string& file, uint32_t line);
 		DebuggerPanel* GetDebugger() { return m_Debugger; }
 		// Opens a script in the external editor (Preferences > External Tools) at a line. Without a
 		// configured editor, or when it is not found (a hint names the fix), the script opens with the
@@ -220,6 +226,8 @@ namespace Melaphyre {
 		// unsaved-changes prompt ("save", "discard", "cancel") and a notification's action.
 		std::optional<std::pair<ImVec2, ImVec2>> GetPromptButtonRect(std::string_view decision) const;
 		std::optional<std::pair<ImVec2, ImVec2>> GetNotificationActionRect(uint64_t notification, size_t action) const;
+		// The toolbar's play controls ("play", "pause", "step").
+		std::optional<std::pair<ImVec2, ImVec2>> GetToolbarButtonRect(std::string_view id) const;
 
 		// --- Cursor capture ---------------------------------------------------------------------------
 		// What hides and captures the cursor: the Scene view's right-button look and the game's cursor lock.
@@ -270,9 +278,13 @@ namespace Melaphyre {
 		void NewScene();
 		void OpenSceneDialog();
 		void SaveScene();
+		// Queued, like every UI action that can run game scripts: they run between frames, where the game
+		// may stop in the Lua debugger (never inside the UI frame).
 		void TogglePlay();
 		void TogglePause();
 		void Step();
+		// The unsaved-changes prompt of a quit, once play mode has ended.
+		void PromptQuit();
 		void DuplicateSelection();
 		void DeleteSelection();
 		void CopySelection();
@@ -335,10 +347,12 @@ namespace Melaphyre {
 		bool m_UnsavedPromptOpen = false;
 		bool m_ShowAbout = false;
 		bool m_QuitPending = false;
+		bool m_QuitAfterPlay = false; // a quit waits for its queued play.stop to end play mode
 		bool m_ShortcutsSuspended = false;
 		using ButtonRect = std::pair<ImVec2, ImVec2>;
 		std::map<std::string, ButtonRect, std::less<>> m_PromptButtons;
 		std::map<std::pair<uint64_t, size_t>, ButtonRect> m_NotificationButtons;
+		std::map<std::string, ButtonRect, std::less<>> m_ToolbarButtons;
 
 		RemoteActivity m_Remote;
 		double m_RemoteCommandTime = -1000.0; // m_Time of the last remote command seen

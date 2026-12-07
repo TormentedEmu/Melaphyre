@@ -80,6 +80,8 @@ namespace Melaphyre {
 		bool IsAdapterRunning() const { return m_Adapter.IsRunning(); }
 		uint16_t GetAdapterPort() const { return m_Adapter.GetPort(); }
 		bool HasAdapterClient() const { return m_Adapter.HasClient(); }
+		// When the adapter last took a connection or a message (the headless idle timeout counts it).
+		std::chrono::steady_clock::time_point GetAdapterLastActivity() const { return m_Adapter.GetLastActivity(); }
 		// Handles what the client sent (every frame, and in the stop loop).
 		void PumpAdapter();
 		void WaitForAdapter(std::chrono::milliseconds timeout) { m_Adapter.WaitForWork(timeout); }

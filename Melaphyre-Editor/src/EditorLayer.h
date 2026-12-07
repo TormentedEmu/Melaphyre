@@ -40,6 +40,17 @@ namespace Melaphyre {
 		EditorContext* GetEditor() { return m_Editor.get(); }
 		CommandRegistry* GetCommands() { return m_Registry.get(); }
 
+		// --idle-timeout: whether a headless editor has been idle long enough to exit. Any client keeps it
+		// alive (a remote connection or a debug adapter client), and so does recent traffic of either.
+		struct IdleState
+		{
+			size_t RemoteConnections = 0;
+			bool AdapterClient = false;
+			std::chrono::steady_clock::time_point LastRemoteActivity;
+			std::chrono::steady_clock::time_point LastAdapterActivity;
+		};
+		static bool IsIdleFor(const IdleState& state, std::chrono::steady_clock::time_point now, double timeoutSeconds);
+
 		// IEditorUiHost
 		ImTextureID RegisterTexture(nvrhi::ITexture* texture) override;
 		Result<ViewportImage> CaptureFrame() override;
@@ -76,6 +87,7 @@ namespace Melaphyre {
 		bool m_ShuttingDown = false;
 		bool m_CursorCaptured = false;
 		bool m_InUIFrame = false;     // inside OnImGuiRender: the game cannot stop there
+		bool m_InEvent = false;       // inside OnEvent (a platform callback): the game cannot stop there
 		bool m_NestedFrames = false;  // the stop loop runs nested application frames
 		// The remote state the UI last got (it is copied only when it changes).
 		uint64_t m_LastRemoteCommandCount = 0;

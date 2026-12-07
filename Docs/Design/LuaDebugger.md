@@ -99,9 +99,12 @@ Defense in depth, in the engine: while a state is `Frozen`, `LuaContext::Protect
 values). The debugger's own evaluations open the gate for their duration.
 
 The UI's command queue is flushed at the start of the next update (`EditorUI::FlushCommands`), outside the
-ImGui frame, so a queued command that runs game scripts (Play, Step, Stop) can stop while the UI keeps
-drawing; during a stop, the flush runs the commands queued since (Continue, Step) even though the outer
-flush is suspended in the stopped command (`CommandQueue::Flush(..., nested)`).
+ImGui frame, so a queued command that runs game scripts can stop while the UI keeps drawing; during a stop,
+the flush runs the commands queued since (Continue, Step) even though the outer flush is suspended in the
+stopped command (`CommandQueue::Flush(..., nested)`). Every UI action that can run game scripts is queued:
+the toolbar's and menu's Play, Pause and Step and their shortcuts, Undo and Redo, and the quit's
+`play.stop`. A stop is refused while the UI frame is drawn and while a window event is dispatched (the
+stop loop polls the window's events, which platforms forbid from inside their callbacks).
 
 ### 3.3 Edge cases
 
@@ -115,7 +118,8 @@ flush is suspended in the stopped command (`CommandQueue::Flush(..., nested)`).
 | **Coroutine resume** | Engine coroutines resume from the scheduler in `OnUpdate`: stops on the coroutine's thread (listed as a thread of its own with its behaviour); the main thread has no frames then. |
 | **Lua called from native code** (`SendMessage`, `Plugins.Call` into a C# function that creates entities, component methods) | The native frames stay on the C stack below the stop; they are shown as `[native]` frames. While stopped, plugin hot reload cannot run (the engine layer waits), so the managed frames stay valid. |
 | **A breakpoint hit by a command's code** (`lua.exec`, a `play.wait` condition, `play.step`'s frames) | A normal stop inside the command. The command is not answered by its handler: the JSON-RPC server answers every request still executing with `DebuggerStopped` at once (`RpcServer::AnswerInFlight`), so a sequential client (MCP) can debug with further requests; the handler's own result is dropped when it finishes. `play.step`, `play.wait` and debug runs end after the frame that stopped. Batches are answered as a whole when they finish. |
-| **Window close while stopped** | The close request reaches the editor's UI in the nested frames (the unsaved-changes prompt works); once the application closes, the next round of the stop loop aborts the scripts, the frame unwinds, and the editor exits as usual. The same for `editor.quit`, a stop signal and the headless idle timeout. In the game player the window's close aborts and quits. |
+| **Window close while stopped** | The close request reaches the editor's UI in the nested frames; it queues `play.stop` (which aborts the stopped scripts), and once play has ended the quit goes on (the unsaved-changes prompt, then the editor closes): one close quits. Closing while playing queues `play.stop` the same way, so `OnDisable`/`OnDestroy` never run inside the window's close callback. `editor.quit`, a stop signal and the headless idle timeout close the application: the next round of the stop loop aborts the scripts, the frame unwinds, and the editor exits as usual. In the game player the window's close aborts and quits. |
+| **Stopped inside an atomic `editor.batch`** | `play.stop`, `play.pause` and `editor.quit` run (they are `DebuggerSafe`; the batch rule for play-state commands does not apply while game code is running): `play.stop` aborts the stopped scripts and play stops after the batch. |
 | **Audio** | The audio device's thread mixes independently of the main thread: what plays keeps playing (music, loops), nothing starves; no new sound starts while the game is frozen. The offline engine (headless) only advances with game frames, so it simply waits. |
 | **Networking** | The stop loops call `NetworkSystem::KeepAlive` (the transport answers its peers; no event reaches scripts): peers keep the connection and do not time out. Messages arriving meanwhile are handled in one burst after the stop (the session's rate limits allow a burst covering the stall). Game-time protocols (snapshots, interpolation) see a gap, as after a paused editor. |
 | **Nested stops** | Impossible: evaluations suppress stops, commands that could run scripts are refused, and `Stop` returns at once while a stop is active. |
@@ -170,6 +174,16 @@ code line, in a file that does not exist or does not compile, or with a conditio
 is **unverified** with a message (and kept: it binds when the script loads or changes). The text used is
 the one a running state loaded (`LuaContext::LoadChunk` → `OnChunkLoaded`; clients hear
 `OnBreakpointChanged`), else the asset system's (`IScriptAssetProvider`: `Assets.mpak` in exported games).
+
+**Setting a script's breakpoints again.** Clients send a script's whole list when one breakpoint changes
+(VS Code, the gutter). A breakpoint asked for again unchanged (same line, condition, hit condition and log
+message) keeps its id and hit count, so `%N` and `==N` keep counting; a changed one is a new breakpoint.
+The other clients hear of the change (`ILuaDebugListener::OnBreakpointAdded`/`OnBreakpointRemoved`; the
+client that set them is the `origin` and is not told): a debug adapter's client gets `breakpoint` events
+(`new`, `removed`, and `changed` when a binding moves), so VS Code shows breakpoints set in the editor; the
+editor's Debugger window reads the list every frame, so it shows VS Code's. A script takes at most 1000
+breakpoints (command and DAP alike); the line hook looks a line up in the file's sorted bound lines. Hit
+conditions `N`, `==N` and `%N` need N ≥ 1 (0 could never stop).
 
 Notable Lua line rules users meet: a `local function f()` header line has no code (its closure is made at
 its `end`); a method definition's line does (the assignment); every `end` has the function's implicit
@@ -286,8 +300,10 @@ Preferences > Network: **Lua Debug Adapter** (off by default) and its port (4711
 ## 8. Debug Adapter Protocol
 
 `DebugAdapter` handles one session; `DebugAdapterServer` serves it over TCP on 127.0.0.1 only, one client
-at a time, Content-Length framing (headers ≤ 8 KiB, messages ≤ 16 MiB; malformed input closes the
-connection; more than 64 MiB queued either way closes it too). Reader and writer threads move bytes; every
+at a time, Content-Length framing (headers ≤ 8 KiB, messages ≤ 16 MiB; malformed framing closes the
+connection, a message that is not a JSON object is ignored with an `output` event, and more than 64 MiB
+queued either way closes the connection). A connected client, and its traffic, keep a headless editor
+from its `--idle-timeout`. Reader and writer threads move bytes; every
 message is handled on the main thread (`Pump`, every frame and in the stop loop). `Pump` may nest (a
 request's handling stops the game, and the stop loop pumps again): connections open and close only in the
 outermost one, so the adapter handling a request outlives it. The editor ends play for `terminate` after

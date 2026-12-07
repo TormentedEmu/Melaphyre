@@ -3,6 +3,7 @@
 #include "Editor/EditorTestUtils.h"
 
 #include "Editor/EditorDebugger.h"
+#include "EditorLayer.h"
 
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/Log.h"
@@ -188,6 +189,11 @@ TEST_CASE("DebugCommands: a wait is answered at the stop, and the stopped game i
 		CHECK(set["variable"]["value"] == "41");
 		fixture.Fail("debug.setVariable", Json{ { "name", "missing" }, { "value", "1" } }, ErrorCode::LuaError);
 		fixture.Fail("debug.variables", Json{ { "reference", 9999 } }, ErrorCode::InvalidValue);
+		// Bad ids are bad arguments naming their field, not errors of the code run.
+		const CommandError badFrame = fixture.Fail("debug.evaluate", Json{ { "expression", "1" }, { "frame", 999999 } }, ErrorCode::InvalidValue);
+		CHECK(badFrame.Message.starts_with("frame:"));
+		const CommandError badReference = fixture.Fail("debug.setVariable", Json{ { "reference", 9999 }, { "name", "x" }, { "value", "1" } }, ErrorCode::InvalidValue);
+		CHECK(badReference.Message.starts_with("reference:"));
 		fixture.Fail("debug.variables", Json{ { "scope", "Nowhere" } }, ErrorCode::NotFound);
 		CHECK(fixture.Call("debug.source", Json{ { "script", "Assets/Scripts/Counter.lua" } })["running"] == true);
 
@@ -429,4 +435,54 @@ TEST_CASE("DebugCommands: the debug adapter starts and stops")
 	CHECK(fixture.GetEditor().IsPlaying());
 	debugger.PumpAdapter();
 	CHECK_FALSE(fixture.GetEditor().IsPlaying());
+}
+
+TEST_CASE("DebugCommands: play.stop works while stopped inside an atomic batch")
+{
+	EditorFixture fixture;
+	fixture.WriteAsset("Assets/Scripts/Waker.lua", "local Waker = {}\nfunction Waker:OnCreate()\n\tDebug.Log('created ' .. self.entity.name)\nend\nreturn Waker\n");
+	fixture.CreateEntity(Json{ { "name", "Late" } });
+	StopLoop loop(fixture);
+	fixture.Call("debug.setBreakpoints", Json{ { "script", "Assets/Scripts/Waker.lua" }, { "breakpoints", Json::array({ Json{ { "line", 3 } } }) } });
+	fixture.Call("play.start", Json{ { "paused", true } });
+
+	// The batch's step attaches the script in play mode, which runs OnCreate at once and stops there:
+	// play.stop (and play.pause) still run.
+	Json stopping;
+	Json pausing;
+	loop.SetHandler([&] {
+		pausing = fixture.Call("play.pause", Json{ { "paused", true } });
+		stopping = fixture.Call("play.stop");
+	});
+	const uint64_t since = Log::GetBuffer()->GetLatestSequence();
+	const CommandResult batch = fixture.Run("editor.batch", Json::parse(R"({"steps":[{"method":"lua.attach","params":{"entities":["Late"],"script":"Assets/Scripts/Waker.lua"}}]})"));
+	CHECK(loop.GetStops() == 1);
+	CHECK(pausing.contains("state"));
+	CHECK(stopping["stopping"] == true);
+	CHECK(batch.IsOk());
+	// Play stopped after the batch; the stopped OnCreate never logged.
+	CHECK_FALSE(fixture.GetEditor().IsPlaying());
+	CHECK_FALSE(LogContains(since, "created Late"));
+}
+
+TEST_CASE("DebugCommands: a debug adapter client keeps a headless editor from its idle timeout")
+{
+	// Synthetic times: no waiting.
+	const std::chrono::steady_clock::time_point start{};
+	EditorLayer::IdleState idle;
+	idle.LastRemoteActivity = start;
+	idle.LastAdapterActivity = start;
+	CHECK(EditorLayer::IsIdleFor(idle, start + std::chrono::seconds(61), 60.0));
+	CHECK_FALSE(EditorLayer::IsIdleFor(idle, start + std::chrono::seconds(59), 60.0));
+	// A connected client keeps it alive however quiet it is: a remote one or a debug adapter one.
+	idle.AdapterClient = true;
+	CHECK_FALSE(EditorLayer::IsIdleFor(idle, start + std::chrono::hours(1), 60.0));
+	idle.AdapterClient = false;
+	idle.RemoteConnections = 1;
+	CHECK_FALSE(EditorLayer::IsIdleFor(idle, start + std::chrono::hours(1), 60.0));
+	// Recent adapter traffic counts like remote traffic.
+	idle.RemoteConnections = 0;
+	idle.LastAdapterActivity = start + std::chrono::seconds(50);
+	CHECK_FALSE(EditorLayer::IsIdleFor(idle, start + std::chrono::seconds(61), 60.0));
+	CHECK(EditorLayer::IsIdleFor(idle, start + std::chrono::seconds(111), 60.0));
 }

@@ -243,12 +243,24 @@ namespace Melaphyre {
 			Shutdown(EditorExitCode::Success, true, "the parent process ended");
 			return;
 		}
-		if (m_Options.IdleTimeoutSeconds && m_Remote->IsRunning() && m_Remote->GetServer().GetConnectionCount() == 0)
+		if (m_Options.IdleTimeoutSeconds && m_Remote->IsRunning())
 		{
-			const double idle = std::chrono::duration<double>(now - m_Remote->GetServer().GetLastActivity()).count();
-			if (idle >= *m_Options.IdleTimeoutSeconds)
+			IdleState state;
+			state.RemoteConnections = m_Remote->GetServer().GetConnectionCount();
+			state.AdapterClient = m_Editor->GetDebugger().HasAdapterClient();
+			state.LastRemoteActivity = m_Remote->GetServer().GetLastActivity();
+			state.LastAdapterActivity = m_Editor->GetDebugger().GetAdapterLastActivity();
+			if (IsIdleFor(state, now, *m_Options.IdleTimeoutSeconds))
 				Shutdown(EditorExitCode::Success, true, "idle timeout");
 		}
+	}
+
+	bool EditorLayer::IsIdleFor(const IdleState& state, std::chrono::steady_clock::time_point now, double timeoutSeconds)
+	{
+		if (state.RemoteConnections > 0 || state.AdapterClient)
+			return false;
+		const std::chrono::steady_clock::time_point last = std::max(state.LastRemoteActivity, state.LastAdapterActivity);
+		return std::chrono::duration<double>(now - last).count() >= timeoutSeconds;
 	}
 
 	void EditorLayer::OnUpdate(Timestep timestep)
@@ -314,6 +326,9 @@ namespace Melaphyre {
 			return std::string("the editor is closing");
 		if (m_InUIFrame)
 			return std::string("the editor is drawing its windows");
+		// The stop loop polls the window's events, which the platform forbids from its own callbacks.
+		if (m_InEvent)
+			return std::string("the editor is handling a window event");
 		if (!m_UI && !m_Remote->IsRunning() && !m_Editor->GetDebugger().HasAdapterClient())
 			return std::string("nothing could continue the game: no window, no remote control and no debug adapter client");
 		return std::nullopt;
@@ -407,6 +422,15 @@ namespace Melaphyre {
 	{
 		if (!m_UI)
 			return;
+		// Nothing here should run game scripts (they are queued), but if anything does, it cannot stop.
+		const bool wasInEvent = m_InEvent;
+		m_InEvent = true;
+		struct Restore
+		{
+			bool& Flag;
+			bool Value;
+			~Restore() { Flag = Value; }
+		} restore{ m_InEvent, wasInEvent };
 		if (event.GetEventType() == EventType::WindowClose)
 		{
 			// The editor answers the close request (Docs/Design/Editor.md §4.2): the unsaved-changes

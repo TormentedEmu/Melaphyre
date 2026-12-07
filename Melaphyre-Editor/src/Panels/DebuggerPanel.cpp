@@ -8,6 +8,7 @@
 
 #include "Melaphyre/Asset/AssetPath.h"
 
+#include <imgui_internal.h>
 #include <imgui_stdlib.h>
 #include <spdlog/fmt/fmt.h>
 
@@ -448,7 +449,7 @@ namespace Melaphyre {
 
 				ImGui::SameLine(0.0f, 0.0f);
 				const std::string text = ExpandTabs(m_Lines[static_cast<size_t>(index)]);
-				if (ImGui::Selectable(text.empty() ? " " : text.c_str(), false, ImGuiSelectableFlags_AllowOverlap, ImVec2(0.0f, lineHeight - ImGui::GetStyle().ItemSpacing.y)))
+				if (Widgets::SelectableText("##line", text, false, 0, ImVec2(0.0f, lineHeight - ImGui::GetStyle().ItemSpacing.y)))
 					m_Model.SelectLine(line);
 				ImGui::PopID();
 			}
@@ -474,11 +475,14 @@ namespace Melaphyre {
 					current = thread.Name;
 			}
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::BeginCombo("##thread", current.c_str()))
+			if (ImGui::BeginCombo("##thread", nullptr))
 			{
 				for (const LuaThreadInfo& thread : m_Threads)
 				{
-					if (ImGui::Selectable(thread.Name.c_str(), thread.Id == m_Thread) && thread.Id != m_Thread)
+					ImGui::PushID(static_cast<int>(thread.Id));
+					const bool chosen = Widgets::SelectableText("##thread", thread.Name, thread.Id == m_Thread);
+					ImGui::PopID();
+					if (chosen && thread.Id != m_Thread)
 					{
 						m_Thread = thread.Id;
 						m_Frames.clear();
@@ -489,6 +493,12 @@ namespace Melaphyre {
 					}
 				}
 				ImGui::EndCombo();
+			}
+			// The preview is drawn as text (a name may hold "##"), after EndCombo like ImGui's own demo.
+			if (ImGui::BeginComboPreview())
+			{
+				ImGui::TextUnformatted(current.c_str());
+				ImGui::EndComboPreview();
 			}
 		}
 		if (m_Frames.empty())
@@ -503,7 +513,7 @@ namespace Melaphyre {
 			if (!frame.Entity.empty())
 				label += fmt::format("   [{}]", frame.Entity);
 			ImGui::PushStyleColor(ImGuiCol_Text, frame.Native ? Theme::TextDisabled : Theme::Text);
-			if (ImGui::Selectable(label.c_str(), frame.Id == m_Model.GetSelectedFrame()) && !frame.Native)
+			if (Widgets::SelectableText("##frame", label, frame.Id == m_Model.GetSelectedFrame()) && !frame.Native)
 			{
 				m_Model.SelectFrame(frame.Id);
 				m_Model.OpenScript(frame.Path, frame.Line);
@@ -627,7 +637,7 @@ namespace Melaphyre {
 				label += fmt::format("   log \"{}\"", breakpoint.LogMessage);
 			label += fmt::format("   ({} hit{})", breakpoint.Hits, breakpoint.Hits == 1 ? "" : "s");
 			ImGui::PushStyleColor(ImGuiCol_Text, breakpoint.Verified ? Theme::Text : Theme::TextDisabled);
-			if (ImGui::Selectable(label.c_str()))
+			if (Widgets::SelectableText("##breakpoint", label))
 				m_Model.OpenScript(breakpoint.Path, breakpoint.Line);
 			ImGui::PopStyleColor();
 			if (!breakpoint.Verified)

@@ -6,10 +6,14 @@
 #include "Editor/EditorDebugger.h"
 #include "Panels/DebuggerPanel.h"
 #include "Panels/Models/DebuggerModel.h"
+#include "UI/Widgets.h"
 
+#include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Core/LogBuffer.h"
 #include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 
 #include <imgui.h>
+#include <spdlog/fmt/fmt.h>
 
 // The Debugger window through the headless UI harness (Docs/Design/LuaDebugger.md §7.3): the stop loop
 // runs harness frames nested inside the stopped script, like the windowed editor's nested frames.
@@ -31,6 +35,24 @@ return Stepper
 	ImVec2 MidPoint(const std::pair<ImVec2, ImVec2>& rect)
 	{
 		return ImVec2((rect.first.x + rect.second.x) * 0.5f, (rect.first.y + rect.second.y) * 0.5f);
+	}
+
+	bool LoggedSince(uint64_t since, std::string_view text)
+	{
+		for (const LogEntry& entry : Log::GetBuffer()->GetEntriesAfter(since))
+		{
+			if (entry.Message.find(text) != std::string::npos)
+				return true;
+		}
+		return false;
+	}
+
+	void SetUpScript(EditorFixture& fixture, std::string_view name, std::string_view source)
+	{
+		const std::string path = fmt::format("Assets/Scripts/{}.lua", name);
+		fixture.WriteAsset(path, source);
+		fixture.CreateEntity(Json{ { "name", std::string(name) } });
+		fixture.Call("lua.attach", Json{ { "entities", Json::array({ std::string(name) }) }, { "script", path } });
 	}
 
 }
@@ -173,4 +195,137 @@ TEST_CASE("Debugger model: gutter toggles keep the other breakpoints, watches re
 	CHECK(model.ConsumeScrollRequest());
 	CHECK_FALSE(model.ConsumeScrollRequest());
 	CHECK(model.GetSelectedLine() == 12);
+}
+
+TEST_CASE("Debugger panel: the toolbar's Play, Pause and Step run between frames, where breakpoints stop")
+{
+	EditorFixture fixture;
+	SetUpScript(fixture, "Starter", "local Starter = {}\nfunction Starter:OnCreate()\n\tself.created = true\nend\nfunction Starter:OnStart()\n\tself.started = true\nend\nreturn Starter\n");
+	fixture.Call("debug.setBreakpoints", Json{ { "script", "Assets/Scripts/Starter.lua" }, { "breakpoints", Json::array({ Json{ { "line", 3 } }, Json{ { "line", 6 } } }) } });
+	EditorUiHarness harness(fixture);
+	EditorUI& ui = harness.GetUI();
+	harness.Frame(3);
+
+	std::vector<int> lines;
+	EditorDebugger::StopLoop loop;
+	// Like the editor layer: the game cannot stop while the UI frame is being drawn.
+	loop.Blocker = [&]() -> std::optional<std::string> {
+		if (harness.IsDrawing())
+			return std::string("the editor is drawing its windows");
+		return std::nullopt;
+	};
+	loop.Pump = [&] {
+		lines.push_back(LuaDebugger::Get().GetStop()->Line);
+		static_cast<void>(LuaDebugger::Get().Continue());
+	};
+	fixture.GetEditor().GetDebugger().SetStopLoop(std::move(loop));
+	auto click = [&](std::string_view id) {
+		std::optional<std::pair<ImVec2, ImVec2>> button = ui.GetToolbarButtonRect(id);
+		REQUIRE(button);
+		harness.Click(MidPoint(*button));
+		harness.Frame(1);
+	};
+
+	// Play: OnCreate runs as play starts. Then Pause, and Step runs the first frame: OnStart.
+	click("play");
+	CHECK(fixture.GetEditor().IsPlaying());
+	click("pause");
+	CHECK(fixture.GetEditor().IsPaused());
+	click("step");
+	fixture.GetEditor().GetDebugger().SetStopLoop({});
+	CHECK(lines == std::vector<int>{ 3, 6 });
+	click("play");
+	CHECK_FALSE(fixture.GetEditor().IsPlaying());
+}
+
+TEST_CASE("Debugger panel: closing the window stops play between frames, and quits in one go while stopped")
+{
+	EditorFixture fixture;
+	SetUpScript(fixture, "Closer", "local Closer = {}\nfunction Closer:OnUpdate(dt)\n\tDebug.Log('updating')\nend\nfunction Closer:OnDestroy()\n\tDebug.Log('destroyed')\nend\nreturn Closer\n");
+	fixture.Call("scene.save", Json{ { "path", "Assets/Scenes/Closer.scene" } });
+	EditorUiHarness harness(fixture);
+	EditorUI& ui = harness.GetUI();
+	harness.Frame(2);
+
+	// Playing: the close request (from the window's close callback) runs no script itself.
+	fixture.Call("play.start", Json{ { "paused", true } });
+	uint64_t since = Log::GetBuffer()->GetLatestSequence();
+	ui.RequestQuit();
+	CHECK(fixture.GetEditor().IsPlaying());
+	CHECK_FALSE(LoggedSince(since, "destroyed"));
+	harness.Frame(3);
+	CHECK_FALSE(fixture.GetEditor().IsPlaying());
+	CHECK(LoggedSince(since, "destroyed"));
+	CHECK(harness.m_CloseRequested);
+
+	// Stopped in the debugger: one close ends the stopped scripts, then play, then the editor.
+	harness.m_CloseRequested = false;
+	fixture.Call("debug.setBreakpoints", Json{ { "script", "Assets/Scripts/Closer.lua" }, { "breakpoints", Json::array({ Json{ { "line", 3 } } }) } });
+	fixture.Call("play.start", Json{ { "paused", true } });
+	since = Log::GetBuffer()->GetLatestSequence();
+	int frames = 0;
+	EditorDebugger::StopLoop loop;
+	loop.Pump = [&] {
+		if (frames++ == 0)
+			ui.RequestQuit();
+		harness.Frame(1);
+		if (frames > 60)
+		{
+			FAIL_CHECK("the close request did not end the stopped game");
+			static_cast<void>(LuaDebugger::Get().Continue());
+		}
+	};
+	fixture.GetEditor().GetDebugger().SetStopLoop(std::move(loop));
+	fixture.Call("play.step", Json{ { "frames", 1 } });
+	fixture.GetEditor().GetDebugger().SetStopLoop({});
+	CHECK_FALSE(fixture.GetEditor().IsPlaying());
+	harness.Frame(2);
+	CHECK(harness.m_CloseRequested);
+	CHECK_FALSE(LoggedSince(since, "updating"));
+	CHECK_FALSE(LoggedSince(since, "destroyed"));
+}
+
+TEST_CASE("Debugger panel: console locations open Lua in the Debugger and other files in the script editor")
+{
+	EditorFixture fixture;
+	fixture.WriteAsset("Assets/Scripts/Stepper.lua", StepperScript);
+	EditorUiHarness harness(fixture);
+	EditorUI& ui = harness.GetUI();
+	ui.GetPreferences().ScriptEditorCommand.clear();
+	harness.Frame(2);
+	DebuggerPanel* panel = ui.GetDebugger();
+	REQUIRE(panel);
+
+	ui.OpenSourceLocation("Assets/Scripts/Stepper.lua", 3);
+	harness.Frame(2);
+	CHECK(panel->GetModel().GetScript() == "Assets/Scripts/Stepper.lua");
+	// A C# error's location goes to the script editor (the file is missing, so nothing starts).
+	const auto& notifications = fixture.GetEditor().GetNotifications().GetActive();
+	const size_t before = notifications.size();
+	ui.OpenSourceLocation("Plugins/Game/Missing.cs", 12);
+	harness.Frame(1);
+	CHECK(panel->GetModel().GetScript() == "Assets/Scripts/Stepper.lua");
+	REQUIRE(notifications.size() == before + 1);
+	CHECK(notifications.back().Specification.Title == "Cannot open the script");
+}
+
+TEST_CASE("Debugger panel: rows show their text as it is, ## included")
+{
+	EditorFixture fixture;
+	EditorUiHarness harness(fixture);
+	constexpr const char* Text = "-- ## Section ### id %d";
+	float shown = 0.0f;
+	float full = 0.0f;
+	float cut = 0.0f;
+	harness.SetExtraDraw([&] {
+		ImGui::Begin("Rows");
+		Widgets::SelectableText("##row", Text);
+		shown = ImGui::GetItemRectSize().x;
+		full = ImGui::CalcTextSize(Text, nullptr, false).x;
+		cut = ImGui::CalcTextSize(Text, nullptr, true).x;
+		ImGui::End();
+	});
+	harness.Frame(2);
+	CHECK(shown == doctest::Approx(full));
+	CHECK(cut < full);
 }

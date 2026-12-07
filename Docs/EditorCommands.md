@@ -2368,7 +2368,7 @@ Result:
 }
 ```
 
-Errors: `NotAllowed`, `LuaError` (and `InvalidParams`).
+Errors: `NotAllowed`, `InvalidValue`, `LuaError` (and `InvalidParams`).
 
 Example — A local and a field of self:
 
@@ -2545,7 +2545,7 @@ Errors: `NotAllowed`, `InvalidValue` (and `InvalidParams`).
 
 **Set breakpoints.** Replaces the breakpoints of one script: lines, with optional conditions, hit conditions and logpoints.
 
-A breakpoint binds to its line or the next line with code; one that cannot bind is `verified: false` with a `message`. `condition` is a Lua expression read in the frame; `hitCondition` is N or ==N (the Nth hit), >=N, >N or %N (every Nth); `logMessage` makes a logpoint that logs (with {expression} parts) and never stops. An empty list removes the script's breakpoints. The Debugger panel and a debug adapter client share these breakpoints.
+A breakpoint binds to its line or the next line with code; one that cannot bind is `verified: false` with a `message`. `condition` is a Lua expression read in the frame; `hitCondition` is N or ==N (the Nth hit), >=N, >N or %N (every Nth; N, ==N and %N need 1 or more); `logMessage` makes a logpoint that logs (with {expression} parts) and never stops. An empty list removes the script's breakpoints; breakpoints sent again unchanged keep their ids and hit counts. The Debugger panel and a debug adapter client share these breakpoints (the client hears of changes made here).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|

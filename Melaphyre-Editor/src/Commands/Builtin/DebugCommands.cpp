@@ -259,7 +259,7 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "debug.setBreakpoints", "Set breakpoints")
 			.Summary("Replaces the breakpoints of one script: lines, with optional conditions, hit conditions and logpoints.")
-			.Description("A breakpoint binds to its line or the next line with code; one that cannot bind is `verified: false` with a `message`. `condition` is a Lua expression read in the frame; `hitCondition` is N or ==N (the Nth hit), >=N, >N or %N (every Nth); `logMessage` makes a logpoint that logs (with {expression} parts) and never stops. An empty list removes the script's breakpoints. The Debugger panel and a debug adapter client share these breakpoints.")
+			.Description("A breakpoint binds to its line or the next line with code; one that cannot bind is `verified: false` with a `message`. `condition` is a Lua expression read in the frame; `hitCondition` is N or ==N (the Nth hit), >=N, >N or %N (every Nth; N, ==N and %N need 1 or more); `logMessage` makes a logpoint that logs (with {expression} parts) and never stops. An empty list removes the script's breakpoints; breakpoints sent again unchanged keep their ids and hit counts. The Debugger panel and a debug adapter client share these breakpoints (the client hears of changes made here).")
 			.Params(Schema::Object()
 					.Required("script", Schema::String().MinLength(1).Description("A script path, e.g. Assets/Scripts/Player.lua."))
 					.Required("breakpoints", Schema::Array(Schema::Object().Required("line", Schema::Integer().Minimum(1)).Property("condition", Schema::String()).Property("hitCondition", Schema::String()).Property("logMessage", Schema::String())).MaxItems(1000)))
@@ -468,14 +468,18 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("frame", Schema::Integer().Minimum(1).Description("Default: the innermost Lua frame of the stop.")))
 			.Result(Schema::Object().Required("value", Schema::String()).Required("type", Schema::String()).Required("results", Schema::Integer()).Property("reference", Schema::Integer()))
 			.Flags(CommandFlags::DebuggerSafe)
-			.Errors({ ErrorCode::NotAllowed, ErrorCode::LuaError })
+			.Errors({ ErrorCode::NotAllowed, ErrorCode::InvalidValue, ErrorCode::LuaError })
 			.Example("A local and a field of self", Json{ { "expression", "speed * 2, self.entity.name" } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			if (!LuaDebugger::Get().IsStopped())
 				return NotStopped();
 			std::optional<uint32_t> frame;
 			if (context.Has("frame"))
+			{
 				frame = static_cast<uint32_t>(context.GetInteger("frame"));
+				if (Result<void> valid = LuaDebugger::Get().CheckFrame(*frame); valid.IsError())
+					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("frame: {}", valid.GetError())).WithData("frame", *frame);
+			}
 			Result<LuaEvaluation> evaluation = LuaDebugger::Get().Evaluate(context.GetString("expression"), frame);
 			if (evaluation.IsError())
 				return CommandError::Make(ErrorCode::LuaError, evaluation.GetError()).WithData("expression", context.GetString("expression"));
@@ -503,7 +507,11 @@ namespace Melaphyre::BuiltinCommands {
 				return NotStopped();
 			uint32_t reference = 0;
 			if (context.Has("reference"))
+			{
 				reference = static_cast<uint32_t>(context.GetInteger("reference"));
+				if (!LuaDebugger::Get().HasReference(reference))
+					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("reference: unknown variables reference {} (references are valid until the game continues)", reference)).WithData("reference", reference);
+			}
 			else
 			{
 				Expected<uint32_t> frame = ResolveFrame(context);

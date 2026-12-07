@@ -66,9 +66,11 @@ namespace Melaphyre::Tests {
 		{
 			m_UI->OnUpdate(1.0f / 60.0f);
 			ImGui::NewFrame();
+			m_Drawing = true;
 			m_UI->Draw();
 			if (m_ExtraDraw)
 				m_ExtraDraw();
+			m_Drawing = false;
 			ImGui::Render();
 			// Like the editor layer: what the panels queued runs between frames.
 			m_UI->FlushCommands();

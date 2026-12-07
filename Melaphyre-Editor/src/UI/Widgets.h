@@ -21,6 +21,9 @@ namespace Melaphyre {
 		bool SearchField(const char* id, std::string& text, const char* hint = "Search", float width = -1.0f, bool* submitted = nullptr);
 		// An icon followed by text in one line.
 		void IconText(const char* icon, std::string_view text, const ImVec4& iconColor);
+		// A selectable row showing `text` as it is: `id` ("##line") is the widget's only label, so "##", "###"
+		// or "%" in the text (source lines, script names, conditions) are shown, never read as an ID.
+		bool SelectableText(const char* id, std::string_view text, bool selected = false, ImGuiSelectableFlags flags = 0, ImVec2 size = ImVec2(0.0f, 0.0f));
 		// The panel-local toolbar strip (PanelToolbarBg) of the given height; End after the widgets.
 		void BeginPanelToolbar(const char* id, float height);
 		void EndPanelToolbar();

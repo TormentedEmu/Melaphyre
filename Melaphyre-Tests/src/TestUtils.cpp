@@ -6,6 +6,7 @@
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Core/UUID.h"
 #include "Melaphyre/Core/VirtualFileSystem.h"
+#include "Melaphyre/Renderer/ShaderCompiler.h"
 
 #include <doctest/doctest.h>
 #include <spdlog/fmt/fmt.h>
@@ -73,6 +74,14 @@ namespace Melaphyre::Tests {
 		if (std::any_of(excludes.begin(), excludes.end(), matchesSuite))
 			return false;
 		return includes.empty() || std::any_of(includes.begin(), includes.end(), matchesSuite);
+	}
+
+	bool HasShaderCompiler()
+	{
+		static const Result<std::filesystem::path> s_Compiler = ShaderCompiler::FindCompiler();
+		if (s_Compiler.IsError())
+			MESSAGE("skipped: no shader compiler (" << s_Compiler.GetError() << ")");
+		return s_Compiler.IsOk();
 	}
 
 	bool MatchesWildcard(std::string_view text, std::string_view pattern)

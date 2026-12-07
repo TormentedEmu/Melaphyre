@@ -7,6 +7,7 @@
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Asset/Importers/AssetImporter.h"
+#include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/StringUtils.h"
@@ -333,6 +334,45 @@ namespace Melaphyre::BuiltinCommands {
 				stem, name);
 		}
 
+		// A surface shader's properties and compile errors for command results; null for other assets.
+		// Loading the asset compiles it when its cache is stale.
+		Json DescribeShader(AssetHandle handle)
+		{
+			if (static_cast<uint64_t>(handle) == 0 || AssetManager::GetActive().GetAssetType(handle) != AssetType::SurfaceShader)
+				return nullptr;
+			const Ref<SurfaceShader> shader = AssetManager::GetAsset<SurfaceShader>(handle);
+			if (!shader)
+				return Json{ { "compiled", false }, { "properties", Json::array() }, { "errors", Json::array({ "the file could not be read (see log.read)" }) } };
+			return MaterialJson::DescribeShader(*shader);
+		}
+
+		// Adds "shader" to an AssetInfoForPath() result of a surface shader.
+		Json WithShaderInfo(Json info)
+		{
+			AssetHandle handle = 0;
+			if (info.contains("handle") && info["handle"].is_string())
+				handle = AssetHandle(std::stoull(info["handle"].get<std::string>()));
+			info["shader"] = DescribeShader(handle);
+			return info;
+		}
+
+		std::string SurfaceShaderTemplate(const std::string& stem, bool empty)
+		{
+			if (empty)
+				return "void Surface(SurfaceInput input, inout SurfaceOutput output)\n{\n}\n";
+			return fmt::format(
+				"// {}: a surface shader (Docs/Design/Materials.md). The engine fills `output` from the material's properties;\n"
+				"// Surface() changes what it wants. Properties appear in the Inspector of materials that use the shader.\n"
+				"#pragma property color Tint = (1, 1, 1, 1)\n"
+				"#pragma property float Glow = 0 range(0, 10)\n\n"
+				"void Surface(SurfaceInput input, inout SurfaceOutput output)\n"
+				"{{\n"
+				"\toutput.Albedo *= Tint.rgb;\n"
+				"\toutput.Emission += output.Albedo * Glow;\n"
+				"}}\n",
+				stem);
+		}
+
 		std::string WithExtension(std::string path, std::string_view extension)
 		{
 			if (AssetPath::GetExtension(path) != extension)
@@ -541,14 +581,15 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "asset.info", "Asset information")
-			.Summary("Returns an asset's path, type, size, modification time, import settings and sub-assets.")
+			.Summary("Returns an asset's path, type, size, modification time, import settings and sub-assets (and a surface shader's properties and compile errors).")
 			.Params(Schema::Object().Required("asset", Schema::Ref("AssetRef")))
 			.Result(AssetInfoWith({ { "size", Schema::Integer() },
 				{ "modified", Schema::String().Nullable() },
 				{ "state", Schema::Enum({ "Unloaded", "Importing", "Loaded", "Missing", "Failed" }) },
 				{ "importSettings", Schema::Object().AnyProperties() },
 				{ "subAssets", Schema::Array(Schema::Ref("AssetInfo")) },
-				{ "readOnly", Schema::Boolean() } }))
+				{ "readOnly", Schema::Boolean() },
+				{ "shader", Schema::Object().AnyProperties().Nullable().Description("SurfaceShader assets: compiled, properties and errors (file:line: message); null otherwise.") } }))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent)
 			.Errors({ ErrorCode::AssetNotFound })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
@@ -587,26 +628,30 @@ namespace Melaphyre::BuiltinCommands {
 			}
 			info["subAssets"] = std::move(subAssets);
 			info["readOnly"] = !record || record->Handle != *handle;
+			info["shader"] = DescribeShader(*handle);
 			return info;
 		});
 
 		CommandBuilder(registry, "asset.create", "Create an asset")
-			.Summary("Creates a folder, scene, material, Lua script or prefab, optionally with contents.")
+			.Summary("Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents.")
 			.Description(
 				"Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .prefab). "
 				"Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. "
+				"SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. "
 				"Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab.")
 			.Params(Schema::Object()
-					.Required("type", Schema::Enum({ "Folder", "Scene", "Material", "LuaScript", "Prefab" }))
+					.Required("type", Schema::Enum({ "Folder", "Scene", "Material", "LuaScript", "SurfaceShader", "Prefab" }))
 					.Required("path", Schema::Ref("ProjectPath"))
-					.Property("template", Schema::Enum({ "Basic", "Empty", "Behaviour" }))
+					.Property("template", Schema::Enum({ "Basic", "Empty", "Behaviour", "Surface" }))
 					.Property("content", Schema::String().MaxLength(8 * 1024 * 1024))
 					.Property("values", Schema::Object().AnyProperties().Description("Material properties."))
 					.Property("overwrite", Schema::Boolean().Default(false)))
-			.Result(AssetInfoWith({}))
+			.Result(AssetInfoWith({ { "shader", Schema::Object().AnyProperties().Nullable() } }))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
 			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::InvalidValue, ErrorCode::InvalidFile })
+			.Example("An unlit material", Json::parse(R"({"type":"Material","path":"Assets/Materials/Glow.mat","values":{"ShadingModel":"Unlit","BaseColor":"#40C0FF"}})"))
+			.Example("A surface shader", Json{ { "type", "SurfaceShader" }, { "path", "Assets/Shaders/Glow.hlsl" } })
 			.Example("A behaviour script", Json{ { "type", "LuaScript" }, { "path", "Assets/Scripts/Player.lua" } })
 			.Example("A red material", Json::parse(R"({"type":"Material","path":"Assets/Materials/Red.mat","values":{"BaseColor":"#FF2020","Roughness":0.4}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
@@ -621,6 +666,8 @@ namespace Melaphyre::BuiltinCommands {
 				path = WithExtension(path, ".mat");
 			else if (type == "LuaScript")
 				path = WithExtension(path, ".lua");
+			else if (type == "SurfaceShader")
+				path = WithExtension(path, ".hlsl");
 			else if (type == "Prefab")
 				path = WithExtension(path, ".prefab");
 
@@ -636,7 +683,7 @@ namespace Melaphyre::BuiltinCommands {
 			{
 				if (Result<void> created = FileSystem::CreateDirectories(file); created.IsError())
 					return CommandError::Make(ErrorCode::IoError, created.GetError());
-				return context.AssetInfoForPath(path);
+				return WithShaderInfo(context.AssetInfoForPath(path));
 			}
 
 			std::string contents;
@@ -664,6 +711,10 @@ namespace Melaphyre::BuiltinCommands {
 				else
 					contents = context.GetString("template") == "Empty" ? std::string("return {}\n") : BehaviourTemplate(stem);
 			}
+			else if (type == "SurfaceShader")
+			{
+				contents = params.contains("content") ? context.GetString("content") : SurfaceShaderTemplate(stem, context.GetString("template") == "Empty");
+			}
 			else if (type == "Prefab")
 			{
 				if (params.contains("content"))
@@ -682,7 +733,7 @@ namespace Melaphyre::BuiltinCommands {
 			}
 			if (std::optional<CommandError> written = WriteProjectFile(context, path, contents))
 				return *written;
-			return context.AssetInfoForPath(path);
+			return WithShaderInfo(context.AssetInfoForPath(path));
 		});
 
 		CommandBuilder(registry, "asset.write", "Write a file")
@@ -693,7 +744,7 @@ namespace Melaphyre::BuiltinCommands {
 					.Required("content", Schema::String().MaxLength(48 * 1024 * 1024))
 					.Property("encoding", Schema::Enum({ "utf8", "base64" }).Default("utf8"))
 					.Property("overwrite", Schema::Boolean().Default(true)))
-			.Result(AssetInfoWith({ { "bytes", Schema::Integer() } }))
+			.Result(AssetInfoWith({ { "bytes", Schema::Integer() }, { "shader", Schema::Object().AnyProperties().Nullable().Description("Surface shaders (.hlsl): compiled, properties and errors after the write.") } }))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
 			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::ProtectedPath, ErrorCode::InvalidValue, ErrorCode::ReadOnly, ErrorCode::IoError, ErrorCode::ImportFailed })
@@ -720,7 +771,7 @@ namespace Melaphyre::BuiltinCommands {
 			context.TouchFile(*path);
 			if (std::optional<CommandError> written = WriteProjectFile(context, *path, bytes))
 				return *written;
-			Json info = context.AssetInfoForPath(*path);
+			Json info = WithShaderInfo(context.AssetInfoForPath(*path));
 			info["bytes"] = bytes.size();
 			return context.Finish(std::move(info));
 		});

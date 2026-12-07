@@ -6,7 +6,8 @@
 // this file, so every declared resource exists in the pipeline's binding layouts:
 //   MP_BIND_FRAME     space 0: FrameConstants, BRDF LUT, the four shared samplers
 //   MP_BIND_LIGHTING  space 1: lights, shadow maps, environment, ambient occlusion
-//   MP_BIND_MATERIAL  space 2: MaterialConstants and the five material textures
+//   MP_BIND_MATERIAL  space 2: MaterialConstants and the five material textures (a surface shader's
+//                     generated code declares its parameters at b1 and its textures at t5-t8)
 // ViewConstants (space 1, b0) and the DrawConstants push constants are always declared.
 
 #include "ShaderInterop/FrameConstants.h"

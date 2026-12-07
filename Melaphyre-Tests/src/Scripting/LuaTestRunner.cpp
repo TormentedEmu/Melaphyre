@@ -6,6 +6,7 @@
 #include "Melaphyre/Asset/AnimatorController.h"
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/SceneAsset.h"
+#include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Audio/AudioClip.h"
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/FileSystem.h"
@@ -268,6 +269,19 @@ namespace Melaphyre::Tests {
 			return 1;
 		}
 
+		// Test.MakeSurfaceShader(source): a surface shader (a memory asset) with the source's declarations and
+		// no compiled programs: enough for parameters, without the shader compiler.
+		int MakeSurfaceShader(lua_State* L)
+		{
+			const SurfaceShaderSource source = SurfaceShaderSource::Parse(luaL_checkstring(L, 1));
+			if (!source.Errors.empty())
+				return luaL_error(L, "MakeSurfaceShader: %s", source.Errors[0].Format("source").c_str());
+			const AssetHandle handle = AssetManager::AddMemoryAsset(CreateRef<SurfaceShader>("Assets/Test.hlsl", source.Properties, std::vector<SurfaceShaderDiagnostic>()));
+			Driver(L).MemoryAssets.push_back(handle);
+			sol::stack::push(L, ScriptAsset{ handle, AssetType::SurfaceShader });
+			return 1;
+		}
+
 		// Test.MakeAnimatorController(): a controller (memory assets) for a rig Rig/Root/Tip below the
 		// Animator, Tip at (0, 1, 0). States: "Bend" (default; Tip turns 0 -> 90 degrees about Z in 1 s, Root
 		// moves to (0, 0, 2): Root is the root-motion node) and "Raise" (Tip moves (0, 1, 0) -> (0, 3, 0) in
@@ -480,6 +494,7 @@ namespace Melaphyre::Tests {
 				{ "InstanceCount", &InstanceCount },
 				{ "MakePrefab", &MakePrefab },
 				{ "MakeAudioClip", &MakeAudioClip },
+				{ "MakeSurfaceShader", &MakeSurfaceShader },
 				{ "MakeAnimatorController", &MakeAnimatorController },
 				{ "MakeScene", &MakeScene },
 				{ "SetScreenSize", &SetScreenSize },

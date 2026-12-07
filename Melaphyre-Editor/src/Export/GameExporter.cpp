@@ -15,6 +15,7 @@
 #include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Plugins/PluginBuilder.h"
 #include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -192,12 +193,13 @@ namespace Melaphyre {
 					std::string_view Name;
 					Result<void> (ExportJob::*Function)();
 				};
-				constexpr std::array<Step, 7> steps = { {
+				constexpr std::array<Step, 8> steps = { {
 					{ "validate", &ExportJob::Validate },
 					{ "prepare", &ExportJob::PrepareOutput },
 					{ "runtime", &ExportJob::CopyRuntime },
 					{ "resources", &ExportJob::CopyResources },
 					{ "project", &ExportJob::CopyProject },
+					{ "shaders", &ExportJob::CompileShaders },
 					{ "assets", &ExportJob::WriteArchive },
 					{ "plugins", &ExportJob::BuildPlugins },
 				} };
@@ -483,8 +485,8 @@ namespace Melaphyre {
 			}
 
 			// Game/Assets.mpak (Docs/Design/AssetPipeline.md §5.1): the registry, the cooked artifact of every
-			// asset that has one, and every file under Assets/ except .meta files and the sources of files
-			// whose assets are all cooked.
+			// asset that has one, the compiled surface shaders, and every file under Assets/ except .meta files
+			// and the sources of files whose assets are all cooked.
 			Result<void> WriteArchive()
 			{
 				const std::filesystem::path assetDirectory = m_Project.GetAssetDirectory();
@@ -531,6 +533,18 @@ namespace Melaphyre {
 						cookedFiles.insert(record->Path);
 				}
 
+				// Compiled surface shaders, where the game's importer looks for them: <game>/Library/ShaderCache.
+				for (const auto& [handle, path] : m_Shaders)
+				{
+					const std::filesystem::path cached = SurfaceShaderImporter::GetCachePath(m_Project.GetProjectDirectory(), handle);
+					Result<ScopedBuffer> bytes = FileSystem::ReadBinary(cached);
+					if (bytes.IsError())
+						return Fail(ExportErrorKind::IoError, bytes.GetError(), cached);
+					const std::string entry = AssetPath::ToGenericUTF8(SurfaceShaderImporter::GetCachePath(m_Game, handle).lexically_relative(m_Game));
+					if (Result<void> added = writer.Add(entry, bytes->GetSpan(), true); added.IsError())
+						return Fail(ExportErrorKind::IoError, added.GetError(), cached);
+				}
+
 				// The files of Assets/ (a game may read any of them by path), without .meta files.
 				const std::string prefix = AssetPath::ToGenericUTF8(m_Project.GetSettings().AssetDirectory) + "/";
 				std::error_code error;
@@ -558,6 +572,47 @@ namespace Melaphyre {
 					return Fail(ExportErrorKind::IoError, finished.GetError(), file);
 				m_Report.ArchiveBytes = writer.GetStoredBytes();
 				MP_INFO("Export: {} ({} files, {} cooked assets, {} bytes from {})", FileSystem::ToUTF8(file), m_Report.ArchivedFiles, m_Report.CookedAssets, writer.GetStoredBytes(), writer.GetOriginalBytes());
+				return {};
+			}
+
+			void CollectShaders(const AssetRegistry& registry)
+			{
+				m_Shaders.clear();
+				for (const AssetRecord* record : registry.GetRecords())
+				{
+					if (record->Type == AssetType::SurfaceShader)
+						m_Shaders.emplace_back(record->Handle, record->Path);
+				}
+			}
+
+			// Surface shaders (Docs/Design/Materials.md §8): compiled now when their cache is stale, and their
+			// compiled programs packed into the archive (WriteArchive), so the game never needs a compiler. A
+			// shader with errors fails the export with its first errors.
+			Result<void> CompileShaders()
+			{
+				CollectShaders(GetAssets()->GetRegistry());
+				const SurfaceShaderImporter importer;
+				for (const auto& [handle, path] : m_Shaders)
+				{
+					if (Result<void> cancelled = CheckCancelled(); cancelled.IsError())
+						return cancelled;
+					ImportContext context;
+					context.SourcePath = m_Project.GetProjectDirectory() / FileSystem::FromUTF8(path);
+					context.AssetPath = path;
+					context.ProjectDirectory = m_Project.GetProjectDirectory();
+					context.Handle = handle;
+					Result<Ref<Asset>> imported = importer.RunImport(context);
+					if (imported.IsError())
+						return Fail(ExportErrorKind::BuildFailed, fmt::format("the surface shader '{}' could not be read: {}", path, imported.GetError()), context.SourcePath);
+					const Ref<SurfaceShader> shader = std::static_pointer_cast<SurfaceShader>(*imported);
+					if (!shader->IsCompiled())
+					{
+						std::vector<std::string> errors = shader->FormatErrors();
+						if (errors.size() > 3)
+							errors.resize(3);
+						return Fail(ExportErrorKind::BuildFailed, fmt::format("the surface shader '{}' does not compile: {}", path, fmt::join(errors, "; ")), context.SourcePath);
+					}
+				}
 				return {};
 			}
 
@@ -695,6 +750,7 @@ namespace Melaphyre {
 			std::filesystem::path m_Runtime;
 			std::filesystem::path m_Game;
 			std::vector<PluginProject> m_Plugins;
+			std::vector<std::pair<AssetHandle, std::string>> m_Shaders; // surface shaders: handle, project path
 			ExportReport m_Report;
 		};
 

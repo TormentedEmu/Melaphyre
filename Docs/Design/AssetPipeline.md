@@ -45,6 +45,7 @@ is the slowest import the engine has) and **EnvironmentMap**. Not cached, with r
 | Scene, Prefab, LuaScript, `.mat`, `.controller` | Text that parses in microseconds; they also resolve text references through the live registry, which is not a key input. |
 | AudioClip | Decoding is the import; decoded PCM is ten times the source, and streamed clips read the source anyway. |
 | PluginAssembly | A path, not data. |
+| SurfaceShader | Its own cache (`Library/ShaderCache`, `Docs/Design/Materials.md` §4) keys on the engine's shader sources, dxc's arguments and the code, which this key does not name; compiling runs dxc (a process), so it stays off the import workers too. |
 
 Imports that report an error (a part failed) are not cached: the failure may be transient (a file
 locked by another program). Neither are imports that read one file twice with different contents, or
@@ -257,9 +258,9 @@ weights for sRGB colour, equal weights otherwise) and rgbcx's BC4/BC5 endpoint s
 A texture's blocks are encoded on the thread that imports it (an import worker in the editor); the
 encoder checks the job's cancellation flag between block rows.
 
-The normal-map change is in `ForwardPBR.hlsl`: the shader takes X and Y from the map and rebuilds
-`Z = sqrt(1 - X² - Y²)`, so BC5 maps (which sample B as 0) and RGB maps shade alike; for unit-length RGB
-maps the result is the same as before. glTF and FBX normal maps get `Usage: Normal` (and BC5) when the
+The normal-map change is `UnpackNormalMap` in `Include/Surface.hlsli` (every surface, engine and user,
+goes through it): it takes X and Y from the map and rebuilds `Z = sqrt(1 - X² - Y²)`, so BC5 maps (which
+sample B as 0) and RGB maps shade alike; for unit-length RGB maps the result is the same as before. glTF and FBX normal maps get `Usage: Normal` (and BC5) when the
 texture is used as a normal map and in no other linear slot.
 
 ### 4.3 Mips
@@ -291,12 +292,15 @@ limit are skipped instead of downsampled. Tests force the CPU branch with
 ```text
 <Out>/<Game>[.exe], shared libraries, Resources/, DotNet/   (unchanged)
 <Out>/Game/<Game>.mproj                                     project file (read before assets)
-<Out>/Game/Assets.mpak                                      every asset, the registry, cooked artifacts
+<Out>/Game/Assets.mpak                                      every asset, the registry, cooked artifacts,
+                                                            compiled surface shaders (Library/ShaderCache)
 <Out>/Game/Library/Plugins/<Name>/...                       C# plugins (the .NET loader needs files)
 ```
 
 `Assets.mpak` holds `AssetRegistry.yaml`, every file of `Assets/` that a game may read (without
-`.meta` files), and `Cooked/<handle>.mpa` artifacts. Sources whose every asset is cooked (textures,
+`.meta` files), `Cooked/<handle>.mpa` artifacts and `Library/ShaderCache/<handle>.mpshader` (compiled
+surface shaders, `Docs/Design/Materials.md` §8; the archive is mounted at the game folder, so that path
+is where the importer looks). Sources whose every asset is cooked (textures,
 models, fonts, environment maps) are left out; scenes, scripts, materials, audio and unknown files
 are kept.
 

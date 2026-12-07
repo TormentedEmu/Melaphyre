@@ -73,6 +73,12 @@ if (handle)
    and licenses to its `README.md`), malformed input returns errors, `Tests::DirectImport` runs an
    importer without a manager.
 
+- Importers that need a tool (surface shaders need dxc) cache their output under the project's
+  `Library/` and check `ImportContext::AllowCompilation`: it is false in exported games, which read only
+  the cache the export copied (`SurfaceShaderImporter`, the `materials` skill). A problem in the content
+  (a compile error) is a diagnostic of an imported asset plus `context.Fail` messages, not a failed import;
+  fail only when the file cannot be read.
+
 ## Import cache (`Library/ImportCache`)
 
 Design: `Docs/Design/AssetPipeline.md` §2. Code: `Asset/Cache/` (`ImportPipeline`, `ImportArtifactCache`,

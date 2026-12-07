@@ -7,13 +7,19 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <cctype>
+
 namespace Melaphyre {
 
 	namespace {
 
 		const std::vector<std::string> s_AlphaModeNames = { "Opaque", "Mask", "Blend" };
+		const std::vector<std::string> s_ShadingModelNames = { "Lit", "Unlit" };
 
 		constexpr std::string_view s_Keys[] = {
+			"ShadingModel",
+			"VertexColor",
+			"Shader",
 			"BaseColor",
 			"BaseColorMap",
 			"BaseColorMapUVSet",
@@ -37,7 +43,71 @@ namespace Melaphyre {
 			"Tiling",
 			"Offset",
 			"UVRotation",
+			"Parameters",
 		};
+
+		bool IsParameterName(std::string_view name)
+		{
+			if (name.empty() || name.size() > 64 || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_'))
+				return false;
+			return std::all_of(name.begin(), name.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+		}
+
+		// The stored shape of a parameter value read without a schema: numbers become Float, lists of two
+		// to four numbers a vector, references an Asset. Null for anything else.
+		std::optional<Value> NormalizeParameterValue(const Value& value)
+		{
+			switch (value.GetType())
+			{
+				case ValueType::Int:
+				case ValueType::Float:
+				{
+					const double number = *value.ToFloat();
+					return std::isfinite(number) ? std::optional<Value>(Value::Float(number)) : std::nullopt;
+				}
+				case ValueType::Vec2:
+				case ValueType::Vec3:
+				case ValueType::Vec4:
+				case ValueType::Color3:
+				case ValueType::Color4: return value;
+				// Parameter assets are textures (the only asset property type).
+				case ValueType::Asset: return Value::Asset(value.GetAsset().Handle, AssetType::Texture2D);
+				case ValueType::Array:
+				{
+					const size_t count = value.GetArray().size();
+					if (count == 2)
+						return value.ToVec2().IsOk() ? std::optional<Value>(Value::Vec2(*value.ToVec2())) : std::nullopt;
+					if (count == 3)
+						return value.ToVec3().IsOk() ? std::optional<Value>(Value::Vec3(*value.ToVec3())) : std::nullopt;
+					if (count == 4)
+						return value.ToVec4().IsOk() ? std::optional<Value>(Value::Vec4(*value.ToVec4())) : std::nullopt;
+					return std::nullopt;
+				}
+				default: return std::nullopt;
+			}
+		}
+
+		bool IsFiniteParameter(const Value& value)
+		{
+			switch (value.GetType())
+			{
+				case ValueType::Float: return std::isfinite(value.GetFloat());
+				case ValueType::Vec2: return std::isfinite(value.GetVec2().x) && std::isfinite(value.GetVec2().y);
+				case ValueType::Vec3:
+				case ValueType::Color3:
+				{
+					const glm::vec3 v = value.GetVec3();
+					return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+				}
+				case ValueType::Vec4:
+				case ValueType::Color4:
+				{
+					const glm::vec4 v = value.GetVec4();
+					return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w);
+				}
+				default: return true;
+			}
+		}
 
 		// Reads the fields of the "Material" map: missing keys keep their defaults, invalid values are
 		// warnings and keep the default, out-of-range values are clamped with a warning.
@@ -90,6 +160,87 @@ namespace Melaphyre {
 				return value ? value->GetAsset().Handle : AssetHandle(0);
 			}
 
+			AssetHandle ReadShader(std::string_view key)
+			{
+				std::optional<Value> value = Read(key, ValueType::Asset, AssetType::SurfaceShader);
+				return value ? value->GetAsset().Handle : AssetHandle(0);
+			}
+
+			MaterialShadingModel ReadShadingModel(std::string_view key)
+			{
+				std::optional<Value> value = Read(key, ValueType::Enum, AssetType::None, &s_ShadingModelNames);
+				if (!value)
+					return MaterialShadingModel::Lit;
+				if (value->GetEnum() < 0 || value->GetEnum() >= static_cast<int64_t>(s_ShadingModelNames.size()))
+				{
+					Warn("{}: {} is not a shading model; Lit was used", key, value->GetEnum());
+					return MaterialShadingModel::Lit;
+				}
+				return static_cast<MaterialShadingModel>(value->GetEnum());
+			}
+
+			// Parameters: a map of names to numbers, number lists or texture references. Bad entries are
+			// warnings and skipped; the map is read in file order and stored sorted.
+			std::vector<MaterialParameter> ReadParameters(std::string_view key)
+			{
+				const YAML::Node node = m_Map[std::string(key)];
+				std::vector<MaterialParameter> parameters;
+				if (!node || node.IsNull())
+					return parameters;
+				if (!node.IsMap())
+				{
+					Warn("{}: expected a map of parameter values; it was ignored", key);
+					return parameters;
+				}
+				MaterialProperties sorted;
+				for (const auto& entry : node)
+				{
+					const std::string name = entry.first.IsScalar() ? entry.first.Scalar() : std::string();
+					if (!IsParameterName(name))
+					{
+						Warn("{}: '{}' is not a parameter name (letters, digits and _, at most 64); it was ignored", key, name);
+						continue;
+					}
+					if (sorted.FindParameter(name))
+					{
+						Warn("{}.{}: the parameter appears twice; the first value was kept", key, name);
+						continue;
+					}
+					if (sorted.Parameters.size() >= MaxMaterialParameters)
+					{
+						Warn("{}: more than {} parameters; '{}' and the rest were ignored", key, MaxMaterialParameters, name);
+						break;
+					}
+					if (entry.second.IsNull())
+						continue;
+
+					ValueReadContext context;
+					context.Resolver = m_Resolver;
+					context.Warnings = m_Warnings;
+					context.AssetFilter = AssetType::Texture2D;
+					Result<Value> read = ReadValue(entry.second, context);
+					// A string is a text reference to a texture.
+					if (read.IsOk() && read->GetType() == ValueType::String)
+					{
+						context.ExpectedType = ValueType::Asset;
+						read = ReadValue(entry.second, context);
+					}
+					if (read.IsError())
+					{
+						Warn("{}.{}: {}; it was ignored", key, name, read.GetError());
+						continue;
+					}
+					std::optional<Value> value = NormalizeParameterValue(*read);
+					if (!value || !IsFiniteParameter(*value))
+					{
+						Warn("{}.{}: expected a number, a list of 2 to 4 numbers or a texture; it was ignored", key, name);
+						continue;
+					}
+					sorted.SetParameter(name, std::move(*value));
+				}
+				return std::move(sorted.Parameters);
+			}
+
 			uint32_t ReadUVSet(std::string_view key)
 			{
 				std::optional<Value> value = Read(key, ValueType::Int);
@@ -122,7 +273,7 @@ namespace Melaphyre {
 				return static_cast<MaterialAlphaMode>(value->GetEnum());
 			}
 		private:
-			std::optional<Value> Read(std::string_view key, ValueType type)
+			std::optional<Value> Read(std::string_view key, ValueType type, AssetType assetFilter = AssetType::Texture2D, const std::vector<std::string>* enumNames = &s_AlphaModeNames)
 			{
 				const YAML::Node node = m_Map[std::string(key)];
 				if (!node || node.IsNull())
@@ -130,8 +281,8 @@ namespace Melaphyre {
 
 				ValueReadContext context;
 				context.ExpectedType = type;
-				context.AssetFilter = AssetType::Texture2D;
-				context.EnumNames = &s_AlphaModeNames;
+				context.AssetFilter = assetFilter;
+				context.EnumNames = enumNames;
 				context.Resolver = m_Resolver;
 				context.Warnings = m_Warnings;
 				Result<Value> value = ReadValue(node, context);
@@ -193,18 +344,52 @@ namespace Melaphyre {
 			if (static_cast<uint64_t>(handle) != 0)
 				handles.push_back(handle);
 		}
+		for (const MaterialParameter& parameter : Parameters)
+		{
+			if (parameter.Data.GetType() == ValueType::Asset && static_cast<uint64_t>(parameter.Data.GetAsset().Handle) != 0)
+				handles.push_back(parameter.Data.GetAsset().Handle);
+		}
 		return handles;
+	}
+
+	const Value* MaterialProperties::FindParameter(std::string_view name) const
+	{
+		const auto found = std::lower_bound(Parameters.begin(), Parameters.end(), name, [](const MaterialParameter& parameter, std::string_view key) { return parameter.Name < key; });
+		return found != Parameters.end() && found->Name == name ? &found->Data : nullptr;
+	}
+
+	void MaterialProperties::SetParameter(std::string_view name, Value value)
+	{
+		const auto found = std::lower_bound(Parameters.begin(), Parameters.end(), name, [](const MaterialParameter& parameter, std::string_view key) { return parameter.Name < key; });
+		if (found != Parameters.end() && found->Name == name)
+			found->Data = std::move(value);
+		else
+			Parameters.insert(found, MaterialParameter{ std::string(name), std::move(value) });
+	}
+
+	bool MaterialProperties::RemoveParameter(std::string_view name)
+	{
+		const auto found = std::lower_bound(Parameters.begin(), Parameters.end(), name, [](const MaterialParameter& parameter, std::string_view key) { return parameter.Name < key; });
+		if (found == Parameters.end() || found->Name != name)
+			return false;
+		Parameters.erase(found);
+		return true;
 	}
 
 	std::string MaterialSerializer::Serialize(const MaterialProperties& properties)
 	{
 		ValueWriteContext alphaMode;
 		alphaMode.EnumNames = &s_AlphaModeNames;
+		ValueWriteContext shadingModel;
+		shadingModel.EnumNames = &s_ShadingModelNames;
 
 		YAML::Emitter out;
 		out << YAML::BeginMap;
 		out << YAML::Key << "FileVersion" << YAML::Value << CurrentFileVersion;
 		out << YAML::Key << "Material" << YAML::Value << YAML::BeginMap;
+		WriteField(out, "ShadingModel", Value::Enum(static_cast<int64_t>(properties.ShadingModel)), shadingModel);
+		WriteField(out, "VertexColor", Value::Bool(properties.VertexColor));
+		WriteField(out, "Shader", Value::Asset(properties.Shader));
 		WriteField(out, "BaseColor", Value::Color4(properties.BaseColor));
 		WriteField(out, "BaseColorMap", Value::Asset(properties.BaseColorMap));
 		WriteField(out, "BaseColorMapUVSet", Value::Int(properties.BaseColorMapUVSet));
@@ -228,6 +413,17 @@ namespace Melaphyre {
 		WriteField(out, "Tiling", Value::Vec2(properties.Tiling));
 		WriteField(out, "Offset", Value::Vec2(properties.Offset));
 		WriteField(out, "UVRotation", Value::Float(properties.UVRotation));
+		out << YAML::Key << "Parameters" << YAML::Value << YAML::BeginMap;
+		ValueWriteContext untyped;
+		untyped.Untyped = true;
+		for (const MaterialParameter& parameter : properties.Parameters)
+		{
+			// Memory handles never reach files.
+			if (parameter.Data.GetType() == ValueType::Asset && !IsPersistentAssetHandle(parameter.Data.GetAsset().Handle) && !IsBuiltinAssetHandle(parameter.Data.GetAsset().Handle))
+				continue;
+			WriteField(out, parameter.Name, parameter.Data, untyped);
+		}
+		out << YAML::EndMap;
 		out << YAML::EndMap;
 		out << YAML::EndMap;
 
@@ -279,6 +475,9 @@ namespace Melaphyre {
 			MaterialReader reader(map, resolver, warnings);
 			const MaterialProperties defaults;
 			MaterialProperties properties;
+			properties.ShadingModel = reader.ReadShadingModel("ShadingModel");
+			properties.VertexColor = reader.ReadBool("VertexColor", defaults.VertexColor);
+			properties.Shader = reader.ReadShader("Shader");
 			properties.BaseColor = reader.ReadColor4("BaseColor", defaults.BaseColor);
 			properties.BaseColorMap = reader.ReadTexture("BaseColorMap");
 			properties.BaseColorMapUVSet = reader.ReadUVSet("BaseColorMapUVSet");
@@ -302,6 +501,7 @@ namespace Melaphyre {
 			properties.Tiling = reader.ReadVec2("Tiling", defaults.Tiling);
 			properties.Offset = reader.ReadVec2("Offset", defaults.Offset);
 			properties.UVRotation = reader.ReadFloat("UVRotation", defaults.UVRotation, -36000.0f, 36000.0f);
+			properties.Parameters = reader.ReadParameters("Parameters");
 			return properties;
 		}
 		catch (const YAML::Exception& exception)

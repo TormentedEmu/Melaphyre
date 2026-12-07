@@ -1,0 +1,7 @@
+FileVersion: 2
+Material:
+  Shader: Assets/Shaders/Pulse.hlsl
+  BaseColor: [0.1, 0.1, 0.1, 1]
+  Parameters:
+    GlowColor: [1, 0.5, 0, 1]
+    Speed: 4.0

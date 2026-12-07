@@ -52,6 +52,7 @@ namespace Melaphyre {
 				case AssetType::AnimationClip: return Icons::AnimationClip;
 				case AssetType::AnimatorController: return Icons::AnimatorController;
 				case AssetType::Sprite: return Icons::Sprite;
+				case AssetType::SurfaceShader: return Icons::SurfaceShader;
 				case AssetType::None: return Icons::File;
 			}
 			return Icons::File;
@@ -66,7 +67,8 @@ namespace Melaphyre {
 				case AssetType::Scene: return Theme::Hex(0x9AC7F0);
 				case AssetType::Prefab: return Theme::PrefabText;
 				case AssetType::Material: return Theme::Hex(0xD58CE0);
-				case AssetType::LuaScript: return Theme::Hex(0x8FD18A);
+				case AssetType::LuaScript:
+				case AssetType::SurfaceShader: return Theme::Hex(0x8FD18A);
 				case AssetType::Texture2D:
 				case AssetType::Sprite:
 				case AssetType::EnvironmentMap: return Theme::Hex(0xE09E6B);
@@ -709,24 +711,30 @@ namespace Melaphyre {
 	{
 		struct Kind
 		{
-			std::string_view Type;
+			std::string_view Name;     // the menu's name for it
+			std::string_view Type;     // asset.create's type
 			std::string_view Stem;
 			std::string_view Extension;
 			std::string_view Template;
+			std::string_view ShadingModel; // materials only
 		};
 		static constexpr Kind Kinds[] = {
-			{ "Folder", "New Folder", "", "" },
-			{ "Scene", "New Scene", ".scene", "Basic" },
-			{ "Material", "New Material", ".mat", "" },
-			{ "LuaScript", "NewBehaviour", ".lua", "Behaviour" },
+			{ "Folder", "Folder", "New Folder", "", "", "" },
+			{ "Scene", "Scene", "New Scene", ".scene", "Basic", "" },
+			{ "Material", "Material", "New Material", ".mat", "", "" },
+			{ "UnlitMaterial", "Material", "New Unlit Material", ".mat", "", "Unlit" },
+			{ "SurfaceShader", "SurfaceShader", "NewSurfaceShader", ".hlsl", "Surface", "" },
+			{ "LuaScript", "LuaScript", "NewBehaviour", ".lua", "Behaviour", "" },
 		};
-		const Kind* kind = std::find_if(std::begin(Kinds), std::end(Kinds), [type](const Kind& candidate) { return candidate.Type == type; });
+		const Kind* kind = std::find_if(std::begin(Kinds), std::end(Kinds), [type](const Kind& candidate) { return candidate.Name == type; });
 		if (kind == std::end(Kinds))
 			return;
 		const std::string path = ProjectBrowserModel::MakeUniquePath(GetUI().GetEditor().GetProjectDirectory(), GetTargetFolder(), kind->Stem, kind->Extension);
 		Json params = Json{ { "type", std::string(kind->Type) }, { "path", path } };
 		if (!kind->Template.empty())
 			params["template"] = std::string(kind->Template);
+		if (!kind->ShadingModel.empty())
+			params["values"] = Json{ { "ShadingModel", std::string(kind->ShadingModel) } };
 		m_RenameAfterCreate = path;
 		GetUI().Enqueue("asset.create", std::move(params));
 	}
@@ -742,6 +750,10 @@ namespace Melaphyre {
 				CreateAsset("Scene");
 			if (ImGui::MenuItem(fmt::format("{}  Material", Icons::Material).c_str()))
 				CreateAsset("Material");
+			if (ImGui::MenuItem(fmt::format("{}  Unlit Material", Icons::Material).c_str()))
+				CreateAsset("UnlitMaterial");
+			if (ImGui::MenuItem(fmt::format("{}  Surface Shader", Icons::SurfaceShader).c_str()))
+				CreateAsset("SurfaceShader");
 			if (ImGui::MenuItem(fmt::format("{}  Lua Script", Icons::LuaScript).c_str()))
 				CreateAsset("LuaScript");
 			ImGui::EndMenu();

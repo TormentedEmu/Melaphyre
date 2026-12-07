@@ -26,6 +26,7 @@ namespace FeatureTestPlugin
 			ScriptBridge.Register("FeatureTest.Push", "Changes a rigidbody's velocity through its AddForce method.", Push);
 			ScriptBridge.Register("FeatureTest.Raycast", "Casts a ray and returns what it hit.", Raycast);
 			ScriptBridge.Register("FeatureTest.Find", "Finds an entity by name.", Find);
+			ScriptBridge.Register("FeatureTest.Glow", "Sets a renderer's surface shader parameter and reads it back.", Glow);
 			Log.Info("FeatureTest plugin loaded");
 		}
 
@@ -86,6 +87,17 @@ namespace FeatureTestPlugin
 			if (!Physics.Raycast(origin, direction, (float)arguments[2].GetDouble(), out RaycastHit hit))
 				return null;
 			return new { Entity = hit.Entity, hit.Distance };
+		}
+
+		// MeshRenderer's surface shader parameters through reflection (Docs/Design/Materials.md §7).
+		private static object? Glow(JsonElement[] arguments)
+		{
+			Entity entity = new(ulong.Parse(arguments[0].GetString() ?? "0"));
+			ComponentProxy? renderer = entity.GetComponent("MeshRenderer");
+			if (renderer == null)
+				return null;
+			renderer.Invoke("SetMaterialParameter", "Speed", arguments[1].GetDouble());
+			return renderer.Invoke<float>("GetMaterialFloat", "Speed");
 		}
 
 		private static object? Find(JsonElement[] arguments)

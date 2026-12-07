@@ -73,6 +73,30 @@ TEST_SUITE("Platform")
 		CHECK(result->StdErr.size() == 300000);
 	}
 
+	TEST_CASE("Process: output beyond MaxOutputBytes is read and dropped, memory beyond MaxMemoryBytes fails")
+	{
+		const std::filesystem::path self = Tests::GetExecutablePath();
+		ProcessRunOptions options;
+		options.Timeout = std::chrono::seconds(60);
+		options.MaxOutputBytes = 1000;
+		Result<ProcessResult> result = Process::Run(self, { std::string(Tests::ChildProcessFlag), "big", "300000" }, options);
+		REQUIRE(result.IsOk());
+		CHECK(result->ExitCode == 0); // the child was never blocked by a full pipe
+		CHECK(result->StdOut == std::string(1000, 'o'));
+		CHECK(result->StdErr == std::string(1000, 'e'));
+
+		options.MaxOutputBytes = 0;
+		options.MaxMemoryBytes = 256ull * 1024 * 1024;
+		Result<ProcessResult> small = Process::Run(self, { std::string(Tests::ChildProcessFlag), "alloc", "16" }, options);
+		REQUIRE(small.IsOk());
+		CHECK(small->ExitCode == 0);
+#if defined(MP_PLATFORM_WINDOWS)
+		Result<ProcessResult> large = Process::Run(self, { std::string(Tests::ChildProcessFlag), "alloc", "1024" }, options);
+		REQUIRE(large.IsOk());
+		CHECK(large->ExitCode != 0);
+#endif
+	}
+
 	TEST_CASE("Process: a timeout terminates the process")
 	{
 		const std::filesystem::path self = Tests::GetExecutablePath();

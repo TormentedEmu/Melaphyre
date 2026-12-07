@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace Melaphyre {
@@ -55,6 +56,8 @@ namespace Melaphyre {
 		static Result<std::string> ReadText(const std::filesystem::path& path);
 		// A regular file on disk or an entry of a mounted archive.
 		static bool Exists(const std::filesystem::path& path);
+		// The size of a file (an entry's uncompressed size), without reading it; nullopt when it does not exist.
+		static std::optional<uint64_t> GetFileSize(const std::filesystem::path& path);
 		static Result<Scope<VirtualFile>> Open(const std::filesystem::path& path);
 	};
 

@@ -86,6 +86,9 @@ namespace Melaphyre {
 		ImportCache* Cache = nullptr;
 		// Set by background imports: a newer request or a closing project wants the result no more.
 		const std::atomic<bool>* Cancelled = nullptr;
+		// False in exported games: importers that need a tool (surface shaders need dxc) use only the
+		// output they cached in the project's Library/ (Docs/Design/Materials.md §4.2).
+		bool AllowCompilation = true;
 		std::vector<std::filesystem::path> Dependencies; // out: other files read (absolute)
 		std::vector<ImportFileRecord> FilesRead;         // out: every file read or looked for, the source included
 		std::vector<ImportMessage> Messages;             // out

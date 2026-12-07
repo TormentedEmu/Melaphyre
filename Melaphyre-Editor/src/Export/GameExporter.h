@@ -121,7 +121,7 @@ namespace Melaphyre {
 	struct ExportFailure
 	{
 		ExportErrorKind Kind = ExportErrorKind::None;
-		std::string Step;           // "validate", "prepare", "runtime", "resources", "project", "assets", "registry", "plugins"
+		std::string Step;           // "validate", "prepare", "runtime", "resources", "project", "shaders", "assets", "plugins", "verify"
 		std::filesystem::path Path; // the file or folder concerned, if any
 		std::string Log;            // build output (BuildFailed)
 		std::string Hint;           // what to do about it, when there is something specific (a rebuild command)
@@ -147,6 +147,7 @@ namespace Melaphyre {
 	//   │                              artifacts), and the asset folder's files (no .meta files, no sources
 	//   │                              of fully cooked files); Docs/Design/AssetPipeline.md §5
 	//   ├─ Game/Library/Plugins/<P>/   C# plugins, built from source (Release)
+	//   ├─ Game/Library/ShaderCache/   every surface shader compiled (<handle>.mpshader): games never compile
 	//   └─ .melaphyre-export           the marker that allows Clean and re-exports
 	//
 	// The runtime must come from the same sources as the editor: its build identity (`--version`) must

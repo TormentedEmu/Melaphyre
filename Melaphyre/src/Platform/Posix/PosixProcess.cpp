@@ -307,14 +307,17 @@ namespace Melaphyre {
 		bool stdoutOpen = true;
 		bool stderrOpen = true;
 
-		auto drain = [](int fd, std::string& output, bool& open) {
+		const size_t limit = options.MaxOutputBytes;
+		auto drain = [limit](int fd, std::string& output, bool& open) {
 			char buffer[4096];
 			for (;;)
 			{
 				const ssize_t count = read(fd, buffer, sizeof(buffer));
 				if (count > 0)
 				{
-					output.append(buffer, static_cast<size_t>(count));
+					// At most `limit` bytes are kept (0: all); the rest is read and discarded.
+					const size_t received = static_cast<size_t>(count);
+					output.append(buffer, limit == 0 ? received : std::min(received, limit - std::min(limit, output.size())));
 					continue;
 				}
 				if (count == 0)

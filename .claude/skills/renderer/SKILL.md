@@ -165,9 +165,14 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
 1. `MaterialProperties` (Assets) → `Interop::MaterialConstants` (`RenderResourceCache::BuildMaterial`;
    colours sRGB → linear on the CPU). Keep the 16-byte packing rules of `ShaderInterop/InteropBase.h`.
 2. A new texture slot changes the material layout (`RendererContext::CreateLayouts`), the binding set
-   (`BuildMaterial`, with a default texture) and `SceneBindings.hlsli`.
-3. Shading in `ForwardPBR.hlsl` (and `Prepass.hlsl`/`ShadowDepth.hlsl` if it affects coverage); a new
-   pipeline variant is a permutation in `ShaderManifest.cmake` plus the `PipelineKey` choice.
+   (`BuildMaterial`, with a default texture) and `SceneBindings.hlsli`. Space 2 also holds the surface
+   shader parameters (b1) and textures (t5-t8): keep those slots free.
+3. Surface values go through `Include/Surface.hlsli` (`DefaultSurface`, then a user `Surface()` with
+   `MP_CUSTOM_SURFACE`), shading in `ForwardPBR.hlsl` (`MP_SHADING_MODEL` Lit/Unlit); coverage in the
+   masked paths of `Prepass.hlsl`/`ShadowDepth.hlsl`, which evaluate the surface too. A new pipeline variant
+   is a permutation in `ShaderManifest.cmake`, the `PipelineKey` choice, and for user shaders a
+   `SurfaceProgram` + `ShaderCompiler::GetSurfaceJobs()` entry (the `materials` skill). Editing an include
+   recompiles every project's surface shaders once (the embedded sources' hash is their cache key).
 
 ## Debug the scene renderer
 

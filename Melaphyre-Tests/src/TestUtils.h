@@ -36,6 +36,10 @@ namespace Melaphyre::Tests {
 	bool MayRunSuite(std::span<const std::string_view> arguments, std::string_view suite);
 	// doctest's filter syntax: '*' and '?' wildcards, case-insensitive.
 	bool MatchesWildcard(std::string_view text, std::string_view pattern);
+	// Whether dxc can run (Renderer/ShaderCompiler.h). Tests that compile surface shaders return early
+	// without it, saying so, the way GPU tests skip without a device; the test run prints "[dxc]" with
+	// the compiler it found, so a run that skipped them shows it.
+	bool HasShaderCompiler();
 
 	// Sets an environment variable for its lifetime (child processes inherit it) and restores the
 	// previous state afterwards. Main thread only, like Platform::SetEnv.

@@ -97,6 +97,10 @@ add_test(NAME "Sample games: EffectsDemo"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/EffectsDemo/EffectsDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("Sample games: EffectsDemo" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
+add_test(NAME "Sample games: ShaderShowcase"
+	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/ShaderShowcase/ShaderShowcase.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
+	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("Sample games: ShaderShowcase" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
 # NetArena's self-test is a dedicated server and a client at once: Melaphyre-Tests runs both on a free port.
 add_test(NAME "Sample games: NetArena" COMMAND Melaphyre-Tests "--test-suite=SampleGames*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("Sample games: NetArena" PROPERTIES LABELS "SampleGames" TIMEOUT 900)

@@ -212,6 +212,19 @@ namespace Melaphyre {
 		return std::filesystem::is_regular_file(path, error);
 	}
 
+	std::optional<uint64_t> VirtualFileSystem::GetFileSize(const std::filesystem::path& path)
+	{
+		if (const Located located = Locate(path); located.Entry)
+			return located.Entry->Size;
+		std::error_code error;
+		if (!std::filesystem::is_regular_file(path, error))
+			return std::nullopt;
+		const uint64_t size = std::filesystem::file_size(path, error);
+		if (error)
+			return std::nullopt;
+		return size;
+	}
+
 	Result<Scope<VirtualFile>> VirtualFileSystem::Open(const std::filesystem::path& path)
 	{
 		const Located located = Locate(path);

@@ -27,8 +27,10 @@
 #include "Melaphyre/Renderer/DebugDraw.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/Renderer.h"
+#include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 #include "Melaphyre/Scene/ComponentRegistration.h"
 #include "Melaphyre/Scripting/AssetScriptProvider.h"
+#include "Melaphyre/Scripting/MaterialMethods.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
 #include "Melaphyre/UI/UIMethods.h"
@@ -188,9 +190,11 @@ namespace Melaphyre {
 		RegisterAllComponents();
 		RegisterPhysicsMethods();
 		RegisterUIMethods();
+		RegisterMaterialMethods();
 		AssetImporterRegistry::RegisterBuiltinImporters();
 		// Importers of asset types owned by other modules (before the project's assets are scanned).
 		AssetImporterRegistry::Register(CreateScope<AudioClipImporter>());
+		AssetImporterRegistry::Register(CreateScope<SurfaceShaderImporter>());
 
 		// Modules initialize here, lower modules first (Docs/Architecture.md §4).
 		if (specification.Graphics)

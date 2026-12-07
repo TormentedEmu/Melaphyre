@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "TestUtils.h"
 #include "Editor/EditorTestUtils.h"
 #include "Editor/EditorUiHarness.h"
 
@@ -703,6 +704,61 @@ TEST_SUITE("Editor")
 		CHECK(JsonUtils::GetNumber(values, "Roughness").value_or(0.0) > 0.6);
 		CHECK(harness.GetUI().GetQueue().GetExecutedCount() - executed <= 6);
 		CHECK(fixture.GetEditor().GetUndo().GetHistory().size() == entries + 1);
+	}
+
+	TEST_CASE("Editor UI harness: the material Inspector shows and edits surface shader parameters, unlit materials hide lit fields")
+	{
+		if (!Tests::HasShaderCompiler())
+			return;
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.Call("asset.create", Json{ { "type", "SurfaceShader" }, { "path", "Assets/Shaders/Glow.hlsl" } });
+		fixture.Call("material.create", Json::parse(R"({"path":"Assets/Materials/Glow.mat","values":{"Shader":"Assets/Shaders/Glow.hlsl"}})"));
+		fixture.Call("editor.select", Json{ { "assets", Json::array({ "Assets/Materials/Glow.mat" }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = GetPanel<InspectorPanel>(harness, "Inspector");
+		REQUIRE(inspector.GetRowRect("Material/ShadingModel"));
+		REQUIRE(inspector.GetRowRect("Material/Roughness"));
+		REQUIRE(inspector.GetRowRect("Material/Parameters/Glow"));
+		REQUIRE(inspector.GetRowRect("Material/Parameters/Tint"));
+
+		// Dragging a parameter writes Parameters.Glow (clamped to its range) in one undo entry. The rows are
+		// below the harness's 900-pixel display: scroll the Inspector first.
+		const ImVec2 over = Center(*inspector.GetRowRect("Material/ShadingModel"));
+		for (int attempt = 0; attempt < 30 && inspector.GetRowRect("Material/Parameters/Glow")->second.y > ImGui::GetIO().DisplaySize.y - 4.0f; attempt++)
+		{
+			harness.MoveMouse(ImVec2(over.x, 400.0f));
+			ImGui::GetIO().AddMouseWheelEvent(0.0f, -1.0f);
+			harness.Frame(2);
+		}
+		const Rect row = *inspector.GetRowRect("Material/Parameters/Glow");
+		REQUIRE(row.second.y <= ImGui::GetIO().DisplaySize.y - 4.0f);
+		const size_t entries = fixture.GetEditor().GetUndo().GetHistory().size();
+		harness.Drag(Center(row), ImVec2(Center(row).x + 60.0f, Center(row).y), 20);
+		const Json parameters = fixture.Call("material.get", Json{ { "material", "Assets/Materials/Glow.mat" } })["values"]["Parameters"];
+		const double glow = JsonUtils::GetNumber(parameters, "Glow").value_or(0.0);
+		CHECK(glow > 0.0);
+		CHECK(glow <= 10.0);
+		CHECK(fixture.GetEditor().GetUndo().GetHistory().size() == entries + 1);
+
+		// Unlit: lighting fields are hidden, the base colour stays.
+		fixture.Call("material.set", Json::parse(R"({"material":"Assets/Materials/Glow.mat","values":{"ShadingModel":"Unlit"}})"));
+		harness.Frame(3);
+		CHECK_FALSE(inspector.GetRowRect("Material/Roughness"));
+		CHECK(inspector.GetRowRect("Material/BaseColor"));
+
+		// The shader asset's own view, and the Project browser's create menu kinds.
+		fixture.Call("editor.select", Json{ { "assets", Json::array({ "Assets/Shaders/Glow.hlsl" }) } });
+		harness.Frame(3);
+		ProjectBrowserPanel& browser = GetPanel<ProjectBrowserPanel>(harness, "Project");
+		browser.Focus();
+		browser.SetFolder("Assets");
+		harness.Frame(3);
+		browser.CreateAsset("UnlitMaterial");
+		browser.CreateAsset("SurfaceShader");
+		harness.Frame(4);
+		CHECK(fixture.Call("material.get", Json{ { "material", "Assets/New Unlit Material.mat" } })["values"]["ShadingModel"] == "Unlit");
+		CHECK(fixture.Call("asset.info", Json{ { "asset", "Assets/NewSurfaceShader.hlsl" } })["shader"]["compiled"] == true);
 	}
 
 	TEST_CASE("Editor UI harness: Project browser renames in place, creates materials and moves assets onto folders")

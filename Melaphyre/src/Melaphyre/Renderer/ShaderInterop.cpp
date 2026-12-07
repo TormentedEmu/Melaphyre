@@ -53,11 +53,11 @@ namespace Melaphyre::Interop {
 	static_assert(offsetof(MaterialConstants, EmissiveFactor) == 16 && offsetof(MaterialConstants, AlphaCutoff) == 28);
 	static_assert(offsetof(MaterialConstants, Metallic) == 32 && offsetof(MaterialConstants, OcclusionStrength) == 44);
 	static_assert(offsetof(MaterialConstants, UVTransformRow0) == 48 && offsetof(MaterialConstants, UVSetMask) == 60);
-	static_assert(offsetof(MaterialConstants, UVTransformRow1) == 64);
+	static_assert(offsetof(MaterialConstants, UVTransformRow1) == 64 && offsetof(MaterialConstants, MaterialFlags) == 76);
 
 	static_assert(sizeof(DrawConstants) == 72 && sizeof(DrawConstants) <= nvrhi::c_MaxPushConstantSize && IsGpuCopyable<DrawConstants>);
 	static_assert(offsetof(DrawConstants, PickID) == 64 && offsetof(DrawConstants, DrawFlags) == 68);
-	static_assert(sizeof(ShadowDrawConstants) == 64);
+	static_assert(sizeof(ShadowDrawConstants) == 128 && offsetof(ShadowDrawConstants, World) == 64);
 
 	static_assert(sizeof(LightData) == 64 && IsGpuCopyable<LightData>);
 	static_assert(offsetof(LightData, Range) == 12 && offsetof(LightData, Color) == 16 && offsetof(LightData, TypeAndShadow) == 28);

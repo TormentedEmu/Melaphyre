@@ -163,6 +163,14 @@ namespace Melaphyre {
 				p.ForwardPS[mode + 3 * burley] = LoadShader(shaders, "ForwardPBR", nvrhi::ShaderType::Pixel, defines, complete);
 			}
 		}
+		for (uint32_t mode = 0; mode < 3; mode++)
+		{
+			const std::string modeValue = std::to_string(mode);
+			std::vector<ShaderDefine> defines = { { "MP_SHADING_MODEL", "1" } };
+			if (mode != 0)
+				defines.emplace_back("MP_ALPHA_MODE", modeValue);
+			p.ForwardPS[6 + mode] = LoadShader(shaders, "ForwardPBR", nvrhi::ShaderType::Pixel, defines, complete);
+		}
 		p.SkyboxVS = LoadShader(shaders, "Skybox", nvrhi::ShaderType::Vertex, {}, complete);
 		p.SkyboxPS = LoadShader(shaders, "Skybox", nvrhi::ShaderType::Pixel, {}, complete);
 		const ShaderDefine firstMip[] = { { "MP_FIRST_MIP" } };

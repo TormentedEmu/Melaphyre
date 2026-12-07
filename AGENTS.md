@@ -303,6 +303,7 @@ changes.
 | `animation` | skinned characters: glTF skins and clips, animator controllers, root motion, attachments, GPU skinning, `animation.*` commands, tweens |
 | `networking` | multiplayer: transport, protocol, sessions, replication, `Network` APIs, `network.*` commands, `--server`/`--connect`; network tests |
 | `particles` | particle effects: the ParticleSystem component, bursts, shapes, curves and gradients, texture sheets, the edit-mode preview, `particles.*` commands, deterministic effect tests |
+| `materials` | shading models (Lit, Unlit), HLSL surface shaders and their parameters, compile errors, hot reload, `material.*`/`asset.*` authoring, Lua and C# access, the surface shader pipeline |
 
 ## Known gotchas
 
@@ -604,6 +605,9 @@ changes.
 - **Apple's libc++ has no floating-point `std::from_chars` before macOS 26** (the engine targets
   13.0): parse floating-point text with the vendored `fast_float::from_chars` (same rules, every
   platform); `std::from_chars` stays for integers.
+- **Never let doctest print a `std::filesystem::file_time_type`**: `CHECK(a == b)` on file times
+  stringifies both sides, and libc++ formats them with floating-point `std::to_chars`, unavailable
+  before macOS 13.3, so the macOS build fails. Compare into a `bool` first, then `CHECK` the bool.
 - **Timing tests check lower bounds only, counted from the first limited frame**: `FrameLimiter`'s
   first frame only starts its clock, so frame N after setting `Application.targetFrameRate` comes
   at least N−2 periods later. A bound that needs a slow first frame passed with graphics and failed
@@ -689,8 +693,8 @@ changes.
   through `VirtualFileSystem` (or `ImportContext::ReadFile` in importers); a `FileSystem::ReadText` of an
   asset path works in the editor and fails only in exports. Tests of export output open the archive.
 - **Two-channel (BC5) normal maps sample B as 0**: a shader that decodes `xyz * 2 - 1` gets Z = -1 and
-  lights the surface from behind. `ForwardPBR.hlsl` rebuilds Z from X and Y for every normal map; new
-  shaders that read normal maps must do the same.
+  lights the surface from behind. `UnpackNormalMap` (`Include/Surface.hlsli`) rebuilds Z from X and Y; every
+  pass and surface shader that reads a normal map must use it.
 - **MSVC cannot optimize a target compiled with `/RTC1`** (D8016): an optimized vendored target in Debug
   (bc7enc_rdo) lives in its own directory whose `CMAKE_CXX_FLAGS_DEBUG` drop `/RTC1`, `/Od` and `/Ob0`.
 - **"Deterministic" is not "in request order" with random keys**: background import requests kept in a
@@ -701,3 +705,18 @@ changes.
   and `Screen.width` are in screen coordinates. Anything laid out for the pointer (canvases) is laid out at
   that size and stretched over the viewport (`SceneRendererOptions::UIScreenSize`), never laid out at the
   back buffer's size.
+- **Raw pointers from one cache entry to another outlive retirement**: a `GpuMaterial` kept pointing at the
+  `GpuSurfaceShader` of a deleted `.hlsl` (the asset version survives removal, so the version check passed)
+  and drew with freed programs. A cache that hands out pointers to its own entries revalidates them against
+  the live map (`RenderResourceCache::IsMaterialCurrent`), not only against asset versions.
+- **dxc reports one error once per program**: a shader compiles to 15 programs, so every message comes 15
+  times; diagnostics are deduplicated, and a run whose lines were all duplicates must not fall back to "no
+  location found" (raw text). dxc on Windows ends lines with `\r\n`.
+- **Headless runs draw nothing, so they import no shaders**: a broken surface shader only fails a test run
+  when something loads it. Self-tests and export tests `Assets.Load` their shaders.
+- **Windows treats a zero file time as "unchanged"**: `last_write_time(path, file_time_type())` succeeds and
+  changes nothing (FILETIME 0). Tests that mark a file's time set a real one (an hour back).
+- **yaml-cpp reads a `Null:` or `~:` key as a null node**, not the string "Null": map keys from user files
+  must be checked with `IsScalar()` before `Scalar()`.
+- **The HLSL struct `Surface` is `ShadingSurface`**: `Surface` is the user's surface function
+  (`Include/Surface.hlsli`); engine shaders name their shading inputs `ShadingSurface`.

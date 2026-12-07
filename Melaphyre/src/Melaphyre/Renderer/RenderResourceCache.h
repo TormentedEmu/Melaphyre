@@ -2,6 +2,7 @@
 
 #include "Melaphyre/Asset/Asset.h"
 #include "Melaphyre/Asset/Material.h"
+#include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Math/Geometry.h"
 #include "Melaphyre/Renderer/IBLProcessor.h"
@@ -60,18 +61,36 @@ namespace Melaphyre {
 		bool IsSkinned() const { return Skin != nullptr; }
 	};
 
-	// A material's constant buffer and binding set (space 2), plus what pipeline selection needs.
+	// A surface shader's pixel programs as shader objects (Docs/Design/Materials.md §5), by SurfaceProgram.
+	struct GpuSurfaceShader
+	{
+		std::array<nvrhi::ShaderHandle, SurfaceProgramCount> Programs;
+		uint64_t Version = 0;
+
+		nvrhi::IShader* Get(SurfaceProgram program) const { return Programs[static_cast<size_t>(program)]; }
+	};
+
+	// The textures a material binds: the five PBR maps, then the four surface shader textures.
+	inline constexpr size_t GpuMaterialTextureCount = 9;
+
+	// A material's constant buffers and binding set (space 2), plus what pipeline selection needs.
 	struct GpuMaterial
 	{
 		nvrhi::BufferHandle Constants;
+		nvrhi::BufferHandle SurfaceConstants; // the surface shader's parameters (null: the shared zero buffer)
 		nvrhi::BindingSetHandle BindingSet;
 		MaterialAlphaMode AlphaMode = MaterialAlphaMode::Opaque;
+		MaterialShadingModel ShadingModel = MaterialShadingModel::Lit;
 		bool DoubleSided = false;
-		uint64_t Generation = 0; // unique per build: a stable sort key
+		bool Magenta = false;                     // the surface shader is missing or broken
+		const GpuSurfaceShader* Surface = nullptr; // null: the engine's shaders
+		AssetHandle SurfaceHandle = 0;             // the material's surface shader asset (0 = none)
+		uint64_t SurfaceVersion = 0;               // that asset's version when the material was built
+		uint64_t Generation = 0;                   // unique per build: a stable sort key
 		uint64_t Version = 0;
 		AssetHandle Handle = 0;
-		std::array<AssetHandle, 5> TextureHandles = { 0, 0, 0, 0, 0 }; // UUID() would be random
-		std::array<uint64_t, 5> TextureGenerations = {};
+		std::array<AssetHandle, GpuMaterialTextureCount> TextureHandles = { 0, 0, 0, 0, 0, 0, 0, 0, 0 }; // UUID() would be random
+		std::array<uint64_t, GpuMaterialTextureCount> TextureGenerations = {};
 		uint64_t ValidatedFrame = 0;
 	};
 
@@ -150,6 +169,7 @@ namespace Melaphyre {
 		size_t GetMeshCount() const { return m_Meshes.size(); }
 		size_t GetTextureCount() const { return m_Textures.size(); }
 		size_t GetMaterialCount() const { return m_Materials.size(); }
+		size_t GetSurfaceShaderCount() const { return m_SurfaceShaders.size(); }
 		size_t GetEnvironmentCount() const { return m_Environments.size(); }
 		uint64_t GetUploadCount() const { return m_UploadCount; }
 
@@ -182,6 +202,8 @@ namespace Melaphyre {
 		bool ReportOnce(AssetHandle handle);
 		// The asset's first import runs on an import worker (a placeholder is used meanwhile).
 		static bool IsImporting(AssetHandle handle);
+		// Warns about a material's problems ("; "-joined) when they differ from what was last reported.
+		void ReportChanged(AssetHandle handle, const std::string& problems);
 		bool HasFailed(AssetHandle handle, uint64_t version) const;
 		void RecordFailure(AssetHandle handle);
 		nvrhi::ICommandList* GetUploadList();
@@ -193,6 +215,9 @@ namespace Melaphyre {
 		// GPU cannot sample the block format, decoded to RGBA8 first.
 		bool BuildStoredTexture(AssetHandle handle, Texture2D& texture, TextureEntry& entry);
 		bool BuildMaterial(AssetHandle handle, const MaterialProperties& properties, GpuMaterial& material);
+		// The GPU programs of a compiled surface shader; null (reported once) when they cannot be created.
+		const GpuSurfaceShader* GetSurfaceShader(AssetHandle handle, const SurfaceShader& shader);
+		void RetireSurfaceShader(AssetHandle handle);
 		bool IsMaterialCurrent(GpuMaterial& material);
 		const GpuMaterial* GetOrBuildMaterial(AssetHandle handle, const MaterialProperties& properties);
 	private:
@@ -204,11 +229,14 @@ namespace Melaphyre {
 		std::unordered_map<AssetHandle, Scope<GpuMaterial>> m_Materials;
 		std::unordered_map<AssetHandle, Scope<GpuEnvironment>> m_Environments;
 		std::unordered_map<AssetHandle, Scope<GpuFont>> m_Fonts;
+		std::unordered_map<AssetHandle, Scope<GpuSurfaceShader>> m_SurfaceShaders;
 		std::vector<Scope<GpuMesh>> m_RetiredMeshes;
 		std::vector<Scope<GpuMaterial>> m_RetiredMaterials;
 		std::vector<Scope<GpuEnvironment>> m_RetiredEnvironments;
 		std::vector<Scope<GpuFont>> m_RetiredFonts;
+		std::vector<Scope<GpuSurfaceShader>> m_RetiredSurfaceShaders;
 		std::unordered_set<AssetHandle> m_Reported;
+		std::unordered_map<AssetHandle, uint64_t> m_ReportedProblems; // material -> hash of its last warning
 		// Asset version whose GPU build failed: not retried until the asset changes.
 		std::unordered_map<AssetHandle, uint64_t> m_FailedBuilds;
 		std::vector<AssetHandle> m_Invalidated;

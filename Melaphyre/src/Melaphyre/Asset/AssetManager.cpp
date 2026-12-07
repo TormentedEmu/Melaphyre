@@ -423,6 +423,7 @@ namespace Melaphyre {
 		context.IsHandleUsed = [this](AssetHandle handle) { return IsHandleInUse(handle); };
 		context.Resolver = this;
 		context.Cache = &m_ImportCache;
+		context.AllowCompilation = !IsReadOnly();
 		return context;
 	}
 

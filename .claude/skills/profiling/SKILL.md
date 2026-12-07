@@ -36,6 +36,9 @@ play.stop
    physics bodies, script instances, Lua memory, audio voices, navigation agents, network peers, GPU
    memory. Many draw calls with few batches saved → check `Graphics.instancing` and materials.
 
+- Stopped at a Lua breakpoint (`lua-debugging` skill), every `profiler.*` command but `capture` still
+  answers: `profiler.getFrame`/`getSummary {"source": "history"}` show the frames before the stop, and the
+  editor's frames during it (each a nested frame; the stopped one is published when the game continues).
 - Stepped captures need Play mode and **pause it** (like `play.step`); the GPU finishes each frame
   before the next, so CPU and GPU times are each the frame's own (no overlap). `render: false` skips
   the Game view (CPU-only, faster).

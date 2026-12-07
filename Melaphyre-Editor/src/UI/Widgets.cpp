@@ -20,6 +20,19 @@ namespace Melaphyre::Widgets {
 
 	}
 
+	bool SelectableText(const char* id, std::string_view text, bool selected, ImGuiSelectableFlags flags, ImVec2 size)
+	{
+		const ImVec2 start = ImGui::GetCursorScreenPos();
+		if (size.y <= 0.0f)
+			size.y = ImGui::GetTextLineHeight();
+		const bool pressed = ImGui::Selectable(id, selected, flags | ImGuiSelectableFlags_AllowOverlap, size);
+		// The text over the row, as an item of its own: it widens the content (long lines scroll) and moves
+		// the cursor to the next row like the selectable did.
+		ImGui::SetCursorScreenPos(start);
+		ImGui::TextUnformatted(text.data(), text.data() + text.size());
+		return pressed;
+	}
+
 	bool IconButton(const char* id, const char* icon, bool active, const char* tooltip, ImVec2 size)
 	{
 		ImGui::PushID(id);

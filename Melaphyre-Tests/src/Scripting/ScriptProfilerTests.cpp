@@ -1,10 +1,12 @@
 #include <doctest/doctest.h>
 
 #include "Debug/ProfilerTestUtils.h"
+#include "Scripting/LuaDebuggerTestUtils.h"
 #include "Scripting/ScriptingTestUtils.h"
 
 #include "Melaphyre/Debug/ProfileAnalysis.h"
 #include "Melaphyre/Debug/Profiler.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 
 #include <optional>
@@ -210,5 +212,66 @@ TEST_SUITE("Profiler")
 		}
 		CHECK(Profiler::GetHistory().GetFrameCount() == 0);
 		CHECK(fixture.GetSystem().GetInstanceCount() == 1);
+	}
+
+	TEST_CASE("Profiler: a game stopped in the debugger is one long frame around the editor's frames")
+	{
+		// The editor's stop loop runs application frames of its own while the game is stopped mid-frame at a
+		// breakpoint (Application::RunNestedFrame, each a profiler frame). They are published as they run;
+		// the stopped frame is published when the game continues, with the stopped callback spanning them.
+		ScriptingFixture fixture;
+		ProfilerTestFixture profiler;
+		TestDebugHost host;
+		const AssetHandle script = fixture.AddScript("Stopper", R"lua(local Stopper = {}
+function Stopper:OnUpdate(dt)
+	local x = 1
+	self.done = x
+end
+return Stopper
+)lua");
+		fixture.CreateEntityWithScripts("Stopped", { script });
+		fixture.Start();
+		std::vector<LuaBreakpointRequest> requests = { LuaBreakpointRequest{ 3 } };
+		REQUIRE(LuaDebugger::Get().SetBreakpoints("Assets/Scripts/Stopper.lua", requests).IsOk());
+		const ProfileScopeId editorWork = Profiler::RegisterScope("Test Editor While Stopped", ProfileCategory::Editor);
+		constexpr int NestedFrames = 50;
+		host.SetHandler([&](LuaDebugger& debugger, const LuaStopInfo&) {
+			for (int frame = 0; frame < NestedFrames; frame++)
+			{
+				ProfileFrameScope nested;
+				ProfileScope work(editorWork);
+				profiler.Advance(10);
+			}
+			static_cast<void>(debugger.Continue());
+		});
+		Profiler::SetEnabled(true);
+		{
+			ProfileFrameScope stopped;
+			fixture.Step(1);
+		}
+		REQUIRE(host.GetStops().size() == 1);
+		LuaDebugger::Get().ClearBreakpoints();
+
+		const ProfileFrameSet& history = Profiler::GetHistory();
+		REQUIRE(history.GetFrameCount() == static_cast<size_t>(NestedFrames) + 1);
+		for (size_t index = 0; index < static_cast<size_t>(NestedFrames); index++)
+		{
+			const ProfileFrame& nested = history.GetFrame(index);
+			CHECK((nested.Flags & ProfileFrameFlags::Nested) != 0);
+			CHECK(nested.GetDuration() == 10 * ProfilerTestFixture::Millisecond);
+		}
+		const ProfileFrame& outer = history.GetFrame(NestedFrames);
+		CHECK((outer.Flags & ProfileFrameFlags::Nested) == 0);
+		CHECK((outer.Flags & ProfileFrameFlags::Truncated) == 0);
+		CHECK(outer.GetDuration() >= NestedFrames * 10 * ProfilerTestFixture::Millisecond);
+		// The stopped callback spans the stop.
+		bool spans = false;
+		for (const ProfileSample& sample : outer.Lanes.at(0).Samples)
+		{
+			if (Profiler::GetScopeInfo(sample.Scope).Name == "Stopper.OnUpdate")
+				spans = sample.GetDuration() >= NestedFrames * 10 * ProfilerTestFixture::Millisecond;
+		}
+		CHECK(spans);
+		CHECK(fixture.Run("return Scene.FindEntityByName('Stopped'):GetScript('Stopper').done") == "1");
 	}
 }

@@ -27,6 +27,8 @@
 namespace Melaphyre {
 
 	class EditorAssetManager;
+	class EditorDebugger;
+	struct DebugRunResult;
 	class IEditorUiService;
 	class IHttpClient;
 	class IViewportService;
@@ -89,6 +91,17 @@ namespace Melaphyre {
 		std::string State; // empty: the controller's default state
 		float Time = 0.0f; // seconds into the state
 		bool Playing = false;
+	};
+
+	// The most frames one debug run steps (with only a time limit, at the fixed step).
+	inline constexpr uint64_t MaxDebugRunFrames = 1000000;
+
+	// Frames the debug.* commands ask for: run back to back until the game stops in the debugger, the
+	// frames or the game time are used up, or play ends.
+	struct DebugRunRequest
+	{
+		uint64_t Frames = 0;  // 0: no frame limit (Seconds bounds the run)
+		double Seconds = 0.0; // game time; 0: no time limit
 	};
 
 	// The editor's state without any UI (Docs/Design/Editor.md §4): the open project and scene, the
@@ -187,6 +200,23 @@ namespace Melaphyre {
 		bool IsScriptStopRequested() const { return m_StopRequestedByScript && IsPlaying(); }
 		// The scene a Scene.Load call asked for, switched to after the current frame (0: none).
 		AssetHandle GetPendingSceneLoad() const { return m_PendingSceneLoad ? m_PendingSceneLoad->Scene : AssetHandle(0); }
+
+		// --- Lua debugger (Docs/Design/LuaDebugger.md §7) ---------------------------------------------
+		EditorDebugger& GetDebugger() { return *m_Debugger; }
+		// Game scripts are on the stack (the debugger stopped the game, or a command runs its code): play
+		// cannot stop or switch scenes now. StopPlay() then ends those scripts first (the debugger's abort)
+		// and play stops as soon as they have unwound.
+		bool IsGameCodeRunning() const;
+		bool IsStopPlayPending() const { return m_StopRequestedByDebugger && IsPlaying(); }
+		// Frames for a debug.* command that waits: run by the next Update(), back to back.
+		void RequestDebugRun(const DebugRunRequest& request) { m_DebugRun = request; }
+		void CancelDebugRun() { m_DebugRun.reset(); }
+		bool HasDebugRun() const { return m_DebugRun.has_value(); }
+		// Runs the frames now (between frames only: never while game code runs). Pauses for the run and
+		// resumes afterwards if the game was running.
+		DebugRunResult RunDebugFrames(const DebugRunRequest& request);
+		// While the game is stopped: other game processes keep their connection (NetworkSystem::KeepAlive).
+		void KeepAliveWhileStopped();
 
 		// --- Animation preview (edit mode) ----------------------------------------------------
 		// Sets or clears the posed Animator; play mode and scene changes clear it.
@@ -304,6 +334,10 @@ namespace Melaphyre {
 		PlayInput m_PlayInput;
 		bool m_StopRequestedByScript = false;
 		std::optional<SceneLoadRequest> m_PendingSceneLoad;
+		bool m_StopRequestedByDebugger = false; // play.stop while scripts were on the stack
+		bool m_StoppingPlay = false;
+		std::optional<DebugRunRequest> m_DebugRun;
+		Scope<EditorDebugger> m_Debugger;
 		glm::uvec2 m_GameViewSize = glm::uvec2(0);
 		CursorState m_GameCursor;
 		CursorListener m_CursorListener;

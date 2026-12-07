@@ -21,6 +21,7 @@
 namespace Melaphyre {
 
 	class IScriptAssetProvider;
+	class LuaDebugger;
 	class LuaModuleLoader;
 	class Scene;
 	class ScriptSystem;
@@ -40,6 +41,14 @@ namespace Melaphyre {
 		Ref<IScriptAssetProvider> Assets; // require; may be null
 		ScriptSettings Settings;
 		std::vector<ScriptBindingModule> BindingModules;
+	};
+
+	// How far scripts may run while the Lua debugger holds the state (Docs/Design/LuaDebugger.md §3).
+	enum class LuaExecutionGate : uint8_t
+	{
+		Open = 0, // scripts run normally
+		Frozen,   // stopped at a breakpoint: engine calls into Lua functions are refused
+		Aborting  // play ends while stopped: every engine call and every instruction raises the abort error
 	};
 
 	// Raised (as a C++ exception) by the panic handler: a Lua error escaped every protected call, which
@@ -172,6 +181,50 @@ namespace Melaphyre {
 		// The location recorded by the message handler for the current failing call.
 		ScriptError& GetPendingError() { return m_PendingError; }
 
+		// --- Hooks and the debugger (Docs/Design/LuaDebugger.md §4) ---------------------------------
+		// The one lua_Hook of every thread of the state (Lua allows a single hook per thread): count
+		// events charge the instruction budget, line, call and return events go to the attached
+		// debugger. With no debugger events wanted only the count event is set.
+		static void Hook(lua_State* L, lua_Debug* debug);
+		// Installs the hook on `thread` firing every `count` instructions, keeping the debugger's events.
+		void SetHookCount(lua_State* thread, int count);
+		// The debugger that receives this state's events, or null (set by LuaDebugger::Register).
+		void SetDebugger(LuaDebugger* debugger) { m_Debugger = debugger; }
+		LuaDebugger* GetDebugger() const { return m_Debugger; }
+		// The debugger events (LUA_MASKLINE, LUA_MASKCALL, LUA_MASKRET) every thread receives besides
+		// the budget's count event. Visits every thread of the state when the mask changes.
+		void SetDebugMask(int mask);
+		int GetDebugMask() const { return m_DebugMask; }
+		LuaExecutionGate GetGate() const { return m_Gate; }
+		// Marks protected invokes that only read state (no script code runs: the Inspector's live
+		// property values) as allowed while the game is frozen.
+		class InspectionScope
+		{
+		public:
+			explicit InspectionScope(LuaContext& context)
+				: m_Context(context)
+			{
+				m_Context.m_InspectionDepth++;
+			}
+
+			~InspectionScope() { m_Context.m_InspectionDepth--; }
+
+			InspectionScope(const InspectionScope&) = delete;
+			InspectionScope& operator=(const InspectionScope&) = delete;
+		private:
+			LuaContext& m_Context;
+		};
+
+		// Aborting also makes every thread fire its hook on every instruction, so no script code runs.
+		void SetGate(LuaExecutionGate gate);
+		bool IsAborting() const { return m_Gate == LuaExecutionGate::Aborting; }
+		// The abort error: a light userdata no script can forge. Scripts that catch it with pcall are
+		// stopped again at their next instruction.
+		static void PushAbortError(lua_State* L);
+		[[noreturn]] static void RaiseAbort(lua_State* L);
+		static bool IsAbortError(lua_State* L, int index);
+		static std::string_view GetAbortMessage();
+
 		// While a script file's top level runs for its class definition, functions that need a
 		// running scene raise an error naming the file (Docs/Design/Scripting.md §8.1).
 		bool IsLoadingDefinition() const { return !m_LoadingChunk.empty(); }
@@ -232,6 +285,10 @@ namespace Melaphyre {
 		std::vector<uint32_t> m_CoverageCounts;
 		bool m_RecordCoverage = false;
 		ScriptError m_PendingError;
+		LuaDebugger* m_Debugger = nullptr;
+		int m_DebugMask = 0;
+		LuaExecutionGate m_Gate = LuaExecutionGate::Open;
+		uint32_t m_InspectionDepth = 0;
 		std::string m_LoadingChunk;
 		std::string m_WarningText; // a warning arriving in pieces
 		int64_t m_RandomSeed = 0;

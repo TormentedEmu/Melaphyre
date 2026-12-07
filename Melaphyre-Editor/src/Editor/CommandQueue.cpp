@@ -17,20 +17,21 @@ namespace Melaphyre {
 		{
 		public:
 			explicit FlushingScope(bool& flushing)
-				: m_Flushing(flushing)
+				: m_Flushing(flushing), m_Previous(flushing)
 			{
 				m_Flushing = true;
 			}
 
 			~FlushingScope()
 			{
-				m_Flushing = false;
+				m_Flushing = m_Previous;
 			}
 
 			FlushingScope(const FlushingScope&) = delete;
 			FlushingScope& operator=(const FlushingScope&) = delete;
 		private:
 			bool& m_Flushing;
+			bool m_Previous = false;
 		};
 
 	}
@@ -46,9 +47,9 @@ namespace Melaphyre {
 		return hint.empty() ? error.Message : fmt::format("{}\n{}", error.Message, hint);
 	}
 
-	size_t CommandQueue::Flush(CommandRegistry& registry, NotificationCenter* notifications)
+	size_t CommandQueue::Flush(CommandRegistry& registry, NotificationCenter* notifications, bool nested)
 	{
-		if (m_Flushing)
+		if (m_Flushing && !nested)
 			return 0;
 		const FlushingScope flushing(m_Flushing);
 		size_t executed = 0;

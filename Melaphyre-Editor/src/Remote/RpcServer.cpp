@@ -31,6 +31,29 @@ namespace Melaphyre {
 
 	}
 
+	class RpcServer::InFlightScope
+	{
+	public:
+		InFlightScope(std::vector<InFlight*>& list, InFlight* request)
+			: m_List(list), m_Request(request)
+		{
+			if (m_Request)
+				m_List.push_back(m_Request);
+		}
+
+		~InFlightScope()
+		{
+			if (m_Request)
+				std::erase(m_List, m_Request);
+		}
+
+		InFlightScope(const InFlightScope&) = delete;
+		InFlightScope& operator=(const InFlightScope&) = delete;
+	private:
+		std::vector<InFlight*>& m_List;
+		InFlight* m_Request = nullptr;
+	};
+
 	struct RpcServer::Connection
 	{
 		uint64_t ID = 0;
@@ -101,6 +124,11 @@ namespace Melaphyre {
 		if (m_Acceptor.joinable())
 			m_Acceptor.join();
 		m_Listener.Close();
+
+		// Deferred answers that complete later have nobody to send them to.
+		for (const Ref<CommandAnswer>& answer : m_DeferredAnswers)
+			answer->SetCallback(nullptr);
+		m_DeferredAnswers.clear();
 
 		std::vector<std::shared_ptr<Connection>> connections;
 		std::vector<std::pair<std::shared_ptr<Connection>, Json>> cancellations;
@@ -448,6 +476,7 @@ namespace Melaphyre {
 				break;
 
 			Json responses = Json::array();
+			bool answeredEarly = false;
 			for (RpcItem& item : message.Items)
 			{
 				if (!item.Request)
@@ -457,9 +486,33 @@ namespace Melaphyre {
 					continue;
 				}
 				const RpcRequest& request = *item.Request;
-				CommandResult result = request.Method.starts_with("session.")
-					? CommandResult(CommandError::Make(ErrorCode::MethodNotFound, message.IsBatch ? fmt::format("'{}' cannot run inside a batch", request.Method) : fmt::format("Unknown session method '{}' (supported: session.authenticate, session.ping)", request.Method)))
-					: dispatcher(request);
+				const bool single = !message.IsBatch && request.HasId;
+				InFlight inFlight{ connection, request.Id, false };
+				Ref<CommandAnswer> deferred;
+				CommandResult result = [&] {
+					// Listed while it runs (AnswerInFlight), whatever way the dispatcher leaves.
+					const InFlightScope listed(m_InFlight, single ? &inFlight : nullptr);
+					return request.Method.starts_with("session.")
+						? CommandResult(CommandError::Make(ErrorCode::MethodNotFound, message.IsBatch ? fmt::format("'{}' cannot run inside a batch", request.Method) : fmt::format("Unknown session method '{}' (supported: session.authenticate, session.ping)", request.Method)))
+						: dispatcher(request, single ? &deferred : nullptr);
+				}();
+				if (inFlight.Answered)
+				{
+					answeredEarly = true;
+					continue;
+				}
+				if (deferred)
+				{
+					// Answered when the command completes (a debug.* wait), from the main thread.
+					std::weak_ptr<Connection> target = connection;
+					const Json id = request.Id;
+					m_DeferredAnswers.push_back(deferred);
+					deferred->SetCallback([this, target, id](const CommandResult& answer) {
+						if (std::shared_ptr<Connection> open = target.lock())
+							Send(open, answer.IsOk() ? JsonRpc::MakeResult(id, answer.GetValue()) : JsonRpc::MakeError(id, answer.GetError()));
+					});
+					continue;
+				}
 				if (!request.HasId)
 				{
 					if (!result.IsOk())
@@ -473,14 +526,32 @@ namespace Melaphyre {
 				if (!responses.empty())
 					Send(connection, responses);
 			}
-			else if (!responses.empty())
+			else if (!responses.empty() && !answeredEarly)
 				Send(connection, responses.front());
+			std::erase_if(m_DeferredAnswers, [](const Ref<CommandAnswer>& answer) { return answer->IsComplete(); });
 
 			executed++;
 			if (std::chrono::steady_clock::now() - start >= budget)
 				break;
 		}
 		return executed;
+	}
+
+	void RpcServer::AnswerInFlight(const CommandError& error)
+	{
+		for (InFlight* request : m_InFlight)
+		{
+			if (request->Answered)
+				continue;
+			request->Answered = true;
+			if (std::shared_ptr<Connection> connection = request->Target.lock())
+				Send(connection, JsonRpc::MakeError(request->Id, error));
+		}
+	}
+
+	size_t RpcServer::GetDeferredCount() const
+	{
+		return static_cast<size_t>(std::count_if(m_DeferredAnswers.begin(), m_DeferredAnswers.end(), [](const Ref<CommandAnswer>& answer) { return !answer->IsComplete(); }));
 	}
 
 	void RpcServer::WaitForWork(std::chrono::milliseconds timeout)

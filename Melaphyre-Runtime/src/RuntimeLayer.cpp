@@ -22,6 +22,7 @@
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/Debug/DebugAdapterServer.h"
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
@@ -89,6 +90,11 @@ namespace Melaphyre {
 			});
 		}
 		InstallHostServices();
+		StartDebugAdapter();
+		if (m_Specification.LuaDebugWait)
+			WaitForDebugger();
+		if (!application.IsRunning())
+			return;
 
 		if (m_Specification.DemoScene)
 		{
@@ -153,6 +159,7 @@ namespace Melaphyre {
 			WriteProfile(true);
 			Finish();
 		}
+		StopDebugAdapter();
 		m_Renderer.reset();
 		m_Scene.reset();
 		m_CommandList = nullptr;
@@ -165,6 +172,8 @@ namespace Melaphyre {
 
 		if (!m_Started)
 			return;
+		if (m_DebugAdapter)
+			m_DebugAdapter->Pump();
 
 		m_Time += timestep;
 		UpdateScreenSize();
@@ -225,6 +234,95 @@ namespace Melaphyre {
 			return;
 		}
 		MP_INFO("Profiler capture of {} frame(s) written to '{}'", capture->Frames.size(), FileSystem::ToUTF8(file));
+	}
+
+	void RuntimeLayer::StartDebugAdapter()
+	{
+		if (!m_Specification.LuaDebugPort)
+			return;
+		DebugAdapterServerSpecification specification;
+		specification.Port = *m_Specification.LuaDebugPort;
+		// A source project maps scripts to its files; an exported game (Assets.mpak) serves their text
+		// through the protocol instead (clients can name their copy of the sources with "projectRoot").
+		if (const Ref<Project>& project = Project::GetActive(); project && FileSystem::IsDirectory(project->GetProjectDirectory() / "Assets"))
+			specification.Adapter.ProjectDirectory = project->GetProjectDirectory();
+		m_DebugAdapter = CreateScope<DebugAdapterServer>();
+		m_DebugAdapter->SetHost(this);
+		if (Result<void> started = m_DebugAdapter->Start(specification); started.IsError())
+		{
+			ReportFailure(fmt::format("--lua-debug-port: {}", started.GetError()));
+			m_DebugAdapter.reset();
+			return;
+		}
+		LuaDebugger::Get().SetHost(this);
+		MP_INFO("Lua debugger: attach a Debug Adapter Protocol client (VS Code) to 127.0.0.1:{}", m_DebugAdapter->GetPort());
+	}
+
+	void RuntimeLayer::WaitForDebugger()
+	{
+		if (!m_DebugAdapter)
+			return;
+		MP_INFO("Waiting for a Lua debugger client to attach and configure (--lua-debug-wait)");
+		Application& application = Application::Get();
+		while (application.IsRunning() && !m_DebugAdapter->IsClientConfigured())
+		{
+			application.PollEventsWhileStopped(std::chrono::milliseconds(0));
+			m_DebugAdapter->Pump();
+			m_DebugAdapter->WaitForWork(std::chrono::milliseconds(50));
+		}
+	}
+
+	void RuntimeLayer::StopDebugAdapter()
+	{
+		if (!m_DebugAdapter)
+			return;
+		m_DebugAdapter->NotifyTerminated(Application::Get().GetExitCode());
+		m_DebugAdapter->Stop();
+		m_DebugAdapter.reset();
+		LuaDebugger& debugger = LuaDebugger::Get();
+		if (debugger.GetHost() == this)
+			debugger.SetHost(nullptr);
+		debugger.EndAbort();
+	}
+
+	std::optional<std::string> RuntimeLayer::GetStopBlocker()
+	{
+		if (!Application::Get().IsRunning())
+			return std::string("the game is closing");
+		if (!m_DebugAdapter || !m_DebugAdapter->HasClient())
+			return std::string("no Lua debugger client is connected");
+		return std::nullopt;
+	}
+
+	void RuntimeLayer::PumpWhileStopped()
+	{
+		Application& application = Application::Get();
+		if (!application.IsRunning())
+		{
+			// The window closed (or the client ended the game): the stopped scripts end without running
+			// another line, and the game quits as usual.
+			LuaDebugger::Get().RequestAbort();
+			return;
+		}
+		// The window keeps answering (it shows the last frame); other game processes keep the connection.
+		application.PollEventsWhileStopped(std::chrono::milliseconds(0));
+		if (m_DebugAdapter)
+			m_DebugAdapter->Pump();
+		if (m_Scene)
+		{
+			if (NetworkSystem* network = NetworkSystem::Get(*m_Scene))
+				network->KeepAlive();
+		}
+		if (LuaDebugger::Get().IsStopped() && m_DebugAdapter)
+			m_DebugAdapter->WaitForWork(std::chrono::milliseconds(16));
+	}
+
+	void RuntimeLayer::TerminateDebuggee()
+	{
+		MP_INFO("The Lua debugger client ended the game");
+		if (LuaDebugger::Get().IsStopped())
+			LuaDebugger::Get().RequestAbort();
+		Application::Get().Close();
 	}
 
 	int32_t RuntimeLayer::GetFrameRateCap() const

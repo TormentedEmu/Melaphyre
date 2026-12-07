@@ -20,6 +20,12 @@ describe("Debug", function()
 		expect(Test.DebugLineCount()):toBe(0)
 	end)
 
+	it("Break does nothing without a debugger session", function()
+		local before = 1
+		Debug.Break()
+		expect(before + 1):toBe(2)
+	end)
+
 	it("rejects invalid shapes", function()
 		expect(function() Debug.DrawLine(Vec3(0), Vec3(0 / 0)) end):toFail("finite")
 		expect(function() Debug.DrawWireSphere(Vec3(0), -1) end):toFail("radius")

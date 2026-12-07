@@ -16,6 +16,7 @@
 #include "Melaphyre/Renderer/SceneRenderer.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
 #include <optional>
@@ -190,6 +191,78 @@ TEST_SUITE("GPU")
 		CHECK_FALSE(summary.GpuPasses.empty());
 		CHECK(summary.GpuPasses.size() <= frame.Gpu.size());
 		CHECK(summary.Verdict.Bound != ProfileBound::Unknown);
+		CHECK(gpu.GetDevice().GetGpuProfiler().GetPendingQueryCount() == 0);
+	}
+
+	TEST_CASE("GPU profiler: more than four runs of particles in the Transparent pass are timed as part of it")
+	{
+		GpuTestScope gpu;
+		if (!TimestampsSupported(gpu.GetDevice()))
+			return;
+		ScopedProfiling profiling;
+		MaterialProperties glass;
+		glass.AlphaMode = MaterialAlphaMode::Blend;
+		glass.BaseColor = glm::vec4(0.4f, 0.6f, 1.0f, 0.4f);
+		const AssetHandle glassMaterial = CreateMaterial(glass);
+		const glm::mat4 view = glm::lookAtRH(glm::vec3(0.0f, 6.0f, 9.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		const RenderCamera camera = RenderCamera::Perspective(view, glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 100.0f);
+
+		// Glass and particle systems alternating along the view, back to front: every particle system is a
+		// run of its own between two panes. The GPU passes of one frame, by name.
+		auto render = [&](int runs) {
+			Ref<Scene> scene = CreateRendererDemoScene();
+			for (int index = 0; index < runs; index++)
+			{
+				const float z = -4.0f + static_cast<float>(index) * 0.6f; // all in front of the camera at z = 9
+				AddMesh(*scene, fmt::format("Glass {}", index), BuiltinAssets::Quad, glassMaterial, glm::vec3(0.0f, 1.0f, z));
+				const glm::vec3 position(0.0f, 1.0f, z + 0.3f);
+				Entity sparks = scene->CreateEntity(fmt::format("Sparks {}", index));
+				sparks.GetTransform().Translation = position;
+				ParticleSystemComponent& particles = sparks.AddComponent<ParticleSystemComponent>();
+				particles.Texture = BuiltinAssets::White;
+				particles.SimulationSpace = ParticleSimulationSpace::World;
+				particles.RateOverTime = 0.0f;
+				particles.StartLifetime = glm::vec2(100.0f);
+				REQUIRE(ParticleSceneSystem::EnsureSimulation(sparks).Emit(particles, glm::translate(glm::mat4(1.0f), position), 2) == 2);
+			}
+			scene->UpdateWorldTransforms();
+			SceneRenderer renderer({ .Width = 160, .Height = 90, .DebugName = "Test Particle Runs" });
+			REQUIRE(renderer.IsReady());
+			Profiler::Clear();
+			Profiler::BeginFrame();
+			REQUIRE(renderer.Render(*scene, camera, SceneRendererOptions()));
+			Profiler::EndFrame();
+			gpu.GetDevice().WaitIdle();
+			const ProfileFrameSet& history = Profiler::GetHistory();
+			REQUIRE(history.GetFrameCount() == 1);
+			const ProfileFrame& frame = history.GetFrame(0);
+			REQUIRE(frame.GpuState == ProfileGpuState::Complete);
+			std::vector<std::string> names;
+			for (const auto& [name, depth] : GpuPasses(frame))
+				names.push_back(name);
+			// The CPU still times every run.
+			size_t cpuRuns = 0;
+			for (const ProfileLane& lane : frame.Lanes)
+			{
+				for (const ProfileSample& sample : lane.Samples)
+					cpuRuns += Profiler::GetScopeInfo(sample.Scope).Name == "Particles" ? 1 : 0;
+			}
+			return std::make_pair(names, cpuRuns);
+		};
+
+		// A few runs (batches next to each other in depth order make one run): each is a GPU pass under
+		// Transparent.
+		const auto [few, fewCpu] = render(3);
+		CHECK(fewCpu >= 1);
+		CHECK(fewCpu <= 4);
+		CHECK(static_cast<size_t>(std::count(few.begin(), few.end(), "Particles")) == fewCpu);
+		CHECK(std::count(few.begin(), few.end(), "Transparent") == 1);
+		// Many: none is timed on its own (no queries used up, no render pass broken per run); Transparent
+		// has their GPU time, the CPU still has each run.
+		const auto [many, manyCpu] = render(12);
+		CHECK(manyCpu > 4);
+		CHECK(std::count(many.begin(), many.end(), "Particles") == 0);
+		CHECK(std::count(many.begin(), many.end(), "Transparent") == 1);
 		CHECK(gpu.GetDevice().GetGpuProfiler().GetPendingQueryCount() == 0);
 	}
 

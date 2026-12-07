@@ -9,9 +9,16 @@
 #include "Melaphyre/Debug/ProfileCaptureFile.h"
 #include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Networking/NetworkTransport.h"
+#include "Melaphyre/Scripting/Debug/DebugAdapterFraming.h"
 
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -525,6 +532,9 @@ return Paced
 			{ "--project", project.GetDirectoryText(), "--quit-on-disconnect" },
 			{ "--project", project.GetDirectoryText(), "--server", "--quit-on-disconnect" },
 			{ "--demo-scene", "--server" },
+			{ "--project", project.GetDirectoryText(), "--lua-debug-wait" },
+			{ "--project", project.GetDirectoryText(), "--lua-debug-port", "-1" },
+			{ "--project", project.GetDirectoryText(), "--lua-debug-port", "70000" },
 		};
 		for (const std::vector<std::string>& arguments : invalid)
 		{
@@ -675,5 +685,151 @@ return Paced
 		const ProcessResult unwritable = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "3", "--log-file", FileSystem::ToUTF8(output.GetPath()) });
 		CHECK(unwritable.ExitCode == 2);
 		CHECK(Contains(unwritable, "cannot be written"));
+	}
+
+	TEST_CASE("Runtime: a debugger client attaches with --lua-debug-port, stops the game at a breakpoint and ends it")
+	{
+		constexpr std::string_view CounterScript = "local Counter = {}\nfunction Counter:OnUpdate(dt)\n\tself.count = (self.count or 0) + 1\n\tprint('counted', self.count)\nend\nreturn Counter\n";
+		TestGameProject project("Debugged");
+		project.Write("Assets/Scripts/Counter.lua", CounterScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Counter.lua");
+		const ProcessResult prepared = RunRuntime({ "--project", project.GetDirectoryText(), "--no-graphics", "--frames", "1" });
+		REQUIRE(prepared.ExitCode == 0);
+
+		// --lua-debug-port 0: the game listens on a free TCP port and names it in its log's attach line. No
+		// port is reserved beforehand: one free for UDP, or free a moment ago, may be one the game cannot
+		// bind (Windows excludes TCP port ranges). --lua-debug-wait: the game waits for the client's
+		// configuration, so the breakpoint stops the first update.
+		TemporaryDirectory logs("MelaphyreDebugLog");
+		const std::filesystem::path logFile = logs / "player.log";
+		const std::filesystem::path runtime = GetRuntimeExecutable();
+		const std::vector<std::string> arguments = { "--project", project.GetDirectoryText(), "--no-graphics", "--frame-rate", "60", "--frames", "36000", "--lua-debug-port", "0", "--lua-debug-wait", "--log-file", FileSystem::ToUTF8(logFile) };
+		Result<ProcessResult> game = Error("not run");
+		std::atomic<bool> exited = false;
+		// Bounded: a game nobody attaches to waits under --lua-debug-wait until this timeout ends it.
+		std::thread gameThread([&]() {
+			game = Process::Run(runtime, arguments, runtime.parent_path(), std::chrono::seconds(120));
+			exited = true;
+		});
+		std::optional<TcpStream> client;
+		// However the test leaves (a failed REQUIRE throws), the game's thread is joined, and a connected
+		// client first tells the game to end.
+		struct GameGuard
+		{
+			std::thread& Thread;
+			std::optional<TcpStream>& Client;
+			~GameGuard()
+			{
+				if (!Thread.joinable())
+					return;
+				if (Client)
+				{
+					const nlohmann::json message = { { "seq", 1000 }, { "type", "request" }, { "command", "disconnect" }, { "arguments", { { "terminateDebuggee", true } } } };
+					static_cast<void>(Client->Send(DebugAdapterFraming::Frame(message.dump()), std::chrono::seconds(5)));
+				}
+				Thread.join();
+			}
+		} guard{ gameThread, client };
+
+		// The game starts in its own time: read its port from the log (flushed at least every second), then
+		// connect, for at most a minute in all. Attempts are paced by the clock, not counted: a refused
+		// loopback connection fails at once on POSIX.
+		constexpr std::string_view AttachLine = "attach a Debug Adapter Protocol client (VS Code) to 127.0.0.1:";
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+		std::optional<uint16_t> port;
+		while (!client && !exited && std::chrono::steady_clock::now() < deadline)
+		{
+			if (!port)
+			{
+				const std::string log = FileSystem::ReadText(logFile).ValueOr(std::string());
+				if (const size_t at = log.find(AttachLine); at != std::string::npos)
+				{
+					const char* digits = log.data() + at + AttachLine.size();
+					uint16_t value = 0;
+					if (const auto [end, error] = std::from_chars(digits, log.data() + log.size(), value); error == std::errc() && value != 0)
+						port = value;
+				}
+			}
+			if (port)
+			{
+				if (Result<TcpStream> connected = TcpStream::Connect(*port, std::chrono::milliseconds(500)); connected)
+				{
+					client = std::move(*connected);
+					break;
+				}
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+		if (!client)
+		{
+			gameThread.join();
+			const std::string log = FileSystem::ReadText(logFile).ValueOr(std::string());
+			FAIL("the game never listened for a debugger: " << (game ? game->StdOut + game->StdErr : game.GetError()) << "\nlog:\n"
+															<< log);
+		}
+		DebugAdapterFraming framing;
+		std::vector<nlohmann::json> received;
+		int sequence = 1;
+		auto send = [&](const std::string& command, nlohmann::json arguments) {
+			const nlohmann::json message = { { "seq", sequence++ }, { "type", "request" }, { "command", command }, { "arguments", std::move(arguments) } };
+			REQUIRE(client->Send(DebugAdapterFraming::Frame(message.dump()), std::chrono::seconds(5)).IsOk());
+		};
+		// Receives until a message satisfies `wanted` (bounded: about a minute).
+		auto receiveUntil = [&](const std::function<bool(const nlohmann::json&)>& wanted) -> std::optional<nlohmann::json> {
+			for (int round = 0; round < 600; round++)
+			{
+				for (Result<std::optional<std::string>> message = framing.Next(); message.IsOk() && *message; message = framing.Next())
+					received.push_back(nlohmann::json::parse(**message));
+				for (const nlohmann::json& message : received)
+				{
+					if (wanted(message))
+						return message;
+				}
+				Result<std::optional<std::string>> bytes = client->Receive(std::chrono::milliseconds(100));
+				if (bytes.IsError())
+					return std::nullopt;
+				if (*bytes)
+					framing.Append(**bytes);
+			}
+			return std::nullopt;
+		};
+		auto response = [&](const std::string& command) {
+			return receiveUntil([&](const nlohmann::json& message) { return message["type"] == "response" && message["command"] == command; });
+		};
+
+		send("initialize", { { "adapterID", "test" } });
+		REQUIRE(response("initialize"));
+		send("attach", nlohmann::json::object());
+		REQUIRE(response("attach"));
+		const std::string file = FileSystem::ToUTF8(project.GetDirectory() / "Assets" / "Scripts" / "Counter.lua");
+		send("setBreakpoints", { { "source", { { "path", file } } }, { "breakpoints", nlohmann::json::array({ { { "line", 4 } } }) } });
+		std::optional<nlohmann::json> breakpoints = response("setBreakpoints");
+		REQUIRE(breakpoints);
+		CHECK((*breakpoints)["body"]["breakpoints"][0]["verified"] == true);
+		send("configurationDone", nlohmann::json::object());
+		REQUIRE(response("configurationDone"));
+
+		std::optional<nlohmann::json> stopped = receiveUntil([](const nlohmann::json& message) { return message["type"] == "event" && message["event"] == "stopped"; });
+		REQUIRE(stopped);
+		CHECK((*stopped)["body"]["reason"] == "breakpoint");
+		send("stackTrace", { { "threadId", 1 } });
+		std::optional<nlohmann::json> trace = response("stackTrace");
+		REQUIRE(trace);
+		CHECK((*trace)["body"]["stackFrames"][0]["line"] == 4);
+		send("evaluate", { { "expression", "self.count" }, { "frameId", (*trace)["body"]["stackFrames"][0]["id"] } });
+		std::optional<nlohmann::json> evaluated = response("evaluate");
+		REQUIRE(evaluated);
+		CHECK((*evaluated)["body"]["result"] == "1");
+
+		// Ending the debuggee while it is stopped: the stopped script ends there and the game quits.
+		send("disconnect", { { "terminateDebuggee", true } });
+		REQUIRE(response("disconnect"));
+		gameThread.join();
+		REQUIRE_MESSAGE(game.IsOk(), (game.IsOk() ? std::string() : game.GetError()));
+		INFO(game->StdOut << game->StdErr);
+		CHECK_FALSE(game->TimedOut);
+		CHECK(game->ExitCode == 0);
+		CHECK(Contains(*game, "Lua debugger: Breakpoint at Assets/Scripts/Counter.lua:4"));
+		CHECK_FALSE(Contains(*game, "counted"));
 	}
 }

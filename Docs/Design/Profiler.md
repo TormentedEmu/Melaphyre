@@ -17,7 +17,7 @@ Contract: `Docs/Architecture.md` §4.1 (Debug) and §4.8 (GPU timings). Recipe f
 | Build on the Instrumentor or add a library (Tracy)? | Replace the Instrumentor with an engine profiler; no library | The Instrumentor wrote Chrome JSON through a mutex and a stream per scope, compiled in only with `MP_ENABLE_PROFILING`. Tracy would bring a server/viewer model, its own GPU layer and a second instrumentation vocabulary; what the editor, the commands and the files need is the engine's own data. One mechanism remains: `MP_PROFILE_*` record into `Profiler`. |
 | When is it compiled in? | Always (Debug, Release, Dist) | Off, an `MP_PROFILE_*` site costs one relaxed atomic load (§4, §12); exported Dist games can then be profiled with `--profile`. The `MP_ENABLE_PROFILING` option is gone. |
 | How do threads record? | A single-producer ring of 24-byte records per thread (begin and end records), drained by the main thread at the end of each frame | No lock and no allocation per scope after a thread's first scope; the reader (main thread) only reads below the writer's published index. |
-| What is a frame? | The main thread's root scope, `Application::Run`'s iteration; frames may nest | A frame begun inside another (`profiler.capture` stepping Play frames inside a command; an editor frame pumped from inside a script call, as a debugger's pause would) is recorded as a frame of its own, flagged `nested`. A game paused that way is one huge outer frame, never a stall. |
+| What is a frame? | The main thread's root scope, `Application::Run`'s iteration; frames may nest | A frame begun inside another (`profiler.capture` stepping Play frames inside a command; `Application::RunNestedFrame`, the editor's frames while the game is stopped in the Lua debugger) is recorded as a frame of its own, flagged `nested`, and published as it ends: the profiler keeps recording through a stop, and the stopped game is one long outer frame around those frames, never a stall. |
 | GPU timings | NVRHI timer queries around every pass, read back after an event query says the GPU finished the command list | Non-blocking; a query is never read before the GPU ran its reset (§5). |
 | Script time | Wrapping the engine's call sites (`ScriptSystem::ScopedCall`), not Lua hooks | The Lua debugger owns `lua_sethook`; a scope per callback is cheaper and attributes time to the script asset and entity exactly. |
 | File format | JSON with PascalCase keys and a `FileVersion`, zstd-compressed above 1 MiB, and a Chrome trace export | Diff-friendly and inspectable like every engine format; captures of a few hundred frames compress about 4×. |
@@ -266,6 +266,9 @@ errors: `NotFound` with a hint when the source has no frames or the frame is not
 stepped capture outside Play mode, `InvalidValue` past 10,000 stepped frames or for a relative path without a
 project, `InvalidFile` for files that are not readable captures, `PathOutsideProject`/`ProtectedPath` for
 paths the editor refuses, `IoError` for writes. Nothing is undoable: profiling never changes the project.
+Every command but `profiler.capture` is `ReadOnly`, so it runs while the game is stopped in the Lua
+debugger (looking at a slow frame from a breakpoint); a capture steps or records game frames, so it answers
+`DebuggerStopped` until the game continues.
 
 ## 10. Lua and C#
 

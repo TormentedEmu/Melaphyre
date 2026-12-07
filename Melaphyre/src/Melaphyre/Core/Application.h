@@ -11,6 +11,7 @@
 #include "Melaphyre/Events/ApplicationEvent.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -82,6 +83,21 @@ namespace Melaphyre {
 		void DetachAllLayers();
 
 		void OnEvent(Event& event);
+
+		// --- Nested frames (the Lua debugger's stop loop, Docs/Design/LuaDebugger.md §3) -----------------
+		// From inside a layer's OnUpdate that cannot return yet (the game is stopped in the debugger
+		// mid-frame): BeginNestedFrames() once, then RunNestedFrame() runs one frame of `update` instead of
+		// the layers' OnUpdate, the UI frame (every layer's OnImGuiRender), presents it and handles the
+		// window's events; the main-thread queue and the layers' updates wait for the real next frame.
+		// While the window is minimized it only waits for events. FinishNestedFrames() then leaves the
+		// graphics frame as the interrupted code had it, so it finishes its frame as if nothing happened.
+		// Each nested frame is a profiler frame of its own (Profiler frames nest). Main thread only.
+		void BeginNestedFrames();
+		void RunNestedFrame(const std::function<void(Timestep)>& update);
+		void FinishNestedFrames();
+		// Window events only (a host without a UI frame: the game player's stop loop); records the time so
+		// the next frame's timestep does not include the wait.
+		void PollEventsWhileStopped(std::chrono::milliseconds wait);
 
 		// Layer stack changes made from layer callbacks take effect once the current iteration over
 		// the layers has finished.
@@ -166,6 +182,8 @@ namespace Melaphyre {
 		int m_ExitCode = 0;
 		uint64_t m_FrameCount = 0;
 		double m_LastFrameTime = 0.0;
+		bool m_GraphicsFrameBegun = false; // between a successful BeginFrame and its EndFrame
+		bool m_NestedFramesRestoreBegun = false;
 
 		std::vector<std::function<void()>> m_MainThreadQueue;
 		std::vector<std::function<void()>> m_ExecutingMainThreadQueue;

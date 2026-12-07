@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Commands/CommandSpec.h"
 #include "Remote/JsonRpc.h"
 
 #include "Melaphyre/Core/Base.h"
@@ -44,8 +45,10 @@ namespace Melaphyre {
 	class RpcServer
 	{
 	public:
-		// Executes one request on the main thread and returns its result, or an error.
-		using Dispatcher = std::function<CommandResult(const RpcRequest& request)>;
+		// Executes one request on the main thread and returns its result, or an error. `deferred` is
+		// offered for single requests with an id: a handler that answers later puts a CommandAnswer there
+		// (the returned result is then not sent; the answer is, when it completes).
+		using Dispatcher = std::function<CommandResult(const RpcRequest& request, Ref<CommandAnswer>* deferred)>;
 
 		RpcServer() = default;
 		~RpcServer();
@@ -67,11 +70,28 @@ namespace Melaphyre {
 		void WaitForWork(std::chrono::milliseconds timeout);
 		void Wake();
 
+		// Answers every single request still being executed (the Lua debugger stopped the game inside it:
+		// its client would otherwise wait for the whole stop) with `error`; their own results, when they
+		// finish later, are dropped. Batches are answered when they finish. Main thread.
+		void AnswerInFlight(const CommandError& error);
+		// Deferred answers not yet sent.
+		size_t GetDeferredCount() const;
+
 		size_t GetConnectionCount() const;
 		// When the last line was received or a connection opened or closed (idle timeouts).
 		std::chrono::steady_clock::time_point GetLastActivity() const;
 	private:
 		struct Connection;
+
+		// A single request being executed (on the main thread's stack: Pump may nest while the game is
+		// stopped in the debugger).
+		struct InFlight
+		{
+			std::weak_ptr<Connection> Target;
+			Json Id;
+			bool Answered = false;
+		};
+		class InFlightScope;
 
 		void AcceptLoop();
 		void ReadLoop(const std::shared_ptr<Connection>& connection);
@@ -96,6 +116,9 @@ namespace Melaphyre {
 		size_t m_NextServed = 0; // round-robin position
 		uint64_t m_NextConnectionID = 1;
 		std::chrono::steady_clock::time_point m_LastActivity = std::chrono::steady_clock::now();
+
+		std::vector<InFlight*> m_InFlight;                 // main thread only, innermost last
+		std::vector<Ref<CommandAnswer>> m_DeferredAnswers; // main thread only
 	};
 
 }

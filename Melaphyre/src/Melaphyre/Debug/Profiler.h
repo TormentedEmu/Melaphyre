@@ -101,8 +101,9 @@ namespace Melaphyre {
 
 		// --- Frames (main thread) ------------------------------------------------------------------------
 		// A frame is the main thread's root scope. Frames nest: a frame begun inside another (a play frame
-		// stepped inside a command; an editor frame pumped from inside a script call, as a debugger's pause
-		// would) is recorded as a frame of its own, flagged Nested; the outer one continues around it.
+		// stepped inside a command; the editor's frames while the game is stopped in the Lua debugger,
+		// Application::RunNestedFrame) is recorded as a frame of its own, flagged Nested; the outer one
+		// continues around it.
 		static void BeginFrame();
 		static void EndFrame();
 		// Marks the innermost open frame as one that ran the game.

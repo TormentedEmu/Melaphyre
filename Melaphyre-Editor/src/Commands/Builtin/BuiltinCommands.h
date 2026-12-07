@@ -47,6 +47,7 @@ namespace Melaphyre {
 		void RegisterEditorUiCommands(CommandRegistry& registry);
 		void RegisterUICommands(CommandRegistry& registry);
 		void RegisterNetworkCommands(CommandRegistry& registry);
+		void RegisterDebugCommands(CommandRegistry& registry);
 		void RegisterProfilerCommands(CommandRegistry& registry);
 
 		// A copy of a shared definition as a schema (for result schemas, which must be objects).

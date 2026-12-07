@@ -698,7 +698,8 @@ namespace Melaphyre {
 				if (!GetUI().GetEditor().IsPlaying())
 					GetUI().PromptUnsavedChanges([this, reference](std::string_view policy) { GetUI().Enqueue("scene.open", Json{ { "scene", reference }, { "unsavedChanges", std::string(policy) } }); });
 				break;
-			case AssetType::LuaScript: GetUI().OpenScriptEditor(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), entry.Path), 1); break;
+			// Scripts open in the Debugger (breakpoints, the running line); it opens the script editor too.
+			case AssetType::LuaScript: GetUI().ShowInDebugger(entry.Path, 1); break;
 			case AssetType::Prefab:
 			case AssetType::Model: GetUI().Enqueue("prefab.instantiate", Json{ { "prefab", reference }, { "select", true } }); break;
 			default:

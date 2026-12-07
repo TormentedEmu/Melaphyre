@@ -235,6 +235,34 @@ TEST_SUITE("Remote")
 		CHECK(RunCli(WithProject({ "status" }, project)).ExitCode == 3);
 	}
 
+	TEST_CASE("Remote: a headless editor stopped in the Lua debugger answers requests and quits while stopped")
+	{
+		Tests::TemporaryDirectory directory("MelaphyreHeadlessDebug");
+		const std::filesystem::path project = directory / "Game";
+		HeadlessEditor editor(project);
+
+		const std::string script = "local Ticker = {}\nfunction Ticker:OnUpdate(dt)\n\tself.ticks = (self.ticks or 0) + 1\nend\nreturn Ticker\n";
+		CHECK(RunCli(WithProject({ "call", "asset.write", Json{ { "path", "Assets/Scripts/Ticker.lua" }, { "content", script } }.dump() }, project)).ExitCode == 0);
+		CHECK(RunCli(WithProject({ "call", "entity.create", "name=Ticker" }, project)).ExitCode == 0);
+		CHECK(RunCli(WithProject({ "call", "lua.attach", R"({"entities":["Ticker"],"script":"Assets/Scripts/Ticker.lua"})" }, project)).ExitCode == 0);
+		CHECK(RunCli(WithProject({ "call", "debug.setBreakpoints", R"({"script":"Assets/Scripts/Ticker.lua","breakpoints":[{"line":3}]})" }, project)).ExitCode == 0);
+		CHECK(RunCli(WithProject({ "call", "play.start", R"({"paused":true})" }, project)).ExitCode == 0);
+
+		// The wait is answered at the stop while the editor's stop loop keeps serving requests.
+		const Json stopped = ParseOutput(RunCli(WithProject({ "call", "debug.continue", R"({"wait":{"frames":30}})", "--json" }, project)));
+		CHECK(stopped["stopped"] == true);
+		CHECK(stopped["stop"]["line"] == 3);
+		CHECK(ParseOutput(RunCli(WithProject({ "call", "debug.evaluate", R"({"expression":"self.ticks == nil"})", "--json" }, project)))["value"] == "true");
+		ProcessResult refused = RunCli(WithProject({ "call", "entity.create", "name=Late" }, project));
+		CHECK(refused.ExitCode == 1);
+		CHECK(refused.StdErr.find("DebuggerStopped") != std::string::npos);
+
+		// Quitting while stopped ends the stopped scripts, unwinds the frame and exits.
+		CHECK(RunCli(WithProject({ "stop", "--force" }, project)).ExitCode == 0);
+		CHECK(editor.WaitForExit(std::chrono::seconds(30)));
+		CHECK_FALSE(FileSystem::Exists(SessionFile::GetPath(project)));
+	}
+
 	TEST_CASE("Remote: the CLI creates and opens projects without --project")
 	{
 		Tests::TemporaryDirectory directory("MelaphyreCliProjects");

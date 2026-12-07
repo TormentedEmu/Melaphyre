@@ -43,6 +43,8 @@ namespace Melaphyre::Tests {
 		ImGuiContext* GetContext() const { return m_Context; }
 		const std::filesystem::path& GetPreferencesFile() const { return m_PreferencesFile; }
 		void SetExtraDraw(std::function<void()> draw) { m_ExtraDraw = std::move(draw); }
+		// Between NewFrame and Render: like the editor layer, the game must not stop in the debugger then.
+		bool IsDrawing() const { return m_Drawing; }
 
 		void MoveMouse(ImVec2 position);
 		void Click(ImVec2 position, ImGuiKeyChord modifiers = 0);
@@ -76,6 +78,7 @@ namespace Melaphyre::Tests {
 		EditorFonts m_Fonts;
 		Scope<EditorUI> m_UI;
 		std::function<void()> m_ExtraDraw;
+		bool m_Drawing = false;
 	};
 
 	inline ImVec2 Center(const std::pair<ImVec2, ImVec2>& rect)

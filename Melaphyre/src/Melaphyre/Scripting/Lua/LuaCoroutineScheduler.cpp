@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "LuaCoroutineScheduler.h"
 
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/Lua/LuaCommon.h"
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/Lua/LuaErrorHandler.h"
@@ -115,9 +116,17 @@ namespace Melaphyre {
 			const bool failed = status != LUA_OK;
 			ScriptError error;
 			if (failed)
+			{
 				LuaErrorHandler::CollectFromThread(thread, status, error);
-			coroutine.Stopped = true;
-			const uint32_t owner = coroutine.Owner;
+				// Nothing caught the error: the debugger may stop on the dead coroutine, whose stack still
+				// shows where it was raised.
+				if (LuaDebugger* debugger = m_Context.GetDebugger(); debugger && !error.Aborted)
+					debugger->OnCoroutineError(m_Context, thread);
+			}
+			// Looked up again: code evaluated while the debugger was stopped may have started coroutines.
+			Coroutine& finished = m_Coroutines[index];
+			finished.Stopped = true;
+			const uint32_t owner = finished.Owner;
 			Release(index);
 			if (failed)
 				m_System.Fault(owner, "coroutine", std::move(error));
@@ -194,6 +203,9 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
+		// Play is ending while the game was stopped in the debugger: nothing resumes.
+		if (m_Context.IsAborting())
+			return;
 		m_PassDepth++;
 		const size_t count = m_Coroutines.size();
 		for (size_t i = 0; i < count; i++)
@@ -248,6 +260,17 @@ namespace Melaphyre {
 		m_Coroutines.clear();
 	}
 
+	std::vector<LuaCoroutineScheduler::CoroutineInfo> LuaCoroutineScheduler::GetCoroutines() const
+	{
+		std::vector<CoroutineInfo> coroutines;
+		for (const Coroutine& coroutine : m_Coroutines)
+		{
+			if (coroutine.Thread)
+				coroutines.push_back(CoroutineInfo{ coroutine.Id, coroutine.Owner, coroutine.Thread });
+		}
+		return coroutines;
+	}
+
 	size_t LuaCoroutineScheduler::GetActiveCount() const
 	{
 		return static_cast<size_t>(std::count_if(m_Coroutines.begin(), m_Coroutines.end(), [](const Coroutine& coroutine) { return !coroutine.Stopped; }));
@@ -291,7 +314,7 @@ namespace Melaphyre {
 			LuaBudgetScope budget(m_Context.GetBudget());
 			status = lua_closethread(thread, L);
 		}
-		if (status != LUA_OK && !failedBefore)
+		if (status != LUA_OK && !failedBefore && !LuaContext::IsAbortError(thread, -1))
 			MP_CORE_WARN("Scene '{}': closing a stopped coroutine failed: {}", m_Context.GetSpecification().Name, LuaErrorHandler::MessageOf(thread, -1));
 		luaL_unref(L, LUA_REGISTRYINDEX, threadRef);
 	}

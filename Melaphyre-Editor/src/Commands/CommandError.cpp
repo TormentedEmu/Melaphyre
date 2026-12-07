@@ -52,6 +52,7 @@ namespace Melaphyre {
 			ErrorCodeInfo{ ErrorCode::PathOutsideAssets, "PathOutsideAssets", "The command makes assets, which live in the asset folder (`Assets/`)." },
 			ErrorCodeInfo{ ErrorCode::LuaError, "LuaError", "A Lua syntax or runtime error." },
 			ErrorCodeInfo{ ErrorCode::LuaTimeout, "LuaTimeout", "Lua code exceeded its instruction budget." },
+			ErrorCodeInfo{ ErrorCode::DebuggerStopped, "DebuggerStopped", "The game is stopped in the Lua debugger: the command cannot run now, or it was running when the game stopped and ends once the game continues (`data.stop`). Use the debug.* commands." },
 			ErrorCodeInfo{ ErrorCode::BuildFailed, "BuildFailed", "An export step failed, or the runtime is not built from the editor's sources (`data.step`, `data.detail`, `data.log`, `data.hint`)." },
 			ErrorCodeInfo{ ErrorCode::BuildVerificationFailed, "BuildVerificationFailed", "The exported game failed its headless run or did not prove it ran (`data.problems`, `data.report`, `data.log`, `data.exitCode`)." },
 			ErrorCodeInfo{ ErrorCode::NetworkError, "NetworkError", "Connection failure, offline, or `curl` missing." },

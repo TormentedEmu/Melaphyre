@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "LuaSandbox.h"
 
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/Lua/LuaCommon.h"
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 
@@ -17,7 +18,7 @@ namespace Melaphyre {
 
 		constexpr std::string_view Libraries[] = { "coroutine", "string", "table", "math", "utf8", "os" };
 
-		constexpr std::string_view Wrapped[] = { "load", "collectgarbage", "setmetatable" };
+		constexpr std::string_view Wrapped[] = { "load", "collectgarbage", "setmetatable", "pcall", "xpcall" };
 
 		constexpr std::string_view KeptOSFunctions[] = { "time", "clock", "date" };
 
@@ -89,6 +90,100 @@ namespace Melaphyre {
 			lua_insert(L, 1);
 			lua_call(L, argumentCount, LUA_MULTRET);
 			return lua_gettop(L);
+		}
+
+		// --- pcall and xpcall -------------------------------------------------------------------------
+		// Lua's own (lbaselib.c), yieldable through the same continuation, except that while the Lua
+		// debugger breaks on caught errors the call gets a message handler that stops where the error
+		// was raised, before the stack unwinds (Docs/Design/LuaDebugger.md §5.3). Otherwise they cost one
+		// pointer test more than Lua's.
+
+		int FinishProtectedCall(lua_State* L, int status, lua_KContext extra)
+		{
+			if (status != LUA_OK && status != LUA_YIELD)
+			{
+				lua_pushboolean(L, 0);
+				lua_pushvalue(L, -2);
+				return 2;
+			}
+			return lua_gettop(L) - static_cast<int>(extra);
+		}
+
+		bool BreaksOnCaughtErrors(lua_State* L)
+		{
+			const LuaDebugger* debugger = LuaContext::From(L).GetDebugger();
+			return debugger && debugger->BreaksOnCaughtErrors();
+		}
+
+		// Offers the error at index 1 to the debugger. Returns false when play stopped meanwhile: the
+		// abort error then replaces it.
+		bool OfferCaughtError(lua_State* L)
+		{
+			LuaContext& context = LuaContext::From(L);
+			if (LuaDebugger* debugger = context.GetDebugger(); debugger && !LuaContext::IsAbortError(L, 1))
+				debugger->OnCaughtError(context, L);
+			if (!context.IsAborting())
+				return true;
+			lua_settop(L, 0);
+			LuaContext::PushAbortError(L);
+			return false;
+		}
+
+		int CaughtErrorHandler(lua_State* L)
+		{
+			lua_settop(L, 1);
+			OfferCaughtError(L);
+			return 1;
+		}
+
+		// xpcall's message handler while the debugger breaks on caught errors: the script's handler
+		// (upvalue 1) runs after the stop.
+		int CaughtErrorHandlerWithScriptHandler(lua_State* L)
+		{
+			lua_settop(L, 1);
+			if (!OfferCaughtError(L))
+				return 1;
+			lua_pushvalue(L, lua_upvalueindex(1));
+			lua_insert(L, 1);
+			lua_call(L, 1, 1);
+			return 1;
+		}
+
+		int Pcall(lua_State* L)
+		{
+			luaL_checkany(L, 1);
+			if (!BreaksOnCaughtErrors(L))
+			{
+				lua_pushboolean(L, 1);
+				lua_insert(L, 1);
+				const int status = lua_pcallk(L, lua_gettop(L) - 2, LUA_MULTRET, 0, 0, &FinishProtectedCall);
+				return FinishProtectedCall(L, status, 0);
+			}
+			const int count = lua_gettop(L); // the function and its arguments
+			lua_pushcfunction(L, &CaughtErrorHandler);
+			lua_pushboolean(L, 1);
+			lua_rotate(L, 1, 2); // handler, true, function, arguments...
+			// The answer is `true` and the results: everything above the handler (extra 1).
+			const int status = lua_pcallk(L, count - 1, LUA_MULTRET, 1, 1, &FinishProtectedCall);
+			return FinishProtectedCall(L, status, 1);
+		}
+
+		int Xpcall(lua_State* L)
+		{
+			const int count = lua_gettop(L);
+			luaL_checktype(L, 2, LUA_TFUNCTION);
+			if (BreaksOnCaughtErrors(L))
+			{
+				lua_pushvalue(L, 2);
+				lua_pushcclosure(L, &CaughtErrorHandlerWithScriptHandler, 1);
+				lua_replace(L, 2);
+			}
+			lua_pushboolean(L, 1);
+			lua_pushvalue(L, 1);
+			lua_rotate(L, 3, 2); // function, handler, true, function, arguments...
+			// The answer is `true` and the results: everything above the function and the handler (extra 2).
+			const int status = lua_pcallk(L, count - 2, LUA_MULTRET, 2, 2, &FinishProtectedCall);
+			return FinishProtectedCall(L, status, 2);
 		}
 
 	}
@@ -166,6 +261,10 @@ namespace Melaphyre {
 		lua_getglobal(L, "setmetatable");
 		lua_pushcclosure(L, &SetMetatable, 1);
 		lua_setfield(L, sandboxIndex, "setmetatable");
+		lua_pushcfunction(L, &Pcall);
+		lua_setfield(L, sandboxIndex, "pcall");
+		lua_pushcfunction(L, &Xpcall);
+		lua_setfield(L, sandboxIndex, "xpcall");
 
 		// The string metatable is shared by every string of the state: scripts may read string
 		// methods through it, but cannot replace or reach it.

@@ -835,6 +835,7 @@ Logging with the caller's file and line, and debug lines drawn over the scene.
 | `Log` | function | `Debug.Log(...: any)` | Logs the values (tostring, separated by tabs) at Info level with the caller's file:line. |
 | `LogWarning` | function | `Debug.LogWarning(...: any)` | Logs the values at Warning level. |
 | `LogError` | function | `Debug.LogError(...: any)` | Logs the values at Error level (the script keeps running). |
+| `Break` | function | `Debug.Break()` | Stops the game here in the Lua debugger, like a breakpoint, when one is attached (the editor, or a debug adapter attached to the game player); does nothing otherwise. |
 | `DrawLine` | function | `Debug.DrawLine(from: Vec3, to: Vec3, color?: Color, duration?: number)` | Draws a line for duration seconds (default: one frame). Color defaults to white. |
 | `DrawRay` | function | `Debug.DrawRay(origin: Vec3, direction: Vec3, color?: Color, duration?: number)` | Draws a line from origin to origin + direction. |
 | `DrawWireBox` | function | `Debug.DrawWireBox(center: Vec3, size: Vec3, rotation?: Quat, color?: Color, duration?: number)` | Draws the edges of a box. |

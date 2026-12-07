@@ -182,6 +182,13 @@ TEST_SUITE("Profiler")
 	{
 		const std::string valid = ProfileCaptureFile::ToJson(MakeCapture());
 		REQUIRE(ProfileCaptureFile::FromJson(valid));
+		// The first GPU pass's duration (9 ms) made far longer than a pass can be.
+		const size_t gpu = valid.find("\"Gpu\": [");
+		REQUIRE(gpu != std::string::npos);
+		std::string longPass = valid;
+		const size_t duration = longPass.find(",9000000", gpu);
+		REQUIRE(duration != std::string::npos);
+		longPass.replace(duration, 8, ",99000000000000");
 
 		struct Case
 		{
@@ -199,6 +206,8 @@ TEST_SUITE("Profiler")
 			{ "an unknown category", ReplaceFirst(valid, "\"Physics\", \"Code\"", "\"Physix\", \"Code\""), "unknown category" },
 			{ "a scope out of range", ReplaceFirst(valid, "\"Samples\": [0,", "\"Samples\": [999,"), "scope 999" },
 			{ "a sample ending before it begins", ReplaceFirst(valid, "\"Samples\": [0,0,16000000", "\"Samples\": [0,0,-5"), "ends before it begins" },
+			{ "a time out of range", ReplaceFirst(valid, "\"Samples\": [0,0,16000000", "\"Samples\": [0,0,4611686018427387904"), "out of range" },
+			{ "a GPU pass too long", longPass, "within range" },
 			{ "a depth that skips a level", ReplaceFirst(valid, "\"Samples\": [0,0,16000000,0,", "\"Samples\": [0,0,16000000,3,"), "does not nest" },
 			{ "a context out of range", ReplaceFirst(valid, "9000000,1,0,1", "9000000,1,0,7"), "context 7" },
 			{ "too deep", std::string(64, '[') + std::string(64, ']'), "nests deeper" },
@@ -211,6 +220,12 @@ TEST_SUITE("Profiler")
 			REQUIRE_FALSE(result);
 			CHECK_MESSAGE(result.GetError().find(test.Fragment) != std::string::npos, result.GetError());
 		}
+
+		// More JSON values than a capture can have: refused while parsing (with a small limit here; the real
+		// one is MaxJsonValues).
+		Result<ProfileCapture> tooMany = ProfileCaptureFile::FromJson(valid, 50);
+		REQUIRE_FALSE(tooMany);
+		CHECK(tooMany.GetError().find("more than 50 values") != std::string::npos);
 
 		// Damaged compressed data.
 		Result<std::vector<uint8_t>> compressed = ProfileCaptureFile::Encode(MakeCapture(), ProfileCaptureFile::Compression::Always);

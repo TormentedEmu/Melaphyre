@@ -66,6 +66,9 @@ namespace Melaphyre {
 
 	// Scope 0 is the frame itself (the main thread's root scope).
 	inline constexpr ProfileScopeId FrameScopeId = 0;
+	// Stands in for a scope that could not be registered (and for the frame scope passed to BeginScope: only
+	// BeginFrame records frames).
+	inline constexpr ProfileScopeId UnknownScopeId = 1;
 
 	struct ProfileScopeInfo
 	{

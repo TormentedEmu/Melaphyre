@@ -121,7 +121,7 @@ namespace Melaphyre {
 	{
 		// The slowest scopes listed (by self time and by total time); 0 = every scope.
 		uint32_t TopScopes = 20;
-		// Lanes to include: nullopt = every thread; otherwise only the main thread's lane (true).
+		// Only the main thread's lane (true), or every thread's (false).
 		bool MainThreadOnly = false;
 	};
 

@@ -17,7 +17,7 @@ Contract: `Docs/Architecture.md` §4.1 (Debug) and §4.8 (GPU timings). Recipe f
 | Build on the Instrumentor or add a library (Tracy)? | Replace the Instrumentor with an engine profiler; no library | The Instrumentor wrote Chrome JSON through a mutex and a stream per scope, compiled in only with `MP_ENABLE_PROFILING`. Tracy would bring a server/viewer model, its own GPU layer and a second instrumentation vocabulary; what the editor, the commands and the files need is the engine's own data. One mechanism remains: `MP_PROFILE_*` record into `Profiler`. |
 | When is it compiled in? | Always (Debug, Release, Dist) | Off costs one relaxed atomic load per scope (§12); exported Dist games can then be profiled with `--profile`. The `MP_ENABLE_PROFILING` option is gone. |
 | How do threads record? | A single-producer ring of 24-byte records per thread (begin and end records), drained by the main thread at the end of each frame | No lock and no allocation per scope after a thread's first scope; the reader (main thread) only reads below the writer's published index. |
-| What is a frame? | The main thread's root scope, `Application::Run`'s iteration; frames may nest | A frame begun inside another (the editor pumped while a script is paused at a breakpoint; `profiler.capture` stepping Play frames inside a command) is recorded as a frame of its own, flagged `nested`. A paused game is one huge outer frame, never a stall. |
+| What is a frame? | The main thread's root scope, `Application::Run`'s iteration; frames may nest | A frame begun inside another (`profiler.capture` stepping Play frames inside a command; an editor frame pumped from inside a script call, as a debugger's pause would) is recorded as a frame of its own, flagged `nested`. A game paused that way is one huge outer frame, never a stall. |
 | GPU timings | NVRHI timer queries around every pass, read back after an event query says the GPU finished the command list | Non-blocking; a query is never read before the GPU ran its reset (§5). |
 | Script time | Wrapping the engine's call sites (`ScriptSystem::ScopedCall`), not Lua hooks | The Lua debugger owns `lua_sethook`; a scope per callback is cheaper and attributes time to the script asset and entity exactly. |
 | File format | JSON with PascalCase keys and a `FileVersion`, zstd-compressed above 1 MiB, and a Chrome trace export | Diff-friendly and inspectable like every engine format; captures of a few hundred frames compress about 4×. |
@@ -76,7 +76,12 @@ Contract: `Docs/Architecture.md` §4.1 (Debug) and §4.8 (GPU timings). Recipe f
   end, drains the main thread's ring into a stack of frame builders (nested frames push builders) and
   the other threads' rings into the frame being published, and publishes it into the history ring
   (default 300 frames, `SetHistorySize` 2-10,000) and the capture. Enabling discards whatever threads
-  wrote before; records of scopes begun outside a recorded frame are skipped.
+  wrote before; scopes begun outside a recorded frame are skipped, and frames inside them (the loop's
+  own scope when the profiler is on before `Application::Run`) are recorded as usual. Only `BeginFrame`
+  records the frame scope (id 0): `BeginScope` records id 0 as `Unknown Scope` (id 1, also the stand-in
+  when the scope table is full). A worker scope continued into a frame never ends before its part begins.
+  Switching the profiler off ends a capture in progress with the frames it has. A thread's scopes in
+  destructors that run after its recorder retired record nothing.
 - **Editor detail**: Editor-category scopes nested in another Editor scope are recorded only with
   `SetEditorDetail(true)` (the Profiler window's "Editor" toggle, `profiler.start {"editor": true}`);
   otherwise the editor's work shows as a few collapsed scopes around the game's (the Game view's render
@@ -99,7 +104,8 @@ Contract: `Docs/Architecture.md` §4.1 (Debug) and §4.8 (GPU timings). Recipe f
   (§13).
 - **Entity names**: the context namer (installed by `EngineProfiling`) names each script sample's entity
   the first time a published frame refers to it, from the profiled scene (the runtime's scene, the
-  editor's play or edit scene); captures copy the names they use.
+  editor's play or edit scene); captures copy the names they use. Names no kept frame refers to are
+  dropped once the names have doubled (games that keep spawning scripted entities).
 
 ### 4.1 Scripts
 
@@ -137,7 +143,10 @@ itself twice.
 - **Why the event query**: NVRHI resets a timer query inside the command list (`vkCmdResetQueryPool`) and
   polls with `vkGetQueryPoolResults` without waiting. Between submission and the GPU executing the reset,
   the query still holds its previous use's results and reports them as available. Reading only after the
-  batch's event query completed rules that out.
+  batch's event query completed rules that out. A list recorded but never executed (a render that failed)
+  and opened again in a later frame loses those passes (its frame is `Unavailable`); one reopened in the
+  same frame is not detected (no such path exists: a failed recording is a lost device, which abandons
+  every pass).
 - **Support**: `GraphicsDeviceInfo::TimestampValidBits`/`TimestampPeriod` come from the graphics queue
   family. Without timestamps, with fewer than 32 valid bits (NVRHI reads 32-bit results), or without a
   device, `Profiler::GetGpuInfo()` says why and frames carry no GPU timings: the UI says "not available"
@@ -148,7 +157,7 @@ itself twice.
   shown next to the CPU frame time; the GPU lane of timelines lays passes end to end (first child at its
   parent's start, siblings in order).
 - Headless tests and machines without Vulkan (macOS CI) have no device: frames have GPU state `None`.
-  Lavapipe has timestamps (64 valid bits).
+  Lavapipe has timestamps (the GPU suite times passes there).
 
 ## 6. Analysis (`Debug/ProfileAnalysis.h`)
 
@@ -199,7 +208,10 @@ extension never matters. JSON objects use PascalCase keys:
 - `FrameCount` is written last: a file cut short is refused. JSON above 1 MiB is written compressed (zstd
   level 3), atomically.
 - **The reader trusts nothing**: nesting deeper than 8 levels is refused before parsing; at most 1 GiB (also
-  decompressed), 100,000 frames, 64 Mi samples, 4 Mi scopes; every index is checked against its table,
+  decompressed) and 8 Mi × 6 + 16 Mi JSON values (counted while parsing; values past the limit are never
+  built, so a small compressed file cannot take gigabytes), 100,000 frames, 8 Mi samples and GPU passes,
+  4 Mi scopes; times within ±2^61 ns of the time base and GPU passes of at most 2^36 ns (sums never
+  overflow); `Encode` refuses what the reader would; every index is checked against its table,
   every sample's depth must nest under the samples before it (≤ 255), ends must not precede begins,
   unknown categories, kinds, units, states and flags are errors that name the member
   (`Frames[3].Lanes[0].Samples[12]`). A newer `FileVersion` is refused with a message.

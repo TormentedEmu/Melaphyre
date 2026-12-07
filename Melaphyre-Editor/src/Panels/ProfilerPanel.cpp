@@ -26,6 +26,8 @@ namespace Melaphyre {
 
 	namespace {
 
+		static_assert(Theme::ProfilerCategories.size() == ProfileCategoryCount, "one colour per profiler category");
+
 		const ImVec4& CategoryColor(ProfileCategory category)
 		{
 			const size_t index = static_cast<size_t>(category);

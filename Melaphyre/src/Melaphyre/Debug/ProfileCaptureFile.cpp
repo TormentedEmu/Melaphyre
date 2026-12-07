@@ -237,6 +237,8 @@ namespace Melaphyre {
 				const int64_t context = fields[5];
 				if (scope < 0 || static_cast<uint64_t>(scope) >= capture.Scopes.size())
 					return Error("'{}' names scope {}, which the table does not have", samplePath(), scope);
+				if (fields[1] < -ProfileCaptureFile::MaxTime || fields[2] > ProfileCaptureFile::MaxTime)
+					return Error("'{}' has a time out of range", samplePath());
 				if (fields[2] < fields[1])
 					return Error("'{}' ends before it begins", samplePath());
 				const bool firstSample = index == 0;
@@ -252,7 +254,7 @@ namespace Melaphyre {
 			return {};
 		}
 
-		Result<void> ReadGpu(const Json& frame, std::string_view path, const ProfileCapture& capture, ProfileFrame& out)
+		Result<void> ReadGpu(const Json& frame, std::string_view path, const ProfileCapture& capture, ProfileFrame& out, uint64_t& budget)
 		{
 			Result<std::string> state = RequireString(frame, "GpuState", fmt::format("{}.GpuState", path));
 			if (!state)
@@ -268,6 +270,9 @@ namespace Melaphyre {
 			if (values.size() % GpuSampleFields != 0)
 				return Error("'{}.Gpu' does not hold whole passes of {} numbers", path, GpuSampleFields);
 			const size_t count = values.size() / GpuSampleFields;
+			if (count > budget)
+				return Error("the capture has more than {} samples and GPU passes", ProfileCaptureFile::MaxSamples);
+			budget -= count;
 			out.Gpu.reserve(count);
 			uint16_t previousDepth = 0;
 			for (size_t index = 0; index < count; index++)
@@ -275,7 +280,7 @@ namespace Melaphyre {
 				const std::string passPath = fmt::format("{}.Gpu[{}]", path, index);
 				Result<uint64_t> scope = ToCount(values[index * GpuSampleFields], passPath, capture.Scopes.size() - 1);
 				Result<uint64_t> depth = ToCount(values[index * GpuSampleFields + 1], passPath, Profiler::MaxDepth);
-				Result<uint64_t> duration = ToCount(values[index * GpuSampleFields + 2], passPath, static_cast<uint64_t>(INT64_MAX));
+				Result<uint64_t> duration = ToCount(values[index * GpuSampleFields + 2], passPath, static_cast<uint64_t>(ProfileCaptureFile::MaxGpuDuration));
 				if (!scope || !depth || !duration)
 					return Error("'{}' is not [scope, depth, duration] within range", passPath);
 				if ((index == 0 && *depth != 0) || (index > 0 && *depth > static_cast<uint64_t>(previousDepth) + 1))
@@ -301,7 +306,10 @@ namespace Melaphyre {
 			Result<const Json*> baseValue = Require(root, "TimeBase", "TimeBase", &Json::is_number_integer, "an integer");
 			if (!baseValue)
 				return Error(baseValue.GetError());
-			const int64_t base = (*baseValue)->get<int64_t>();
+			Result<int64_t> baseNumber = ToInteger(**baseValue, "TimeBase");
+			if (!baseNumber || *baseNumber < -ProfileCaptureFile::MaxTime || *baseNumber > ProfileCaptureFile::MaxTime)
+				return Error("'TimeBase' is out of range");
+			const int64_t base = *baseNumber;
 
 			uint64_t budget = ProfileCaptureFile::MaxSamples;
 			capture.Frames.reserve((*frames)->size());
@@ -326,6 +334,8 @@ namespace Melaphyre {
 				Result<uint64_t> frameDropped = ToCount(*dropped, path + ".DroppedScopes", UINT32_MAX);
 				if (!frameIndex || !frameBegin || !frameEnd || !frameFlags || !frameDropped)
 					return Error("'{}' has an invalid Index, Begin, End, Flags or DroppedScopes", path);
+				if (*frameBegin < -ProfileCaptureFile::MaxTime || *frameEnd > ProfileCaptureFile::MaxTime)
+					return Error("'{}' has a time out of range", path);
 				if (*frameEnd < *frameBegin)
 					return Error("'{}' ends before it begins", path);
 				out.Index = *frameIndex;
@@ -352,7 +362,7 @@ namespace Melaphyre {
 					if (Result<void> read = ReadSamples(lane, lanePath, capture, contexts, base, outLane, budget); !read)
 						return read;
 				}
-				if (Result<void> read = ReadGpu(frame, path, capture, out); !read)
+				if (Result<void> read = ReadGpu(frame, path, capture, out, budget); !read)
 					return read;
 
 				Result<const Json*> counters = Require(frame, "Counters", path + ".Counters", &Json::is_array, "an array");
@@ -476,19 +486,28 @@ namespace Melaphyre {
 		return out;
 	}
 
-	Result<ProfileCapture> ProfileCaptureFile::FromJson(std::string_view text)
+	Result<ProfileCapture> ProfileCaptureFile::FromJson(std::string_view text, uint64_t maxValues)
 	{
 		if (ExceedsDepth(text, MaxJsonDepth))
 			return Error("the JSON nests deeper than a capture does ({} levels)", MaxJsonDepth);
 		Json root;
+		// Values past the budget are discarded as they are parsed (never built), then the file is refused.
+		uint64_t values = 0;
+		auto countValues = [&values, maxValues](int, Json::parse_event_t event, Json&) {
+			if (event == Json::parse_event_t::value || event == Json::parse_event_t::object_start || event == Json::parse_event_t::array_start)
+				values++;
+			return values <= maxValues;
+		};
 		try
 		{
-			root = Json::parse(text.begin(), text.end());
+			root = Json::parse(text.begin(), text.end(), countValues);
 		}
 		catch (const Json::exception& exception)
 		{
 			return Error("it is not valid JSON: {}", exception.what());
 		}
+		if (values > maxValues)
+			return Error("it holds more than {} values (a capture has at most {} samples)", maxValues, MaxSamples);
 		if (!root.is_object())
 			return Error("it is not a JSON object");
 		Result<std::string> format = RequireString(root, "Format", "Format");
@@ -532,7 +551,21 @@ namespace Melaphyre {
 
 	Result<std::vector<uint8_t>> ProfileCaptureFile::Encode(const ProfileCapture& capture, Compression compression)
 	{
+		// What the reader would refuse is not written.
+		uint64_t samples = 0;
+		for (const ProfileFrame& frame : capture.Frames)
+		{
+			samples += frame.Gpu.size();
+			for (const ProfileLane& lane : frame.Lanes)
+				samples += lane.Samples.size();
+		}
+		if (samples > MaxSamples)
+			return Error("the capture has {} samples and GPU passes, more than a capture file holds ({}): save fewer frames", samples, MaxSamples);
+		if (capture.Frames.size() > Profiler::MaxCaptureFrames)
+			return Error("the capture has more than {} frames", Profiler::MaxCaptureFrames);
 		const std::string json = ToJson(capture);
+		if (json.size() > MaxFileBytes)
+			return Error("the capture is larger than {} MiB as JSON: save fewer frames", MaxFileBytes / (1024 * 1024));
 		const bool compress = compression == Compression::Always || (compression == Compression::Auto && json.size() > CompressThreshold);
 		if (!compress)
 			return std::vector<uint8_t>(json.begin(), json.end());

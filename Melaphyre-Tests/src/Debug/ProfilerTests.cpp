@@ -2,6 +2,7 @@
 
 #include "Debug/ProfilerTestUtils.h"
 
+#include "Melaphyre/Debug/ProfileCaptureFile.h"
 #include "Melaphyre/Debug/Profiler.h"
 
 #include <algorithm>
@@ -502,6 +503,116 @@ TEST_SUITE("Profiler")
 		CHECK(SampleNames(Profiler::GetHistory().GetFrame(1).Lanes[0]) == std::vector<std::string>{ "Frame", "Test Mid Frame" });
 	}
 
+	TEST_CASE("Profiler: frames inside a scope begun outside every frame are recorded")
+	{
+		// The shape of Application::Run when the profiler is switched on before the loop: the loop's own
+		// scope is outside every frame and stays open around all of them.
+		ProfilerTestFixture fixture;
+		const ProfileScopeId loop = Profiler::RegisterScope("Test Run Loop", ProfileCategory::Other);
+		const ProfileScopeId work = Profiler::RegisterScope("Test Loop Work", ProfileCategory::Other);
+		Profiler::SetEnabled(true);
+		{
+			ProfileScope run(loop);
+			for (int index = 0; index < 2; index++)
+			{
+				ProfileFrameScope frame;
+				ProfileScope inner(work);
+				fixture.Advance(1);
+			}
+		}
+		{
+			ProfileFrameScope after;
+		}
+		const ProfileFrameSet& history = Profiler::GetHistory();
+		REQUIRE(history.GetFrameCount() == 3);
+		CHECK(SampleNames(history.GetFrame(0).Lanes[0]) == std::vector<std::string>{ "Frame", "Test Loop Work" });
+		CHECK(SampleNames(history.GetFrame(1).Lanes[0]) == std::vector<std::string>{ "Frame", "Test Loop Work" });
+		CHECK(SampleNames(history.GetFrame(2).Lanes[0]) == std::vector<std::string>{ "Frame" });
+	}
+
+	TEST_CASE("Profiler: the frame scope's id outside BeginFrame records a stand-in scope, never a frame")
+	{
+		ProfilerTestFixture fixture;
+		Profiler::SetEnabled(true);
+		{
+			ProfileScope outside(FrameScopeId);
+		}
+		{
+			ProfileFrameScope frame;
+			ProfileScope fallback(FrameScopeId);
+			fixture.Advance(1);
+		}
+		const ProfileFrameSet& history = Profiler::GetHistory();
+		REQUIRE(history.GetFrameCount() == 1);
+		CHECK(SampleNames(history.GetFrame(0).Lanes[0]) == std::vector<std::string>{ "Frame", "Unknown Scope" });
+		CHECK(Profiler::GetScopeInfo(UnknownScopeId).Name == "Unknown Scope");
+	}
+
+	TEST_CASE("Profiler: a worker scope that ends between frames never ends before its part begins")
+	{
+		ProfilerTestFixture fixture;
+		const ProfileScopeId import = Profiler::RegisterScope("Test Between Frames Import", ProfileCategory::Assets);
+		Profiler::SetEnabled(true);
+		Signal begun;
+		Signal mayEnd;
+		Signal ended;
+
+		Profiler::BeginFrame();
+		std::thread worker([&] {
+			{
+				ProfileScope scope(import);
+				begun.Raise();
+				mayEnd.Wait();
+			}
+			ended.Raise();
+		});
+		begun.Wait();
+		fixture.Advance(5);
+		Profiler::EndFrame();
+		// The worker ends while the main thread is between frames (a minimized window's wait).
+		fixture.Advance(2);
+		mayEnd.Raise();
+		ended.Wait();
+		fixture.Advance(3);
+		Profiler::BeginFrame();
+		fixture.Advance(1);
+		Profiler::EndFrame();
+		worker.join();
+
+		const ProfileFrameSet& history = Profiler::GetHistory();
+		REQUIRE(history.GetFrameCount() == 2);
+		REQUIRE(history.GetFrame(1).Lanes.size() == 2);
+		const ProfileSample& continued = history.GetFrame(1).Lanes[1].Samples.at(0);
+		CHECK((continued.Flags & ProfileSampleFlags::Continued) != 0);
+		CHECK(continued.End >= continued.Begin);
+		// What the engine writes, it reads back.
+		CHECK(ProfileCaptureFile::FromJson(ProfileCaptureFile::ToJson(Profiler::SnapshotHistory())));
+	}
+
+	TEST_CASE("Profiler: switching off during a capture ends it with the frames it has")
+	{
+		ProfilerTestFixture fixture;
+		Profiler::StartCapture(10);
+		for (int frame = 0; frame < 2; frame++)
+		{
+			ProfileFrameScope scope;
+			fixture.Advance(1);
+		}
+		CHECK(Profiler::GetCaptureStatus().State == ProfileCaptureState::Capturing);
+		Profiler::SetEnabled(false);
+		CHECK(Profiler::GetCaptureStatus().State == ProfileCaptureState::Complete);
+		const Ref<const ProfileCapture> capture = Profiler::GetCapture();
+		REQUIRE(capture.get() != nullptr);
+		CHECK(capture->Frames.size() == 2);
+		// Switching on again does not restart it.
+		Profiler::SetEnabled(true);
+		{
+			ProfileFrameScope scope;
+		}
+		CHECK(Profiler::GetCaptureStatus().State == ProfileCaptureState::Complete);
+		CHECK(Profiler::GetCapture()->Frames.size() == 2);
+	}
+
 	TEST_CASE("Profiler: script contexts are named when the frame is published")
 	{
 		ProfilerTestFixture fixture;
@@ -524,6 +635,24 @@ TEST_SUITE("Profiler")
 		CHECK(snapshot.GetContextName(7) == "Hero");
 		REQUIRE(snapshot.FindScope(script));
 		CHECK(snapshot.FindScope(script)->Source == "Assets/Scripts/Player.lua");
+	}
+
+	TEST_CASE("Profiler: names of entities that no kept frame refers to are dropped")
+	{
+		ProfilerTestFixture fixture;
+		Profiler::SetContextNamer([](uint64_t context) { return "Entity " + std::to_string(context); });
+		const ProfileScopeId call = Profiler::RegisterScope("Test.OnUpdate", ProfileCategory::Scripts, ProfileScopeKind::Script, "Assets/Scripts/Test.lua");
+		Profiler::SetHistorySize(2);
+		Profiler::SetEnabled(true);
+		// A game that spawns a scripted entity every frame.
+		for (uint64_t context = 1; context <= 10000; context++)
+		{
+			ProfileFrameScope frame;
+			ProfileScope scope(call, context);
+		}
+		CHECK(Profiler::GetContextName(10000) == "Entity 10000");
+		CHECK(Profiler::GetContextName(9999) == "Entity 9999");
+		CHECK(Profiler::GetContextName(1).empty());
 	}
 
 	TEST_CASE("Profiler: function signatures become short scope names")

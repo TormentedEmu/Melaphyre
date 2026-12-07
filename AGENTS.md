@@ -790,8 +790,8 @@ changes.
   counter collector and entity namer, so a test frame gains a `CollectCounters` scope. Tests that check a
   frame's exact contents use `ProfilerTestFixture` (injected clock, engine hooks off, restored after);
   tests of what the engine records use `ProfilerResetScope`.
-- **Profiler frames nest**: a frame begun inside another (the editor pumped while a script waits at a
-  breakpoint, `profiler.capture` stepping Play frames inside a command) is recorded as a frame of its own
+- **Profiler frames nest**: a frame begun inside another (`profiler.capture` stepping Play frames inside a
+  command; an editor frame pumped from inside a script call, as a debugger's pause would) is recorded as a frame of its own
   (flag `nested`); the outer one continues around it and is published when it ends. Never assume one open
   frame, and keep scope begin/end strictly nested per thread (use `ProfileScope`).
 - **doctest cannot print `std::string_view` or `Ref<T>` everywhere**: `CHECK(view == "x")` needs `<ostream>`

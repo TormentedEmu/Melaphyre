@@ -107,15 +107,22 @@ namespace Melaphyre {
 		{
 			Ref<ThreadRecorder> Recorder;
 
-			~RecorderHolder()
-			{
-				if (Recorder)
-					Recorder->Retire();
-			}
+			~RecorderHolder();
 		};
 
 		thread_local ThreadRecorder* t_Recorder = nullptr;
+		// Set when the thread's holder is destroyed: scopes in later thread_local destructors record nothing
+		// (the retired recorder may already be freed).
+		thread_local bool t_ThreadExited = false;
 		thread_local RecorderHolder t_RecorderHolder;
+
+		RecorderHolder::~RecorderHolder()
+		{
+			t_ThreadExited = true;
+			t_Recorder = nullptr;
+			if (Recorder)
+				Recorder->Retire();
+		}
 
 		// --- The scope table: appended under a lock, read without one ------------------------------------
 
@@ -190,6 +197,9 @@ namespace Melaphyre {
 		{
 			ProfileFrame Frame;
 			size_t OpenBase = 0; // the main thread's open samples below this frame
+			// Main-thread scopes begun outside every recorded frame and open around this one (Application::Run
+			// when the profiler was switched on before it): set aside while the frame records.
+			uint32_t OuterStrayDepth = 0;
 		};
 
 		// What the collector keeps per thread between frames.
@@ -266,13 +276,18 @@ namespace Melaphyre {
 				Builders.resize(4);
 				Scopes.Append(ProfileScopeInfo{ "Frame", ProfileCategory::Other, ProfileScopeKind::Code, {} });
 				ScopeIds.emplace(ScopeKey("Frame", ProfileCategory::Other, ProfileScopeKind::Code, {}), FrameScopeId);
+				Scopes.Append(ProfileScopeInfo{ "Unknown Scope", ProfileCategory::Other, ProfileScopeKind::Code, {} });
+				ScopeIds.emplace(ScopeKey("Unknown Scope", ProfileCategory::Other, ProfileScopeKind::Code, {}), UnknownScopeId);
 			}
 
 			~ProfilerState()
 			{
 				// Threads still running during static destruction must not record into a destroyed state.
+				Destroying = true;
 				Profiler::SetEnabled(false);
 			}
+
+			bool Destroying = false;
 
 			// Registry (any thread; RegistryMutex).
 			std::mutex RegistryMutex;
@@ -299,6 +314,7 @@ namespace Melaphyre {
 			std::function<void()> CounterCollector;
 			std::function<std::string(uint64_t)> ContextNamer;
 			std::unordered_map<uint64_t, std::string> ContextNames;
+			size_t ContextNamesAfterPrune = 0;
 			std::vector<UserSample> UserSamples;
 			uint32_t UserFloor = 0;
 			std::unordered_set<ProfileScopeId> ReportedUnclosed;
@@ -413,6 +429,8 @@ namespace Melaphyre {
 					if (record.Scope == FrameScopeId)
 					{
 						FrameBuilder& builder = PushBuilder(state);
+						builder.OuterStrayDepth = main.StrayDepth;
+						main.StrayDepth = 0;
 						builder.Frame.Index = record.Context;
 						builder.Frame.Begin = record.Ticks;
 						ProfileLane& lane = LaneFor(builder.Frame, thread);
@@ -450,6 +468,7 @@ namespace Melaphyre {
 					lane.Samples[open.Index].End = record.Ticks;
 				if (record.Scope == FrameScopeId && open.Index == 0)
 				{
+					main.StrayDepth = builder.OuterStrayDepth;
 					builder.Frame.End = record.Ticks;
 					if (builder.Frame.Index == endingFrame)
 						closed = open.Builder;
@@ -490,7 +509,12 @@ namespace Melaphyre {
 				worker.Open.pop_back();
 				ProfileLane& target = getLane();
 				if (open.Index < target.Samples.size())
-					target.Samples[open.Index].End = record.Ticks;
+				{
+					// A scope continued from the last publish may have ended before this frame began (while
+					// the main thread was between frames): it then ends where its part of this frame begins.
+					ProfileSample& sample = target.Samples[open.Index];
+					sample.End = std::max(record.Ticks, sample.Begin);
+				}
 			});
 			// Still open: this frame's part ends now.
 			if (lane)
@@ -611,6 +635,35 @@ namespace Melaphyre {
 			}
 		}
 
+		// Entities come and go: once the names have doubled since the last pruning (and number thousands), the
+		// names no kept frame (history, capture in progress, `current`) refers to are dropped.
+		void PruneContextNames(ProfilerState& state, const ProfileFrame& current)
+		{
+			constexpr size_t MinimumNames = 4096;
+			if (state.ContextNames.size() < std::max(MinimumNames, state.ContextNamesAfterPrune * 2))
+				return;
+			std::unordered_map<uint64_t, std::string> kept;
+			auto keep = [&](const ProfileFrame& frame) {
+				for (const ProfileLane& lane : frame.Lanes)
+				{
+					for (const ProfileSample& sample : lane.Samples)
+					{
+						if (sample.Context == 0 || kept.contains(sample.Context))
+							continue;
+						if (const auto it = state.ContextNames.find(sample.Context); it != state.ContextNames.end())
+							kept.emplace(sample.Context, it->second);
+					}
+				}
+			};
+			for (size_t index = 0; index < state.Ring.Count; index++)
+				keep(state.Ring.GetFrame(index));
+			for (const ProfileFrame& frame : state.CaptureFrames.Frames)
+				keep(frame);
+			keep(current);
+			state.ContextNames = std::move(kept);
+			state.ContextNamesAfterPrune = state.ContextNames.size();
+		}
+
 		// The frame built in `builder` joins the history (and the capture).
 		void Publish(ProfilerState& state, FrameBuilder& builder, const ApiFrame& apiFrame, uint32_t mainThread)
 		{
@@ -626,6 +679,7 @@ namespace Melaphyre {
 			std::fill(state.CurrentCounters.begin(), state.CurrentCounters.end(), ProfileCounterNotSet);
 			SortLanes(frame, mainThread);
 			NameContexts(state, frame);
+			PruneContextNames(state, frame);
 			state.LastCpuFrameTime = ProfileToMilliseconds(frame.GetDuration());
 
 			FrameRing& ring = state.Ring;
@@ -895,9 +949,9 @@ namespace Melaphyre {
 		const std::optional<ProfileScopeId> id = state.Scopes.Append(ProfileScopeInfo{ std::string(name), category, kind, std::string(source) });
 		if (!id)
 		{
-			// More than four million distinct scopes is a bug (names built from data); the frame scope
-			// stands in rather than failing a site.
-			return FrameScopeId;
+			// More than four million distinct scopes is a bug (names built from data); a stand-in scope
+			// rather than failing a site.
+			return UnknownScopeId;
 		}
 		state.ScopeIds.emplace(std::move(key), *id);
 		return *id;
@@ -926,7 +980,18 @@ namespace Melaphyre {
 
 	bool Profiler::BeginScope(ProfileScopeId scope, uint64_t context)
 	{
-		if (!IsEnabled())
+		// Only BeginFrame records the frame scope: a fallback id must not open a frame.
+		return BeginRecord(scope == FrameScopeId ? UnknownScopeId : scope, context);
+	}
+
+	void Profiler::EndScope(ProfileScopeId scope)
+	{
+		EndRecord(scope == FrameScopeId ? UnknownScopeId : scope);
+	}
+
+	bool Profiler::BeginRecord(ProfileScopeId scope, uint64_t context)
+	{
+		if (!IsEnabled() || t_ThreadExited)
 			return false;
 		ThreadRecorder* recorder = t_Recorder ? t_Recorder : RegisterThread();
 		const bool editor = IsEditorScope(scope);
@@ -939,10 +1004,10 @@ namespace Melaphyre {
 		return true;
 	}
 
-	void Profiler::EndScope(ProfileScopeId scope)
+	void Profiler::EndRecord(ProfileScopeId scope)
 	{
 		ThreadRecorder* recorder = t_Recorder;
-		if (!recorder)
+		if (!recorder || t_ThreadExited)
 			return;
 		recorder->End(scope, Now());
 		if (recorder->EditorDepth > 0 && IsEditorScope(scope))
@@ -974,7 +1039,7 @@ namespace Melaphyre {
 		frame.UserSampleBase = static_cast<uint32_t>(state.UserSamples.size());
 		frame.PreviousUserFloor = state.UserFloor;
 		state.UserFloor = frame.UserSampleBase;
-		frame.Recorded = IsEnabled() && BeginScope(FrameScopeId, frame.Index);
+		frame.Recorded = IsEnabled() && BeginRecord(FrameScopeId, frame.Index);
 		state.OpenFrames.push_back(frame);
 	}
 
@@ -1002,7 +1067,7 @@ namespace Melaphyre {
 		{
 			if (state.CounterCollector)
 				state.CounterCollector();
-			EndScope(FrameScopeId);
+			EndRecord(FrameScopeId);
 
 			SyncCollectedThreads(state);
 			const ThreadRecorder* mainRecorder = t_Recorder;
@@ -1081,6 +1146,14 @@ namespace Melaphyre {
 			ResetCollector(state);
 		}
 		s_Enabled.store(enabled, std::memory_order_relaxed);
+		// A capture records only while the profiler does: switching it off (profiler.stop, selecting a frame,
+		// Profiler.enabled = false) ends the capture with the frames it has, rather than leaving it waiting.
+		if (!enabled && !state.Destroying && state.CaptureStatus.State == ProfileCaptureState::Capturing && std::this_thread::get_id() == state.MainThread)
+		{
+			state.CaptureEnabledProfiler = false;
+			state.CaptureStatus.FramesRequested = state.CaptureStatus.FramesRecorded;
+			UpdateCapture(state);
+		}
 	}
 
 	void Profiler::SetEditorDetail(bool detail)
@@ -1123,6 +1196,7 @@ namespace Melaphyre {
 		ResetCapture(state);
 		state.Capture.reset();
 		state.ContextNames.clear();
+		state.ContextNamesAfterPrune = 0;
 		state.EarlyGpuResults.clear();
 		state.LastCpuFrameTime.reset();
 		state.LastGpuFrameTime.reset();

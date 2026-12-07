@@ -90,17 +90,18 @@ namespace Melaphyre {
 		static uint32_t GetScopeCount();
 
 		// Records the start of a scope on the calling thread; false when it was not recorded (the profiler
-		// is off, the thread's buffer is full, scopes nest too deeply). Call EndScope only after a recorded
-		// begin, on the same thread, in last-in first-out order (ProfileScope does).
+		// is off, the thread's buffer is full, scopes nest too deeply, the thread is exiting). Call EndScope
+		// only after a recorded begin, on the same thread, in last-in first-out order (ProfileScope does).
+		// FrameScopeId is recorded as UnknownScopeId: only BeginFrame records frames.
 		static bool BeginScope(ProfileScopeId scope, uint64_t context = 0);
 		static void EndScope(ProfileScopeId scope);
 		// Names the calling thread's lane ("Physics Worker 2"). Any thread, any time.
 		static void SetThreadName(std::string_view name);
 
 		// --- Frames (main thread) ------------------------------------------------------------------------
-		// A frame is the main thread's root scope. Frames nest: a frame begun inside another (the editor
-		// pumped while a script is paused at a breakpoint, a play frame stepped inside a command) is
-		// recorded as a frame of its own, flagged Nested; the outer one continues around it.
+		// A frame is the main thread's root scope. Frames nest: a frame begun inside another (a play frame
+		// stepped inside a command; an editor frame pumped from inside a script call, as a debugger's pause
+		// would) is recorded as a frame of its own, flagged Nested; the outer one continues around it.
 		static void BeginFrame();
 		static void EndFrame();
 		// Marks the innermost open frame as one that ran the game.
@@ -119,7 +120,8 @@ namespace Melaphyre {
 		// Drops the history, the capture (in progress or complete) and the counters' last values.
 		static void Clear();
 
-		// The most recent frames, oldest first (valid until the next EndFrame or Clear).
+		// The most recent frames, oldest first (valid until the next EndFrame, Clear, SetHistorySize or
+		// Reset).
 		static const ProfileFrameSet& GetHistory();
 		// Records the next `frames` frames (1..MaxCaptureFrames) into a capture, turning the profiler on for
 		// as long as it takes when it is off. Replaces an earlier capture.
@@ -199,6 +201,10 @@ namespace Melaphyre {
 		// Records dropped since the last Reset (full buffers, too-deep scopes), over every thread.
 		static uint64_t GetDroppedScopeCount();
 	private:
+		// BeginScope and EndScope without the frame scope's stand-in: BeginFrame and EndFrame record frames.
+		static bool BeginRecord(ProfileScopeId scope, uint64_t context);
+		static void EndRecord(ProfileScopeId scope);
+
 		static inline std::atomic<bool> s_Enabled = false;
 		static inline std::atomic<bool> s_EditorDetail = false;
 	};

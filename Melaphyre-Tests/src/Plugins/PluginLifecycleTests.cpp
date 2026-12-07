@@ -231,6 +231,8 @@ namespace Melaphyre::Tests {
 			CHECK(report["sum"] == 5);
 			CHECK(report["thrown"] == "thrown inside");
 			CHECK(report["afterThrow"].get<std::string>().find("no sample is open") != std::string::npos);
+			CHECK(report["thrownInside"] == "thrown with a sample open");
+			CHECK(report["afterThrowInside"].get<std::string>().find("no sample is open") != std::string::npos);
 			CHECK(report["badName"].get<std::string>().find("not a usable sample name") != std::string::npos);
 			CHECK(report["enabledOn"] == true);
 			CHECK(report["enabledAfter"] == false);

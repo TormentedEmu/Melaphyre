@@ -366,6 +366,13 @@ namespace TestPlugin
 			report["thrown"] = MessageOf(() => Profiler.Sample("TestPlugin Throws", () => throw new InvalidOperationException("thrown inside")));
 			// The throwing Sample's sample ended too.
 			report["afterThrow"] = MessageOf(() => Profiler.EndSample());
+			// And with a sample the action began and left open when it threw: both end.
+			report["thrownInside"] = MessageOf(() => Profiler.Sample("TestPlugin Throws Outer", () =>
+			{
+				Profiler.BeginSample("TestPlugin Left Inside");
+				throw new InvalidOperationException("thrown with a sample open");
+			}));
+			report["afterThrowInside"] = MessageOf(() => Profiler.EndSample());
 			report["badName"] = MessageOf(() => Profiler.BeginSample(""));
 			bool was = Profiler.Enabled;
 			Profiler.Enabled = true;

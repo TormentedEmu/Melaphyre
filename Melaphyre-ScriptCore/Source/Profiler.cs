@@ -13,6 +13,9 @@ namespace Melaphyre
 	/// </summary>
 	public static class Profiler
 	{
+		// The engine's limit of samples open at once (Profiler::MaxUserSampleDepth).
+		private const int MaxOpenSamples = 64;
+
 		// Sample names to the engine's scopes, registered on first use.
 		private static readonly Dictionary<string, uint> s_Markers = new();
 
@@ -109,13 +112,24 @@ namespace Melaphyre
 		}
 
 		// Ends a Sample's sample: a mismatch is an error after a normal return, but must not replace the
-		// exception an action threw.
+		// exception an action threw. After a throw, samples the action left open inside it end first (as
+		// Lua's Profiler.Sample does).
 		private static void End(string name, bool completed)
 		{
 			if (completed)
+			{
 				EndSample(name);
-			else
-				Native.TryEndProfilerSample(Marker(name), out _);
+				return;
+			}
+			uint scope = Marker(name);
+			for (int attempt = 0; attempt <= MaxOpenSamples; attempt++)
+			{
+				if (Native.TryEndProfilerSample(scope, out _))
+					return;
+				// Something else is innermost: end it and try again (nothing open: done).
+				if (!Native.TryEndProfilerSample(Native.NoProfilerScope, out _))
+					return;
+			}
 		}
 	}
 }

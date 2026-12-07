@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "Asset/AssetTestUtils.h"
+
 #include "TestUtils.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
@@ -215,6 +217,47 @@ TEST_SUITE("GPU")
 		CHECK(CountDifferentPixels(*grown, *separate) == 0);
 		CHECK(renderer.GetStats().Instances == grownStats.Instances);
 		CHECK(renderer.GetStats().Batches == grownStats.Instances);
+	}
+
+	TEST_CASE("GPU instancing: a frame over the instance buffer limit is skipped, reported once, and the next that fits draws")
+	{
+		GpuTestScope gpu;
+		ScopedRenderSettings settings;
+		settings.SetInstancing(true);
+		Scene scene("Instancing Limit");
+		AddCamera(scene, glm::vec3(0.0f, 20.0f, 20.0f), glm::vec3(0.0f));
+		AddDirectionalLight(scene, glm::normalize(glm::vec3(-0.3f, -1.0f, -0.2f)), 2.0f, false);
+		AddNeutralPostProcess(scene);
+		const AssetHandle material = CreateMaterial(glm::vec4(0.8f, 0.6f, 0.4f, 1.0f));
+		std::vector<Entity> cubes;
+		for (int i = 0; i < 400; i++)
+			cubes.push_back(AddMesh(scene, "Cube", BuiltinAssets::Cube, material, glm::vec3(1.5f * static_cast<float>(i % 20 - 10), 0.0f, 1.5f * static_cast<float>(i / 20 - 10))));
+		const auto activate = [&](size_t count) {
+			for (size_t i = 0; i < cubes.size(); i++)
+				cubes[i].GetComponent<EntityInfoComponent>().Active = i < count;
+		};
+
+		// Room for 200 instance records (64 bytes each): 16 cubes (depth and forward: 32 records) fit, 400 do not.
+		SceneRenderer renderer({ .Width = 96, .Height = 64, .MaxInstanceBufferBytes = 200 * 64 });
+		activate(16);
+		const std::optional<Image> small = RenderImage(renderer, scene, {}, "InstancingLimitSmall");
+		REQUIRE(small);
+		Tests::LogCapture log;
+		activate(cubes.size());
+		CHECK_FALSE(RenderImage(renderer, scene, {}, "InstancingLimitOver"));
+		CHECK_FALSE(RenderImage(renderer, scene, {}, "InstancingLimitOver2"));
+		CHECK(log.Count(LogLevel::Error) == 1);
+		CHECK(log.Contains("no instance buffers", LogLevel::Error));
+		// Back under the limit: the same image as before the failed frames (the binding sets hold the
+		// buffers the frame wrote).
+		activate(16);
+		const std::optional<Image> again = RenderImage(renderer, scene, {}, "InstancingLimitAgain");
+		REQUIRE(again);
+		CHECK(CountDifferentPixels(*small, *again) == 0);
+		// Over it again: reported again.
+		activate(cubes.size());
+		CHECK_FALSE(RenderImage(renderer, scene, {}, "InstancingLimitOver3"));
+		CHECK(log.Count(LogLevel::Error) == 2);
 	}
 
 	TEST_CASE("GPU instancing: picking an instanced object returns its entity")

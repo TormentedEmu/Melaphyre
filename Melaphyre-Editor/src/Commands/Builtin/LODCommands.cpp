@@ -78,7 +78,7 @@ namespace Melaphyre::BuiltinCommands {
 	{
 		CommandBuilder(registry, "lod.setup", "Set up a LOD group")
 			.Summary("Gives an entity a LODGroup: from its children named <name>_LOD<n> (Unity's convention), or from explicit levels of renderer entities; then recalculates its bounds.")
-			.Description("Without `levels`, two or more children named `<name>_LOD0`, `_LOD1`, ... become the levels (each shows the renderers in its subtree) with default screen-relative heights (0.5, 0.25, ... halving; the last 0.01). With `levels`, each entry lists its renderers and optionally its height (the same defaults otherwise). An existing LODGroup is replaced. Thresholds and ForceLOD change with component.setField.")
+			.Description("Without `levels`, two or more children named `<name>_LOD0`, `_LOD1`, ... become the levels (each shows the renderers in its subtree; a descendant that is a LOD group, or has `_LOD<n>` children itself, is listed as a nested group instead of its subtree) with default screen-relative heights (0.5, 0.25, ... halving; the last 0.01). With `levels`, each entry lists its renderers (or nested LOD groups, culled while the level is hidden) and optionally its height (the same defaults otherwise). An existing LODGroup is replaced. Thresholds and ForceLOD change with component.setField.")
 			.Params(Schema::Object()
 					.Required("entity", Schema::Ref("EntityRef"))
 					.Property("levels", Schema::Array(Schema::Object().Required("renderers", Schema::Array(Schema::Ref("EntityRef")).MaxItems(10000)).Property("screenRelativeHeight", Schema::Number().Range(0.0, 1.0))).MinItems(1).MaxItems(LODGroupComponent::MaxLevels)))
@@ -102,8 +102,10 @@ namespace Melaphyre::BuiltinCommands {
 						return renderers.GetError();
 					for (const Entity& renderer : *renderers)
 					{
-						if (!renderer.HasComponent<MeshRendererComponent>() && !renderer.HasComponent<SkinnedMeshRendererComponent>())
-							return CommandError::Make(ErrorCode::InvalidValue, fmt::format("levels[{}]: '{}' has no MeshRenderer or SkinnedMeshRenderer", index, renderer.GetName())).WithData("entity", CommandContext::EntityInfo(renderer));
+						if (!renderer.HasComponent<MeshRendererComponent>() && !renderer.HasComponent<SkinnedMeshRendererComponent>() && !renderer.HasComponent<LODGroupComponent>())
+							return CommandError::Make(ErrorCode::InvalidValue, fmt::format("levels[{}]: '{}' has no MeshRenderer, SkinnedMeshRenderer or LODGroup", index, renderer.GetName())).WithData("entity", CommandContext::EntityInfo(renderer));
+						if (renderer == *entity)
+							return CommandError::Make(ErrorCode::InvalidValue, fmt::format("levels[{}]: a LOD group cannot list itself", index)).WithData("entity", CommandContext::EntityInfo(renderer));
 						level.Renderers.push_back(renderer.GetUUID());
 					}
 					const uint32_t count = static_cast<uint32_t>(levels.size());
@@ -184,7 +186,7 @@ namespace Melaphyre::BuiltinCommands {
 					const RenderCamera view = RenderCamera::FromComponent(camera.GetComponent<CameraComponent>(), scene.GetWorldTransform(camera), 1.0f);
 					const glm::mat4 world = scene.GetWorldTransform(entity);
 					height = LODSelection::ScreenRelativeHeight(group, world, view) * settings.LODBias;
-					const uint32_t selected = LODSelection::SelectLevel(group, world, view, settings);
+					const uint32_t selected = LODSelection::EffectiveLevel(scene, entity, view, settings);
 					level = selected == LODSelection::Culled ? -1 : static_cast<int64_t>(selected);
 				}
 				states.push_back(Json{ { "entity", CommandContext::EntityInfo(entity) }, { "level", level }, { "screenRelativeHeight", std::isfinite(height) ? JsonUtils::Number(height) : Json(nullptr) } });

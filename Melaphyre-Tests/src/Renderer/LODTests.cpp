@@ -8,6 +8,7 @@
 #include "Melaphyre/Asset/Model.h"
 #include "Melaphyre/Asset/ModelInstantiator.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Renderer/LODSelection.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
 #include "Melaphyre/Renderer/RenderScene.h"
@@ -19,6 +20,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -237,10 +239,14 @@ TEST_SUITE("Renderer")
 		CHECK(extract(0.7f) == std::vector<std::string>{ "Far", "Unlisted" });
 		settings.MaximumLODLevel = 0;
 
-		// A renderer listed in two levels shows in both.
+		// A renderer listed in two levels of a group shows in both. In-place edits of Levels tell the renderer.
 		group.Levels[1].Renderers.push_back(near.GetUUID());
+		group.MarkLevelsChanged();
 		CHECK(extract(0.2f) == std::vector<std::string>{ "Near", "Far", "Unlisted" });
+		CHECK(extract(0.7f) == std::vector<std::string>{ "Near", "Unlisted" });
 		group.Levels[1].Renderers.pop_back();
+		group.MarkLevelsChanged();
+		CHECK(extract(0.2f) == std::vector<std::string>{ "Far", "Unlisted" });
 
 		// An inactive group controls nothing (its renderers here are inactive with it); another group's
 		// renderers elsewhere draw normally.
@@ -252,10 +258,14 @@ TEST_SUITE("Renderer")
 		CHECK(extract(0.7f) == std::vector<std::string>{ "Near", "Unlisted" });
 		other.GetComponent<EntityInfoComponent>().Active = true;
 		scene.UpdateWorldTransforms();
-		// The other group (half the size: culled) hides Far, the tree shows it: shown wins, in any order.
-		CHECK(extract(0.2f) == std::vector<std::string>{ "Far", "Unlisted" });
+		// Two groups that are not nested list Far: it draws only while both show it, whatever their order. The
+		// other group (half the size: culled here) hides it although the tree shows it.
+		CHECK(extract(0.2f) == std::vector<std::string>{ "Unlisted" });
 		CHECK(renderScene.GetStats().LODGroups == 2);
-		CHECK(renderScene.GetStats().LODHidden == 1); // Near
+		CHECK(renderScene.GetStats().LODHidden == 2); // Near, Far
+		outside.ForceLOD = 0;
+		CHECK(extract(0.2f) == std::vector<std::string>{ "Far", "Unlisted" });
+		outside.ForceLOD = -1;
 
 		// Marks of a destroyed renderer's entity index do not leak to a new entity.
 		scene.DestroyEntity(other);
@@ -306,6 +316,208 @@ TEST_SUITE("Renderer")
 		first.UpdateWorldTransforms();
 		renderScene.Extract(first, camera, resources, RenderSceneSettings());
 		CHECK(DrawnNames(first, renderScene) == std::vector<std::string>{ "Near Again" });
+	}
+
+	TEST_CASE("LOD: an enclosing group's hidden level culls the groups it lists, whichever group is set up first")
+	{
+		// House { House_LOD0 { Walls, Window { Window_LOD0, Window_LOD1 } }, House_LOD1 }: the house is 4 units,
+		// the window 1, both with thresholds 0.5 and 0.01.
+		for (const bool windowFirst : { false, true })
+		{
+			INFO("window first: " << windowFirst);
+			Scene scene("LOD Nested");
+			Entity house = scene.CreateEntity("House");
+			Entity houseNear = scene.CreateEntity("House_LOD0", house);
+			Entity walls = AddCube(scene, "Walls", houseNear);
+			Entity window = scene.CreateEntity("Window", houseNear);
+			Entity windowNear = AddCube(scene, "Window_LOD0", window);
+			Entity windowFar = AddCube(scene, "Window_LOD1", window);
+			Entity houseFar = AddCube(scene, "House_LOD1", house);
+			scene.UpdateWorldTransforms();
+			if (windowFirst)
+				REQUIRE(LODGroupSetup::AddFromChildNames(scene, window));
+			REQUIRE(LODGroupSetup::AddFromChildNames(scene, house));
+			if (!windowFirst)
+				REQUIRE(LODGroupSetup::AddFromChildNames(scene, window));
+
+			// The house lists the window as a nested group, not the window's levels.
+			LODGroupComponent& houseGroup = house.GetComponent<LODGroupComponent>();
+			CHECK(RenderersOf(houseGroup.Levels[0]) == std::vector<UUID>{ walls.GetUUID(), window.GetUUID() });
+			CHECK(RenderersOf(houseGroup.Levels[1]) == std::vector<UUID>{ houseFar.GetUUID() });
+			LODGroupComponent& windowGroup = window.GetComponent<LODGroupComponent>();
+			CHECK(RenderersOf(windowGroup.Levels[0]) == std::vector<UUID>{ windowNear.GetUUID() });
+			houseGroup.Size = 4.0f;
+			houseGroup.LocalReferencePoint = glm::vec3(0.0f);
+			windowGroup.Size = 1.0f;
+			windowGroup.LocalReferencePoint = glm::vec3(0.0f);
+
+			CubeResources resources;
+			RenderScene renderScene;
+			const auto extract = [&](float distance) {
+				renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.0f, distance)), resources, RenderSceneSettings());
+				return DrawnNames(scene, renderScene);
+			};
+			const auto level = [&](Entity group, float distance) { return LODSelection::EffectiveLevel(scene, group, CameraAt(glm::vec3(0.0f, 0.0f, distance)), RenderSettings()); };
+			// Close: the house's walls and the window's detailed level, never both window levels.
+			CHECK(extract(1.5f) == std::vector<std::string>{ "Walls", "Window_LOD0" });
+			CHECK(level(window, 1.5f) == 0);
+			// Middle: the house still detailed, the window coarse.
+			CHECK(extract(4.0f) == std::vector<std::string>{ "Walls", "Window_LOD1" });
+			CHECK(level(window, 4.0f) == 1);
+			// Far: the house's coarse level hides the window group, whose own choice (level 1) does not draw.
+			CHECK(extract(10.0f) == std::vector<std::string>{ "House_LOD1" });
+			CHECK(renderScene.GetStats().LODHidden == 3); // Walls, Window_LOD0, Window_LOD1
+			CHECK(level(house, 10.0f) == 1);
+			CHECK(level(window, 10.0f) == LODSelection::Culled);
+			// A culled enclosing group culls the window too.
+			houseGroup.ForceLOD = 5;
+			CHECK(extract(1.5f).empty());
+			CHECK(level(window, 1.5f) == LODSelection::Culled);
+		}
+	}
+
+	TEST_CASE("LOD: selecting groups during the walk and in a separate pass gives the same levels")
+	{
+		// Groups that list only their own descendants are selected as the walk reaches them; one group listing
+		// an entity elsewhere makes the renderer select every group in a pass first. Both give the same draws.
+		Scene scene("LOD Modes");
+		std::vector<Entity> houses;
+		for (int i = 0; i < 6; i++)
+		{
+			Entity house = scene.CreateEntity("House" + std::to_string(i));
+			house.GetTransform().Translation = glm::vec3(static_cast<float>(i) * 3.0f, 0.0f, -static_cast<float>(i) * 7.0f);
+			Entity near = scene.CreateEntity("House" + std::to_string(i) + "_LOD0", house);
+			AddCube(scene, "Walls" + std::to_string(i), near);
+			Entity window = scene.CreateEntity("Window" + std::to_string(i), near);
+			AddCube(scene, "Window" + std::to_string(i) + "_LOD0", window);
+			AddCube(scene, "Window" + std::to_string(i) + "_LOD1", window);
+			AddCube(scene, "House" + std::to_string(i) + "_LOD1", house);
+			scene.UpdateWorldTransforms();
+			REQUIRE(LODGroupSetup::AddFromChildNames(scene, house));
+			REQUIRE(LODGroupSetup::AddFromChildNames(scene, window));
+			house.GetComponent<LODGroupComponent>().Size = 4.0f;
+			window.GetComponent<LODGroupComponent>().Size = 1.0f;
+			houses.push_back(house);
+		}
+		scene.UpdateWorldTransforms();
+		CubeResources resources;
+		RenderScene renderScene;
+		const auto extractAll = [&]() {
+			std::vector<std::vector<std::string>> frames;
+			for (float distance = 1.0f; distance < 200.0f; distance *= 1.3f)
+			{
+				renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.5f, distance)), resources, RenderSceneSettings());
+				std::vector<std::string> drawn = DrawnNames(scene, renderScene);
+				std::erase(drawn, std::string("Elsewhere"));
+				frames.push_back(std::move(drawn));
+			}
+			return frames;
+		};
+		const std::vector<std::vector<std::string>> inWalk = extractAll();
+		Entity remote = scene.CreateEntity("Remote");
+		Entity elsewhere = AddCube(scene, "Elsewhere", Entity());
+		remote.AddComponent<LODGroupComponent>().Levels = { { 0.0f, { elsewhere.GetUUID() } } };
+		scene.UpdateWorldTransforms();
+		CHECK(extractAll() == inWalk);
+		// And at least one frame shows a window's coarse level next to the walls (the nesting is exercised).
+		bool coarseWindow = false;
+		for (const std::vector<std::string>& drawn : inWalk)
+			coarseWindow = coarseWindow || std::find(drawn.begin(), drawn.end(), "Window0_LOD1") != drawn.end();
+		CHECK(coarseWindow);
+	}
+
+	TEST_CASE("LOD: lod groups made from names list nested groups, not their levels")
+	{
+		// A forest whose detailed level holds two trees that are groups already (prefab instances) and a rock.
+		Scene scene("LOD Forest");
+		Entity forest = scene.CreateEntity("Forest");
+		Entity near = scene.CreateEntity("Forest_LOD0", forest);
+		std::vector<Entity> trees;
+		for (const char* name : { "Oak", "Pine" })
+		{
+			Entity tree = scene.CreateEntity(name, near);
+			Entity detailed = AddCube(scene, std::string(name) + "_LOD0", tree);
+			Entity coarse = AddCube(scene, std::string(name) + "_LOD1", tree);
+			tree.AddComponent<LODGroupComponent>().Levels = { { 0.5f, { detailed.GetUUID() } }, { 0.01f, { coarse.GetUUID() } } };
+			trees.push_back(tree);
+		}
+		Entity rock = AddCube(scene, "Rock", near);
+		Entity far = AddCube(scene, "Forest_LOD1", forest);
+		const std::optional<LODGroupComponent> group = LODGroupSetup::BuildFromChildNames(forest);
+		REQUIRE(group);
+		CHECK(RenderersOf(group->Levels[0]) == std::vector<UUID>{ trees[0].GetUUID(), trees[1].GetUUID(), rock.GetUUID() });
+		CHECK(RenderersOf(group->Levels[1]) == std::vector<UUID>{ far.GetUUID() });
+	}
+
+	TEST_CASE("LOD: the renderer's flattened groups follow changes to levels, groups and entities")
+	{
+		Scene scene("LOD Cache");
+		Entity tree = scene.CreateEntity("Tree");
+		Entity near = AddCube(scene, "Near", tree);
+		Entity far = AddCube(scene, "Far", tree);
+		LODGroupComponent& group = tree.AddComponent<LODGroupComponent>();
+		group.Levels = { { 0.5f, { near.GetUUID() } }, { 0.1f, { far.GetUUID() } } };
+		group.Size = 2.0f;
+		scene.UpdateWorldTransforms();
+
+		CubeResources resources;
+		RenderScene renderScene;
+		const auto extract = [&]() {
+			renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.0f, DistanceFor(0.7f))), resources, RenderSceneSettings());
+			return DrawnNames(scene, renderScene);
+		};
+		CHECK(extract() == std::vector<std::string>{ "Near" });
+
+		// Levels set like scripts, commands and files set them (the reflected field).
+		const ComponentInfo* info = ComponentRegistry::Find("LODGroup");
+		REQUIRE(info);
+		const FieldInfo* levels = info->FindField("Levels");
+		REQUIRE(levels);
+		const Value swapped = Value::Array({ Value::Map({ { "ScreenRelativeHeight", Value::Float(0.5) }, { "Renderers", Value::Array({ Value::Entity(far.GetUUID()) }) } }),
+			Value::Map({ { "ScreenRelativeHeight", Value::Float(0.1) }, { "Renderers", Value::Array({ Value::Entity(near.GetUUID()) }) } }) });
+		REQUIRE(levels->Set(&group, swapped).IsOk());
+		CHECK(extract() == std::vector<std::string>{ "Far" });
+
+		// A group added, then removed.
+		Entity other = scene.CreateEntity("Other");
+		other.AddComponent<LODGroupComponent>().Levels = { { 0.99f, { far.GetUUID() } } };
+		scene.UpdateWorldTransforms();
+		CHECK(extract().empty());
+		other.RemoveComponent<LODGroupComponent>();
+		CHECK(extract() == std::vector<std::string>{ "Far" });
+
+		// A renderer destroyed, and an entity made with its ID again.
+		const UUID farID = far.GetUUID();
+		scene.DestroyEntity(far);
+		CHECK(extract().empty());
+		Entity again = scene.CreateEntityWithUUID(farID, "Far Again", tree);
+		again.AddComponent<MeshRendererComponent>().Mesh = BuiltinAssets::Cube;
+		scene.UpdateWorldTransforms();
+		CHECK(extract() == std::vector<std::string>{ "Far Again" });
+		// The group replaced as a whole (undo, lod.setup).
+		LODGroupComponent replacement = group;
+		replacement.Levels = { { 0.5f, { near.GetUUID() } } };
+		tree.AddOrReplaceComponent<LODGroupComponent>(replacement);
+		CHECK(extract() == std::vector<std::string>{ "Near", "Far Again" });
+	}
+
+	TEST_CASE("LOD: a hidden renderer's light, text or particles are still extracted")
+	{
+		Scene scene("LOD Lamp");
+		Entity lamp = scene.CreateEntity("Lamp");
+		Entity lit = AddCube(scene, "Lit", lamp);
+		lit.AddComponent<LightComponent>().Type = LightType::Point;
+		Entity plain = AddCube(scene, "Plain", lamp);
+		lamp.AddComponent<LODGroupComponent>().Levels = { { 0.5f, { lit.GetUUID(), plain.GetUUID() } } };
+		scene.UpdateWorldTransforms();
+
+		CubeResources resources;
+		RenderScene renderScene;
+		// Far: the level is culled; both meshes are hidden, the light still shines.
+		renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.0f, 100.0f)), resources, RenderSceneSettings());
+		CHECK(renderScene.GetDrawItems().empty());
+		CHECK(renderScene.GetStats().LODHidden == 2);
+		CHECK(renderScene.GetLights().size() == 1);
 	}
 
 	TEST_CASE("LOD: a skinned renderer a group hides keeps its skinned instance")
@@ -445,6 +657,49 @@ TEST_SUITE("Renderer")
 
 		// Instantiating again adds no second group to an entity that has one.
 		CHECK_FALSE(LODGroupSetup::AddFromChildNames(scene, tree));
+	}
+
+	TEST_CASE("LOD: a model's nested _LOD<n> nodes make nested groups that never draw two levels at once")
+	{
+		DirectImport import(GetSyntheticGltf("nested_lod.gltf"));
+		REQUIRE(import.UpdateSubAssets().IsOk());
+		Ref<Model> model = import.ImportAs<Model>();
+		REQUIRE(model);
+		Scene scene("glTF Nested LOD");
+		REQUIRE(ModelInstantiator::Instantiate(scene, *model));
+
+		const Entity house = scene.FindEntityByName("House");
+		const Entity window = scene.FindEntityByName("Window");
+		REQUIRE(house.HasComponent<LODGroupComponent>());
+		REQUIRE(window.HasComponent<LODGroupComponent>());
+		const LODGroupComponent& houseGroup = house.GetComponent<LODGroupComponent>();
+		REQUIRE(houseGroup.Levels.size() == 2);
+		CHECK(RenderersOf(houseGroup.Levels[0]) == std::vector<UUID>{ scene.FindEntityByName("Walls").GetUUID(), window.GetUUID() });
+		CHECK(RenderersOf(houseGroup.Levels[1]) == std::vector<UUID>{ scene.FindEntityByName("House_LOD1").GetUUID() });
+		const LODGroupComponent& windowGroup = window.GetComponent<LODGroupComponent>();
+		CHECK(RenderersOf(windowGroup.Levels[0]) == std::vector<UUID>{ scene.FindEntityByName("Window_LOD0").GetUUID() });
+		CHECK(RenderersOf(windowGroup.Levels[1]) == std::vector<UUID>{ scene.FindEntityByName("Window_LOD1").GetUUID() });
+
+		// At every distance at most one window level draws, and none once the house is coarse.
+		scene.UpdateWorldTransforms();
+		CubeResources resources;
+		RenderScene renderScene;
+		for (float distance = 0.5f; distance < 400.0f; distance *= 1.5f)
+		{
+			INFO("distance " << distance);
+			renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.5f, distance)), resources, RenderSceneSettings());
+			const std::vector<std::string> drawn = DrawnNames(scene, renderScene);
+			const auto has = [&](const char* name) { return std::find(drawn.begin(), drawn.end(), name) != drawn.end(); };
+			CHECK_FALSE((has("Window_LOD0") && has("Window_LOD1")));
+			if (has("House_LOD1"))
+			{
+				CHECK_FALSE(has("Walls"));
+				CHECK_FALSE(has("Window_LOD0"));
+				CHECK_FALSE(has("Window_LOD1"));
+			}
+			if (has("Walls"))
+				CHECK((has("Window_LOD0") || has("Window_LOD1")));
+		}
 	}
 
 	TEST_CASE("LOD: FBX nodes named _LOD<n> make their parent a LOD group when instantiated")

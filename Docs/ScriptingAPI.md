@@ -927,7 +927,7 @@ Shows one level of detail of an object at a time, chosen by its size on screen.
 | `localReferencePoint` | property | `Vec3` | The object's centre in the entity's space (RecalculateBounds sets it). |
 | `size` | property | `number` | The object's largest extent in the entity's space (RecalculateBounds sets it). Range [0.0001, 1000000]. |
 | `forceLOD` | property | `integer` | -1: chosen by size on screen; else always this level (past the last: none). Range [-1, 8]. |
-| `GetCurrentLOD` | method | `LODGroup:GetCurrentLOD(): integer` | The level the main camera shows now (-1: none, the group is culled, or there is no main camera). |
+| `GetCurrentLOD` | method | `LODGroup:GetCurrentLOD(): integer` | The level the main camera shows now (-1: none, the group is culled, an enclosing group hides it, or there is no main camera). |
 | `RecalculateBounds` | method | `LODGroup:RecalculateBounds(): boolean` | Sets Size and LocalReferencePoint from the bounds of every level's meshes; false when no renderer has a mesh. |
 
 ### Rigidbody (component)

@@ -1,7 +1,7 @@
 FileVersion: 2
 Scene: SelfTest
 Entities:
-  - Entity: 1218168908204624511
+  - Entity: 7955206683202556259
     EntityInfo:
       Name: Main Camera
       Tag: MainCamera
@@ -30,7 +30,7 @@ Entities:
           Enabled: true
           Properties:
             speed: 0.0
-  - Entity: 625743534443340237
+  - Entity: 14549091175146766573
     EntityInfo:
       Name: Sun
       Tag: Untagged
@@ -54,7 +54,7 @@ Entities:
       ShadowSoftness: 1
       ShadowBias: 0.002
       ShadowNormalBias: 0.02
-  - Entity: 6896718017036319140
+  - Entity: 13684545173225726191
     EntityInfo:
       Name: Sky Light
       Tag: Untagged
@@ -73,7 +73,7 @@ Entities:
       Rotation: 0
       ShowSkybox: true
       SkyboxBlur: 0
-  - Entity: 18176328670032949286
+  - Entity: 10411167214814157771
     EntityInfo:
       Name: Post-processing
       Tag: Untagged
@@ -98,7 +98,7 @@ Entities:
       SSAOIntensity: 1
       FXAAEnabled: true
       Gamma: 2.2
-  - Entity: 4289171304851144815
+  - Entity: 6767009070204642524
     EntityInfo:
       Name: Ground
       Tag: Untagged
@@ -122,7 +122,7 @@ Entities:
       IsTrigger: false
       Friction: 0.6
       Restitution: 0
-  - Entity: 17904042917761389517
+  - Entity: 17588598253966032364
     EntityInfo:
       Name: Field
       Tag: Untagged
@@ -141,7 +141,7 @@ Entities:
           Enabled: true
           Properties:
             count: 1500.0
-  - Entity: 7451203234758033588
+  - Entity: 6282026731412565678
     EntityInfo:
       Name: HUD
       Tag: Untagged
@@ -159,7 +159,7 @@ Entities:
         - Script: !asset 2111887015147603459
           Enabled: true
           Properties:
-            field: !entity 17904042917761389517
+            field: !entity 17588598253966032364
     TextRenderer:
       Text: Instancing demo
       Font: 0
@@ -171,7 +171,7 @@ Entities:
       Alignment: Left
       VerticalAlignment: Top
       Wrap: true
-  - Entity: 1304587889963113775
+  - Entity: 10361729862814463308
     EntityInfo:
       Name: Self Test
       Tag: Untagged
@@ -189,6 +189,6 @@ Entities:
         - Script: !asset 5052888375459266800
           Enabled: true
           Properties:
-            field: !entity 17904042917761389517
-            hud: !entity 7451203234758033588
+            field: !entity 17588598253966032364
+            hud: !entity 6282026731412565678
 EntityCount: 8

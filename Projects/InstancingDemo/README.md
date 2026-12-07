@@ -30,7 +30,8 @@ the frame rate shown there is that step.)
 - `Tools/GenerateModels.py` writes `Assets/Models/Tree.gltf` and `Rock.gltf` (no third-party assets): each
   has three meshes as the scene's root nodes `<Name>_LOD0`, `_LOD1` and `_LOD2` (Tree 664, 92 and 18
   triangles; Rock 320, 80 and 20). Instantiating such a model gives its root entity a `LODGroup` (Unity's
-  naming convention, glTF and FBX alike).
+  naming convention, glTF and FBX alike). The prefabs' thresholds: trees 12 %, 4 % and 1 % of the view
+  height, rocks 5 %, 2 % and 1 %; below 1 % (Unity's default culled range) an object is not drawn.
 - `Tools/Setup.json` is an editor batch (the editor's command layer) that makes the prefabs, with their own
   LOD thresholds (`lod.setup`), and the three scenes:
 

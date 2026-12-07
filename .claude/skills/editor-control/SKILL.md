@@ -210,6 +210,10 @@ view.frame {"entities": ["Player"]}                                // fit entiti
 view.setOptions {"grid": false, "shading": "unlit"}                // Scene view overlays; {} reads them
 view.setGameResolution {"width": 1280, "height": 720}              // or {"aspect": "16:9"}; Screen.width/height
 view.pick {"view": "game", "x": 480, "y": 270}                     // the entity under a pixel
+view.getStats {"view": "game"}                                     // draw calls, batches, instances, triangles, LOD groups
+lod.setup {"entity": "Tree"}                                       // a LODGroup from children Tree_LOD0, Tree_LOD1, ...
+lod.state {}                                                       // the level each LOD group shows from the main camera
+lod.recalculateBounds {"entities": ["Tree"]}                       // Size and reference point from the levels' meshes
 editor.screenshot {"path": "Screenshots/editor.png"}               // the whole editor window (windowed only)
 ```
 
@@ -218,7 +222,7 @@ editor.screenshot {"path": "Screenshots/editor.png"}               // the whole 
   active primary camera fails with a hint. Scene captures use the editor camera and, with
   `overlays: true`, the grid, icons, selection outline and the toggles of `view.setOptions` (camera
   frustums and light ranges for the selection). Shading: `lit`, `unlit`, `litWireframe`, `normals`,
-  `ambientOcclusion`, `roughness`, `metallic`, `cascades`.
+  `ambientOcclusion`, `roughness`, `metallic`, `cascades`, `lodLevels` (each LOD level in its colour).
 - The views need the scene renderer: a headless editor has it when a GPU exists
   (`editor.info.viewport.available`); otherwise these commands fail with `ViewUnavailable`.
 - `editor.screenshot` captures the windowed editor's UI as drawn in the last frame (menus, panels,

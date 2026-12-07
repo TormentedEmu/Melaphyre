@@ -8,7 +8,7 @@
     {"method": "lod.setup", "params": {"entity": "${tree.id}", "levels": [
       {"renderers": ["/Tree/Tree_LOD0"], "screenRelativeHeight": 0.12},
       {"renderers": ["/Tree/Tree_LOD1"], "screenRelativeHeight": 0.04},
-      {"renderers": ["/Tree/Tree_LOD2"], "screenRelativeHeight": 0.006}]}},
+      {"renderers": ["/Tree/Tree_LOD2"], "screenRelativeHeight": 0.01}]}},
     {"method": "prefab.create", "params": {"entity": "${tree.id}", "path": "Assets/Prefabs/Tree.prefab", "replaceWithInstance": false, "overwrite": true}},
     {"method": "entity.destroy", "params": {"entities": ["${tree.id}"]}},
 
@@ -16,7 +16,7 @@
     {"method": "lod.setup", "params": {"entity": "${rock.id}", "levels": [
       {"renderers": ["/Rock/Rock_LOD0"], "screenRelativeHeight": 0.05},
       {"renderers": ["/Rock/Rock_LOD1"], "screenRelativeHeight": 0.02},
-      {"renderers": ["/Rock/Rock_LOD2"], "screenRelativeHeight": 0.004}]}},
+      {"renderers": ["/Rock/Rock_LOD2"], "screenRelativeHeight": 0.01}]}},
     {"method": "prefab.create", "params": {"entity": "${rock.id}", "path": "Assets/Prefabs/Rock.prefab", "replaceWithInstance": false, "overwrite": true}},
     {"method": "entity.destroy", "params": {"entities": ["${rock.id}"]}},
 

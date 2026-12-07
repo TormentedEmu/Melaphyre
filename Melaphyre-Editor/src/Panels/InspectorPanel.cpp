@@ -661,7 +661,7 @@ namespace Melaphyre {
 			const glm::mat4 world = scene.GetWorldTransform(entity);
 			const RenderSettings& settings = Renderer::GetRenderSettings();
 			const float relative = LODSelection::ScreenRelativeHeight(group, world, view) * settings.LODBias;
-			const uint32_t level = LODSelection::SelectLevel(group, world, view, settings);
+			const uint32_t level = LODSelection::EffectiveLevel(scene, entity, view, settings);
 			const float x = xOf(std::isfinite(relative) ? relative : 1.0f);
 			drawList->AddLine(ImVec2(x, origin.y - 2.0f), ImVec2(x, origin.y + height + 2.0f), ImGui::GetColorU32(Theme::Accent), 2.0f);
 			ImGui::TextDisabled("Main camera: %s at %.1f%% of the view height", level == LODSelection::Culled ? "culled" : fmt::format("LOD {}", level).c_str(), static_cast<double>(std::isfinite(relative) ? relative * 100.0f : 100.0f));

@@ -16,7 +16,8 @@ namespace Melaphyre {
 	namespace LODGroupSetup {
 
 		// Sets the group's Size (the largest extent) and LocalReferencePoint (the centre) from the box around
-		// every level's renderer meshes in the group entity's space (Unity's RecalculateBounds); world
+		// every level's renderer meshes (nested groups' included) in the group entity's space (Unity's
+		// RecalculateBounds); world
 		// transforms are computed from the local ones. False, with the group unchanged, when no renderer has
 		// a mesh with bounds or the group's transform cannot be inverted.
 		bool RecalculateBounds(Scene& scene, Entity group);
@@ -31,8 +32,9 @@ namespace Melaphyre {
 		// The LOD group of `parent`'s children named "<name>_LOD<n>" when two or more n differ (several
 		// names may share a level): level k (in order of n) shows the renderers (MeshRenderer,
 		// SkinnedMeshRenderer) in those children's subtrees, with the default heights; at most
-		// LODGroupComponent::MaxLevels levels (further ones join the last, with a warning). The bounds are
-		// not computed.
+		// LODGroupComponent::MaxLevels levels (further ones join the last, with a warning). A descendant that
+		// is a LOD group, or has "_LOD<n>" children of its own, is listed instead of its subtree (a nested
+		// group: culled while its level is hidden). The bounds are not computed.
 		std::optional<LODGroupComponent> BuildFromChildNames(Entity parent);
 
 		// Gives `parent` the group of BuildFromChildNames and recalculates its bounds; does nothing when the

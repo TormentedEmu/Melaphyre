@@ -4265,7 +4265,7 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue` (and `InvalidParams
 
 **Set up a LOD group.** Gives an entity a LODGroup: from its children named <name>_LOD<n> (Unity's convention), or from explicit levels of renderer entities; then recalculates its bounds.
 
-Without `levels`, two or more children named `<name>_LOD0`, `_LOD1`, ... become the levels (each shows the renderers in its subtree) with default screen-relative heights (0.5, 0.25, ... halving; the last 0.01). With `levels`, each entry lists its renderers and optionally its height (the same defaults otherwise). An existing LODGroup is replaced. Thresholds and ForceLOD change with component.setField.
+Without `levels`, two or more children named `<name>_LOD0`, `_LOD1`, ... become the levels (each shows the renderers in its subtree; a descendant that is a LOD group, or has `_LOD<n>` children itself, is listed as a nested group instead of its subtree) with default screen-relative heights (0.5, 0.25, ... halving; the last 0.01). With `levels`, each entry lists its renderers (or nested LOD groups, culled while the level is hidden) and optionally its height (the same defaults otherwise). An existing LODGroup is replaced. Thresholds and ForceLOD change with component.setField.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|

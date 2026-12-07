@@ -3,8 +3,11 @@
 
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
+
+#include <atomic>
 
 namespace Melaphyre {
 
@@ -51,15 +54,55 @@ namespace Melaphyre {
 
 	}
 
+	namespace {
+
+		// Structure versions come from one process-wide counter, so two scenes never share one.
+		uint64_t NextStructureVersion()
+		{
+			static std::atomic<uint64_t> s_Next{ 1 };
+			return s_Next.fetch_add(1, std::memory_order_relaxed);
+		}
+
+	}
+
 	Scene::Scene(std::string name)
-		: m_Name(std::move(name))
+		: m_Name(std::move(name)), m_StructureVersion(NextStructureVersion())
 	{
+		ConnectStructureSignals();
 	}
 
 	Scene::~Scene()
 	{
 		if (m_IsRunning || m_IsSimulating)
 			StopSystems();
+		DisconnectStructureSignals();
+	}
+
+	void Scene::ConnectStructureSignals()
+	{
+		// Every entity has an ID (created and destroyed with it); WorldTransforms move in their storage only
+		// when one is removed; LOD groups are what the renderer flattens (RenderScene's LOD cache).
+		m_Registry.on_construct<IDComponent>().connect<&Scene::OnStructureChanged>(*this);
+		m_Registry.on_destroy<IDComponent>().connect<&Scene::OnStructureChanged>(*this);
+		m_Registry.on_destroy<WorldTransformComponent>().connect<&Scene::OnStructureChanged>(*this);
+		m_Registry.on_construct<LODGroupComponent>().connect<&Scene::OnStructureChanged>(*this);
+		m_Registry.on_update<LODGroupComponent>().connect<&Scene::OnStructureChanged>(*this);
+		m_Registry.on_destroy<LODGroupComponent>().connect<&Scene::OnStructureChanged>(*this);
+	}
+
+	void Scene::DisconnectStructureSignals()
+	{
+		m_Registry.on_construct<IDComponent>().disconnect(this);
+		m_Registry.on_destroy<IDComponent>().disconnect(this);
+		m_Registry.on_destroy<WorldTransformComponent>().disconnect(this);
+		m_Registry.on_construct<LODGroupComponent>().disconnect(this);
+		m_Registry.on_update<LODGroupComponent>().disconnect(this);
+		m_Registry.on_destroy<LODGroupComponent>().disconnect(this);
+	}
+
+	void Scene::OnStructureChanged(entt::registry&, entt::entity)
+	{
+		m_StructureVersion = NextStructureVersion();
 	}
 
 	Ref<Scene> Scene::Copy(const Scene& source)

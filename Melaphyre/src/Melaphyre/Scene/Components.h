@@ -152,8 +152,13 @@ namespace Melaphyre {
 	struct LODLevel
 	{
 		float ScreenRelativeHeight = 0.5f; // 0 to 1: the group's height on screen over the view's height
-		std::vector<UUID> Renderers;       // entities whose MeshRenderer or SkinnedMeshRenderer this level shows
+		// Entities whose MeshRenderer or SkinnedMeshRenderer this level shows, and nested LOD groups, which are
+		// culled while this level is hidden.
+		std::vector<UUID> Renderers;
 	};
+
+	// A process-wide counter for LODGroupComponent::LevelsVersion (never 0).
+	uint64_t NextLODLevelsVersion();
 
 	// Shows one level of detail of an object at a time, chosen per view by its size on screen (Unity's
 	// LODGroup): level i while the group's screen-relative height (times Graphics.lodBias) is at least
@@ -170,6 +175,12 @@ namespace Melaphyre {
 		float Size = 1.0f;
 		// -1: chosen by size on screen; else always this level (past the last: none).
 		int32_t ForceLOD = -1;
+		// Changes with Levels (not serialized): the renderer keeps the groups' renderer lists flattened and
+		// rebuilds them when it changes. The Levels setter of scripts, commands and files sets it; C++ code that
+		// edits Levels in place calls MarkLevelsChanged().
+		uint64_t LevelsVersion = NextLODLevelsVersion();
+
+		void MarkLevelsChanged() { LevelsVersion = NextLODLevelsVersion(); }
 	};
 
 	// --- Animation ------------------------------------------------------------------------------

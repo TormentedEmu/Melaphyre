@@ -1197,7 +1197,7 @@ local SpriteRenderer = {}
 ---@field forceLOD integer -1: chosen by size on screen; else always this level (past the last: none). Range [-1, 8].
 local LODGroup = {}
 
----The level the main camera shows now (-1: none, the group is culled, or there is no main camera).
+---The level the main camera shows now (-1: none, the group is culled, an enclosing group hides it, or there is no main camera).
 ---@return integer
 function LODGroup:GetCurrentLOD() end
 

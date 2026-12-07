@@ -736,5 +736,11 @@ changes.
   local transform, parent and parent matrix are unchanged, so code that writes
   `WorldTransformComponent::Matrix` itself (the animation preview) must call `Invalidate()`, or the written
   matrix survives the next update.
-- **dxc's `SV_InstanceID` does not include the draw's first instance** (it subtracts `BaseInstance`, as D3D
-  does): instanced draws pass their first instance in push constants (`DrawConstants::FirstInstance`).
+- **`LODGroupComponent::Levels` edited in place needs `MarkLevelsChanged()`**: the renderer keeps every
+  group's levels flattened and rebuilds them only when the scene's structure version or a group's
+  `LevelsVersion` changes. The reflected setter (scripts, commands, files) and replacing the component do
+  it; `group.Levels[0].Renderers.push_back(...)` in C++ does not.
+- **On Vulkan `SV_InstanceID` includes the draw's first instance**: dxc (without
+  `-fvk-support-nonzero-base-instance`) maps it to `InstanceIndex`, which counts from `firstInstance`, while
+  D3D's counts from 0. Instanced draws therefore keep `startInstanceLocation` at 0 and pass their first
+  instance in push constants (`DrawConstants::FirstInstance`), which reads the same on either convention.

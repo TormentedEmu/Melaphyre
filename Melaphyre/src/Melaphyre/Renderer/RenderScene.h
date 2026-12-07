@@ -4,6 +4,7 @@
 #include "Melaphyre/Math/Geometry.h"
 #include "Melaphyre/Renderer/CascadedShadows.h"
 #include "Melaphyre/Renderer/RenderCamera.h"
+#include "Melaphyre/Renderer/RenderSettings.h"
 #include "Melaphyre/Scene/Components.h"
 
 #include "ShaderInterop/LightData.h"
@@ -158,7 +159,7 @@ namespace Melaphyre {
 		uint32_t SkippedRenderers = 0; // invalid transform or missing mesh
 		uint32_t SkinnedRenderers = 0; // skinned mesh renderers drawn
 		uint32_t LODGroups = 0;        // active LOD groups
-		uint32_t LODHidden = 0;        // renderers a LOD group hid (another level shows, or the group is culled)
+		uint32_t LODHidden = 0;        // renderers (MeshRenderer, SkinnedMeshRenderer) LOD groups hid: other levels, culled groups
 	};
 
 	// Converts a light to its GPU form (Docs/Design/SceneRenderer.md §3.6, §12.2): colour =
@@ -235,13 +236,21 @@ namespace Melaphyre {
 		// skin matrices mirror), which flips the winding but not the normals' transform.
 		void AddSubmeshes(entt::entity entity, const GpuMesh& mesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds = nullptr, bool skinMirrored = false);
 		void SelectLights(const RenderSceneSettings& settings);
-		// Chooses the level of every active LOD group for the camera and marks the renderers it hides and the
-		// level of those it shows (m_LODMarks); a renderer any group shows is drawn.
+		// Chooses the level of every active LOD group for the camera (nested groups culled while an enclosing
+		// group hides them) and marks the renderers each group hides and the level of those it shows
+		// (m_LODMarks): a renderer draws only when every group that lists it shows it.
 		void SelectLODs(Scene& scene, const RenderCamera& camera, const RenderSceneSettings& settings);
-		void MarkLOD(entt::entity renderer, uint8_t mark);
-		// The entity handles of a group's renderers (every level's, in order; null for a missing one),
-		// resolved through the scene's UUID map only when the group, its renderer list or a renderer changed.
-		std::span<const entt::entity> ResolveLODRenderers(Scene& scene, const entt::storage<IDComponent>& ids, entt::entity group, const LODGroupComponent& component);
+		// Flattens the scene's LOD groups (m_LODGroups, in the LODGroup storage's order): every level's
+		// threshold and renderer handles, the nested groups and the order to cull them in.
+		void BuildLODCache(Scene& scene);
+		// Marks one group's renderers for its selected level (no renderer listed twice): shown or hidden.
+		void MarkLODLevels(uint32_t group, uint32_t selected);
+		// The walk's selection of a group whose renderers are all its descendants (m_LODInline): with its
+		// world matrix at hand, right before its renderers are visited; culled when an enclosing group hid it.
+		void SelectLODInline(Scene& scene, uint32_t group, bool enclosingHidden, const RenderCamera& camera);
+		void ShowLOD(entt::entity renderer, uint8_t mark, uint32_t group);
+		// Returns whether the renderer became hidden now (each hidden renderer is counted once).
+		bool HideLOD(entt::entity renderer, uint32_t group);
 		void BuildDrawOrders(const RenderCamera& camera);
 	private:
 		std::vector<DrawItem> m_DrawItems;
@@ -271,21 +280,59 @@ namespace Melaphyre {
 		bool m_HasPostProcess = false;
 
 		std::vector<uint8_t> m_ActiveNodes; // per hierarchy node: active in the hierarchy
-		// Per entity index (entt::to_entity): 0 not in a shown LOD level, LODHidden hidden by its group, else the
-		// level + 1 it shows; the entries set this frame are listed to be reset at the next.
+		// Per entity index (entt::to_entity): the selection's stamp in the high 24 bits and the mark in the low 8:
+		// LODHiddenMark hidden by a group, else the level + 1 it shows, with the group that showed it last
+		// (m_LODShownBy). A mark with another stamp is from an earlier selection (none): nothing is reset.
 		static constexpr uint8_t LODHiddenMark = 0xFF;
-		std::vector<uint8_t> m_LODMarks;
-		std::vector<uint32_t> m_LODMarked;
-		// Per group entity index: the group's handle and renderer IDs the handles were resolved for. A UUID map
-		// lookup per renderer and frame cost more than the rest of the selection in fields of thousands of
-		// groups; a cached handle is checked against the renderer's ID through the ID storage instead.
-		struct LODGroupHandles
+		std::vector<uint32_t> m_LODMarks;
+		std::vector<uint32_t> m_LODShownBy;
+		uint32_t m_LODStamp = 0;
+
+		uint8_t GetLODMark(uint32_t entityIndex) const
 		{
-			entt::entity Group = entt::null;
-			std::vector<UUID> Renderers;
-			std::vector<entt::entity> Handles;
+			const uint32_t value = entityIndex < m_LODMarks.size() ? m_LODMarks[entityIndex] : 0;
+			return (value >> 8) == m_LODStamp ? static_cast<uint8_t>(value & 0xFF) : 0;
+		}
+		uint32_t& LODMarkSlot(uint32_t entityIndex);
+		// The LOD groups flattened (Docs/Design/Instancing.md §5.3): resolving every renderer's ID and reading
+		// every level's vectors each frame cost more than the selection itself in fields of thousands of
+		// groups. Rebuilt only when the scene, its structure version (entities or groups added, replaced or
+		// removed) or a group's LevelsVersion changes.
+		struct LODGroupEntry
+		{
+			entt::entity Handle = entt::null;
+			const WorldTransformComponent* World = nullptr; // stable until the structure version changes
+			const LODGroupComponent* Component = nullptr;   // likewise
+			uint64_t LevelsVersion = 0;
+			uint32_t FirstLevel = 0;
+			uint32_t LevelCount = 0;
 		};
-		std::vector<LODGroupHandles> m_LODHandles;
+		struct LODLevelEntry
+		{
+			uint32_t FirstRenderer = 0;
+			uint32_t RendererCount = 0;
+		};
+		static constexpr uint32_t NoLODGroup = UINT32_MAX;
+		static constexpr uint32_t LODInactive = UINT32_MAX - 1; // m_LODSelected: the group is inactive (LODSelection::Culled is UINT32_MAX)
+		const Scene* m_LODScene = nullptr;
+		uint64_t m_LODSceneVersion = 0;
+		std::vector<LODGroupEntry> m_LODGroups;
+		std::vector<LODLevelEntry> m_LODLevels;
+		std::vector<float> m_LODThresholds;           // per level
+		std::vector<entt::entity> m_LODRenderers;     // per level, its renderers (null: not in the scene)
+		std::vector<uint32_t> m_LODRendererGroups;    // per renderer: the group it is (nested), or NoLODGroup
+		std::vector<uint8_t> m_LODRendererCounts;     // per renderer: 1 when it has a MeshRenderer or SkinnedMeshRenderer
+		bool m_LODShared = false;                     // an entity is listed twice (by one group or two)
+		// Every group lists only its own descendants and none twice: the walk selects each group when it reaches
+		// it (no separate pass over the groups' transforms); m_LODInlineFrame is this extraction's choice.
+		bool m_LODInline = false;
+		bool m_LODInlineFrame = false;
+		std::vector<uint32_t> m_LODGroupOf;           // per entity index: its group, or NoLODGroup
+		RenderSettings m_LODQuality;
+		size_t m_LODMarkSize = 0;                     // the highest listed entity index + 1
+		std::vector<uint32_t> m_LODNestingOrder;      // groups in nesting relations, enclosing groups first
+		std::vector<uint32_t> m_LODSelected;          // per group: this frame's level, Culled, or LODInactive
+		std::unordered_set<UUID> m_WarnedLODRenderers;
 		std::vector<std::pair<uint64_t, uint32_t>> m_SortKeys;
 		std::vector<uint64_t> m_DepthKeys;
 		std::vector<uint64_t> m_KeyScratch;

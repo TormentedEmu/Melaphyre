@@ -339,6 +339,20 @@ def write_gltf() -> None:
              {"name": "Rock_LODx", "mesh": 0}]
     write_json("lod_levels.gltf", b.document(scene=0, scenes=[{"nodes": [0, 6, 7, 8]}], nodes=nodes, meshes=[small, large]))
 
+    # Nested LOD groups: House_LOD0 holds the walls and a window that has levels of its own; House_LOD1 is one
+    # quad. The house's level 0 lists the window (a nested group), not the window's levels.
+    b = Builder()
+    small = {"name": "Small", "primitives": [{"attributes": {"POSITION": b.accessor(QUAD_POSITIONS, FLOAT, "VEC3", minmax=True)},
+                                              "indices": b.accessor(QUAD_INDICES, UBYTE, "SCALAR")}]}
+    nodes = [{"name": "House", "children": [1, 5]},
+             {"name": "House_LOD0", "children": [2, 3]},
+             {"name": "Walls", "mesh": 0},
+             {"name": "Window", "children": [4, 6], "translation": [0, 1, 0]},
+             {"name": "Window_LOD0", "mesh": 0},
+             {"name": "House_LOD1", "mesh": 0},
+             {"name": "Window_LOD1", "mesh": 0}]
+    write_json("nested_lod.gltf", b.document(scene=0, scenes=[{"nodes": [0]}], nodes=nodes, meshes=[small]))
+
 
 # --- Skins and animations (Docs/Design/Animation.md) ---------------------------------------------
 

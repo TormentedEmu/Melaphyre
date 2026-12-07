@@ -91,6 +91,41 @@ TEST_SUITE("Editor")
 		fixture.Fail("lod.setup", Json::parse(R"({"entity":"Tree","levels":[]})"), ErrorCode::InvalidParams);
 	}
 
+	TEST_CASE("Editor: lod.setup lists nested LOD groups instead of their levels")
+	{
+		Tests::EditorFixture fixture;
+		Tests::ScopedRenderSettings settings;
+		// Forest_LOD0 holds an oak (a group of its own) and a rock; Forest_LOD1 is one cube.
+		fixture.CreateEntity(Json{ { "name", "Forest" } });
+		fixture.CreateEntity(Json{ { "name", "Forest_LOD0" }, { "parent", "Forest" } });
+		fixture.CreateEntity(Json{ { "name", "Oak" }, { "parent", "Forest_LOD0" } });
+		fixture.CreateEntity(Json{ { "name", "Oak_LOD0" }, { "preset", "Cube" }, { "parent", "Oak" } });
+		fixture.CreateEntity(Json{ { "name", "Oak_LOD1" }, { "preset", "Cube" }, { "parent", "Oak" } });
+		fixture.CreateEntity(Json{ { "name", "Rock" }, { "preset", "Cube" }, { "parent", "Forest_LOD0" } });
+		fixture.CreateEntity(Json{ { "name", "Forest_LOD1" }, { "preset", "Cube" }, { "parent", "Forest" } });
+		fixture.CreateEntity(Json::parse(R"({"name":"Main Camera","preset":"Camera","position":[0,0,3]})"));
+
+		// The oak is listed whether it is a group already or only has _LOD children.
+		Json group = fixture.Call("lod.setup", Json{ { "entity", "Forest" } });
+		REQUIRE(group["levels"][0]["renderers"].size() == 2);
+		CHECK(group["levels"][0]["renderers"][0]["name"] == "Oak");
+		CHECK(group["levels"][0]["renderers"][1]["name"] == "Rock");
+		fixture.Call("lod.setup", Json{ { "entity", "Oak" } });
+		group = fixture.Call("lod.setup", Json{ { "entity", "Forest" } });
+		CHECK(group["levels"][0]["renderers"][0]["name"] == "Oak");
+		CHECK(group["levels"][1]["renderers"][0]["name"] == "Forest_LOD1");
+
+		// Far away the forest shows its coarse level, and the oak, listed in the hidden level, shows none.
+		fixture.Call("component.set", Json::parse(R"({"entities":["Main Camera"],"component":"Transform","values":{"Translation":[0,0,30]}})"));
+		const Json state = fixture.Call("lod.state", Json{ { "entities", Json::array({ "Forest", "Oak" }) } });
+		CHECK(state["groups"][0]["level"] == 1);
+		CHECK(state["groups"][1]["level"] == -1);
+
+		// Explicit levels may list a group; a group may not list itself.
+		fixture.Call("lod.setup", Json::parse(R"({"entity":"Forest","levels":[{"renderers":["Oak","Rock"]},{"renderers":["Forest_LOD1"]}]})"));
+		fixture.Fail("lod.setup", Json::parse(R"({"entity":"Forest","levels":[{"renderers":["Forest"]}]})"), ErrorCode::InvalidValue);
+	}
+
 	TEST_CASE("Editor: lod.recalculateBounds follows the meshes and lod.state reports the level the main camera shows")
 	{
 		Tests::EditorFixture fixture;

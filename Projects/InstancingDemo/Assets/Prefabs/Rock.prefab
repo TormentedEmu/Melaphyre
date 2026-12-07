@@ -1,7 +1,7 @@
 FileVersion: 2
 Prefab: Rock
 Entities:
-  - Entity: 6262842341197543833
+  - Entity: 4271232887736061469
     EntityInfo:
       Name: Rock
       Tag: Untagged
@@ -9,7 +9,7 @@ Entities:
       Active: true
     Relationship:
       Parent: 0
-      Children: [14657783491008824628, 6672701696134535124, 10081791410266846090]
+      Children: [6570088107970510674, 15456567548364489708, 9272730561993191650]
     Transform:
       Translation: [0, 0, 0]
       Rotation: [0, 0, 0]
@@ -17,22 +17,22 @@ Entities:
     LODGroup:
       Levels:
         - ScreenRelativeHeight: 0.05
-          Renderers: [!entity 14657783491008824628]
+          Renderers: [!entity 6570088107970510674]
         - ScreenRelativeHeight: 0.02
-          Renderers: [!entity 6672701696134535124]
-        - ScreenRelativeHeight: 0.004
-          Renderers: [!entity 10081791410266846090]
+          Renderers: [!entity 15456567548364489708]
+        - ScreenRelativeHeight: 0.01
+          Renderers: [!entity 9272730561993191650]
       LocalReferencePoint: [0.01918, 0.30055, 0.0035749972]
       Size: 1.21941
       ForceLOD: -1
-  - Entity: 14657783491008824628
+  - Entity: 6570088107970510674
     EntityInfo:
       Name: Rock_LOD0
       Tag: Untagged
       Layer: 0
       Active: true
     Relationship:
-      Parent: 6262842341197543833
+      Parent: 4271232887736061469
       Children: []
     Transform:
       Translation: [0, 0, 0]
@@ -43,14 +43,14 @@ Entities:
       Materials: [8620075656684737318]
       CastShadows: true
       ReceiveShadows: true
-  - Entity: 6672701696134535124
+  - Entity: 15456567548364489708
     EntityInfo:
       Name: Rock_LOD1
       Tag: Untagged
       Layer: 0
       Active: true
     Relationship:
-      Parent: 6262842341197543833
+      Parent: 4271232887736061469
       Children: []
     Transform:
       Translation: [0, 0, 0]
@@ -61,14 +61,14 @@ Entities:
       Materials: [8620075656684737318]
       CastShadows: true
       ReceiveShadows: true
-  - Entity: 10081791410266846090
+  - Entity: 9272730561993191650
     EntityInfo:
       Name: Rock_LOD2
       Tag: Untagged
       Layer: 0
       Active: true
     Relationship:
-      Parent: 6262842341197543833
+      Parent: 4271232887736061469
       Children: []
     Transform:
       Translation: [0, 0, 0]

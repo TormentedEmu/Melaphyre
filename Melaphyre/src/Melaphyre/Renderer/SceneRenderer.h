@@ -85,6 +85,9 @@ namespace Melaphyre {
 		bool GameView = false;
 		std::string DebugName = "Scene Renderer";
 		SceneRendererSettings Settings;
+		// The largest instance buffer in bytes (0: the storage buffer range every Vulkan device supports,
+		// 2^27). A frame needing more is not rendered; tests set small limits to reach that case.
+		uint64_t MaxInstanceBufferBytes = 0;
 	};
 
 	// Where a Render() call draws the scene's canvases (Docs/Design/UI.md §9).
@@ -345,6 +348,7 @@ namespace Melaphyre {
 		uint32_t m_InstanceCapacity = 0;
 		uint32_t m_InstanceIndexCapacity = 0;
 		uint64_t m_InstanceBuffersGeneration = 0;
+		bool m_InstanceLimitReported = false; // the error is logged once until a frame fits again
 		bool m_ExposureInitialized = false;
 
 		// Binding sets that do not depend on the viewport size.

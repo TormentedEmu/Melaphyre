@@ -522,6 +522,8 @@ TextureCube<float4> g_PrefilteredEnvironment : register(t5, space1);
 StructuredBuffer<float4> g_EnvironmentSH : register(t6, space1);
 Texture2D<float> g_AmbientOcclusion : register(t7, space1);
 TextureCube<float4> g_RadianceEnvironment : register(t8, space1);
+StructuredBuffer<InstanceData> g_Instances : register(t9, space1);      // Include/MeshInstances.hlsli
+StructuredBuffer<uint> g_InstanceIndices : register(t10, space1);
 [[vk::push_constant]] ConstantBuffer<DrawConstants> g_Draw;
 
 ConstantBuffer<MaterialConstants> g_Material : register(b0, space2);

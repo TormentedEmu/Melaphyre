@@ -186,15 +186,21 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
 
 ## Level of detail
 
-- `LODGroupComponent` lists levels (renderer entities + `ScreenRelativeHeight`); `RenderScene::Extract`
-  calls `SelectLODs` with the view's camera and skips the renderers of the levels not shown, so every pass
-  (shadows included) and picking see the same level. New per-view geometry must read the extracted draw
-  items, never walk `MeshRendererComponent`s itself, or it will draw every level at once.
-- Selection is a pure function (`LODSelection::SelectLevel(group, world, camera, settings)`): test it on
-  the CPU at known distances (`Renderer/LODTests.cpp`); `GetCurrentLOD` and `lod.state` use the same call
-  with the main camera. `MaximumLODLevel` keeps culled groups culled; `ForceLOD` past the last level culls.
+- `LODGroupComponent` lists levels (renderer entities or nested groups + `ScreenRelativeHeight`);
+  `RenderScene::Extract` calls `SelectLODs` with the view's camera and skips the renderers of the levels
+  not shown, so every pass (shadows included) and picking see the same level. New per-view geometry must
+  read the extracted draw items, never walk `MeshRendererComponent`s itself, or it will draw every level
+  at once.
+- `SelectLODs` works on flat arrays (`BuildLODCache`) rebuilt only when `Scene::GetStructureVersion()` or a
+  group's `LevelsVersion` changes: code that edits `Levels` in place calls `MarkLevelsChanged()`, and a
+  cache of your own over scene entities can key on the structure version the same way.
+- Selection is a pure function (`LODSelection::SelectLevel` / `ChooseLevel`): test it on the CPU at known
+  distances (`Renderer/LODTests.cpp`); `GetCurrentLOD` and `lod.state` use `EffectiveLevel` (enclosing
+  groups among the ancestors) with the main camera. `MaximumLODLevel` keeps culled groups culled;
+  `ForceLOD` past the last level culls.
 - Models: `ModelInstantiator` calls `LODGroupSetup::AddFromChildNames` for every instantiated entity
-  (glTF and FBX); synthetic test models are in `Melaphyre-Tests/Assets/Synthetic/{glTF,FBX}/lod_levels.*`
+  (glTF and FBX); a descendant with `_LOD<n>` children of its own is listed as a nested group. Synthetic
+  test models: `Melaphyre-Tests/Assets/Synthetic/{glTF,FBX}/lod_levels.*`, `glTF/nested_lod.gltf`
   (`generate.py`).
 - Example: `Projects/InstancingDemo` (thousands of prefabs of `_LOD<n>` models, statistics on screen, a
   self-test in the "Sample games" suite and a benchmark scene).

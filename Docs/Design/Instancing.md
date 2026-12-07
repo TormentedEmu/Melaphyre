@@ -107,8 +107,10 @@ view-lite, shadow, overlay mesh) at `t9` and `t10`:
   records but 4-byte indices. With 50,000 objects and four cascades that is 3.2 MB of instance data and
   about 1.2 MB of indices per frame.
 
-`SV_InstanceID` does not include the draw's first instance in dxc's SPIR-V (it subtracts
-`BaseInstance`, as D3D does), so the first instance travels in the push constants.
+On Vulkan `SV_InstanceID` is the `InstanceIndex` built-in, which includes the draw's `firstInstance` (dxc
+without `-fvk-support-nonzero-base-instance`; SceneRenderer.md §6.3), while D3D's starts at 0 in every draw.
+The draws keep `startInstanceLocation` at 0 and pass the first instance in the push constants, so the
+shaders mean the same on either convention.
 
 ### 3.2 Shaders
 
@@ -135,8 +137,10 @@ copies the data into upload memory at recording time and recycles that memory on
 finished the command list, and the copy into the device-local buffer is ordered after the previous
 frame's draws by the barrier NVRHI's state tracking inserts. So the CPU never writes memory the GPU
 reads, and several `Render()` calls of one renderer in a frame (captures, picks) are safe. The buffers
-start at 1,024 entries and double when a frame needs more (at most 2^24); the binding sets that
-reference them are recreated then (`m_InstanceBuffersGeneration`).
+start at 1,024 entries and double when a frame needs more, up to the storage buffer range every Vulkan
+device supports (2^27 bytes: 2,097,152 instance records, 33,554,432 indices; a frame that needs more is not
+rendered and logs one error until it fits again); the binding sets that reference them are recreated when
+a buffer is replaced (`m_InstanceBuffersGeneration`).
 
 ---
 
@@ -214,13 +218,19 @@ struct LODGroupComponent
 	glm::vec3 LocalReferencePoint{ 0 };  // the object's centre, in the entity's space
 	float Size = 1.0f;                   // the object's largest extent, in the entity's space
 	int32_t ForceLOD = -1;               // -1: by size on screen
+	uint64_t LevelsVersion;              // changes with Levels (not serialized; MarkLevelsChanged())
 };
 ```
 
 `Levels` is a reflected array of records (`ScreenRelativeHeight` 0 to 1, `Renderers`: entity references),
 so scene files, prefabs, `Scene::Copy`, duplication (references inside the copied subtree are remapped),
-JSON and Lua get it from the registration (`Renderer/LODGroupRegistration.cpp`). A renderer is an entity
-with a `MeshRenderer` or `SkinnedMeshRenderer`; renderers that no level lists are not affected.
+JSON and Lua get it from the registration (`Renderer/LODGroupRegistration.cpp`). A level lists renderers
+(entities with a `MeshRenderer` or `SkinnedMeshRenderer`) and **nested groups** (entities with a
+`LODGroup`): a nested group picks among its own levels while the level that lists it shows, and is culled
+while that level is hidden (a window with levels of its own inside a house's detailed level). Renderers no
+level lists are not affected. `LevelsVersion` tells the renderer that `Levels` changed: the setter every
+script, command and file goes through sets it; C++ that edits `Levels` in place calls `MarkLevelsChanged()`
+(AGENTS.md).
 
 ### 5.2 Selection (`Renderer/LODSelection.h`)
 
@@ -245,14 +255,35 @@ level with threshold 0 matches).
 
 `RenderScene::Extract` selects the levels of every active group (`ActiveInHierarchy`) before it walks the
 renderers, from **the view's own camera**: the Game view and the runtime from the main camera, the Scene
-view from the editor camera. Per entity index it keeps a mark: hidden (listed in some level of a group) or
-shown with a level. A renderer that any group shows is drawn, whatever the order of the groups (a renderer
-listed in two groups is shown by either), and the more detailed level wins its colour in the LOD shading;
-hidden renderers are not extracted at all, so they cost nothing in any pass (a hidden skinned renderer
-keeps its skinned buffers, so switching levels never allocates GPU memory). The renderers' entity handles
-are cached per group and checked against their IDs each frame (`ResolveLODRenderers`): a UUID-map lookup
-per renderer and frame was the largest part of the selection's cost in fields of thousands of groups. The marks are reset through
-a list of the marked indices: no per-frame allocation once the vectors have grown.
+view from the editor camera. Inactive groups control nothing.
+
+- **Flat lists.** `BuildLODCache` flattens the groups in the `LODGroup` storage's order: per group its
+  world transform (a pointer), `LevelsVersion` and a range of levels; per level its threshold and a range
+  of renderer entity handles; which listed entities are nested groups, and an order with enclosing groups
+  first. It is rebuilt only when the scene, its **structure version** (`Scene::GetStructureVersion`:
+  entities created or destroyed, LOD groups added, replaced or removed; unique across scenes) or a group's
+  `LevelsVersion` changes, so a frame reads one contiguous array per kind and resolves no IDs.
+- **Selection in the walk.** When every group lists only its own descendants, each at most once (what
+  `_LOD<n>` models and `lod.setup` from names make), no separate pass runs: the hierarchy walk selects a
+  group when it reaches it (`SelectLODInline`), with its world matrix at hand and before any of its
+  renderers is visited; a group its enclosing group hid is culled there. Otherwise `SelectLODs` walks the
+  storage alongside the flat groups (`groups->each()`) first. Both compute the height on screen from the
+  component's `Size` and reference point and the world matrix, and the level from the flat thresholds
+  (`LODSelection::ChooseLevel`), and give the same levels (a test compares them).
+- **Nesting.** In the enclosing-first order (the walk's order, or a precomputed one for the separate pass),
+  a group listed in a level its enclosing group does not show (or whose enclosing group is culled) is culled,
+  which culls what it lists in turn. A cycle of listings is broken in storage order.
+- **Marks** per entity index: hidden, or shown with a level. Each group shows its selected level's
+  renderers, then hides every other level's; within one group a renderer listed in several levels shows
+  when one of them is selected. **A renderer listed by two groups that are not nested draws only while
+  both show it**, whatever their order (Unity warns about such renderers; the renderer logs once per
+  renderer), so two levels of one object never draw at once. A mark carries the selection's stamp, so
+  nothing is reset between frames and nothing is allocated once the arrays have grown. `LODHidden` counts
+  the hidden renderers as they are marked.
+- **Extraction** reads an entity's mark first: a hidden renderer with nothing else to extract (no light,
+  text, sprite, particles or icon) and no children leaves before its info, transform, renderers or matrix
+  check are looked at (an inactive entity costs more); a hidden skinned renderer keeps its skinned
+  buffers, so switching levels never allocates GPU memory. Hidden renderers cost nothing in any pass.
 
 - **Shadows** use the view's selection (as Unity does): shadow casters come from the same extraction. A
   distant object therefore casts the shadow of the level the camera sees, and a culled group casts none.
@@ -268,9 +299,11 @@ a list of the marked indices: no per-frame allocation once the vectors have grow
 Unity's import convention. When a model is instantiated (`ModelInstantiator`, for glTF and FBX alike), every
 entity with **two or more children named `<anything>_LOD<n>` with different `n`** (`_lod` in any case, `n`
 of one or two digits) gets a `LODGroup`: level `k` is the `k`-th distinct `n` in increasing order (past the
-eighth, the rest join the last level, with a warning) and shows
-every renderer in the subtree of its children (a level node with child meshes works; nodes with other names
-stay always visible, like a label or a collider). Scene roots of a file count as children of the model's root
+eighth, the rest join the last level, with a warning) and shows every renderer in the subtree of its
+children (a level node with child meshes works; nodes with other names stay always visible, like a label or
+a collider). A descendant that is a group, or has `_LOD<n>` children of its own, is listed as a **nested
+group** instead of its subtree: `House_LOD0 { Walls, Window { Window_LOD0, Window_LOD1 } }` lists Walls
+and Window, and the window's group picks its level only while the house shows level 0. Scene roots of a file count as children of the model's root
 entity. Thresholds default to 0.5, 0.25, 0.125, ... halving, with the last level at 0.01; `Size` and
 `LocalReferencePoint` come from the levels' mesh bounds (`RecalculateBounds`). The editor's `lod.setup`
 applies the same rule to any entity. Nothing is stored in the import cache: the group is built from the
@@ -289,7 +322,8 @@ node names each time a model is instantiated, so no importer version changes.
   undoable), `lod.recalculateBounds`, `lod.state` (the level each group shows from the main camera, its
   biased screen-relative height, the camera and the bias); the fields change with `component.set`.
 - **Lua**: `entity:GetComponent("LODGroup")` with `levels`, `localReferencePoint`, `size`, `forceLOD`,
-  `GetCurrentLOD()` (the level the main camera shows with the current settings; -1 for none) and
+  `GetCurrentLOD()` (the level the main camera shows with the current settings, enclosing groups among the
+  entity's ancestors included: `LODSelection::EffectiveLevel`; -1 for none) and
   `RecalculateBounds()`; `Graphics.lodBias`, `Graphics.maximumLODLevel`.
 - **C#**: `LODGroup` (`ForceLOD`, `Size`, `LevelCount`, `CurrentLOD`, `RecalculateBounds()`,
   `LODGroup.Of(entity)`).

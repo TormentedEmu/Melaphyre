@@ -90,6 +90,10 @@ namespace Melaphyre {
 		// looking every child up by its ID. Each call compares it with the live hierarchy (one linear pass,
 		// no lookups) and rebuilds it when anything moved; the span is valid until the next call.
 		std::span<const HierarchyNode> GetHierarchyOrder();
+		// Changes whenever an entity is created or destroyed and whenever a LODGroup is added, replaced or
+		// removed; never the same for two scenes (or one scene at two moments), so a cache keyed by it (the
+		// renderer's LOD groups) never mistakes one scene's entities for another's.
+		uint64_t GetStructureVersion() const { return m_StructureVersion; }
 		// Every entity, parents before children, siblings in order.
 		std::vector<Entity> GetEntitiesInHierarchyOrder() const;
 		// Where an entity sits in that order: its sibling indices from the root down. Positions compare
@@ -221,9 +225,13 @@ namespace Melaphyre {
 		void NotifyActiveChanges(const std::vector<UUID>& changed);
 		bool IsHierarchyOrderCurrent() const;
 		void RebuildHierarchyOrder();
+		void OnStructureChanged(entt::registry& registry, entt::entity entity);
+		void ConnectStructureSignals();
+		void DisconnectStructureSignals();
 	private:
 		std::string m_Name;
 		entt::registry m_Registry;
+		uint64_t m_StructureVersion = 0;
 		// A flat hash map: the hierarchy walks (world transforms, rendering) look up every entity by its ID
 		// several times per frame, and its packed storage keeps those lookups in cache.
 		entt::dense_map<UUID, entt::entity> m_EntityMap;

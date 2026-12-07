@@ -198,11 +198,44 @@ namespace Melaphyre {
 			const Scene::HierarchyNode& node = hierarchy[index];
 			const entt::entity handle = node.Handle;
 			const UUID uuid = node.ID;
+			if (node.Parent != Scene::HierarchyNode::NoParent && m_ActiveNodes[node.Parent] == 0)
+			{
+				m_ActiveNodes[index] = 0;
+				continue;
+			}
+
+			// A renderer a LOD group hides leaves here, before its info, transform or renderers are looked at,
+			// unless something else on it is extracted (a light, text, particles, an icon); its children need
+			// its active state, so only a leaf skips its info.
+			const uint32_t entityIndex = static_cast<uint32_t>(entt::to_entity(handle));
+			const uint8_t lod = GetLODMark(entityIndex);
+			const auto has = [handle](const auto* storage) { return storage && storage->contains(handle); };
+			const auto extractsMore = [&]() {
+				return has(skyLights) || has(postProcesses) || has(lights) || has(texts) || has(sprites) || has(particleSystems) || (settings.CollectEditorItems && (has(cameras) || has(audioSources)));
+			};
+			const bool hiddenAlone = lod == LODHiddenMark && !extractsMore();
+			const uint32_t lodGroup = m_LODInlineFrame && entityIndex < m_LODGroupOf.size() ? m_LODGroupOf[entityIndex] : NoLODGroup;
+			if (hiddenAlone && node.ChildCount == 0 && lodGroup == NoLODGroup)
+			{
+				m_ActiveNodes[index] = 0;
+				if (skinning && has(skinnedRenderers))
+					skinning->KeepInstance(uuid);
+				continue;
+			}
 			const EntityInfoComponent* info = TryGet(infos, handle);
-			const bool parentActive = node.Parent == Scene::HierarchyNode::NoParent || m_ActiveNodes[node.Parent] != 0;
-			m_ActiveNodes[index] = parentActive && info && info->Active ? 1 : 0;
+			m_ActiveNodes[index] = info && info->Active ? 1 : 0;
 			if (m_ActiveNodes[index] == 0)
 				continue;
+			// A group selects its level before its descendants (its renderers) are visited; hidden by an
+			// enclosing group, it is culled.
+			if (lodGroup != NoLODGroup)
+				SelectLODInline(scene, lodGroup, lod == LODHiddenMark, camera);
+			if (hiddenAlone)
+			{
+				if (skinning && has(skinnedRenderers))
+					skinning->KeepInstance(uuid);
+				continue;
+			}
 
 			if (const SkyLightComponent* skyLight = TryGet(skyLights, handle); skyLight && !m_HasSkyLight)
 			{
@@ -242,14 +275,10 @@ namespace Melaphyre {
 
 			uint32_t pickID = 0;
 			const size_t before = m_DrawItems.size();
-			// A LOD group may hide this entity's renderers or tell the level they show.
-			const uint32_t entityIndex = static_cast<uint32_t>(entt::to_entity(handle));
-			const uint8_t lod = entityIndex < m_LODMarks.size() ? m_LODMarks[entityIndex] : 0;
-			const bool hasMesh = (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0) || (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0);
+			// A LOD group may hide this entity's renderers (when it has more to extract; SelectLODs counted them)
+			// or tell the level they show.
 			if (lod == LODHiddenMark)
 			{
-				if (hasMesh)
-					m_Stats.LODHidden++;
 				if (skinning && skinnedRenderer)
 					skinning->KeepInstance(uuid);
 			}
@@ -339,108 +368,405 @@ namespace Melaphyre {
 		SelectLights(settings);
 	}
 
-	std::span<const entt::entity> RenderScene::ResolveLODRenderers(Scene& scene, const entt::storage<IDComponent>& ids, entt::entity group, const LODGroupComponent& component)
+	void RenderScene::BuildLODCache(Scene& scene)
 	{
-		const size_t groupIndex = static_cast<size_t>(entt::to_entity(group));
-		if (groupIndex >= m_LODHandles.size())
-			m_LODHandles.resize(groupIndex + 1);
-		LODGroupHandles& cache = m_LODHandles[groupIndex];
-		// The same group with the same renderer IDs keeps its handles while they are valid.
-		bool same = cache.Group == group;
-		size_t position = 0;
-		for (const LODLevel& level : component.Levels)
+		MP_PROFILE_FUNCTION();
+
+		m_LODScene = &scene;
+		m_LODSceneVersion = scene.GetStructureVersion();
+		m_LODGroups.clear();
+		m_LODLevels.clear();
+		m_LODThresholds.clear();
+		m_LODRenderers.clear();
+		m_LODRendererGroups.clear();
+		m_LODRendererCounts.clear();
+		m_LODNestingOrder.clear();
+		m_LODShared = false;
+		m_LODMarkSize = 0;
+		const entt::registry& registry = scene.GetRegistry();
+		const auto* groups = registry.storage<LODGroupComponent>();
+		const auto* worlds = registry.storage<WorldTransformComponent>();
+		if (!groups)
+			return;
+
+		// Every group in the storage's order (SelectLODs walks the storage alongside), its levels' thresholds and
+		// renderer handles in flat arrays.
+		for (const auto [entity, group] : groups->each())
 		{
-			for (UUID renderer : level.Renderers)
+			LODGroupEntry& entry = m_LODGroups.emplace_back();
+			entry.Handle = entity;
+			entry.World = TryGet(worlds, entity);
+			entry.Component = &group;
+			entry.LevelsVersion = group.LevelsVersion;
+			entry.FirstLevel = static_cast<uint32_t>(m_LODLevels.size());
+			entry.LevelCount = static_cast<uint32_t>(group.Levels.size());
+			for (const LODLevel& level : group.Levels)
 			{
-				same = same && position < cache.Renderers.size() && cache.Renderers[position] == renderer;
-				position++;
-			}
-		}
-		same = same && position == cache.Renderers.size();
-		if (!same)
-		{
-			cache.Group = group;
-			cache.Renderers.clear();
-			cache.Handles.clear();
-			for (const LODLevel& level : component.Levels)
-			{
+				m_LODThresholds.push_back(level.ScreenRelativeHeight);
+				LODLevelEntry& levelEntry = m_LODLevels.emplace_back();
+				levelEntry.FirstRenderer = static_cast<uint32_t>(m_LODRenderers.size());
+				levelEntry.RendererCount = static_cast<uint32_t>(level.Renderers.size());
 				for (UUID renderer : level.Renderers)
 				{
-					cache.Renderers.push_back(renderer);
-					cache.Handles.push_back(entt::null);
+					const Entity found = scene.GetEntityByUUID(renderer);
+					m_LODRenderers.push_back(found ? found.GetHandle() : entt::entity(entt::null));
+					m_LODRendererCounts.push_back(found && (found.HasComponent<MeshRendererComponent>() || found.HasComponent<SkinnedMeshRendererComponent>()) ? 1 : 0);
+					if (found)
+						m_LODMarkSize = std::max<size_t>(m_LODMarkSize, static_cast<size_t>(entt::to_entity(found.GetHandle())) + 1);
 				}
 			}
 		}
-		// A cached handle is still the renderer when it carries the renderer's ID (destroyed entities lose
-		// their components; another scene, such as Play mode's copy, has other entities at those handles).
-		for (size_t i = 0; i < cache.Handles.size(); i++)
+
+		// Listed entities that are groups themselves (nested groups), and entities two groups list.
+		std::vector<uint32_t>& groupOf = m_LODGroupOf;
+		groupOf.clear();
+		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
 		{
-			const entt::entity cached = cache.Handles[i];
-			if (cached == entt::null || !ids.contains(cached) || ids.get(cached).ID != cache.Renderers[i])
+			const size_t entityIndex = static_cast<size_t>(entt::to_entity(m_LODGroups[index].Handle));
+			if (entityIndex >= groupOf.size())
+				groupOf.resize(entityIndex + 1, NoLODGroup);
+			groupOf[entityIndex] = index;
+		}
+		std::vector<uint32_t> listedBy;
+		m_LODRendererGroups.assign(m_LODRenderers.size(), NoLODGroup);
+		std::vector<uint32_t> parents(m_LODGroups.size(), 0);
+		std::vector<uint8_t> involved(m_LODGroups.size(), 0);
+		bool nested = false;
+		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+		{
+			const LODGroupEntry& entry = m_LODGroups[index];
+			const uint32_t begin = entry.LevelCount > 0 ? m_LODLevels[entry.FirstLevel].FirstRenderer : 0;
+			const uint32_t end = entry.LevelCount > 0 ? m_LODLevels[entry.FirstLevel + entry.LevelCount - 1].FirstRenderer + m_LODLevels[entry.FirstLevel + entry.LevelCount - 1].RendererCount : 0;
+			for (uint32_t slot = begin; slot < end; slot++)
 			{
-				const Entity entity = scene.GetEntityByUUID(cache.Renderers[i]);
-				cache.Handles[i] = entity ? entity.GetHandle() : entt::entity(entt::null);
+				const entt::entity renderer = m_LODRenderers[slot];
+				if (renderer == entt::null)
+					continue;
+				const size_t rendererIndex = static_cast<size_t>(entt::to_entity(renderer));
+				if (rendererIndex < groupOf.size() && groupOf[rendererIndex] != NoLODGroup && groupOf[rendererIndex] != index)
+				{
+					m_LODRendererGroups[slot] = groupOf[rendererIndex];
+					parents[groupOf[rendererIndex]]++;
+					involved[index] = 1;
+					involved[groupOf[rendererIndex]] = 1;
+					nested = true;
+				}
+				if (rendererIndex >= listedBy.size())
+					listedBy.resize(rendererIndex + 1, NoLODGroup);
+				if (listedBy[rendererIndex] == NoLODGroup)
+					listedBy[rendererIndex] = index;
+				else
+					m_LODShared = true;
+				if (listedBy[rendererIndex] != index)
+				{
+					const UUID id = registry.get<IDComponent>(renderer).ID;
+					if (m_WarnedLODRenderers.insert(id).second)
+					{
+						MP_CORE_WARN("'{}' is listed by the LOD groups of '{}' and '{}': it draws only while both show it (list it in one group, or nest the groups)", registry.get<EntityInfoComponent>(renderer).Name,
+							registry.get<EntityInfoComponent>(m_LODGroups[listedBy[rendererIndex]].Handle).Name, registry.get<EntityInfoComponent>(entry.Handle).Name);
+					}
+				}
 			}
 		}
-		return cache.Handles;
+		// The walk can select every group in passing when each lists only its own descendants, once.
+		m_LODInline = !m_LODShared;
+		for (uint32_t index = 0; index < m_LODGroups.size() && m_LODInline; index++)
+		{
+			const LODGroupEntry& entry = m_LODGroups[index];
+			for (uint32_t level = entry.FirstLevel; level < entry.FirstLevel + entry.LevelCount && m_LODInline; level++)
+			{
+				for (uint32_t slot = m_LODLevels[level].FirstRenderer; slot < m_LODLevels[level].FirstRenderer + m_LODLevels[level].RendererCount; slot++)
+				{
+					if (m_LODRenderers[slot] == entt::null)
+						continue;
+					bool descendant = false;
+					uint32_t depth = 0;
+					for (Entity parent = Entity(m_LODRenderers[slot], &scene).GetParent(); parent && depth < 4096; parent = parent.GetParent(), depth++)
+					{
+						if (parent.GetHandle() == entry.Handle)
+						{
+							descendant = true;
+							break;
+						}
+					}
+					if (!descendant)
+					{
+						m_LODInline = false;
+						break;
+					}
+				}
+			}
+		}
+		if (!nested)
+			return;
+
+		// Enclosing groups before the groups they list (Kahn's order); groups in a cycle of listings follow in
+		// storage order.
+		std::vector<uint8_t> placed(m_LODGroups.size(), 0);
+		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+		{
+			if (involved[index] && parents[index] == 0)
+			{
+				m_LODNestingOrder.push_back(index);
+				placed[index] = 1;
+			}
+		}
+		for (size_t next = 0;; next++)
+		{
+			if (next == m_LODNestingOrder.size())
+			{
+				// What is left is in cycles: take the first such group in storage order.
+				uint32_t cyclic = NoLODGroup;
+				for (uint32_t index = 0; index < m_LODGroups.size() && cyclic == NoLODGroup; index++)
+				{
+					if (involved[index] && !placed[index])
+						cyclic = index;
+				}
+				if (cyclic == NoLODGroup)
+					break;
+				m_LODNestingOrder.push_back(cyclic);
+				placed[cyclic] = 1;
+			}
+			const LODGroupEntry& entry = m_LODGroups[m_LODNestingOrder[next]];
+			for (uint32_t level = entry.FirstLevel; level < entry.FirstLevel + entry.LevelCount; level++)
+			{
+				for (uint32_t slot = m_LODLevels[level].FirstRenderer; slot < m_LODLevels[level].FirstRenderer + m_LODLevels[level].RendererCount; slot++)
+				{
+					const uint32_t child = m_LODRendererGroups[slot];
+					if (child != NoLODGroup && !placed[child] && --parents[child] == 0)
+					{
+						m_LODNestingOrder.push_back(child);
+						placed[child] = 1;
+					}
+				}
+			}
+		}
 	}
 
-	void RenderScene::MarkLOD(entt::entity renderer, uint8_t mark)
+	void RenderScene::MarkLODLevels(uint32_t group, uint32_t selected)
+	{
+		const LODGroupEntry& entry = m_LODGroups[group];
+		const uint32_t stamp = m_LODStamp << 8;
+		for (uint32_t level = 0; level < entry.LevelCount; level++)
+		{
+			const LODLevelEntry& levelEntry = m_LODLevels[entry.FirstLevel + level];
+			const uint8_t mark = level == selected ? static_cast<uint8_t>(level + 1) : LODHiddenMark;
+			for (uint32_t slot = levelEntry.FirstRenderer; slot < levelEntry.FirstRenderer + levelEntry.RendererCount; slot++)
+			{
+				const entt::entity renderer = m_LODRenderers[slot];
+				if (renderer == entt::null)
+					continue;
+				m_LODMarks[static_cast<uint32_t>(entt::to_entity(renderer))] = stamp | mark;
+				if (mark == LODHiddenMark)
+					m_Stats.LODHidden += m_LODRendererCounts[slot];
+			}
+		}
+	}
+
+	void RenderScene::SelectLODInline(Scene& scene, uint32_t group, bool enclosingHidden, const RenderCamera& camera)
+	{
+		const LODGroupEntry& entry = m_LODGroups[group];
+		const LODGroupComponent& component = *entry.Component;
+		m_Stats.LODGroups++;
+		if (component.LevelsVersion != entry.LevelsVersion)
+		{
+			// Levels changed since the cache was built: this group straight from its component, the cache is
+			// rebuilt at the next selection.
+			m_LODSceneVersion = 0;
+			const uint32_t selected = enclosingHidden ? LODSelection::Culled : LODSelection::SelectLevel(component, entry.World->Matrix, camera, m_LODQuality);
+			for (uint32_t level = 0; level < component.Levels.size(); level++)
+			{
+				for (UUID id : component.Levels[level].Renderers)
+				{
+					const Entity renderer = scene.GetEntityByUUID(id);
+					if (!renderer)
+						continue;
+					const uint8_t mark = level == selected ? static_cast<uint8_t>(level + 1) : LODHiddenMark;
+					LODMarkSlot(static_cast<uint32_t>(entt::to_entity(renderer.GetHandle()))) = (m_LODStamp << 8) | mark;
+					if (mark == LODHiddenMark && (renderer.HasComponent<MeshRendererComponent>() || renderer.HasComponent<SkinnedMeshRendererComponent>()))
+						m_Stats.LODHidden++;
+				}
+			}
+			return;
+		}
+		uint32_t selected = LODSelection::Culled;
+		if (!enclosingHidden)
+		{
+			const float height = component.ForceLOD >= 0 ? 0.0f : LODSelection::ScreenRelativeHeight(component.Size, component.LocalReferencePoint, entry.World->Matrix, camera) * m_LODQuality.LODBias;
+			selected = LODSelection::ChooseLevel(height, std::span<const float>(m_LODThresholds.data() + entry.FirstLevel, entry.LevelCount), component.ForceLOD, m_LODQuality);
+		}
+		MarkLODLevels(group, selected);
+	}
+
+	void RenderScene::ShowLOD(entt::entity renderer, uint8_t mark, uint32_t group)
 	{
 		if (renderer == entt::null)
 			return;
 		const uint32_t index = static_cast<uint32_t>(entt::to_entity(renderer));
-		if (index >= m_LODMarks.size())
-			m_LODMarks.resize(static_cast<size_t>(index) + 1, 0);
-		uint8_t& current = m_LODMarks[index];
-		if (current == 0)
+		const uint8_t current = GetLODMark(index);
+		if (current == LODHiddenMark)
+			return; // another group hides it: every group that lists a renderer must show it
+		LODMarkSlot(index) = (m_LODStamp << 8) | (current == 0 ? mark : std::min(current, mark));
+		m_LODShownBy[index] = group;
+	}
+
+	uint32_t& RenderScene::LODMarkSlot(uint32_t entityIndex)
+	{
+		if (entityIndex >= m_LODMarks.size())
 		{
-			m_LODMarked.push_back(index);
-			current = mark;
+			m_LODMarks.resize(static_cast<size_t>(entityIndex) + 1, 0);
+			m_LODShownBy.resize(static_cast<size_t>(entityIndex) + 1, 0);
 		}
-		else if (mark != LODHiddenMark)
+		return m_LODMarks[entityIndex];
+	}
+
+	bool RenderScene::HideLOD(entt::entity renderer, uint32_t group)
+	{
+		if (renderer == entt::null)
+			return false;
+		const uint32_t index = static_cast<uint32_t>(entt::to_entity(renderer));
+		const uint8_t current = GetLODMark(index);
+		// Shown by another group, it is hidden; the same group showing it in its selected level keeps it (a
+		// renderer listed in several levels of one group).
+		if (current == 0 || (current != LODHiddenMark && m_LODShownBy[index] != group))
 		{
-			// Shown wins over hidden whatever the order of the groups; of two shown levels, the more detailed.
-			current = current == LODHiddenMark ? mark : std::min(current, mark);
+			LODMarkSlot(index) = (m_LODStamp << 8) | LODHiddenMark;
+			return true;
 		}
+		return false;
 	}
 
 	void RenderScene::SelectLODs(Scene& scene, const RenderCamera& camera, const RenderSceneSettings& settings)
 	{
 		MP_PROFILE_FUNCTION();
 
-		// Marks of the last frame go first (entity indices are reused).
-		for (uint32_t index : m_LODMarked)
-			m_LODMarks[index] = 0;
-		m_LODMarked.clear();
+		// A new stamp makes every earlier mark void (entity indices are reused); after 2^24 selections the
+		// stamps start over on cleared marks.
+		m_LODStamp = (m_LODStamp + 1) & 0xFFFFFFu;
+		if (m_LODStamp == 0)
+		{
+			std::fill(m_LODMarks.begin(), m_LODMarks.end(), 0u);
+			m_LODStamp = 1;
+		}
+		m_LODInlineFrame = false;
 		const entt::registry& registry = scene.GetRegistry();
 		const auto* groups = registry.storage<LODGroupComponent>();
-		const auto* worlds = registry.storage<WorldTransformComponent>();
-		const auto* ids = registry.storage<IDComponent>();
-		if (!groups || !worlds || !ids)
+		if (!groups || groups->empty())
 			return;
 		RenderSettings quality;
 		quality.LODBias = settings.LODBias;
 		quality.MaximumLODLevel = settings.MaximumLODLevel;
-		// A renderer a group shows draws even when another group (or another level) hides it, so the result
-		// does not depend on the order of the groups.
-		for (const entt::entity handle : static_cast<const entt::sparse_set&>(*groups))
+		m_LODQuality = quality;
+
+		// Each group's own level. The flat cache follows the storage; a changed scene, structure or group's
+		// levels rebuild it first.
+		bool current = m_LODScene == &scene && m_LODSceneVersion == scene.GetStructureVersion() && m_LODGroups.size() == groups->size();
+		if (!current)
+			BuildLODCache(scene);
+		if (m_LODMarks.size() < m_LODMarkSize)
 		{
-			const WorldTransformComponent* world = TryGet(worlds, handle);
-			if (!world || !world->ActiveInHierarchy)
-				continue;
-			const LODGroupComponent& group = groups->get(handle);
-			m_Stats.LODGroups++;
-			const uint32_t selected = LODSelection::SelectLevel(group, world->Matrix, camera, quality);
-			// The selected level's renderers are shown, every other listed renderer hidden; shown wins whatever
-			// the order, so a renderer in several levels shows when one of them does.
-			const std::span<const entt::entity> handles = ResolveLODRenderers(scene, *ids, handle, group);
-			size_t position = 0;
-			for (uint32_t index = 0; index < group.Levels.size(); index++)
+			m_LODMarks.resize(m_LODMarkSize, 0);
+			m_LODShownBy.resize(m_LODMarkSize, 0);
+		}
+		if (m_LODInline && m_LODGroups.size() == groups->size())
+		{
+			// The walk selects each group as it reaches it (SelectLODInline).
+			m_LODInlineFrame = true;
+			return;
+		}
+		current = m_LODGroups.size() == groups->size();
+		for (int attempt = 0; attempt < 2; attempt++)
+		{
+			if (!current)
+				BuildLODCache(scene);
+			m_LODSelected.resize(m_LODGroups.size());
+			current = m_LODGroups.size() == groups->size();
+			uint32_t index = 0;
+			for (const auto [entity, group] : groups->each())
 			{
-				const uint8_t mark = index == selected ? static_cast<uint8_t>(index + 1) : LODHiddenMark;
-				for (size_t i = 0; i < group.Levels[index].Renderers.size(); i++)
-					MarkLOD(handles[position++], mark);
+				if (!current)
+					break;
+				const LODGroupEntry& entry = m_LODGroups[index];
+				if (entry.Handle != entity || entry.LevelsVersion != group.LevelsVersion)
+				{
+					current = false;
+					break;
+				}
+				const WorldTransformComponent* world = entry.World;
+				if (!world || !world->ActiveInHierarchy)
+				{
+					// An inactive group controls nothing.
+					m_LODSelected[index++] = LODInactive;
+					continue;
+				}
+				const float height = group.ForceLOD >= 0 ? 0.0f : LODSelection::ScreenRelativeHeight(group.Size, group.LocalReferencePoint, world->Matrix, camera) * quality.LODBias;
+				m_LODSelected[index++] = LODSelection::ChooseLevel(height, std::span<const float>(m_LODThresholds.data() + entry.FirstLevel, entry.LevelCount), group.ForceLOD, quality);
+			}
+			if (current)
+				break;
+		}
+		if (!current)
+			return;
+
+		// Nested groups: a group listed in a level its enclosing group does not show is culled, enclosing groups
+		// first so a culled group culls what it lists in turn.
+		for (uint32_t index : m_LODNestingOrder)
+		{
+			const uint32_t selected = m_LODSelected[index];
+			if (selected == LODInactive)
+				continue;
+			const LODGroupEntry& entry = m_LODGroups[index];
+			for (uint32_t level = 0; level < entry.LevelCount; level++)
+			{
+				if (level == selected)
+					continue;
+				const LODLevelEntry& levelEntry = m_LODLevels[entry.FirstLevel + level];
+				for (uint32_t slot = levelEntry.FirstRenderer; slot < levelEntry.FirstRenderer + levelEntry.RendererCount; slot++)
+				{
+					const uint32_t child = m_LODRendererGroups[slot];
+					if (child != NoLODGroup && m_LODSelected[child] != LODInactive)
+						m_LODSelected[child] = LODSelection::Culled;
+				}
+			}
+		}
+
+		// The marks. Without renderers listed twice each is marked once: shown with its level or hidden.
+		if (!m_LODShared)
+		{
+			for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+			{
+				const uint32_t selected = m_LODSelected[index];
+				if (selected == LODInactive)
+					continue;
+				m_Stats.LODGroups++;
+				MarkLODLevels(index, selected);
+			}
+			return;
+		}
+		// Per group its selected level's renderers shown, then every other level's hidden.
+		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
+		{
+			const uint32_t selected = m_LODSelected[index];
+			if (selected == LODInactive)
+				continue;
+			m_Stats.LODGroups++;
+			const LODGroupEntry& entry = m_LODGroups[index];
+			if (selected < entry.LevelCount)
+			{
+				const LODLevelEntry& shown = m_LODLevels[entry.FirstLevel + selected];
+				for (uint32_t slot = shown.FirstRenderer; slot < shown.FirstRenderer + shown.RendererCount; slot++)
+					ShowLOD(m_LODRenderers[slot], static_cast<uint8_t>(selected + 1), index);
+			}
+			for (uint32_t level = 0; level < entry.LevelCount; level++)
+			{
+				if (level == selected)
+					continue;
+				const LODLevelEntry& hidden = m_LODLevels[entry.FirstLevel + level];
+				for (uint32_t slot = hidden.FirstRenderer; slot < hidden.FirstRenderer + hidden.RendererCount; slot++)
+				{
+					if (HideLOD(m_LODRenderers[slot], index))
+						m_Stats.LODHidden += m_LODRendererCounts[slot];
+				}
 			}
 		}
 	}

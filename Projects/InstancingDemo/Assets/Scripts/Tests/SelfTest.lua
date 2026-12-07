@@ -42,7 +42,8 @@ function SelfTest:OnStart()
 			if not nearest or distance < nearest.distance then
 				nearest = { entity = entity, distance = distance }
 			end
-			if not farthest or distance > farthest.distance then
+			-- The farthest tree (small rocks far away are culled: their last level ends at 1 % of the view).
+			if entity.name == "Tree" and (not farthest or distance > farthest.distance) then
 				farthest = { entity = entity, distance = distance }
 			end
 		end
@@ -50,7 +51,7 @@ function SelfTest:OnStart()
 		local first = objects[1]:GetComponent("LODGroup")
 		check("the levels show the model's _LOD nodes", first.levels[1].Renderers[1].name:find("_LOD0$") ~= nil and first.levels[3].Renderers[1].name:find("_LOD2$") ~= nil)
 		check("the nearest object shows LOD 0", nearest.entity:GetComponent("LODGroup"):GetCurrentLOD() == 0, nearest.distance)
-		check("the farthest object shows LOD 2", farthest.entity:GetComponent("LODGroup"):GetCurrentLOD() == 2, farthest.distance)
+		check("the farthest tree shows LOD 2", farthest.entity:GetComponent("LODGroup"):GetCurrentLOD() == 2, farthest.distance)
 
 		Coroutine.WaitForFrames(2)
 		local instanced = Graphics.stats

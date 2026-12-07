@@ -83,6 +83,7 @@ namespace Melaphyre {
 				levels.push_back(std::move(level));
 			}
 			component.Levels = std::move(levels);
+			component.MarkLevelsChanged();
 			return {};
 		}
 
@@ -108,7 +109,7 @@ namespace Melaphyre {
 				return Value::Int(-1);
 			// The level the game's view shows; its aspect ratio does not matter (heights are vertical).
 			const RenderCamera view = RenderCamera::FromComponent(camera.GetComponent<CameraComponent>(), scene.GetWorldTransform(camera), 1.0f);
-			const uint32_t level = LODSelection::SelectLevel(entity->GetComponent<LODGroupComponent>(), scene.GetWorldTransform(*entity), view, Renderer::GetRenderSettings());
+			const uint32_t level = LODSelection::EffectiveLevel(scene, *entity, view, Renderer::GetRenderSettings());
 			return Value::Int(level == LODSelection::Culled ? -1 : static_cast<int64_t>(level));
 		}
 
@@ -139,12 +140,12 @@ namespace Melaphyre {
 		FieldBuilder levels = builder.Property("Levels", ValueType::Array, GetLevels, SetLevels);
 		levels.Tooltip("The most detailed level first: each shows its renderers while the object's height on screen is at least its ScreenRelativeHeight");
 		levels.Element("ScreenRelativeHeight", ValueType::Float).Range(0.0, 1.0).Tooltip("The object's height on screen over the view's height below which the next level takes over");
-		levels.Element("Renderers", ValueType::Array).Entity().Tooltip("Entities whose MeshRenderer or SkinnedMeshRenderer this level shows");
+		levels.Element("Renderers", ValueType::Array).Entity().Tooltip("Entities whose MeshRenderer or SkinnedMeshRenderer this level shows, and nested LOD groups (culled while this level is hidden)");
 		builder.Field("LocalReferencePoint", &LODGroupComponent::LocalReferencePoint).Tooltip("The object's centre in the entity's space (RecalculateBounds sets it)");
 		builder.Field("Size", &LODGroupComponent::Size).Range(0.0001, 1000000.0).Tooltip("The object's largest extent in the entity's space (RecalculateBounds sets it)");
 		builder.Field("ForceLOD", &LODGroupComponent::ForceLOD).Range(-1.0, LODGroupComponent::MaxLevels).Tooltip("-1: chosen by size on screen; else always this level (past the last: none)");
 		ComponentInfo& info = builder.Register();
-		info.Methods.push_back(MakeMethod("GetCurrentLOD", "The level the main camera shows now (-1: none, the group is culled, or there is no main camera).", ValueType::Int, InvokeGetCurrentLOD));
+		info.Methods.push_back(MakeMethod("GetCurrentLOD", "The level the main camera shows now (-1: none, the group is culled, an enclosing group hides it, or there is no main camera).", ValueType::Int, InvokeGetCurrentLOD));
 		info.Methods.push_back(MakeMethod("RecalculateBounds", "Sets Size and LocalReferencePoint from the bounds of every level's meshes; false when no renderer has a mesh.", ValueType::Bool, InvokeRecalculateBounds));
 	}
 

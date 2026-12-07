@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "LuaErrorHandler.h"
 
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/Lua/LuaCommon.h"
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 
@@ -135,6 +136,12 @@ namespace Melaphyre {
 
 	int LuaErrorHandler::MessageHandler(lua_State* L)
 	{
+		// The debugger's abort error passes through unchanged, never reported (and never a stop).
+		if (LuaContext::IsAbortError(L, 1))
+		{
+			lua_settop(L, 1);
+			return 1;
+		}
 		std::string message;
 		if (lua_type(L, 1) == LUA_TSTRING || lua_type(L, 1) == LUA_TNUMBER || lua_isnoneornil(L, 1) || lua_type(L, 1) == LUA_TBOOLEAN)
 			message = MessageOf(L, 1);
@@ -150,6 +157,18 @@ namespace Melaphyre {
 		FindLocation(L, 1, message, pending);
 		pending.Traceback = BuildTraceback(L, 1);
 
+		// Nothing caught the error: the debugger may stop here, where the stack is still intact.
+		if (LuaDebugger* debugger = context.GetDebugger())
+		{
+			debugger->OnUncaughtError(context, L, message);
+			// Play stopped while the game was stopped here: the call ends without another line running.
+			if (context.IsAborting())
+			{
+				LuaContext::PushAbortError(L);
+				return 1;
+			}
+		}
+
 		lua_pushlstring(L, message.data(), message.size());
 		return 1;
 	}
@@ -157,6 +176,13 @@ namespace Melaphyre {
 	void LuaErrorHandler::Collect(lua_State* L, int status, bool useHandlerLocation, ScriptError& error)
 	{
 		LuaContext& context = LuaContext::From(L);
+		if (status == LUA_ERRRUN && LuaContext::IsAbortError(L, -1))
+		{
+			context.GetPendingError() = ScriptError();
+			error.Message = std::string(LuaContext::GetAbortMessage());
+			error.Aborted = true;
+			return;
+		}
 		switch (status)
 		{
 			case LUA_ERRRUN:
@@ -198,7 +224,7 @@ namespace Melaphyre {
 			error.Message = "not enough memory";
 			return;
 		}
-		if (status != LUA_ERRRUN)
+		if (status != LUA_ERRRUN || LuaContext::IsAbortError(thread, -1))
 		{
 			Collect(thread, status, false, error);
 			return;

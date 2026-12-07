@@ -2,9 +2,11 @@
 #include "LuaContext.h"
 
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 #include "Melaphyre/Scripting/Lua/LuaErrorHandler.h"
+#include "Melaphyre/Scripting/Lua/LuaInternals.h"
 #include "Melaphyre/Scripting/Lua/LuaModuleLoader.h"
 #include "Melaphyre/Scripting/Lua/LuaSandbox.h"
 
@@ -13,6 +15,12 @@ namespace Melaphyre {
 	namespace {
 
 		std::atomic<uint32_t> s_PanicCount = 0;
+
+		// The abort error's identity: a light userdata scripts cannot create.
+		char s_AbortTag;
+
+		constexpr std::string_view AbortMessage = "script execution was ended by the debugger (play stopped while the game was stopped)";
+		constexpr std::string_view FrozenMessage = "the game is stopped in the Lua debugger: scripts cannot run until it continues";
 
 		// A UTF-8 byte order mark at the start of a file (luaL_loadbufferx does not skip it).
 		std::string_view StripByteOrderMark(std::string_view source)
@@ -65,7 +73,12 @@ namespace Melaphyre {
 	{
 	}
 
-	LuaContext::~LuaContext() = default;
+	LuaContext::~LuaContext()
+	{
+		// While the state still exists: the debugger releases what it holds in it.
+		if (m_Debugger)
+			m_Debugger->Unregister(*this);
+	}
 
 	Result<Scope<LuaContext>> LuaContext::Create(const LuaContextSpecification& specification)
 	{
@@ -167,6 +180,18 @@ namespace Melaphyre {
 
 	bool LuaContext::ProtectedCall(lua_State* L, int argumentCount, int resultCount, ScriptError& error, uint64_t budget)
 	{
+		// While the debugger holds the state, no script code runs: a stopped game is frozen (reads in an
+		// InspectionScope, such as the Inspector's live property values, still run) and an aborting one
+		// ends every call at once.
+		if (m_Gate == LuaExecutionGate::Aborting || (m_Gate == LuaExecutionGate::Frozen && m_InspectionDepth == 0))
+		{
+			lua_pop(L, argumentCount + 1);
+			error = ScriptError{ std::string(m_Gate == LuaExecutionGate::Aborting ? AbortMessage : FrozenMessage) };
+			error.Aborted = true;
+			if (m_Gate == LuaExecutionGate::Frozen)
+				MP_CORE_WARN("'{}': a script call was refused because the game is stopped in the Lua debugger", m_Specification.Name);
+			return false;
+		}
 		if (!lua_checkstack(L, 1))
 		{
 			lua_pop(L, argumentCount + 1);
@@ -195,6 +220,9 @@ namespace Melaphyre {
 		const std::string name = fmt::format("@{}", chunkName);
 		if (luaL_loadbufferx(L, source.data(), source.size(), name.c_str(), "t") != LUA_OK)
 			lua_error(L); // the syntax error message is on the stack
+		// The debugger shows (and binds breakpoints to) the text that runs, even if the file changes later.
+		if (m_Debugger)
+			m_Debugger->OnChunkLoaded(*this, chunkName, source);
 		PushNewEnvironment(L);
 		lua_setupvalue(L, -2, 1); // a main chunk's only upvalue is _ENV
 	}
@@ -267,6 +295,70 @@ namespace Melaphyre {
 		if (!context.GetScene())
 			ScriptRaise(L, "{} requires a running scene", what);
 		return *context.GetScene();
+	}
+
+	void LuaContext::Hook(lua_State* L, lua_Debug* debug)
+	{
+		LuaContext& context = From(L);
+		// Aborting: every thread fires on every instruction, and each one ends the script.
+		if (context.m_Gate == LuaExecutionGate::Aborting)
+			RaiseAbort(L);
+		if (debug->event == LUA_HOOKCOUNT)
+		{
+			LuaBudget::OnCount(L);
+			return;
+		}
+		if (context.m_Debugger)
+			context.m_Debugger->OnHook(context, L, debug);
+	}
+
+	void LuaContext::SetHookCount(lua_State* thread, int count)
+	{
+		lua_sethook(thread, &LuaContext::Hook, LUA_MASKCOUNT | m_DebugMask, count);
+	}
+
+	void LuaContext::SetDebugMask(int mask)
+	{
+		mask &= LUA_MASKLINE | LUA_MASKCALL | LUA_MASKRET;
+		if (mask == m_DebugMask || !m_State)
+			return;
+		m_DebugMask = mask;
+		LuaInternals::ForEachThread(GetState(), [this](lua_State* thread) {
+			// Each thread keeps its count (a thread escalated by the budget stays escalated).
+			const int count = lua_gethookcount(thread) > 0 ? lua_gethookcount(thread) : LuaBudget::Interval;
+			SetHookCount(thread, count);
+		});
+	}
+
+	void LuaContext::SetGate(LuaExecutionGate gate)
+	{
+		if (gate == m_Gate)
+			return;
+		m_Gate = gate;
+		if (gate == LuaExecutionGate::Aborting && m_State)
+			LuaInternals::ForEachThread(GetState(), [this](lua_State* thread) { SetHookCount(thread, 1); });
+	}
+
+	void LuaContext::PushAbortError(lua_State* L)
+	{
+		lua_pushlightuserdata(L, &s_AbortTag);
+	}
+
+	void LuaContext::RaiseAbort(lua_State* L)
+	{
+		PushAbortError(L);
+		lua_error(L);
+		std::abort();
+	}
+
+	bool LuaContext::IsAbortError(lua_State* L, int index)
+	{
+		return lua_islightuserdata(L, index) && lua_touserdata(L, index) == &s_AbortTag;
+	}
+
+	std::string_view LuaContext::GetAbortMessage()
+	{
+		return AbortMessage;
 	}
 
 	uint32_t LuaContext::GetPanicCount()

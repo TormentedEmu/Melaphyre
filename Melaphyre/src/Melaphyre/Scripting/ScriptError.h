@@ -14,6 +14,9 @@ namespace Melaphyre {
 		int Line = 0;          // 0 when unknown
 		std::string Traceback; // multi-line, full chunk names; may be empty
 		std::string Context;   // what was running, e.g. "Player:OnUpdate on entity 'Hero' (1795385630925148461)"
+		// The Lua debugger ended the call (play stopped while the game was stopped at a breakpoint), or
+		// refused it while the game is stopped: not a fault of the script, never reported as one.
+		bool Aborted = false;
 
 		bool IsEmpty() const { return Message.empty(); }
 

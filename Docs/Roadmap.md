@@ -18,6 +18,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
 | 11. Gameplay | Input actions (maps, composites, dead zones, modifiers, rebinding saved for the player) · physics joints · audio buses and mixing · navigation (Recast/Detour) · GameplayDemo sample | ✅ on `feature/gameplay` (awaiting merge) |
 | 12. Instancing and LOD | Instanced drawing of repeated meshes in every pass (deterministic batching, per-instance data, the same image with instancing off) · render statistics in the editor, Lua and commands · the scene-side costs of many objects (world transform cache, cached hierarchy order) · LODGroup (levels by size on screen per view, LOD bias and maximum level in the project's Rendering settings and `Graphics`, ForceLOD, `_LOD<n>` model nodes, Inspector bar, LOD Levels shading, `lod.*` commands, Lua and C#) · InstancingDemo sample | ✅ on `feature/instancing` |
+| 13. Profiler | Run-time profiler in every build (per-thread scope rings, frames that nest, history and captures, counters) replacing the Instrumentor · GPU pass timings (NVRHI timer queries per pass, read back without stalls) · script time per asset and entity · CPU-vs-GPU verdict · Profiler window (graph, hierarchy, timeline, GPU, counters, scripts) · `profiler.*` commands · capture files and Chrome export · `--profile` in the game player · Lua and C# markers | ✅ on `feature/profiler` |
 
 ## Log
 
@@ -384,6 +385,18 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   up by handle): spawning one entity per frame next to 50,000 groups went from 71.8 to 47.5 ms (54.1 without
   LOD).
 
+- 2026-12-08 — Profiler (`feature/profiler`, review item 10; `Docs/Design/Profiler.md`): the Instrumentor and
+  its `MP_ENABLE_PROFILING` sessions replaced by a profiler in every build, switched at run time: per-thread
+  rings of begin/end records drained into frames (frames nest, so a debugger pause or a stepped capture is
+  frames of its own), a 300-frame history and captures of N frames, counters, script time per script asset
+  and entity (scopes around the call sites, no Lua hook), Lua and C# markers; GPU pass timings from NVRHI
+  timer queries around every pass, read back without stalls and delivered to the frame that recorded them;
+  analysis with a CPU-vs-GPU verdict; capture files (JSON, zstd above 1 MiB) and Chrome traces; the
+  Profiler window (graph, hierarchy, timeline, GPU, counters, scripts), `profiler.*` commands and the game
+  player's `--profile`. Release, the InstancingDemo benchmark (CPU-bound): off 7.91 ms against 8.04 ms
+  before the profiler (noise), recording +0.6 %, capturing +0.2 %; with 2,000 scripted entities (2,133
+  scopes a frame) recording +2.8 %, capturing +2.4 %.
+
 ## Known gaps
 
 - Instancing (`Docs/Design/Instancing.md` §9): culling and batching run on the CPU per instance (no GPU
@@ -425,6 +438,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   snapshots, sends, side-chain ducking, compressors, limiters or meters; an effect's type and delay time
   are fixed while the mixer runs; runtime volumes are not saved for the player (games use `Prefs`); the
   Inspector's Output Bus is a text field (no menu of the buses).
+- Profiler (`Docs/Design/Profiler.md` §13): Jolt's job threads and miniaudio's device thread record no
+  scopes (their cost shows on the main thread); heap allocations are not counted; start-up and shut-down are
+  outside frames; GPU timelines lay passes end to end (durations only, NVRHI reads 32-bit timestamps); no
+  in-game overlay and no GPU timings of uploads outside frames; Lua samples cannot span a `coroutine.yield`;
+  stepped captures serialize CPU and GPU (live captures measure the pipelined loop).
 - Navigation (`Docs/Design/Navigation.md` §1): one tile per surface (no tiled or streamed navmeshes; large
   levels need a coarser VoxelSize) and one navmesh per scene; one agent size, no area types or costs, no
   off-mesh links (jumps, ladders), no dynamic obstacles, carving or run-time re-baking, no NavMeshModifier or

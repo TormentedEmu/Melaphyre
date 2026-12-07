@@ -242,11 +242,16 @@ editor.screenshot {"path": "Screenshots/editor.png"}               // the whole 
   popups): use it to check the UI itself. Headless editors answer `ViewUnavailable`.
 - The windowed editor also takes `editor.openWindow {"window": "Inspector"}` (Scene, Game, Hierarchy,
   Inspector, Project, Console, Lighting, ProjectSettings, Build, PolyHaven, Preferences, UndoHistory,
-  Shortcuts) and `editor.setLayout {"name": "Default"}` (Default, Tall, Wide, 2 by 3); `editor.notify`
+  Shortcuts, Profiler) and `editor.setLayout {"name": "Default"}` (Default, Tall, Wide, 2 by 3); `editor.notify`
   shows a toast there. Everything the person at the editor does is a command too, so `editor.history`
   shows their edits next to yours (each entry's `source` says `ui` or `remote`; the Undo History window
   marks remote ones with a robot icon). The status bar's robot toggle pauses remote control: every
   request except `editor.info` then fails with `Busy` (`data.reason` says why); wait and retry.
+
+Performance: `profiler.capture {"frames": 120}` in Play mode records 120 stepped frames (CPU scopes, GPU
+passes, counters); `profiler.getSummary` names the slowest scopes and GPU passes and says whether the CPU or
+the GPU bounds the frame, `profiler.getScripts` the slowest scripts per entity. The `profiling` skill has the
+whole loop; the windowed editor shows the same in Window > Analysis > Profiler (Ctrl+7).
 
 ## 7. Errors and fixes
 

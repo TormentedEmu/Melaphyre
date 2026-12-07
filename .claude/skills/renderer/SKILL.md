@@ -158,7 +158,9 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
 3. Pipeline: fill a `PipelineKey` (shaders, input layout, binding layouts, cull/winding, `DepthMode`,
    `BlendPreset`, formats) and call `m_Context->GetPipelines().Get(key)`; null means "logged, skip".
 4. Record it in the right place of `SceneRenderer::RenderInternal` (buffer writes only in `UploadFrameData`,
-   before the first render pass), wrap it in a `nvrhi::utils::ScopedMarker`, count draws in `m_Stats`.
+   before the first render pass), wrap it in a `RenderPassScope` (`Renderer/RenderPassProfiling.h`: debug
+   marker, CPU scope and GPU timing for the profiler; `static const RenderPassId s_Pass("Name",
+   ProfileCategory::...)`), count draws in `m_Stats`. The `profiling` skill reads the timings.
    A pass that draws meshes draws **batches** (`Docs/Design/Instancing.md`): its shaders include
    `Include/MeshInstances.hlsli` (instances at `t9`/`t10` of its space-1 layout, which declares
    `InstanceBufferSlot`/`InstanceIndexBufferSlot`), its batches are built in `PrepareInstances`

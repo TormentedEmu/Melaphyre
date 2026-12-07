@@ -15,7 +15,7 @@ python Scripts/build.py                            # Debug (configures on first 
 python Scripts/build.py --config Release           # Debug | Release | Dist
 python Scripts/build.py --target Melaphyre-Tests   # a single target (repeatable)
 python Scripts/build.py --reconfigure              # re-run CMake (after editing CMakeLists/presets)
-python Scripts/build.py --cmake-arg=-DMP_ENABLE_PROFILING=ON  # "=" is required: the value starts with "-"
+python Scripts/build.py --cmake-arg=-DMP_DXC_EXECUTABLE=/path/to/dxc  # "=" is required: the value starts with "-"
 python Scripts/build.py --clean                    # delete build/<preset> first (full rebuild, minutes)
 python Scripts/build.py --asan                     # AddressSanitizer build in build/<preset>-asan
 python Scripts/build.py --keep-going               # build past errors: every compile error in one run (Ninja -k 0)

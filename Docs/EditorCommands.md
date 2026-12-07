@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 164 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 176 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -35,6 +35,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [particles](#particles) | `particles.pause`, `particles.play`, `particles.restart`, `particles.state`, `particles.stop` |
 | [play](#play) | `play.pause`, `play.start`, `play.state`, `play.step`, `play.stop`, `play.wait` |
 | [prefab](#prefab) | `prefab.apply`, `prefab.create`, `prefab.info`, `prefab.instantiate`, `prefab.revert`, `prefab.unpack` |
+| [profiler](#profiler) | `profiler.capture`, `profiler.clear`, `profiler.getFrame`, `profiler.getScripts`, `profiler.getState`, `profiler.getSummary`, `profiler.load`, `profiler.save`, `profiler.select`, `profiler.setOptions`, `profiler.start`, `profiler.stop` |
 | [project](#project) | `project.create`, `project.getSettings`, `project.info`, `project.open`, `project.recover`, `project.refresh`, `project.save`, `project.setSettings` |
 | [scene](#scene) | `scene.get`, `scene.info`, `scene.list`, `scene.new`, `scene.open`, `scene.save` |
 | [ui](#ui) | `ui.create`, `ui.layout`, `ui.setAnchors`, `ui.setRect` |
@@ -2622,7 +2623,7 @@ Result:
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `window` | string (13 names) | yes |  |  |
+| `window` | string (14 names) | yes |  |  |
 | `focus` | boolean |  | `true` |  |
 
 Result:
@@ -7296,6 +7297,2372 @@ Result:
 ```
 
 Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
+
+## profiler
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `profiler.capture` | Records a capture of N frames: steps N Play frames now (rendering the Game view, timing its GPU passes), or with live: true records the next N frames the editor runs. | nonTransactional | any |
+| `profiler.clear` | Drops the recorded history and the capture (a capture in progress is cancelled); recording continues if it was on. | readOnly, idempotent | any |
+| `profiler.getFrame` | Returns one recorded frame as trees: each thread's scopes (merged per scope under the same parent, with calls, total and self milliseconds), the GPU passes and the counters. | readOnly, idempotent | any |
+| `profiler.getScripts` | Ranks the behaviour scripts by the time their callbacks, coroutines and messages took per frame: per script asset and per script on each entity, with each callback's share. | readOnly, idempotent | any |
+| `profiler.getState` | Reports whether the profiler records, the history, the capture's progress, the GPU timing support and the last frame's CPU and GPU times. | readOnly, idempotent | any |
+| `profiler.getSummary` | Summarizes recorded frames: the slowest scopes by self and total time (average, max, percentiles), the GPU passes, the counters, time per category and whether the CPU or the GPU bounds the frame. | readOnly, idempotent | any |
+| `profiler.load` | Reads a capture file (profiler.save, Melaphyre-Runtime --profile) and makes it the profiler's capture: the Profiler panel, profiler.getSummary, getScripts and getFrame then analyse it. | readOnly | any |
+| `profiler.save` | Writes the capture or the history to a file: the capture format (profiler.load reads it) or the Chrome trace event format (chrome://tracing, ui.perfetto.dev). | readOnly | any |
+| `profiler.select` | What the Profiler panel shows: the history or the capture, the frame shown in detail and the tab. Selecting a frame stops recording, like clicking the graph. | readOnly, idempotent | any |
+| `profiler.setOptions` | Changes what the profiler records without starting or stopping it: the editor's detail and the history's size. | readOnly, idempotent | any |
+| `profiler.start` | Starts recording frames into the profiler's history (the most recent frames: CPU scopes per thread, GPU passes, counters), optionally with the editor's own scopes in detail. | readOnly, idempotent | any |
+| `profiler.stop` | Stops recording; the history and any capture are kept for analysis. | readOnly, idempotent | any |
+
+### profiler.capture
+
+**Capture frames.** Records a capture of N frames: steps N Play frames now (rendering the Game view, timing its GPU passes), or with live: true records the next N frames the editor runs.
+
+A stepped capture returns when its frames are recorded; a live one returns at once. Stepped captures need Play mode and pause it, like play.step: each frame runs one fixed step of 1/60 s and renders the Game view at its size, and the GPU finishes each frame before the next (no overlap between CPU and GPU), so the CPU and GPU times are each the frame's own. Live captures record what the editor really does (the GUI, both views, presenting), in edit mode too; in a headless editor they render nothing (use a stepped capture for GPU timings). Poll profiler.getState until capture.state is "complete", then read profiler.getSummary, profiler.getScripts or profiler.getFrame, or save it with profiler.save. A new capture replaces the previous one.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `frames` | integer [1..100000] |  | `120` | Frames to record (stepped captures: at most 10000). |
+| `live` | boolean |  | `false` | Record the next frames as the editor runs them instead of stepping Play frames now. |
+| `render` | boolean |  | `true` | Stepped captures: render the Game view every frame. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recording": {
+      "type": "boolean",
+      "description": "Frames are being recorded into the history."
+    },
+    "editorDetail": {
+      "type": "boolean",
+      "description": "The editor's own scopes are recorded in detail (else collapsed around the game's)."
+    },
+    "historySize": {
+      "type": "integer"
+    },
+    "historyFrames": {
+      "type": "integer"
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "capturing",
+            "finishing",
+            "complete"
+          ],
+          "description": "finishing: every frame is recorded, their GPU timings are still on their way."
+        },
+        "framesRequested": {
+          "type": "integer"
+        },
+        "framesRecorded": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Frames of the complete (or loaded) capture."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file it was loaded from or saved to."
+        }
+      },
+      "required": [
+        "state",
+        "framesRequested",
+        "framesRecorded",
+        "frames",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "history",
+            "capture"
+          ]
+        },
+        "selectedFrame": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "hierarchy",
+            "timeline",
+            "gpu",
+            "counters",
+            "scripts"
+          ],
+          "description": "The Profiler panel's tab."
+        }
+      },
+      "required": [
+        "source",
+        "selectedFrame",
+        "tab"
+      ],
+      "additionalProperties": false
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why GPU pass timings are not available."
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "lastFrame": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs"
+      ],
+      "additionalProperties": false
+    },
+    "droppedScopes": {
+      "type": "integer",
+      "description": "Scopes not recorded since the profiler was reset (full buffers, deep nesting)."
+    },
+    "stepped": {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "integer"
+        },
+        "rendered": {
+          "type": "boolean"
+        },
+        "renderError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "frames",
+        "rendered",
+        "renderError"
+      ],
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": "number"
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bound": {
+          "type": "string",
+          "enum": [
+            "cpu",
+            "gpu",
+            "balanced",
+            "unknown"
+          ]
+        },
+        "explanation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs",
+        "bound",
+        "explanation"
+      ],
+      "additionalProperties": false,
+      "description": "Stepped captures: the averages and the verdict (profiler.getSummary has the rest)."
+    }
+  },
+  "required": [
+    "recording",
+    "editorDetail",
+    "historySize",
+    "historyFrames",
+    "capture",
+    "view",
+    "gpu",
+    "lastFrame",
+    "droppedScopes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `InvalidValue` (and `InvalidParams`).
+
+Example — Capture two seconds of Play:
+
+```json
+{"frames":120}
+```
+
+Example — Capture the editor itself:
+
+```json
+{"frames":300,"live":true}
+```
+
+### profiler.clear
+
+**Clear the profiler.** Drops the recorded history and the capture (a capture in progress is cancelled); recording continues if it was on.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recording": {
+      "type": "boolean",
+      "description": "Frames are being recorded into the history."
+    },
+    "editorDetail": {
+      "type": "boolean",
+      "description": "The editor's own scopes are recorded in detail (else collapsed around the game's)."
+    },
+    "historySize": {
+      "type": "integer"
+    },
+    "historyFrames": {
+      "type": "integer"
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "capturing",
+            "finishing",
+            "complete"
+          ],
+          "description": "finishing: every frame is recorded, their GPU timings are still on their way."
+        },
+        "framesRequested": {
+          "type": "integer"
+        },
+        "framesRecorded": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Frames of the complete (or loaded) capture."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file it was loaded from or saved to."
+        }
+      },
+      "required": [
+        "state",
+        "framesRequested",
+        "framesRecorded",
+        "frames",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "history",
+            "capture"
+          ]
+        },
+        "selectedFrame": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "hierarchy",
+            "timeline",
+            "gpu",
+            "counters",
+            "scripts"
+          ],
+          "description": "The Profiler panel's tab."
+        }
+      },
+      "required": [
+        "source",
+        "selectedFrame",
+        "tab"
+      ],
+      "additionalProperties": false
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why GPU pass timings are not available."
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "lastFrame": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs"
+      ],
+      "additionalProperties": false
+    },
+    "droppedScopes": {
+      "type": "integer",
+      "description": "Scopes not recorded since the profiler was reset (full buffers, deep nesting)."
+    }
+  },
+  "required": [
+    "recording",
+    "editorDetail",
+    "historySize",
+    "historyFrames",
+    "capture",
+    "view",
+    "gpu",
+    "lastFrame",
+    "droppedScopes"
+  ],
+  "additionalProperties": false
+}
+```
+
+### profiler.getFrame
+
+**Profiler frame.** Returns one recorded frame as trees: each thread's scopes (merged per scope under the same parent, with calls, total and self milliseconds), the GPU passes and the counters.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `source` | "history" \| "capture" |  |  | Default: the capture when one is complete or loaded, else the history. |
+| `frame` | integer [1..] |  |  | A frame index (as summaries report them). Default: the newest frame of the source. |
+| `maxDepth` | integer [1..255] |  | `12` | Deeper scopes are left out (counted in hiddenChildren). |
+| `minMs` | number [0..1000000] |  | `0.0` | Scopes shorter than this are left out. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "frame": {
+      "type": "integer"
+    },
+    "cpuMs": {
+      "type": "number"
+    },
+    "gpuMs": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "gpuState": {
+      "type": "string",
+      "enum": [
+        "None",
+        "Pending",
+        "Complete",
+        "Unavailable"
+      ]
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "game",
+          "nested",
+          "truncated"
+        ]
+      }
+    },
+    "droppedScopes": {
+      "type": "integer"
+    },
+    "threads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string"
+          },
+          "roots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "script": {
+                  "type": "string"
+                },
+                "marker": {
+                  "type": "boolean"
+                },
+                "calls": {
+                  "type": "integer"
+                },
+                "totalMs": {
+                  "type": "number"
+                },
+                "selfMs": {
+                  "type": "number"
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  },
+                  "description": "The same shape, recursively."
+                },
+                "hiddenChildren": {
+                  "type": "integer",
+                  "description": "Children left out by maxDepth or minMs."
+                }
+              },
+              "required": [
+                "name",
+                "category",
+                "calls",
+                "totalMs",
+                "selfMs",
+                "children"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "thread",
+          "roots"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "gpu": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          },
+          "marker": {
+            "type": "boolean"
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "totalMs": {
+            "type": "number"
+          },
+          "selfMs": {
+            "type": "number"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The same shape, recursively."
+          },
+          "hiddenChildren": {
+            "type": "integer",
+            "description": "Children left out by maxDepth or minMs."
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "calls",
+          "totalMs",
+          "selfMs",
+          "children"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "counters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    }
+  },
+  "required": [
+    "frame",
+    "cpuMs",
+    "gpuMs",
+    "gpuState",
+    "flags",
+    "droppedScopes",
+    "threads",
+    "gpu",
+    "counters"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound` (and `InvalidParams`).
+
+Example — The newest frame, two levels deep:
+
+```json
+{"maxDepth":2}
+```
+
+### profiler.getScripts
+
+**Slowest scripts.** Ranks the behaviour scripts by the time their callbacks, coroutines and messages took per frame: per script asset and per script on each entity, with each callback's share.
+
+A script's total counts the engine calls it made and scripts it called (SendMessage) but not itself twice. Entity names are the ones the entities had when the frames were recorded.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `source` | "history" \| "capture" |  |  | Default: the capture when one is complete or loaded, else the history. |
+| `frames` | integer [1..100000] |  |  | Analyse only the source's last N frames. |
+| `top` | integer [1..1000] |  | `20` | Entries kept in each list. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string",
+      "enum": [
+        "history",
+        "capture"
+      ]
+    },
+    "frames": {
+      "type": "integer"
+    },
+    "scripts": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "{script, ms {avg, max, p95, ...}, selfAvgMs, calls, entities, callbacks [{callback, avgMs, calls}]}, slowest first."
+    },
+    "instances": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "The same per script and entity ({entity: {id, name}} instead of entities)."
+    }
+  },
+  "required": [
+    "source",
+    "frames",
+    "scripts",
+    "instances"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound` (and `InvalidParams`).
+
+### profiler.getState
+
+**Profiler state.** Reports whether the profiler records, the history, the capture's progress, the GPU timing support and the last frame's CPU and GPU times.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recording": {
+      "type": "boolean",
+      "description": "Frames are being recorded into the history."
+    },
+    "editorDetail": {
+      "type": "boolean",
+      "description": "The editor's own scopes are recorded in detail (else collapsed around the game's)."
+    },
+    "historySize": {
+      "type": "integer"
+    },
+    "historyFrames": {
+      "type": "integer"
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "capturing",
+            "finishing",
+            "complete"
+          ],
+          "description": "finishing: every frame is recorded, their GPU timings are still on their way."
+        },
+        "framesRequested": {
+          "type": "integer"
+        },
+        "framesRecorded": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Frames of the complete (or loaded) capture."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file it was loaded from or saved to."
+        }
+      },
+      "required": [
+        "state",
+        "framesRequested",
+        "framesRecorded",
+        "frames",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "history",
+            "capture"
+          ]
+        },
+        "selectedFrame": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "hierarchy",
+            "timeline",
+            "gpu",
+            "counters",
+            "scripts"
+          ],
+          "description": "The Profiler panel's tab."
+        }
+      },
+      "required": [
+        "source",
+        "selectedFrame",
+        "tab"
+      ],
+      "additionalProperties": false
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why GPU pass timings are not available."
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "lastFrame": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs"
+      ],
+      "additionalProperties": false
+    },
+    "droppedScopes": {
+      "type": "integer",
+      "description": "Scopes not recorded since the profiler was reset (full buffers, deep nesting)."
+    }
+  },
+  "required": [
+    "recording",
+    "editorDetail",
+    "historySize",
+    "historyFrames",
+    "capture",
+    "view",
+    "gpu",
+    "lastFrame",
+    "droppedScopes"
+  ],
+  "additionalProperties": false
+}
+```
+
+### profiler.getSummary
+
+**Profiler summary.** Summarizes recorded frames: the slowest scopes by self and total time (average, max, percentiles), the GPU passes, the counters, time per category and whether the CPU or the GPU bounds the frame.
+
+Self time excludes a scope's children, total time includes them; both are milliseconds per frame over the analysed frames (0 in frames that did not run the scope). cpuBusyMs is the main thread's frame minus its Wait scopes (waiting for the GPU, presenting, the frame limiter); the verdict compares it with the GPU's time. GPU passes are paths from their view ("Editor Game View > Shadows > Cascade 0").
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `source` | "history" \| "capture" |  |  | Default: the capture when one is complete or loaded, else the history. |
+| `frames` | integer [1..100000] |  |  | Analyse only the source's last N frames. |
+| `top` | integer [1..1000] |  | `20` | Scopes listed in each ranking. |
+| `thread` | "all" \| "main" |  | `"all"` | Rank the scopes of every thread, or of the main thread only. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string",
+      "enum": [
+        "history",
+        "capture"
+      ]
+    },
+    "frames": {
+      "type": "integer"
+    },
+    "firstFrame": {
+      "type": "integer"
+    },
+    "lastFrame": {
+      "type": "integer"
+    },
+    "verdict": {
+      "type": "object",
+      "properties": {
+        "bound": {
+          "type": "string",
+          "enum": [
+            "cpu",
+            "gpu",
+            "balanced",
+            "unknown"
+          ]
+        },
+        "limited": {
+          "type": "boolean",
+          "description": "Frames are longer than both the CPU's and the GPU's work: VSync or a frame-rate cap."
+        },
+        "explanation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bound",
+        "limited",
+        "explanation"
+      ],
+      "additionalProperties": false
+    },
+    "cpuMs": {
+      "type": "object",
+      "properties": {
+        "avg": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "p50": {
+          "type": "number"
+        },
+        "p95": {
+          "type": "number"
+        },
+        "p99": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "avg",
+        "min",
+        "max",
+        "p50",
+        "p95",
+        "p99"
+      ],
+      "additionalProperties": false,
+      "description": "The main thread's frame."
+    },
+    "cpuBusyMs": {
+      "type": "object",
+      "properties": {
+        "avg": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "p50": {
+          "type": "number"
+        },
+        "p95": {
+          "type": "number"
+        },
+        "p99": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "avg",
+        "min",
+        "max",
+        "p50",
+        "p95",
+        "p99"
+      ],
+      "additionalProperties": false,
+      "description": "The main thread's frame minus its waits (GPU, present, frame limiter)."
+    },
+    "waitMs": {
+      "type": "object",
+      "properties": {
+        "avg": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "p50": {
+          "type": "number"
+        },
+        "p95": {
+          "type": "number"
+        },
+        "p99": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "avg",
+        "min",
+        "max",
+        "p50",
+        "p95",
+        "p99"
+      ],
+      "additionalProperties": false,
+      "description": "Per frame over the analysed frames (milliseconds or the counter's unit); nearest-rank percentiles."
+    },
+    "gpuMs": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "avg": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "p50": {
+          "type": "number"
+        },
+        "p95": {
+          "type": "number"
+        },
+        "p99": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "avg",
+        "min",
+        "max",
+        "p50",
+        "p95",
+        "p99"
+      ],
+      "additionalProperties": false,
+      "description": "The GPU's passes per frame; null without GPU timings (see gpu.reason)."
+    },
+    "gpuFrames": {
+      "type": "integer"
+    },
+    "gpuPendingFrames": {
+      "type": "integer"
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "categoriesMs": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      },
+      "description": "The main thread's self time per category, milliseconds per frame."
+    },
+    "slowestBySelf": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string",
+            "description": "Script callbacks: the script asset."
+          },
+          "marker": {
+            "type": "boolean",
+            "description": "A Profiler.BeginSample marker."
+          },
+          "selfMs": {
+            "type": "object",
+            "properties": {
+              "avg": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "p50": {
+                "type": "number"
+              },
+              "p95": {
+                "type": "number"
+              },
+              "p99": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "avg",
+              "min",
+              "max",
+              "p50",
+              "p95",
+              "p99"
+            ],
+            "additionalProperties": false,
+            "description": "Per frame over the analysed frames (milliseconds or the counter's unit); nearest-rank percentiles."
+          },
+          "totalMs": {
+            "type": "object",
+            "properties": {
+              "avg": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "p50": {
+                "type": "number"
+              },
+              "p95": {
+                "type": "number"
+              },
+              "p99": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "avg",
+              "min",
+              "max",
+              "p50",
+              "p95",
+              "p99"
+            ],
+            "additionalProperties": false,
+            "description": "Per frame over the analysed frames (milliseconds or the counter's unit); nearest-rank percentiles."
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "framesRun": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "selfMs",
+          "totalMs",
+          "calls",
+          "framesRun"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "slowestByTotal": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string",
+            "description": "Script callbacks: the script asset."
+          },
+          "marker": {
+            "type": "boolean",
+            "description": "A Profiler.BeginSample marker."
+          },
+          "selfMs": {
+            "type": "object",
+            "properties": {
+              "avg": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "p50": {
+                "type": "number"
+              },
+              "p95": {
+                "type": "number"
+              },
+              "p99": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "avg",
+              "min",
+              "max",
+              "p50",
+              "p95",
+              "p99"
+            ],
+            "additionalProperties": false,
+            "description": "Per frame over the analysed frames (milliseconds or the counter's unit); nearest-rank percentiles."
+          },
+          "totalMs": {
+            "type": "object",
+            "properties": {
+              "avg": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "p50": {
+                "type": "number"
+              },
+              "p95": {
+                "type": "number"
+              },
+              "p99": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "avg",
+              "min",
+              "max",
+              "p50",
+              "p95",
+              "p99"
+            ],
+            "additionalProperties": false,
+            "description": "Per frame over the analysed frames (milliseconds or the counter's unit); nearest-rank percentiles."
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "framesRun": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "selfMs",
+          "totalMs",
+          "calls",
+          "framesRun"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "gpuPasses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pass": {
+            "type": "string",
+            "description": "\"Editor Game View > Shadows > Cascade 0\""
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "ms": {
+            "type": "object",
+            "properties": {
+              "avg": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "p50": {
+                "type": "number"
+              },
+              "p95": {
+                "type": "number"
+              },
+              "p99": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "avg",
+              "min",
+              "max",
+              "p50",
+              "p95",
+              "p99"
+            ],
+            "additionalProperties": false,
+            "description": "Per frame over the analysed frames (milliseconds or the counter's unit); nearest-rank percentiles."
+          },
+          "calls": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pass",
+          "depth",
+          "category",
+          "ms",
+          "calls"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "counters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "Count",
+              "Bytes",
+              "Milliseconds"
+            ]
+          },
+          "value": {
+            "type": "object",
+            "properties": {
+              "avg": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "p50": {
+                "type": "number"
+              },
+              "p95": {
+                "type": "number"
+              },
+              "p99": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "avg",
+              "min",
+              "max",
+              "p50",
+              "p95",
+              "p99"
+            ],
+            "additionalProperties": false,
+            "description": "Per frame over the analysed frames (milliseconds or the counter's unit); nearest-rank percentiles."
+          },
+          "last": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "unit",
+          "value",
+          "last"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "truncatedFrames": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "source",
+    "frames",
+    "firstFrame",
+    "lastFrame",
+    "verdict",
+    "cpuMs",
+    "cpuBusyMs",
+    "waitMs",
+    "gpuMs",
+    "gpuFrames",
+    "gpuPendingFrames",
+    "gpu",
+    "categoriesMs",
+    "slowestBySelf",
+    "slowestByTotal",
+    "gpuPasses",
+    "counters",
+    "truncatedFrames"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound` (and `InvalidParams`).
+
+Example — The last capture:
+
+```json
+{}
+```
+
+Example — The last 60 frames of the history:
+
+```json
+{"source":"history","frames":60}
+```
+
+### profiler.load
+
+**Load a capture.** Reads a capture file (profiler.save, Melaphyre-Runtime --profile) and makes it the profiler's capture: the Profiler panel, profiler.getSummary, getScripts and getFrame then analyse it.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | string [1..] | yes |  | Absolute, or relative to the project. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recording": {
+      "type": "boolean",
+      "description": "Frames are being recorded into the history."
+    },
+    "editorDetail": {
+      "type": "boolean",
+      "description": "The editor's own scopes are recorded in detail (else collapsed around the game's)."
+    },
+    "historySize": {
+      "type": "integer"
+    },
+    "historyFrames": {
+      "type": "integer"
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "capturing",
+            "finishing",
+            "complete"
+          ],
+          "description": "finishing: every frame is recorded, their GPU timings are still on their way."
+        },
+        "framesRequested": {
+          "type": "integer"
+        },
+        "framesRecorded": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Frames of the complete (or loaded) capture."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file it was loaded from or saved to."
+        }
+      },
+      "required": [
+        "state",
+        "framesRequested",
+        "framesRecorded",
+        "frames",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "history",
+            "capture"
+          ]
+        },
+        "selectedFrame": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "hierarchy",
+            "timeline",
+            "gpu",
+            "counters",
+            "scripts"
+          ],
+          "description": "The Profiler panel's tab."
+        }
+      },
+      "required": [
+        "source",
+        "selectedFrame",
+        "tab"
+      ],
+      "additionalProperties": false
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why GPU pass timings are not available."
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "lastFrame": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs"
+      ],
+      "additionalProperties": false
+    },
+    "droppedScopes": {
+      "type": "integer",
+      "description": "Scopes not recorded since the profiler was reset (full buffers, deep nesting)."
+    },
+    "application": {
+      "type": "string"
+    },
+    "buildIdentity": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "recording",
+    "editorDetail",
+    "historySize",
+    "historyFrames",
+    "capture",
+    "view",
+    "gpu",
+    "lastFrame",
+    "droppedScopes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidFile`, `InvalidValue`, `PathOutsideProject`, `ProtectedPath` (and `InvalidParams`).
+
+Example — Load a capture:
+
+```json
+{"path":"Captures/Run.mprof"}
+```
+
+### profiler.save
+
+**Save a capture.** Writes the capture or the history to a file: the capture format (profiler.load reads it) or the Chrome trace event format (chrome://tracing, ui.perfetto.dev).
+
+The capture format is JSON with PascalCase keys and a FileVersion (Docs/Design/Profiler.md §7), compressed with zstd when it is larger than 1 MiB; the reader tells by the content. Chrome traces lay the GPU passes end to end on a track of their own (the GPU reports durations, not start times).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | string [1..] | yes |  | Absolute, or relative to the project ("Captures/Level1.mprof"). |
+| `source` | "history" \| "capture" |  |  | Default: the capture when one is complete or loaded, else the history. |
+| `format` | "capture" \| "chrome" |  | `"capture"` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string"
+    },
+    "bytes": {
+      "type": "integer"
+    },
+    "frames": {
+      "type": "integer"
+    },
+    "format": {
+      "type": "string"
+    },
+    "compressed": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "path",
+    "bytes",
+    "frames",
+    "format",
+    "compressed"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `IoError`, `InvalidValue`, `PathOutsideProject`, `ProtectedPath` (and `InvalidParams`).
+
+Example — Save the capture:
+
+```json
+{"path":"Captures/Run.mprof"}
+```
+
+Example — For chrome://tracing:
+
+```json
+{"path":"Captures/Run.json","format":"chrome"}
+```
+
+### profiler.select
+
+**Select a profiler frame.** What the Profiler panel shows: the history or the capture, the frame shown in detail and the tab. Selecting a frame stops recording, like clicking the graph.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `source` | "history" \| "capture" |  |  |  |
+| `frame` | integer [1..] \| null |  |  | A frame index of the source; null clears the selection. |
+| `tab` | "hierarchy" \| "timeline" \| "gpu" \| "counters" \| "scripts" |  |  | The Profiler panel's tab. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recording": {
+      "type": "boolean",
+      "description": "Frames are being recorded into the history."
+    },
+    "editorDetail": {
+      "type": "boolean",
+      "description": "The editor's own scopes are recorded in detail (else collapsed around the game's)."
+    },
+    "historySize": {
+      "type": "integer"
+    },
+    "historyFrames": {
+      "type": "integer"
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "capturing",
+            "finishing",
+            "complete"
+          ],
+          "description": "finishing: every frame is recorded, their GPU timings are still on their way."
+        },
+        "framesRequested": {
+          "type": "integer"
+        },
+        "framesRecorded": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Frames of the complete (or loaded) capture."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file it was loaded from or saved to."
+        }
+      },
+      "required": [
+        "state",
+        "framesRequested",
+        "framesRecorded",
+        "frames",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "history",
+            "capture"
+          ]
+        },
+        "selectedFrame": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "hierarchy",
+            "timeline",
+            "gpu",
+            "counters",
+            "scripts"
+          ],
+          "description": "The Profiler panel's tab."
+        }
+      },
+      "required": [
+        "source",
+        "selectedFrame",
+        "tab"
+      ],
+      "additionalProperties": false
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why GPU pass timings are not available."
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "lastFrame": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs"
+      ],
+      "additionalProperties": false
+    },
+    "droppedScopes": {
+      "type": "integer",
+      "description": "Scopes not recorded since the profiler was reset (full buffers, deep nesting)."
+    }
+  },
+  "required": [
+    "recording",
+    "editorDetail",
+    "historySize",
+    "historyFrames",
+    "capture",
+    "view",
+    "gpu",
+    "lastFrame",
+    "droppedScopes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound` (and `InvalidParams`).
+
+Example — Show the GPU passes of frame 1200:
+
+```json
+{"frame":1200,"tab":"gpu"}
+```
+
+### profiler.setOptions
+
+**Set profiler options.** Changes what the profiler records without starting or stopping it: the editor's detail and the history's size.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `editor` | boolean |  |  | Record the editor's own scopes in detail. |
+| `history` | integer [2..10000] |  |  | Frames kept in the history (the most recent are kept). |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recording": {
+      "type": "boolean",
+      "description": "Frames are being recorded into the history."
+    },
+    "editorDetail": {
+      "type": "boolean",
+      "description": "The editor's own scopes are recorded in detail (else collapsed around the game's)."
+    },
+    "historySize": {
+      "type": "integer"
+    },
+    "historyFrames": {
+      "type": "integer"
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "capturing",
+            "finishing",
+            "complete"
+          ],
+          "description": "finishing: every frame is recorded, their GPU timings are still on their way."
+        },
+        "framesRequested": {
+          "type": "integer"
+        },
+        "framesRecorded": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Frames of the complete (or loaded) capture."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file it was loaded from or saved to."
+        }
+      },
+      "required": [
+        "state",
+        "framesRequested",
+        "framesRecorded",
+        "frames",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "history",
+            "capture"
+          ]
+        },
+        "selectedFrame": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "hierarchy",
+            "timeline",
+            "gpu",
+            "counters",
+            "scripts"
+          ],
+          "description": "The Profiler panel's tab."
+        }
+      },
+      "required": [
+        "source",
+        "selectedFrame",
+        "tab"
+      ],
+      "additionalProperties": false
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why GPU pass timings are not available."
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "lastFrame": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs"
+      ],
+      "additionalProperties": false
+    },
+    "droppedScopes": {
+      "type": "integer",
+      "description": "Scopes not recorded since the profiler was reset (full buffers, deep nesting)."
+    }
+  },
+  "required": [
+    "recording",
+    "editorDetail",
+    "historySize",
+    "historyFrames",
+    "capture",
+    "view",
+    "gpu",
+    "lastFrame",
+    "droppedScopes"
+  ],
+  "additionalProperties": false
+}
+```
+
+### profiler.start
+
+**Start profiling.** Starts recording frames into the profiler's history (the most recent frames: CPU scopes per thread, GPU passes, counters), optionally with the editor's own scopes in detail.
+
+Recording costs a little time per scope; the profiler.getState `recording` flag tells whether it is on. The history keeps the last `history` frames (default 300). Frames are recorded as the editor runs them: in a headless editor, only while Play mode runs (or requests arrive); use profiler.capture for a deterministic capture of Play frames.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `editor` | boolean |  |  | Record the editor's own scopes (panels, inspector, the command layer) in detail; otherwise they collapse into a few scopes around the game's. |
+| `history` | integer [2..10000] |  |  | Frames kept in the history. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recording": {
+      "type": "boolean",
+      "description": "Frames are being recorded into the history."
+    },
+    "editorDetail": {
+      "type": "boolean",
+      "description": "The editor's own scopes are recorded in detail (else collapsed around the game's)."
+    },
+    "historySize": {
+      "type": "integer"
+    },
+    "historyFrames": {
+      "type": "integer"
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "capturing",
+            "finishing",
+            "complete"
+          ],
+          "description": "finishing: every frame is recorded, their GPU timings are still on their way."
+        },
+        "framesRequested": {
+          "type": "integer"
+        },
+        "framesRecorded": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Frames of the complete (or loaded) capture."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file it was loaded from or saved to."
+        }
+      },
+      "required": [
+        "state",
+        "framesRequested",
+        "framesRecorded",
+        "frames",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "history",
+            "capture"
+          ]
+        },
+        "selectedFrame": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "hierarchy",
+            "timeline",
+            "gpu",
+            "counters",
+            "scripts"
+          ],
+          "description": "The Profiler panel's tab."
+        }
+      },
+      "required": [
+        "source",
+        "selectedFrame",
+        "tab"
+      ],
+      "additionalProperties": false
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why GPU pass timings are not available."
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "lastFrame": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs"
+      ],
+      "additionalProperties": false
+    },
+    "droppedScopes": {
+      "type": "integer",
+      "description": "Scopes not recorded since the profiler was reset (full buffers, deep nesting)."
+    }
+  },
+  "required": [
+    "recording",
+    "editorDetail",
+    "historySize",
+    "historyFrames",
+    "capture",
+    "view",
+    "gpu",
+    "lastFrame",
+    "droppedScopes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Example — Record the game:
+
+```json
+{}
+```
+
+Example — Profile the editor itself:
+
+```json
+{"editor":true}
+```
+
+### profiler.stop
+
+**Stop profiling.** Stops recording; the history and any capture are kept for analysis.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "recording": {
+      "type": "boolean",
+      "description": "Frames are being recorded into the history."
+    },
+    "editorDetail": {
+      "type": "boolean",
+      "description": "The editor's own scopes are recorded in detail (else collapsed around the game's)."
+    },
+    "historySize": {
+      "type": "integer"
+    },
+    "historyFrames": {
+      "type": "integer"
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "none",
+            "capturing",
+            "finishing",
+            "complete"
+          ],
+          "description": "finishing: every frame is recorded, their GPU timings are still on their way."
+        },
+        "framesRequested": {
+          "type": "integer"
+        },
+        "framesRecorded": {
+          "type": "integer"
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Frames of the complete (or loaded) capture."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The file it was loaded from or saved to."
+        }
+      },
+      "required": [
+        "state",
+        "framesRequested",
+        "framesRecorded",
+        "frames",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "history",
+            "capture"
+          ]
+        },
+        "selectedFrame": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tab": {
+          "type": "string",
+          "enum": [
+            "hierarchy",
+            "timeline",
+            "gpu",
+            "counters",
+            "scripts"
+          ],
+          "description": "The Profiler panel's tab."
+        }
+      },
+      "required": [
+        "source",
+        "selectedFrame",
+        "tab"
+      ],
+      "additionalProperties": false
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean"
+        },
+        "device": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why GPU pass timings are not available."
+        }
+      },
+      "required": [
+        "supported",
+        "device",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "lastFrame": {
+      "type": "object",
+      "properties": {
+        "cpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "gpuMs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpuMs",
+        "gpuMs"
+      ],
+      "additionalProperties": false
+    },
+    "droppedScopes": {
+      "type": "integer",
+      "description": "Scopes not recorded since the profiler was reset (full buffers, deep nesting)."
+    }
+  },
+  "required": [
+    "recording",
+    "editorDetail",
+    "historySize",
+    "historyFrames",
+    "capture",
+    "view",
+    "gpu",
+    "lastFrame",
+    "droppedScopes"
+  ],
+  "additionalProperties": false
+}
+```
 
 ## project
 

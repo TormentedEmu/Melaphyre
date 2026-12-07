@@ -61,6 +61,14 @@ namespace Melaphyre {
 		inline constexpr ImVec4 GizmoSelected = Hex(0xF6F232);
 		inline constexpr ImVec4 DefaultPlayModeTint = Hex(0xCCCCCC);
 
+		// The Profiler panel's category colours, in ProfileCategory order (Other, Input, Scripts, Plugins,
+		// Physics, Animation, Audio, Navigation, Particles, UI, Networking, Assets, Rendering, Shadows,
+		// PostProcessing, Editor, Wait): muted, distinct on the dark panel, Wait darkest.
+		inline constexpr std::array<ImVec4, 17> ProfilerCategories = { Hex(0x8A8A8A), Hex(0xB98E5A), Hex(0x5DA5DA), Hex(0x8C6FD1), Hex(0xE07B53), Hex(0xD86FA9), Hex(0xC9B84E), Hex(0x4FB6A8),
+			Hex(0xE85C5C), Hex(0x7FC97F), Hex(0x6E9FD8), Hex(0xA0785A), Hex(0x58B368), Hex(0x3F8F5A), Hex(0x9BC66B), Hex(0x7A7AAE), Hex(0x4A4A4A) };
+		inline constexpr ImVec4 ProfilerGrid = Hex(0x505050);
+		inline constexpr ImVec4 ProfilerGraphBg = Hex(0x2A2A2A);
+
 		// Fixed sizes at UI scale 1.
 		inline constexpr float ToolbarHeight = 36.0f;
 		inline constexpr float StatusBarHeight = 24.0f;

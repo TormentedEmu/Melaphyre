@@ -605,6 +605,9 @@ changes.
 - **Apple's libc++ has no floating-point `std::from_chars` before macOS 26** (the engine targets
   13.0): parse floating-point text with the vendored `fast_float::from_chars` (same rules, every
   platform); `std::from_chars` stays for integers.
+- **Never let doctest print a `std::filesystem::file_time_type`**: `CHECK(a == b)` on file times
+  stringifies both sides, and libc++ formats them with floating-point `std::to_chars`, unavailable
+  before macOS 13.3, so the macOS build fails. Compare into a `bool` first, then `CHECK` the bool.
 - **Timing tests check lower bounds only, counted from the first limited frame**: `FrameLimiter`'s
   first frame only starts its clock, so frame N after setting `Application.targetFrameRate` comes
   at least N−2 periods later. A bound that needs a slow first frame passed with graphics and failed

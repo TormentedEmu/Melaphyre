@@ -189,7 +189,9 @@ play.stop                                       // the edit scene is exactly as 
 - `Application.Quit()` in a script stops play mode. Simulate mode (`"mode": "simulate"`) runs
   physics without scripts.
 - Script errors do not stop the game: they are logged with file:line and a traceback; read them with
-  `log.read {"levels": ["error"]}` after each run.
+  `log.read {"levels": ["error"]}` after each run. To see why a script misbehaves, stop it at a line and
+  inspect it: breakpoints, `debug.continue {"wait": {"frames": 600}}`, `debug.variables`, `debug.evaluate`,
+  stepping (the `lua-debugging` skill).
 - `play.step`/`play.wait` run frames back to back (fixed steps, nothing rendered) as fast as the game
   simulates; long waits on big games are much faster with a Release editor
   (`python Scripts/build.py --config Release`; the CLI uses the newest build, or `MELAPHYRE_CLI`).
@@ -261,6 +263,7 @@ Errors carry `data.name` and usually `data.hint` (MCP: `isError` with the text).
 | `PathOutsideAssets` | assets (materials, scenes, prefabs, scripts made with asset.create) live under `Assets/`; other files (README.md, Screenshots/) are written with `asset.write` |
 | `ProtectedPath` | `Library/` (caches, session, lock) and the project file are the editor's; settings go through `project.setSettings` |
 | `PathOutsideProject` | the path leaves the project (absolute or `..`): use a project-relative path |
+| `DebuggerStopped` | the game is stopped in the Lua debugger: inspect with `debug.*`, then `debug.continue` (the `lua-debugging` skill) |
 | `ComponentMissing` | `component.add` first (or `ifMissing` / `ifPresent` flags) |
 | `WrongPlayMode` | `play.stop` (edit-only: saving, settings, prefab apply, asset/material/script file edits) or `play.start` (input) |
 | `UnsavedChanges` | `scene.save`, or pass `"unsavedChanges": "save"` / `"discard"` |

@@ -59,6 +59,19 @@ namespace Melaphyre {
 		glm::vec3 CenterOfMass = glm::vec3(0.0f); // world space
 	};
 
+	// What a joint does in the simulation (introspection for scripts, tools and tests).
+	struct JointState
+	{
+		bool Connected = false; // the constraint exists (its bodies are simulated)
+		// Magnitudes of what the constraint applied in the last step (what BreakForce and BreakTorque test).
+		float Force = 0.0f;  // newtons
+		float Torque = 0.0f; // newton metres
+		// Hinge: degrees from the orientation it was created in; SwingTwist: 0.
+		float Angle = 0.0f;
+		// Slider: metres along the axis from the start; Distance: the anchors' distance; others 0.
+		float Position = 0.0f;
+	};
+
 	// The physics world of one running scene (Docs/Architecture.md §4.9, Docs/Design/Physics.md): a
 	// Jolt PhysicsSystem with bodies built from the scene's Rigidbody, collider and CharacterController
 	// components, stepped in the scene's fixed loop. Created by the SceneSystemRegistry in Play and
@@ -160,6 +173,13 @@ namespace Melaphyre {
 		bool IsCharacterGrounded(Entity entity) const;
 		// Velocity of the last Move.
 		glm::vec3 GetCharacterVelocity(Entity entity) const;
+
+		// --- Joints (Docs/Design/Joints.md) ----------------------------------------------------------
+		// The state of the entity's joint of `type`, or std::nullopt when the entity has no such joint.
+		// Joint changes (new components, edits) take effect at the next step.
+		std::optional<JointState> GetJointState(Entity entity, JointType type) const;
+		// Joints with a constraint in the Jolt world.
+		uint32_t GetJointCount() const;
 
 		// --- Introspection --------------------------------------------------------------------------
 		std::optional<PhysicsBodyInfo> GetBodyInfo(Entity entity) const;

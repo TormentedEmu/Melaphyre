@@ -10,6 +10,7 @@
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Engine/Engine.h"
 #include "Melaphyre/Engine/VerificationReport.h"
+#include "Melaphyre/Input/InputBindingOverrides.h"
 #include "Melaphyre/Renderer/ShaderCompiler.h"
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Renderer/GpuTestEnvironment.h"
@@ -217,6 +218,11 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
+	// The player's input binding overrides never reach the tests (nor do the tests' reach the player).
+	std::optional<Melaphyre::Tests::TemporaryDirectory> overrides;
+	overrides.emplace("MelaphyreInputOverrides");
+	Melaphyre::InputBindingOverrides::SetFile(*overrides / "Tests.input.yaml");
+
 	ReportShaderCompiler();
 	doctest::Context context;
 	context.applyCommandLine(argc, argv);
@@ -229,6 +235,8 @@ int main(int argc, char** argv)
 		result = 1;
 
 	Melaphyre::Engine::Shutdown();
+	Melaphyre::InputBindingOverrides::SetFile(std::nullopt);
+	overrides.reset();
 	Melaphyre::Log::Shutdown();
 	return result;
 }

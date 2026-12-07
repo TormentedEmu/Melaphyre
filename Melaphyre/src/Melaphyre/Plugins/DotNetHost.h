@@ -32,6 +32,8 @@ namespace Melaphyre {
 
 		// The managed table (valid while IsRunning()).
 		static const Interop::ManagedApi& GetManagedApi();
+		// Whether ScriptCore's table has this engine's version and size and every entry (checked before use).
+		static bool IsValidManagedApi(const Interop::ManagedApi& api);
 		// The hostfxr library in use and the ScriptCore assembly (empty before the first Start()).
 		static const std::filesystem::path& GetHostFxrPath();
 		static const std::filesystem::path& GetScriptCoreAssembly();

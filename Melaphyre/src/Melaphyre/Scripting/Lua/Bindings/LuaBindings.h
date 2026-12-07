@@ -12,6 +12,7 @@ namespace Melaphyre {
 	void RegisterMathBindings(LuaApiBinder& binder);        // Vec2, Vec3, Vec4, Quat, Color, Mathf
 	void RegisterTimeBindings(LuaApiBinder& binder);        // Time
 	void RegisterInputBindings(LuaApiBinder& binder);       // Input, Key, MouseButton, GamepadButton, GamepadAxis
+	void RegisterInputActionBindings(LuaApiBinder& binder); // InputActions, InputBinding
 	void RegisterDebugBindings(LuaApiBinder& binder);       // Debug
 	void RegisterEntityBindings(LuaApiBinder& binder);      // Entity, Asset
 	void RegisterTransformBindings(LuaApiBinder& binder);   // Transform
@@ -23,7 +24,8 @@ namespace Melaphyre {
 	void RegisterScreenBindings(LuaApiBinder& binder);      // Screen
 	void RegisterUIBindings(LuaApiBinder& binder);          // UI
 	void RegisterPhysicsBindings(LuaApiBinder& binder);     // Physics, RaycastHit
-	void RegisterAudioBindings(LuaApiBinder& binder);       // Audio
+	void RegisterAudioBindings(LuaApiBinder& binder);       // Audio, AudioMixer
+	void RegisterNavigationBindings(LuaApiBinder& binder);  // NavMesh, NavMeshHit
 	void RegisterNetworkBindings(LuaApiBinder& binder);     // Network, NetworkStats
 	void RegisterTweenBindings(LuaApiBinder& binder);       // Tween, Tweener
 	void RegisterAssetBindings(LuaApiBinder& binder);       // Assets

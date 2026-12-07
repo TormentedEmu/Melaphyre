@@ -16,6 +16,11 @@ namespace Melaphyre {
 		constexpr uint32_t MaxBodiesLimit = 0x7FFFFF; // Jolt's cMaxBodiesLimit
 		constexpr uint32_t MinTempAllocatorBytes = 64 * 1024;
 
+		bool WantsContacts(const IPhysicsContactHandler* handler)
+		{
+			return handler->WantsContacts();
+		}
+
 		size_t CombineHash(size_t seed, uint64_t value)
 		{
 			return seed ^ (std::hash<uint64_t>()(value) + 0x9E3779B97F4A7C15ull + (seed << 6) + (seed >> 2));
@@ -134,7 +139,8 @@ namespace Melaphyre {
 			return;
 		Running = false;
 
-		// No events: the scene is going away.
+		// No events: the scene is going away. Constraints go before the bodies they point to.
+		RemoveAllJoints();
 		JPH::BodyInterface& bodies = GetBodyInterface();
 		BodyScratch.clear();
 		for (auto& [owner, record] : Records)
@@ -189,9 +195,10 @@ namespace Melaphyre {
 		ApplyStructuralChanges();
 		SyncRigidbodyFields();
 		SyncTransforms(fixedTimestep);
+		SyncJoints();
 
 		// 2. Simulate.
-		Listener.SetRecording(!Handlers.empty());
+		Listener.SetRecording(std::any_of(Handlers.begin(), Handlers.end(), WantsContacts));
 		Listener.BeginStep();
 		const JPH::EPhysicsUpdateError error = System->Update(fixedTimestep, Specification.CollisionSteps, TempAllocator.get(), &JoltSystemAccess::GetJobSystem());
 		if (error != JPH::EPhysicsUpdateError::None)
@@ -203,7 +210,8 @@ namespace Melaphyre {
 				WarnRateLimited("Physics.MaxContactConstraints", fmt::format("too many contacts (MaxContactConstraints = {}); contacts were dropped", Specification.MaxContactConstraints));
 		}
 
-		// 3. Results: poses, then contact events.
+		// 3. Results: broken joints, poses, then contact events and joint breaks.
+		CheckJointBreaks(fixedTimestep);
 		WriteBack();
 		ProcessContacts();
 		// Handlers may call back into physics: dispatch from a buffer nothing else appends to, then
@@ -214,6 +222,7 @@ namespace Melaphyre {
 		events.clear();
 		if (Events.empty())
 			Events.swap(events);
+		DispatchJointBreaks();
 	}
 
 	void JoltScene::Interpolate(float alpha)

@@ -1254,7 +1254,7 @@ Normative for Phase 3; extended through the `lua-api` skill. Every member is reg
 | `MeshRenderer` | Lua-only methods `GetMaterial(slot?)`, `GetMaterialInstance(slot?)` (Unity's `renderer.material`: one copy per renderer slot), `SetMaterial(slot, material)` |
 | `Screen` | `width height` (ro, from the host), `cursorVisible`, `cursorLockMode` (rw: requests to the host) |
 | `Application` | `Quit()`, `isEditor platform` (`"Windows" "Linux" "macOS"`), `isPlaying`, `version` (engine), `targetFrameRate` (rw, read by the host) |
-| `Prefs` | `GetString(key, default?) SetString GetNumber SetNumber GetBool SetBool HasKey DeleteKey DeleteAll Save()`; per project, YAML in the user data directory, atomic writes; tests redirect the directory |
+| `Prefs` | `GetString(key, default?) SetString GetNumber SetNumber GetBool SetBool HasKey DeleteKey DeleteAll Save()`; per project, YAML in the user data directory, atomic writes; invalid entries are skipped, a file that cannot be read or is newer is never overwritten (`Save()` fails), an unparseable one is kept as `<file>.corrupt`; tests redirect the directory |
 | `Coroutine` | `WaitForSeconds(s) WaitForFrames(n) WaitUntil(predicate)` (section 15) |
 | `Behaviour` | instance methods `StartCoroutine(fn, ...) StopCoroutine(id) StopAllCoroutines() IsEnabled() SetEnabled(b)` (section 8.2) |
 | `Plugins` | `Call(name, ...)`, `Has(name)`, `isAvailable`, `unavailableReason` (C# bridge; when .NET is unavailable `Call` raises `C# plugins are not available: <reason>`) |

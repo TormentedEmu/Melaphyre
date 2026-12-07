@@ -2,6 +2,8 @@
 
 #include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
+#include "Melaphyre/Navigation/NavigationComponents.h"
+#include "Melaphyre/Physics/JointComponents.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 #include "Melaphyre/Scene/Components.h"
@@ -242,7 +244,7 @@ TEST_SUITE("Reflection")
 	{
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
 			"MeshRenderer", "SkinnedMeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider",
-			"MeshCollider", "CharacterController", "AudioSource", "AudioListener", "Animator", "ParticleSystem", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button",
+			"MeshCollider", "CharacterController", "FixedJoint", "HingeJoint", "SliderJoint", "DistanceJoint", "PointJoint", "SwingTwistJoint", "NavMeshSurface", "NavMeshAgent", "AudioSource", "AudioListener", "Animator", "ParticleSystem", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button",
 			"Toggle", "Slider", "ScrollRect", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup", "LayoutElement", "TextRenderer", "NetworkIdentity", "NetworkTransform" };
 		for (const char* name : expected)
 		{
@@ -274,6 +276,26 @@ TEST_SUITE("Reflection")
 		const RigidbodyComponent rigidbody;
 		CHECK(rigidbody.Mass == 1.0f);
 		CHECK(rigidbody.UseGravity);
+		const HingeJointComponent hinge;
+		CHECK(hinge.Axis == glm::vec3(1.0f, 0.0f, 0.0f));
+		CHECK(hinge.AutoConfigureConnectedAnchor);
+		CHECK(hinge.BreakForce == 0.0f);
+		CHECK(hinge.MaxAngle == 90.0f);
+		CHECK_FALSE(hinge.EnableCollision);
+		const DistanceJointComponent distance;
+		CHECK_FALSE(distance.AutoConfigureConnectedAnchor);
+		CHECK(distance.MaxDistance == -1.0f);
+		const SwingTwistJointComponent swingTwist;
+		CHECK(swingTwist.NormalConeAngle == 45.0f);
+		CHECK(swingTwist.TwistMinAngle == -45.0f);
+		const NavMeshSurfaceComponent surface;
+		CHECK(surface.AgentRadius == 0.5f);
+		CHECK(surface.IncludeLayers == -1);
+		CHECK(surface.UseGeometry == NavMeshGeometry::PhysicsColliders);
+		const NavMeshAgentComponent agent;
+		CHECK(agent.Speed == 3.5f);
+		CHECK(agent.UpdatePosition);
+		CHECK(std::isinf(agent.RemainingDistance));
 		const PostProcessComponent post;
 		CHECK(post.Tonemapper == TonemapperType::ACES);
 		CHECK(post.BloomIntensity == doctest::Approx(0.04f));

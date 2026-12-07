@@ -1,10 +1,16 @@
+#include "Input/InputTestUtils.h"
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Scripting/ScriptingTestUtils.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Audio/AudioMixer.h"
+#include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Navigation/NavMeshBuilder.h"
+#include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
+#include "Melaphyre/Physics/JointComponents.h"
 #include "Melaphyre/Plugins/NativeApi.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Plugins/PluginRegistry.h"
@@ -173,6 +179,7 @@ namespace Melaphyre::Tests {
 				CHECK(report["fixedDeltaTime"].get<double>() == doctest::Approx(scene.Get().GetFixedTimestep()));
 				CHECK(report["raycast"].get<std::string>().find("running scene with physics") != std::string::npos);
 				CHECK(report["networkState"].get<std::string>().find("is not playing") != std::string::npos);
+				CHECK(report["inputActions"].get<std::string>().find("is not playing") != std::string::npos);
 				CHECK(report["childValidAfterDestroy"] == false);
 				CHECK(report["destroyedName"].get<std::string>().find("does not exist") != std::string::npos);
 
@@ -268,6 +275,161 @@ namespace Melaphyre::Tests {
 			CHECK(CallValue("TestPlugin.NetworkEvents") == expected);
 			scene.OnRuntimeStop();
 			AssetManager::RemoveMemoryAsset(prefab);
+		}
+
+		TEST_CASE("DotNet: plugins read and rebind input actions")
+		{
+			ScopedInputOverrides overrides;
+			ScopedTestPlugin plugin;
+			InputState input;
+			InputState* previous = Input::GetActiveState();
+			Input::SetActiveState(&input);
+			Scene scene("Actions");
+			scene.OnRuntimeStart();
+			auto frame = [&]() {
+				input.BeginFrame();
+				scene.OnUpdateRuntime(scene.GetFixedTimestep());
+				input.EndFrame();
+			};
+			input.InjectKey(KeyCode::Space, true);
+			input.InjectKey(KeyCode::D, true);
+			frame();
+
+			const nlohmann::json report = CallValue("TestPlugin.InputActions");
+			INFO("Report: " << report.dump());
+			CHECK(report["pressed"] == true);
+			CHECK(report["pressedThisFrame"] == true);
+			CHECK(report["releasedThisFrame"] == false);
+			CHECK(report["value"].get<double>() == doctest::Approx(1.0));
+			CHECK(report["move"] == nlohmann::json::parse("[1.0, 0.0]"));
+			CHECK(report["type"] == "Vector2");
+			CHECK(report["disabled"] == true);
+			CHECK(report["pressedWhileDisabled"] == false);
+			CHECK(report["moveSlots"] == 9);
+			CHECK(report["firstSlot"]["Path"] == "Keyboard/W");
+			CHECK(report["firstSlot"]["Part"] == "Up");
+			CHECK(report["firstSlot"]["Composite"] == "Vector2");
+			CHECK(report["overridden"] == "Keyboard/J");
+			CHECK(report["restored"] == "Keyboard/Space");
+			CHECK(report["reset"] == "Gamepad/A");
+			CHECK(report["unknown"].get<std::string>().find("no input action 'Jmup'") != std::string::npos);
+			CHECK(report["badSlot"].get<std::string>().find("no slot 9") != std::string::npos);
+			CHECK(report["cancelled"] == "Cancelled");
+			CHECK(report["cancelledPath"].is_null());
+			CHECK(report["waiting"] == "Waiting");
+
+			input.InjectKey(KeyCode::L, true);
+			frame();
+			const nlohmann::json rebind = CallValue("TestPlugin.InputRebind");
+			CHECK(rebind["Status"] == "Completed");
+			CHECK(rebind["Path"] == "Keyboard/L");
+			CHECK(InputBindingOverrides::GetAll().empty());
+			scene.OnRuntimeStop();
+			Input::SetActiveState(previous);
+		}
+
+		TEST_CASE("DotNet: plugins set audio bus volumes, mutes and solos")
+		{
+			ScopedTestPlugin plugin;
+			// The mixer is process-wide; engine calls need a playing context scene all the same.
+			Scene scene("Mixer");
+			scene.OnRuntimeStart();
+			const nlohmann::json report = CallValue("TestPlugin.AudioMixer");
+			INFO("Report: " << report.dump());
+			CHECK(report["buses"] == nlohmann::json::array({ "Master", "Music", "Effects", "Voice", "UI" }));
+			CHECK(report["hasMusic"] == true);
+			CHECK(report["volume"].get<double>() == doctest::Approx(-6.0));
+			CHECK(report["gain"].get<double>() == doctest::Approx(0.501).epsilon(0.001));
+			CHECK(report["fading"].get<double>() == doctest::Approx(0.0));
+			CHECK(report["muted"] == true);
+			CHECK(report["voiceGain"].get<double>() == 0.0);
+			CHECK(report["soloed"] == true);
+			CHECK(report["musicWhileSolo"].get<double>() == 0.0);
+			CHECK(report["effects"] == 0);
+			CHECK(report["half"].get<double>() == doctest::Approx(0.501).epsilon(0.001));
+			CHECK(report["slider"].get<double>() == doctest::Approx(-6.02).epsilon(0.001));
+			CHECK(report["unknown"].get<std::string>().find("there is no audio bus 'Musik' (buses: Master, Music, Effects, Voice, UI)") != std::string::npos);
+			CHECK(report["noEffect"].get<std::string>().find("bus 'Music' has 0 effect(s)") != std::string::npos);
+			// The plugin put everything back.
+			for (uint32_t bus = 0; bus < AudioMixer::GetBusCount(); bus++)
+			{
+				CHECK(AudioMixer::GetVolume(bus) == 0.0f);
+				CHECK_FALSE(AudioMixer::IsMuted(bus));
+				CHECK_FALSE(AudioMixer::IsSoloed(bus));
+			}
+			scene.OnRuntimeStop();
+		}
+
+		TEST_CASE("DotNet: plugins query the navmesh and steer NavMeshAgents")
+		{
+			ScopedTestPlugin plugin;
+			Scene scene("Navigation");
+			Entity floor = scene.CreateEntity("Floor");
+			floor.GetTransform().Translation = glm::vec3(0.0f, -0.5f, 0.0f);
+			floor.AddComponent<BoxColliderComponent>().Size = glm::vec3(20.0f, 1.0f, 20.0f);
+			Entity wall = scene.CreateEntity("Wall");
+			wall.GetTransform().Translation = glm::vec3(0.0f, 1.0f, 0.0f);
+			wall.AddComponent<BoxColliderComponent>().Size = glm::vec3(1.0f, 2.0f, 10.0f);
+			Entity level = scene.CreateEntity("Level");
+			level.AddComponent<NavMeshSurfaceComponent>();
+			Result<Ref<NavMeshData>> baked = BakeNavMesh(CollectNavMeshGeometry(level, {}), MakeNavMeshBakeSettings(level.GetComponent<NavMeshSurfaceComponent>()));
+			REQUIRE(baked.IsOk());
+			const AssetHandle handle = AssetManager::AddMemoryAsset(*baked);
+			level.GetComponent<NavMeshSurfaceComponent>().NavMeshData = handle;
+			Entity agent = scene.CreateEntity("Walker");
+			agent.GetTransform().Translation = glm::vec3(-6.0f, 0.0f, 7.0f);
+			agent.AddComponent<NavMeshAgentComponent>().Speed = 6.0f;
+			scene.OnRuntimeStart();
+			StepFrames(scene, 1);
+
+			const nlohmann::json report = CallValue("TestPlugin.Navigation", nlohmann::json::array({ "Walker" }));
+			INFO("Report: " << report.dump());
+			CHECK(report["hasNavMesh"] == true);
+			CHECK(report["complete"] == true);
+			CHECK(report["corners"].get<int>() >= 3);
+			CHECK(report["offMesh"] == true);
+			CHECK(report["hit"] == true);
+			CHECK(report["hitX"].get<double>() == doctest::Approx(-1.0).epsilon(0.15));
+			CHECK(report["sampleY"].get<double>() == doctest::Approx(0.0).epsilon(0.2));
+			CHECK(report["warped"] == true);
+			CHECK(report["set"] == true);
+			CHECK(report["hasPath"] == true);
+			CHECK(report["destinationX"].get<double>() == doctest::Approx(4.0).epsilon(0.05));
+			CHECK(report["stopped"] == true);
+			CHECK(report["speed"].get<double>() == doctest::Approx(6.0));
+			CHECK(report["notAgent"].get<std::string>().find("'Floor' has no NavMeshAgent") != std::string::npos);
+			StepFrames(scene, 180);
+			const nlohmann::json state = CallValue("TestPlugin.AgentState", nlohmann::json::array({ "Walker" }));
+			CHECK(state["HasPath"] == false);
+			CHECK(glm::distance(glm::vec3(scene.GetWorldTransform(agent)[3]), glm::vec3(4.0f, 0.0f, 7.0f)) < 0.2f);
+			scene.OnRuntimeStop();
+			AssetManager::GetActive().RemoveMemoryAsset(handle);
+		}
+
+		TEST_CASE("DotNet: plugins hear joint breaks and call joint methods through ComponentProxy")
+		{
+			ScopedTestPlugin plugin;
+			Scene scene("Joints");
+			Entity weight = scene.CreateEntity("Weight");
+			weight.GetTransform().Translation = glm::vec3(0.0f, 3.0f, 0.0f);
+			weight.AddComponent<BoxColliderComponent>();
+			weight.AddComponent<RigidbodyComponent>().Mass = 10.0f;
+			weight.AddComponent<FixedJointComponent>().BreakForce = 20.0f;
+			Entity door = scene.CreateEntity("Door");
+			door.AddComponent<BoxColliderComponent>();
+			door.AddComponent<RigidbodyComponent>();
+			door.AddComponent<HingeJointComponent>();
+			scene.OnRuntimeStart();
+			StepFrames(scene, 3);
+			const nlohmann::json report = CallValue("TestPlugin.JointBreaks", nlohmann::json::array({ "Door" }));
+			INFO("Report: " << report.dump());
+			REQUIRE(report["Breaks"].size() == 1);
+			CHECK(report["Breaks"][0]["Entity"] == std::to_string(static_cast<uint64_t>(weight.GetUUID())));
+			CHECK(report["Breaks"][0]["Joint"] == "FixedJoint");
+			CHECK(report["Breaks"][0]["ConnectedBody"].is_null());
+			CHECK(report["Breaks"][0]["Force"].get<double>() > 20.0);
+			CHECK(report["HingeConnected"] == true);
+			scene.OnRuntimeStop();
 		}
 
 		TEST_CASE("DotNet: a plugin loaded while a scene plays joins it")

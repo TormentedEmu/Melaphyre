@@ -21,5 +21,9 @@ namespace Melaphyre {
 	void RegisterParticleComponents();
 	// Defined in Networking/NetworkComponentRegistration.cpp (with the NetworkIdentity methods).
 	void RegisterNetworkComponents();
+	// Defined in Physics/JointComponentRegistration.cpp (with the joint methods).
+	void RegisterJointComponents();
+	// Defined in Navigation/NavigationComponentRegistration.cpp (with the NavMeshAgent methods).
+	void RegisterNavigationComponents();
 
 }

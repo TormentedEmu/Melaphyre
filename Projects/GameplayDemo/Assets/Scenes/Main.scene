@@ -1,0 +1,1771 @@
+FileVersion: 2
+Scene: Main
+Entities:
+  - Entity: 965585052086189629
+    EntityInfo:
+      Name: Main Camera
+      Tag: MainCamera
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 15, 13.5]
+      Rotation: [-52, 0, 0]
+      Scale: [1, 1, 1]
+    Camera:
+      Primary: true
+      Projection: Perspective
+      FieldOfView: 60
+      OrthographicSize: 5
+      NearClip: 0.1
+      FarClip: 1000
+      ClearMode: Skybox
+      BackgroundColor: [0.19, 0.3, 0.47, 1]
+      Depth: 0
+    AudioListener:
+      Volume: 1
+  - Entity: 12578888488456149976
+    EntityInfo:
+      Name: Sun
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [-55, -35, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Directional
+      Color: [1, 1, 1]
+      Intensity: 3
+      Range: 10
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: true
+      ShadowSoftness: 1
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+  - Entity: 17520668032354156688
+    EntityInfo:
+      Name: Sky Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLight:
+      Environment: 96
+      Intensity: 1
+      Rotation: 0
+      ShowSkybox: true
+      SkyboxBlur: 0
+  - Entity: 11104476961467714247
+    EntityInfo:
+      Name: Arena
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [92875669248223313, 2307618258443969852, 1364345331387194710, 9152275824011250910, 17550557549206876602, 11928720660720928816, 5180291836383144266, 13388413342648504427, 7430279118157784620, 18125229291961873456]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    NavMeshSurface:
+      NavMeshData: 2236173365812832955
+      UseGeometry: PhysicsColliders
+      CollectChildrenOnly: true
+      IncludeLayers: -1
+      AgentRadius: 0.45
+      AgentHeight: 2
+      MaxSlope: 45
+      StepHeight: 0.4
+      VoxelSize: 0
+      MinRegionArea: 2
+  - Entity: 92875669248223313
+    EntityInfo:
+      Name: Floor
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [0, -0.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [24, 1, 20]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6195411580871610824]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 2307618258443969852
+    EntityInfo:
+      Name: Wall North
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [0, 1, -10]
+      Rotation: [0, 0, 0]
+      Scale: [24.5, 2, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6211087497859344345]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 1364345331387194710
+    EntityInfo:
+      Name: Wall South
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [0, 1, 10]
+      Rotation: [0, 0, 0]
+      Scale: [24.5, 2, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6211087497859344345]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 9152275824011250910
+    EntityInfo:
+      Name: Wall West
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [-12, 1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.5, 2, 20]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6211087497859344345]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 17550557549206876602
+    EntityInfo:
+      Name: Wall East
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [12, 1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.5, 2, 20]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6211087497859344345]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 11928720660720928816
+    EntityInfo:
+      Name: Shed Wall West
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [4.5, 1, -4]
+      Rotation: [0, 0, 0]
+      Scale: [3, 2, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6211087497859344345]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 5180291836383144266
+    EntityInfo:
+      Name: Shed Wall East
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [10, 1, -4]
+      Rotation: [0, 0, 0]
+      Scale: [4, 2, 0.5]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6211087497859344345]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 13388413342648504427
+    EntityInfo:
+      Name: Pillar A
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [-3, 1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1.6, 2, 1.6]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [8193533039454968190]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 7430279118157784620
+    EntityInfo:
+      Name: Pillar B
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [2, 1, 3]
+      Rotation: [0, 0, 0]
+      Scale: [1.6, 2, 1.6]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [8193533039454968190]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 18125229291961873456
+    EntityInfo:
+      Name: Pillar C
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11104476961467714247
+      Children: []
+    Transform:
+      Translation: [-6, 1, 3]
+      Rotation: [0, 0, 0]
+      Scale: [1.6, 2, 1.6]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [8193533039454968190]
+      CastShadows: true
+      ReceiveShadows: true
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 490963215956551296
+    EntityInfo:
+      Name: Door
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [7, 1.3, -4]
+      Rotation: [0, 0, 0]
+      Scale: [1.6, 2.5, 0.2]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [1243226274083375672]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 10
+      LinearDamping: 0.05
+      AngularDamping: 2
+      UseGravity: true
+      IsKinematic: false
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    HingeJoint:
+      ConnectedBody: 0
+      Anchor: [-0.5, 0, 0]
+      AutoConfigureConnectedAnchor: true
+      ConnectedAnchor: [0, 0, 0]
+      BreakForce: 0
+      BreakTorque: 0
+      EnableCollision: false
+      Axis: [0, 1, 0]
+      UseLimits: true
+      MinAngle: 0
+      MaxAngle: 100
+      UseMotor: true
+      MotorTargetVelocity: -120
+      MotorMaxTorque: 400
+      UseSpring: false
+      SpringTargetAngle: 0
+      SpringFrequency: 2
+      SpringDamping: 0.5
+      FrictionTorque: 0
+  - Entity: 18418462615712107669
+    EntityInfo:
+      Name: Door Sensor
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [7, 1, -1.8]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [3, 2, 3]
+      Center: [0, 0, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 1744128132501709776
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 18379950921949592956
+    EntityInfo:
+      Name: Chain Anchor
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-8, 6, 7]
+      Rotation: [0, 0, 0]
+      Scale: [0.4, 0.4, 0.4]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7022831174620212766]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.05
+      UseGravity: true
+      IsKinematic: true
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 4861349062520839794
+    EntityInfo:
+      Name: Chain Link 1
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-8, 5.4, 7]
+      Rotation: [0, 0, 0]
+      Scale: [0.2, 0.5, 0.2]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7022831174620212766]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.3
+      UseGravity: true
+      IsKinematic: false
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    PointJoint:
+      ConnectedBody: 18379950921949592956
+      Anchor: [0, 0.6, 0]
+      AutoConfigureConnectedAnchor: true
+      ConnectedAnchor: [0, 0, 0]
+      BreakForce: 0
+      BreakTorque: 0
+      EnableCollision: false
+  - Entity: 17633746901280991194
+    EntityInfo:
+      Name: Chain Link 2
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-8, 4.8, 7]
+      Rotation: [0, 0, 0]
+      Scale: [0.2, 0.5, 0.2]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7022831174620212766]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.3
+      UseGravity: true
+      IsKinematic: false
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    PointJoint:
+      ConnectedBody: 4861349062520839794
+      Anchor: [0, 0.6, 0]
+      AutoConfigureConnectedAnchor: true
+      ConnectedAnchor: [0, 0, 0]
+      BreakForce: 0
+      BreakTorque: 0
+      EnableCollision: false
+  - Entity: 9553171157252293621
+    EntityInfo:
+      Name: Chain Link 3
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-8, 4.2, 7]
+      Rotation: [0, 0, 0]
+      Scale: [0.2, 0.5, 0.2]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7022831174620212766]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.3
+      UseGravity: true
+      IsKinematic: false
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    PointJoint:
+      ConnectedBody: 17633746901280991194
+      Anchor: [0, 0.6, 0]
+      AutoConfigureConnectedAnchor: true
+      ConnectedAnchor: [0, 0, 0]
+      BreakForce: 0
+      BreakTorque: 0
+      EnableCollision: false
+  - Entity: 14049589636469765274
+    EntityInfo:
+      Name: Chain Link 4
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-8, 3.6, 7]
+      Rotation: [0, 0, 0]
+      Scale: [0.2, 0.5, 0.2]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7022831174620212766]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.3
+      UseGravity: true
+      IsKinematic: false
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    PointJoint:
+      ConnectedBody: 9553171157252293621
+      Anchor: [0, 0.6, 0]
+      AutoConfigureConnectedAnchor: true
+      ConnectedAnchor: [0, 0, 0]
+      BreakForce: 0
+      BreakTorque: 0
+      EnableCollision: false
+  - Entity: 8199451727931299169
+    EntityInfo:
+      Name: Chain Link 5
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-8, 3, 7]
+      Rotation: [0, 0, 0]
+      Scale: [0.2, 0.5, 0.2]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7022831174620212766]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.3
+      UseGravity: true
+      IsKinematic: false
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    PointJoint:
+      ConnectedBody: 14049589636469765274
+      Anchor: [0, 0.6, 0]
+      AutoConfigureConnectedAnchor: true
+      ConnectedAnchor: [0, 0, 0]
+      BreakForce: 0
+      BreakTorque: 0
+      EnableCollision: false
+  - Entity: 3607018791614173352
+    EntityInfo:
+      Name: Chain Link 6
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-8, 2.4, 7]
+      Rotation: [0, 0, 0]
+      Scale: [0.2, 0.5, 0.2]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [7022831174620212766]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.3
+      UseGravity: true
+      IsKinematic: false
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    PointJoint:
+      ConnectedBody: 8199451727931299169
+      Anchor: [0, 0.6, 0]
+      AutoConfigureConnectedAnchor: true
+      ConnectedAnchor: [0, 0, 0]
+      BreakForce: 0
+      BreakTorque: 0
+      EnableCollision: false
+    Script:
+      Scripts:
+        - Script: !asset 5407658470061795619
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 4771388871817044064
+    EntityInfo:
+      Name: Player Start
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-6, 1, 7]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 9261843443112476925
+    EntityInfo:
+      Name: Hide Spot
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [10, 1, -8]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 7234331924349390260
+    EntityInfo:
+      Name: Player
+      Tag: Player
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-6, 1, 7]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 6
+      Materials: [6298898462545693047]
+      CastShadows: true
+      ReceiveShadows: true
+    CharacterController:
+      Height: 2
+      Radius: 0.45
+      StepHeight: 0.3
+      SlopeLimit: 45
+      Center: [0, 0, 0]
+    Script:
+      Scripts:
+        - Script: !asset 6987523992949425385
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 10025643454843677049
+    EntityInfo:
+      Name: Hunter
+      Tag: Enemy
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [8, 1, 6]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 6
+      Materials: [4741920960006105464]
+      CastShadows: true
+      ReceiveShadows: true
+    NavMeshAgent:
+      Speed: 3.5
+      Acceleration: 10
+      AngularSpeed: 360
+      StoppingDistance: 1.2
+      Radius: 0.45
+      Height: 2
+      ObstacleAvoidance: true
+      AvoidanceQuality: 2
+      BaseOffset: 1
+      UpdatePosition: true
+      UpdateRotation: true
+    Script:
+      Scripts:
+        - Script: !asset 2897684258769877668
+          Enabled: true
+          Properties:
+            sightRange: 10.0
+  - Entity: 11547337518712388955
+    EntityInfo:
+      Name: Patrol Route
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [8891378616980641262, 9662460365326209106, 9558854709205669123, 15274692804372570116]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 8891378616980641262
+    EntityInfo:
+      Name: Waypoint 1
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11547337518712388955
+      Children: []
+    Transform:
+      Translation: [-9, 0.05, -8]
+      Rotation: [0, 0, 0]
+      Scale: [0.4, 0.05, 0.4]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [6220807860516884632]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9662460365326209106
+    EntityInfo:
+      Name: Waypoint 2
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11547337518712388955
+      Children: []
+    Transform:
+      Translation: [-1, 0.05, -8]
+      Rotation: [0, 0, 0]
+      Scale: [0.4, 0.05, 0.4]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [6220807860516884632]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9558854709205669123
+    EntityInfo:
+      Name: Waypoint 3
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11547337518712388955
+      Children: []
+    Transform:
+      Translation: [-1, 0.05, -5]
+      Rotation: [0, 0, 0]
+      Scale: [0.4, 0.05, 0.4]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [6220807860516884632]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 15274692804372570116
+    EntityInfo:
+      Name: Waypoint 4
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11547337518712388955
+      Children: []
+    Transform:
+      Translation: [-9, 0.05, -5]
+      Rotation: [0, 0, 0]
+      Scale: [0.4, 0.05, 0.4]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [6220807860516884632]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 9842602241251824567
+    EntityInfo:
+      Name: Patroller
+      Tag: Enemy
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-9, 1, -8]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 6
+      Materials: [5411905087421819675]
+      CastShadows: true
+      ReceiveShadows: true
+    NavMeshAgent:
+      Speed: 2.5
+      Acceleration: 8
+      AngularSpeed: 240
+      StoppingDistance: 0
+      Radius: 0.45
+      Height: 2
+      ObstacleAvoidance: true
+      AvoidanceQuality: 2
+      BaseOffset: 1
+      UpdatePosition: true
+      UpdateRotation: true
+    Script:
+      Scripts:
+        - Script: !asset 8628087109326510347
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 14008773268349103432
+    EntityInfo:
+      Name: Music
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    AudioSource:
+      Clip: 5418729810804548036
+      Volume: 0.15
+      Pitch: 1
+      Loop: true
+      PlayOnAwake: true
+      Spatial: false
+      MinDistance: 1
+      MaxDistance: 50
+      Rolloff: Logarithmic
+      DopplerLevel: 1
+      OutputBus: Music
+  - Entity: 3122084078976680563
+    EntityInfo:
+      Name: Game
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 2759073531292116325
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 6034533631201334046
+    EntityInfo:
+      Name: HUD Canvas
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [18113255560234595369, 16307546603450111394]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Canvas:
+      SortOrder: 0
+      ScaleMode: ScaleWithScreenSize
+      ReferenceResolution: [1920, 1080]
+      ScreenMatchMode: MatchWidthOrHeight
+      MatchWidthOrHeight: 0.5
+      ScaleFactor: 1
+      FirstSelected: 0
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-0, -0]
+      Rotation: 0
+      Scale: [1, 1]
+  - Entity: 18113255560234595369
+    EntityInfo:
+      Name: Hint
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6034533631201334046
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [24, 20]
+      SizeDelta: [1300, 48]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: "WASD / stick: move    Space / A: jump    Esc / Start: pause"
+      Font: 0
+      FontSize: 36
+      Color: [0.08, 0.1, 0.14, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Left
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 16307546603450111394
+    EntityInfo:
+      Name: Status
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6034533631201334046
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [1, 0]
+      AnchorMax: [1, 0]
+      Pivot: [1, 0]
+      AnchoredPosition: [-24, 20]
+      SizeDelta: [700, 48]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: The hunter is guarding its post
+      Font: 0
+      FontSize: 36
+      Color: [0.55, 0.06, 0.04, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Right
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 9682318640937240673
+    EntityInfo:
+      Name: Pause Canvas
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [12513975793554953859]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Canvas:
+      SortOrder: 10
+      ScaleMode: ScaleWithScreenSize
+      ReferenceResolution: [1920, 1080]
+      ScreenMatchMode: MatchWidthOrHeight
+      MatchWidthOrHeight: 0.5
+      ScaleFactor: 1
+      FirstSelected: 0
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-0, -0]
+      Rotation: 0
+      Scale: [1, 1]
+  - Entity: 12513975793554953859
+    EntityInfo:
+      Name: Pause Panel
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9682318640937240673
+      Children: [8998427686611637840, 16820902995608530734, 14295030171295755962, 5225661310052492089, 6838697814185284471, 135190005032574462, 10185538873940171912, 12451688116856630210]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-1280, -480]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.09, 0.1, 0.13, 0.92]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+  - Entity: 8998427686611637840
+    EntityInfo:
+      Name: Pause Title
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12513975793554953859
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, -240]
+      SizeDelta: [440, 60]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: Paused
+      Font: 0
+      FontSize: 36
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Center
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 16820902995608530734
+    EntityInfo:
+      Name: Music Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12513975793554953859
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, -160]
+      SizeDelta: [440, 44]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: Music  50%
+      Font: 0
+      FontSize: 36
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Center
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 14295030171295755962
+    EntityInfo:
+      Name: Music Slider
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12513975793554953859
+      Children: [5084629442695073766, 14398363517618121365, 9851949947592737432]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, -110]
+      SizeDelta: [440, 36]
+      Rotation: 0
+      Scale: [1, 1]
+    Slider:
+      Interactable: true
+      TargetGraphic: 958345959729064512
+      NormalColor: [0.72, 0.72, 0.72, 1]
+      HighlightedColor: [0.88, 0.88, 0.88, 1]
+      PressedColor: [0.58, 0.58, 0.58, 1]
+      SelectedColor: [1, 1, 1, 1]
+      DisabledColor: [0.5, 0.5, 0.5, 0.5]
+      FadeDuration: 0.1
+      Navigation: Automatic
+      SelectOnUp: 0
+      SelectOnDown: 0
+      SelectOnLeft: 0
+      SelectOnRight: 0
+      Value: 0.5
+      MinValue: 0
+      MaxValue: 1
+      WholeNumbers: false
+      Direction: LeftToRight
+      FillRect: 11591910729230554253
+      HandleRect: 958345959729064512
+  - Entity: 5084629442695073766
+    EntityInfo:
+      Name: Background
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14295030171295755962
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0.5]
+      AnchorMax: [1, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 14]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.18, 0.2, 0.25, 1]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+  - Entity: 14398363517618121365
+    EntityInfo:
+      Name: Fill Area
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14295030171295755962
+      Children: [11591910729230554253]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0.5]
+      AnchorMax: [1, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 14]
+      Rotation: 0
+      Scale: [1, 1]
+  - Entity: 11591910729230554253
+    EntityInfo:
+      Name: Fill
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14398363517618121365
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 0]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.27, 0.48, 0.96, 1]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: false
+  - Entity: 9851949947592737432
+    EntityInfo:
+      Name: Handle Slide Area
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14295030171295755962
+      Children: [958345959729064512]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-40, 0]
+      Rotation: 0
+      Scale: [1, 1]
+  - Entity: 958345959729064512
+    EntityInfo:
+      Name: Handle
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9851949947592737432
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [40, 0]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 50
+      Texture: 0
+      Color: [1, 1, 1, 1]
+      Type: Simple
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+  - Entity: 5225661310052492089
+    EntityInfo:
+      Name: Effects Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12513975793554953859
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, -50]
+      SizeDelta: [440, 44]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: Effects  100%
+      Font: 0
+      FontSize: 36
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Center
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 6838697814185284471
+    EntityInfo:
+      Name: Effects Slider
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12513975793554953859
+      Children: [8312074103468553736, 16897878404863209094, 16088367451714130859]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [440, 36]
+      Rotation: 0
+      Scale: [1, 1]
+    Slider:
+      Interactable: true
+      TargetGraphic: 17902288280289953842
+      NormalColor: [0.72, 0.72, 0.72, 1]
+      HighlightedColor: [0.88, 0.88, 0.88, 1]
+      PressedColor: [0.58, 0.58, 0.58, 1]
+      SelectedColor: [1, 1, 1, 1]
+      DisabledColor: [0.5, 0.5, 0.5, 0.5]
+      FadeDuration: 0.1
+      Navigation: Automatic
+      SelectOnUp: 0
+      SelectOnDown: 0
+      SelectOnLeft: 0
+      SelectOnRight: 0
+      Value: 1
+      MinValue: 0
+      MaxValue: 1
+      WholeNumbers: false
+      Direction: LeftToRight
+      FillRect: 4124250885790998121
+      HandleRect: 17902288280289953842
+  - Entity: 8312074103468553736
+    EntityInfo:
+      Name: Background
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6838697814185284471
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0.5]
+      AnchorMax: [1, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 14]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.18, 0.2, 0.25, 1]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+  - Entity: 16897878404863209094
+    EntityInfo:
+      Name: Fill Area
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6838697814185284471
+      Children: [4124250885790998121]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0.5]
+      AnchorMax: [1, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 14]
+      Rotation: 0
+      Scale: [1, 1]
+  - Entity: 4124250885790998121
+    EntityInfo:
+      Name: Fill
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16897878404863209094
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 0]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.27, 0.48, 0.96, 1]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: false
+  - Entity: 16088367451714130859
+    EntityInfo:
+      Name: Handle Slide Area
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6838697814185284471
+      Children: [17902288280289953842]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-40, 0]
+      Rotation: 0
+      Scale: [1, 1]
+  - Entity: 17902288280289953842
+    EntityInfo:
+      Name: Handle
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16088367451714130859
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [40, 0]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 50
+      Texture: 0
+      Color: [1, 1, 1, 1]
+      Type: Simple
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+  - Entity: 135190005032574462
+    EntityInfo:
+      Name: Jump Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12513975793554953859
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 70]
+      SizeDelta: [440, 44]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: "Jump: Space"
+      Font: 0
+      FontSize: 36
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Center
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 10185538873940171912
+    EntityInfo:
+      Name: Jump Button
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12513975793554953859
+      Children: [12709604606652509240]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 130]
+      SizeDelta: [440, 56]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.27, 0.48, 0.96, 1]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+    Button:
+      Interactable: true
+      TargetGraphic: 0
+      NormalColor: [0.72, 0.72, 0.72, 1]
+      HighlightedColor: [0.88, 0.88, 0.88, 1]
+      PressedColor: [0.58, 0.58, 0.58, 1]
+      SelectedColor: [1, 1, 1, 1]
+      DisabledColor: [0.5, 0.5, 0.5, 0.5]
+      FadeDuration: 0.1
+      Navigation: Automatic
+      SelectOnUp: 0
+      SelectOnDown: 0
+      SelectOnLeft: 0
+      SelectOnRight: 0
+  - Entity: 12709604606652509240
+    EntityInfo:
+      Name: Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10185538873940171912
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-16, -16]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: Rebind Jump
+      Font: 0
+      FontSize: 32
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Center
+      VerticalAlignment: Middle
+      Wrap: true
+  - Entity: 12451688116856630210
+    EntityInfo:
+      Name: Resume Button
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12513975793554953859
+      Children: [12201231327991286240]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 220]
+      SizeDelta: [440, 56]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.27, 0.48, 0.96, 1]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+    Button:
+      Interactable: true
+      TargetGraphic: 0
+      NormalColor: [0.72, 0.72, 0.72, 1]
+      HighlightedColor: [0.88, 0.88, 0.88, 1]
+      PressedColor: [0.58, 0.58, 0.58, 1]
+      SelectedColor: [1, 1, 1, 1]
+      DisabledColor: [0.5, 0.5, 0.5, 0.5]
+      FadeDuration: 0.1
+      Navigation: Automatic
+      SelectOnUp: 0
+      SelectOnDown: 0
+      SelectOnLeft: 0
+      SelectOnRight: 0
+  - Entity: 12201231327991286240
+    EntityInfo:
+      Name: Label
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12451688116856630210
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-16, -16]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: Resume
+      Font: 0
+      FontSize: 32
+      Color: [0.95, 0.96, 0.98, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Center
+      VerticalAlignment: Middle
+      Wrap: true
+EntityCount: 60

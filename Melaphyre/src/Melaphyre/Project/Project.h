@@ -1,7 +1,9 @@
 #pragma once
 
+#include "Melaphyre/Audio/AudioMixerSettings.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Result.h"
+#include "Melaphyre/Input/InputActionSettings.h"
 
 #include <glm/glm.hpp>
 
@@ -110,6 +112,10 @@ namespace Melaphyre {
 		PhysicsSettings Physics;
 		ScriptingSettings Scripting;
 		NetworkSettings Network;
+		// Named input actions (Docs/Design/InputActions.md): a project without an Input section gets the defaults.
+		InputActionSettings Input = InputActionSettings::MakeDefault();
+		// The mixer's buses (Docs/Design/AudioMixer.md): a project without an Audio section gets the defaults.
+		AudioMixerSettings Audio = AudioMixerSettings::MakeDefault();
 		std::vector<std::string> Tags = { "Untagged", "MainCamera", "Player", "EditorOnly", "Respawn", "Finish", "GameController" };
 	};
 

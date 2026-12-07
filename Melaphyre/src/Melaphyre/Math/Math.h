@@ -48,5 +48,7 @@ namespace Melaphyre::Math {
 	// A double as a float without undefined behaviour: finite values beyond the float range become
 	// +-FLT_MAX (a plain cast of those is undefined); NaN and infinities stay what they are.
 	float SaturateToFloat(double value);
+	// True when `value` is finite and inside the float range, so a cast to float is defined.
+	bool IsFiniteFloat(double value);
 
 }

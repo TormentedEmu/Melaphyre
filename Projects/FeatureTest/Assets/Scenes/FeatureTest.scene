@@ -277,6 +277,79 @@ Entities:
     Transform: { Translation: [140, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     NetworkIdentity: { DestroyWithOwner: true, ReplicateActive: true }
     NetworkTransform: { SyncPosition: true, SyncRotation: true, SyncScale: false, Interpolate: true }
+  - Entity: 1301
+    EntityInfo: { Name: Joint Frame, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-20, 4, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    BoxCollider: { Size: [1, 1, 1], Center: [0, 0, 0] }
+    Rigidbody: { Mass: 1, UseGravity: false, IsKinematic: true, Interpolate: false }
+  - Entity: 1302
+    EntityInfo: { Name: Hinge Door, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-19, 4, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    BoxCollider: { Size: [1, 2, 0.1], Center: [0, 0, 0] }
+    Rigidbody: { Mass: 2, Interpolate: false }
+    HingeJoint: { ConnectedBody: 1301, Anchor: [-0.5, 0, 0], Axis: [0, 1, 0], UseLimits: true, MinAngle: 0, MaxAngle: 60, UseMotor: true, MotorTargetVelocity: 90, MotorMaxTorque: 200 }
+  - Entity: 1303
+    EntityInfo: { Name: Slider Block, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-22, 4, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    BoxCollider: { Size: [0.5, 0.5, 0.5], Center: [0, 0, 0] }
+    Rigidbody: { Mass: 1, UseGravity: false, Interpolate: false }
+    SliderJoint: { Axis: [1, 0, 0], UseLimits: true, MinDistance: -1, MaxDistance: 0.5, UseMotor: true, MotorTargetVelocity: 1, MotorMaxForce: 100 }
+  - Entity: 1304
+    EntityInfo: { Name: Rope Ball, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-20, 2.5, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    SphereCollider: { Radius: 0.2, Center: [0, 0, 0] }
+    Rigidbody: { Mass: 1, Interpolate: false }
+    DistanceJoint: { ConnectedBody: 1301, AutoConfigureConnectedAnchor: false, ConnectedAnchor: [0, 0, 0], MinDistance: 0, MaxDistance: 1.5 }
+  - Entity: 1305
+    EntityInfo: { Name: Socket Ball, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-21, 3, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    SphereCollider: { Radius: 0.2, Center: [0, 0, 0] }
+    Rigidbody: { Mass: 1, Interpolate: false }
+    PointJoint: { ConnectedBody: 1301, Anchor: [1, 1, 0] }
+  - Entity: 1306
+    EntityInfo: { Name: Ragdoll Arm, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-20, 4, 1], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    CapsuleCollider: { Radius: 0.1, Height: 0.8, Center: [0, 0, 0] }
+    Rigidbody: { Mass: 1, Interpolate: false }
+    SwingTwistJoint: { ConnectedBody: 1301, Anchor: [0, 0, -0.5], TwistAxis: [0, 0, 1], SwingAxis: [0, 1, 0], NormalConeAngle: 30, PlaneConeAngle: 30, TwistMinAngle: -20, TwistMaxAngle: 20 }
+  - Entity: 1307
+    EntityInfo: { Name: Glued Box, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-20, 5, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    BoxCollider: { Size: [0.5, 0.5, 0.5], Center: [0, 0, 0] }
+    Rigidbody: { Mass: 1, Interpolate: false }
+    FixedJoint: { ConnectedBody: 1301, BreakForce: 10000, BreakTorque: 10000 }
+  - Entity: 1308
+    EntityInfo: { Name: Ambience Speaker, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-3, 1, 3], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    AudioSource: { Clip: Assets/Audio/Tone.ogg, Volume: 0.2, Pitch: 1, Loop: true, PlayOnAwake: true, Spatial: false, MinDistance: 1, MaxDistance: 30, Rolloff: Logarithmic, DopplerLevel: 0, OutputBus: Ambience }
+  - Entity: 1309
+    EntityInfo: { Name: Nav Level, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [1310, 1311] }
+    Transform: { Translation: [40, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    NavMeshSurface: { NavMeshData: Assets/Scenes/FeatureTest.navmesh, UseGeometry: PhysicsColliders, CollectChildrenOnly: true, IncludeLayers: -1, AgentRadius: 0.5, AgentHeight: 2, MaxSlope: 45, StepHeight: 0.4, VoxelSize: 0, MinRegionArea: 2 }
+  - Entity: 1310
+    EntityInfo: { Name: Nav Floor, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1309, Children: [] }
+    Transform: { Translation: [0, -0.5, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    BoxCollider: { Size: [12, 1, 12], Center: [0, 0, 0] }
+  - Entity: 1311
+    EntityInfo: { Name: Nav Wall, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1309, Children: [] }
+    Transform: { Translation: [0, 1, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    BoxCollider: { Size: [1, 2, 6], Center: [0, 0, 0] }
+  - Entity: 1312
+    EntityInfo: { Name: Nav Agent, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [36, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    NavMeshAgent: { Speed: 5, Acceleration: 20, AngularSpeed: 360, StoppingDistance: 0, Radius: 0.4, Height: 1.8, BaseOffset: 0, ObstacleAvoidance: true, AvoidanceQuality: 2, UpdatePosition: true, UpdateRotation: true }
   - Entity: 1030
     EntityInfo: { Name: Test Runner, Tag: GameController, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }
@@ -292,10 +365,14 @@ Entities:
               - Scripts.FeatureTest.Suites.SceneObjects
               - Scripts.FeatureTest.Suites.Math
               - Scripts.FeatureTest.Suites.Core
+              - Scripts.FeatureTest.Suites.InputActions
               - Scripts.FeatureTest.Suites.Entities
               - Scripts.FeatureTest.Suites.Behaviours
               - Scripts.FeatureTest.Suites.Physics
+              - Scripts.FeatureTest.Suites.Joints
+              - Scripts.FeatureTest.Suites.Navigation
               - Scripts.FeatureTest.Suites.Audio
+              - Scripts.FeatureTest.Suites.AudioMixer
               - Scripts.FeatureTest.Suites.Rendering
               - Scripts.FeatureTest.Suites.UI
               - Scripts.FeatureTest.Suites.Animation

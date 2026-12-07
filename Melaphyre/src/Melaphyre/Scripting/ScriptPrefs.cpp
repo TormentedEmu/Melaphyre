@@ -22,47 +22,94 @@ namespace Melaphyre {
 			return {};
 		}
 
-		// One section per value type keeps the file readable and the types exact.
-		Result<void> ReadSection(const YAML::Node& root, const char* name, ValueType type, std::map<std::string, Value, std::less<>>& entries)
+		// The FileVersion a document declares (0 when it cannot be told).
+		int ReadFileVersion(std::string_view yaml)
+		{
+			try
+			{
+				const YAML::Node root = YAML::Load(std::string(yaml));
+				int version = 0;
+				if (root.IsMap() && root["FileVersion"] && YAML::convert<int>::decode(root["FileVersion"], version))
+					return version;
+			}
+			catch (const YAML::Exception&)
+			{
+			}
+			return 0;
+		}
+
+		// One section per value type keeps the file readable and the types exact. Each entry on its own: one
+		// bad entry must not cost the player the others.
+		void ReadSection(const YAML::Node& root, const char* name, ValueType type, ScriptPrefs::ParsedFile& parsed)
 		{
 			const YAML::Node section = root[name];
 			if (!section || section.IsNull())
-				return {};
+				return;
 			if (!section.IsMap())
-				return Error("{} must be a map", name);
+			{
+				parsed.Skipped.push_back(fmt::format("{}: it must be a map", name));
+				return;
+			}
 			for (const auto& entry : section)
 			{
-				if (!entry.first.IsScalar() || !entry.second.IsScalar())
-					return Error("{} must map names to plain values", name);
-				const std::string key = entry.first.as<std::string>();
+				if (!entry.first.IsScalar())
+				{
+					parsed.Skipped.push_back(fmt::format("{}: an entry whose key is not text", name));
+					continue;
+				}
+				const std::string key = entry.first.Scalar();
 				if (Result<void> valid = ValidateKey(key); valid.IsError())
-					return Error("{}: {}", name, valid.GetError());
-				if (entries.size() >= ScriptPrefs::MaxEntries)
-					return Error("more than {} entries", ScriptPrefs::MaxEntries);
+				{
+					parsed.Skipped.push_back(fmt::format("{}: {}", name, valid.GetError()));
+					continue;
+				}
+				if (parsed.Entries.size() >= ScriptPrefs::MaxEntries)
+				{
+					parsed.Skipped.push_back(fmt::format("{}.{} and later entries (more than {})", name, key, ScriptPrefs::MaxEntries));
+					return;
+				}
+				if (!entry.second.IsScalar())
+				{
+					parsed.Skipped.push_back(fmt::format("{}.{}: expected a plain value", name, key));
+					continue;
+				}
 				switch (type)
 				{
 					case ValueType::String:
 					{
-						std::string value = entry.second.as<std::string>();
+						std::string value = entry.second.Scalar();
 						if (value.size() > ScriptPrefs::MaxStringLength || !Unicode::IsValidUTF8(value))
-							return Error("{}.{}: the value is too long or not valid UTF-8", name, key);
-						entries[key] = Value::String(std::move(value));
+						{
+							parsed.Skipped.push_back(fmt::format("{}.{}: the value is too long or not valid UTF-8", name, key));
+							continue;
+						}
+						parsed.Entries[key] = Value::String(std::move(value));
 						break;
 					}
 					case ValueType::Float:
 					{
-						const double value = entry.second.as<double>();
-						if (!std::isfinite(value))
-							return Error("{}.{} is not a finite number", name, key);
-						entries[key] = Value::Float(value);
+						double value = 0.0;
+						if (!YAML::convert<double>::decode(entry.second, value) || !std::isfinite(value))
+						{
+							parsed.Skipped.push_back(fmt::format("{}.{}: not a finite number", name, key));
+							continue;
+						}
+						parsed.Entries[key] = Value::Float(value);
 						break;
 					}
 					default:
-						entries[key] = Value::Bool(entry.second.as<bool>());
+					{
+						bool value = false;
+						if (!YAML::convert<bool>::decode(entry.second, value))
+						{
+							parsed.Skipped.push_back(fmt::format("{}.{}: not true or false", name, key));
+							continue;
+						}
+						parsed.Entries[key] = Value::Bool(value);
 						break;
+					}
 				}
 			}
-			return {};
 		}
 
 	}
@@ -80,6 +127,8 @@ namespace Melaphyre {
 		m_Entries.clear();
 		m_Loaded = false;
 		m_Dirty = false;
+		m_Protected = false;
+		m_MoveAsCorrupt = false;
 	}
 
 	void ScriptPrefs::EnsureLoaded()
@@ -92,16 +141,27 @@ namespace Melaphyre {
 		Result<std::string> text = FileSystem::ReadText(m_File);
 		if (text.IsError())
 		{
-			MP_CORE_WARN("Prefs could not be read, starting empty: {}", text.GetError());
+			// Perhaps only for now (another program holds the file): keep it as it is.
+			m_Protected = true;
+			MP_CORE_WARN("Prefs could not be read, starting empty (the file is not overwritten this session): {}", text.GetError());
 			return;
 		}
-		Result<std::map<std::string, Value, std::less<>>> entries = Deserialize(*text);
-		if (entries.IsError())
+		if (ReadFileVersion(*text) > FileVersion)
 		{
-			MP_CORE_WARN("Prefs file '{}' is invalid, starting empty: {}", m_File, entries.GetError());
+			m_Protected = true;
+			MP_CORE_WARN("Prefs file '{}' was written by a newer engine; it is not used or overwritten", m_File);
 			return;
 		}
-		m_Entries = std::move(entries).GetValue();
+		Result<ParsedFile> parsed = Deserialize(*text);
+		if (parsed.IsError())
+		{
+			m_MoveAsCorrupt = true;
+			MP_CORE_WARN("Prefs file '{}' is invalid, starting empty (it is kept as .corrupt at the next save): {}", m_File, parsed.GetError());
+			return;
+		}
+		for (const std::string& skipped : parsed->Skipped)
+			MP_CORE_WARN("Prefs file '{}': skipping {}", m_File, skipped);
+		m_Entries = std::move(parsed->Entries);
 	}
 
 	std::optional<std::string> ScriptPrefs::GetString(std::string_view key)
@@ -199,6 +259,16 @@ namespace Melaphyre {
 		if (m_File.empty())
 			return Error("no Prefs file is bound");
 		EnsureLoaded();
+		if (m_Protected)
+			return Error("Prefs file '{}' could not be read or was written by a newer engine; it is left as it is (the values last for this session)", m_File);
+		if (m_MoveAsCorrupt)
+		{
+			std::error_code error;
+			std::filesystem::rename(m_File, std::filesystem::path(m_File).concat(".corrupt"), error);
+			if (error)
+				return Error("the invalid Prefs file '{}' could not be kept as .corrupt: {}", m_File, error.message());
+			m_MoveAsCorrupt = false;
+		}
 		if (Result<void> created = FileSystem::CreateDirectories(m_File.parent_path()); created.IsError())
 			return created;
 		if (Result<void> written = FileSystem::WriteTextAtomic(m_File, Serialize(m_Entries)); written.IsError())
@@ -234,24 +304,21 @@ namespace Melaphyre {
 		return std::string(out.c_str()) + "\n";
 	}
 
-	Result<std::map<std::string, Value, std::less<>>> ScriptPrefs::Deserialize(std::string_view yaml)
+	Result<ScriptPrefs::ParsedFile> ScriptPrefs::Deserialize(std::string_view yaml)
 	{
 		try
 		{
 			const YAML::Node root = YAML::Load(std::string(yaml));
 			if (!root.IsMap())
 				return Error("the file is not a map");
-			const YAML::Node version = root["FileVersion"];
-			if (!version || version.as<int>() < 1 || version.as<int>() > FileVersion)
+			int version = 0;
+			if (!root["FileVersion"] || !YAML::convert<int>::decode(root["FileVersion"], version) || version < 1 || version > FileVersion)
 				return Error("unsupported FileVersion (expected 1 to {})", FileVersion);
-			std::map<std::string, Value, std::less<>> entries;
-			if (Result<void> read = ReadSection(root, "Strings", ValueType::String, entries); read.IsError())
-				return Error(read.GetError());
-			if (Result<void> read = ReadSection(root, "Numbers", ValueType::Float, entries); read.IsError())
-				return Error(read.GetError());
-			if (Result<void> read = ReadSection(root, "Bools", ValueType::Bool, entries); read.IsError())
-				return Error(read.GetError());
-			return entries;
+			ParsedFile parsed;
+			ReadSection(root, "Strings", ValueType::String, parsed);
+			ReadSection(root, "Numbers", ValueType::Float, parsed);
+			ReadSection(root, "Bools", ValueType::Bool, parsed);
+			return parsed;
 		}
 		catch (const YAML::Exception& exception)
 		{

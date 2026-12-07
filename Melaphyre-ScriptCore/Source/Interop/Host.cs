@@ -10,7 +10,7 @@ namespace Melaphyre.Interop
 	/// </summary>
 	internal static unsafe class Host
 	{
-		public const uint InteropVersion = 2;
+		public const uint InteropVersion = 3;
 
 		private const int InitializeOk = 0;
 		private const int InitializeFailed = -1;
@@ -43,7 +43,8 @@ namespace Melaphyre.Interop
 					OnUpdate = &OnUpdate,
 					OnFixedUpdate = &OnFixedUpdate,
 					InvokeHandler = &InvokeHandler,
-					OnNetworkEvent = &OnNetworkEvent
+					OnNetworkEvent = &OnNetworkEvent,
+					OnEngineEvent = &OnEngineEvent
 				};
 				return InitializeOk;
 			}
@@ -136,6 +137,19 @@ namespace Melaphyre.Interop
 			catch (Exception exception)
 			{
 				Native.ReportInternalError("dispatching a network event", exception);
+			}
+		}
+
+		[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+		private static void OnEngineEvent(InteropString name, InteropString dataJson)
+		{
+			try
+			{
+				PluginLoader.DispatchEngineEvent(name.ToManaged(), dataJson.ToManaged());
+			}
+			catch (Exception exception)
+			{
+				Native.ReportInternalError("dispatching an engine event", exception);
 			}
 		}
 

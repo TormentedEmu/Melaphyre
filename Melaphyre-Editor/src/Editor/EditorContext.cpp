@@ -7,6 +7,7 @@
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
+#include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Core/Input.h"
@@ -278,6 +279,9 @@ namespace Melaphyre {
 			// Lua states created from now on (the next Play, edit-mode script previews) use the limits;
 			// running ones keep theirs.
 			ScriptEngine::ApplyProjectSettings(m_Project->GetSettings().Scripting);
+			// The mixer follows its settings at once; rebuilding it resets runtime volumes (a playing game's sliders).
+			if (m_Project->GetSettings().Audio != AudioMixer::GetSettings())
+				AudioMixer::Configure(m_Project->GetSettings().Audio);
 		}
 		m_StateVersion++;
 	}
@@ -499,6 +503,9 @@ namespace Melaphyre {
 		}
 		m_RuntimeScene.reset();
 		m_PlayState = PlayState::Edit;
+		// A game's mixer changes (volume sliders, fades, muffled buses) end with play, like its scene.
+		if (m_Project)
+			AudioMixer::Configure(m_Project->GetSettings().Audio);
 		m_PlayUndo.Clear();
 		m_PlayInput.Reset();
 		m_StopRequestedByScript = false;

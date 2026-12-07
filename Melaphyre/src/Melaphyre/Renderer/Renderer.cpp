@@ -11,6 +11,7 @@ namespace Melaphyre {
 		Scope<RendererContext> s_Context;
 		SceneLineProvider s_ScriptLines;
 		SceneLineProvider s_ColliderLines;
+		SceneLineProvider s_NavigationLines;
 
 	}
 
@@ -70,6 +71,16 @@ namespace Melaphyre {
 	const SceneLineProvider& Renderer::GetColliderLineProvider()
 	{
 		return s_ColliderLines;
+	}
+
+	void Renderer::SetNavigationLineProvider(SceneLineProvider provider)
+	{
+		s_NavigationLines = std::move(provider);
+	}
+
+	const SceneLineProvider& Renderer::GetNavigationLineProvider()
+	{
+		return s_NavigationLines;
 	}
 
 }

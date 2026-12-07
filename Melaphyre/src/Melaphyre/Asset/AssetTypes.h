@@ -56,11 +56,12 @@ namespace Melaphyre {
 		AnimationClip,
 		AnimatorController,
 		Sprite,
-		SurfaceShader
+		SurfaceShader,
+		NavMesh
 	};
 
 	// The highest AssetType value (for loops over every type).
-	inline constexpr AssetType LastAssetType = AssetType::SurfaceShader;
+	inline constexpr AssetType LastAssetType = AssetType::NavMesh;
 
 	// "Scene", "Prefab", ... ; "None" for AssetType::None and unknown values.
 	std::string_view AssetTypeToString(AssetType type);

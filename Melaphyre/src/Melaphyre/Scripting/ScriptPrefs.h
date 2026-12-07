@@ -9,13 +9,17 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Melaphyre {
 
 	// The persistent key/value store behind Lua's Prefs (Unity's PlayerPrefs): strings, numbers and
 	// booleans per project, in a YAML file in the user data directory, written atomically. Loaded
 	// lazily from the bound file; saved by Prefs.Save(), when Play stops and at engine shutdown.
-	// Keys and values come from scripts, so sizes are limited.
+	// Keys and values come from scripts, so sizes are limited. The file is the player's: invalid entries
+	// are skipped with a warning; a file that cannot be read, or that a newer engine wrote, is never
+	// overwritten (Save fails, values last for the session); an unparseable one is renamed to
+	// <file>.corrupt before the next save.
 	class ScriptPrefs
 	{
 	public:
@@ -42,9 +46,15 @@ namespace Melaphyre {
 		Result<void> Save();
 		bool IsDirty() const { return m_Dirty; }
 
-		// The file format, for tests and tools.
+		// The file format, for tests and tools. Deserialize skips invalid sections and entries (named in
+		// `Skipped`) and fails only for files that are not Prefs files at all.
+		struct ParsedFile
+		{
+			std::map<std::string, Value, std::less<>> Entries;
+			std::vector<std::string> Skipped;
+		};
 		static std::string Serialize(const std::map<std::string, Value, std::less<>>& entries);
-		static Result<std::map<std::string, Value, std::less<>>> Deserialize(std::string_view yaml);
+		static Result<ParsedFile> Deserialize(std::string_view yaml);
 	private:
 		void EnsureLoaded();
 		Result<void> Set(std::string_view key, Value value);
@@ -53,6 +63,8 @@ namespace Melaphyre {
 		std::map<std::string, Value, std::less<>> m_Entries; // sorted: stable files
 		bool m_Loaded = false;
 		bool m_Dirty = false;
+		bool m_Protected = false;     // the file could not be read or is newer: never overwrite it
+		bool m_MoveAsCorrupt = false; // the file could not be parsed: rename it before the first save
 	};
 
 }

@@ -146,6 +146,7 @@ namespace Melaphyre {
 			options.Grid = m_SceneOptions.Grid;
 			options.Icons = m_SceneOptions.Icons;
 			options.Colliders = m_SceneOptions.Colliders;
+			options.Navigation = m_SceneOptions.Navigation;
 			options.SelectionOutline = true;
 			options.Selection = m_Editor.GetSelection().Get().Entities;
 		}

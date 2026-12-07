@@ -121,4 +121,9 @@ namespace Melaphyre::Math {
 		return static_cast<float>(std::clamp(value, -max, max));
 	}
 
+	bool IsFiniteFloat(double value)
+	{
+		return std::isfinite(value) && std::abs(value) <= static_cast<double>(std::numeric_limits<float>::max());
+	}
+
 }

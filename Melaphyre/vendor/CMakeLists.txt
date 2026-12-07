@@ -57,6 +57,9 @@ mp_vendor_option(JPH_BUILD_SHARED_LIBS OFF)
 mp_vendor_option(DOUBLE_PRECISION OFF)
 mp_vendor_option(INTERPROCEDURAL_OPTIMIZATION OFF)
 mp_vendor_option(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF)
+# C++ RTTI on, like the engine: engine classes derive from Jolt classes whose key function is in Jolt
+# (JPH::GroupFilter for joints), and GCC and Clang then need Jolt's typeinfo for them at link time.
+mp_vendor_option(CPP_RTTI_ENABLED ON)
 mp_vendor_option(ENABLE_ALL_WARNINGS OFF)
 mp_vendor_option(ENABLE_INSTALL OFF)
 mp_vendor_option(ENABLE_OBJECT_STREAM OFF)
@@ -282,6 +285,10 @@ mp_configure_vendor_target(xxhash)
 # --- ufbx: FBX import --------------------------------------------------------------------------------
 # Its own directory: optimized in every configuration (see ufbx/CMakeLists.txt).
 add_subdirectory(ufbx)
+
+# --- Recast & Detour: navigation meshes, paths and crowds -------------------------------------------
+# Its own directory: optimized in every configuration (see recastnavigation/CMakeLists.txt).
+add_subdirectory(recastnavigation)
 
 # --- zstd: package archive compression ------------------------------------------------------------
 # Its own directory: optimized in every configuration (see zstd/CMakeLists.txt).

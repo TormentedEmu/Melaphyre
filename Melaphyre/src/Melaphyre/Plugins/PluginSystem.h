@@ -9,6 +9,7 @@
 namespace Melaphyre {
 
 	class PluginNetworkBridge;
+	class PluginPhysicsBridge;
 
 	// Forwards a playing scene's lifecycle to the loaded C# plugins (OnSceneStart, OnFixedUpdate,
 	// OnUpdate, OnSceneStop), with the scene as the plugins' context scene during each callback. Created
@@ -35,6 +36,7 @@ namespace Melaphyre {
 	private:
 		Scene& m_Scene;
 		Scope<PluginNetworkBridge> m_NetworkBridge; // network events -> plugins while running
+		Scope<PluginPhysicsBridge> m_PhysicsBridge; // joint breaks -> plugins while running
 		bool m_Started = false;
 	};
 

@@ -53,6 +53,7 @@ namespace Melaphyre {
 				case AssetType::AnimatorController: return Icons::AnimatorController;
 				case AssetType::Sprite: return Icons::Sprite;
 				case AssetType::SurfaceShader: return Icons::SurfaceShader;
+				case AssetType::NavMesh: return Icons::Navigation;
 				case AssetType::None: return Icons::File;
 			}
 			return Icons::File;

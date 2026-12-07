@@ -370,6 +370,10 @@ changes.
 - **Jolt SIMD types as struct members** (`JPH::Vec3`, `Quat`, `MassProperties`, `ShapeCastResult`)
   trigger MSVC C4324 (alignment padding) → `/WX` error: store glm values or scalar fields and
   convert at the call (`Physics/Jolt/JoltUtils.h`). Locals are fine.
+- **Deriving from Jolt classes links only with RTTI on Linux and macOS**: a subclass of a Jolt class
+  whose first virtual function is defined in Jolt (`JPH::GroupFilter`) needs Jolt's typeinfo; Jolt is
+  therefore built with `CPP_RTTI_ENABLED` (`Melaphyre/vendor/CMakeLists.txt`). MSVC links without it, so
+  a Windows build alone does not catch the "undefined reference to typeinfo" error.
 - **Jolt asserts on huge finite vectors**: it squares lengths (velocity clamping), so a velocity
   of 1e30 overflows to infinity and asserts. Physics APIs reject vectors longer than 1e12.
 - **Jolt asserts on kinematic mass**: `MotionProperties::GetInverseMass()` asserts the body is

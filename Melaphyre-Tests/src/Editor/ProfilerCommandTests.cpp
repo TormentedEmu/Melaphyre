@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -66,6 +67,9 @@ TEST_SUITE("Profiler")
 		CHECK(state["recording"] == false);
 		CHECK(state["capture"]["state"] == "none");
 		CHECK(state["gpu"]["supported"].is_boolean());
+		// Without GPU timings the state says why (the unit-test editor has no device).
+		if (!state["gpu"]["supported"].get<bool>())
+			CHECK_FALSE(state["gpu"]["reason"].get<std::string>().empty());
 
 		state = fixture.Call("profiler.start", Json{ { "editor", true }, { "history", 50 } });
 		CHECK(state["recording"] == true);
@@ -114,6 +118,20 @@ TEST_SUITE("Profiler")
 		fixture.Fail("profiler.load", Json{ { "path", "../Outside.mprof" } }, ErrorCode::PathOutsideProject);
 		fixture.Fail("profiler.select", Json::object(), ErrorCode::InvalidParams);
 		fixture.Fail("profiler.select", Json{ { "frame", 12345 } }, ErrorCode::NotFound);
+		// A refused command changes nothing: neither the source and tab a failing select names, nor the
+		// selection and capture file a refused capture would reset.
+		ProfilerSession& session = fixture.GetEditor().GetProfilerSession();
+		session.SelectFrame(7);
+		session.SetCaptureFile("Captures/Kept.mprof");
+		fixture.Fail("profiler.select", Json{ { "source", "capture" }, { "tab", "gpu" }, { "frame", 12345 } }, ErrorCode::NotFound);
+		CHECK(session.GetSource() == ProfilerSource::History);
+		CHECK(session.GetTab() == ProfilerTab::Hierarchy);
+		CHECK(session.GetSelectedFrame() == std::optional<uint64_t>(7));
+		fixture.Fail("profiler.capture", Json{ { "frames", 10 } }, ErrorCode::WrongPlayMode);
+		CHECK(session.GetSelectedFrame() == std::optional<uint64_t>(7));
+		CHECK(session.GetCaptureFile() == std::filesystem::path("Captures/Kept.mprof"));
+		session.SelectFrame(std::nullopt);
+		session.SetCaptureFile({});
 
 		// A file that is not a capture.
 		fixture.WriteAsset("Assets/NotACapture.json", R"({"Format": "Something Else"})");

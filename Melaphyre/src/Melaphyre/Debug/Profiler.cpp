@@ -32,8 +32,8 @@ namespace Melaphyre {
 		class ThreadRecorder
 		{
 		public:
-			ThreadRecorder(uint32_t thread, uint32_t capacity, std::thread::id threadId)
-				: m_Thread(thread), m_ThreadId(threadId), m_Records(capacity), m_Mask(capacity - 1)
+			ThreadRecorder(uint32_t thread, uint32_t capacity)
+				: m_Thread(thread), m_Records(capacity), m_Mask(capacity - 1)
 			{
 				MP_CORE_ASSERT((capacity & (capacity - 1)) == 0, "Profiler buffers hold a power of two of records");
 			}
@@ -86,12 +86,10 @@ namespace Melaphyre {
 			bool IsEmpty() const { return m_Read.load(std::memory_order_relaxed) == m_Write.load(std::memory_order_acquire); }
 			uint64_t GetDropped() const { return m_Dropped.load(std::memory_order_relaxed); }
 			uint32_t GetThread() const { return m_Thread; }
-			std::thread::id GetThreadId() const { return m_ThreadId; }
 			void Retire() { m_Retired.store(true, std::memory_order_release); }
 			bool IsRetired() const { return m_Retired.load(std::memory_order_acquire); }
 		private:
 			uint32_t m_Thread;
-			std::thread::id m_ThreadId;
 			std::vector<Record> m_Records;
 			uint64_t m_Mask;
 			std::atomic<uint64_t> m_Write = 0;
@@ -111,6 +109,8 @@ namespace Melaphyre {
 		};
 
 		thread_local ThreadRecorder* t_Recorder = nullptr;
+		// The name SetThreadName gave a thread that has not recorded yet.
+		thread_local std::string t_PendingThreadName;
 		// Set when the thread's holder is destroyed: scopes in later thread_local destructors record nothing
 		// (the retired recorder may already be freed).
 		thread_local bool t_ThreadExited = false;
@@ -217,6 +217,10 @@ namespace Melaphyre {
 			std::vector<OpenWorkerSample> Open;
 			uint32_t StrayDepth = 0; // begins whose frame was not recorded (main thread)
 			uint64_t DroppedSeen = 0;
+			// The latest time given to the thread's samples: times never go back within a thread (a clock
+			// read before a record was written can be older than the last drain), so samples always nest.
+			// Worker threads: also where the part published last ended, so a continued part starts there.
+			int64_t Cursor = std::numeric_limits<int64_t>::min();
 		};
 
 		struct ApiFrame
@@ -295,11 +299,12 @@ namespace Melaphyre {
 			std::unordered_map<std::string, ProfileScopeId> ScopeIds;
 			std::vector<Ref<ThreadRecorder>> Recorders;
 			std::vector<std::string> ThreadNames;
-			std::unordered_map<std::thread::id, std::string> PendingThreadNames;
 			std::thread::id MainThread;
 			std::vector<ProfileCounterInfo> CounterInfos;
 			std::unordered_map<std::string, ProfileCounterId> CounterIds;
-			ProfileGpuInfo Gpu;
+			ProfileGpuInfo Gpu = { false, {}, "no GPU device" };
+			// Lanes of frames that left the history, their sample vectors kept for the next frames.
+			std::vector<ProfileLane> SpareLanes;
 			std::atomic<Profiler::Clock> Clock = nullptr;
 
 			// Main thread.
@@ -352,17 +357,11 @@ namespace Melaphyre {
 			const std::thread::id id = std::this_thread::get_id();
 			const bool main = id == state.MainThread;
 			const uint32_t thread = static_cast<uint32_t>(state.ThreadNames.size());
-			Ref<ThreadRecorder> recorder = CreateRef<ThreadRecorder>(thread, main ? Profiler::MainThreadBufferRecords : Profiler::WorkerThreadBufferRecords, id);
-			std::string name;
-			if (const auto pending = state.PendingThreadNames.find(id); pending != state.PendingThreadNames.end())
-			{
-				name = std::move(pending->second);
-				state.PendingThreadNames.erase(pending);
-			}
-			else
-			{
-				name = main ? "Main Thread" : fmt::format("Thread {}", thread);
-			}
+			Ref<ThreadRecorder> recorder = CreateRef<ThreadRecorder>(thread, main ? Profiler::MainThreadBufferRecords : Profiler::WorkerThreadBufferRecords);
+			// A name the thread gave itself before it recorded (it dies with the thread, so a later thread with
+			// the same id never inherits it).
+			std::string name = !t_PendingThreadName.empty() ? std::move(t_PendingThreadName) : (main ? std::string("Main Thread") : fmt::format("Thread {}", thread));
+			t_PendingThreadName.clear();
 			state.ThreadNames.push_back(std::move(name));
 			state.Recorders.push_back(recorder);
 			t_RecorderHolder.Recorder = recorder;
@@ -395,16 +394,41 @@ namespace Melaphyre {
 			}
 		}
 
-		ProfileLane& LaneFor(ProfileFrame& frame, uint32_t thread)
+		// A frame's lane of `thread`; a new lane takes a spare's sample vector (no allocation once the
+		// history is full: the frames leaving it hand their lanes on).
+		ProfileLane& LaneFor(std::vector<ProfileLane>& spares, ProfileFrame& frame, uint32_t thread)
 		{
 			for (ProfileLane& lane : frame.Lanes)
 			{
 				if (lane.Thread == thread)
 					return lane;
 			}
-			ProfileLane& lane = frame.Lanes.emplace_back();
+			if (spares.empty())
+			{
+				ProfileLane& lane = frame.Lanes.emplace_back();
+				lane.Thread = thread;
+				return lane;
+			}
+			ProfileLane& lane = frame.Lanes.emplace_back(std::move(spares.back()));
+			spares.pop_back();
 			lane.Thread = thread;
+			lane.Samples.clear();
 			return lane;
+		}
+
+		// Empties a frame, keeping its lanes' sample vectors as spares.
+		void RecycleFrame(ProfilerState& state, ProfileFrame& frame)
+		{
+			// Enough for every thread of a few frames; more are let go.
+			constexpr size_t MaxSpareLanes = 256;
+			for (ProfileLane& lane : frame.Lanes)
+			{
+				if (state.SpareLanes.size() >= MaxSpareLanes)
+					break;
+				lane.Samples.clear();
+				state.SpareLanes.push_back(std::move(lane));
+			}
+			frame.Clear();
 		}
 
 		FrameBuilder& PushBuilder(ProfilerState& state)
@@ -412,7 +436,7 @@ namespace Melaphyre {
 			if (state.BuilderDepth == state.Builders.size())
 				state.Builders.emplace_back();
 			FrameBuilder& builder = state.Builders[state.BuilderDepth++];
-			builder.Frame.Clear();
+			RecycleFrame(state, builder.Frame);
 			builder.OpenBase = state.MainOpen.size();
 			return builder;
 		}
@@ -423,7 +447,10 @@ namespace Melaphyre {
 		{
 			std::optional<size_t> closed;
 			const uint32_t thread = main.Recorder->GetThread();
-			main.Recorder->Drain([&](const Record& record) {
+			main.Recorder->Drain([&](const Record& source) {
+				Record record = source;
+				record.Ticks = std::max(record.Ticks, main.Cursor);
+				main.Cursor = record.Ticks;
 				if (record.Kind == RecordKind::Begin)
 				{
 					if (record.Scope == FrameScopeId)
@@ -433,7 +460,7 @@ namespace Melaphyre {
 						main.StrayDepth = 0;
 						builder.Frame.Index = record.Context;
 						builder.Frame.Begin = record.Ticks;
-						ProfileLane& lane = LaneFor(builder.Frame, thread);
+						ProfileLane& lane = LaneFor(state.SpareLanes, builder.Frame, thread);
 						lane.Samples.push_back(ProfileSample{ record.Ticks, record.Ticks, 0, FrameScopeId, 0, ProfileSampleFlags::None });
 						state.MainOpen.push_back(OpenSample{ state.BuilderDepth - 1, 0 });
 						return;
@@ -446,7 +473,7 @@ namespace Melaphyre {
 					}
 					const size_t builderIndex = state.BuilderDepth - 1;
 					FrameBuilder& builder = state.Builders[builderIndex];
-					ProfileLane& lane = LaneFor(builder.Frame, thread);
+					ProfileLane& lane = LaneFor(state.SpareLanes, builder.Frame, thread);
 					const size_t depth = state.MainOpen.size() - builder.OpenBase;
 					lane.Samples.push_back(ProfileSample{ record.Ticks, record.Ticks, record.Context, record.Scope, static_cast<uint16_t>(depth), ProfileSampleFlags::None });
 					state.MainOpen.push_back(OpenSample{ builderIndex, lane.Samples.size() - 1 });
@@ -463,7 +490,7 @@ namespace Melaphyre {
 				const OpenSample open = state.MainOpen.back();
 				state.MainOpen.pop_back();
 				FrameBuilder& builder = state.Builders[open.Builder];
-				ProfileLane& lane = LaneFor(builder.Frame, thread);
+				ProfileLane& lane = LaneFor(state.SpareLanes, builder.Frame, thread);
 				if (open.Index < lane.Samples.size())
 					lane.Samples[open.Index].End = record.Ticks;
 				if (record.Scope == FrameScopeId && open.Index == 0)
@@ -477,30 +504,35 @@ namespace Melaphyre {
 			return closed;
 		}
 
-		// Moves a worker thread's records into `frame`'s lane of that thread.
-		void ProcessWorkerRecords(CollectedThread& worker, ProfileFrame& frame, int64_t previousPublish, int64_t now)
+		// Moves a worker thread's records into `frame`'s lane of that thread. Its part of the thread's time
+		// starts where the part published last ended (scopes still open there continue from it, so parts
+		// never overlap, nested frames included) and ends at `frameEnd` or the thread's latest record.
+		void ProcessWorkerRecords(std::vector<ProfileLane>& spares, CollectedThread& worker, ProfileFrame& frame, int64_t frameEnd)
 		{
 			const uint32_t thread = worker.Recorder->GetThread();
 			ProfileLane* lane = nullptr;
 			auto getLane = [&]() -> ProfileLane& {
 				if (!lane)
-					lane = &LaneFor(frame, thread);
+					lane = &LaneFor(spares, frame, thread);
 				return *lane;
 			};
-			// Scopes open at the last publish continue at the start of this frame's part.
 			for (size_t depth = 0; depth < worker.Open.size(); depth++)
 			{
 				CollectedThread::OpenWorkerSample& open = worker.Open[depth];
 				ProfileLane& target = getLane();
-				target.Samples.push_back(ProfileSample{ previousPublish, now, open.Context, open.Scope, static_cast<uint16_t>(depth), ProfileSampleFlags::Continued });
+				target.Samples.push_back(ProfileSample{ worker.Cursor, worker.Cursor, open.Context, open.Scope, static_cast<uint16_t>(depth), ProfileSampleFlags::Continued });
 				open.Index = target.Samples.size() - 1;
 			}
 			worker.Recorder->Drain([&](const Record& record) {
+				// Times never go back within the thread: every end is at or after its begin, and children stay
+				// inside their parents.
+				const int64_t ticks = std::max(record.Ticks, worker.Cursor);
+				worker.Cursor = ticks;
 				if (record.Kind == RecordKind::Begin)
 				{
 					ProfileLane& target = getLane();
-					target.Samples.push_back(ProfileSample{ record.Ticks, record.Ticks, record.Context, record.Scope, static_cast<uint16_t>(worker.Open.size()), ProfileSampleFlags::None });
-					worker.Open.push_back(CollectedThread::OpenWorkerSample{ record.Scope, record.Context, record.Ticks, target.Samples.size() - 1 });
+					target.Samples.push_back(ProfileSample{ ticks, ticks, record.Context, record.Scope, static_cast<uint16_t>(worker.Open.size()), ProfileSampleFlags::None });
+					worker.Open.push_back(CollectedThread::OpenWorkerSample{ record.Scope, record.Context, ticks, target.Samples.size() - 1 });
 					return;
 				}
 				if (worker.Open.empty())
@@ -509,20 +541,17 @@ namespace Melaphyre {
 				worker.Open.pop_back();
 				ProfileLane& target = getLane();
 				if (open.Index < target.Samples.size())
-				{
-					// A scope continued from the last publish may have ended before this frame began (while
-					// the main thread was between frames): it then ends where its part of this frame begins.
-					ProfileSample& sample = target.Samples[open.Index];
-					sample.End = std::max(record.Ticks, sample.Begin);
-				}
+					target.Samples[open.Index].End = ticks;
 			});
-			// Still open: this frame's part ends now.
-			if (lane)
+			// Still open: this frame's part ends at the frame's end, or later when the thread recorded after it
+			// (between the frame's end and this drain).
+			if (lane && !worker.Open.empty())
 			{
+				worker.Cursor = std::max(worker.Cursor, frameEnd);
 				for (const CollectedThread::OpenWorkerSample& open : worker.Open)
 				{
 					ProfileSample& sample = lane->Samples[open.Index];
-					sample.End = now;
+					sample.End = worker.Cursor;
 					sample.Flags |= ProfileSampleFlags::Open;
 				}
 			}
@@ -700,7 +729,7 @@ namespace Melaphyre {
 				state.CaptureStatus.FramesRecorded++;
 			}
 			std::swap(ring.Frames[slot], frame);
-			frame.Clear();
+			RecycleFrame(state, frame);
 		}
 
 		ProfileFrame* FindPublishedFrame(ProfilerState& state, uint64_t frameIndex)
@@ -727,6 +756,7 @@ namespace Melaphyre {
 			{
 				collected.Open.clear();
 				collected.StrayDepth = 0;
+				collected.Cursor = std::numeric_limits<int64_t>::min();
 				collected.DroppedSeen = collected.Recorder->GetDropped();
 			}
 			state.MainOpen.clear();
@@ -1023,7 +1053,7 @@ namespace Melaphyre {
 			state.ThreadNames[recorder->GetThread()] = std::string(name);
 			return;
 		}
-		state.PendingThreadNames[std::this_thread::get_id()] = std::string(name);
+		t_PendingThreadName = std::string(name);
 	}
 
 	// --- Frames ------------------------------------------------------------------------------------------
@@ -1082,7 +1112,6 @@ namespace Melaphyre {
 			{
 				FrameBuilder& built = state.Builders[*builder];
 				ProfileFrame& published = built.Frame;
-				const int64_t now = published.End;
 				uint64_t dropped = 0;
 				for (CollectedThread& collected : state.Collected)
 				{
@@ -1090,7 +1119,7 @@ namespace Melaphyre {
 					dropped += total - collected.DroppedSeen;
 					collected.DroppedSeen = total;
 					if (&collected != main)
-						ProcessWorkerRecords(collected, published, published.Begin, now);
+						ProcessWorkerRecords(state.SpareLanes, collected, published, published.End);
 				}
 				published.DroppedScopes = static_cast<uint32_t>(std::min<uint64_t>(dropped, UINT32_MAX));
 				if (dropped > 0)
@@ -1486,6 +1515,8 @@ namespace Melaphyre {
 	{
 		ProfilerState& state = State();
 		uint32_t closed = 0;
+		// Never below the current callback's samples: those of the code that called it stay open.
+		depth = std::max(depth, state.UserFloor);
 		while (state.UserSamples.size() > depth)
 		{
 			const UserSample sample = state.UserSamples.back();

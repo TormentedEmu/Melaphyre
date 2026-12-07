@@ -191,7 +191,8 @@ namespace Melaphyre {
 		const ProfileLane* GetMainLane() const { return Lanes.empty() ? nullptr : &Lanes.front(); }
 		// The sum of the GPU's top-level passes (nanoseconds), when the GPU state is Complete.
 		std::optional<int64_t> GetGpuTime() const;
-		// Empties the frame and keeps the vectors' capacity.
+		// Empties the frame: the lanes go (with their samples); the GPU passes' and counters' vectors keep
+		// their capacity. The profiler recycles lanes itself.
 		void Clear();
 	};
 

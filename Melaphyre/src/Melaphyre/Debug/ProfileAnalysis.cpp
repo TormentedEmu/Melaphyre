@@ -13,19 +13,36 @@ namespace Melaphyre {
 			return info ? info->Category : ProfileCategory::Other;
 		}
 
-		double Percentile(const std::vector<double>& sorted, double percent)
+		// A value per analysed frame, kept only for the frames that have one (the others are 0): memory follows
+		// the samples, not scopes or entities times frames (a game spawning scripted projectiles over a long
+		// capture has tens of thousands of entities, each alive for a few frames).
+		struct SparseSeries
 		{
-			// Nearest rank: the smallest value with at least `percent` of the values at or below it.
-			const double rank = std::ceil(percent / 100.0 * static_cast<double>(sorted.size()));
-			const size_t index = rank < 1.0 ? 0 : std::min(sorted.size() - 1, static_cast<size_t>(rank) - 1);
-			return sorted[index];
-		}
+			std::vector<std::pair<size_t, double>> Values; // (frame position, value), positions increasing
+
+			void Add(size_t position, double value)
+			{
+				if (!Values.empty() && Values.back().first == position)
+					Values.back().second += value;
+				else
+					Values.emplace_back(position, value);
+			}
+
+			ProfileValueStats Stats(size_t frames) const
+			{
+				std::vector<double> values;
+				values.reserve(Values.size());
+				for (const auto& entry : Values)
+					values.push_back(entry.second);
+				return ComputeValueStats(std::move(values), frames - std::min(frames, Values.size()));
+			}
+		};
 
 		// Per-frame values of a scope while summarizing.
 		struct ScopeAccumulator
 		{
-			std::vector<double> Total; // milliseconds per analysed frame (0 where it did not run)
-			std::vector<double> Self;
+			SparseSeries Total; // milliseconds per analysed frame
+			SparseSeries Self;
 			uint64_t Calls = 0;
 			uint32_t FramesRun = 0;
 			uint64_t LastFrame = UINT64_MAX; // position of the last frame that ran it
@@ -33,28 +50,16 @@ namespace Melaphyre {
 
 		struct GpuAccumulator
 		{
-			std::vector<double> Time;
+			SparseSeries Time;
 			uint64_t Calls = 0;
 		};
-
-		// Adds `value` to the entry of frame `position` (the vector has one slot per analysed frame).
-		void AddAt(std::vector<double>& values, size_t frames, size_t position, double value)
-		{
-			if (values.size() != frames)
-				values.assign(frames, 0.0);
-			values[position] += value;
-		}
 
 		ProfileScopeStats MakeScopeStats(ProfileScopeId scope, const ScopeAccumulator& accumulator, size_t frames)
 		{
 			ProfileScopeStats stats;
 			stats.Scope = scope;
-			std::vector<double> total = accumulator.Total;
-			std::vector<double> self = accumulator.Self;
-			total.resize(frames, 0.0);
-			self.resize(frames, 0.0);
-			stats.Total = ComputeValueStats(std::move(total));
-			stats.Self = ComputeValueStats(std::move(self));
+			stats.Total = accumulator.Total.Stats(frames);
+			stats.Self = accumulator.Self.Stats(frames);
 			stats.Calls = accumulator.Calls;
 			stats.FramesRun = accumulator.FramesRun;
 			return stats;
@@ -102,7 +107,8 @@ namespace Melaphyre {
 			else
 				verdict.Bound = ProfileBound::Balanced;
 			const double longer = std::max(busy, gpuTime);
-			verdict.Limited = frame > 0.0 && frame - longer > 0.25 * frame;
+			// Frames a quarter longer than the slower side needs: something else holds them back.
+			verdict.Limited = frame > 0.0 && frame > 1.25 * longer;
 
 			switch (verdict.Bound)
 			{
@@ -270,22 +276,37 @@ namespace Melaphyre {
 		return wait;
 	}
 
-	ProfileValueStats ComputeValueStats(std::vector<double> values)
+	ProfileValueStats ComputeValueStats(std::vector<double> values, size_t zeros)
 	{
 		ProfileValueStats stats;
-		if (values.empty())
+		const size_t total = values.size() + zeros;
+		if (total == 0)
 			return stats;
 		std::sort(values.begin(), values.end());
-		stats.Count = static_cast<uint32_t>(values.size());
+		stats.Count = static_cast<uint32_t>(std::min<size_t>(total, UINT32_MAX));
 		double sum = 0.0;
 		for (double value : values)
 			sum += value;
-		stats.Average = sum / static_cast<double>(values.size());
-		stats.Min = values.front();
-		stats.Max = values.back();
-		stats.P50 = Percentile(values, 50.0);
-		stats.P95 = Percentile(values, 95.0);
-		stats.P99 = Percentile(values, 99.0);
+		stats.Average = sum / static_cast<double>(total);
+		// The i-th of the values with the zeros in their sorted place (after the negative values).
+		const size_t negatives = static_cast<size_t>(std::lower_bound(values.begin(), values.end(), 0.0) - values.begin());
+		auto at = [&](size_t index) {
+			if (index < negatives)
+				return values[index];
+			if (index < negatives + zeros)
+				return 0.0;
+			return values[index - zeros];
+		};
+		// Nearest rank: the smallest value with at least `percent` of the values at or below it.
+		auto percentile = [&](double percent) {
+			const double rank = std::ceil(percent / 100.0 * static_cast<double>(total));
+			return at(rank < 1.0 ? 0 : std::min(total - 1, static_cast<size_t>(rank) - 1));
+		};
+		stats.Min = at(0);
+		stats.Max = at(total - 1);
+		stats.P50 = percentile(50.0);
+		stats.P95 = percentile(95.0);
+		stats.P99 = percentile(99.0);
 		return stats;
 	}
 
@@ -348,8 +369,8 @@ namespace Melaphyre {
 					}
 					ScopeAccumulator& accumulator = scopes[sample.Scope];
 					if (openCounts[sample.Scope] == 0)
-						AddAt(accumulator.Total, count, position, ProfileToMilliseconds(sample.GetDuration()));
-					AddAt(accumulator.Self, count, position, ProfileToMilliseconds(std::max<int64_t>(self[index], 0)));
+						accumulator.Total.Add(position, ProfileToMilliseconds(sample.GetDuration()));
+					accumulator.Self.Add(position, ProfileToMilliseconds(std::max<int64_t>(self[index], 0)));
 					accumulator.Calls++;
 					if (accumulator.LastFrame != position)
 					{
@@ -375,8 +396,7 @@ namespace Melaphyre {
 					if (inserted)
 						passes.emplace_back(path, GpuAccumulator());
 					GpuAccumulator& pass = passes[found->second].second;
-					pass.Time.resize(summary.GpuFrames, 0.0);
-					pass.Time.back() += ProfileToMilliseconds(tree.Nodes[node].Total);
+					pass.Time.Add(summary.GpuFrames - 1, ProfileToMilliseconds(tree.Nodes[node].Total));
 					pass.Calls += tree.Nodes[node].Calls;
 				}
 			}
@@ -424,11 +444,8 @@ namespace Melaphyre {
 		std::sort(summary.SlowestByTotal.begin(), summary.SlowestByTotal.end(), byTotal);
 		summary.SlowestByTotal.resize(top);
 
-		for (auto& [path, pass] : passes)
-		{
-			pass.Time.resize(summary.GpuFrames, 0.0);
-			summary.GpuPasses.push_back(ProfileGpuPassStats{ path, ComputeValueStats(pass.Time), pass.Calls });
-		}
+		for (const auto& [path, pass] : passes)
+			summary.GpuPasses.push_back(ProfileGpuPassStats{ path, pass.Time.Stats(summary.GpuFrames), pass.Calls });
 
 		for (size_t counter = 0; counter < counterInfos.size(); counter++)
 		{
@@ -457,7 +474,7 @@ namespace Melaphyre {
 
 		struct Accumulator
 		{
-			std::vector<double> Total;
+			SparseSeries Total;
 			double Self = 0.0;
 			uint64_t Calls = 0;
 			std::map<std::string, std::pair<double, uint64_t>> Callbacks;
@@ -495,7 +512,7 @@ namespace Melaphyre {
 					for (Accumulator* accumulator : { &instance, &script })
 					{
 						if (!nestedInSame)
-							AddAt(accumulator->Total, count, position, duration);
+							accumulator->Total.Add(position, duration);
 						accumulator->Self += selfTime;
 						accumulator->Calls++;
 						std::pair<double, uint64_t>& perCallback = accumulator->Callbacks[callback];
@@ -515,8 +532,7 @@ namespace Melaphyre {
 			stats.Entity = entity;
 			if (entity != 0)
 				stats.EntityName = frames.GetContextName(entity);
-			accumulator.Total.resize(count, 0.0);
-			stats.Total = ComputeValueStats(accumulator.Total);
+			stats.Total = accumulator.Total.Stats(count);
 			stats.SelfAverage = accumulator.Self / static_cast<double>(count);
 			stats.Calls = accumulator.Calls;
 			stats.Entities = static_cast<uint32_t>(accumulator.Entities.size());

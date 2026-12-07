@@ -589,6 +589,153 @@ TEST_SUITE("Profiler")
 		CHECK(ProfileCaptureFile::FromJson(ProfileCaptureFile::ToJson(Profiler::SnapshotHistory())));
 	}
 
+	TEST_CASE("Profiler: a worker scope begun after the frame ended but before the drain never ends before it begins")
+	{
+		ProfilerTestFixture fixture;
+		const ProfileScopeId import = Profiler::RegisterScope("Test Late Import", ProfileCategory::Assets);
+		Profiler::SetEnabled(true);
+		Signal begun;
+		Signal mayEnd;
+		Profiler::BeginFrame();
+		fixture.Advance(4);
+		// The worker's clock reading is later than the frame's end (it began between EndFrame's end record
+		// and the drain of the worker threads).
+		std::thread worker([&] {
+			fixture.Advance(10);
+			{
+				ProfileScope scope(import);
+				begun.Raise();
+				mayEnd.Wait();
+			}
+		});
+		begun.Wait();
+		fixture.Advance(-10);
+		Profiler::EndFrame();
+		mayEnd.Raise();
+		worker.join();
+		{
+			ProfileFrameScope next;
+			fixture.Advance(1);
+		}
+
+		const ProfileFrameSet& history = Profiler::GetHistory();
+		REQUIRE(history.GetFrameCount() == 2);
+		for (size_t frame = 0; frame < history.GetFrameCount(); frame++)
+		{
+			for (const ProfileLane& lane : history.GetFrame(frame).Lanes)
+			{
+				for (const ProfileSample& sample : lane.Samples)
+					CHECK(sample.End >= sample.Begin);
+			}
+		}
+		// What the engine records, it writes and reads back.
+		const ProfileCapture snapshot = Profiler::SnapshotHistory();
+		CHECK(ProfileCaptureFile::Validate(snapshot));
+		CHECK(ProfileCaptureFile::FromJson(ProfileCaptureFile::ToJson(snapshot)));
+		CHECK(ProfileCaptureFile::Encode(snapshot));
+	}
+
+	TEST_CASE("Profiler: an outer frame continues a worker scope where the nested frame's part ended")
+	{
+		ProfilerTestFixture fixture;
+		const ProfileScopeId import = Profiler::RegisterScope("Test Nested Import", ProfileCategory::Assets);
+		Profiler::SetEnabled(true);
+		Signal begun;
+		Signal mayEnd;
+		Profiler::BeginFrame();
+		fixture.Advance(1);
+		std::thread worker([&] {
+			{
+				ProfileScope scope(import);
+				begun.Raise();
+				mayEnd.Wait();
+			}
+		});
+		begun.Wait();
+		fixture.Advance(2);
+		{
+			// A frame inside the outer one (a stepped capture's frame) publishes the worker's first part.
+			ProfileFrameScope nested;
+			fixture.Advance(3);
+		}
+		fixture.Advance(4);
+		mayEnd.Raise();
+		worker.join();
+		Profiler::EndFrame();
+
+		const ProfileFrameSet& history = Profiler::GetHistory();
+		REQUIRE(history.GetFrameCount() == 2);
+		const ProfileFrame& inner = history.GetFrame(0);
+		const ProfileFrame& outer = history.GetFrame(1);
+		REQUIRE((inner.Flags & ProfileFrameFlags::Nested) != 0);
+		REQUIRE(inner.Lanes.size() == 2);
+		REQUIRE(outer.Lanes.size() == 2);
+		const ProfileSample& first = inner.Lanes[1].Samples.at(0);
+		const ProfileSample& rest = outer.Lanes[1].Samples.at(0);
+		CHECK((rest.Flags & ProfileSampleFlags::Continued) != 0);
+		// The parts follow each other: the outer frame's part starts where the nested frame's ended.
+		CHECK(rest.Begin == first.End);
+		CHECK(rest.Begin > outer.Begin);
+	}
+
+	TEST_CASE("Profiler: a name a thread gave itself before recording dies with the thread")
+	{
+		ProfilerTestFixture fixture;
+		const ProfileScopeId scope = Profiler::RegisterScope("Test Unnamed Work", ProfileCategory::Other);
+		// Named while the profiler is off, exits without recording.
+		std::thread named([] { Profiler::SetThreadName("Test Named Then Gone"); });
+		named.join();
+		Profiler::SetEnabled(true);
+		Profiler::BeginFrame();
+		std::thread unnamed([scope] { ProfileScope work(scope); });
+		unnamed.join();
+		Profiler::EndFrame();
+		const ProfileFrameSet& history = Profiler::GetHistory();
+		REQUIRE(history.GetFrameCount() == 1);
+		REQUIRE(history.GetFrame(0).Lanes.size() == 2);
+		CHECK(history.GetThreadName(history.GetFrame(0).Lanes[1].Thread) != "Test Named Then Gone");
+		// A thread that names itself and then records gets its name.
+		Profiler::BeginFrame();
+		std::thread worker([scope] {
+			Profiler::SetThreadName("Test Named Worker");
+			ProfileScope work(scope);
+		});
+		worker.join();
+		Profiler::EndFrame();
+		REQUIRE(history.GetFrame(1).Lanes.size() == 2);
+		CHECK(history.GetThreadName(history.GetFrame(1).Lanes[1].Thread) == "Test Named Worker");
+	}
+
+	TEST_CASE("Profiler: frames leaving the history hand their lanes' sample storage to new frames")
+	{
+		ProfilerTestFixture fixture;
+		const ProfileScopeId scope = Profiler::RegisterScope("Test Many Scopes", ProfileCategory::Other);
+		Profiler::SetHistorySize(2);
+		Profiler::SetEnabled(true);
+		{
+			ProfileFrameScope big;
+			for (int index = 0; index < 100; index++)
+				ProfileScope many(scope);
+		}
+		for (int frame = 0; frame < 3; frame++)
+		{
+			ProfileFrameScope small;
+			ProfileScope one(scope);
+		}
+		// The big frame left the history two frames ago; its lane's vector holds the newest frame's samples.
+		const ProfileFrame& newest = Profiler::GetHistory().GetFrame(1);
+		REQUIRE(newest.Lanes.size() == 1);
+		CHECK(newest.Lanes[0].Samples.size() == 2);
+		CHECK(newest.Lanes[0].Samples.capacity() >= 101);
+	}
+
+	TEST_CASE("Profiler: without timestamps or a device, the GPU info says why")
+	{
+		ProfilerTestFixture fixture;
+		const ProfileGpuInfo gpu = Profiler::GetGpuInfo();
+		CHECK((gpu.Supported || !gpu.Reason.empty()));
+	}
+
 	TEST_CASE("Profiler: switching off during a capture ends it with the frames it has")
 	{
 		ProfilerTestFixture fixture;

@@ -13,15 +13,18 @@ namespace Melaphyre
 	/// </summary>
 	public static class Profiler
 	{
-		// The engine's limit of samples open at once (Profiler::MaxUserSampleDepth).
-		private const int MaxOpenSamples = 64;
-
-		// Sample names to the engine's scopes, registered on first use.
+		// Sample names to the engine's scopes, registered on first use (main thread only, like every member).
 		private static readonly Dictionary<string, uint> s_Markers = new();
 
 		/// <summary>Starts a sample named <paramref name="name"/> (1 to 256 bytes of UTF-8).</summary>
-		/// <exception cref="InvalidOperationException">The name is invalid, or more than 64 samples are open.</exception>
-		public static void BeginSample(string name) => Native.BeginProfilerSample(Marker(name), name);
+		/// <exception cref="InvalidOperationException">The name is invalid, more than 64 samples are open, or the
+		/// caller is not on the main thread.</exception>
+		public static void BeginSample(string name)
+		{
+			int status = Native.BeginProfilerSample(Marker(name));
+			if (status != Native.ProfilerSampleOk)
+				throw new InvalidOperationException($"Profiler.BeginSample(\"{name}\"): {Native.DescribeProfilerSampleStatus(status)}");
+		}
 
 		/// <summary>
 		/// Ends the innermost open sample; with a name, only if that is the innermost one.
@@ -29,15 +32,19 @@ namespace Melaphyre
 		/// <exception cref="InvalidOperationException">No sample is open in this callback, or another is innermost.</exception>
 		public static void EndSample(string? name = null)
 		{
-			if (!Native.TryEndProfilerSample(name == null ? Native.NoProfilerScope : Marker(name), out string error))
-				throw new InvalidOperationException(name == null ? $"Profiler.EndSample: {error}" : $"Profiler.EndSample(\"{name}\"): {error}");
+			int status = Native.EndProfilerSample(name == null ? Native.NoProfilerScope : Marker(name));
+			if (status != Native.ProfilerSampleOk)
+			{
+				string reason = Native.DescribeProfilerSampleStatus(status);
+				throw new InvalidOperationException(name == null ? $"Profiler.EndSample: {reason}" : $"Profiler.EndSample(\"{name}\"): {reason}");
+			}
 		}
 
 		/// <summary>Runs <paramref name="action"/> inside a sample; the sample ends even when it throws.</summary>
 		public static void Sample(string name, Action action)
 		{
 			ArgumentNullException.ThrowIfNull(action);
-			BeginSample(name);
+			uint depth = BeginSampleAt(name);
 			bool completed = false;
 			try
 			{
@@ -46,7 +53,7 @@ namespace Melaphyre
 			}
 			finally
 			{
-				End(name, completed);
+				End(name, depth, completed);
 			}
 		}
 
@@ -54,7 +61,7 @@ namespace Melaphyre
 		public static T Sample<T>(string name, Func<T> function)
 		{
 			ArgumentNullException.ThrowIfNull(function);
-			BeginSample(name);
+			uint depth = BeginSampleAt(name);
 			bool completed = false;
 			try
 			{
@@ -64,7 +71,7 @@ namespace Melaphyre
 			}
 			finally
 			{
-				End(name, completed);
+				End(name, depth, completed);
 			}
 		}
 
@@ -102,6 +109,9 @@ namespace Melaphyre
 		private static uint Marker(string name)
 		{
 			ArgumentNullException.ThrowIfNull(name);
+			// Before the table: it is the main thread's (the engine refuses other threads anyway).
+			if (!Native.IsMainThread)
+				throw new InvalidOperationException($"Profiler: '{name}': the profiler is used from the main thread only (called from managed thread {Environment.CurrentManagedThreadId})");
 			if (s_Markers.TryGetValue(name, out uint scope))
 				return scope;
 			scope = Native.RegisterProfilerScope(name, Native.ProfilerScopeMarker);
@@ -111,25 +121,26 @@ namespace Melaphyre
 			return scope;
 		}
 
+		// Begins a Sample's sample and returns the depth below it.
+		private static uint BeginSampleAt(string name)
+		{
+			uint scope = Marker(name);
+			uint depth = Native.GetProfilerSampleDepth();
+			int status = Native.BeginProfilerSample(scope);
+			if (status != Native.ProfilerSampleOk)
+				throw new InvalidOperationException($"Profiler.BeginSample(\"{name}\"): {Native.DescribeProfilerSampleStatus(status)}");
+			return depth;
+		}
+
 		// Ends a Sample's sample: a mismatch is an error after a normal return, but must not replace the
-		// exception an action threw. After a throw, samples the action left open inside it end first (as
-		// Lua's Profiler.Sample does).
-		private static void End(string name, bool completed)
+		// exception an action threw. After a throw, every sample above the Sample's depth ends (the samples
+		// the action left open inside it, and its own), and none below it (as Lua's Profiler.Sample).
+		private static void End(string name, uint depth, bool completed)
 		{
 			if (completed)
-			{
 				EndSample(name);
-				return;
-			}
-			uint scope = Marker(name);
-			for (int attempt = 0; attempt <= MaxOpenSamples; attempt++)
-			{
-				if (Native.TryEndProfilerSample(scope, out _))
-					return;
-				// Something else is innermost: end it and try again (nothing open: done).
-				if (!Native.TryEndProfilerSample(Native.NoProfilerScope, out _))
-					return;
-			}
+			else
+				Native.CloseProfilerSamples(depth);
 		}
 	}
 }

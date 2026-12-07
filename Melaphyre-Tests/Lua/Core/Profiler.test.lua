@@ -13,9 +13,9 @@ describe("Profiler", function()
 	end)
 
 	it("refuses names that are empty or too long", function()
-		expect(function() Profiler.BeginSample("") end):toFail("1 to 256 characters")
-		expect(function() Profiler.BeginSample(string.rep("x", 300)) end):toFail("1 to 256 characters")
-		expect(function() Profiler.EndSample("") end):toFail("1 to 256 characters")
+		expect(function() Profiler.BeginSample("") end):toFail("1 to 256 bytes")
+		expect(function() Profiler.BeginSample(string.rep("x", 300)) end):toFail("1 to 256 bytes")
+		expect(function() Profiler.EndSample("") end):toFail("1 to 256 bytes")
 	end)
 
 	it("samples a function and returns its results", function()

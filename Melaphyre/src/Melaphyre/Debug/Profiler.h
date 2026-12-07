@@ -14,8 +14,9 @@
 
 // The engine's profiler (Docs/Design/Profiler.md): hierarchical CPU scopes per thread, GPU pass timings
 // and counters, recorded per frame into a ring of recent frames and into explicit captures. It is
-// compiled into every configuration and switched on at run time; while it is off a scope costs one
-// relaxed atomic load.
+// compiled into every configuration and switched on at run time; while it is off an MP_PROFILE_* scope
+// costs one relaxed atomic load (its scope id is registered the first time it runs while recording, in a
+// constant-initialized site: no static guard).
 //
 //   void PhysicsScene::Step(float deltaTime)
 //   {
@@ -179,8 +180,8 @@ namespace Melaphyre {
 		// innermost one.
 		static ProfileUserSampleResult EndUserSample(std::optional<ProfileScopeId> expected = std::nullopt);
 		static uint32_t GetUserSampleDepth();
-		// Ends every sample above `depth` (a script callback returned without ending them) and returns how
-		// many; `firstUnclosed` receives the outermost one ended.
+		// Ends every sample above `depth` (a script callback returned without ending them), never one begun
+		// before the current callback, and returns how many; `firstUnclosed` receives the outermost one ended.
 		static uint32_t CloseUserSamples(uint32_t depth, ProfileScopeId* firstUnclosed = nullptr);
 		// The innermost open user sample's scope.
 		static std::optional<ProfileScopeId> GetInnermostUserSample();
@@ -209,6 +210,51 @@ namespace Melaphyre {
 		static inline std::atomic<bool> s_EditorDetail = false;
 	};
 
+	// The scope id of one MP_PROFILE_* site, registered the first time the site runs while the profiler
+	// records. Constant-initialized (a function-local static of it has no guard), so a site costs nothing
+	// but the profiler's switch while it is off. Two threads registering at once get the same id.
+	class ProfileScopeSite
+	{
+	public:
+		// What a site registers (strings with static storage: literals, __FILE__, __func__).
+		struct Function
+		{
+			const char* Signature;
+			const char* Name;
+			const char* File;
+			ProfileScopeId Register() const { return Profiler::RegisterFunctionScope(Signature, Name, File); }
+		};
+		struct Named
+		{
+			const char* Name;
+			const char* File;
+			ProfileScopeId Register() const { return Profiler::RegisterFileScope(Name, File); }
+		};
+		struct Categorized
+		{
+			const char* Name;
+			ProfileCategory Category;
+			ProfileScopeId Register() const { return Profiler::RegisterScope(Name, Category); }
+		};
+
+		constexpr ProfileScopeSite() = default;
+
+		template<typename Registration>
+		ProfileScopeId Resolve(const Registration& registration)
+		{
+			ProfileScopeId id = m_Id.load(std::memory_order_acquire);
+			if (id == Unregistered)
+			{
+				id = registration.Register();
+				m_Id.store(id, std::memory_order_release);
+			}
+			return id;
+		}
+	private:
+		static constexpr ProfileScopeId Unregistered = UINT32_MAX;
+		std::atomic<ProfileScopeId> m_Id = Unregistered;
+	};
+
 	// Records a scope for its lifetime (MP_PROFILE_SCOPE).
 	class ProfileScope
 	{
@@ -220,6 +266,16 @@ namespace Melaphyre {
 				m_Recorded = Profiler::BeginScope(scope, context);
 		}
 
+		// An MP_PROFILE_* site: registers its scope on first use while recording.
+		template<typename Registration>
+		ProfileScope(ProfileScopeSite& site, const Registration& registration)
+		{
+			if (!Profiler::IsEnabled())
+				return;
+			m_Scope = site.Resolve(registration);
+			m_Recorded = Profiler::BeginScope(m_Scope, 0);
+		}
+
 		~ProfileScope()
 		{
 			if (m_Recorded)
@@ -229,7 +285,7 @@ namespace Melaphyre {
 		ProfileScope(const ProfileScope&) = delete;
 		ProfileScope& operator=(const ProfileScope&) = delete;
 	private:
-		ProfileScopeId m_Scope;
+		ProfileScopeId m_Scope = UnknownScopeId;
 		bool m_Recorded = false;
 	};
 
@@ -286,21 +342,19 @@ namespace Melaphyre {
 #define MP_PROFILE_CONCAT_INNER(a, b) a##b
 #define MP_PROFILE_CONCAT(a, b) MP_PROFILE_CONCAT_INNER(a, b)
 
-#define MP_PROFILE_SCOPE_ID(variable, registration) \
-	static const ::Melaphyre::ProfileScopeId variable = registration
+#define MP_PROFILE_SITE(registration) \
+	static constinit ::Melaphyre::ProfileScopeSite MP_PROFILE_CONCAT(mpProfileSite, __LINE__); \
+	const ::Melaphyre::ProfileScope MP_PROFILE_CONCAT(mpProfileScope, __LINE__)(MP_PROFILE_CONCAT(mpProfileSite, __LINE__), registration)
 
 // A scope named after the enclosing function, in the category of the file's module.
 #define MP_PROFILE_FUNCTION() \
-	MP_PROFILE_SCOPE_ID(MP_PROFILE_CONCAT(mpProfileScopeId, __LINE__), ::Melaphyre::Profiler::RegisterFunctionScope(MP_FUNCTION_SIGNATURE, __func__, __FILE__)); \
-	const ::Melaphyre::ProfileScope MP_PROFILE_CONCAT(mpProfileScope, __LINE__)(MP_PROFILE_CONCAT(mpProfileScopeId, __LINE__))
+	MP_PROFILE_SITE((::Melaphyre::ProfileScopeSite::Function{ MP_FUNCTION_SIGNATURE, __func__, __FILE__ }))
 
 // A named scope (a string literal) in the category of the file's module.
 #define MP_PROFILE_SCOPE(name) \
-	MP_PROFILE_SCOPE_ID(MP_PROFILE_CONCAT(mpProfileScopeId, __LINE__), ::Melaphyre::Profiler::RegisterFileScope(name, __FILE__)); \
-	const ::Melaphyre::ProfileScope MP_PROFILE_CONCAT(mpProfileScope, __LINE__)(MP_PROFILE_CONCAT(mpProfileScopeId, __LINE__))
+	MP_PROFILE_SITE((::Melaphyre::ProfileScopeSite::Named{ name, __FILE__ }))
 
 // A named scope with an explicit category (ProfileCategory::Wait, ...).
 #define MP_PROFILE_SCOPE_CATEGORY(name, category) \
-	MP_PROFILE_SCOPE_ID(MP_PROFILE_CONCAT(mpProfileScopeId, __LINE__), ::Melaphyre::Profiler::RegisterScope(name, ::Melaphyre::ProfileCategory::category)); \
-	const ::Melaphyre::ProfileScope MP_PROFILE_CONCAT(mpProfileScope, __LINE__)(MP_PROFILE_CONCAT(mpProfileScopeId, __LINE__))
+	MP_PROFILE_SITE((::Melaphyre::ProfileScopeSite::Categorized{ name, ::Melaphyre::ProfileCategory::category }))
 // clang-format on

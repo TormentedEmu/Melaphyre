@@ -190,7 +190,7 @@ Hazel's structure, adapted:
   process spawning with captured output (`Process::Run`), localhost TCP sockets
   (`TcpListener`/`TcpStream`), environment variables, opening URLs/folders.
 - **Profiler** (`Melaphyre/Debug`, design: [`Design/Profiler.md`](Design/Profiler.md)): in every
-  configuration, off until `Profiler::SetEnabled(true)` (one relaxed atomic load per scope while off).
+  configuration, off until `Profiler::SetEnabled(true)` (an `MP_PROFILE_*` site costs one relaxed atomic load while off: its scope id is registered on first use while recording, without a static guard).
   `MP_PROFILE_FUNCTION()`, `MP_PROFILE_SCOPE(name)` and `MP_PROFILE_SCOPE_CATEGORY(name, category)` record
   scopes (named once per site, the category from the source file's module) into a lock-free ring per
   thread; `Application::Run` makes each iteration a frame (`BeginFrame`/`EndFrame`; frames nest, so a

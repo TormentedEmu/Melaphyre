@@ -15,7 +15,7 @@ Contract: `Docs/Architecture.md` §4.1 (Debug) and §4.8 (GPU timings). Recipe f
 | Question | Decision | Why |
 |----------|----------|-----|
 | Build on the Instrumentor or add a library (Tracy)? | Replace the Instrumentor with an engine profiler; no library | The Instrumentor wrote Chrome JSON through a mutex and a stream per scope, compiled in only with `MP_ENABLE_PROFILING`. Tracy would bring a server/viewer model, its own GPU layer and a second instrumentation vocabulary; what the editor, the commands and the files need is the engine's own data. One mechanism remains: `MP_PROFILE_*` record into `Profiler`. |
-| When is it compiled in? | Always (Debug, Release, Dist) | Off costs one relaxed atomic load per scope (§12); exported Dist games can then be profiled with `--profile`. The `MP_ENABLE_PROFILING` option is gone. |
+| When is it compiled in? | Always (Debug, Release, Dist) | Off, an `MP_PROFILE_*` site costs one relaxed atomic load (§4, §12); exported Dist games can then be profiled with `--profile`. The `MP_ENABLE_PROFILING` option is gone. |
 | How do threads record? | A single-producer ring of 24-byte records per thread (begin and end records), drained by the main thread at the end of each frame | No lock and no allocation per scope after a thread's first scope; the reader (main thread) only reads below the writer's published index. |
 | What is a frame? | The main thread's root scope, `Application::Run`'s iteration; frames may nest | A frame begun inside another (`profiler.capture` stepping Play frames inside a command; an editor frame pumped from inside a script call, as a debugger's pause would) is recorded as a frame of its own, flagged `nested`. A game paused that way is one huge outer frame, never a stall. |
 | GPU timings | NVRHI timer queries around every pass, read back after an event query says the GPU finished the command list | Non-blocking; a query is never read before the GPU ran its reset (§5). |
@@ -63,8 +63,10 @@ Contract: `Docs/Architecture.md` §4.1 (Debug) and §4.8 (GPU timings). Recipe f
   `__FUNCSIG__`/`__PRETTY_FUNCTION__` to `SceneRenderer::Render`) and takes the category of the source
   file's module (`ProfileCategoryFromFile`: `Melaphyre/Physics/` → Physics, `Melaphyre-Editor/` →
   Editor); `MP_PROFILE_SCOPE("Name")` likewise; `MP_PROFILE_SCOPE_CATEGORY("Name", Wait)` explicitly.
-  Each site registers once (a function-local static) and then constructs a `ProfileScope`, which checks
-  `Profiler::IsEnabled()` (a relaxed atomic) and records nothing while the profiler is off.
+  Each site is a constant-initialized `ProfileScopeSite` (a function-local static without a guard) and a
+  `ProfileScope`, which checks `Profiler::IsEnabled()` (a relaxed atomic load) and does nothing more while
+  the profiler is off; the site registers its scope the first time it runs while recording. Render passes'
+  `RenderPassId`s are registered once at first use (a guarded static next to the pass's debug marker).
 - **Thread buffers**: each thread's `ThreadRecorder` (2^17 records on the main thread, 2^14 elsewhere,
   allocated on the thread's first scope while recording) is a single-producer single-consumer ring. A
   begin reserves room for the ends of every open scope, so an end always fits; a begin that does not fit,
@@ -125,7 +127,9 @@ itself twice.
 - Every pass of the `SceneRenderer` is wrapped in a `RenderPassScope` (a debug marker, a CPU scope for its
   recording and a GPU scope): `Uploads`, `Skinning`, `Shadows` (`Cascade 0`-`3`, `Spot Shadow` per light,
   `Point Shadow Face` per face), `Depth Prepass`, `Icon Picking`, `Pick Copy`, `Ambient Occlusion`,
-  `Opaque`, `Skybox`, `Transparent` (with `Particles` around each run of particle batches), `Sprites`,
+  `Opaque`, `Skybox`, `Transparent` (with `Particles` around each run of particle batches; on the GPU only
+  while there are at most 4 runs, since every timer query costs a pool entry and breaks NVRHI's render
+  pass: more particle systems interleaved with glass count in `Transparent`), `Sprites`,
   `Auto Exposure`, `Bloom`, `Tonemapping`, `FXAA`, `Overlays` (`Selection Outline`, `Grid`, `Wireframe`,
   `Debug Lines`, `Icons`, `Screen Text`, `World Text`, `Canvases`). Each `SceneRenderer`'s command list is
   one top-level pass named after its `DebugName` ("Editor Game View", "Editor Scene View", "Runtime"), so
@@ -139,7 +143,8 @@ itself twice.
   `Resolve` (every `GraphicsDevice::BeginFrame`, non-blocking) reads batches in submission order whose event
   query completed, returns queries to the pool, and delivers a frame's samples once its CPU frame ended and
   every pass is in; `ResolveIdle` (after `WaitIdle`) reads everything. A frame that lost a pass (out of
-  queries, device lost) is delivered `Unavailable` rather than partial.
+  queries, device lost) is delivered `Unavailable` rather than partial; running out of queries is logged
+  once (again after the pool recovered), and the window says the frame's timings were lost.
 - **Why the event query**: NVRHI resets a timer query inside the command list (`vkCmdResetQueryPool`) and
   polls with `vkGetQueryPoolResults` without waiting. Between submission and the GPU executing the reset,
   the query still holds its previous use's results and reports them as available. Reading only after the
@@ -208,11 +213,14 @@ extension never matters. JSON objects use PascalCase keys:
 - `FrameCount` is written last: a file cut short is refused. JSON above 1 MiB is written compressed (zstd
   level 3), atomically.
 - **The reader trusts nothing**: nesting deeper than 8 levels is refused before parsing; at most 1 GiB (also
-  decompressed) and 8 Mi × 6 + 16 Mi JSON values (counted while parsing; values past the limit are never
-  built, so a small compressed file cannot take gigabytes), 100,000 frames, 8 Mi samples and GPU passes,
-  4 Mi scopes; times within ±2^61 ns of the time base and GPU passes of at most 2^36 ns (sums never
-  overflow); `Encode` refuses what the reader would; every index is checked against its table,
-  every sample's depth must nest under the samples before it (≤ 255), ends must not precede begins,
+  decompressed) and 4 Mi × 6 + 8 Mi JSON values, an array or object counting as four (counted while
+  parsing; values past the limit are discarded, never built, so loading holds about half a GiB at most
+  whatever a small compressed file unpacks to), 100,000 frames, 4 Mi samples and GPU passes, 4 Mi scopes.
+  `ProfileCaptureFile::Validate`, which the reader and `Encode` both apply (what the engine writes, it
+  reads): times within ±2^61 ns of the first frame and GPU passes of at most 2^36 ns; every frame and
+  sample ending at or after it begins; a lane's samples in pre-order, each child inside its parent and
+  after its previous sibling (so sums of durations within a lane cannot overflow); every index within its
+  table; GPU passes nesting. Every sample's depth must nest under the samples before it (≤ 255),
   unknown categories, kinds, units, states and flags are errors that name the member
   (`Frames[3].Lanes[0].Samples[12]`). A newer `FileVersion` is refused with a message.
 - **Chrome trace export** (`format: "chrome"`, `--profile-format chrome`): `X` events (microseconds from the
@@ -240,7 +248,9 @@ extension never matters. JSON objects use PascalCase keys:
   (a lane per thread, rows merged per scope, sortable by name, total, self and calls, expansion kept across
   frames by scope path), Timeline (threads and the GPU as lanes, wheel zoom around the pointer, drag to pan,
   double-click to fit, tooltips with scripts' asset and entity), GPU (the pass tree with times and shares),
-  Counters, Scripts (the selected frame or every frame, summarized at most twice a second). Every action is
+  Counters, Scripts (the selected frame, or every frame the graph shows, summarized again when they change
+  and at most every two seconds while they scroll; a failure to summarize is shown, never fatal). Every
+  action is
   a command: toolbar actions run after every panel drew (they replace frames the draw reads), selection,
   source and tab at once (`profiler.select {tab}` shows a tab; a click on one runs it). The CPU and the GPU
   halves of the graph have their own scales (a GPU far faster than the CPU still shows its passes).
@@ -262,14 +272,18 @@ paths the editor refuses, `IoError` for writes. Nothing is undoable: profiling n
 - Lua (`Bindings/ProfilerBindings.cpp`): `Profiler.BeginSample(name)`, `Profiler.EndSample(name?)`,
   `Profiler.Sample(name, fn, ...)` (fn's results; the sample ends when fn raises, which is raised again; fn
   must not yield), `Profiler.enabled` (read/write), `Profiler.lastCpuFrameTime` and `lastGpuFrameTime`
-  (milliseconds or nil). Names are 1-256 characters, at most 10,000 distinct ones; markers are Scripts
+  (milliseconds or nil). Names are 1-256 bytes of UTF-8, at most 10,000 distinct ones; markers are Scripts
   `UserMarker` scopes. Mismatches raise errors naming both samples.
 - C# (`Melaphyre-ScriptCore/Source/Profiler.cs`): `Profiler.BeginSample`, `EndSample(name = null)`,
-  `Sample(name, Action)`, `Sample<T>(name, Func<T>)`, `Enabled`, `LastCpuFrameTime`, `LastGpuFrameTime`
-  (`double?`). NativeApi (InteropVersion 4) has `ProfilerRegisterScope`, `ProfilerBeginCallback`/
-  `ProfilerEndCallback` (the loader wraps every plugin callback, `OnLoad` and `OnUnload` included: a scope
-  `<Plugin>.<Class>.On<Callback>` and a marker frame that ends forgotten samples with a warning naming the
-  plugin), `ProfilerBeginSample`/`EndSample` (errors written back), `ProfilerGetState`, `ProfilerSetEnabled`.
+  `Sample(name, Action)`, `Sample<T>(name, Func<T>)` (after a throw, every sample above the depth it began
+  at ends, never one begun before it), `Enabled`, `LastCpuFrameTime`, `LastGpuFrameTime` (`double?`); main
+  thread only, like the rest of the API. NativeApi (InteropVersion 4) has `ProfilerRegisterScope`,
+  `ProfilerBeginCallback`/`ProfilerEndCallback` (the loader wraps every plugin callback, `OnLoad` and
+  `OnUnload` included: a scope `<Plugin>.<Class>.On<Callback>` and a marker frame that ends forgotten
+  samples), `ProfilerReportUnclosed` (called only when a callback left samples open: the warning names the
+  plugin), `ProfilerBeginSample`/`EndSample` (status codes; `ProfilerDescribeSampleStatus` builds the message
+  only on failure, so markers allocate nothing), `ProfilerGetSampleDepth`/`ProfilerCloseSamples`,
+  `ProfilerGetState`, `ProfilerSetEnabled` (both refuse other threads).
 
 ## 11. The game player
 
@@ -286,14 +300,18 @@ objects, 300 frames after 120 of warm-up, VSync off; the run is CPU-bound: the m
 GPU 1.1 ms). "Baseline" is `main` before the profiler (its macros compiled out); "off" is this branch with the
 profiler off, "on" records the history (the scene's script sets `Profiler.enabled`), "capturing" runs with
 `--profile` and a capture longer than the run (every frame copied into the capture, GPU timings included).
-Medians of five interleaved runs (the runs of one configuration spread about ±3 %):
+Medians of five interleaved runs; the first measurement, then again after the second review's changes
+(lazily registered sites, monotonic times, recycled lanes; the scripted scene's runs spread up to ±10 %
+that time, the others about ±3 %):
 
 | Scene | Scopes per frame | Baseline | Off | On | Capturing |
 |-------|------------------|----------|-----|----|-----------|
 | 10,000 objects | 112 (+17 GPU passes) | 8.04 ms | 7.91 ms | 7.96 ms (+0.6 % on off) | 7.92 ms (+0.2 %) |
+| The same, again | | 7.76 ms | 7.65 ms | 7.82 ms (+2.3 %) | 7.54 ms (−1.4 %) |
 | The same with 2,000 scripted entities (`OnUpdate` each) | 2,133 | 8.65 ms | 8.47 ms | 8.71 ms (+2.8 %) | 8.68 ms (+2.4 %) |
+| The same, again | | 8.96 ms | 8.88 ms | 9.30 ms (+4.8 %) | 9.20 ms (+3.7 %) |
 
-Off costs nothing measurable (a relaxed atomic load per scope). Recording costs about 0.1 µs per scope with
+Off costs nothing measurable (a relaxed atomic load per `MP_PROFILE_*` site). Recording costs about 0.1-0.2 µs per scope with
 everything included (two clock reads, the ring, the script call's scope and entity, the collector at the
 frame's end); the 300-frame history of the scripted scene holds 640,000 samples (32 bytes each, about 20 MB). Its capture of
 419 frames is a 7.0 MB file (31 MB of JSON compressed 4.4×; the plain scene's 1.8 MB, 3.8×).

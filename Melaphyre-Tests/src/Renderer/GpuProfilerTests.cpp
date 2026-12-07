@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Asset/AssetTestUtils.h"
 #include "Debug/ProfilerTestUtils.h"
 #include "Renderer/GpuTestEnvironment.h"
 #include "Renderer/SceneRendererTestUtils.h"
@@ -241,6 +242,44 @@ TEST_SUITE("GPU")
 			CHECK(Profiler::GetScopeInfo(history.GetFrame(index).Gpu.front().Scope).Name == "Test Frames");
 		}
 		CHECK(gpu.GetDevice().GetGpuProfiler().GetPendingQueryCount() == 0);
+	}
+
+	TEST_CASE("GPU profiler: a frame timing more passes than the pool holds has no GPU timings, and says so once")
+	{
+		GpuTestScope gpu;
+		if (!TimestampsSupported(gpu.GetDevice()))
+			return;
+		ScopedProfiling profiling;
+		LogCapture log;
+		GraphicsDevice& device = gpu.GetDevice();
+		GpuProfiler& profiler = device.GetGpuProfiler();
+		nvrhi::CommandListHandle list = device.GetDevice()->createCommandList();
+		REQUIRE(list != nullptr);
+		const ProfileScopeId pass = Profiler::RegisterScope("Many Passes Pass", ProfileCategory::Rendering, ProfileScopeKind::Gpu);
+		// A frame with more passes than the pool, then an ordinary one.
+		for (const uint32_t passes : { GpuProfiler::MaxQueries + 10, 3u })
+		{
+			Profiler::BeginFrame();
+			list->open();
+			for (uint32_t index = 0; index < passes; index++)
+			{
+				if (profiler.BeginPass(list, pass))
+					profiler.EndPass(list);
+			}
+			list->close();
+			device.ExecuteCommandList(list);
+			Profiler::EndFrame();
+			device.WaitIdle();
+		}
+		const ProfileFrameSet& history = Profiler::GetHistory();
+		REQUIRE(history.GetFrameCount() == 2);
+		CHECK(history.GetFrame(0).GpuState == ProfileGpuState::Unavailable);
+		CHECK(history.GetFrame(0).Gpu.empty());
+		CHECK(history.GetFrame(1).GpuState == ProfileGpuState::Complete);
+		CHECK(history.GetFrame(1).Gpu.size() == 3);
+		CHECK(log.Count(LogLevel::Warning) == 1);
+		CHECK(log.Contains("passes are waiting to be read back"));
+		CHECK(profiler.GetPendingQueryCount() == 0);
 	}
 
 	TEST_CASE("GPU profiler: a list recorded but never executed gives its frame no timings, never stale ones")

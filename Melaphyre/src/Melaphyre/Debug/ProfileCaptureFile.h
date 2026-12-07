@@ -27,12 +27,14 @@ namespace Melaphyre {
 		// Readers refuse files (or decompressed contents) larger than this.
 		static constexpr uint64_t MaxFileBytes = 1024ull * 1024 * 1024;
 		// Every lane's samples and every GPU pass of every frame together (a 300-frame history of 2,000
-		// scopes a frame is 0.6 Mi). The reader also refuses JSON with more values than such a capture has,
-		// before building them: a small compressed file must not take gigabytes. Encode refuses the same.
-		static constexpr uint64_t MaxSamples = 8ull * 1024 * 1024;
-		static constexpr uint64_t MaxJsonValues = MaxSamples * 6 + 16ull * 1024 * 1024;
-		// Times relative to the time base, and the base, are within ±2^61 ns; a GPU pass lasts at most 2^36 ns
-		// (69 s): sums of them never overflow.
+		// scopes a frame is 0.6 Mi). The reader also refuses JSON with more values than such a capture has
+		// (an array or object counts as four: it is a value and a heap container), discarding them while it
+		// parses: loading never holds more than about half a GiB, whatever a small compressed file unpacks to.
+		static constexpr uint64_t MaxSamples = 4ull * 1024 * 1024;
+		static constexpr uint64_t MaxJsonValues = MaxSamples * 6 + 8ull * 1024 * 1024;
+		// Every time is within ±2^61 ns of the first frame's start (and the file's time base within ±2^61);
+		// a GPU pass lasts at most 2^36 ns (69 s). With children inside their parents and siblings in order,
+		// sums of durations within a lane cannot overflow.
 		static constexpr int64_t MaxTime = int64_t(1) << 61;
 		static constexpr int64_t MaxGpuDuration = int64_t(1) << 36;
 
@@ -40,6 +42,12 @@ namespace Melaphyre {
 		// Rejects anything malformed (the message names the member) rather than loading part of it, and JSON
 		// with more than `maxValues` values (tests pass a small limit).
 		static Result<ProfileCapture> FromJson(std::string_view text, uint64_t maxValues = MaxJsonValues);
+		// What a capture must be to be written and read (FromJson and Encode both apply it): at most
+		// MaxCaptureFrames frames and MaxSamples samples and passes; times within MaxTime of the first frame;
+		// every frame and sample ending at or after it begins; a lane's samples in pre-order with every child
+		// inside its parent and after its previous sibling; GPU passes nesting, of at most MaxGpuDuration;
+		// scope, thread and counter indices within their tables. The message names the member.
+		static Result<void> Validate(const ProfileCapture& capture);
 
 		// The file's bytes: the JSON, compressed when larger than CompressThreshold (or always/never).
 		enum class Compression : uint8_t

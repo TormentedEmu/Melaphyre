@@ -83,6 +83,58 @@ TEST_SUITE("Profiler")
 		CHECK(empty.Max == 0.0);
 	}
 
+	TEST_CASE("ProfileAnalysis: statistics with implicit zeros equal those of the values written out")
+	{
+		// Values in some frames, zeros (frames a scope did not run in) implicit; negatives sort before them.
+		const std::vector<double> values = { 4.0, -1.0, 2.5, 7.0, 0.5 };
+		for (size_t zeros : { size_t(0), size_t(1), size_t(3), size_t(40), size_t(400) })
+		{
+			CAPTURE(zeros);
+			std::vector<double> dense = values;
+			dense.insert(dense.end(), zeros, 0.0);
+			const ProfileValueStats expected = ComputeValueStats(dense);
+			const ProfileValueStats sparse = ComputeValueStats(values, zeros);
+			CHECK(sparse.Count == expected.Count);
+			CHECK(sparse.Average == doctest::Approx(expected.Average));
+			CHECK(sparse.Min == expected.Min);
+			CHECK(sparse.Max == expected.Max);
+			CHECK(sparse.P50 == expected.P50);
+			CHECK(sparse.P95 == expected.P95);
+			CHECK(sparse.P99 == expected.P99);
+		}
+		const ProfileValueStats onlyZeros = ComputeValueStats({}, 5);
+		CHECK(onlyZeros.Count == 5);
+		CHECK(onlyZeros.Max == 0.0);
+	}
+
+	TEST_CASE("ProfileAnalysis: many short-lived entities over many frames are summarized in memory that follows the samples")
+	{
+		// A scripted projectile per frame, each alive for one frame: 20,000 entities over 20,000 frames. Kept
+		// per frame for every entity this would be 400 million values; it takes one per sample.
+		ProfileCaptureBuilder builder;
+		const ProfileScopeId update = builder.Scope("Bullet.OnUpdate", ProfileCategory::Scripts, ProfileScopeKind::Script, "Assets/Scripts/Bullet.lua");
+		constexpr int Frames = 20000;
+		for (int index = 0; index < Frames; index++)
+		{
+			ProfileFrame& frame = builder.Frame(Ms);
+			builder.Sample(frame, update, 0, 1, 1, static_cast<uint64_t>(index + 1));
+		}
+		const ProfileScriptSummary summary = SummarizeScripts(builder.Capture, 0, Frames, 0);
+		REQUIRE(summary.Instances.size() == static_cast<size_t>(Frames));
+		REQUIRE(summary.Scripts.size() == 1);
+		CHECK(summary.Scripts[0].Calls == static_cast<uint64_t>(Frames));
+		CHECK(summary.Scripts[0].Total.Average == doctest::Approx(1.0));
+		// One entity's time: 1 ms in one frame of 20,000, the median frame 0.
+		const ProfileScriptStats& one = summary.Instances.front();
+		CHECK(one.Total.Count == static_cast<uint32_t>(Frames));
+		CHECK(one.Total.Max == doctest::Approx(1.0));
+		CHECK(one.Total.P50 == 0.0);
+		CHECK(one.Total.Average == doctest::Approx(1.0 / Frames));
+		const ProfileSummary scopes = SummarizeProfile(builder.Capture, 0, Frames);
+		REQUIRE_FALSE(scopes.SlowestByTotal.empty());
+		CHECK(scopes.SlowestByTotal.front().Total.P50 == doctest::Approx(1.0));
+	}
+
 	TEST_CASE("ProfileAnalysis: a summary ranks scopes by self and total time over the frames")
 	{
 		ProfileCaptureBuilder builder;
@@ -185,6 +237,17 @@ TEST_SUITE("Profiler")
 			CHECK(summary.CpuBusy.Average > summary.Gpu.Average);
 			CHECK(summary.Verdict.Bound == ProfileBound::Gpu);
 			CHECK(summary.Verdict.Explanation.find("slowest frame takes 500") != std::string::npos);
+		}
+		SUBCASE("Limited means frames a quarter longer than the slower side")
+		{
+			// 13 ms frames, 10 ms of work on each side: 1.3 times as long.
+			ProfileFrame& frame = builder.Frame(13 * Ms);
+			builder.Sample(frame, wait, 10, 13, 1).Gpu(frame, view, 0, 10 * Ms);
+			CHECK(SummarizeProfile(builder.Capture, 0, 1).Verdict.Limited);
+			// 12 ms frames are 1.2 times as long: not limited.
+			ProfileFrame& closer = builder.Frame(12 * Ms);
+			builder.Sample(closer, wait, 10, 12, 1).Gpu(closer, view, 0, 10 * Ms);
+			CHECK_FALSE(SummarizeProfile(builder.Capture, 1, 1).Verdict.Limited);
 		}
 		SUBCASE("Limited: frames are longer than either side needs")
 		{

@@ -200,7 +200,12 @@ against the sections above, with the reason:
 - **The runtime starts on demand** (the first plugin load), not in `Engine::Initialize`: projects without
   plugins pay nothing. The Lua `Plugins` module, the `PluginSystem` and the `PluginRegistry` always exist,
   so the scripting API is the same with and without .NET.
-- **ABI** (`InteropVersion` 3; version 2 added `NativeApi::InvokeNetworkJson` and
+- **ABI** (`InteropVersion` 4; version 4 added the profiler's entries, `NativeApi::ProfilerRegisterScope`,
+  `ProfilerBeginCallback`/`ProfilerEndCallback`/`ProfilerReportUnclosed` around each plugin callback (the
+  plugin's name is passed only when the callback left samples open), `ProfilerBeginSample`/`ProfilerEndSample`
+  returning a status (`ProfilerDescribeSampleStatus` explains a failure, so markers allocate nothing),
+  `ProfilerGetSampleDepth`/`ProfilerCloseSamples` for `Profiler.Sample`, `ProfilerGetState` and
+  `ProfilerSetEnabled` (main thread only), Profiler.md §10; version 2 added `NativeApi::InvokeNetworkJson` and
   `ManagedApi::OnNetworkEvent` for `Melaphyre.Network`, Networking.md §8.2; version 3 added
   `NativeApi::InvokeEngineJson`, one generic entry for engine services called by name
   (`"InputActions.IsPressed"`, `"AudioMixer.SetVolume"`, `"NavMesh.FindPath"`, `Plugins/PluginEngineFunctions.cpp`), so new

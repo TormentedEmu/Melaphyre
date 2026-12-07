@@ -1882,7 +1882,7 @@ Markers around your own code in the engine's profiler (the editor's Profiler win
 
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
-| `BeginSample` | function | `Profiler.BeginSample(name: string)` | Starts a sample named `name` (1 to 256 characters) inside the current callback; it shows in the profiler under the callback. Costs next to nothing while the profiler does not record. |
+| `BeginSample` | function | `Profiler.BeginSample(name: string)` | Starts a sample named `name` (1 to 256 bytes of UTF-8) inside the current callback; it shows in the profiler under the callback. Costs next to nothing while the profiler does not record. |
 | `EndSample` | function | `Profiler.EndSample(name?: string)` | Ends the innermost open sample; with a name, raises an error unless that is the innermost one. Raises an error when the callback has no open sample. |
 | `Sample` | function | `Profiler.Sample(name: string, fn: function, ...: any): any` | Calls fn(...) inside a sample and returns its results; the sample ends even when fn raises an error. fn must not yield. |
 | `enabled` | property | `boolean` | Whether the profiler records frames; set it to start or stop recording (like the Profiler window's record button). |

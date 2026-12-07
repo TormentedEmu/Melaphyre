@@ -25,6 +25,7 @@ namespace TestPlugin
 
 		private static readonly List<string> s_Events = new();
 		private static bool s_LeaveSampleOpen;
+		private static string s_ForgottenSample = "TestPlugin Forgotten";
 		private static readonly List<string> s_NetworkEvents = new();
 		private static readonly List<JointBreak> s_JointBreaks = new();
 		private static string s_ThrowIn = string.Empty;
@@ -68,7 +69,17 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.AgentState", "NavMesh.GetAgent of the named entity.", AgentState);
 			ScriptBridge.Register("TestPlugin.InputRebind", "The rebind's result; then removes every override.", _ => FinishRebind());
 			ScriptBridge.Register("TestPlugin.Profile", "Uses the profiler's markers and state.", _ => UseProfiler());
-			ScriptBridge.Register("TestPlugin.LeaveSampleOpen", "Begins a sample in every OnUpdate from now on without ending it.", _ => s_LeaveSampleOpen = true);
+			ScriptBridge.Register("TestPlugin.LeaveSampleOpen", "Begins a sample in every OnUpdate from now on without ending it.", _ =>
+			{
+				s_ForgottenSample = "TestPlugin Forgotten";
+				return s_LeaveSampleOpen = true;
+			});
+			ScriptBridge.Register("TestPlugin.LeaveExerciseSampleOpen", "As LeaveSampleOpen, with a sample of its own name (warnings are once per name).", _ =>
+			{
+				s_ForgottenSample = "TestPlugin Exercise Forgotten";
+				return s_LeaveSampleOpen = true;
+			});
+			ScriptBridge.Register("TestPlugin.ProfilerAllocations", "Managed bytes allocated by 1000 markers and Samples, with the profiler off and on.", _ => MeasureProfilerAllocations());
 		}
 
 		public override void OnUnload()
@@ -85,7 +96,7 @@ namespace TestPlugin
 		{
 			Record("OnUpdate");
 			if (s_LeaveSampleOpen)
-				Profiler.BeginSample("TestPlugin Forgotten");
+				Profiler.BeginSample(s_ForgottenSample);
 		}
 
 		public override void OnFixedUpdate(float fixedDeltaTime) => Record("OnFixedUpdate");
@@ -373,7 +384,19 @@ namespace TestPlugin
 				throw new InvalidOperationException("thrown with a sample open");
 			}));
 			report["afterThrowInside"] = MessageOf(() => Profiler.EndSample());
+			// An action that ended its own sample and then threw: a sample begun before the Sample stays open.
+			Profiler.BeginSample("TestPlugin Before");
+			report["endedOwnThenThrew"] = MessageOf(() => Profiler.Sample("TestPlugin Self Ending", () =>
+			{
+				Profiler.EndSample("TestPlugin Self Ending");
+				throw new InvalidOperationException("thrown after ending its sample");
+			}));
+			report["beforeStillOpen"] = MessageOf(() => Profiler.EndSample("TestPlugin Before"));
 			report["badName"] = MessageOf(() => Profiler.BeginSample(""));
+			// Off the main thread every member says so (and the marker table is never touched there).
+			report["workerSample"] = Task.Run(() => MessageOf(() => Profiler.BeginSample("TestPlugin Worker"))).Result;
+			report["workerEnabled"] = Task.Run(() => MessageOf(() => _ = Profiler.Enabled)).Result;
+			report["workerSetEnabled"] = Task.Run(() => MessageOf(() => Profiler.Enabled = true)).Result;
 			bool was = Profiler.Enabled;
 			Profiler.Enabled = true;
 			report["enabledOn"] = Profiler.Enabled;
@@ -382,6 +405,36 @@ namespace TestPlugin
 			report["lastCpuIsNumberOrNull"] = Profiler.LastCpuFrameTime is null || Profiler.LastCpuFrameTime >= 0.0;
 			report["lastGpuIsNumberOrNull"] = Profiler.LastGpuFrameTime is null || Profiler.LastGpuFrameTime >= 0.0;
 			return report;
+		}
+
+		private static Dictionary<string, long> MeasureProfilerAllocations()
+		{
+			const string Name = "TestPlugin Allocations";
+			Action nothing = static () => { };
+			long Measure()
+			{
+				// Warm: the name is registered and every path has run once.
+				Profiler.BeginSample(Name);
+				Profiler.EndSample(Name);
+				Profiler.Sample(Name, nothing);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int index = 0; index < 1000; index++)
+				{
+					Profiler.BeginSample(Name);
+					Profiler.EndSample(Name);
+					Profiler.BeginSample(Name);
+					Profiler.EndSample();
+					Profiler.Sample(Name, nothing);
+				}
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+			bool was = Profiler.Enabled;
+			Profiler.Enabled = false;
+			long off = Measure();
+			Profiler.Enabled = true;
+			long on = Measure();
+			Profiler.Enabled = was;
+			return new Dictionary<string, long> { ["off"] = off, ["on"] = on };
 		}
 
 		private static string MessageOf(Action action)
@@ -400,9 +453,12 @@ namespace TestPlugin
 		private static Dictionary<string, object?> Exercise()
 		{
 			var report = new Dictionary<string, object?>();
-			// The profiler: a marker, the state and the switch (every native profiler function).
+			// The profiler: a marker, the state and the switch, a refused EndSample (its reason) and a throwing
+			// Sample (its samples closed). A callback leaving a sample open: TestPlugin.LeaveSampleOpen.
 			Profiler.Sample("Exercise", () => report["profiling"] = Profiler.Enabled);
 			Profiler.Enabled = Profiler.Enabled;
+			report["profilerRefused"] = MessageOf(() => Profiler.EndSample());
+			report["profilerThrown"] = MessageOf(() => Profiler.Sample("Exercise Throws", () => throw new InvalidOperationException("thrown")));
 			Log.Trace("Exercise: trace");
 			Log.Debug("Exercise: debug");
 			Log.Info("Exercise: info");

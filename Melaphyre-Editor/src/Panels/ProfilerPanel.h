@@ -82,6 +82,8 @@ namespace Melaphyre {
 		// The Scripts tab's summary and what it was computed for (all frames?, frame, set, frame count).
 		bool m_ScriptsAllFrames = false;
 		ProfileScriptSummary m_Scripts;
+		std::string m_ScriptsError;
+		size_t m_GraphBarCount = 0; // the frames the graph showed last
 		std::tuple<bool, uint64_t, const ProfileFrameSet*, size_t> m_ScriptsKey = { false, 0, nullptr, 0 };
 		double m_ScriptsTime = 0.0;
 	};

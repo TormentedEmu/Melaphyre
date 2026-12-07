@@ -108,6 +108,7 @@ namespace Melaphyre {
 	private:
 		nvrhi::IDevice* m_Device = nullptr;
 		bool m_Supported = false;
+		bool m_ReportedExhaustion = false; // the pool ran out (warned once)
 		std::string m_Reason;
 		uint32_t m_QueryCount = 0; // created so far
 		std::vector<nvrhi::TimerQueryHandle> m_FreeQueries;

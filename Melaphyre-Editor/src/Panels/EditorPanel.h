@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Melaphyre/Debug/ProfileTypes.h"
+
 #include <imgui.h>
 
 #include <cstdint>
@@ -74,7 +76,7 @@ namespace Melaphyre {
 		bool m_Focused = false;
 		bool m_Visible = false;
 		bool m_Floating = false;
-		uint32_t m_ProfileScope = 0;
+		ProfileScopeId m_ProfileScope = 0;
 	};
 
 }

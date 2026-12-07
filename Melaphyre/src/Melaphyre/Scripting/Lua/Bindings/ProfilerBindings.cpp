@@ -40,7 +40,7 @@ namespace Melaphyre {
 		ProfileScopeId SampleScope(std::string_view name, std::string_view function, lua_State* L)
 		{
 			if (name.empty() || name.size() > MaxSampleNameLength)
-				ScriptRaise(L, "{}: the sample name must have 1 to {} characters (got {})", function, MaxSampleNameLength, name.size());
+				ScriptRaise(L, "{}: the sample name must have 1 to {} bytes (got {})", function, MaxSampleNameLength, name.size());
 			auto& scopes = SampleScopes();
 			if (const auto it = scopes.find(name); it != scopes.end())
 				return it->second;
@@ -125,7 +125,7 @@ namespace Melaphyre {
 	void RegisterProfilerBindings(LuaApiBinder& binder)
 	{
 		binder.Namespace("Profiler", "Markers around your own code in the engine's profiler (the editor's Profiler window, profiler.* commands, Melaphyre-Runtime --profile), and the last frame's times. Samples nest and must end in the callback that began them.")
-			.Function("BeginSample", "(name: string)", "Starts a sample named `name` (1 to 256 characters) inside the current callback; it shows in the profiler under the callback. Costs next to nothing while the profiler does not record.", &BeginSample)
+			.Function("BeginSample", "(name: string)", "Starts a sample named `name` (1 to 256 bytes of UTF-8) inside the current callback; it shows in the profiler under the callback. Costs next to nothing while the profiler does not record.", &BeginSample)
 			.Function("EndSample", "(name?: string)", "Ends the innermost open sample; with a name, raises an error unless that is the innermost one. Raises an error when the callback has no open sample.", &EndSample)
 			.RawFunction("Sample", "(name: string, fn: function, ...: any): any", "Calls fn(...) inside a sample and returns its results; the sample ends even when fn raises an error. fn must not yield.", &SampleCFunction)
 			.Property("enabled", "boolean", "Whether the profiler records frames; set it to start or stop recording (like the Profiler window's record button).", &IsEnabled, &SetEnabled)

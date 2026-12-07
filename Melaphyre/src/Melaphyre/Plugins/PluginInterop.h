@@ -121,24 +121,39 @@ namespace Melaphyre::Interop {
 		// for an invalid name or kind.
 		uint32_t (*ProfilerRegisterScope)(InteropString name, int32_t kind);
 		// Around one plugin callback: times it as `scope` and makes it the extent of its markers. Begin
-		// returns a token for End; End ends the markers the callback left open (reported once per plugin and
-		// marker, naming `plugin`).
+		// returns a token for End; End ends the markers the callback left open and returns how many (low 32
+		// bits) with the outermost one's scope (high 32 bits): only when there were any does the caller pass
+		// them to ProfilerReportUnclosed with the plugin's name (once per plugin and marker). Nothing on this
+		// path allocates.
 		uint64_t (*ProfilerBeginCallback)(uint32_t scope);
-		void (*ProfilerEndCallback)(uint32_t scope, uint64_t token, InteropString plugin);
-		// Profiler.BeginSample / EndSample: StatusOk, or a failure with the reason written (EndSample with
-		// `scope` ProfilerNoScope ends the innermost sample).
-		int32_t (*ProfilerBeginSample)(uint32_t scope, void* context, WriteStringFn writeError);
-		int32_t (*ProfilerEndSample)(uint32_t scope, void* context, WriteStringFn writeError);
+		uint64_t (*ProfilerEndCallback)(uint32_t scope, uint64_t token);
+		void (*ProfilerReportUnclosed)(uint64_t ended, InteropString plugin);
+		// Profiler.BeginSample / EndSample: a ProfilerSample* status (EndSample with `scope` ProfilerNoScope
+		// ends the innermost sample); ProfilerDescribeSampleStatus writes the reason for a failure.
+		int32_t (*ProfilerBeginSample)(uint32_t scope);
+		int32_t (*ProfilerEndSample)(uint32_t scope);
+		void (*ProfilerDescribeSampleStatus)(int32_t status, void* context, WriteStringFn writeMessage);
+		// The open samples (for Profiler.Sample), and ending those above a depth taken in the same callback
+		// (never below the callback's own).
+		uint32_t (*ProfilerGetSampleDepth)();
+		uint32_t (*ProfilerCloseSamples)(uint32_t depth);
 		// Whether the profiler records, and the last frame's CPU and GPU milliseconds (NaN when unknown);
-		// any pointer may be null.
-		void (*ProfilerGetState)(int32_t* enabled, double* lastCpuMilliseconds, double* lastGpuMilliseconds);
-		void (*ProfilerSetEnabled)(int32_t enabled);
+		// any pointer may be null. StatusOk, or StatusFailed off the main thread (as SetEnabled).
+		int32_t (*ProfilerGetState)(int32_t* enabled, double* lastCpuMilliseconds, double* lastGpuMilliseconds);
+		int32_t (*ProfilerSetEnabled)(int32_t enabled);
 	};
 
 	// The `kind` values of NativeApi::ProfilerRegisterScope.
 	inline constexpr int32_t ProfilerScopePluginCallback = 0;
 	inline constexpr int32_t ProfilerScopeMarker = 1;
 	inline constexpr uint32_t ProfilerNoScope = 0xFFFFFFFFu;
+	// What ProfilerBeginSample / ProfilerEndSample return.
+	inline constexpr int32_t ProfilerSampleOk = 0;
+	inline constexpr int32_t ProfilerSampleNotOpen = 1;      // EndSample: no sample is open in this callback
+	inline constexpr int32_t ProfilerSampleNameMismatch = 2; // EndSample(name): another sample is innermost
+	inline constexpr int32_t ProfilerSampleTooDeep = 3;      // BeginSample: MaxUserSampleDepth are open
+	inline constexpr int32_t ProfilerSampleInvalidName = 4;  // not a marker scope
+	inline constexpr int32_t ProfilerSampleWrongThread = 5;  // not the main thread
 
 	// Indices of the NativeApi functions, for call statistics (NativeApi.h).
 	enum class NativeApiEntry : uint32_t
@@ -170,8 +185,12 @@ namespace Melaphyre::Interop {
 		ProfilerRegisterScope,
 		ProfilerBeginCallback,
 		ProfilerEndCallback,
+		ProfilerReportUnclosed,
 		ProfilerBeginSample,
 		ProfilerEndSample,
+		ProfilerDescribeSampleStatus,
+		ProfilerGetSampleDepth,
+		ProfilerCloseSamples,
 		ProfilerGetState,
 		ProfilerSetEnabled,
 		Count

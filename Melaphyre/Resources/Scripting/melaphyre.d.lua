@@ -2350,7 +2350,7 @@ local GraphicsStats = {}
 ---@field lastGpuFrameTime number|nil Milliseconds of the GPU's passes in the last frame whose timings are in (a few frames late); nil without GPU timings. (read-only)
 Profiler = {}
 
----Starts a sample named `name` (1 to 256 characters) inside the current callback; it shows in the profiler under the callback. Costs next to nothing while the profiler does not record.
+---Starts a sample named `name` (1 to 256 bytes of UTF-8) inside the current callback; it shows in the profiler under the callback. Costs next to nothing while the profiler does not record.
 ---@param name string
 function Profiler.BeginSample(name) end
 

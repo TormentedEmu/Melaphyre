@@ -394,8 +394,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   analysis with a CPU-vs-GPU verdict; capture files (JSON, zstd above 1 MiB) and Chrome traces; the
   Profiler window (graph, hierarchy, timeline, GPU, counters, scripts), `profiler.*` commands and the game
   player's `--profile`. Release, the InstancingDemo benchmark (CPU-bound): off 7.91 ms against 8.04 ms
-  before the profiler (noise), recording +0.6 %, capturing +0.2 %; with 2,000 scripted entities (2,133
-  scopes a frame) recording +2.8 %, capturing +2.4 %.
+  before the profiler (noise), recording +0.6 to +2.3 %, capturing within noise; with 2,000 scripted
+  entities (2,133 scopes a frame) recording +2.8 to +4.8 %, capturing +2.4 to +3.7 % (two measurements).
+  A second review: captures the engine writes are always loadable (one validation for reader and writer),
+  analysis memory follows the samples, C# markers allocate nothing.
 
 ## Known gaps
 

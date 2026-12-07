@@ -590,18 +590,39 @@ namespace Melaphyre {
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.ForwardFramebuffer);
 		// Both lists are back to front: merge them by view depth (a fire behind a window draws first). A mesh
 		// batch never spans a particle batch (InstanceBatcher::BuildTransparent), so its first item decides.
-		size_t mesh = 0;
-		size_t particle = 0;
-		// Consecutive particle batches are timed as one "Particles" pass (the profiler's GPU passes).
+		auto particleFirst = [&](size_t mesh, size_t particle) {
+			return particle < particles.size() && (mesh == transparent.size() || particles[particle].ViewDepth > items[transparent[mesh].Item].ViewDepth);
+		};
+		// Consecutive particle batches are one "Particles" pass. On the GPU only while there are a few runs:
+		// every timer query costs a pass from a fixed pool and breaks the render pass, and many particle
+		// systems interleaved with glass would use them up (their GPU time is then the Transparent pass's).
+		constexpr size_t MaxTimedParticleRuns = 4;
+		size_t runs = 0;
+		if (GetGpuProfiler())
+		{
+			bool inRun = false;
+			for (size_t mesh = 0, particle = 0; mesh < transparent.size() || particle < particles.size();)
+			{
+				const bool first = particleFirst(mesh, particle);
+				runs += first && !inRun ? 1 : 0;
+				inRun = first;
+				if (first)
+					particle++;
+				else
+					mesh++;
+			}
+		}
+		GpuProfiler* particleTimer = runs <= MaxTimedParticleRuns ? GetGpuProfiler() : nullptr;
 		static const RenderPassId s_ParticlesPass("Particles", ProfileCategory::Particles);
 		std::optional<RenderPassScope> particleRun;
+		size_t mesh = 0;
+		size_t particle = 0;
 		while (mesh < transparent.size() || particle < particles.size())
 		{
-			const bool particleFirst = particle < particles.size() && (mesh == transparent.size() || particles[particle].ViewDepth > items[transparent[mesh].Item].ViewDepth);
-			if (particleFirst)
+			if (particleFirst(mesh, particle))
 			{
 				if (!particleRun)
-					particleRun.emplace(m_CommandList, s_ParticlesPass, GetGpuProfiler());
+					particleRun.emplace(m_CommandList, s_ParticlesPass, particleTimer);
 				m_Particles->Render(m_CommandList, t.ForwardFramebuffer, static_cast<uint32_t>(particle++));
 			}
 			else

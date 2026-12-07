@@ -27,6 +27,49 @@ namespace Melaphyre {
 		constexpr size_t SampleFields = 6;    // scope, begin, end, depth, flags, context
 		constexpr size_t GpuSampleFields = 3; // scope, depth, duration
 		constexpr uint8_t ZstdMagic[4] = { 0x28, 0xB5, 0x2F, 0xFD };
+		constexpr uint64_t ContainerWeight = 4;
+
+		// |a - b| <= limit without overflowing.
+		bool Within(int64_t a, int64_t b, int64_t limit)
+		{
+			return std::abs(static_cast<double>(a) - static_cast<double>(b)) <= static_cast<double>(limit);
+		}
+
+		// One lane's samples: pre-order, each child inside its parent and after its previous sibling.
+		Result<void> ValidateLane(const ProfileLane& lane, std::string_view path, size_t scopes, int64_t base)
+		{
+			// The open ancestors (index into the lane) and the end of the last sample closed at each depth.
+			std::vector<size_t> ancestors;
+			std::vector<int64_t> siblingEnd;
+			for (size_t index = 0; index < lane.Samples.size(); index++)
+			{
+				const ProfileSample& sample = lane.Samples[index];
+				auto samplePath = [&] { return fmt::format("{}.Samples[{}]", path, index); };
+				if (sample.Scope >= scopes)
+					return Error("'{}' names scope {}, which the table does not have", samplePath(), sample.Scope);
+				if (!Within(sample.Begin, base, ProfileCaptureFile::MaxTime) || !Within(sample.End, base, ProfileCaptureFile::MaxTime))
+					return Error("'{}' has a time out of range", samplePath());
+				if (sample.End < sample.Begin)
+					return Error("'{}' ends before it begins", samplePath());
+				if (sample.Depth > ancestors.size() || sample.Depth > Profiler::MaxDepth)
+					return Error("'{}' has depth {}, which does not nest under the samples before it", samplePath(), sample.Depth);
+				ancestors.resize(sample.Depth);
+				siblingEnd.resize(static_cast<size_t>(sample.Depth) + 1, std::numeric_limits<int64_t>::min());
+				if (!ancestors.empty())
+				{
+					const ProfileSample& parent = lane.Samples[ancestors.back()];
+					if (sample.Begin < parent.Begin || sample.End > parent.End)
+						return Error("'{}' is not inside the sample it nests under", samplePath());
+				}
+				if (sample.Begin < siblingEnd[sample.Depth])
+					return Error("'{}' begins before the sample before it at its depth ends", samplePath());
+				siblingEnd[sample.Depth] = sample.End;
+				ancestors.push_back(index);
+				// Its children start a new run of siblings.
+				siblingEnd.resize(static_cast<size_t>(sample.Depth) + 1);
+			}
+			return {};
+		}
 
 		std::string Quote(std::string_view text)
 		{
@@ -217,7 +260,6 @@ namespace Melaphyre {
 				return Error("the capture has more than {} samples", ProfileCaptureFile::MaxSamples);
 			budget -= count;
 			out.Samples.reserve(count);
-			uint16_t previousDepth = 0;
 			for (size_t index = 0; index < count; index++)
 			{
 				// Messages name the sample; the text is only built for them.
@@ -237,18 +279,15 @@ namespace Melaphyre {
 				const int64_t context = fields[5];
 				if (scope < 0 || static_cast<uint64_t>(scope) >= capture.Scopes.size())
 					return Error("'{}' names scope {}, which the table does not have", samplePath(), scope);
-				if (fields[1] < -ProfileCaptureFile::MaxTime || fields[2] > ProfileCaptureFile::MaxTime)
+				// Bounded before the time base is added (Validate checks the times against each other).
+				if (fields[1] < -ProfileCaptureFile::MaxTime || fields[1] > ProfileCaptureFile::MaxTime || fields[2] < -ProfileCaptureFile::MaxTime || fields[2] > ProfileCaptureFile::MaxTime)
 					return Error("'{}' has a time out of range", samplePath());
-				if (fields[2] < fields[1])
-					return Error("'{}' ends before it begins", samplePath());
-				const bool firstSample = index == 0;
-				if (depth < 0 || depth > Profiler::MaxDepth || (firstSample && depth != 0) || (!firstSample && depth > previousDepth + 1))
+				if (depth < 0 || depth > Profiler::MaxDepth)
 					return Error("'{}' has depth {}, which does not nest under the samples before it", samplePath(), depth);
 				if (flags < 0 || flags > (ProfileSampleFlags::Continued | ProfileSampleFlags::Open))
 					return Error("'{}' has unknown flags {}", samplePath(), flags);
 				if (context < 0 || static_cast<uint64_t>(context) >= contexts.size())
 					return Error("'{}' names context {}, which the table does not have", samplePath(), context);
-				previousDepth = static_cast<uint16_t>(depth);
 				out.Samples.push_back(ProfileSample{ fields[1] + base, fields[2] + base, contexts[static_cast<size_t>(context)], static_cast<ProfileScopeId>(scope), static_cast<uint16_t>(depth), static_cast<uint16_t>(flags) });
 			}
 			return {};
@@ -274,7 +313,6 @@ namespace Melaphyre {
 				return Error("the capture has more than {} samples and GPU passes", ProfileCaptureFile::MaxSamples);
 			budget -= count;
 			out.Gpu.reserve(count);
-			uint16_t previousDepth = 0;
 			for (size_t index = 0; index < count; index++)
 			{
 				const std::string passPath = fmt::format("{}.Gpu[{}]", path, index);
@@ -283,9 +321,6 @@ namespace Melaphyre {
 				Result<uint64_t> duration = ToCount(values[index * GpuSampleFields + 2], passPath, static_cast<uint64_t>(ProfileCaptureFile::MaxGpuDuration));
 				if (!scope || !depth || !duration)
 					return Error("'{}' is not [scope, depth, duration] within range", passPath);
-				if ((index == 0 && *depth != 0) || (index > 0 && *depth > static_cast<uint64_t>(previousDepth) + 1))
-					return Error("'{}' has depth {}, which does not nest under the passes before it", passPath, *depth);
-				previousDepth = static_cast<uint16_t>(*depth);
 				out.Gpu.push_back(ProfileGpuSample{ static_cast<int64_t>(*duration), static_cast<ProfileScopeId>(*scope), static_cast<uint16_t>(*depth) });
 			}
 			return {};
@@ -334,10 +369,8 @@ namespace Melaphyre {
 				Result<uint64_t> frameDropped = ToCount(*dropped, path + ".DroppedScopes", UINT32_MAX);
 				if (!frameIndex || !frameBegin || !frameEnd || !frameFlags || !frameDropped)
 					return Error("'{}' has an invalid Index, Begin, End, Flags or DroppedScopes", path);
-				if (*frameBegin < -ProfileCaptureFile::MaxTime || *frameEnd > ProfileCaptureFile::MaxTime)
+				if (*frameBegin < -ProfileCaptureFile::MaxTime || *frameBegin > ProfileCaptureFile::MaxTime || *frameEnd < -ProfileCaptureFile::MaxTime || *frameEnd > ProfileCaptureFile::MaxTime)
 					return Error("'{}' has a time out of range", path);
-				if (*frameEnd < *frameBegin)
-					return Error("'{}' ends before it begins", path);
 				out.Index = *frameIndex;
 				out.Begin = *frameBegin + base;
 				out.End = *frameEnd + base;
@@ -493,9 +526,12 @@ namespace Melaphyre {
 		Json root;
 		// Values past the budget are discarded as they are parsed (never built), then the file is refused.
 		uint64_t values = 0;
+		// An array or object costs its value and a heap container: it counts as ContainerWeight values.
 		auto countValues = [&values, maxValues](int, Json::parse_event_t event, Json&) {
-			if (event == Json::parse_event_t::value || event == Json::parse_event_t::object_start || event == Json::parse_event_t::array_start)
+			if (event == Json::parse_event_t::value)
 				values++;
+			else if (event == Json::parse_event_t::object_start || event == Json::parse_event_t::array_start)
+				values += ContainerWeight;
 			return values <= maxValues;
 		};
 		try
@@ -546,12 +582,15 @@ namespace Melaphyre {
 			return Error(read.GetError());
 		if (Result<void> frames = ReadFrames(root, capture, contexts); !frames)
 			return Error(frames.GetError());
+		if (Result<void> valid = Validate(capture); !valid)
+			return Error(valid.GetError());
 		return capture;
 	}
 
-	Result<std::vector<uint8_t>> ProfileCaptureFile::Encode(const ProfileCapture& capture, Compression compression)
+	Result<void> ProfileCaptureFile::Validate(const ProfileCapture& capture)
 	{
-		// What the reader would refuse is not written.
+		if (capture.Frames.size() > Profiler::MaxCaptureFrames)
+			return Error("it has more than {} frames", Profiler::MaxCaptureFrames);
 		uint64_t samples = 0;
 		for (const ProfileFrame& frame : capture.Frames)
 		{
@@ -560,9 +599,49 @@ namespace Melaphyre {
 				samples += lane.Samples.size();
 		}
 		if (samples > MaxSamples)
-			return Error("the capture has {} samples and GPU passes, more than a capture file holds ({}): save fewer frames", samples, MaxSamples);
-		if (capture.Frames.size() > Profiler::MaxCaptureFrames)
-			return Error("the capture has more than {} frames", Profiler::MaxCaptureFrames);
+			return Error("it has {} samples and GPU passes, more than a capture holds ({})", samples, MaxSamples);
+		if (capture.Frames.empty())
+			return {};
+		const int64_t base = capture.Frames.front().Begin;
+		for (size_t frameIndex = 0; frameIndex < capture.Frames.size(); frameIndex++)
+		{
+			const ProfileFrame& frame = capture.Frames[frameIndex];
+			const std::string path = fmt::format("Frames[{}]", frameIndex);
+			if (!Within(frame.Begin, base, MaxTime) || !Within(frame.End, base, MaxTime))
+				return Error("'{}' has a time out of range", path);
+			if (frame.End < frame.Begin)
+				return Error("'{}' ends before it begins", path);
+			for (size_t laneIndex = 0; laneIndex < frame.Lanes.size(); laneIndex++)
+			{
+				const ProfileLane& lane = frame.Lanes[laneIndex];
+				const std::string lanePath = fmt::format("{}.Lanes[{}]", path, laneIndex);
+				if (lane.Thread >= capture.Threads.size())
+					return Error("'{}.Thread' does not name a thread of the table", lanePath);
+				if (Result<void> valid = ValidateLane(lane, lanePath, capture.Scopes.size(), base); !valid)
+					return valid;
+			}
+			uint16_t previousDepth = 0;
+			for (size_t index = 0; index < frame.Gpu.size(); index++)
+			{
+				const ProfileGpuSample& pass = frame.Gpu[index];
+				const std::string passPath = fmt::format("{}.Gpu[{}]", path, index);
+				if (pass.Scope >= capture.Scopes.size() || pass.Duration < 0 || pass.Duration > MaxGpuDuration)
+					return Error("'{}' is not [scope, depth, duration] within range", passPath);
+				if ((index == 0 && pass.Depth != 0) || (index > 0 && pass.Depth > previousDepth + 1))
+					return Error("'{}' has depth {}, which does not nest under the passes before it", passPath, pass.Depth);
+				previousDepth = pass.Depth;
+			}
+			if (frame.Counters.size() > capture.CounterInfos.size())
+				return Error("'{}.Counters' has more values than the counter table", path);
+		}
+		return {};
+	}
+
+	Result<std::vector<uint8_t>> ProfileCaptureFile::Encode(const ProfileCapture& capture, Compression compression)
+	{
+		// What the reader would refuse is not written.
+		if (Result<void> valid = Validate(capture); !valid)
+			return Error("the capture cannot be saved: {}", valid.GetError());
 		const std::string json = ToJson(capture);
 		if (json.size() > MaxFileBytes)
 			return Error("the capture is larger than {} MiB as JSON: save fewer frames", MaxFileBytes / (1024 * 1024));

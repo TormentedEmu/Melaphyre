@@ -70,8 +70,9 @@ namespace Melaphyre {
 		double P99 = 0.0;
 	};
 
-	// Nearest-rank statistics; empty input gives zeros.
-	ProfileValueStats ComputeValueStats(std::vector<double> values);
+	// Nearest-rank statistics of `values` and `zeros` more zeros (the frames a scope did not run in, kept
+	// implicit); no values gives zeros.
+	ProfileValueStats ComputeValueStats(std::vector<double> values, size_t zeros = 0);
 
 	// A scope over the analysed frames: its time per frame (milliseconds; 0 in frames that did not run it).
 	struct ProfileScopeStats

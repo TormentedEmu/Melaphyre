@@ -591,16 +591,24 @@ namespace Melaphyre::Interop {
 			return (floor << 1) | (recorded ? 1u : 0u);
 		}
 
-		void NativeProfilerEndCallback(uint32_t scope, uint64_t token, InteropString plugin)
+		uint64_t NativeProfilerEndCallback(uint32_t scope, uint64_t token)
 		{
 			CountCall(NativeApiEntry::ProfilerEndCallback);
 			if (!PluginManager::IsMainThread())
-				return;
+				return 0;
 			ProfileScopeId outermost = 0;
 			const uint32_t unclosed = Profiler::LeaveUserSampleFrame(static_cast<uint32_t>(token >> 1), &outermost);
 			if ((token & 1u) != 0 && IsProfilerScope(scope))
 				Profiler::EndScope(scope);
-			if (unclosed == 0)
+			return unclosed == 0 ? 0 : (static_cast<uint64_t>(outermost) << 32) | unclosed;
+		}
+
+		void NativeProfilerReportUnclosed(uint64_t ended, InteropString plugin)
+		{
+			CountCall(NativeApiEntry::ProfilerReportUnclosed);
+			const uint32_t unclosed = static_cast<uint32_t>(ended & 0xFFFFFFFFu);
+			const ProfileScopeId outermost = static_cast<ProfileScopeId>(ended >> 32);
+			if (!PluginManager::IsMainThread() || unclosed == 0)
 				return;
 			std::string_view name;
 			if (!TryView(plugin, name))
@@ -610,54 +618,88 @@ namespace Melaphyre::Interop {
 				MP_CORE_WARN("Profiler.BeginSample(\"{}\") in plugin '{}' was not ended before its callback returned; {} open sample(s) were ended there (end every sample in the callback that began it)", marker, name, unclosed);
 		}
 
-		int32_t NativeProfilerBeginSample(uint32_t scope, void* context, WriteStringFn writeError)
+		int32_t NativeProfilerBeginSample(uint32_t scope)
 		{
 			CountCall(NativeApiEntry::ProfilerBeginSample);
 			if (!PluginManager::IsMainThread())
-				return Fail(context, writeError, StatusFailed, "the profiler is used from the main thread only");
+				return ProfilerSampleWrongThread;
 			if (!IsProfilerScope(scope))
-				return Fail(context, writeError, StatusInvalidArgument, "the sample name is empty, too long (over {} bytes) or one too many different names (over {})", MaxProfilerNameLength, MaxProfilerMarkers);
-			if (Profiler::BeginUserSample(scope) == ProfileUserSampleResult::TooDeep)
-				return Fail(context, writeError, StatusFailed, "more than {} samples are open", Profiler::MaxUserSampleDepth);
-			return StatusOk;
+				return ProfilerSampleInvalidName;
+			return Profiler::BeginUserSample(scope) == ProfileUserSampleResult::TooDeep ? ProfilerSampleTooDeep : ProfilerSampleOk;
 		}
 
-		int32_t NativeProfilerEndSample(uint32_t scope, void* context, WriteStringFn writeError)
+		int32_t NativeProfilerEndSample(uint32_t scope)
 		{
 			CountCall(NativeApiEntry::ProfilerEndSample);
 			if (!PluginManager::IsMainThread())
-				return Fail(context, writeError, StatusFailed, "the profiler is used from the main thread only");
+				return ProfilerSampleWrongThread;
 			const std::optional<ProfileScopeId> expected = scope == ProfilerNoScope ? std::nullopt : std::optional<ProfileScopeId>(scope);
 			switch (Profiler::EndUserSample(expected))
 			{
-				case ProfileUserSampleResult::Ok: return StatusOk;
-				case ProfileUserSampleResult::NotOpen: return Fail(context, writeError, StatusFailed, "no sample is open in this callback (BeginSample and EndSample pair inside one callback)");
-				case ProfileUserSampleResult::NameMismatch:
-				{
-					const std::optional<ProfileScopeId> open = Profiler::GetInnermostUserSample();
-					return Fail(context, writeError, StatusFailed, "the innermost open sample is '{}'", open ? Profiler::GetScopeInfo(*open).Name : std::string());
-				}
-				case ProfileUserSampleResult::TooDeep: break;
+				case ProfileUserSampleResult::Ok: return ProfilerSampleOk;
+				case ProfileUserSampleResult::NotOpen: return ProfilerSampleNotOpen;
+				case ProfileUserSampleResult::NameMismatch: return ProfilerSampleNameMismatch;
+				case ProfileUserSampleResult::TooDeep: return ProfilerSampleTooDeep;
 			}
-			return Fail(context, writeError, StatusFailed, "the sample could not be ended");
+			return ProfilerSampleNotOpen;
 		}
 
-		void NativeProfilerGetState(int32_t* enabled, double* lastCpuMilliseconds, double* lastGpuMilliseconds)
+		void NativeProfilerDescribeSampleStatus(int32_t status, void* context, WriteStringFn writeMessage)
+		{
+			CountCall(NativeApiEntry::ProfilerDescribeSampleStatus);
+			std::string message;
+			switch (status)
+			{
+				case ProfilerSampleOk: break;
+				case ProfilerSampleNotOpen: message = "no sample is open in this callback (BeginSample and EndSample pair inside one callback)"; break;
+				case ProfilerSampleNameMismatch:
+				{
+					const std::optional<ProfileScopeId> open = PluginManager::IsMainThread() ? Profiler::GetInnermostUserSample() : std::nullopt;
+					message = fmt::format("the innermost open sample is '{}'", open ? Profiler::GetScopeInfo(*open).Name : std::string());
+					break;
+				}
+				case ProfilerSampleTooDeep: message = fmt::format("more than {} samples are open", Profiler::MaxUserSampleDepth); break;
+				case ProfilerSampleInvalidName: message = fmt::format("the sample name is empty, too long (over {} bytes) or one too many different names (over {})", MaxProfilerNameLength, MaxProfilerMarkers); break;
+				case ProfilerSampleWrongThread: message = "the profiler is used from the main thread only"; break;
+				default: message = fmt::format("unknown profiler status {}", status); break;
+			}
+			Write(context, writeMessage, message);
+		}
+
+		uint32_t NativeProfilerGetSampleDepth()
+		{
+			CountCall(NativeApiEntry::ProfilerGetSampleDepth);
+			return PluginManager::IsMainThread() ? Profiler::GetUserSampleDepth() : 0;
+		}
+
+		uint32_t NativeProfilerCloseSamples(uint32_t depth)
+		{
+			CountCall(NativeApiEntry::ProfilerCloseSamples);
+			return PluginManager::IsMainThread() ? Profiler::CloseUserSamples(depth) : 0;
+		}
+
+		int32_t NativeProfilerGetState(int32_t* enabled, double* lastCpuMilliseconds, double* lastGpuMilliseconds)
 		{
 			CountCall(NativeApiEntry::ProfilerGetState);
+			// The last frame's times are the main thread's.
+			if (!PluginManager::IsMainThread())
+				return StatusFailed;
 			if (enabled)
 				*enabled = Profiler::IsEnabled() ? 1 : 0;
 			if (lastCpuMilliseconds)
 				*lastCpuMilliseconds = Profiler::GetLastCpuFrameTime().value_or(std::numeric_limits<double>::quiet_NaN());
 			if (lastGpuMilliseconds)
 				*lastGpuMilliseconds = Profiler::GetLastGpuFrameTime().value_or(std::numeric_limits<double>::quiet_NaN());
+			return StatusOk;
 		}
 
-		void NativeProfilerSetEnabled(int32_t enabled)
+		int32_t NativeProfilerSetEnabled(int32_t enabled)
 		{
 			CountCall(NativeApiEntry::ProfilerSetEnabled);
-			if (PluginManager::IsMainThread())
-				Profiler::SetEnabled(enabled != 0);
+			if (!PluginManager::IsMainThread())
+				return StatusFailed;
+			Profiler::SetEnabled(enabled != 0);
+			return StatusOk;
 		}
 
 		NativeApi CreateNativeApi()
@@ -690,8 +732,12 @@ namespace Melaphyre::Interop {
 			api.ProfilerRegisterScope = &NativeProfilerRegisterScope;
 			api.ProfilerBeginCallback = &NativeProfilerBeginCallback;
 			api.ProfilerEndCallback = &NativeProfilerEndCallback;
+			api.ProfilerReportUnclosed = &NativeProfilerReportUnclosed;
 			api.ProfilerBeginSample = &NativeProfilerBeginSample;
 			api.ProfilerEndSample = &NativeProfilerEndSample;
+			api.ProfilerDescribeSampleStatus = &NativeProfilerDescribeSampleStatus;
+			api.ProfilerGetSampleDepth = &NativeProfilerGetSampleDepth;
+			api.ProfilerCloseSamples = &NativeProfilerCloseSamples;
 			api.ProfilerGetState = &NativeProfilerGetState;
 			api.ProfilerSetEnabled = &NativeProfilerSetEnabled;
 			return api;
@@ -725,8 +771,12 @@ namespace Melaphyre::Interop {
 			"ProfilerRegisterScope",
 			"ProfilerBeginCallback",
 			"ProfilerEndCallback",
+			"ProfilerReportUnclosed",
 			"ProfilerBeginSample",
 			"ProfilerEndSample",
+			"ProfilerDescribeSampleStatus",
+			"ProfilerGetSampleDepth",
+			"ProfilerCloseSamples",
 			"ProfilerGetState",
 			"ProfilerSetEnabled",
 		};

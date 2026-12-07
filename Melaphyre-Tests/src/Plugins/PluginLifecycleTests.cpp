@@ -196,6 +196,16 @@ namespace Melaphyre::Tests {
 				CHECK(glm::vec3(scene.Get().GetWorldTransform(root)[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
 				CHECK_FALSE(root.HasComponent<LightComponent>());
 				CHECK_FALSE(scene.Get().FindEntityByName("Exercise.Child"));
+				CHECK(report["profilerRefused"].get<std::string>().find("no sample is open") != std::string::npos);
+				CHECK(report["profilerThrown"] == "thrown");
+
+				// A callback that leaves a sample open (its report names the plugin; a name of its own, since the
+				// warning is once per plugin and sample in the process).
+				CallValue("TestPlugin.LeaveExerciseSampleOpen");
+				Scene running("Exercise Callbacks");
+				running.OnRuntimeStart();
+				StepFrames(running, 1);
+				running.OnRuntimeStop();
 			}
 
 			const std::pair<LogLevel, std::string_view> levels[] = {
@@ -238,18 +248,43 @@ namespace Melaphyre::Tests {
 			CHECK(report["enabledAfter"] == false);
 			CHECK(report["lastCpuIsNumberOrNull"] == true);
 			CHECK(report["lastGpuIsNumberOrNull"] == true);
+			// Sample after its action ended its own sample and threw: the sample begun before it stays open.
+			CHECK(report["endedOwnThenThrew"] == "thrown after ending its sample");
+			CHECK(report["beforeStillOpen"] == "");
+			// Off the main thread: said so, not "not a usable name".
+			for (const char* key : { "workerSample", "workerEnabled", "workerSetEnabled" })
+			{
+				CAPTURE(key);
+				CHECK(report[key].get<std::string>().find("main thread") != std::string::npos);
+			}
 
-			// The plugin's callbacks are scopes named after it; a sample its OnUpdate leaves open is ended
-			// when the callback returns and reported once.
-			CallValue("TestPlugin.LeaveSampleOpen");
+			// Markers and Samples allocate no managed memory, whether the profiler records or not.
+			const nlohmann::json allocations = CallValue("TestPlugin.ProfilerAllocations");
+			INFO("Allocations: " << allocations.dump());
+			CHECK(allocations["off"] == 0);
+			CHECK(allocations["on"] == 0);
+
+			// The plugin's callbacks are scopes named after it. A callback that leaves no sample open hands its
+			// plugin's name to nobody (nothing to report, nothing encoded); one that does is reported once.
 			Scene scene("Profiled Plugin");
 			scene.OnRuntimeStart();
 			Profiler::SetEnabled(true);
+			const uint64_t endsBefore = Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerEndCallback);
+			const uint64_t reportsBefore = Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerReportUnclosed);
+			for (int frame = 0; frame < 2; frame++)
+			{
+				ProfileFrameScope scope;
+				StepFrames(scene, 1);
+			}
+			CHECK(Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerEndCallback) > endsBefore);
+			CHECK(Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerReportUnclosed) == reportsBefore);
+			CallValue("TestPlugin.LeaveSampleOpen");
 			for (int frame = 0; frame < 3; frame++)
 			{
 				ProfileFrameScope scope;
 				StepFrames(scene, 1);
 			}
+			CHECK(Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerReportUnclosed) > reportsBefore);
 			Profiler::SetEnabled(false);
 			scene.OnRuntimeStop();
 			CHECK(log.Count("was not ended before its callback returned") == 1);

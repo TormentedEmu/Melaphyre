@@ -18,6 +18,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -73,7 +74,11 @@ namespace Melaphyre {
 				case ProfileGpuState::Unavailable:
 				{
 					const ProfileGpuInfo gpu = frames.GetGpuInfo();
-					return gpu.Reason.empty() ? std::string("GPU timings are not available for this frame.") : fmt::format("GPU timings are not available: {}.", gpu.Reason);
+					if (!gpu.Supported && !gpu.Reason.empty())
+						return fmt::format("GPU timings are not available: {}.", gpu.Reason);
+					// The device times passes, but this frame lost some: it timed more than the profiler holds
+					// at once, or the device was lost (the log says which).
+					return "This frame's GPU timings were lost (too many passes waiting to be read, or a lost device; see the log).";
 				}
 				case ProfileGpuState::Complete: break;
 			}
@@ -321,6 +326,7 @@ namespace Melaphyre {
 		const bool hovered = ImGui::IsItemHovered();
 		const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
 		m_GraphMin = origin;
+		m_GraphBarCount = bars.size();
 		m_GraphMax = ImVec2(origin.x + size.x, origin.y + size.y);
 
 		ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -736,15 +742,33 @@ namespace Melaphyre {
 		ImGui::Checkbox("All frames", &m_ScriptsAllFrames);
 		ImGui::SetItemTooltip("Average over every frame shown in the graph instead of the selected frame");
 		const std::optional<size_t> position = frames.FindFrame(frame.Index);
-		// Every frame of the history is a lot of samples: summarized again twice a second at most.
+		// "All frames" is the frames the graph shows (at most a bar per few pixels, not the whole history),
+		// summarized again only when they change, and at most every two seconds while they scroll.
+		const size_t shown = std::min(frames.GetFrameCount(), std::max<size_t>(m_GraphBarCount, 1));
 		const uint64_t newest = frames.GetFrame(frames.GetFrameCount() - 1).Index;
 		const double now = ImGui::GetTime();
-		const bool stale = m_ScriptsKey != std::make_tuple(m_ScriptsAllFrames, m_ScriptsAllFrames ? newest : frame.Index, &frames, frames.GetFrameCount());
-		if (stale && (!m_ScriptsAllFrames || now - m_ScriptsTime > 0.5 || std::get<2>(m_ScriptsKey) != &frames))
+		const auto key = std::make_tuple(m_ScriptsAllFrames, m_ScriptsAllFrames ? newest : frame.Index, &frames, m_ScriptsAllFrames ? shown : 1);
+		const bool scrolling = m_ScriptsAllFrames && std::get<2>(m_ScriptsKey) == &frames && std::get<0>(m_ScriptsKey) && Profiler::IsEnabled();
+		if (key != m_ScriptsKey && (!scrolling || now - m_ScriptsTime >= 2.0))
 		{
-			m_Scripts = m_ScriptsAllFrames ? SummarizeScripts(frames, 0, frames.GetFrameCount(), 100) : SummarizeScripts(frames, position.value_or(0), 1, 100);
-			m_ScriptsKey = std::make_tuple(m_ScriptsAllFrames, m_ScriptsAllFrames ? newest : frame.Index, &frames, frames.GetFrameCount());
+			m_ScriptsError.clear();
+			try
+			{
+				m_Scripts = m_ScriptsAllFrames ? SummarizeScripts(frames, frames.GetFrameCount() - shown, shown, 100) : SummarizeScripts(frames, position.value_or(0), 1, 100);
+			}
+			catch (const std::exception& exception)
+			{
+				// Out of memory on a huge capture must not close the editor.
+				m_Scripts = {};
+				m_ScriptsError = exception.what();
+			}
+			m_ScriptsKey = key;
 			m_ScriptsTime = now;
+		}
+		if (!m_ScriptsError.empty())
+		{
+			Widgets::EmptyState(Icons::Profiler, "The scripts could not be summarized", m_ScriptsError);
+			return;
 		}
 		const ProfileScriptSummary& summary = m_Scripts;
 		if (summary.Instances.empty())

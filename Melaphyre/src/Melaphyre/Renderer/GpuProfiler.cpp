@@ -64,7 +64,13 @@ namespace Melaphyre {
 		nvrhi::TimerQueryHandle query = AcquireQuery();
 		if (!query)
 		{
-			// Out of queries (frames are not being resolved): the frame would only get part of its passes.
+			// Out of queries (frames time too many passes, or are not being resolved): the frame would only get
+			// part of its passes.
+			if (!m_ReportedExhaustion)
+			{
+				MP_CORE_WARN("GPU pass timings: more than {} passes are waiting to be read back; frames that time more are recorded without GPU timings", MaxQueries);
+				m_ReportedExhaustion = true;
+			}
 			state.Failed = true;
 			Profiler::NoteGpuWork(frame);
 			return false;
@@ -228,7 +234,10 @@ namespace Melaphyre {
 			if (state.Failed)
 				Profiler::DeliverGpuResults(it->first, {}, ProfileGpuState::Unavailable);
 			else
+			{
 				Profiler::DeliverGpuResults(it->first, state.Samples, ProfileGpuState::Complete);
+				m_ReportedExhaustion = false; // the pool recovered: a later shortage is reported again
+			}
 			it = m_Frames.erase(it);
 		}
 	}

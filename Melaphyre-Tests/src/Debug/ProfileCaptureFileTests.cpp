@@ -208,6 +208,8 @@ TEST_SUITE("Profiler")
 			{ "a sample ending before it begins", ReplaceFirst(valid, "\"Samples\": [0,0,16000000", "\"Samples\": [0,0,-5"), "ends before it begins" },
 			{ "a time out of range", ReplaceFirst(valid, "\"Samples\": [0,0,16000000", "\"Samples\": [0,0,4611686018427387904"), "out of range" },
 			{ "a GPU pass too long", longPass, "within range" },
+			{ "a child outside its parent", ReplaceFirst(valid, "1,1000000,4000000,1,0,0", "1,1000000,17000000,1,0,0"), "is not inside" },
+			{ "siblings that overlap", ReplaceFirst(valid, "1,1000000,4000000,1,0,0", "1,1000000,5000000,1,0,0"), "begins before" },
 			{ "a depth that skips a level", ReplaceFirst(valid, "\"Samples\": [0,0,16000000,0,", "\"Samples\": [0,0,16000000,3,"), "does not nest" },
 			{ "a context out of range", ReplaceFirst(valid, "9000000,1,0,1", "9000000,1,0,7"), "context 7" },
 			{ "too deep", std::string(64, '[') + std::string(64, ']'), "nests deeper" },
@@ -226,6 +228,24 @@ TEST_SUITE("Profiler")
 		Result<ProfileCapture> tooMany = ProfileCaptureFile::FromJson(valid, 50);
 		REQUIRE_FALSE(tooMany);
 		CHECK(tooMany.GetError().find("more than 50 values") != std::string::npos);
+		// Empty arrays cost a container each: 300 of them are over a budget of 1,000 values (each counts as
+		// four), refused while parsing rather than built.
+		std::string empties = "{\"Format\": \"Melaphyre Profile Capture\", \"Frames\": [";
+		for (int index = 0; index < 300; index++)
+			empties += index == 0 ? "[]" : ",[]";
+		empties += "]}";
+		Result<ProfileCapture> containers = ProfileCaptureFile::FromJson(empties, 1000);
+		REQUIRE_FALSE(containers);
+		CHECK(containers.GetError().find("more than 1000 values") != std::string::npos);
+
+		// The writer refuses what the reader would.
+		ProfileCapture broken = MakeCapture();
+		broken.Frames[0].Lanes[0].Samples[1].End = broken.Frames[0].Lanes[0].Samples[1].Begin - 1;
+		Result<std::vector<uint8_t>> refused = ProfileCaptureFile::Encode(broken);
+		REQUIRE_FALSE(refused);
+		CHECK(refused.GetError().find("ends before it begins") != std::string::npos);
+		CHECK_FALSE(ProfileCaptureFile::Validate(broken));
+		CHECK(ProfileCaptureFile::Validate(MakeCapture()));
 
 		// Damaged compressed data.
 		Result<std::vector<uint8_t>> compressed = ProfileCaptureFile::Encode(MakeCapture(), ProfileCaptureFile::Compression::Always);

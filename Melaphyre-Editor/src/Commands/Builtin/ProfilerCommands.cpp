@@ -452,18 +452,20 @@ namespace Melaphyre::BuiltinCommands {
 			EditorContext& editor = context.GetEditor();
 			ProfilerSession& session = editor.GetProfilerSession();
 			const int64_t frames = context.GetInteger("frames");
+			const bool live = context.GetBool("live");
+			// Checked before anything changes: a refused capture leaves the view as it was.
+			if (!live && !editor.IsPlaying())
+				return CommandError::Make(ErrorCode::WrongPlayMode, "A stepped capture runs Play frames, and Play mode is not running", "Start Play mode (play.start), or capture live frames with live: true.");
+			if (!live && frames > MaxSteppedFrames)
+				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("A stepped capture records at most {} frames (asked for {})", MaxSteppedFrames, frames), "Capture fewer frames, or a live capture.");
 			session.SelectFrame(std::nullopt);
 			session.SetCaptureFile({});
-			if (context.GetBool("live"))
+			if (live)
 			{
 				Profiler::StartCapture(static_cast<uint32_t>(frames));
 				session.SetSource(ProfilerSource::Capture);
 				return StateJson(editor);
 			}
-			if (!editor.IsPlaying())
-				return CommandError::Make(ErrorCode::WrongPlayMode, "A stepped capture runs Play frames, and Play mode is not running", "Start Play mode (play.start), or capture live frames with live: true.");
-			if (frames > MaxSteppedFrames)
-				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("A stepped capture records at most {} frames (asked for {})", MaxSteppedFrames, frames), "Capture fewer frames, or a live capture.");
 			Result<SteppedCaptureResult> stepped = session.RunSteppedCapture(static_cast<uint32_t>(frames), context.GetBool("render"));
 			if (stepped.IsError())
 				return CommandError::Make(ErrorCode::WrongPlayMode, stepped.GetError());
@@ -612,25 +614,24 @@ namespace Melaphyre::BuiltinCommands {
 			.Errors({ ErrorCode::NotFound })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			ProfilerSession& session = context.GetEditor().GetProfilerSession();
-			if (context.Has("source"))
-				session.SetSource(session.ResolveSource(context.GetString("source")));
-			if (context.Has("tab"))
-			{
-				// The schema allows only the tabs' names.
-				if (const std::optional<ProfilerTab> tab = ProfilerTabFromName(context.GetString("tab")))
-					session.SetTab(*tab);
-			}
+			// Everything is checked first: a refused selection changes nothing.
+			const ProfilerSource source = context.Has("source") ? session.ResolveSource(context.GetString("source")) : session.GetSource();
+			const std::optional<ProfilerTab> tab = context.Has("tab") ? ProfilerTabFromName(context.GetString("tab")) : std::nullopt;
+			const bool selects = params.contains("frame") && !params["frame"].is_null();
+			const uint64_t index = selects ? static_cast<uint64_t>(context.GetInteger("frame")) : 0;
+			if (selects && !session.GetFrames(source).FindFrame(index))
+				return CommandError::Make(ErrorCode::NotFound, fmt::format("The profiler's {} has no frame {}", SourceName(source), index));
+			session.SetSource(source);
+			if (tab)
+				session.SetTab(*tab);
 			if (params.contains("frame"))
 			{
-				if (params["frame"].is_null())
+				if (!selects)
 				{
 					session.SelectFrame(std::nullopt);
 				}
 				else
 				{
-					const uint64_t index = static_cast<uint64_t>(context.GetInteger("frame"));
-					if (!session.GetFrames().FindFrame(index))
-						return CommandError::Make(ErrorCode::NotFound, fmt::format("The profiler's {} has no frame {}", SourceName(session.GetSource()), index));
 					session.SelectFrame(index);
 					// Looking at a frame stops the history from moving on under it.
 					Profiler::SetEnabled(false);

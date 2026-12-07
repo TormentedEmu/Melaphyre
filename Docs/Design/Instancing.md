@@ -13,6 +13,7 @@ reduced the work: 10,000 static cubes ran at 90 frames per second and 50,000 at 
 |-------|------|-------|
 | 1 | Instanced drawing in every pass, render statistics, the scene-side costs of many objects | `Renderer/InstanceBatching.*`, `Renderer/SceneRenderer*.cpp`, `shaders/Include/MeshInstances.hlsli`, `Scene/Scene.cpp` |
 | 2 | `LODGroup`: levels by size on screen, quality settings, `_LOD<n>` model nodes, editor and scripting | `Renderer/LODSelection.*`, `Renderer/LODGroupRegistration.cpp`, `Renderer/RenderScene.cpp`, `Asset/LODGroupSetup.*` |
+| 3 | Sample: thousands of trees and rocks with LODs, statistics on screen, a self-test and a benchmark | `Projects/InstancingDemo` |
 
 Contents: 1 Principles · 2 Where the time went · 3 Instance data and shaders · 4 Batching ·
 5 Level of detail · 6 Settings, statistics and tools · 7 Measurements · 8 Tests · 9 Limits and rejected
@@ -248,7 +249,9 @@ view from the editor camera. Per entity index it keeps a mark: hidden (listed in
 shown with a level. A renderer that any group shows is drawn, whatever the order of the groups (a renderer
 listed in two groups is shown by either), and the more detailed level wins its colour in the LOD shading;
 hidden renderers are not extracted at all, so they cost nothing in any pass (a hidden skinned renderer
-keeps its skinned buffers, so switching levels never allocates GPU memory). The marks are reset through
+keeps its skinned buffers, so switching levels never allocates GPU memory). The renderers' entity handles
+are cached per group and checked against their IDs each frame (`ResolveLODRenderers`): a UUID-map lookup
+per renderer and frame was the largest part of the selection's cost in fields of thousands of groups. The marks are reset through
 a list of the marked indices: no per-frame allocation once the vectors have grown.
 
 - **Shadows** use the view's selection (as Unity does): shadow casters come from the same extraction. A
@@ -344,7 +347,27 @@ Medians of three runs (before: two runs, 11.06/11.37 and 57.36/57.18 ms). Anothe
 shared the machine during the runs, so single runs vary by about 10 %. "Instancing off" keeps the scene-side
 improvements of §2 and draws every cube separately: instanced drawing accounts for 2.6× at 10,000 cubes and
 2.4× at 50,000 on top of them. At 50,000 cubes the frame is now CPU-bound in the scene walks (extraction about
-7 ms, transforms about 6 ms) rather than in draw submission.
+7 ms, transforms about 6 ms) rather than in draw submission. After stage 2 the same build measures 3.31 and
+16.6 ms (a scene without LOD groups skips the selection), within the runs' spread.
+
+**LOD: the InstancingDemo field** (`Projects/InstancingDemo/Assets/Scenes/Benchmark.scene` at 1920 × 1080,
+the same conditions): N trees and rocks, each a group of three levels (Tree 664 / 92 / 18 triangles, Rock 320 /
+80 / 20; four entities per object), the camera standing still inside the field. "Without LOD" removes every
+group at start and keeps LOD 0 (the other levels inactive). Medians of three runs:
+
+| Objects | Instancing + LOD | Instancing, no LOD | LOD, no instancing | Neither |
+|---|---|---|---|---|
+| 10,000 | 9.31 ms, 0.84 M triangles | 7.65 ms, 9.3 M triangles | 15.28 ms | 13.78 ms |
+| 50,000 | 45.1 ms, 1.2 M triangles | 42.6 ms, 22.9 M triangles | 65.7 ms | 57.6 ms |
+
+Instancing gives 1.6–1.8× at 10,000 objects and 1.35–1.5× at 50,000 (draws fall from 28,000–69,000 to 20–48).
+LOD cuts the triangles 11× and 19×, but **on this machine the frames are CPU-bound** (the RTX 3090 Ti draws
+23 M triangles in four cascades and the main view with time to spare), so it costs time instead: selecting
+the levels takes about 0.11 µs per group and view (1.1 ms for 10,000 groups, profiled), and the hidden levels'
+entities are still walked by the transform update and extraction (another 0.6 ms at 10,000). LOD pays off
+where the GPU is the limit (denser meshes, weaker GPUs, higher resolutions); making its CPU side cheaper is a
+Roadmap Known gap (§9). The 50,000-object field (200,000 entities) is dominated by the scene walks (world
+transforms three times a frame, extraction).
 
 ---
 
@@ -375,6 +398,9 @@ improvements of §2 and draws every cube separately: instanced drawing accounts 
   `Scene/SerializerTests.cpp`: the component and the project section round-trip; invalid values are refused.
 - `Lua/Rendering/LODGroup.test.lua`, the FeatureTest's `LODGroup` suite (an entity of the scene file) and
   `Plugins/PluginLifecycleTests.cpp` (the C# wrapper).
+- `Projects/InstancingDemo`'s self-test (the "Sample games" suite): 1,500 objects from prefabs of `_LOD<n>`
+  models, every group's levels, the levels the nearest and farthest objects show, and with a GPU the
+  statistics with and without instancing and at LOD bias 100.
 - `Renderer/InstancingBenchmarkTests.cpp`: opt-in benchmarks (`--no-skip --test-case="Instancing benchmark*"`).
 
 ---
@@ -391,6 +417,10 @@ improvements of §2 and draws every cube separately: instanced drawing accounts 
 - **Batching non-adjacent transparent items** would reorder blending; only neighbours share a draw.
 - **LOD: no cross-fade** (§5.6) and **no automatic LOD generation** at import: models bring their own
   `_LOD<n>` meshes. Generating simplified levels (meshoptimizer) is a Roadmap Known gap.
+- **LOD's CPU cost** (§7): selection per group and view on the main thread, and hidden levels still walked as
+  entities. Cheaper designs: a per-view list of each group's renderers so hidden ones are skipped without a
+  walk, change-driven handle validation instead of a per-frame ID check, selection in parallel jobs, or
+  GPU-driven LOD with indirect draws.
 - **LOD selection per view, not per shadow view**: a shadow map shows the level its camera's view selected.
   Selecting from the light would change shadows when only the camera moves closer and would need a second
   extraction per light.

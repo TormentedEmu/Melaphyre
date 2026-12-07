@@ -1,0 +1,52 @@
+{
+  "fileVersion": 1,
+  "atomic": false,
+  "steps": [
+    {"method": "material.create", "params": {"path": "Assets/Materials/Ground.mat", "values": {"BaseColor": [0.33, 0.42, 0.24, 1], "Roughness": 0.95}, "overwrite": true}},
+
+    {"id": "tree", "method": "prefab.instantiate", "params": {"prefab": "Assets/Models/Tree.gltf", "name": "Tree"}},
+    {"method": "lod.setup", "params": {"entity": "${tree.id}", "levels": [
+      {"renderers": ["/Tree/Tree_LOD0"], "screenRelativeHeight": 0.12},
+      {"renderers": ["/Tree/Tree_LOD1"], "screenRelativeHeight": 0.04},
+      {"renderers": ["/Tree/Tree_LOD2"], "screenRelativeHeight": 0.006}]}},
+    {"method": "prefab.create", "params": {"entity": "${tree.id}", "path": "Assets/Prefabs/Tree.prefab", "replaceWithInstance": false, "overwrite": true}},
+    {"method": "entity.destroy", "params": {"entities": ["${tree.id}"]}},
+
+    {"id": "rock", "method": "prefab.instantiate", "params": {"prefab": "Assets/Models/Rock.gltf", "name": "Rock"}},
+    {"method": "lod.setup", "params": {"entity": "${rock.id}", "levels": [
+      {"renderers": ["/Rock/Rock_LOD0"], "screenRelativeHeight": 0.05},
+      {"renderers": ["/Rock/Rock_LOD1"], "screenRelativeHeight": 0.02},
+      {"renderers": ["/Rock/Rock_LOD2"], "screenRelativeHeight": 0.004}]}},
+    {"method": "prefab.create", "params": {"entity": "${rock.id}", "path": "Assets/Prefabs/Rock.prefab", "replaceWithInstance": false, "overwrite": true}},
+    {"method": "entity.destroy", "params": {"entities": ["${rock.id}"]}},
+
+    {"method": "scene.new", "params": {"template": "Empty", "unsavedChanges": "discard"}},
+    {"id": "camera", "method": "entity.create", "params": {"name": "Main Camera", "preset": "Camera", "tag": "MainCamera", "position": [-42, 9, -15],
+      "components": {"Camera": {"FieldOfView": 60, "NearClip": 0.2, "FarClip": 400, "ClearMode": "Skybox"}}}},
+    {"method": "entity.create", "params": {"name": "Sun", "preset": "DirectionalLight", "rotation": [-40, -35, 0],
+      "components": {"Light": {"Color": [1, 0.95, 0.85], "Intensity": 3, "CastShadows": true, "ShadowSoftness": 1}}}},
+    {"method": "entity.create", "params": {"name": "Sky Light", "components": {"SkyLight": {"Environment": "Builtin/DefaultSky", "Intensity": 0.7, "ShowSkybox": true}}}},
+    {"method": "entity.create", "params": {"name": "Post-processing", "components": {"PostProcess": {"Exposure": 0, "Tonemapper": "AgX", "BloomEnabled": true, "BloomIntensity": 0.03, "SSAOEnabled": true, "FXAAEnabled": true}}}},
+    {"method": "entity.create", "params": {"name": "Ground", "preset": "Plane", "scale": [40, 1, 40],
+      "components": {"MeshRenderer": {"Materials": ["Assets/Materials/Ground.mat"], "CastShadows": false}}}},
+    {"id": "field", "method": "entity.create", "params": {"name": "Field"}},
+    {"method": "lua.attach", "params": {"entities": ["${field.id}"], "script": "Assets/Scripts/Field.lua", "properties": {"count": 6000}}},
+    {"method": "lua.attach", "params": {"entities": ["${camera.id}"], "script": "Assets/Scripts/Orbit.lua"}},
+    {"id": "hud", "method": "entity.create", "params": {"name": "HUD",
+      "components": {"TextRenderer": {"Text": "Instancing demo", "FontSize": 18, "Space": "Screen", "Anchor": "TopLeft", "Offset": [16, 14], "Color": [1, 1, 1, 1]}}}},
+    {"method": "lua.attach", "params": {"entities": ["${hud.id}"], "script": "Assets/Scripts/Hud.lua", "properties": {"field": "${field.id}"}}},
+    {"method": "scene.save", "params": {"path": "Assets/Scenes/Main.scene"}},
+
+    {"method": "lua.setProperty", "params": {"entities": ["${field.id}"], "script": "Assets/Scripts/Field.lua", "property": "count", "value": 1500}},
+    {"method": "lua.setProperty", "params": {"entities": ["${camera.id}"], "script": "Assets/Scripts/Orbit.lua", "property": "speed", "value": 0}},
+    {"id": "selftest", "method": "entity.create", "params": {"name": "Self Test"}},
+    {"method": "lua.attach", "params": {"entities": ["${selftest.id}"], "script": "Assets/Scripts/Tests/SelfTest.lua", "properties": {"field": "${field.id}", "hud": "${hud.id}"}}},
+    {"method": "scene.save", "params": {"path": "Assets/Scenes/SelfTest.scene"}},
+
+    {"method": "entity.destroy", "params": {"entities": ["${selftest.id}"]}},
+    {"method": "lua.setProperty", "params": {"entities": ["${field.id}"], "script": "Assets/Scripts/Field.lua", "property": "count", "value": 10000}},
+    {"id": "benchmark", "method": "entity.create", "params": {"name": "Benchmark"}},
+    {"method": "lua.attach", "params": {"entities": ["${benchmark.id}"], "script": "Assets/Scripts/Benchmark.lua", "properties": {"field": "${field.id}"}}},
+    {"method": "scene.save", "params": {"path": "Assets/Scenes/Benchmark.scene"}}
+  ]
+}

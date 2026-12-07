@@ -1,0 +1,26 @@
+FileVersion: 1
+Handle: 7021133445552643364
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: None
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+SubAssets:
+  - {Key: Material0, Name: "Bark", Type: Material, Handle: 5817973421048118849}
+  - {Key: Material1, Name: "Leaves", Type: Material, Handle: 1691098856776050760}
+  - {Key: Mesh0, Name: "Tree LOD0", Type: StaticMesh, Handle: 4315463153997338031}
+  - {Key: Mesh1, Name: "Tree LOD1", Type: StaticMesh, Handle: 3988137253981461097}
+  - {Key: Mesh2, Name: "Tree LOD2", Type: StaticMesh, Handle: 2668645298696884496}

@@ -1,0 +1,82 @@
+FileVersion: 2
+Prefab: Tree
+Entities:
+  - Entity: 1012484079516701235
+    EntityInfo:
+      Name: Tree
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [2038969281661976203, 8201504835064349528, 11073069352141521937]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    LODGroup:
+      Levels:
+        - ScreenRelativeHeight: 0.12
+          Renderers: [!entity 2038969281661976203]
+        - ScreenRelativeHeight: 0.04
+          Renderers: [!entity 8201504835064349528]
+        - ScreenRelativeHeight: 0.006
+          Renderers: [!entity 11073069352141521937]
+      LocalReferencePoint: [0, 1.641455, 0.0019850135]
+      Size: 3.28291
+      ForceLOD: -1
+  - Entity: 2038969281661976203
+    EntityInfo:
+      Name: Tree_LOD0
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1012484079516701235
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 4315463153997338031
+      Materials: [5817973421048118849, 1691098856776050760]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 8201504835064349528
+    EntityInfo:
+      Name: Tree_LOD1
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1012484079516701235
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 3988137253981461097
+      Materials: [5817973421048118849, 1691098856776050760]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 11073069352141521937
+    EntityInfo:
+      Name: Tree_LOD2
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1012484079516701235
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 2668645298696884496
+      Materials: [5817973421048118849, 1691098856776050760]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 4

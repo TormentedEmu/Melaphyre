@@ -339,12 +339,57 @@ namespace Melaphyre {
 		SelectLights(settings);
 	}
 
-	void RenderScene::MarkLOD(Scene& scene, UUID renderer, uint8_t mark)
+	std::span<const entt::entity> RenderScene::ResolveLODRenderers(Scene& scene, const entt::storage<IDComponent>& ids, entt::entity group, const LODGroupComponent& component)
 	{
-		const Entity entity = scene.GetEntityByUUID(renderer);
-		if (!entity)
+		const size_t groupIndex = static_cast<size_t>(entt::to_entity(group));
+		if (groupIndex >= m_LODHandles.size())
+			m_LODHandles.resize(groupIndex + 1);
+		LODGroupHandles& cache = m_LODHandles[groupIndex];
+		// The same group with the same renderer IDs keeps its handles while they are valid.
+		bool same = cache.Group == group;
+		size_t position = 0;
+		for (const LODLevel& level : component.Levels)
+		{
+			for (UUID renderer : level.Renderers)
+			{
+				same = same && position < cache.Renderers.size() && cache.Renderers[position] == renderer;
+				position++;
+			}
+		}
+		same = same && position == cache.Renderers.size();
+		if (!same)
+		{
+			cache.Group = group;
+			cache.Renderers.clear();
+			cache.Handles.clear();
+			for (const LODLevel& level : component.Levels)
+			{
+				for (UUID renderer : level.Renderers)
+				{
+					cache.Renderers.push_back(renderer);
+					cache.Handles.push_back(entt::null);
+				}
+			}
+		}
+		// A cached handle is still the renderer when it carries the renderer's ID (destroyed entities lose
+		// their components; another scene, such as Play mode's copy, has other entities at those handles).
+		for (size_t i = 0; i < cache.Handles.size(); i++)
+		{
+			const entt::entity cached = cache.Handles[i];
+			if (cached == entt::null || !ids.contains(cached) || ids.get(cached).ID != cache.Renderers[i])
+			{
+				const Entity entity = scene.GetEntityByUUID(cache.Renderers[i]);
+				cache.Handles[i] = entity ? entity.GetHandle() : entt::entity(entt::null);
+			}
+		}
+		return cache.Handles;
+	}
+
+	void RenderScene::MarkLOD(entt::entity renderer, uint8_t mark)
+	{
+		if (renderer == entt::null)
 			return;
-		const uint32_t index = static_cast<uint32_t>(entt::to_entity(entity.GetHandle()));
+		const uint32_t index = static_cast<uint32_t>(entt::to_entity(renderer));
 		if (index >= m_LODMarks.size())
 			m_LODMarks.resize(static_cast<size_t>(index) + 1, 0);
 		uint8_t& current = m_LODMarks[index];
@@ -362,6 +407,8 @@ namespace Melaphyre {
 
 	void RenderScene::SelectLODs(Scene& scene, const RenderCamera& camera, const RenderSceneSettings& settings)
 	{
+		MP_PROFILE_FUNCTION();
+
 		// Marks of the last frame go first (entity indices are reused).
 		for (uint32_t index : m_LODMarked)
 			m_LODMarks[index] = 0;
@@ -369,7 +416,8 @@ namespace Melaphyre {
 		const entt::registry& registry = scene.GetRegistry();
 		const auto* groups = registry.storage<LODGroupComponent>();
 		const auto* worlds = registry.storage<WorldTransformComponent>();
-		if (!groups || !worlds)
+		const auto* ids = registry.storage<IDComponent>();
+		if (!groups || !worlds || !ids)
 			return;
 		RenderSettings quality;
 		quality.LODBias = settings.LODBias;
@@ -384,16 +432,15 @@ namespace Melaphyre {
 			const LODGroupComponent& group = groups->get(handle);
 			m_Stats.LODGroups++;
 			const uint32_t selected = LODSelection::SelectLevel(group, world->Matrix, camera, quality);
-			// Hide every listed renderer, then show the selected level's (a renderer may be in several levels).
-			for (const LODLevel& level : group.Levels)
+			// The selected level's renderers are shown, every other listed renderer hidden; shown wins whatever
+			// the order, so a renderer in several levels shows when one of them does.
+			const std::span<const entt::entity> handles = ResolveLODRenderers(scene, *ids, handle, group);
+			size_t position = 0;
+			for (uint32_t index = 0; index < group.Levels.size(); index++)
 			{
-				for (UUID renderer : level.Renderers)
-					MarkLOD(scene, renderer, LODHiddenMark);
-			}
-			if (selected != LODSelection::Culled)
-			{
-				for (UUID renderer : group.Levels[selected].Renderers)
-					MarkLOD(scene, renderer, static_cast<uint8_t>(selected + 1));
+				const uint8_t mark = index == selected ? static_cast<uint8_t>(index + 1) : LODHiddenMark;
+				for (size_t i = 0; i < group.Levels[index].Renderers.size(); i++)
+					MarkLOD(handles[position++], mark);
 			}
 		}
 	}

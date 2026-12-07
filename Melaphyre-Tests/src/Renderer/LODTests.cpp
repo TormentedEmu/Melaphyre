@@ -265,6 +265,49 @@ TEST_SUITE("Renderer")
 		CHECK(extract(0.05f) == std::vector<std::string>{ "Unlisted", "Late" });
 	}
 
+	TEST_CASE("LOD: one renderer extracts two scenes whose entities share IDs but not handles")
+	{
+		// Play mode's copy of a scene has the same IDs; here the second scene creates them in another order,
+		// so the handles the first extraction resolved belong to other entities there.
+		const UUID treeID(1001), nearID(1002), farID(1003);
+		Scene first("LOD First");
+		Entity tree = first.CreateEntityWithUUID(treeID, "Tree");
+		Entity near = first.CreateEntityWithUUID(nearID, "Near", tree);
+		Entity far = first.CreateEntityWithUUID(farID, "Far", tree);
+		Scene second("LOD Second");
+		Entity secondTree = second.CreateEntityWithUUID(treeID, "Tree");
+		Entity secondFar = second.CreateEntityWithUUID(farID, "Far", secondTree);
+		Entity secondNear = second.CreateEntityWithUUID(nearID, "Near", secondTree);
+		for (Entity entity : { near, far, secondNear, secondFar })
+			entity.AddComponent<MeshRendererComponent>().Mesh = BuiltinAssets::Cube;
+		for (Entity group : { tree, secondTree })
+		{
+			LODGroupComponent& component = group.AddComponent<LODGroupComponent>();
+			component.Levels = { { 0.5f, { nearID } }, { 0.1f, { farID } } };
+			component.Size = 2.0f;
+		}
+		first.UpdateWorldTransforms();
+		second.UpdateWorldTransforms();
+
+		CubeResources resources;
+		RenderScene renderScene;
+		const RenderCamera camera = CameraAt(glm::vec3(0.0f, 0.0f, DistanceFor(0.7f)));
+		renderScene.Extract(first, camera, resources, RenderSceneSettings());
+		CHECK(DrawnNames(first, renderScene) == std::vector<std::string>{ "Near" });
+		renderScene.Extract(second, camera, resources, RenderSceneSettings());
+		CHECK(DrawnNames(second, renderScene) == std::vector<std::string>{ "Near" });
+		renderScene.Extract(first, camera, resources, RenderSceneSettings());
+		CHECK(DrawnNames(first, renderScene) == std::vector<std::string>{ "Near" });
+
+		// A renderer destroyed and made again with its ID (undo) is found again.
+		first.DestroyEntity(near);
+		Entity again = first.CreateEntityWithUUID(nearID, "Near Again", tree);
+		again.AddComponent<MeshRendererComponent>().Mesh = BuiltinAssets::Cube;
+		first.UpdateWorldTransforms();
+		renderScene.Extract(first, camera, resources, RenderSceneSettings());
+		CHECK(DrawnNames(first, renderScene) == std::vector<std::string>{ "Near Again" });
+	}
+
 	TEST_CASE("LOD: a skinned renderer a group hides keeps its skinned instance")
 	{
 		Scene scene("LOD Skinned");

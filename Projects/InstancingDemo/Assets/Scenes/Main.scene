@@ -1,0 +1,174 @@
+FileVersion: 2
+Scene: Main
+Entities:
+  - Entity: 1218168908204624511
+    EntityInfo:
+      Name: Main Camera
+      Tag: MainCamera
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-42, 9, -15]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Camera:
+      Primary: true
+      Projection: Perspective
+      FieldOfView: 60
+      OrthographicSize: 5
+      NearClip: 0.2
+      FarClip: 400
+      ClearMode: Skybox
+      BackgroundColor: [0.19, 0.3, 0.47, 1]
+      Depth: 0
+    Script:
+      Scripts:
+        - Script: !asset 5798428495437862598
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 625743534443340237
+    EntityInfo:
+      Name: Sun
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [-40, -35, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Directional
+      Color: [1, 0.95, 0.85]
+      Intensity: 3
+      Range: 10
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: true
+      ShadowSoftness: 1
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+  - Entity: 6896718017036319140
+    EntityInfo:
+      Name: Sky Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLight:
+      Environment: 96
+      Intensity: 0.7
+      Rotation: 0
+      ShowSkybox: true
+      SkyboxBlur: 0
+  - Entity: 18176328670032949286
+    EntityInfo:
+      Name: Post-processing
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PostProcess:
+      Exposure: 0
+      AutoExposure: false
+      Tonemapper: AgX
+      BloomEnabled: true
+      BloomIntensity: 0.03
+      BloomThreshold: 1
+      SSAOEnabled: true
+      SSAORadius: 0.5
+      SSAOIntensity: 1
+      FXAAEnabled: true
+      Gamma: 2.2
+  - Entity: 4289171304851144815
+    EntityInfo:
+      Name: Ground
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [40, 1, 40]
+    MeshRenderer:
+      Mesh: 3
+      Materials: [2165539410428999183]
+      CastShadows: false
+      ReceiveShadows: true
+    MeshCollider:
+      Mesh: 0
+      Convex: false
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 17904042917761389517
+    EntityInfo:
+      Name: Field
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 6412806738953829184
+          Enabled: true
+          Properties:
+            count: 6000.0
+  - Entity: 7451203234758033588
+    EntityInfo:
+      Name: HUD
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 2111887015147603459
+          Enabled: true
+          Properties:
+            field: !entity 17904042917761389517
+    TextRenderer:
+      Text: Instancing demo
+      Font: 0
+      FontSize: 18
+      Color: [1, 1, 1, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [16, 14]
+      Alignment: Left
+      VerticalAlignment: Top
+      Wrap: true
+EntityCount: 7

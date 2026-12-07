@@ -238,7 +238,10 @@ namespace Melaphyre {
 		// Chooses the level of every active LOD group for the camera and marks the renderers it hides and the
 		// level of those it shows (m_LODMarks); a renderer any group shows is drawn.
 		void SelectLODs(Scene& scene, const RenderCamera& camera, const RenderSceneSettings& settings);
-		void MarkLOD(Scene& scene, UUID renderer, uint8_t mark);
+		void MarkLOD(entt::entity renderer, uint8_t mark);
+		// The entity handles of a group's renderers (every level's, in order; null for a missing one),
+		// resolved through the scene's UUID map only when the group, its renderer list or a renderer changed.
+		std::span<const entt::entity> ResolveLODRenderers(Scene& scene, const entt::storage<IDComponent>& ids, entt::entity group, const LODGroupComponent& component);
 		void BuildDrawOrders(const RenderCamera& camera);
 	private:
 		std::vector<DrawItem> m_DrawItems;
@@ -273,6 +276,16 @@ namespace Melaphyre {
 		static constexpr uint8_t LODHiddenMark = 0xFF;
 		std::vector<uint8_t> m_LODMarks;
 		std::vector<uint32_t> m_LODMarked;
+		// Per group entity index: the group's handle and renderer IDs the handles were resolved for. A UUID map
+		// lookup per renderer and frame cost more than the rest of the selection in fields of thousands of
+		// groups; a cached handle is checked against the renderer's ID through the ID storage instead.
+		struct LODGroupHandles
+		{
+			entt::entity Group = entt::null;
+			std::vector<UUID> Renderers;
+			std::vector<entt::entity> Handles;
+		};
+		std::vector<LODGroupHandles> m_LODHandles;
 		std::vector<std::pair<uint64_t, uint32_t>> m_SortKeys;
 		std::vector<uint64_t> m_DepthKeys;
 		std::vector<uint64_t> m_KeyScratch;

@@ -22,7 +22,7 @@ Build and test as in the `build-and-test` skill.
 | `Renderer/SceneRenderer.h` (+ `SceneRendererPasses/Post/Overlays.cpp`) | one per viewport: extraction, passes, picking, screenshots |
 | `Renderer/RenderScene.h`, `CascadedShadows.h`, `TextLayout.h`, `RenderCamera.h` | CPU parts (unit-tested without a GPU) |
 | `Renderer/InstanceBatching.h`, `RadixSort.h` | instanced draws: per-item `InstanceData`, the batches of every pass, the stable radix sort (`Docs/Design/Instancing.md`) |
-| `Renderer/RenderSettings.h` | process-wide quality settings (`Renderer::Get/SetRenderSettings`: instancing, LOD bias, maximum LOD level; the project's `Rendering` section applies them) and `Renderer::GetGameStats()` |
+| `Renderer/RenderSettings.h` | process-wide quality settings (instancing, LOD bias, maximum LOD level; `Renderer::Get/SetRenderSettings`, the project's `Rendering` section applies them); `Renderer::GetGameStats()` (Renderer.h) has the game view's last statistics |
 | `Renderer/LODSelection.h`, `LODGroupRegistration.cpp`, `Asset/LODGroupSetup.h` | level of detail: the selection math, the `LODGroup` component's registration and methods, groups from `_LOD<n>` nodes and bounds from meshes (`Docs/Design/Instancing.md` §5) |
 | `Renderer/RenderResourceCache.h` | GPU meshes, textures, materials, environments, fonts by asset handle + version |
 | `Renderer/Renderer2D.h`, `ParticleRenderer.h` | sprites and canvases; particle instances, sorting and per-emitter draws (the `particles` skill) |
@@ -196,6 +196,8 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
 - Models: `ModelInstantiator` calls `LODGroupSetup::AddFromChildNames` for every instantiated entity
   (glTF and FBX); synthetic test models are in `Melaphyre-Tests/Assets/Synthetic/{glTF,FBX}/lod_levels.*`
   (`generate.py`).
+- Example: `Projects/InstancingDemo` (thousands of prefabs of `_LOD<n>` models, statistics on screen, a
+  self-test in the "Sample games" suite and a benchmark scene).
 - Look at it: the Scene view's "LOD Levels" shading (`view.setOptions {"shading": "lodLevels"}`,
   `RenderDebugView::LODLevel`; the level travels in `InstanceData::Flags` bits 8-15), the Inspector bar,
   `Graphics.stats.lodGroups` / `lodHidden`.

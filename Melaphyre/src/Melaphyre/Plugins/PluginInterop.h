@@ -17,7 +17,7 @@
 
 namespace Melaphyre::Interop {
 
-	inline constexpr uint32_t InteropVersion = 3;
+	inline constexpr uint32_t InteropVersion = 4;
 
 	// UTF-8 text, not null-terminated. Length is in bytes; Data may be null when Length is 0.
 	struct InteropString
@@ -114,7 +114,31 @@ namespace Melaphyre::Interop {
 		// Calls "<Service>.<Function>" of the context scene ("InputActions.IsPressed", ...) with a JSON array
 		// of arguments; on success writes the JSON result, on failure the error.
 		int32_t (*InvokeEngineJson)(InteropString function, InteropString argumentsJson, void* context, WriteStringFn writeResult);
+
+		// --- Profiler (Docs/Design/Profiler.md §10) -------------------------------------------------------
+		// A profiler scope for `name` (1 to 256 bytes): `kind` ProfilerScopePluginCallback for the engine's
+		// timing of a plugin callback, ProfilerScopeMarker for a Profiler.BeginSample marker; ProfilerNoScope
+		// for an invalid name or kind.
+		uint32_t (*ProfilerRegisterScope)(InteropString name, int32_t kind);
+		// Around one plugin callback: times it as `scope` and makes it the extent of its markers. Begin
+		// returns a token for End; End ends the markers the callback left open (reported once per plugin and
+		// marker, naming `plugin`).
+		uint64_t (*ProfilerBeginCallback)(uint32_t scope);
+		void (*ProfilerEndCallback)(uint32_t scope, uint64_t token, InteropString plugin);
+		// Profiler.BeginSample / EndSample: StatusOk, or a failure with the reason written (EndSample with
+		// `scope` ProfilerNoScope ends the innermost sample).
+		int32_t (*ProfilerBeginSample)(uint32_t scope, void* context, WriteStringFn writeError);
+		int32_t (*ProfilerEndSample)(uint32_t scope, void* context, WriteStringFn writeError);
+		// Whether the profiler records, and the last frame's CPU and GPU milliseconds (NaN when unknown);
+		// any pointer may be null.
+		void (*ProfilerGetState)(int32_t* enabled, double* lastCpuMilliseconds, double* lastGpuMilliseconds);
+		void (*ProfilerSetEnabled)(int32_t enabled);
 	};
+
+	// The `kind` values of NativeApi::ProfilerRegisterScope.
+	inline constexpr int32_t ProfilerScopePluginCallback = 0;
+	inline constexpr int32_t ProfilerScopeMarker = 1;
+	inline constexpr uint32_t ProfilerNoScope = 0xFFFFFFFFu;
 
 	// Indices of the NativeApi functions, for call statistics (NativeApi.h).
 	enum class NativeApiEntry : uint32_t
@@ -143,6 +167,13 @@ namespace Melaphyre::Interop {
 		UnregisterPlugin,
 		InvokeNetworkJson,
 		InvokeEngineJson,
+		ProfilerRegisterScope,
+		ProfilerBeginCallback,
+		ProfilerEndCallback,
+		ProfilerBeginSample,
+		ProfilerEndSample,
+		ProfilerGetState,
+		ProfilerSetEnabled,
 		Count
 	};
 

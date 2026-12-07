@@ -221,6 +221,8 @@ namespace Melaphyre.Interop
 					plugin.Instances.Add(instance);
 					using (PluginContext.Enter(plugin))
 					{
+						uint profilerScope = Native.RegisterProfilerScope($"{name}.{instance.TypeName}.OnLoad", Native.ProfilerScopePluginCallback);
+						ulong token = Native.BeginProfilerCallback(profilerScope);
 						try
 						{
 							instance.Plugin.OnLoad();
@@ -228,6 +230,10 @@ namespace Melaphyre.Interop
 						catch (Exception exception)
 						{
 							throw new PluginException($"Plugin '{name}': {instance.TypeName}.OnLoad threw {exception}", exception);
+						}
+						finally
+						{
+							Native.EndProfilerCallback(profilerScope, token, name);
 						}
 					}
 					instance.Loaded = true;
@@ -317,6 +323,8 @@ namespace Melaphyre.Interop
 					Invoke(plugin, instance, PluginCallback.SceneStop, 0.0f);
 				using (PluginContext.Enter(plugin))
 				{
+					uint profilerScope = Native.RegisterProfilerScope($"{plugin.Name}.{instance.TypeName}.OnUnload", Native.ProfilerScopePluginCallback);
+					ulong token = Native.BeginProfilerCallback(profilerScope);
 					try
 					{
 						instance.Plugin.OnUnload();
@@ -324,6 +332,10 @@ namespace Melaphyre.Interop
 					catch (Exception exception)
 					{
 						Native.Log(LogLevel.Error, $"Plugin '{plugin.Name}' ({instance.TypeName}): OnUnload threw {exception}");
+					}
+					finally
+					{
+						Native.EndProfilerCallback(profilerScope, token, plugin.Name);
 					}
 				}
 			}
@@ -382,6 +394,13 @@ namespace Melaphyre.Interop
 			if (instance.Faulted || !instance.Loaded)
 				return;
 			using PluginContext.Scope scope = PluginContext.Enter(plugin);
+			// The profiler times the callback under the plugin's name, and ends the markers it leaves open.
+			if (!instance.ProfilerScopes.TryGetValue(callback, out uint profilerScope))
+			{
+				profilerScope = Native.RegisterProfilerScope($"{plugin.Name}.{instance.TypeName}.On{callback}", Native.ProfilerScopePluginCallback);
+				instance.ProfilerScopes[callback] = profilerScope;
+			}
+			ulong token = Native.BeginProfilerCallback(profilerScope);
 			try
 			{
 				switch (callback)
@@ -406,6 +425,10 @@ namespace Melaphyre.Interop
 			{
 				instance.Faulted = true;
 				Native.Log(LogLevel.Error, $"Plugin '{plugin.Name}' ({instance.TypeName}): On{callback} threw {exception}\nIts scene callbacks are disabled until the plugin is reloaded.");
+			}
+			finally
+			{
+				Native.EndProfilerCallback(profilerScope, token, plugin.Name);
 			}
 		}
 	}

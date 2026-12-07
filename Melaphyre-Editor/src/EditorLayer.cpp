@@ -13,7 +13,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Window.h"
-#include "Melaphyre/Debug/Instrumentor.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/ImGui/ImGuiLayer.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Renderer/Renderer.h"
@@ -287,11 +287,12 @@ namespace Melaphyre {
 
 	void EditorLayer::WaitForNextFrame()
 	{
-		// A serving headless editor sleeps until a request arrives; while the game runs, it wakes
-		// for the next fixed-length frame.
+		// A serving headless editor sleeps until a request arrives; while the game runs (or a live profiler
+		// capture records frames), it wakes for the next fixed-length frame.
 		const auto now = std::chrono::steady_clock::now();
 		std::chrono::milliseconds timeout = std::chrono::duration_cast<std::chrono::milliseconds>(LifetimeCheckInterval);
-		if (m_Editor->IsPlaying() && !m_Editor->IsPaused())
+		const bool capturing = Profiler::GetCaptureStatus().State == ProfileCaptureState::Capturing;
+		if ((m_Editor->IsPlaying() && !m_Editor->IsPaused()) || capturing)
 		{
 			m_NextFrame = std::max(m_NextFrame + HeadlessFrame, now - HeadlessFrame);
 			if (m_NextFrame <= now)

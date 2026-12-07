@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "ScriptClass.h"
 
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Scripting/Lua/LuaCommon.h"
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/Lua/LuaModuleLoader.h"
@@ -324,6 +325,7 @@ namespace Melaphyre {
 		: m_Context(context), m_Name(ClassNameFromPath(source.Path)), m_Path(source.Path), m_Handle(source.Handle)
 	{
 		m_MethodRefs.fill(LUA_NOREF);
+		m_ProfileScopes.fill(NoProfileScope);
 	}
 
 	ScriptClass::~ScriptClass()
@@ -431,6 +433,32 @@ namespace Melaphyre {
 
 		lua_pushvalue(L, classIndex);
 		m_ClassRef = luaL_ref(L, LUA_REGISTRYINDEX);
+	}
+
+	ProfileScopeId ScriptClass::GetProfileScope(ScriptMethod method) const
+	{
+		ProfileScopeId& scope = m_ProfileScopes[static_cast<size_t>(method)];
+		if (scope == NoProfileScope)
+			scope = Profiler::RegisterScope(fmt::format("{}.{}", m_Name, ScriptMethodName(method)), ProfileCategory::Scripts, ProfileScopeKind::Script, m_Path);
+		return scope;
+	}
+
+	ProfileScopeId ScriptClass::GetCoroutineProfileScope() const
+	{
+		ProfileScopeId& scope = m_ProfileScopes.back();
+		if (scope == NoProfileScope)
+			scope = Profiler::RegisterScope(fmt::format("{}.Coroutine", m_Name), ProfileCategory::Scripts, ProfileScopeKind::Script, m_Path);
+		return scope;
+	}
+
+	ProfileScopeId ScriptClass::GetMessageProfileScope(std::string_view message) const
+	{
+		const auto it = m_MessageProfileScopes.find(std::string(message));
+		if (it != m_MessageProfileScopes.end())
+			return it->second;
+		const ProfileScopeId scope = Profiler::RegisterScope(fmt::format("{}.{}", m_Name, message), ProfileCategory::Scripts, ProfileScopeKind::Script, m_Path);
+		m_MessageProfileScopes.emplace(std::string(message), scope);
+		return scope;
 	}
 
 	std::vector<std::string> ScriptClass::GetImplementedMethods() const

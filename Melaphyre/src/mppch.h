@@ -36,4 +36,4 @@
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Assert.h"
 #include "Melaphyre/Core/Result.h"
-#include "Melaphyre/Debug/Instrumentor.h"
+#include "Melaphyre/Debug/Profiler.h"

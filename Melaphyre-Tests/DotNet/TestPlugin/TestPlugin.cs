@@ -24,6 +24,7 @@ namespace TestPlugin
 			""";
 
 		private static readonly List<string> s_Events = new();
+		private static bool s_LeaveSampleOpen;
 		private static readonly List<string> s_NetworkEvents = new();
 		private static readonly List<JointBreak> s_JointBreaks = new();
 		private static string s_ThrowIn = string.Empty;
@@ -66,6 +67,8 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.Navigation", "Queries the navmesh and sends the named agent to (4, 0, 7).", UseNavigation);
 			ScriptBridge.Register("TestPlugin.AgentState", "NavMesh.GetAgent of the named entity.", AgentState);
 			ScriptBridge.Register("TestPlugin.InputRebind", "The rebind's result; then removes every override.", _ => FinishRebind());
+			ScriptBridge.Register("TestPlugin.Profile", "Uses the profiler's markers and state.", _ => UseProfiler());
+			ScriptBridge.Register("TestPlugin.LeaveSampleOpen", "Begins a sample in every OnUpdate from now on without ending it.", _ => s_LeaveSampleOpen = true);
 		}
 
 		public override void OnUnload()
@@ -78,7 +81,12 @@ namespace TestPlugin
 
 		public override void OnSceneStop() => Record("OnSceneStop");
 
-		public override void OnUpdate(float deltaTime) => Record("OnUpdate");
+		public override void OnUpdate(float deltaTime)
+		{
+			Record("OnUpdate");
+			if (s_LeaveSampleOpen)
+				Profiler.BeginSample("TestPlugin Forgotten");
+		}
 
 		public override void OnFixedUpdate(float fixedDeltaTime) => Record("OnFixedUpdate");
 
@@ -345,9 +353,49 @@ namespace TestPlugin
 		}
 
 		// Every NativeApi function at least once; the test checks the results and the call counts.
+		private static Dictionary<string, object?> UseProfiler()
+		{
+			var report = new Dictionary<string, object?>();
+			Profiler.BeginSample("TestPlugin Outer");
+			Profiler.BeginSample("TestPlugin Inner");
+			Profiler.EndSample("TestPlugin Inner");
+			report["mismatch"] = MessageOf(() => Profiler.EndSample("TestPlugin Inner"));
+			Profiler.EndSample();
+			report["notOpen"] = MessageOf(() => Profiler.EndSample());
+			report["sum"] = Profiler.Sample("TestPlugin Sum", () => 2 + 3);
+			report["thrown"] = MessageOf(() => Profiler.Sample("TestPlugin Throws", () => throw new InvalidOperationException("thrown inside")));
+			// The throwing Sample's sample ended too.
+			report["afterThrow"] = MessageOf(() => Profiler.EndSample());
+			report["badName"] = MessageOf(() => Profiler.BeginSample(""));
+			bool was = Profiler.Enabled;
+			Profiler.Enabled = true;
+			report["enabledOn"] = Profiler.Enabled;
+			Profiler.Enabled = was;
+			report["enabledAfter"] = Profiler.Enabled;
+			report["lastCpuIsNumberOrNull"] = Profiler.LastCpuFrameTime is null || Profiler.LastCpuFrameTime >= 0.0;
+			report["lastGpuIsNumberOrNull"] = Profiler.LastGpuFrameTime is null || Profiler.LastGpuFrameTime >= 0.0;
+			return report;
+		}
+
+		private static string MessageOf(Action action)
+		{
+			try
+			{
+				action();
+				return string.Empty;
+			}
+			catch (Exception exception)
+			{
+				return exception.Message;
+			}
+		}
+
 		private static Dictionary<string, object?> Exercise()
 		{
 			var report = new Dictionary<string, object?>();
+			// The profiler: a marker, the state and the switch (every native profiler function).
+			Profiler.Sample("Exercise", () => report["profiling"] = Profiler.Enabled);
+			Profiler.Enabled = Profiler.Enabled;
 			Log.Trace("Exercise: trace");
 			Log.Debug("Exercise: debug");
 			Log.Info("Exercise: info");

@@ -195,6 +195,60 @@ namespace Melaphyre.Interop
 			return result.Value;
 		}
 
+		// --- Profiler (Docs/Design/Profiler.md §10) ----------------------------------------------------------
+
+		public const int ProfilerScopePluginCallback = 0;
+		public const int ProfilerScopeMarker = 1;
+		public const uint NoProfilerScope = 0xFFFFFFFF;
+
+		/// <summary>The profiler's scope for a name; <see cref="NoProfilerScope"/> for an invalid name.</summary>
+		public static uint RegisterProfilerScope(string name, int kind)
+		{
+			using var text = new Utf8Buffer(name);
+			return Api.ProfilerRegisterScope(text.Value, kind);
+		}
+
+		public static ulong BeginProfilerCallback(uint scope) => Api.ProfilerBeginCallback(scope);
+
+		public static void EndProfilerCallback(uint scope, ulong token, string plugin)
+		{
+			using var text = new Utf8Buffer(plugin);
+			Api.ProfilerEndCallback(scope, token, text.Value);
+		}
+
+		public static void BeginProfilerSample(uint scope, string name)
+		{
+			using var error = new StringReceiver();
+			if (Api.ProfilerBeginSample(scope, error.Context, StringReceiver.Writer) != Status.Ok)
+				throw new InvalidOperationException($"Profiler.BeginSample(\"{name}\"): {ErrorOr(error, "the sample could not begin")}");
+		}
+
+		/// <summary>Ends a sample (<see cref="NoProfilerScope"/>: the innermost); false with the reason when it could not.</summary>
+		public static bool TryEndProfilerSample(uint scope, out string error)
+		{
+			using var receiver = new StringReceiver();
+			if (Api.ProfilerEndSample(scope, receiver.Context, StringReceiver.Writer) == Status.Ok)
+			{
+				error = string.Empty;
+				return true;
+			}
+			error = ErrorOr(receiver, "the sample could not be ended");
+			return false;
+		}
+
+		public static void GetProfilerState(out bool enabled, out double lastCpuMilliseconds, out double lastGpuMilliseconds)
+		{
+			int on = 0;
+			double cpu = double.NaN;
+			double gpu = double.NaN;
+			Api.ProfilerGetState(&on, &cpu, &gpu);
+			enabled = on != 0;
+			lastCpuMilliseconds = cpu;
+			lastGpuMilliseconds = gpu;
+		}
+
+		public static void SetProfilerEnabled(bool enabled) => Api.ProfilerSetEnabled(enabled ? 1 : 0);
+
 		// --- Input, time, physics -----------------------------------------------------------------------
 
 		public static bool GetKey(Key key, int query)

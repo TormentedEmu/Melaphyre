@@ -8,6 +8,7 @@
 #include "Melaphyre/Renderer/GpuGuard.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/GraphicsResources.h"
+#include "Melaphyre/Renderer/RenderPassProfiling.h"
 #include "Melaphyre/Renderer/RenderScene.h"
 #include "Melaphyre/Renderer/RendererContext.h"
 #include "Melaphyre/Renderer/ShaderLibrary.h"
@@ -16,7 +17,6 @@
 #include "Melaphyre/UI/UISystem.h"
 
 #include <glm/gtc/matrix_transform.hpp>
-#include <nvrhi/utils.h>
 
 #include <cstddef>
 #include <type_traits>
@@ -380,7 +380,8 @@ namespace Melaphyre {
 	{
 		if (m_SpriteBatches.empty() || !framebuffer)
 			return;
-		nvrhi::utils::ScopedMarker marker(commandList, "Sprites");
+		static const RenderPassId s_Pass("Sprites", ProfileCategory::UI);
+		const RenderPassScope passScope(commandList, s_Pass, GetGpuProfiler());
 		const nvrhi::FramebufferInfoEx& info = framebuffer->getFramebufferInfo();
 		PipelineKey key;
 		key.VertexShader = m_SpriteVS;
@@ -657,7 +658,8 @@ namespace Melaphyre {
 	{
 		if (m_UIBatches.empty() || !framebuffer)
 			return;
-		nvrhi::utils::ScopedMarker marker(commandList, "UI");
+		static const RenderPassId s_Pass("Canvases", ProfileCategory::UI);
+		const RenderPassScope passScope(commandList, s_Pass, GetGpuProfiler());
 		const nvrhi::FramebufferInfoEx& info = framebuffer->getFramebufferInfo();
 		PipelineKey key;
 		key.VertexShader = m_UIVS;

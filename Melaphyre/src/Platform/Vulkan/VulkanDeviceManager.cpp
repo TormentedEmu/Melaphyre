@@ -2,6 +2,7 @@
 #include "VulkanDeviceManager.h"
 
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Renderer/GpuProfiler.h"
 #include "Platform/Vulkan/VulkanUtils.h"
 #include "Platform/Vulkan/VulkanValidation.h"
 
@@ -113,7 +114,9 @@ namespace Melaphyre {
 			VkPhysicalDevice Handle = VK_NULL_HANDLE;
 			VkPhysicalDeviceProperties Properties = {};
 			uint32_t QueueFamily = 0;
+			uint32_t TimestampValidBits = 0;
 			bool PortabilitySubset = false;
+			bool MemoryBudget = false;
 		};
 
 		PhysicalDeviceCandidate DescribePhysicalDevice(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, CandidateDetails& details)
@@ -153,6 +156,7 @@ namespace Melaphyre {
 				{
 					candidate.HasGraphicsQueue = true;
 					details.QueueFamily = family;
+					details.TimestampValidBits = families[family].timestampValidBits;
 				}
 			}
 
@@ -161,6 +165,7 @@ namespace Melaphyre {
 			});
 			candidate.HasSwapchainExtension = HasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 			details.PortabilitySubset = HasExtension(extensions, PortabilitySubsetExtensionName);
+			details.MemoryBudget = HasExtension(extensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
 
 			if (surface != VK_NULL_HANDLE)
 			{
@@ -412,6 +417,8 @@ namespace Melaphyre {
 		m_PhysicalDevice = selected.Handle;
 		m_GraphicsQueueFamily = selected.QueueFamily;
 		m_PortabilitySubset = selected.PortabilitySubset;
+		m_MemoryBudgetSupported = selected.MemoryBudget;
+		m_Info.TimestampValidBits = selected.TimestampValidBits;
 
 		m_Info.DeviceName = selected.Properties.deviceName;
 		m_Info.Type = ToGraphicsDeviceType(selected.Properties.deviceType);
@@ -476,6 +483,13 @@ namespace Melaphyre {
 		VkPhysicalDeviceProperties properties = {};
 		vkd.vkGetPhysicalDeviceProperties(m_PhysicalDevice, &properties);
 		m_Info.MaxSamplerAnisotropy = m_Info.SamplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 0.0f;
+		m_Info.TimestampPeriod = properties.limits.timestampPeriod;
+		// Optional: the profiler's "GPU memory" counter (VK_EXT_memory_budget).
+		if (m_MemoryBudgetSupported)
+		{
+			m_DeviceExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+			m_Info.MemoryBudget = true;
+		}
 
 		if (m_Surface != VK_NULL_HANDLE)
 			m_DeviceExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
@@ -553,6 +567,8 @@ namespace Melaphyre {
 		DeviceFeatures supported;
 		VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &supported.Core);
 		desc.descriptorBindingUniformBufferUpdateAfterBind = supported.Vulkan12.descriptorBindingUniformBufferUpdateAfterBind == VK_TRUE;
+		// Room for the GPU profiler's pass timings of a few frames in flight (each holds two timestamps).
+		desc.maxTimerQueries = GpuProfiler::MaxNvrhiTimerQueries;
 
 		try
 		{
@@ -581,6 +597,27 @@ namespace Melaphyre {
 		// The validation wrapper references the device it wraps: release it first.
 		m_NvrhiDevice = nullptr;
 		m_NvrhiVulkanDevice = nullptr;
+	}
+
+	std::optional<GpuMemoryUsage> VulkanDeviceManager::GetMemoryUsage() const
+	{
+		if (!m_Info.MemoryBudget || m_PhysicalDevice == VK_NULL_HANDLE)
+			return std::nullopt;
+		VkPhysicalDeviceMemoryBudgetPropertiesEXT budget = {};
+		budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+		VkPhysicalDeviceMemoryProperties2 properties = {};
+		properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+		properties.pNext = &budget;
+		VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceMemoryProperties2(m_PhysicalDevice, &properties);
+		GpuMemoryUsage usage;
+		for (uint32_t heap = 0; heap < properties.memoryProperties.memoryHeapCount; heap++)
+		{
+			if ((properties.memoryProperties.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0)
+				continue;
+			usage.Used += budget.heapUsage[heap];
+			usage.Budget += budget.heapBudget[heap];
+		}
+		return usage;
 	}
 
 	void VulkanDeviceManager::RecordTransferToHostBarrier(nvrhi::ICommandList* commandList) const

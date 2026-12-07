@@ -1,3 +1,4 @@
+#include "Debug/ProfilerTestUtils.h"
 #include "Input/InputTestUtils.h"
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Scripting/ScriptingTestUtils.h"
@@ -7,6 +8,7 @@
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Navigation/NavMeshBuilder.h"
 #include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
@@ -25,6 +27,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -214,6 +217,57 @@ namespace Melaphyre::Tests {
 				INFO("NativeApi::" << Interop::GetNativeApiEntryName(entry) << " was not called by the test plugin");
 				CHECK(Interop::GetNativeApiCallCount(entry) > before[i]);
 			}
+		}
+
+		TEST_CASE("DotNet: profiler markers pair, report mismatches, and each plugin callback is timed")
+		{
+			ProfilerResetScope profiling;
+			ScriptLogCapture log;
+			ScopedTestPlugin plugin;
+			const nlohmann::json report = CallValue("TestPlugin.Profile");
+			INFO("Report: " << report.dump());
+			CHECK(report["mismatch"].get<std::string>().find("the innermost open sample is 'TestPlugin Outer'") != std::string::npos);
+			CHECK(report["notOpen"].get<std::string>().find("no sample is open") != std::string::npos);
+			CHECK(report["sum"] == 5);
+			CHECK(report["thrown"] == "thrown inside");
+			CHECK(report["afterThrow"].get<std::string>().find("no sample is open") != std::string::npos);
+			CHECK(report["badName"].get<std::string>().find("not a usable sample name") != std::string::npos);
+			CHECK(report["enabledOn"] == true);
+			CHECK(report["enabledAfter"] == false);
+			CHECK(report["lastCpuIsNumberOrNull"] == true);
+			CHECK(report["lastGpuIsNumberOrNull"] == true);
+
+			// The plugin's callbacks are scopes named after it; a sample its OnUpdate leaves open is ended
+			// when the callback returns and reported once.
+			CallValue("TestPlugin.LeaveSampleOpen");
+			Scene scene("Profiled Plugin");
+			scene.OnRuntimeStart();
+			Profiler::SetEnabled(true);
+			for (int frame = 0; frame < 3; frame++)
+			{
+				ProfileFrameScope scope;
+				StepFrames(scene, 1);
+			}
+			Profiler::SetEnabled(false);
+			scene.OnRuntimeStop();
+			CHECK(log.Count("was not ended before its callback returned") == 1);
+			CHECK(log.Contains({ "TestPlugin Forgotten", "plugin 'TestPlugin'" }));
+			const ProfileLane& lane = Profiler::GetHistory().GetFrame(2).Lanes[0];
+			std::optional<uint16_t> callbackDepth;
+			bool markerUnderCallback = false;
+			for (const ProfileSample& sample : lane.Samples)
+			{
+				const ProfileScopeInfo info = Profiler::GetScopeInfo(sample.Scope);
+				if (info.Name.find("TestPlugin.") == 0 && info.Name.ends_with(".OnUpdate"))
+				{
+					CHECK(info.Category == ProfileCategory::Plugins);
+					callbackDepth = sample.Depth;
+				}
+				else if (callbackDepth && info.Name == "TestPlugin Forgotten")
+					markerUnderCallback = sample.Depth == *callbackDepth + 1;
+			}
+			CHECK(callbackDepth.has_value());
+			CHECK(markerUnderCallback);
 		}
 
 		TEST_CASE("DotNet: lifecycle callbacks run in order with deterministic fixed steps")

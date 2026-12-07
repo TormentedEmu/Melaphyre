@@ -6,8 +6,6 @@
 
 #include "ShaderInterop/PassConstants.h"
 
-#include <nvrhi/utils.h>
-
 // Ambient occlusion and post-processing passes of SceneRenderer (Docs/Design/SceneRenderer.md §13, §15).
 
 namespace Melaphyre {
@@ -63,7 +61,8 @@ namespace Melaphyre {
 	{
 		if (!m_AOEnabled)
 			return;
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "GTAO");
+		static const RenderPassId s_Pass("Ambient Occlusion", ProfileCategory::PostProcessing);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		PipelineCache& pipelines = m_Context->GetPipelines();
@@ -155,7 +154,8 @@ namespace Melaphyre {
 	{
 		if (!m_PostProcess.AutoExposure)
 			return;
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Auto Exposure");
+		static const RenderPassId s_Pass("Auto Exposure", ProfileCategory::PostProcessing);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 
@@ -193,7 +193,8 @@ namespace Melaphyre {
 	{
 		if (!m_PostProcess.BloomEnabled || !(m_PostProcess.BloomIntensity > 0.0f))
 			return;
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Bloom");
+		static const RenderPassId s_Pass("Bloom", ProfileCategory::PostProcessing);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		PipelineCache& pipelines = m_Context->GetPipelines();
@@ -233,7 +234,6 @@ namespace Melaphyre {
 
 	void SceneRenderer::CompositePass()
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Composite");
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		PipelineCache& pipelines = m_Context->GetPipelines();
@@ -252,11 +252,16 @@ namespace Melaphyre {
 		key.BindingLayouts[0] = p.CompositeLayout;
 		key.Cull = nvrhi::RasterCullMode::None;
 		key.ColorFormats[0] = OutputFormat;
-		DrawFullscreenPass(m_CommandList, pipelines.Get(key), fxaa ? t.LDRFramebuffer : t.OutputFramebuffer, t.CompositeSet, &composite, sizeof(composite));
+		{
+			static const RenderPassId s_CompositePass("Tonemapping", ProfileCategory::PostProcessing);
+			const RenderPassScope compositeScope(m_CommandList, s_CompositePass, GetGpuProfiler());
+			DrawFullscreenPass(m_CommandList, pipelines.Get(key), fxaa ? t.LDRFramebuffer : t.OutputFramebuffer, t.CompositeSet, &composite, sizeof(composite));
+		}
 		if (!fxaa)
 			return;
 
-		nvrhi::utils::ScopedMarker fxaaMarker(m_CommandList, "FXAA");
+		static const RenderPassId s_FXAAPass("FXAA", ProfileCategory::PostProcessing);
+		const RenderPassScope fxaaScope(m_CommandList, s_FXAAPass, GetGpuProfiler());
 		Interop::FXAAConstants constants = {};
 		constants.InvTextureSize = glm::vec2(1.0f / static_cast<float>(t.Width), 1.0f / static_cast<float>(t.Height));
 		constants.Subpixel = 0.75f;

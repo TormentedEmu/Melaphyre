@@ -6,10 +6,12 @@
 #include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Debug/ProfileCaptureFile.h"
 #include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Networking/NetworkTransport.h"
 
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -128,6 +130,48 @@ TEST_SUITE("Runtime")
 		CHECK(faulty.ExitCode == 1);
 		CHECK(Contains(faulty, "deliberate fault"));
 		CHECK(Contains(faulty, "1 engine error(s)"));
+	}
+
+	TEST_CASE("Runtime: --profile writes a capture of the game's first frames")
+	{
+		TestGameProject project;
+		project.Write("Assets/Scripts/Idle.lua", IdleScript);
+		project.WriteScriptScene("Main", "Assets/Scripts/Idle.lua");
+		TemporaryDirectory output("RuntimeProfile");
+		const std::filesystem::path file = output.GetPath() / "Captures" / "Run.mprof";
+
+		const ProcessResult result = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "30", "--profile", FileSystem::ToUTF8(file), "--profile-frames", "10" });
+		INFO(result.StdOut << result.StdErr);
+		CHECK(result.ExitCode == 0);
+		CHECK(Contains(result, "Profiler capture of 10 frame(s) written"));
+		Result<ProfileCapture> capture = ProfileCaptureFile::Load(file);
+		REQUIRE_MESSAGE(capture, (capture ? "" : capture.GetError()));
+		CHECK(capture->Frames.size() == 10);
+		CHECK(capture->BuildIdentity == GetBuildInfo().Identity);
+		bool scripts = false;
+		for (const ProfileFrame& frame : capture->Frames)
+		{
+			CHECK((frame.Flags & ProfileFrameFlags::Game) != 0);
+			for (const ProfileSample& sample : frame.Lanes.at(0).Samples)
+				scripts = scripts || capture->Scopes.at(sample.Scope).Name == "Idle.OnUpdate";
+		}
+		CHECK(scripts);
+
+		// A run shorter than the capture writes what it has; Chrome traces on request.
+		const std::filesystem::path trace = output.GetPath() / "Short.json";
+		const ProcessResult shortRun = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--frames", "4", "--profile", FileSystem::ToUTF8(trace), "--profile-format", "chrome" });
+		INFO(shortRun.StdOut << shortRun.StdErr);
+		CHECK(shortRun.ExitCode == 0);
+		Result<std::string> text = FileSystem::ReadText(trace);
+		REQUIRE(text);
+		CHECK(text->find("\"traceEvents\"") != std::string::npos);
+
+		// Bad options are usage errors.
+		CHECK(RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--profile", FileSystem::ToUTF8(file), "--profile-frames", "0" }).ExitCode == 2);
+		CHECK(RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--profile-frames", "10" }).ExitCode == 2);
+		const ProcessResult format = RunRuntime({ "--project", project.GetDirectoryText(), "--headless", "--profile", FileSystem::ToUTF8(file), "--profile-format", "pdf" });
+		CHECK(format.ExitCode == 2);
+		CHECK(Contains(format, "capture or chrome"));
 	}
 
 	TEST_CASE("Runtime: a test run counts reported failures, script faults and an unfinished run")

@@ -31,6 +31,7 @@ namespace Melaphyre {
 
 	class RendererContext;
 	class Scene;
+	struct RenderPassId;
 	class SkinnedMeshCache;
 	struct GpuEnvironment;
 	struct GpuFont;
@@ -414,6 +415,8 @@ namespace Melaphyre {
 
 		SceneRendererStats m_Stats;
 		bool m_WireframeWarned = false;
+		// The profiler's scopes named after DebugName: every Render() on the CPU, its command list on the GPU.
+		Scope<RenderPassId> m_ProfilePass;
 		// GPU skinning (Docs/Design/Animation.md §8); null when its pipeline could not be created.
 		Scope<SkinnedMeshCache> m_Skinning;
 		Scope<Renderer2D> m_Renderer2D; // sprites and canvases (Docs/Design/UI.md §9)

@@ -69,6 +69,12 @@ namespace Melaphyre {
 		std::optional<uint16_t> NetworkPort;
 		// Client: the run ends when the connection ends (exit code 0 when the server closed it, else 1).
 		bool QuitOnDisconnect = false;
+		// --profile: a profiler capture of the first ProfileFrames frames after the start scene starts,
+		// written to this file once complete (or when the run ends first, with the frames it has); the
+		// capture format, or a Chrome trace (ProfileChromeTrace). Docs/Design/Profiler.md §11.
+		std::optional<std::filesystem::path> ProfileFile;
+		uint32_t ProfileFrames = 300;
+		bool ProfileChromeTrace = false;
 	};
 
 	// The game player (Melaphyre-Runtime): loads and starts the start scene of the active project,
@@ -124,6 +130,10 @@ namespace Melaphyre {
 		void Finish();
 		// Writes the --verify-report file; false (logged) when it cannot be written.
 		bool WriteReportFile(int exitCode) const;
+		// --profile: starts the capture with the first scene, and writes it once it is complete; `finishing`
+		// (the run ends) writes what there is.
+		void StartProfiling();
+		void WriteProfile(bool finishing);
 	private:
 		RuntimeSpecification m_Specification;
 		nvrhi::CommandListHandle m_CommandList;
@@ -146,6 +156,7 @@ namespace Melaphyre {
 		bool m_StartSceneLoaded = false;
 		bool m_QuitRequested = false;
 		bool m_TimedOut = false;
+		bool m_ProfileWritten = false;
 	};
 
 }

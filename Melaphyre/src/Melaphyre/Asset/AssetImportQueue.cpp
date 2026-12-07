@@ -9,7 +9,13 @@ namespace Melaphyre {
 	{
 		m_Workers.reserve(threadCount);
 		for (uint32_t i = 0; i < threadCount; i++)
-			m_Workers.emplace_back([this](std::stop_token stopToken) { Run(stopToken); });
+		{
+			m_Workers.emplace_back([this, i](std::stop_token stopToken) {
+				// The profiler shows each worker as a lane of its own.
+				Profiler::SetThreadName(fmt::format("Import Worker {}", i + 1));
+				Run(stopToken);
+			});
+		}
 	}
 
 	AssetImportQueue::~AssetImportQueue()

@@ -11,6 +11,7 @@
 #include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/Application.h"
+#include "Melaphyre/Engine/EngineProfiling.h"
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/PackageArchive.h"
@@ -245,6 +246,8 @@ namespace Melaphyre {
 		AssetImporterRegistry::Register(CreateScope<AudioClipImporter>());
 		AssetImporterRegistry::Register(CreateScope<NavMeshImporter>());
 		AssetImporterRegistry::Register(CreateScope<SurfaceShaderImporter>());
+		// The profiler's counters and entity names (it records nothing until switched on).
+		EngineProfiling::Install();
 
 		// Modules initialize here, lower modules first (Docs/Architecture.md §4).
 		if (specification.Graphics)
@@ -321,6 +324,7 @@ namespace Melaphyre {
 			return;
 
 		// Modules shut down here, in reverse order of initialization.
+		EngineProfiling::Uninstall();
 		PluginManager::Shutdown();
 		// Import workers use the registered importers: they stop before anything else (the manager itself
 		// may outlive this function in other owners' hands).

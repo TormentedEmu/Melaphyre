@@ -4,7 +4,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/Platform.h"
-#include "Melaphyre/Debug/Instrumentor.h"
+#include "Melaphyre/Debug/Profiler.h"
 
 #include <cmath>
 #include <cstdio>
@@ -87,7 +87,9 @@ namespace Melaphyre {
 		m_LastFrameTime = Platform::GetTime();
 		while (m_Running)
 		{
-			MP_PROFILE_SCOPE("Application::Frame");
+			// One profiler frame per iteration (Docs/Design/Profiler.md); a minimized window's wait is
+			// outside it.
+			std::optional<ProfileFrameScope> profileFrame(std::in_place);
 
 			const double time = Platform::GetTime();
 			const Timestep timestep(m_Specification.FixedFrameTime.value_or(static_cast<float>(time - m_LastFrameTime)));
@@ -97,6 +99,7 @@ namespace Melaphyre {
 
 			if (m_Window)
 			{
+				MP_PROFILE_SCOPE_CATEGORY("Poll Events", Input);
 				m_Window->PollEvents();
 				m_Window->PollGamepads(m_InputState);
 				m_Minimized = m_Window->IsMinimized();
@@ -118,6 +121,7 @@ namespace Melaphyre {
 			m_FrameCount++;
 			if (m_Specification.FrameLimit && m_FrameCount >= *m_Specification.FrameLimit)
 				m_Running = false;
+			profileFrame.reset();
 
 			// A minimized window shows nothing: sleep until the window system has events instead of
 			// spinning.

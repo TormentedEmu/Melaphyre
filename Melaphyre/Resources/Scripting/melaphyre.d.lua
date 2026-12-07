@@ -2343,6 +2343,28 @@ Graphics = {}
 ---@field instancing boolean Whether the frame was drawn with instancing.
 local GraphicsStats = {}
 
+---Markers around your own code in the engine's profiler (the editor's Profiler window, profiler.* commands, Melaphyre-Runtime --profile), and the last frame's times. Samples nest and must end in the callback that began them.
+---@class ProfilerNamespace
+---@field enabled boolean Whether the profiler records frames; set it to start or stop recording (like the Profiler window's record button).
+---@field lastCpuFrameTime number|nil Milliseconds of the main thread's last recorded frame; nil while nothing was recorded. (read-only)
+---@field lastGpuFrameTime number|nil Milliseconds of the GPU's passes in the last frame whose timings are in (a few frames late); nil without GPU timings. (read-only)
+Profiler = {}
+
+---Starts a sample named `name` (1 to 256 characters) inside the current callback; it shows in the profiler under the callback. Costs next to nothing while the profiler does not record.
+---@param name string
+function Profiler.BeginSample(name) end
+
+---Ends the innermost open sample; with a name, raises an error unless that is the innermost one. Raises an error when the callback has no open sample.
+---@param name? string
+function Profiler.EndSample(name) end
+
+---Calls fn(...) inside a sample and returns its results; the sample ends even when fn raises an error. fn must not yield.
+---@param name string
+---@param fn function
+---@param ... any
+---@return any
+function Profiler.Sample(name, fn, ...) end
+
 ---The running scene's game UI: keyboard and gamepad focus, the element under the pointer, event listeners and the standard elements. Elements also send their events to their own behaviours as methods: OnClick(), OnValueChanged(value), OnSelect(), OnDeselect(), OnSubmit(), OnCancel() (also sent to the ancestors), OnPointerEnter(), OnPointerExit(), OnPointerDown(), OnPointerUp().
 ---@class UINamespace
 ---@field focused Entity|nil The Button, Toggle or Slider with the keyboard and gamepad focus, or nil. Setting it moves the focus (nil clears it); OnSelect and OnDeselect follow at the next frame.

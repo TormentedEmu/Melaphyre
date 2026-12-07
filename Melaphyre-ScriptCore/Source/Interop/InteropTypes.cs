@@ -145,6 +145,14 @@ namespace Melaphyre.Interop
 		public delegate* unmanaged[Cdecl]<InteropString, InteropString, void*, WriteStringFn, int> InvokeNetworkJson;
 
 		public delegate* unmanaged[Cdecl]<InteropString, InteropString, void*, WriteStringFn, int> InvokeEngineJson;
+
+		public delegate* unmanaged[Cdecl]<InteropString, int, uint> ProfilerRegisterScope;
+		public delegate* unmanaged[Cdecl]<uint, ulong> ProfilerBeginCallback;
+		public delegate* unmanaged[Cdecl]<uint, ulong, InteropString, void> ProfilerEndCallback;
+		public delegate* unmanaged[Cdecl]<uint, void*, WriteStringFn, int> ProfilerBeginSample;
+		public delegate* unmanaged[Cdecl]<uint, void*, WriteStringFn, int> ProfilerEndSample;
+		public delegate* unmanaged[Cdecl]<int*, double*, double*, void> ProfilerGetState;
+		public delegate* unmanaged[Cdecl]<int, void> ProfilerSetEnabled;
 	}
 
 	/// <summary>Functions of this assembly the engine calls (ManagedApi in PluginInterop.h).</summary>

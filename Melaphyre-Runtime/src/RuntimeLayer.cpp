@@ -6,8 +6,10 @@
 #include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
-#include "Melaphyre/Debug/Instrumentor.h"
+#include "Melaphyre/Debug/ProfileCaptureFile.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Engine/EngineProfiling.h"
 #include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Input/InputBindingOverrides.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
@@ -15,6 +17,7 @@
 #include "Melaphyre/Renderer/DemoScene.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
+#include "Melaphyre/Renderer/RenderPassProfiling.h"
 #include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Components.h"
@@ -92,6 +95,7 @@ namespace Melaphyre {
 			m_Scene = CreateRendererDemoScene();
 			if (Renderer::IsInitialized())
 				m_Renderer = CreateScope<SceneRenderer>(SceneRendererSpecification{ .GameView = true, .DebugName = "Runtime" });
+			StartProfiling();
 			return;
 		}
 
@@ -128,6 +132,16 @@ namespace Melaphyre {
 		StartScene(std::move(*scene));
 		m_StartSceneLoaded = true;
 		m_StartSceneName = m_Scene->GetName();
+		StartProfiling();
+	}
+
+	void RuntimeLayer::StartProfiling()
+	{
+		if (!m_Specification.ProfileFile)
+			return;
+		// From the next frame on (the first frame of the game).
+		Profiler::StartCapture(m_Specification.ProfileFrames);
+		MP_INFO("Profiling {} frame(s) into '{}'", m_Specification.ProfileFrames, FileSystem::ToUTF8(*m_Specification.ProfileFile));
 	}
 
 	void RuntimeLayer::OnDetach()
@@ -135,7 +149,10 @@ namespace Melaphyre {
 		MP_PROFILE_FUNCTION();
 
 		if (m_Started)
+		{
+			WriteProfile(true);
 			Finish();
+		}
 		m_Renderer.reset();
 		m_Scene.reset();
 		m_CommandList = nullptr;
@@ -151,10 +168,13 @@ namespace Melaphyre {
 
 		m_Time += timestep;
 		UpdateScreenSize();
+		// The profiler's counters and script entity names come from the running scene.
+		EngineProfiling::SetScene(m_Scene);
 		if (m_Scene)
 		{
 			if (m_Scene->IsRunning())
 			{
+				Profiler::MarkGameFrame();
 				m_Scene->OnUpdateRuntime(timestep);
 				m_SceneFrames++;
 				CheckConnection();
@@ -170,6 +190,7 @@ namespace Melaphyre {
 		Render(timestep);
 		CountLoggedErrors();
 
+		WriteProfile(false);
 		m_FrameLimiter.EndFrame(GetFrameRateCap());
 		// Test runs end after the last frame they may run.
 		if (m_Specification.Test && !m_QuitRequested && m_Specification.TimeoutFrames > 0 && Application::Get().GetFrameCount() + 1 >= m_Specification.TimeoutFrames)
@@ -178,6 +199,32 @@ namespace Melaphyre {
 			MP_ERROR("The test run timed out: the game did not call Application.Quit within {} frames", m_Specification.TimeoutFrames);
 			Application::Get().Close();
 		}
+	}
+
+	void RuntimeLayer::WriteProfile(bool finishing)
+	{
+		if (!m_Specification.ProfileFile || m_ProfileWritten)
+			return;
+		if (finishing)
+		{
+			// The run ended first: the capture keeps the frames it has, with the GPU timings the GPU finished.
+			Profiler::EndCapture();
+			if (Profiler::GetCaptureStatus().State == ProfileCaptureState::Finishing && GraphicsDevice::Exists())
+				GraphicsDevice::Get().WaitIdle();
+			Profiler::FinishCaptureWithoutGpu();
+		}
+		const Ref<const ProfileCapture> capture = Profiler::GetCapture();
+		if (Profiler::GetCaptureStatus().State != ProfileCaptureState::Complete || !capture)
+			return;
+		m_ProfileWritten = true;
+		const std::filesystem::path& file = *m_Specification.ProfileFile;
+		Result<void> written = m_Specification.ProfileChromeTrace ? ProfileCaptureFile::SaveChromeTrace(*capture, file) : ProfileCaptureFile::Save(*capture, file);
+		if (written.IsError())
+		{
+			ReportFailure(fmt::format("The profiler capture could not be written: {}", written.GetError()));
+			return;
+		}
+		MP_INFO("Profiler capture of {} frame(s) written to '{}'", capture->Frames.size(), FileSystem::ToUTF8(file));
 	}
 
 	int32_t RuntimeLayer::GetFrameRateCap() const
@@ -401,10 +448,14 @@ namespace Melaphyre {
 		// The display is UNORM (display-encoded), like the camera background colour and the renderer's output.
 		const bool recorded = RunGpuWork(device, "RuntimeLayer::Present", [&]() {
 			m_CommandList->open();
-			if (m_Renderer && m_Renderer->GetOutputTexture() && m_Scene)
-				m_Renderer->BlitOutput(m_CommandList, device.GetBackBufferFramebuffer());
-			else
-				m_CommandList->clearTextureFloat(device.GetBackBuffer(), nvrhi::AllSubresources, nvrhi::Color(m_ClearColor.r, m_ClearColor.g, m_ClearColor.b, m_ClearColor.a));
+			{
+				static const RenderPassId s_Pass("Blit to Screen", ProfileCategory::Rendering);
+				const RenderPassScope passScope(m_CommandList, s_Pass, &device.GetGpuProfiler());
+				if (m_Renderer && m_Renderer->GetOutputTexture() && m_Scene)
+					m_Renderer->BlitOutput(m_CommandList, device.GetBackBufferFramebuffer());
+				else
+					m_CommandList->clearTextureFloat(device.GetBackBuffer(), nvrhi::AllSubresources, nvrhi::Color(m_ClearColor.r, m_ClearColor.g, m_ClearColor.b, m_ClearColor.a));
+			}
 			m_CommandList->close();
 		});
 		if (recorded)

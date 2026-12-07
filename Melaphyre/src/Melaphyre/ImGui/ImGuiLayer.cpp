@@ -6,9 +6,9 @@
 #include "Melaphyre/Renderer/GpuGuard.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/GraphicsResources.h"
+#include "Melaphyre/Renderer/RenderPassProfiling.h"
 
 #include <imgui_impl_glfw.h>
-#include <nvrhi/utils.h>
 
 namespace Melaphyre {
 
@@ -160,7 +160,8 @@ namespace Melaphyre {
 		RunGpuWork(device, "ImGuiLayer::EndUIFrame", [&]() {
 			m_CommandList->open();
 			{
-				nvrhi::utils::ScopedMarker marker(m_CommandList, "ImGui");
+				static const RenderPassId s_Pass("Editor UI", ProfileCategory::Editor);
+				const RenderPassScope passScope(m_CommandList, s_Pass, &device.GetGpuProfiler());
 				// Texture requests are honored every frame, also without a back buffer (minimized).
 				m_Renderer->UpdateTextures(drawData, m_CommandList);
 				if (device.HasBackBuffer())

@@ -17,7 +17,6 @@
 #include "ShaderInterop/FrameConstants.h"
 #include "ShaderInterop/PassConstants.h"
 
-#include <nvrhi/utils.h>
 #include <stb_image_write.h>
 
 namespace Melaphyre {
@@ -92,6 +91,8 @@ namespace Melaphyre {
 		: m_Specification(specification), m_Pipelines(CreateScope<Pipelines>())
 	{
 		MP_PROFILE_FUNCTION();
+
+		m_ProfilePass = CreateScope<RenderPassId>(m_Specification.DebugName.c_str(), ProfileCategory::Rendering);
 
 		if (!Renderer::IsInitialized())
 		{
@@ -652,7 +653,7 @@ namespace Melaphyre {
 
 	bool SceneRenderer::Render(Scene& scene, const RenderCamera& camera, const SceneRendererOptions& options)
 	{
-		MP_PROFILE_FUNCTION();
+		const ProfileScope viewScope(m_ProfilePass->Cpu);
 
 		if (!m_Ready || m_Context->GetDevice().IsLost())
 			return false;
@@ -689,7 +690,7 @@ namespace Melaphyre {
 
 	bool SceneRenderer::RenderCanvasesOnly(Scene& scene, const SceneRendererOptions& options)
 	{
-		MP_PROFILE_FUNCTION();
+		const ProfileScope viewScope(m_ProfilePass->Cpu);
 		if (!m_Renderer2D || options.UI != UIRenderMode::Screen || !m_Ready || m_Specification.Width == 0 || m_Specification.Height == 0 || !EnsureTargets())
 		{
 			ClearOutput();
@@ -707,14 +708,18 @@ namespace Melaphyre {
 		resources.Flush();
 
 		GraphicsDevice& device = m_Context->GetDevice();
+		GpuProfiler* gpu = GetGpuProfiler();
 		const bool recorded = RunGpuWork(device, "SceneRenderer::RenderCanvasesOnly", [&]() {
 			m_CommandList->open();
 			m_CommandList->beginMarker(m_Specification.DebugName.c_str());
+			const bool timed = gpu && gpu->BeginPass(m_CommandList, m_ProfilePass->Gpu);
 			m_CommandList->clearTextureFloat(m_Targets->Output, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
 			if (m_Targets->EntityID)
 				m_CommandList->clearTextureUInt(m_Targets->EntityID, nvrhi::AllSubresources, 0);
 			m_Renderer2D->Upload(m_CommandList);
 			m_Renderer2D->RenderUI(m_CommandList, m_Targets->OutputFramebuffer);
+			if (timed)
+				gpu->EndPass(m_CommandList);
 			m_CommandList->endMarker();
 			m_CommandList->close();
 		});
@@ -794,9 +799,13 @@ namespace Melaphyre {
 
 		// --- GPU ---
 		GraphicsDevice& device = m_Context->GetDevice();
+		GpuProfiler* gpu = GetGpuProfiler();
 		const bool recorded = RunGpuWork(device, "SceneRenderer::Render", [&]() {
+			MP_PROFILE_SCOPE("Record Commands");
 			m_CommandList->open();
 			m_CommandList->beginMarker(m_Specification.DebugName.c_str());
+			// The whole view on the GPU; the passes below nest in it. Ended before the marker and close().
+			const bool timed = gpu && gpu->BeginPass(m_CommandList, m_ProfilePass->Gpu);
 			UploadFrameData(options);
 			// Skinned vertices first: every pass below draws them.
 			if (m_Skinning)
@@ -815,6 +824,8 @@ namespace Melaphyre {
 			BloomPass();
 			CompositePass();
 			OverlayPass(options);
+			if (timed)
+				gpu->EndPass(m_CommandList);
 			m_CommandList->endMarker();
 			m_CommandList->close();
 		});
@@ -964,7 +975,8 @@ namespace Melaphyre {
 			const auto free = std::find_if(m_PickSlots.begin(), m_PickSlots.end(), [](const PickSlot& slot) { return !slot.InFlight; });
 			if (free == m_PickSlots.end())
 				break; // all slots busy: the request waits for a later frame
-			nvrhi::utils::ScopedMarker marker(m_CommandList, "Pick Copy");
+			static const RenderPassId s_Pass("Pick Copy", ProfileCategory::Editor);
+			const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 			m_CommandList->copyTexture(free->Staging, nvrhi::TextureSlice().setWidth(1).setHeight(1), t.EntityID, nvrhi::TextureSlice().setOrigin(request.X, request.Y).setWidth(1).setHeight(1));
 			m_Context->GetDevice().RecordTransferToHostBarrier(m_CommandList);
 			const std::span<const UUID> table = m_RenderScene.GetPickTable();

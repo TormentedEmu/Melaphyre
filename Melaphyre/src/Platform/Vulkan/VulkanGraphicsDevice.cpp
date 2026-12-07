@@ -5,6 +5,7 @@
 
 #include "Melaphyre/Core/Window.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
+#include "Melaphyre/Renderer/GpuProfiler.h"
 #include "Melaphyre/Renderer/ShaderLibrary.h"
 #include "Melaphyre/Renderer/ShaderTable.h"
 #include "Platform/Vulkan/VulkanDeviceManager.h"
@@ -80,6 +81,13 @@ namespace Melaphyre {
 			RunGpuWork(*this, "GraphicsDevice shutdown", [&]() {
 				m_Device->waitForIdle();
 			});
+		}
+		if (m_GpuProfiler)
+		{
+			RunGpuWork(*this, "GraphicsDevice shutdown", [&]() {
+				m_GpuProfiler->ResolveIdle();
+			});
+			m_GpuProfiler.reset();
 		}
 		m_ShaderLibrary.reset();
 		m_UtilityCommandList = nullptr;
@@ -193,6 +201,9 @@ namespace Melaphyre {
 			return Error("cannot create the swapchain: {}", swapchainCreated.GetError());
 		}
 
+		const GraphicsDeviceInfo& info = m_DeviceManager->GetInfo();
+		m_GpuProfiler = CreateScope<GpuProfiler>(m_Device, GpuTimestampSupport{ info.DeviceName, info.TimestampValidBits, info.TimestampPeriod });
+
 		m_ShaderLibrary = CreateScope<ShaderLibrary>(*this, std::vector<std::span<const ShaderTableEntry>>{ GetEngineShaderTable() });
 #if defined(MP_DEBUG)
 		if (Result<void> valid = ShaderLibrary::ValidateTable(GetEngineShaderTable()); !valid)
@@ -214,11 +225,19 @@ namespace Melaphyre {
 		SwapchainStatus status = SwapchainStatus::NoImage;
 		const bool completed = RunGpuWork(*this, "GraphicsDevice::BeginFrame", [&]() {
 			// CPU throttle: the frame that used this slot FramesInFlight frames ago is finished.
-			m_Device->waitEventQuery(m_FrameQueries[slot]);
+			{
+				MP_PROFILE_SCOPE_CATEGORY("Wait for GPU", Wait);
+				m_Device->waitEventQuery(m_FrameQueries[slot]);
+			}
 			m_Device->resetEventQuery(m_FrameQueries[slot]);
 			m_Device->runGarbageCollection();
+			// Pass timings of earlier frames that the GPU has finished (never waits).
+			m_GpuProfiler->Resolve();
 			if (m_Swapchain)
+			{
+				MP_PROFILE_SCOPE_CATEGORY("Acquire Image", Wait);
 				status = m_Swapchain->Acquire(slot);
+			}
 		});
 		if (status == SwapchainStatus::DeviceLost)
 			MarkLost("GraphicsDevice::BeginFrame", "acquiring a swapchain image failed");
@@ -239,7 +258,10 @@ namespace Melaphyre {
 		SwapchainStatus status = SwapchainStatus::NoImage;
 		RunGpuWork(*this, "GraphicsDevice::EndFrame", [&]() {
 			if (m_Swapchain)
+			{
+				MP_PROFILE_SCOPE_CATEGORY("Present", Wait);
 				status = m_Swapchain->Present();
+			}
 			m_Device->setEventQuery(m_FrameQueries[slot], nvrhi::CommandQueue::Graphics);
 		});
 		if (status == SwapchainStatus::DeviceLost)
@@ -264,7 +286,10 @@ namespace Melaphyre {
 		RunGpuWork(*this, "GraphicsDevice::WaitIdle", [&]() {
 			idle = m_Device->waitForIdle();
 			if (idle)
+			{
 				m_Device->runGarbageCollection();
+				m_GpuProfiler->ResolveIdle();
+			}
 		});
 		if (!idle)
 			MarkLost("GraphicsDevice::WaitIdle", "vkDeviceWaitIdle reported a lost device");
@@ -277,6 +302,9 @@ namespace Melaphyre {
 			return;
 		m_Lost = true;
 		MP_CORE_CRITICAL("GPU failure in {}: {}. The graphics device is lost; rendering stops and the application closes", operation, reason);
+		// No pass timing in flight will come back.
+		if (m_GpuProfiler)
+			m_GpuProfiler->Abandon();
 	}
 
 	uint64_t GraphicsDevice::ExecuteCommandList(nvrhi::ICommandList* commandList)
@@ -291,6 +319,7 @@ namespace Melaphyre {
 		uint64_t submission = 0;
 		RunGpuWork(*this, "GraphicsDevice::ExecuteCommandLists", [&]() {
 			submission = m_Device->executeCommandLists(commandLists.data(), commandLists.size());
+			m_GpuProfiler->OnExecuted(commandLists);
 		});
 		CheckDeviceRemoved();
 		return submission;
@@ -590,6 +619,13 @@ namespace Melaphyre {
 	const GraphicsDeviceInfo& GraphicsDevice::GetInfo() const
 	{
 		return m_DeviceManager->GetInfo();
+	}
+
+	std::optional<GpuMemoryUsage> GraphicsDevice::GetMemoryUsage() const
+	{
+		if (m_Lost)
+			return std::nullopt;
+		return m_DeviceManager->GetMemoryUsage();
 	}
 
 	ValidationMessageStats GraphicsDevice::GetValidationStats() const

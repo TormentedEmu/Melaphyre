@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Melaphyre/Renderer/RenderPassProfiling.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 
 #include <nvrhi/nvrhi.h>

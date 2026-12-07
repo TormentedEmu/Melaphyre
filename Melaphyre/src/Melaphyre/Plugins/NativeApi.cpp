@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/Input.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Physics/PhysicsScene.h"
 #include "Melaphyre/Plugins/PluginEngineFunctions.h"
@@ -535,6 +536,130 @@ namespace Melaphyre::Interop {
 			return StatusOk;
 		}
 
+		// --- Profiler ---------------------------------------------------------------------------------------
+
+		constexpr size_t MaxProfilerNameLength = 256;
+		// Distinct marker names (names built from changing data would grow the profiler's tables).
+		constexpr size_t MaxProfilerMarkers = 10000;
+
+		struct ProfilerMarkerState
+		{
+			std::unordered_map<std::string, ProfileScopeId> Markers;
+			// (plugin, marker) pairs whose unclosed marker was reported.
+			std::unordered_set<std::string> Reported;
+		};
+
+		ProfilerMarkerState& Markers()
+		{
+			static ProfilerMarkerState s_State;
+			return s_State;
+		}
+
+		uint32_t NativeProfilerRegisterScope(InteropString name, int32_t kind)
+		{
+			CountCall(NativeApiEntry::ProfilerRegisterScope);
+			std::string_view text;
+			if (!PluginManager::IsMainThread() || !TryView(name, text) || text.empty() || text.size() > MaxProfilerNameLength)
+				return ProfilerNoScope;
+			if (kind == ProfilerScopePluginCallback)
+				return Profiler::RegisterScope(text, ProfileCategory::Plugins);
+			if (kind != ProfilerScopeMarker)
+				return ProfilerNoScope;
+			ProfilerMarkerState& state = Markers();
+			if (const auto it = state.Markers.find(std::string(text)); it != state.Markers.end())
+				return it->second;
+			if (state.Markers.size() >= MaxProfilerMarkers)
+				return ProfilerNoScope;
+			const ProfileScopeId scope = Profiler::RegisterScope(text, ProfileCategory::Plugins, ProfileScopeKind::UserMarker);
+			state.Markers.emplace(std::string(text), scope);
+			return scope;
+		}
+
+		bool IsProfilerScope(uint32_t scope)
+		{
+			return scope != ProfilerNoScope && scope < Profiler::GetScopeCount();
+		}
+
+		uint64_t NativeProfilerBeginCallback(uint32_t scope)
+		{
+			CountCall(NativeApiEntry::ProfilerBeginCallback);
+			if (!PluginManager::IsMainThread())
+				return 0;
+			// The token keeps the previous marker floor and whether the scope was recorded.
+			const bool recorded = IsProfilerScope(scope) && Profiler::IsEnabled() && Profiler::BeginScope(scope);
+			const uint64_t floor = Profiler::EnterUserSampleFrame();
+			return (floor << 1) | (recorded ? 1u : 0u);
+		}
+
+		void NativeProfilerEndCallback(uint32_t scope, uint64_t token, InteropString plugin)
+		{
+			CountCall(NativeApiEntry::ProfilerEndCallback);
+			if (!PluginManager::IsMainThread())
+				return;
+			ProfileScopeId outermost = 0;
+			const uint32_t unclosed = Profiler::LeaveUserSampleFrame(static_cast<uint32_t>(token >> 1), &outermost);
+			if ((token & 1u) != 0 && IsProfilerScope(scope))
+				Profiler::EndScope(scope);
+			if (unclosed == 0)
+				return;
+			std::string_view name;
+			if (!TryView(plugin, name))
+				name = "a plugin";
+			const std::string marker = Profiler::GetScopeInfo(outermost).Name;
+			if (Markers().Reported.insert(fmt::format("{}\x1f{}", name, marker)).second)
+				MP_CORE_WARN("Profiler.BeginSample(\"{}\") in plugin '{}' was not ended before its callback returned; {} open sample(s) were ended there (end every sample in the callback that began it)", marker, name, unclosed);
+		}
+
+		int32_t NativeProfilerBeginSample(uint32_t scope, void* context, WriteStringFn writeError)
+		{
+			CountCall(NativeApiEntry::ProfilerBeginSample);
+			if (!PluginManager::IsMainThread())
+				return Fail(context, writeError, StatusFailed, "the profiler is used from the main thread only");
+			if (!IsProfilerScope(scope))
+				return Fail(context, writeError, StatusInvalidArgument, "the sample name is empty, too long (over {} bytes) or one too many different names (over {})", MaxProfilerNameLength, MaxProfilerMarkers);
+			if (Profiler::BeginUserSample(scope) == ProfileUserSampleResult::TooDeep)
+				return Fail(context, writeError, StatusFailed, "more than {} samples are open", Profiler::MaxUserSampleDepth);
+			return StatusOk;
+		}
+
+		int32_t NativeProfilerEndSample(uint32_t scope, void* context, WriteStringFn writeError)
+		{
+			CountCall(NativeApiEntry::ProfilerEndSample);
+			if (!PluginManager::IsMainThread())
+				return Fail(context, writeError, StatusFailed, "the profiler is used from the main thread only");
+			const std::optional<ProfileScopeId> expected = scope == ProfilerNoScope ? std::nullopt : std::optional<ProfileScopeId>(scope);
+			switch (Profiler::EndUserSample(expected))
+			{
+				case ProfileUserSampleResult::Ok: return StatusOk;
+				case ProfileUserSampleResult::NotOpen: return Fail(context, writeError, StatusFailed, "no sample is open in this callback (BeginSample and EndSample pair inside one callback)");
+				case ProfileUserSampleResult::NameMismatch:
+				{
+					const std::optional<ProfileScopeId> open = Profiler::GetInnermostUserSample();
+					return Fail(context, writeError, StatusFailed, "the innermost open sample is '{}'", open ? Profiler::GetScopeInfo(*open).Name : std::string());
+				}
+				case ProfileUserSampleResult::TooDeep: break;
+			}
+			return Fail(context, writeError, StatusFailed, "the sample could not be ended");
+		}
+
+		void NativeProfilerGetState(int32_t* enabled, double* lastCpuMilliseconds, double* lastGpuMilliseconds)
+		{
+			CountCall(NativeApiEntry::ProfilerGetState);
+			if (enabled)
+				*enabled = Profiler::IsEnabled() ? 1 : 0;
+			if (lastCpuMilliseconds)
+				*lastCpuMilliseconds = Profiler::GetLastCpuFrameTime().value_or(std::numeric_limits<double>::quiet_NaN());
+			if (lastGpuMilliseconds)
+				*lastGpuMilliseconds = Profiler::GetLastGpuFrameTime().value_or(std::numeric_limits<double>::quiet_NaN());
+		}
+
+		void NativeProfilerSetEnabled(int32_t enabled)
+		{
+			CountCall(NativeApiEntry::ProfilerSetEnabled);
+			if (PluginManager::IsMainThread())
+				Profiler::SetEnabled(enabled != 0);
+		}
+
 		NativeApi CreateNativeApi()
 		{
 			NativeApi api;
@@ -562,6 +687,13 @@ namespace Melaphyre::Interop {
 			api.UnregisterPlugin = &NativeUnregisterPlugin;
 			api.InvokeNetworkJson = &NativeInvokeNetworkJson;
 			api.InvokeEngineJson = &NativeInvokeEngineJson;
+			api.ProfilerRegisterScope = &NativeProfilerRegisterScope;
+			api.ProfilerBeginCallback = &NativeProfilerBeginCallback;
+			api.ProfilerEndCallback = &NativeProfilerEndCallback;
+			api.ProfilerBeginSample = &NativeProfilerBeginSample;
+			api.ProfilerEndSample = &NativeProfilerEndSample;
+			api.ProfilerGetState = &NativeProfilerGetState;
+			api.ProfilerSetEnabled = &NativeProfilerSetEnabled;
 			return api;
 		}
 
@@ -590,6 +722,13 @@ namespace Melaphyre::Interop {
 			"UnregisterPlugin",
 			"InvokeNetworkJson",
 			"InvokeEngineJson",
+			"ProfilerRegisterScope",
+			"ProfilerBeginCallback",
+			"ProfilerEndCallback",
+			"ProfilerBeginSample",
+			"ProfilerEndSample",
+			"ProfilerGetState",
+			"ProfilerSetEnabled",
 		};
 
 	}

@@ -12,7 +12,9 @@
 #include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Engine/Engine.h"
+#include "Melaphyre/Engine/EngineProfiling.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Project/Project.h"
@@ -546,6 +548,8 @@ namespace Melaphyre {
 
 	void EditorContext::Update(Timestep timestep)
 	{
+		// The profiler's counters and script entity names come from the scene the editor shows.
+		EngineProfiling::SetScene(m_RuntimeScene ? m_RuntimeScene : m_EditScene);
 		if (!m_RuntimeScene)
 		{
 			m_EditScene->OnUpdateEditor(timestep);
@@ -594,6 +598,8 @@ namespace Melaphyre {
 		ApplyPendingSceneLoad();
 		if (!m_RuntimeScene)
 			return;
+		Profiler::MarkGameFrame();
+		EngineProfiling::SetScene(m_RuntimeScene);
 		m_PlayInput.BeginFrame(m_PlayFrame);
 		{
 			ScopedGameInput input(m_PlayInput.GetState());

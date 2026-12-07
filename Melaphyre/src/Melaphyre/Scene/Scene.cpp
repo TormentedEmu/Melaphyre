@@ -13,6 +13,16 @@ namespace Melaphyre {
 
 	namespace {
 
+		// The profiler category of a scene system's phases, from its registered name.
+		ProfileCategory SystemProfileCategory(std::string_view system)
+		{
+			if (system == "Scripting")
+				return ProfileCategory::Scripts;
+			if (system == "Network")
+				return ProfileCategory::Networking;
+			return ProfileCategoryFromName(system).value_or(ProfileCategory::Other);
+		}
+
 		// Replaces every entity reference in `value` that `mapping` knows (nested arrays and maps
 		// included, for example script properties).
 		bool RemapEntityReferences(Value& value, const std::unordered_map<UUID, UUID>& mapping)
@@ -245,6 +255,9 @@ namespace Melaphyre {
 
 	void Scene::ProcessPendingDestroys()
 	{
+		if (m_PendingDestroy.empty())
+			return;
+		MP_PROFILE_FUNCTION();
 		// Destroying can queue more destructions (OnDestroy callbacks); process until stable.
 		while (!m_PendingDestroy.empty())
 		{
@@ -941,7 +954,12 @@ namespace Melaphyre {
 				MP_CORE_ERROR("Scene system '{}' failed to start; the scene runs without it", descriptor->Name);
 				continue;
 			}
-			m_Systems.push_back({ descriptor->Name, descriptor->Order, std::move(system) });
+			RunningSystem& running = m_Systems.emplace_back(RunningSystem{ descriptor->Name, descriptor->Order, std::move(system), {} });
+			// The profiler shows each phase of each system ("Physics.FixedUpdate") in the module's category.
+			const ProfileCategory category = SystemProfileCategory(descriptor->Name);
+			constexpr std::array<std::string_view, static_cast<size_t>(SystemPhase::Count)> PhaseNames = { "BeginFrame", "FixedUpdate", "Update", "LateUpdate", "PostUpdate" };
+			for (size_t phase = 0; phase < PhaseNames.size(); phase++)
+				running.ProfileScopes[phase] = Profiler::RegisterScope(fmt::format("{}.{}", descriptor->Name, PhaseNames[phase]), category);
 		}
 		for (RunningSystem& system : m_Systems)
 			system.System->OnRuntimeStart();
@@ -1055,7 +1073,10 @@ namespace Melaphyre {
 
 		UpdateWorldTransforms();
 		for (RunningSystem& system : m_Systems)
+		{
+			const ProfileScope scope(system.ProfileScopes[static_cast<size_t>(SystemPhase::BeginFrame)]);
 			system.System->OnBeginFrame(deltaTime);
+		}
 
 		m_FixedAccumulator += deltaTime;
 		uint32_t steps = 0;
@@ -1065,7 +1086,10 @@ namespace Melaphyre {
 		{
 			m_InFixedUpdate = true;
 			for (RunningSystem& system : m_Systems)
+			{
+				const ProfileScope scope(system.ProfileScopes[static_cast<size_t>(SystemPhase::FixedUpdate)]);
 				system.System->OnFixedUpdate(m_FixedTimestep);
+			}
 			m_InFixedUpdate = false;
 			m_FixedAccumulator = std::max(0.0f, m_FixedAccumulator - m_FixedTimestep);
 			steps++;
@@ -1077,13 +1101,22 @@ namespace Melaphyre {
 
 		UpdateWorldTransforms();
 		for (RunningSystem& system : m_Systems)
+		{
+			const ProfileScope scope(system.ProfileScopes[static_cast<size_t>(SystemPhase::Update)]);
 			system.System->OnUpdate(deltaTime);
+		}
 		for (RunningSystem& system : m_Systems)
+		{
+			const ProfileScope scope(system.ProfileScopes[static_cast<size_t>(SystemPhase::LateUpdate)]);
 			system.System->OnLateUpdate(deltaTime);
+		}
 
 		UpdateWorldTransforms();
 		for (RunningSystem& system : m_Systems)
+		{
+			const ProfileScope scope(system.ProfileScopes[static_cast<size_t>(SystemPhase::PostUpdate)]);
 			system.System->OnPostUpdate(deltaTime);
+		}
 
 		ProcessPendingDestroys();
 	}

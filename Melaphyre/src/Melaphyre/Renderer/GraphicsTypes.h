@@ -86,10 +86,23 @@ namespace Melaphyre {
 		bool DescriptorIndexing = false; // the bindless feature set (not used by 1.0)
 		bool ShaderDemoteToHelperInvocation = false; // HLSL discard (core in Vulkan 1.3)
 
+		// Timestamps of the graphics queue (GPU pass timings): valid bits (0: none) and nanoseconds per tick.
+		uint32_t TimestampValidBits = 0;
+		float TimestampPeriod = 0.0f;
+		// VK_EXT_memory_budget: the device reports how much memory the process uses (GraphicsDevice::GetMemoryUsage).
+		bool MemoryBudget = false;
+
 		bool HostMemoryCoherent = false;
 		bool ValidationEnabled = false;
 		bool SyncValidationEnabled = false;
 		bool Headless = false;
+	};
+
+	// Device-local memory as the driver reports it (VK_EXT_memory_budget).
+	struct GpuMemoryUsage
+	{
+		uint64_t Used = 0;   // by this process
+		uint64_t Budget = 0; // what it may use before allocations start to fail or spill
 	};
 
 	// Validation messages counted since the device was created. A clean run has zero.

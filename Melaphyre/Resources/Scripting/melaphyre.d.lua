@@ -1615,6 +1615,7 @@ function SwingTwistJoint:GetTorque() end
 ---@field maxDistance number Logarithmic: no further attenuation beyond it; Linear: silent at it. Range [0.02, 100000].
 ---@field rolloff "Logarithmic"|"Linear" Rolloff (Rolloff).
 ---@field dopplerLevel number Pitch shift from relative motion; 0 disables it. Range [0, 5].
+---@field outputBus string The mixer bus it plays on (Project Settings > Audio): Music, Effects, Voice, UI, ...; empty = Master.
 local AudioSource = {}
 
 ---Plays the clip from the start (resumes a paused source).
@@ -2405,16 +2406,96 @@ function Physics.LayerToName(layer) end
 ---@field masterVolume number Volume of everything the application plays, 0 to 1. It is not reset when the scene changes.
 Audio = {}
 
----Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1.
+---Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1; bus: the mixer bus (default Master).
 ---@param clip Asset|string
 ---@param position Vec3
 ---@param volume? number
-function Audio.PlayClipAtPoint(clip, position, volume) end
+---@param bus? string
+function Audio.PlayClipAtPoint(clip, position, volume, bus) end
 
----Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1.
+---Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1; bus: the mixer bus (default Master).
 ---@param clip Asset|string
 ---@param volume? number
-function Audio.PlayOneShot(clip, volume) end
+---@param bus? string
+function Audio.PlayOneShot(clip, volume, bus) end
+
+---The project's audio buses (Project Settings > Audio): volumes in decibels with fades, mute, solo and effect parameters. Changes last until the game quits (the editor resets them when play stops).
+---@class AudioMixerNamespace
+AudioMixer = {}
+
+---The bus names in the settings' order (Master first).
+---@return string[]
+function AudioMixer.GetBuses() end
+
+---Whether the mixer has the bus.
+---@param bus string
+---@return boolean
+function AudioMixer.HasBus(bus) end
+
+---The bus's volume in decibels (moving while a fade runs).
+---@param bus string
+---@return number
+function AudioMixer.GetVolume(bus) end
+
+---Sets the bus's volume in decibels (0 = unchanged, -6 = about half, -80 and below = silent, at most +20), at once or over fadeSeconds of unscaled time.
+---@param bus string
+---@param decibels number
+---@param fadeSeconds? number
+function AudioMixer.SetVolume(bus, decibels, fadeSeconds) end
+
+---Whether the bus is muted.
+---@param bus string
+---@return boolean
+function AudioMixer.IsMuted(bus) end
+
+---Mutes or unmutes the bus and everything under it.
+---@param bus string
+---@param muted boolean
+function AudioMixer.SetMuted(bus, muted) end
+
+---Whether the bus is soloed.
+---@param bus string
+---@return boolean
+function AudioMixer.IsSoloed(bus) end
+
+---Solos the bus: while any bus is soloed, only soloed buses, their parents and children are heard.
+---@param bus string
+---@param soloed boolean
+function AudioMixer.SetSoloed(bus, soloed) end
+
+---The linear gain a sound on the bus gets from the mixer: its and its parents' volumes, mutes and solos.
+---@param bus string
+---@return number
+function AudioMixer.GetEffectiveGain(bus) end
+
+---How many effects the bus has.
+---@param bus string
+---@return integer
+function AudioMixer.GetEffectCount(bus) end
+
+---A parameter of the bus's effect number `effect` (1 = the first): Enabled 0 or 1, Cutoff in hertz (filters), Feedback, Wet and Dry 0 to 1 (delays).
+---@param bus string
+---@param effect integer
+---@param parameter "Enabled"|"Cutoff"|"Feedback"|"Wet"|"Dry"
+---@return number
+function AudioMixer.GetEffectParameter(bus, effect, parameter) end
+
+---Changes an effect parameter (see GetEffectParameter); values are clamped to their range.
+---@param bus string
+---@param effect integer
+---@param parameter "Enabled"|"Cutoff"|"Feedback"|"Wet"|"Dry"
+---@param value number
+function AudioMixer.SetEffectParameter(bus, effect, parameter, value) end
+
+---The linear gain of a volume (0 dB = 1, -6 dB = about 0.5, -80 and below = 0).
+---@param decibels number
+---@return number
+function AudioMixer.DecibelsToLinear(decibels) end
+
+---The volume in decibels of a linear gain, for 0 to 1 sliders (0 and below = -80).
+---@param linear number
+---@return number
+function AudioMixer.LinearToDecibels(linear) end
 
 ---Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason), OnNetworkMessage(peer, name, data) for scene-wide messages (from any peer) and OnNetworkEntityMessage(peer, name, data) for their entity's messages (on the server only from its owner); entity messages and ownership are NetworkIdentity methods.
 ---@class NetworkNamespace

@@ -325,6 +325,11 @@ Entities:
     BoxCollider: { Size: [0.5, 0.5, 0.5], Center: [0, 0, 0] }
     Rigidbody: { Mass: 1, Interpolate: false }
     FixedJoint: { ConnectedBody: 1301, BreakForce: 10000, BreakTorque: 10000 }
+  - Entity: 1308
+    EntityInfo: { Name: Ambience Speaker, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [-3, 1, 3], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    AudioSource: { Clip: Assets/Audio/Tone.ogg, Volume: 0.2, Pitch: 1, Loop: true, PlayOnAwake: true, Spatial: false, MinDistance: 1, MaxDistance: 30, Rolloff: Logarithmic, DopplerLevel: 0, OutputBus: Ambience }
   - Entity: 1030
     EntityInfo: { Name: Test Runner, Tag: GameController, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }
@@ -346,6 +351,7 @@ Entities:
               - Scripts.FeatureTest.Suites.Physics
               - Scripts.FeatureTest.Suites.Joints
               - Scripts.FeatureTest.Suites.Audio
+              - Scripts.FeatureTest.Suites.AudioMixer
               - Scripts.FeatureTest.Suites.Rendering
               - Scripts.FeatureTest.Suites.UI
               - Scripts.FeatureTest.Suites.Animation

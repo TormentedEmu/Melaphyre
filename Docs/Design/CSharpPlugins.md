@@ -203,7 +203,8 @@ against the sections above, with the reason:
 - **ABI** (`InteropVersion` 3; version 2 added `NativeApi::InvokeNetworkJson` and
   `ManagedApi::OnNetworkEvent` for `Melaphyre.Network`, Networking.md §8.2; version 3 added
   `NativeApi::InvokeEngineJson`, one generic entry for engine services called by name
-  (`"InputActions.IsPressed"`, `Plugins/PluginEngineFunctions.cpp`), so new services need no ABI change): `CreateEntity`, `Add/RemoveComponent` and the registration functions take
+  (`"InputActions.IsPressed"`, `"AudioMixer.SetVolume"`, `Plugins/PluginEngineFunctions.cpp`), so new
+  services need no ABI change): `CreateEntity`, `Add/RemoveComponent` and the registration functions take
   an error writer; `RegisterEditorCommand`/`RegisterScriptFunction` take the plugin ID and
   `RegisterScriptFunction` a description; `UnregisterPlugin` was added. `ManagedApi::LoadPlugin` receives
   the ID chosen by the engine (registrations made during `OnLoad` need it) and returns 1/0;

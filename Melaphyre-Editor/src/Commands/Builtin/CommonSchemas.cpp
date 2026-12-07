@@ -60,6 +60,7 @@ namespace Melaphyre {
 		RegisterInputCommands(registry);
 		RegisterInputActionCommands(registry);
 		RegisterJointCommands(registry);
+		RegisterAudioMixerCommands(registry);
 		RegisterLogCommands(registry);
 		RegisterLuaCommands(registry);
 		RegisterViewCommands(registry);

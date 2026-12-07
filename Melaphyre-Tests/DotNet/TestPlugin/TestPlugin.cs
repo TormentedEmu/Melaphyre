@@ -62,6 +62,7 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.NetworkEvents", "The network callbacks so far.", _ => s_NetworkEvents.ToArray());
 			ScriptBridge.Register("TestPlugin.InputActions", "Reads and edits the input actions, then starts a keyboard rebind of Jump.", _ => UseInputActions());
 			ScriptBridge.Register("TestPlugin.JointBreaks", "The joint breaks so far, and IsConnected of an entity's HingeJoint (by name).", JointBreaks);
+			ScriptBridge.Register("TestPlugin.AudioMixer", "Reads and changes the audio buses, then restores them.", _ => UseAudioMixer());
 			ScriptBridge.Register("TestPlugin.InputRebind", "The rebind's result; then removes every override.", _ => FinishRebind());
 		}
 
@@ -241,6 +242,50 @@ namespace TestPlugin
 			report["cancelledPath"] = InputActions.RebindPath;
 			InputActions.StartRebind("Jump", 0, "Keyboard/Escape", "Keyboard");
 			report["waiting"] = InputActions.RebindStatus.ToString();
+			return report;
+		}
+
+		private static object UseAudioMixer()
+		{
+			var report = new Dictionary<string, object?>();
+			report["buses"] = AudioMixer.GetBuses();
+			report["hasMusic"] = AudioMixer.HasBus("Music");
+			AudioMixer.SetVolume("Music", -6.0f);
+			report["volume"] = AudioMixer.GetVolume("Music");
+			report["gain"] = AudioMixer.GetEffectiveGain("Music");
+			AudioMixer.SetVolume("Effects", -80.0f, 2.0f);
+			report["fading"] = AudioMixer.GetVolume("Effects");
+			AudioMixer.SetMuted("Voice", true);
+			report["muted"] = AudioMixer.IsMuted("Voice");
+			report["voiceGain"] = AudioMixer.GetEffectiveGain("Voice");
+			AudioMixer.SetSoloed("UI", true);
+			report["soloed"] = AudioMixer.IsSoloed("UI");
+			report["musicWhileSolo"] = AudioMixer.GetEffectiveGain("Music");
+			report["effects"] = AudioMixer.GetEffectCount("Music");
+			report["half"] = AudioMixer.DecibelsToLinear(-6.0f);
+			report["slider"] = AudioMixer.LinearToDecibels(0.5f);
+			try
+			{
+				AudioMixer.GetVolume("Musik");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["unknown"] = exception.Message;
+			}
+			try
+			{
+				AudioMixer.GetEffectParameter("Music", 0, "Cutoff");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["noEffect"] = exception.Message;
+			}
+			foreach (string bus in AudioMixer.GetBuses())
+			{
+				AudioMixer.SetVolume(bus, 0.0f);
+				AudioMixer.SetMuted(bus, false);
+				AudioMixer.SetSoloed(bus, false);
+			}
 			return report;
 		}
 

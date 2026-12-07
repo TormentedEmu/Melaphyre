@@ -3,6 +3,7 @@
 #include "Scripting/ScriptingTestUtils.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/Log.h"
@@ -323,6 +324,38 @@ namespace Melaphyre::Tests {
 			CHECK(InputBindingOverrides::GetAll().empty());
 			scene.OnRuntimeStop();
 			Input::SetActiveState(previous);
+		}
+
+		TEST_CASE("DotNet: plugins set audio bus volumes, mutes and solos")
+		{
+			ScopedTestPlugin plugin;
+			// The mixer is process-wide; engine calls need a playing context scene all the same.
+			Scene scene("Mixer");
+			scene.OnRuntimeStart();
+			const nlohmann::json report = CallValue("TestPlugin.AudioMixer");
+			INFO("Report: " << report.dump());
+			CHECK(report["buses"] == nlohmann::json::array({ "Master", "Music", "Effects", "Voice", "UI" }));
+			CHECK(report["hasMusic"] == true);
+			CHECK(report["volume"].get<double>() == doctest::Approx(-6.0));
+			CHECK(report["gain"].get<double>() == doctest::Approx(0.501).epsilon(0.001));
+			CHECK(report["fading"].get<double>() == doctest::Approx(0.0));
+			CHECK(report["muted"] == true);
+			CHECK(report["voiceGain"].get<double>() == 0.0);
+			CHECK(report["soloed"] == true);
+			CHECK(report["musicWhileSolo"].get<double>() == 0.0);
+			CHECK(report["effects"] == 0);
+			CHECK(report["half"].get<double>() == doctest::Approx(0.501).epsilon(0.001));
+			CHECK(report["slider"].get<double>() == doctest::Approx(-6.02).epsilon(0.001));
+			CHECK(report["unknown"].get<std::string>().find("there is no audio bus 'Musik' (buses: Master, Music, Effects, Voice, UI)") != std::string::npos);
+			CHECK(report["noEffect"].get<std::string>().find("bus 'Music' has 0 effect(s)") != std::string::npos);
+			// The plugin put everything back.
+			for (uint32_t bus = 0; bus < AudioMixer::GetBusCount(); bus++)
+			{
+				CHECK(AudioMixer::GetVolume(bus) == 0.0f);
+				CHECK_FALSE(AudioMixer::IsMuted(bus));
+				CHECK_FALSE(AudioMixer::IsSoloed(bus));
+			}
+			scene.OnRuntimeStop();
 		}
 
 		TEST_CASE("DotNet: plugins hear joint breaks and call joint methods through ComponentProxy")

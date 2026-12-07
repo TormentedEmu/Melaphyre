@@ -294,6 +294,9 @@ namespace Melaphyre {
 		out << YAML::Key << "Input" << YAML::Value;
 		WriteValue(out, settings.Input.ToValue());
 
+		out << YAML::Key << "Audio" << YAML::Value;
+		WriteValue(out, settings.Audio.ToValue());
+
 		out << YAML::Key << "Tags" << YAML::Value << YAML::Flow << settings.Tags;
 		out << YAML::EndMap;
 
@@ -449,6 +452,17 @@ namespace Melaphyre {
 				if (actions.IsError())
 					return Error(actions.GetError());
 				settings.Input = std::move(actions).GetValue();
+			}
+
+			if (const YAML::Node audio = root["Audio"]; audio && !audio.IsNull())
+			{
+				Result<Value> value = ReadValue(audio);
+				if (value.IsError())
+					return Error("Audio: {}", value.GetError());
+				Result<AudioMixerSettings> mixer = AudioMixerSettings::FromValue(*value);
+				if (mixer.IsError())
+					return Error(mixer.GetError());
+				settings.Audio = std::move(mixer).GetValue();
 			}
 
 			if (const YAML::Node tags = root["Tags"]; tags && tags.IsSequence())

@@ -75,4 +75,26 @@ Input:
           Bindings:
             - Path: Mouse/ScrollY
               Scale: 0.5
+Audio:
+  Buses:
+    - Name: Master
+      Parent: ""
+    - Name: Music
+      Volume: -3
+    - Name: Effects
+    - Name: Voice
+    - Name: UI
+    - Name: Ambience
+      Parent: Effects
+      Volume: -6
+      Effects:
+        - Type: LowPass
+          Enabled: false
+          Cutoff: 1200
+        - Type: Delay
+          Enabled: false
+          DelayTime: 0.2
+          Feedback: 0.3
+          Wet: 0.4
+          Dry: 1
 Tags: [Untagged, MainCamera, Player, EditorOnly, Respawn, Finish, GameController, Enemy, Pickup]

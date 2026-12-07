@@ -312,6 +312,15 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `GetAngle`, `GetPosition`, `GetDistance`), joint gizmos, `joints.create`/`joints.list`, and FeatureTest
   coverage. Deterministic with any worker count.
 
+- 2026-12-07 — Audio buses and mixing (`feature/gameplay`, `Docs/Design/AudioMixer.md`): the project's
+  `Audio` section holds buses (Master with Music, Effects, Voice and UI by default) with a parent, a
+  volume in decibels, mute, solo and low-pass, high-pass and delay effects (miniaudio's nodes), built as
+  a node graph between the scenes' voices and the endpoint. `AudioSource.OutputBus` and a bus argument
+  on `Audio.PlayOneShot`/`PlayClipAtPoint` route sounds; runtime volumes with fades, mutes, solos and
+  effect parameters from Lua `AudioMixer`, C# `Melaphyre.AudioMixer` and `audio.*` commands; Project
+  Settings ▸ Audio; offline tests (-6 dB halves, mute silences, parents scale children, filters cut
+  high or low frequencies, the delay echoes) and FeatureTest coverage.
+
 ## Known gaps
 
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
@@ -336,6 +345,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   hinges and sliders, swing twist motors, joints on characters, ragdoll or vehicle helpers, per-axis break
   thresholds or projection; the Scene view draws anchors but has no handles to drag them (the Inspector and
   `joints.create` place them); C# plugins receive joint breaks but no collision or trigger events.
+- Audio mixer (`Docs/Design/AudioMixer.md` §1): no reverb (miniaudio's core has no reverb node and a
+  hand-written one is out of scope), no effect zones (scripts toggle bus effects from triggers),
+  snapshots, sends, side-chain ducking, compressors, limiters or meters; an effect's type and delay time
+  are fixed while the mixer runs; runtime volumes are not saved for the player (games use `Prefs`); the
+  Inspector's Output Bus is a text field (no menu of the buses).
 
 - Terrain, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see Architecture §1).
 - Networking (`Docs/Design/Networking.md` §12): no encryption or authentication (play on trusted

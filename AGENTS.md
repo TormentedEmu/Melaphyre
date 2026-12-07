@@ -292,7 +292,7 @@ changes.
 | `lua-api` | extend or change the Lua scripting API with docs, annotations and coverage tests |
 | `write-lua-scripts` | write game behaviours in Lua: properties, lifecycle, coroutines, common patterns |
 | `renderer` | add a render pass or shader; render tests |
-| `audio` | audio engine, clips, AudioSource playback and spatialization; deterministic audio tests |
+| `audio` | audio engine, clips, AudioSource playback and spatialization, the mixer's buses and effects (`AudioMixer`); deterministic audio tests |
 | `physics` | change the Jolt physics module, joints (hinges, sliders, ropes, breaking); deterministic physics tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness |
@@ -736,6 +736,9 @@ changes.
 - **Remove constraints before their bodies**: Jolt constraints hold `Body*`. Every path that removes,
   recreates or reshapes a body calls `DetachJointsOfBody` first; a new path that skips it leaves a
   dangling pointer that crashes only later, inside a step.
+- **The audio mixer is process-wide**: `AudioMixer` volumes, mutes, solos and effect parameters outlive
+  scenes (and tests). Tests that change them restore the defaults (`ScopedMixer` in `AudioMixerTests.cpp`,
+  `afterEach` in Lua); the editor reconfigures the mixer when play stops.
 - **Tests must not reach the player's files**: input binding overrides persist in the user data directory
   like Prefs. The test main, `ScriptingFixture` and `ScopedInputOverrides` redirect them, and `--test` runs of
   the game player use a temporary file; anything new that writes overrides needs one of these.

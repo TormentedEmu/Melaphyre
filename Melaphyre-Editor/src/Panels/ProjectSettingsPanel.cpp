@@ -8,6 +8,7 @@
 #include "UI/Widgets.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Audio/AudioMixerSettings.h"
 #include "Melaphyre/Core/GamepadCodes.h"
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/MouseCodes.h"
@@ -30,7 +31,7 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Input", "Tags and Layers", "Scenes" };
+		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Tags and Layers", "Scenes" };
 
 		constexpr const char* ActionTypes[] = { "Button", "Value", "Vector2" };
 
@@ -216,7 +217,8 @@ namespace Melaphyre {
 			case 2: DrawScripting(settings); break;
 			case 3: DrawNetwork(settings); break;
 			case 4: DrawInput(settings); break;
-			case 5: DrawTagsAndLayers(settings); break;
+			case 5: DrawAudio(settings); break;
+			case 6: DrawTagsAndLayers(settings); break;
 			default: DrawScenes(settings); break;
 		}
 		ImGui::EndDisabled();
@@ -688,6 +690,231 @@ namespace Melaphyre {
 		}
 		if (changed)
 			Patch(Json{ { "Input", Json{ { "Maps", maps } } } });
+	}
+
+	std::optional<float> ProjectSettingsPanel::DragAudioValue(const char* id, const std::string& key, float stored, float speed, float minimum, float maximum, const char* format)
+	{
+		float value = m_AudioEdit && m_AudioEdit->first == key ? m_AudioEdit->second : stored;
+		ImGui::DragFloat(id, &value, speed, minimum, maximum, format, ImGuiSliderFlags_AlwaysClamp);
+		if (ImGui::IsItemActive())
+		{
+			m_AudioEdit = std::make_pair(key, value);
+			return std::nullopt;
+		}
+		std::optional<float> result;
+		if (m_AudioEdit && m_AudioEdit->first == key)
+		{
+			if (ImGui::IsItemDeactivated() && CommitDrag())
+				result = value;
+			m_AudioEdit.reset();
+		}
+		return result;
+	}
+
+	void ProjectSettingsPanel::DrawAudio(const Json& settings)
+	{
+		ImGui::TextDisabled("Buses AudioSources play on (their Output Bus); scripts change them with AudioMixer.");
+		m_ItemRects.clear();
+		auto record = [this](std::string key) {
+			m_ItemRects[std::move(key)] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
+		};
+		Json buses = settings.value("Audio", Json::object()).value("Buses", Json::array());
+		if (!buses.is_array())
+			buses = Json::array();
+		bool changed = false;
+		int removeBus = -1;
+		std::vector<std::string> names;
+		for (const Json& bus : buses)
+			names.push_back(bus.value("Name", std::string()));
+
+		for (int b = 0; b < static_cast<int>(buses.size()); b++)
+		{
+			Json& bus = buses[static_cast<size_t>(b)];
+			const std::string busName = bus.value("Name", std::string());
+			const bool isMaster = busName == AudioMixerSettings::MasterBus;
+			ImGui::PushID("Bus");
+			ImGui::PushID(b);
+			const float volume = static_cast<float>(JsonUtils::GetNumber(bus, "Volume").value_or(0.0));
+			const std::string header = fmt::format("{} ({:+.1f} dB{}{})###bus", busName, volume, bus.value("Mute", false) ? ", muted" : "", bus.value("Solo", false) ? ", solo" : "");
+			const bool open = ImGui::CollapsingHeader(header.c_str(), isMaster ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+			record("bus:" + busName);
+			if (open)
+			{
+				ImGui::Indent();
+				if (Widgets::BeginProperties("bus"))
+				{
+					if (!isMaster)
+					{
+						std::string name = busName;
+						Widgets::PropertyLabel("Name", "AudioSource.OutputBus and AudioMixer functions name the bus");
+						ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+						if (ImGui::InputText("##busName", &name) && !name.empty() && name.size() <= AudioMixerSettings::MaxNameLength &&
+							std::find(names.begin(), names.end(), name) == names.end())
+						{
+							// Children follow the rename.
+							for (Json& other : buses)
+							{
+								if (other.value("Parent", std::string()) == busName)
+									other["Parent"] = name;
+							}
+							bus["Name"] = name;
+							changed = true;
+						}
+						ImGui::PopItemFlag();
+						const std::string parent = bus.value("Parent", std::string(AudioMixerSettings::MasterBus));
+						Widgets::PropertyLabel("Parent", "The bus this one feeds");
+						if (ImGui::BeginCombo("##parent", parent.c_str()))
+						{
+							for (const std::string& candidate : names)
+							{
+								if (candidate == busName)
+									continue;
+								if (ImGui::Selectable(candidate.c_str(), candidate == parent))
+								{
+									bus["Parent"] = candidate;
+									changed = true;
+								}
+							}
+							ImGui::EndCombo();
+						}
+					}
+					Widgets::PropertyLabel("Volume", "Decibels: 0 = unchanged, -6 = about half, -80 = silent");
+					if (std::optional<float> edited = DragAudioValue("##volume", busName + "/Volume", volume, 0.1f, AudioMixerSettings::MinVolume, AudioMixerSettings::MaxVolume, "%.1f dB"))
+					{
+						bus["Volume"] = JsonUtils::Number(*edited);
+						changed = true;
+					}
+					bool mute = bus.value("Mute", false);
+					Widgets::PropertyLabel("Mute", "Silences the bus and everything under it");
+					if (ImGui::Checkbox("##mute", &mute))
+					{
+						bus["Mute"] = mute;
+						changed = true;
+					}
+					record("mute:" + busName);
+					bool solo = bus.value("Solo", false);
+					Widgets::PropertyLabel("Solo", "While any bus is soloed, only soloed buses, their parents and children are heard");
+					if (ImGui::Checkbox("##solo", &solo))
+					{
+						bus["Solo"] = solo;
+						changed = true;
+					}
+					Widgets::EndProperties();
+				}
+
+				Json& effects = bus["Effects"];
+				if (!effects.is_array())
+					effects = Json::array();
+				int removeEffect = -1;
+				for (int e = 0; e < static_cast<int>(effects.size()); e++)
+				{
+					Json& effect = effects[static_cast<size_t>(e)];
+					ImGui::PushID(e);
+					const std::string type = effect.value("Type", std::string("LowPass"));
+					ImGui::SeparatorText(fmt::format("Effect {}: {}", e + 1, type).c_str());
+					if (Widgets::BeginProperties("effect"))
+					{
+						Widgets::PropertyLabel("Type", "LowPass and HighPass filter at Cutoff; Delay echoes");
+						if (ImGui::BeginCombo("##type", type.c_str()))
+						{
+							for (const char* candidate : { "LowPass", "HighPass", "Delay" })
+							{
+								if (ImGui::Selectable(candidate, type == candidate))
+								{
+									effect = Json{ { "Type", candidate } };
+									changed = true;
+								}
+							}
+							ImGui::EndCombo();
+						}
+						bool enabled = effect.value("Enabled", true);
+						Widgets::PropertyLabel("Enabled", "Scripts switch effects with AudioMixer.SetEffectParameter");
+						if (ImGui::Checkbox("##enabled", &enabled))
+						{
+							effect["Enabled"] = enabled;
+							changed = true;
+						}
+						const std::string key = fmt::format("{}/{}/", busName, e);
+						auto number = [&](const char* label, const char* tooltip, const char* field, float fallback, float speed, float minimum, float maximum, const char* format) {
+							Widgets::PropertyLabel(label, tooltip);
+							const float stored = static_cast<float>(JsonUtils::GetNumber(effect, field).value_or(fallback));
+							if (std::optional<float> edited = DragAudioValue(fmt::format("##{}", field).c_str(), key + field, stored, speed, minimum, maximum, format))
+							{
+								effect[field] = JsonUtils::Number(*edited);
+								changed = true;
+							}
+						};
+						if (type == "Delay")
+						{
+							number("Delay Time", "Seconds between the sound and its echo", "DelayTime", 0.25f, 0.005f, 0.001f, AudioBusEffect::MaxDelayTime, "%.3f s");
+							number("Feedback", "How much of each echo repeats", "Feedback", 0.4f, 0.005f, 0.0f, AudioBusEffect::MaxFeedback, "%.2f");
+							number("Wet", "Echo level", "Wet", 0.5f, 0.005f, 0.0f, 1.0f, "%.2f");
+							number("Dry", "Direct sound level", "Dry", 1.0f, 0.005f, 0.0f, 1.0f, "%.2f");
+						}
+						else
+							number("Cutoff", "Hertz", "Cutoff", 1000.0f, 10.0f, AudioBusEffect::MinCutoff, AudioBusEffect::MaxCutoff, "%.0f Hz");
+						Widgets::EndProperties();
+					}
+					if (Widgets::IconButton("removeEffect", Icons::Trash, false, "Remove the effect"))
+						removeEffect = e;
+					ImGui::PopID();
+				}
+				if (removeEffect >= 0)
+				{
+					effects.erase(static_cast<size_t>(removeEffect));
+					changed = true;
+				}
+				ImGui::BeginDisabled(effects.size() >= AudioMixerSettings::MaxEffectsPerBus);
+				if (ImGui::Button("Add Effect"))
+				{
+					effects.push_back(Json{ { "Type", "LowPass" }, { "Cutoff", 1000 } });
+					changed = true;
+				}
+				record("addEffect:" + busName);
+				ImGui::EndDisabled();
+				if (!isMaster)
+				{
+					ImGui::SameLine();
+					if (ImGui::Button("Remove Bus"))
+						removeBus = b;
+					record("removeBus:" + busName);
+				}
+				ImGui::Unindent();
+			}
+			ImGui::PopID();
+			ImGui::PopID();
+		}
+		if (removeBus >= 0)
+		{
+			// Children move to the removed bus's parent (audio.removeBus does the same).
+			const std::string removed = buses[static_cast<size_t>(removeBus)].value("Name", std::string());
+			const std::string parent = buses[static_cast<size_t>(removeBus)].value("Parent", std::string(AudioMixerSettings::MasterBus));
+			buses.erase(static_cast<size_t>(removeBus));
+			for (Json& other : buses)
+			{
+				if (other.value("Parent", std::string()) == removed)
+					other["Parent"] = parent;
+			}
+			changed = true;
+		}
+
+		ImGui::Spacing();
+		ImGui::SetNextItemWidth(200.0f * ImGui::GetStyle().FontScaleDpi);
+		const bool addBus = ImGui::InputTextWithHint("##newbus", "New bus", &m_NewBus, ImGuiInputTextFlags_EnterReturnsTrue);
+		ImGui::SameLine();
+		ImGui::BeginDisabled(buses.size() >= AudioMixerSettings::MaxBuses);
+		const bool addBusButton = ImGui::Button("Add Bus");
+		record("addBus");
+		ImGui::EndDisabled();
+		if ((addBusButton || addBus) && !m_NewBus.empty() && m_NewBus.size() <= AudioMixerSettings::MaxNameLength && std::find(names.begin(), names.end(), m_NewBus) == names.end() &&
+			buses.size() < AudioMixerSettings::MaxBuses)
+		{
+			buses.push_back(Json{ { "Name", m_NewBus }, { "Parent", std::string(AudioMixerSettings::MasterBus) } });
+			m_NewBus.clear();
+			changed = true;
+		}
+		if (changed)
+			Patch(Json{ { "Audio", Json{ { "Buses", buses } } } });
 	}
 
 	void ProjectSettingsPanel::DrawTagsAndLayers(const Json& settings)

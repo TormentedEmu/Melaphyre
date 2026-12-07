@@ -2,6 +2,7 @@
 #include "AudioEngine.h"
 
 #include "Melaphyre/Audio/AudioClipProvider.h"
+#include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Audio/Miniaudio/AudioEngineAccess.h"
 #include "Melaphyre/Audio/Miniaudio/MiniaudioFileSystem.h"
 
@@ -262,6 +263,8 @@ namespace Melaphyre {
 			data->Specification.SampleRate, data->Specification.Channels);
 		s_Data = std::move(data);
 		s_Generation++;
+		// The mixer's buses live in this engine's node graph.
+		AudioMixer::OnEngineInitialized();
 		return {};
 	}
 
@@ -273,6 +276,7 @@ namespace Melaphyre {
 			return;
 		if (s_Data->LiveVoices > 0)
 			MP_CORE_ERROR("The audio engine shuts down with {} voices still alive; stop running scenes first (their voices are abandoned)", s_Data->LiveVoices);
+		AudioMixer::OnEngineShutdown();
 		DestroyData(*s_Data);
 		s_Data.reset();
 		s_Generation++;
@@ -335,13 +339,19 @@ namespace Melaphyre {
 	{
 		// A host with the game clock advances the mixer itself, frame by game frame.
 		if (s_GameClockHolders == 0)
+		{
+			AudioMixer::Update(timestep.GetSeconds());
 			Pump(timestep);
+		}
 	}
 
 	void AudioEngine::AdvanceGameClock(Timestep timestep)
 	{
 		if (s_GameClockHolders > 0)
+		{
+			AudioMixer::Update(timestep.GetSeconds());
 			Pump(timestep);
+		}
 	}
 
 	bool AudioEngine::IsDrivenByGameClock()

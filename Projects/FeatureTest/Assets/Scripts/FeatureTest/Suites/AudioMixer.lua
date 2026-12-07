@@ -1,0 +1,96 @@
+-- The audio mixer: the project's buses (Master, Music at -3 dB, Effects, Voice, UI and Ambience at -6 dB under
+-- Effects with a disabled low-pass and delay), runtime volumes with fades, mute and solo, effect parameters,
+-- the "Ambience Speaker" playing on its bus and one-shots on a bus. Every change is undone at the end: mixer
+-- changes outlive Scene.Load.
+local T = require("Scripts.FeatureTest.Harness")
+local describe, it, expect, afterEach = T.describe, T.it, T.expect, T.afterEach
+
+local function Restore()
+	for _, bus in ipairs(AudioMixer.GetBuses()) do
+		AudioMixer.SetMuted(bus, false)
+		AudioMixer.SetSoloed(bus, false)
+	end
+	AudioMixer.SetVolume("Master", 0)
+	AudioMixer.SetVolume("Music", -3)
+	AudioMixer.SetVolume("Effects", 0)
+	AudioMixer.SetVolume("Voice", 0)
+	AudioMixer.SetVolume("UI", 0)
+	AudioMixer.SetVolume("Ambience", -6)
+	AudioMixer.SetEffectParameter("Ambience", 1, "Enabled", 0)
+	AudioMixer.SetEffectParameter("Ambience", 1, "Cutoff", 1200)
+	AudioMixer.SetEffectParameter("Ambience", 2, "Enabled", 0)
+	AudioMixer.SetEffectParameter("Ambience", 2, "Feedback", 0.3)
+	AudioMixer.SetEffectParameter("Ambience", 2, "Wet", 0.4)
+	AudioMixer.SetEffectParameter("Ambience", 2, "Dry", 1)
+end
+
+describe("AudioMixer", function()
+	afterEach(Restore)
+
+	it("has the project's buses with their volumes and effects", function()
+		expect(AudioMixer.GetBuses()):toEqual({ "Master", "Music", "Effects", "Voice", "UI", "Ambience" })
+		expect(AudioMixer.HasBus("Ambience")):toBe(true)
+		expect(AudioMixer.HasBus("Reverb")):toBe(false)
+		expect(AudioMixer.GetVolume("Music")):toBe(-3)
+		expect(AudioMixer.GetVolume("Ambience")):toBe(-6)
+		expect(AudioMixer.GetEffectCount("Ambience")):toBe(2)
+		expect(AudioMixer.GetEffectCount("Music")):toBe(0)
+		expect(AudioMixer.GetEffectParameter("Ambience", 1, "Enabled")):toBe(0)
+		expect(AudioMixer.GetEffectParameter("Ambience", 1, "Cutoff")):toBe(1200)
+		expect(AudioMixer.GetEffectParameter("Ambience", 2, "Feedback")):toBeNear(0.3, 1e-6)
+		expect(AudioMixer.GetEffectiveGain("Ambience")):toBeNear(AudioMixer.DecibelsToLinear(-6), 1e-5)
+	end)
+
+	it("plays a source on its output bus and moves it", function()
+		local speaker = Scene.FindEntityByName("Ambience Speaker"):GetComponent("AudioSource")
+		expect(speaker.outputBus):toBe("Ambience")
+		expect(speaker:IsPlaying()):toBe(true)
+		speaker.outputBus = "Effects"
+		Coroutine.WaitForFrames(2)
+		expect(speaker:IsPlaying()):toBe(true)
+		expect(speaker.outputBus):toBe("Effects")
+		speaker.outputBus = "Ambience"
+		Coroutine.WaitForFrames(1)
+		expect(speaker:IsPlaying()):toBe(true)
+	end)
+
+	it("fades, mutes and solos buses like a settings menu", function()
+		-- A 0..1 slider at half: about -6 dB.
+		AudioMixer.SetVolume("Effects", AudioMixer.LinearToDecibels(0.5))
+		expect(AudioMixer.GetVolume("Effects")):toBeNear(-6.02, 0.01)
+		expect(AudioMixer.GetEffectiveGain("Ambience")):toBeNear(0.25, 0.01)
+		AudioMixer.SetVolume("Music", -80, 0.25)
+		Coroutine.WaitForSeconds(0.5)
+		expect(AudioMixer.GetVolume("Music")):toBe(-80)
+		expect(AudioMixer.GetEffectiveGain("Music")):toBe(0)
+		AudioMixer.SetMuted("Effects", true)
+		expect(AudioMixer.IsMuted("Effects")):toBe(true)
+		expect(AudioMixer.GetEffectiveGain("Ambience")):toBe(0)
+		AudioMixer.SetMuted("Effects", false)
+		AudioMixer.SetSoloed("Voice", true)
+		expect(AudioMixer.IsSoloed("Voice")):toBe(true)
+		expect(AudioMixer.GetEffectiveGain("Ambience")):toBe(0)
+		expect(AudioMixer.GetEffectiveGain("Voice")):toBe(1)
+	end)
+
+	it("switches and tunes the bus effects", function()
+		AudioMixer.SetEffectParameter("Ambience", 1, "Enabled", 1)
+		AudioMixer.SetEffectParameter("Ambience", 1, "Cutoff", 400)
+		expect(AudioMixer.GetEffectParameter("Ambience", 1, "Cutoff")):toBe(400)
+		AudioMixer.SetEffectParameter("Ambience", 2, "Enabled", 1)
+		AudioMixer.SetEffectParameter("Ambience", 2, "Wet", 0.8)
+		expect(AudioMixer.GetEffectParameter("Ambience", 2, "Wet")):toBeNear(0.8, 1e-6)
+		Coroutine.WaitForFrames(2)
+		expect(function() AudioMixer.SetEffectParameter("Ambience", 1, "Wet", 0.5) end):toFail("only has Enabled and Cutoff")
+		expect(function() AudioMixer.SetEffectParameter("Ambience", 3, "Enabled", 1) end):toFail("there is no effect 3")
+		expect(function() AudioMixer.GetEffectParameter("Ambience", 1, "Resonance") end):toFail("unknown effect parameter 'Resonance'")
+	end)
+
+	it("plays one-shots on a bus and refuses unknown buses", function()
+		Audio.PlayOneShot("Assets/Audio/Blip.wav", 0.2, "UI")
+		Audio.PlayClipAtPoint("Assets/Audio/Blip.wav", Vec3(0, 1, 0), 0.2, "Effects")
+		expect(AudioMixer.DecibelsToLinear(0)):toBe(1)
+		expect(function() Audio.PlayOneShot("Assets/Audio/Blip.wav", 1, "Reverb") end):toFail("there is no audio bus 'Reverb'")
+		expect(function() AudioMixer.SetVolume("Reverb", 0) end):toFail("buses: Master, Music, Effects, Voice, UI, Ambience")
+	end)
+end)

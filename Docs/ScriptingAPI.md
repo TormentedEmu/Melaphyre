@@ -225,6 +225,50 @@ local ground = Physics.RaycastPlane(ray.origin, ray.direction)   -- Vec3 on y = 
 - `Physics.RaycastPlane` is plain geometry (no colliders): useful for "the point on the ground under
   the mouse".
 
+## Joints
+
+Joints are components on the entity with the `Rigidbody` (Docs/Design/Joints.md): `HingeJoint` (doors,
+wheels), `SliderJoint` (drawers, elevators), `DistanceJoint` (ropes, springs), `PointJoint` (chains),
+`FixedJoint` (glue that can break) and `SwingTwistJoint` (ragdoll limbs). `connectedBody` is another
+entity with a Rigidbody, or nil for the world.
+
+```lua
+local door = self.entity:AddComponent("HingeJoint")
+door.anchor = Vec3(-0.5, 0, 0)          -- local space: the door's left edge
+door.axis = Vec3(0, 1, 0)
+door.useLimits, door.minAngle, door.maxAngle = true, 0, 100
+door.useMotor, door.motorTargetVelocity, door.motorMaxTorque = true, 90, 50
+print(door:GetAngle(), door:IsConnected(), door:GetForce())
+
+function Bridge:OnJointBreak(info)       -- BreakForce or BreakTorque exceeded
+	print(info.joint, info.force, info.connectedBody)   -- the component is removed right after
+end
+```
+
+- Angles and positions are the joint entity's relative to what it is connected to, from the pose the
+  joint started in; editing `anchor`, `axis` or `connectedBody` re-anchors it where the bodies are.
+- Limits, motors and springs change at once; joints act from the next physics step.
+
+## Audio mixer
+
+Sounds play on buses (Project Settings ▸ Audio): Master with Music, Effects, Voice and UI under it by
+default. An AudioSource picks one with `outputBus`; one-shots take a bus as their last argument. Volumes
+are decibels: 0 is unchanged, -6 about half, -80 silent.
+
+```lua
+-- A settings menu's sliders (0 to 1).
+UI.AddListener(musicSlider, "ValueChanged", function(_, value) AudioMixer.SetVolume("Music", AudioMixer.LinearToDecibels(value)) end)
+AudioMixer.SetVolume("Music", -80, 2.0)                  -- fade out over 2 s (unscaled time)
+AudioMixer.SetMuted("Effects", true)
+AudioMixer.SetEffectParameter("Effects", 1, "Enabled", 1)  -- the first effect: a low-pass while underwater
+Audio.PlayOneShot("Assets/Audio/Click.wav", 1, "UI")
+```
+
+- Mixer changes belong to the running game: they survive `Scene.Load` (set them once) and the editor
+  resets them when play stops. Keep the player's choices in `Prefs` and set them at start.
+- Effects (low-pass, high-pass, delay) are set up in the project settings; scripts switch them and change
+  their parameters. There is no reverb yet.
+
 ## Camera and screen
 
 Screen points are **pixels from the top-left corner** of the view the game draws into (the window, or
@@ -1244,6 +1288,7 @@ Plays an audio clip, in 3D or 2D.
 | `maxDistance` | property | `number` | Logarithmic: no further attenuation beyond it; Linear: silent at it. Range [0.02, 100000]. |
 | `rolloff` | property | `"Logarithmic"\|"Linear"` | Rolloff (Rolloff). |
 | `dopplerLevel` | property | `number` | Pitch shift from relative motion; 0 disables it. Range [0, 5]. |
+| `outputBus` | property | `string` | The mixer bus it plays on (Project Settings > Audio): Music, Effects, Voice, UI, ...; empty = Master. |
 | `Play` | method | `AudioSource:Play()` | Plays the clip from the start (resumes a paused source). |
 | `Pause` | method | `AudioSource:Pause()` | Pauses the clip and the source's one-shots. |
 | `UnPause` | method | `AudioSource:UnPause()` | Resumes a paused source. |
@@ -1781,9 +1826,30 @@ Sounds owned by the running scene and the master volume. Sounds that follow an e
 
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
-| `PlayClipAtPoint` | function | `Audio.PlayClipAtPoint(clip: Asset\|string, position: Vec3, volume?: number)` | Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1. |
-| `PlayOneShot` | function | `Audio.PlayOneShot(clip: Asset\|string, volume?: number)` | Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1. |
+| `PlayClipAtPoint` | function | `Audio.PlayClipAtPoint(clip: Asset\|string, position: Vec3, volume?: number, bus?: string)` | Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1; bus: the mixer bus (default Master). |
+| `PlayOneShot` | function | `Audio.PlayOneShot(clip: Asset\|string, volume?: number, bus?: string)` | Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1; bus: the mixer bus (default Master). |
 | `masterVolume` | property | `number` | Volume of everything the application plays, 0 to 1. It is not reset when the scene changes. |
+
+### AudioMixer (namespace)
+
+The project's audio buses (Project Settings > Audio): volumes in decibels with fades, mute, solo and effect parameters. Changes last until the game quits (the editor resets them when play stops).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `GetBuses` | function | `AudioMixer.GetBuses(): string[]` | The bus names in the settings' order (Master first). |
+| `HasBus` | function | `AudioMixer.HasBus(bus: string): boolean` | Whether the mixer has the bus. |
+| `GetVolume` | function | `AudioMixer.GetVolume(bus: string): number` | The bus's volume in decibels (moving while a fade runs). |
+| `SetVolume` | function | `AudioMixer.SetVolume(bus: string, decibels: number, fadeSeconds?: number)` | Sets the bus's volume in decibels (0 = unchanged, -6 = about half, -80 and below = silent, at most +20), at once or over fadeSeconds of unscaled time. |
+| `IsMuted` | function | `AudioMixer.IsMuted(bus: string): boolean` | Whether the bus is muted. |
+| `SetMuted` | function | `AudioMixer.SetMuted(bus: string, muted: boolean)` | Mutes or unmutes the bus and everything under it. |
+| `IsSoloed` | function | `AudioMixer.IsSoloed(bus: string): boolean` | Whether the bus is soloed. |
+| `SetSoloed` | function | `AudioMixer.SetSoloed(bus: string, soloed: boolean)` | Solos the bus: while any bus is soloed, only soloed buses, their parents and children are heard. |
+| `GetEffectiveGain` | function | `AudioMixer.GetEffectiveGain(bus: string): number` | The linear gain a sound on the bus gets from the mixer: its and its parents' volumes, mutes and solos. |
+| `GetEffectCount` | function | `AudioMixer.GetEffectCount(bus: string): integer` | How many effects the bus has. |
+| `GetEffectParameter` | function | `AudioMixer.GetEffectParameter(bus: string, effect: integer, parameter: "Enabled"\|"Cutoff"\|"Feedback"\|"Wet"\|"Dry"): number` | A parameter of the bus's effect number `effect` (1 = the first): Enabled 0 or 1, Cutoff in hertz (filters), Feedback, Wet and Dry 0 to 1 (delays). |
+| `SetEffectParameter` | function | `AudioMixer.SetEffectParameter(bus: string, effect: integer, parameter: "Enabled"\|"Cutoff"\|"Feedback"\|"Wet"\|"Dry", value: number)` | Changes an effect parameter (see GetEffectParameter); values are clamped to their range. |
+| `DecibelsToLinear` | function | `AudioMixer.DecibelsToLinear(decibels: number): number` | The linear gain of a volume (0 dB = 1, -6 dB = about 0.5, -80 and below = 0). |
+| `LinearToDecibels` | function | `AudioMixer.LinearToDecibels(linear: number): number` | The volume in decibels of a linear gain, for 0 to 1 sliders (0 and below = -80). |
 
 ### Network (namespace)
 

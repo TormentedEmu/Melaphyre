@@ -1,10 +1,12 @@
 #include "mppch.h"
 #include "PluginEngineFunctions.h"
 
+#include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Input/InputActionSystem.h"
 #include "Melaphyre/Scene/Scene.h"
 
 #include <array>
+#include <cmath>
 #include <optional>
 #include <string>
 
@@ -39,6 +41,33 @@ namespace Melaphyre {
 			if (number < minimum || number > maximum)
 				return Error("{} must be {} to {} (got {})", name, minimum, maximum, number);
 			return number;
+		}
+
+		Result<float> FloatArgument(const nlohmann::json& arguments, size_t index, std::string_view name, std::optional<float> fallback = std::nullopt)
+		{
+			const nlohmann::json* value = Argument(arguments, index);
+			if (!value)
+			{
+				if (fallback)
+					return *fallback;
+				return Error("{} is required", name);
+			}
+			if (!value->is_number())
+				return Error("{} must be a number", name);
+			const double number = value->get<double>();
+			if (!std::isfinite(number))
+				return Error("{} must be finite", name);
+			return static_cast<float>(number);
+		}
+
+		Result<bool> BoolArgument(const nlohmann::json& arguments, size_t index, std::string_view name)
+		{
+			const nlohmann::json* value = Argument(arguments, index);
+			if (!value)
+				return Error("{} is required", name);
+			if (!value->is_boolean())
+				return Error("{} must be true or false", name);
+			return value->get<bool>();
 		}
 
 		// --- InputActions -----------------------------------------------------------------------------------
@@ -309,6 +338,96 @@ namespace Melaphyre {
 			{ "GetActionType", &GetActionType },
 		} };
 
+		// --- AudioMixer -------------------------------------------------------------------------------------
+		// Process-wide like the engine: no scene needed. Effect indices count from 0 (C#).
+
+		Result<uint32_t> BusArgument(const nlohmann::json& arguments, size_t index)
+		{
+			Result<std::string> name = StringArgument(arguments, index, "bus");
+			if (name.IsError())
+				return Error(name.GetError());
+			if (std::optional<uint32_t> bus = AudioMixer::FindBus(*name))
+				return *bus;
+			std::string names;
+			for (uint32_t bus = 0; bus < AudioMixer::GetBusCount(); bus++)
+				names += fmt::format("{}{}", bus == 0 ? "" : ", ", AudioMixer::GetBusName(bus));
+			return Error("there is no audio bus '{}' (buses: {})", *name, names);
+		}
+
+		Result<nlohmann::json> InvokeAudioMixer(std::string_view function, const nlohmann::json& arguments)
+		{
+			if (function == "GetBuses")
+			{
+				nlohmann::json buses = nlohmann::json::array();
+				for (uint32_t bus = 0; bus < AudioMixer::GetBusCount(); bus++)
+					buses.push_back(AudioMixer::GetBusName(bus));
+				return buses;
+			}
+			if (function == "HasBus")
+			{
+				Result<std::string> name = StringArgument(arguments, 0, "bus");
+				if (name.IsError())
+					return Error(name.GetError());
+				return nlohmann::json(AudioMixer::FindBus(*name).has_value());
+			}
+			Result<uint32_t> bus = BusArgument(arguments, 0);
+			if (bus.IsError())
+				return Error(bus.GetError());
+			if (function == "GetVolume")
+				return nlohmann::json(AudioMixer::GetVolume(*bus));
+			if (function == "SetVolume")
+			{
+				Result<float> decibels = FloatArgument(arguments, 1, "decibels");
+				Result<float> fade = FloatArgument(arguments, 2, "fadeSeconds", 0.0f);
+				if (decibels.IsError() || fade.IsError())
+					return Error(decibels.IsError() ? decibels.GetError() : fade.GetError());
+				if (Result<void> set = AudioMixer::SetVolume(*bus, *decibels, *fade); set.IsError())
+					return Error(set.GetError());
+				return nlohmann::json();
+			}
+			if (function == "IsMuted")
+				return nlohmann::json(AudioMixer::IsMuted(*bus));
+			if (function == "IsSoloed")
+				return nlohmann::json(AudioMixer::IsSoloed(*bus));
+			if (function == "SetMuted" || function == "SetSoloed")
+			{
+				Result<bool> value = BoolArgument(arguments, 1, function == "SetMuted" ? "muted" : "soloed");
+				if (value.IsError())
+					return Error(value.GetError());
+				if (function == "SetMuted")
+					AudioMixer::SetMuted(*bus, *value);
+				else
+					AudioMixer::SetSoloed(*bus, *value);
+				return nlohmann::json();
+			}
+			if (function == "GetEffectiveGain")
+				return nlohmann::json(AudioMixer::GetEffectiveGain(*bus));
+			if (function == "GetEffectCount")
+				return nlohmann::json(AudioMixer::GetEffectCount(*bus));
+			if (function == "GetEffectParameter" || function == "SetEffectParameter")
+			{
+				const uint32_t count = AudioMixer::GetEffectCount(*bus);
+				Result<int64_t> effect = IntegerArgument(arguments, 1, "effect", 0, std::max<int64_t>(0, static_cast<int64_t>(count) - 1));
+				if (effect.IsError() || count == 0)
+					return Error("bus '{}' has {} effect(s){}", AudioMixer::GetBusName(*bus), count, effect.IsError() ? fmt::format(": {}", effect.GetError()) : std::string());
+				Result<std::string> name = StringArgument(arguments, 2, "parameter");
+				if (name.IsError())
+					return Error(name.GetError());
+				const std::optional<AudioEffectParameter> parameter = AudioEffectParameterFromString(*name);
+				if (!parameter)
+					return Error("unknown effect parameter '{}' (Enabled, Cutoff, Feedback, Wet or Dry)", *name);
+				if (function == "GetEffectParameter")
+					return nlohmann::json(AudioMixer::GetEffectParameter(*bus, static_cast<uint32_t>(*effect), *parameter));
+				Result<float> value = FloatArgument(arguments, 3, "value");
+				if (value.IsError())
+					return Error(value.GetError());
+				if (Result<void> set = AudioMixer::SetEffectParameter(*bus, static_cast<uint32_t>(*effect), *parameter, *value); set.IsError())
+					return Error(set.GetError());
+				return nlohmann::json();
+			}
+			return Error("unknown function 'AudioMixer.{}'", function);
+		}
+
 		Result<nlohmann::json> InvokeInputActions(Scene& scene, std::string_view function, const nlohmann::json& arguments)
 		{
 			Result<InputActionSet*> actions = RequireActions(scene);
@@ -333,7 +452,9 @@ namespace Melaphyre {
 		const std::string_view name = function.substr(dot + 1);
 		if (service == "InputActions")
 			return InvokeInputActions(scene, name, arguments);
-		return Error("unknown service '{}' (InputActions)", service);
+		if (service == "AudioMixer")
+			return InvokeAudioMixer(name, arguments);
+		return Error("unknown service '{}' (InputActions, AudioMixer)", service);
 	}
 
 }

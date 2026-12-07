@@ -8,6 +8,7 @@
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
 #include "Melaphyre/Audio/AudioClipImporter.h"
 #include "Melaphyre/Audio/AudioEngine.h"
+#include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/CommandLine.h"
@@ -326,8 +327,9 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		// The player's rebound controls belong to the project (its name picks the file).
+		// The player's rebound controls belong to the project (its name picks the file), and so does the mixer.
 		InputBindingOverrides::Reload();
+		AudioMixer::Configure(Project::GetActive() ? Project::GetActive()->GetSettings().Audio : AudioMixerSettings::MakeDefault());
 
 		const Ref<Project>& project = Project::GetActive();
 		if (!project)

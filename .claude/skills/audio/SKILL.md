@@ -1,6 +1,6 @@
 ---
 name: audio
-description: Work on Melaphyre's audio (miniaudio) — AudioEngine, AudioClip loading and streaming, AudioSystem playback and spatialization, AudioSource methods — and write deterministic audio tests with the offline engine. Use when changing anything under Melaphyre/src/Melaphyre/Audio or when a feature needs sound.
+description: Work on Melaphyre's audio (miniaudio) — AudioEngine, AudioClip loading and streaming, AudioSystem playback and spatialization, AudioSource methods, the mixer's buses, volumes and effects (AudioMixer) — and write deterministic audio tests with the offline engine. Use when changing anything under Melaphyre/src/Melaphyre/Audio or when a feature needs sound.
 ---
 
 # Audio
@@ -18,7 +18,9 @@ Contract: `Docs/Architecture.md` §4.10. Design, miniaudio facts and measured nu
 | `Audio/AudioClipProvider.h/.cpp` | `IAudioClipProvider` (handle → clip) and `AudioClipLibrary` |
 | `Audio/AudioSystem.h/.cpp` | `ISceneSystem`: sources, one-shots, listener, PlayOnAwake, pause |
 | `Audio/AudioComponentRegistration.cpp` | Reflection of `AudioSource`/`AudioListener` + the AudioSource `MethodInfo`s |
-| `Audio/Miniaudio/*` | Private: `AudioVoice` (one `ma_sound`), `AudioBus` (scene passthrough node), VFS, engine access |
+| `Audio/AudioMixerSettings.h/.cpp` | The project's `Audio` section: buses (parent, dB volume, mute, solo, effects), validation, Value round trip |
+| `Audio/AudioMixer.h/.cpp` | The process-wide mixer: bus nodes in the engine graph, runtime volumes, fades, mute, solo, effect parameters (`Docs/Design/AudioMixer.md`) |
+| `Audio/Miniaudio/*` | Private: `AudioVoice` (one `ma_sound`), `AudioBus` (scene passthrough node, one per mixer bus used), VFS, engine access, `AudioMixerAccess` |
 
 miniaudio headers are included only by `.cpp` files and `Audio/Miniaudio/`; never from a public
 header (the header includes `<pthread.h>` on POSIX and its struct layouts depend on `MA_*` options).
@@ -56,6 +58,13 @@ add it in `AddAudioSourceMethods`, implement the behaviour in `AudioSystem`, tes
 only hands it `VoiceParameters` (listener-space position and velocity, clamped values). Setters
 are atomics and safe while the audio thread mixes; `ma_sound_init*/uninit` are main-thread only.
 
+**Route sound through the mixer**: set `AudioSourceComponent::OutputBus` ("Music", ...; empty =
+Master) or pass a bus to `PlayClip`/`PlayClipAtPoint`. Buses come from the project's `Audio` settings
+(`AudioMixer::Configure`, done by `Engine::OpenProjectAssets` and the editor); change them at run time
+with `AudioMixer::SetVolume(bus, dB, fade)`, `SetMuted`, `SetSoloed`, `SetEffectParameter`. A new effect
+type is a miniaudio node in `AudioMixer.cpp` (`InitEffect`, `UninitEffect`, `SetEffectParameter`) plus its
+fields in `AudioBusEffect` with validation; never write DSP by hand.
+
 ## Testing
 
 Tests live in `Melaphyre-Tests/src/Audio/`. `ScopedAudioEngine` (AudioTestUtils.h) swaps in an
@@ -75,6 +84,9 @@ provider and restores the process engine afterwards. Drive time with `RunFrame(s
   `Melaphyre-Tests/Assets/Audio` (see its README for how they were generated).
 - Check warnings with `LogWatcher` (`Contains`, `CountContaining`): "once per source" rules are
   part of the contract.
+- Mixer tests (`AudioMixerTests.cpp`) configure buses with a `ScopedMixer` (restores the defaults:
+  the mixer outlives tests) and read gains from constant clips (-6 dB = 0.501); filters are measured
+  with sine clips' peaks after ten frames. `AudioMixer::Update(dt)` advances fades directly.
 - The device test is opt-in: `Melaphyre-Tests --test-case="AudioEngine: a device*" --no-skip`.
 - Time follows the game frames that ran: the runtime pumps an offline engine per application frame
   (= game frame); the editor holds an `AudioGameClock` and pumps per play frame (`RunPlayFrame`), so

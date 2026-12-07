@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 153 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 157 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -17,6 +17,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 |---|---|
 | [animation](#animation) | `animation.addParameter`, `animation.addState`, `animation.addTransition`, `animation.createController`, `animation.getController`, `animation.getState`, `animation.play`, `animation.preview`, `animation.removeParameter`, `animation.removeState`, `animation.removeTransition`, `animation.setController`, `animation.setParameter` |
 | [asset](#asset) | `asset.cache`, `asset.clearCache`, `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.importStatus`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.waitForImports`, `asset.write` |
+| [audio](#audio) | `audio.mixer`, `audio.removeBus`, `audio.setBus`, `audio.setVolume` |
 | [build](#build) | `build.export`, `build.run` |
 | [component](#component) | `component.add`, `component.call`, `component.copy`, `component.get`, `component.list`, `component.remove`, `component.reset`, `component.set`, `component.setField` |
 | [editor](#editor) | `editor.batch`, `editor.commands`, `editor.describe`, `editor.history`, `editor.info`, `editor.notify`, `editor.openWindow`, `editor.quit`, `editor.redo`, `editor.screenshot`, `editor.select`, `editor.selection`, `editor.setLayout`, `editor.undo` |
@@ -1491,6 +1492,160 @@ Example — A Lua behaviour:
 ```json
 {"path":"Assets/Scripts/Spinner.lua","content":"local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt)\n\tself.transform:Rotate(Vec3(0, self.speed * dt, 0))\nend\nreturn Spinner\n"}
 ```
+
+## audio
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `audio.mixer` | Returns the project's audio buses and, in play mode, the running mixer: volumes (moving during fades), mutes, solos and the gain each bus gives its sounds. | readOnly, idempotent, requiresProject | any |
+| `audio.removeBus` | Removes a bus from the project's mixer (its child buses move to its parent) and saves the project. Master cannot be removed. | undoable, requiresProject | editOnly |
+| `audio.setBus` | Adds a bus to the project's mixer or replaces the bus with the same name, and saves the project. | undoable, idempotent, requiresProject | editOnly |
+| `audio.setVolume` | Sets a bus's runtime volume in play mode, at once or with a fade, like a game's settings slider; play stop restores the project's volumes. | requiresProject | playOnly |
+
+### audio.mixer
+
+**Get the audio mixer.** Returns the project's audio buses and, in play mode, the running mixer: volumes (moving during fades), mutes, solos and the gain each bus gives its sounds.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "buses": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "runtime": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "buses"
+  ],
+  "additionalProperties": false
+}
+```
+
+### audio.removeBus
+
+**Remove an audio bus.** Removes a bus from the project's mixer (its child buses move to its parent) and saves the project. Master cannot be removed.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string [1..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "removed": {
+      "type": "string"
+    },
+    "reparented": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "removed",
+    "reparented"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `NotAllowed`, `IoError` (and `InvalidParams`).
+
+### audio.setBus
+
+**Add or change an audio bus.** Adds a bus to the project's mixer or replaces the bus with the same name, and saves the project.
+
+The bus is validated like the project file (unique names, an existing parent, no cycles, volumes up to +20 dB, at most 8 effects). AudioSources pick a bus with their OutputBus field; Audio.PlayOneShot and Audio.PlayClipAtPoint take one as their last argument.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `bus` | object | yes |  | An audio bus as in the project file. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "bus": {
+      "type": "object"
+    },
+    "created": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "bus",
+    "created"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue`, `IoError` (and `InvalidParams`).
+
+Example — Ambience under Effects at -6 dB:
+
+```json
+{"bus":{"Name":"Ambience","Parent":"Effects","Volume":-6}}
+```
+
+Example — Muffle Effects with a low-pass filter:
+
+```json
+{"bus":{"Name":"Effects","Effects":[{"Type":"LowPass","Cutoff":800}]}}
+```
+
+### audio.setVolume
+
+**Set a bus volume while playing.** Sets a bus's runtime volume in play mode, at once or with a fade, like a game's settings slider; play stop restores the project's volumes.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `bus` | string [1..] | yes |  |  |
+| `volume` | number |  |  | Decibels (clamped to -80..+20). |
+| `mute` | boolean |  |  |  |
+| `solo` | boolean |  |  |  |
+| `fade` | number [0..3600] |  | `0.0` | Seconds of unscaled time to reach the volume. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "buses": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "buses"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `InvalidValue` (and `InvalidParams`).
 
 ## build
 
@@ -6749,7 +6904,7 @@ Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `project.create` | Creates a project folder from a template and opens it. | nonTransactional | editOnly |
-| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
+| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
 | `project.info` | Returns the open project's name, folder, start scene, open scene, asset count and recovery files. | readOnly, idempotent, requiresProject | any |
 | `project.open` | Opens a project (its folder or .mproj file) and its start scene. | nonTransactional | editOnly |
 | `project.recover` | Lists, restores or discards the recovery files a forced quit left in Library/Recovery. | requiresProject, nonTransactional | editOnly |
@@ -6851,13 +7006,13 @@ Example — A new 3D project:
 
 ### project.getSettings
 
-**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Tags) as stored in the .mproj file.
+**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Tags) as stored in the .mproj file.
 
-Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{"Maps": [{"Name", "Enabled", "Actions": [{"Name", "Type": "Button"|"Value"|"Vector2", "Bindings": [{"Path": "Keyboard/Space"} or {"Composite": "Axis", "Negative", "Positive"} or {"Composite": "Vector2", "Up", "Down", "Left", "Right"}, optional "Modifier", "DeadZone", "Scale"]}]}]}`; the inputActions.* commands edit one action at a time.
+Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{"Maps": [{"Name", "Enabled", "Actions": [{"Name", "Type": "Button"|"Value"|"Vector2", "Bindings": [{"Path": "Keyboard/Space"} or {"Composite": "Axis", "Negative", "Positive"} or {"Composite": "Vector2", "Up", "Down", "Left", "Right"}, optional "Modifier", "DeadZone", "Scale"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Input" \| "Tags" |  |  | Only this section. |
+| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Input" \| "Audio" \| "Tags" |  |  | Only this section. |
 
 Result:
 

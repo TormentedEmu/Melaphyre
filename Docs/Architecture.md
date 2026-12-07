@@ -713,8 +713,17 @@ skill. miniaudio headers appear only in `.cpp` files and `Audio/Miniaudio/` (pri
 - **Threads**: everything above runs on the main thread. miniaudio's audio thread mixes and its
   job thread decodes stream pages; the engine touches no engine state from either (the log
   bridge is thread-safe). End of playback is polled on the main thread (`ma_sound_at_end`), so no
-  engine code runs in miniaudio callbacks. Each scene's voices feed a passthrough bus node:
-  pausing the scene stops the bus (voices freeze in place), runtime stop destroys every voice.
+  engine code runs in miniaudio callbacks. Each scene's voices feed a passthrough bus node per mixer
+  bus they use: pausing the scene stops its buses (voices freeze in place), runtime stop destroys every
+  voice.
+- **Mixer** ([`Design/AudioMixer.md`](Design/AudioMixer.md)): `AudioMixer` (static) builds the project's
+  `Audio` buses (Master with Music, Effects, Voice and UI by default; parent, volume in dB, mute, solo,
+  low-pass/high-pass/delay effects) as nodes in the engine's graph: each bus is an input node, its
+  enabled effects and a gain node feeding its parent. `AudioSourceComponent::OutputBus` and the
+  one-shots' bus argument pick a bus (unknown: Master, one warning). Runtime volumes (with fades in
+  unscaled time), mutes, solos and effect parameters belong to the process (they outlive `Scene.Load`;
+  the editor reconfigures at play stop); Lua `AudioMixer`, C# `Melaphyre.AudioMixer`, `audio.*` commands
+  and Project Settings ▸ Audio. No reverb: miniaudio's core has none.
 
 ### 4.11 Scripting — Lua (`Melaphyre/Scripting`)
 
@@ -887,7 +896,7 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
   motion; `Design/Animation.md` §10.1).
 - Engine services without NativeApi entries of their own go through one generic function,
   `InvokeEngineJson("<Service>.<Function>", argumentsJson)` (interop version 3;
-  `Plugins/PluginEngineFunctions`): `InputActions` (§4.22).
+  `Plugins/PluginEngineFunctions`): `InputActions` (§4.22), `AudioMixer` (§4.10).
 
 ### 4.13 Project (`Melaphyre/Project`)
 
@@ -1021,7 +1030,7 @@ the tests share it; the UI only runs in the windowed editor.
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (153 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (157 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
   `material.*`, `prefab.*`, `animation.*` (animator controllers, play-mode Animators, the edit-mode
   preview; Design/Animation.md §11), `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
@@ -1031,7 +1040,8 @@ the tests share it; the UI only runs in the windowed editor.
   `ui.*` (create, layout, setAnchors, setRect; §4.18), `network.*` (status, start, connect, disconnect
   of the play scene's session, launchClient: a headless game process joining it; §4.19),
   `inputActions.*` (get, setAction, removeAction, setMap, override, state, control; §4.22), `joints.*`
-  (create from world positions, list with play-mode forces and angles; §4.9) and the
+  (create from world positions, list with play-mode forces and angles; §4.9), `audio.*` (mixer, setBus,
+  removeBus, setVolume; §4.10) and the
   windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
   commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
   validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.

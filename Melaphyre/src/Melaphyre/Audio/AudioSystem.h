@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include <map>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
@@ -23,7 +24,8 @@ namespace Melaphyre {
 	// Plays a running scene's AudioSourceComponents (Docs/Architecture.md §4.10) with Unity's
 	// AudioSource semantics: Play/Pause/UnPause/Stop, PlayOneShot, PlayOnAwake, isPlaying, time, 3D
 	// sound with min/max distance, rolloff and doppler, or 2D. One per running scene (not in
-	// Simulate mode); all its voices share a mixing bus, so pausing the scene freezes them.
+	// Simulate mode); its voices feed one scene bus per mixer bus they use (AudioSource.OutputBus,
+	// Docs/Design/AudioMixer.md §4), so pausing the scene freezes them.
 	//
 	// Sources follow their entity's world transform; the listener is the first active
 	// AudioListenerComponent, else the primary camera, else the origin. Updated in OnPostUpdate,
@@ -76,9 +78,9 @@ namespace Melaphyre {
 		// --- Scene-owned one-shots (Lua's Audio namespace) ---------------------------------------
 		// A 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); it keeps
 		// playing whatever happens to the entity that requested it.
-		void PlayClipAtPoint(AssetHandle clip, const glm::vec3& position, float volume = 1.0f);
-		// A 2D sound.
-		void PlayClip(AssetHandle clip, float volume = 1.0f);
+		void PlayClipAtPoint(AssetHandle clip, const glm::vec3& position, float volume = 1.0f, std::string_view bus = {});
+		// A 2D sound. `bus`: the mixer bus ("" or unknown: Master).
+		void PlayClip(AssetHandle clip, float volume = 1.0f, std::string_view bus = {});
 
 		// The entity the scene is heard from (invalid: the origin).
 		Entity GetListenerEntity() const;
@@ -107,6 +109,7 @@ namespace Melaphyre {
 			glm::vec3 PreviousPosition = glm::vec3(0.0f); // world space, last update
 			glm::vec3 Velocity = glm::vec3(0.0f);         // world space, measured over the last frame
 			AssetHandle VoiceClip = 0;                    // the clip handle the main voice plays
+			std::string BusName;                          // the mixer bus its voices feed (resolved OutputBus)
 			AssetHandle FailedClip = 0;                   // the clip a "cannot play" warning was given for
 			uint64_t SeenSerial = 0;
 			bool HasPreviousPosition = false;
@@ -117,6 +120,7 @@ namespace Melaphyre {
 			bool WarnedNoClip = false;
 			bool WarnedInvalidValues = false;
 			bool WarnedInactive = false;
+			bool WarnedUnknownBus = false;
 		};
 
 		struct SceneOneShot
@@ -137,7 +141,21 @@ namespace Melaphyre {
 			bool HasPosition = false;
 		};
 
+		// One scene bus per mixer bus the scene's voices use.
+		struct SceneBus
+		{
+			std::string Name; // the mixer bus
+			Scope<AudioBus> Bus;
+		};
+
 		bool IsLive() const;
+		// The scene bus feeding mixer bus `name` (resolved: "" and unknown names are Master), made on first
+		// use. Null when the engine cannot make one.
+		AudioBus* GetSceneBus(std::string_view name);
+		// The bus of a source's OutputBus (warned once per source for an unknown name).
+		AudioBus* GetSourceBus(Entity entity, SourceState& source);
+		// Rebuilt mixer: every scene bus feeds its mixer bus again.
+		void ReattachSceneBuses();
 		SourceState* FindSource(Entity entity);
 		const SourceState* FindSource(Entity entity) const;
 		// The state of a source entity (created when the system first sees it). Null when the system
@@ -165,7 +183,9 @@ namespace Melaphyre {
 		void UpdateSceneOneShots();
 	private:
 		Scene& m_Scene;
-		Scope<AudioBus> m_Bus;
+		std::vector<SceneBus> m_Buses; // [0]: Master
+		uint64_t m_MixerVersion = 0;
+		bool m_BusesStopped = false;
 		std::map<UUID, SourceState> m_Sources; // ordered: deterministic update order
 		std::vector<SceneOneShot> m_SceneOneShots;
 		std::unordered_set<AssetHandle> m_WarnedMissingClips; // scene one-shot clips already warned about

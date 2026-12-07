@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 157 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 160 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -29,6 +29,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [log](#log) | `log.clear`, `log.read` |
 | [lua](#lua) | `lua.api`, `lua.attach`, `lua.check`, `lua.detach`, `lua.exec`, `lua.setProperty` |
 | [material](#material) | `material.assign`, `material.create`, `material.get`, `material.set` |
+| [navigation](#navigation) | `navigation.bake`, `navigation.findPath`, `navigation.info` |
 | [network](#network) | `network.connect`, `network.disconnect`, `network.launchClient`, `network.start`, `network.status` |
 | [particles](#particles) | `particles.pause`, `particles.play`, `particles.restart`, `particles.state`, `particles.stop` |
 | [play](#play) | `play.pause`, `play.start`, `play.state`, `play.step`, `play.stop`, `play.wait` |
@@ -5420,6 +5421,167 @@ Example — A surface shader and its parameters:
 {"material":"Assets/Materials/Dissolve.mat","values":{"Shader":"Assets/Shaders/Dissolve.hlsl","AlphaMode":"Mask","Parameters":{"Progress":0.3}}}
 ```
 
+## navigation
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `navigation.bake` | Bakes a NavMeshSurface (default: the scene's first) from the scene's static geometry, writes it as a .navmesh asset next to the scene and assigns it to the surface. | undoable, requiresProject | editOnly |
+| `navigation.findPath` | Play mode: the path an agent would walk between two world points on the scene's navmesh (corners), and whether it reaches the end. | readOnly, idempotent | playOnly |
+| `navigation.info` | Returns the scene's NavMeshSurfaces with their baked navmeshes (polygons, bounds) and, in play mode, every NavMeshAgent's position, destination, path state and velocity. | readOnly, idempotent | any |
+
+### navigation.bake
+
+**Bake a navmesh.** Bakes a NavMeshSurface (default: the scene's first) from the scene's static geometry, writes it as a .navmesh asset next to the scene and assigns it to the surface.
+
+The surface's fields choose the geometry (UseGeometry: static colliders or static MeshRenderers; CollectChildrenOnly; IncludeLayers) and the agent (AgentRadius, AgentHeight, MaxSlope, StepHeight, VoxelSize). Entities with a Rigidbody, CharacterController or NavMeshAgent (or under one) never bake. Re-baking overwrites the surface's file. Save the scene afterwards (scene.save).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef |  |  | The entity with the NavMeshSurface. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "path": {
+      "type": "string"
+    },
+    "handle": {
+      "type": "string"
+    },
+    "polygons": {
+      "type": "integer"
+    },
+    "vertices": {
+      "type": "integer"
+    },
+    "sources": {
+      "type": "integer",
+      "description": "Colliders or meshes baked."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "boundsMin": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "boundsMax": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "bytes": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "entity",
+    "path",
+    "handle",
+    "polygons",
+    "vertices",
+    "sources",
+    "warnings"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+Example — Bake the scene's surface:
+
+```json
+{}
+```
+
+### navigation.findPath
+
+**Find a navmesh path.** Play mode: the path an agent would walk between two world points on the scene's navmesh (corners), and whether it reaches the end.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `from` | number[] [3..3] | yes |  |  |
+| `to` | number[] [3..3] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "found": {
+      "type": "boolean"
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      }
+    },
+    "complete": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "found",
+    "points",
+    "complete"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue`, `NotFound` (and `InvalidParams`).
+
+### navigation.info
+
+**Navigation state.** Returns the scene's NavMeshSurfaces with their baked navmeshes (polygons, bounds) and, in play mode, every NavMeshAgent's position, destination, path state and velocity.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "surfaces": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "surfaces",
+    "agents"
+  ],
+  "additionalProperties": false
+}
+```
+
 ## network
 
 | Command | Summary | Flags | Mode |
@@ -8075,7 +8237,7 @@ Example — Inset a stretched panel by 24 units:
 | `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
 | `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport | any |
 | `view.setGameResolution` | Sets the Game view's aspect (free, 16:9, 16:10, 21:9, 4:3, 5:4, 9:16) or a fixed resolution; returns the size the game renders at and Screen.width/height report. | idempotent, requiresViewport | any |
-| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all. | idempotent, requiresViewport | any |
+| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, navmeshes, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all. | idempotent, requiresViewport | any |
 
 ### view.frame
 
@@ -8410,7 +8572,7 @@ Example — Full HD:
 
 ### view.setOptions
 
-**Set Scene view options.** Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all.
+**Set Scene view options.** Changes the Scene view's shading and overlays (grid, icons, colliders, navmeshes, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all.
 
 Call it without parameters to read the options. They also apply to Scene view screenshots with `overlays: true`. Camera frustums and light gizmos are drawn for the selected entities, like in Unity. `ui` shows the canvases in the scene (centred on the origin at 0.01 units per pixel, laid out at the Game view's resolution) with their bounds and the selected elements' rects. `mode2D` turns the camera to look down -Z orthographically (2D games and UI); dragging then pans, and turning it off restores the 3D view's angle and projection.
 
@@ -8420,6 +8582,7 @@ Call it without parameters to read the options. They also apply to Scene view sc
 | `grid` | boolean |  |  |  |
 | `icons` | boolean |  |  |  |
 | `colliders` | boolean |  |  |  |
+| `navigation` | boolean |  |  | Baked navmeshes and agent paths. |
 | `cameraFrustums` | boolean |  |  |  |
 | `lightGizmos` | boolean |  |  |  |
 | `gizmos` | boolean |  |  |  |
@@ -8458,6 +8621,9 @@ Result:
         "colliders": {
           "type": "boolean"
         },
+        "navigation": {
+          "type": "boolean"
+        },
         "cameraFrustums": {
           "type": "boolean"
         },
@@ -8482,6 +8648,7 @@ Result:
         "grid",
         "icons",
         "colliders",
+        "navigation",
         "cameraFrustums",
         "lightGizmos",
         "gizmos",

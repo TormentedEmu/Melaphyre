@@ -33,6 +33,9 @@ namespace Melaphyre {
 		// Collider outlines for the editor overlay (SceneRendererOptions::ShowColliders).
 		static void SetColliderLineProvider(SceneLineProvider provider);
 		static const SceneLineProvider& GetColliderLineProvider();
+		// Baked navmeshes and agent paths for the editor overlay (SceneRendererOptions::Navigation).
+		static void SetNavigationLineProvider(SceneLineProvider provider);
+		static const SceneLineProvider& GetNavigationLineProvider();
 	};
 
 }

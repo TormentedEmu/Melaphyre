@@ -3,9 +3,13 @@
 
 #include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Input/InputActionSystem.h"
+#include "Melaphyre/Navigation/NavigationComponents.h"
+#include "Melaphyre/Navigation/NavigationSystem.h"
+#include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -428,6 +432,111 @@ namespace Melaphyre {
 			return Error("unknown function 'AudioMixer.{}'", function);
 		}
 
+		// --- NavMesh ----------------------------------------------------------------------------------------
+
+		Result<glm::vec3> VectorArgument(const nlohmann::json& arguments, size_t index, std::string_view name)
+		{
+			const nlohmann::json* value = Argument(arguments, index);
+			if (!value)
+				return Error("{} is required", name);
+			if (!value->is_array() || value->size() != 3)
+				return Error("{} must be [x, y, z]", name);
+			glm::vec3 result(0.0f);
+			for (size_t i = 0; i < 3; i++)
+			{
+				if (!(*value)[i].is_number() || !std::isfinite((*value)[i].get<double>()))
+					return Error("{} must be three finite numbers", name);
+				result[static_cast<glm::length_t>(i)] = (*value)[i].get<float>();
+			}
+			return result;
+		}
+
+		nlohmann::json VectorJson(const glm::vec3& value)
+		{
+			return nlohmann::json::array({ value.x, value.y, value.z });
+		}
+
+		Result<nlohmann::json> InvokeNavMesh(Scene& scene, std::string_view function, const nlohmann::json& arguments)
+		{
+			NavigationSystem* navigation = NavigationSystem::Get(scene);
+			if (!navigation)
+				return Error("scene '{}' is not playing", scene.GetName());
+			const NavMeshQuery* query = navigation->GetQuery();
+			if (function == "HasNavMesh")
+				return nlohmann::json(query != nullptr);
+			if (function == "FindPath" || function == "Raycast")
+			{
+				Result<glm::vec3> from = VectorArgument(arguments, 0, "from");
+				Result<glm::vec3> to = VectorArgument(arguments, 1, "to");
+				if (from.IsError() || to.IsError())
+					return Error(from.IsError() ? from.GetError() : to.GetError());
+				if (function == "FindPath")
+				{
+					const std::optional<NavMeshPath> path = query ? query->FindPath(*from, *to) : std::nullopt;
+					if (!path)
+						return nlohmann::json();
+					nlohmann::json points = nlohmann::json::array();
+					for (const glm::vec3& point : path->Points)
+						points.push_back(VectorJson(point));
+					return nlohmann::json{ { "Points", std::move(points) }, { "Complete", path->Complete } };
+				}
+				const std::optional<NavMeshRaycastHit> hit = query ? query->Raycast(*from, *to) : std::nullopt;
+				if (!hit)
+					return nlohmann::json();
+				return nlohmann::json{ { "Hit", hit->Hit }, { "Position", VectorJson(hit->Position) }, { "Normal", VectorJson(hit->Normal) }, { "Distance", hit->Distance } };
+			}
+			if (function == "GetAgent" || function == "SetStopped" || function == "SetDestination" || function == "Stop" || function == "Warp")
+			{
+				Result<std::string> id = StringArgument(arguments, 0, "entity");
+				if (id.IsError())
+					return Error(id.GetError());
+				uint64_t value = 0;
+				const auto [end, error] = std::from_chars(id->data(), id->data() + id->size(), value);
+				Entity entity = error == std::errc() && end == id->data() + id->size() ? scene.GetEntityByUUID(UUID(value)) : Entity();
+				if (!entity)
+					return Error("there is no entity {}", *id);
+				if (!entity.HasComponent<NavMeshAgentComponent>())
+					return Error("'{}' has no NavMeshAgent", entity.GetName());
+				NavMeshAgentComponent& agent = entity.GetComponent<NavMeshAgentComponent>();
+				if (function == "GetAgent")
+					return nlohmann::json{ { "HasPath", agent.HasPath }, { "RemainingDistance", std::isfinite(agent.RemainingDistance) ? agent.RemainingDistance : -1.0f }, { "Velocity", VectorJson(agent.Velocity) },
+						{ "Destination", VectorJson(agent.Destination) }, { "IsStopped", agent.IsStopped } };
+				if (function == "SetStopped")
+				{
+					Result<bool> stopped = BoolArgument(arguments, 1, "stopped");
+					if (stopped.IsError())
+						return Error(stopped.GetError());
+					agent.IsStopped = *stopped;
+					return nlohmann::json();
+				}
+				if (function == "Stop")
+				{
+					if (Result<void> stopped = navigation->Stop(entity); stopped.IsError())
+						return Error(stopped.GetError());
+					return nlohmann::json();
+				}
+				Result<glm::vec3> point = VectorArgument(arguments, 1, function == "Warp" ? "position" : "destination");
+				if (point.IsError())
+					return Error(point.GetError());
+				Result<bool> done = function == "Warp" ? navigation->Warp(entity, *point) : navigation->SetDestination(entity, *point);
+				if (done.IsError())
+					return Error(done.GetError());
+				return nlohmann::json(*done);
+			}
+			if (function == "SamplePosition")
+			{
+				Result<glm::vec3> position = VectorArgument(arguments, 0, "position");
+				Result<float> maxDistance = FloatArgument(arguments, 1, "maxDistance");
+				if (position.IsError() || maxDistance.IsError())
+					return Error(position.IsError() ? position.GetError() : maxDistance.GetError());
+				if (*maxDistance <= 0.0f)
+					return Error("maxDistance must be positive (got {})", *maxDistance);
+				const std::optional<glm::vec3> point = query ? query->SamplePosition(*position, *maxDistance) : std::nullopt;
+				return point ? VectorJson(*point) : nlohmann::json();
+			}
+			return Error("unknown function 'NavMesh.{}'", function);
+		}
+
 		Result<nlohmann::json> InvokeInputActions(Scene& scene, std::string_view function, const nlohmann::json& arguments)
 		{
 			Result<InputActionSet*> actions = RequireActions(scene);
@@ -454,7 +563,9 @@ namespace Melaphyre {
 			return InvokeInputActions(scene, name, arguments);
 		if (service == "AudioMixer")
 			return InvokeAudioMixer(name, arguments);
-		return Error("unknown service '{}' (InputActions, AudioMixer)", service);
+		if (service == "NavMesh")
+			return InvokeNavMesh(scene, name, arguments);
+		return Error("unknown service '{}' (InputActions, AudioMixer, NavMesh)", service);
 	}
 
 }

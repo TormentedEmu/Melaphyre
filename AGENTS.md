@@ -293,6 +293,7 @@ changes.
 | `write-lua-scripts` | write game behaviours in Lua: properties, lifecycle, coroutines, common patterns |
 | `renderer` | add a render pass or shader; render tests |
 | `audio` | audio engine, clips, AudioSource playback and spatialization, the mixer's buses and effects (`AudioMixer`); deterministic audio tests |
+| `navigation` | NavMeshSurface baking (Recast), the .navmesh asset and its validation, NavMeshAgents (Detour crowd), NavMesh queries, `navigation.*` commands; navigation tests |
 | `physics` | change the Jolt physics module, joints (hinges, sliders, ropes, breaking); deterministic physics tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness |
@@ -739,6 +740,12 @@ changes.
 - **The audio mixer is process-wide**: `AudioMixer` volumes, mutes, solos and effect parameters outlive
   scenes (and tests). Tests that change them restore the defaults (`ScopedMixer` in `AudioMixerTests.cpp`,
   `afterEach` in Lua); the editor reconfigures the mixer when play stops.
+- **Detour trusts its tile data**: it indexes with every count and index in a navmesh tile. Navmesh bytes
+  reach Detour only through `ValidateNavMeshTile` (`NavMeshData::Deserialize`, `NavMeshQuery::Create`); a new
+  way of loading or patching tiles must validate them the same way.
+- **Navigation agents move transforms**: a NavMeshAgent writes its entity's transform every frame; on a
+  dynamic Rigidbody that teleports the body. Use a kinematic body, or `UpdatePosition = false` with a
+  CharacterController moved by the agent's velocity.
 - **Tests must not reach the player's files**: input binding overrides persist in the user data directory
   like Prefs. The test main, `ScriptingFixture` and `ScopedInputOverrides` redirect them, and `--test` runs of
   the game player use a temporary file; anything new that writes overrides needs one of these.

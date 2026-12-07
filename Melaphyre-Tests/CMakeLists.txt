@@ -9,7 +9,8 @@ mp_configure_executable(Melaphyre-Tests)
 target_include_directories(Melaphyre-Tests PRIVATE "${MP_TESTS_SOURCE_DIR}")
 # Vulkan-Headers: the Vulkan back end's selection logic is unit-tested with Vulkan types.
 # stb: tests write images (JPEG round trips) with stb_image_write.
-target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest Vulkan::Headers stb)
+# recastnavigation: the navigation tests write malformed Detour tiles (white-box).
+target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest Vulkan::Headers stb recastnavigation)
 if(TARGET Melaphyre-EditorLib)
 	target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre-EditorLib)
 	# Remote-control tests run the editor and the CLI as processes from the same folder.

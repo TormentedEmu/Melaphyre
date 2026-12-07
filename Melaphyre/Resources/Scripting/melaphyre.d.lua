@@ -938,6 +938,8 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "DistanceJoint"): DistanceJoint|nil
 ---@overload fun(self: Entity, name: "PointJoint"): PointJoint|nil
 ---@overload fun(self: Entity, name: "SwingTwistJoint"): SwingTwistJoint|nil
+---@overload fun(self: Entity, name: "NavMeshSurface"): NavMeshSurface|nil
+---@overload fun(self: Entity, name: "NavMeshAgent"): NavMeshAgent|nil
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource|nil
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener|nil
 ---@overload fun(self: Entity, name: "Animator"): Animator|nil
@@ -983,6 +985,8 @@ function Entity:GetComponent(name) end
 ---@overload fun(self: Entity, name: "DistanceJoint"): DistanceJoint
 ---@overload fun(self: Entity, name: "PointJoint"): PointJoint
 ---@overload fun(self: Entity, name: "SwingTwistJoint"): SwingTwistJoint
+---@overload fun(self: Entity, name: "NavMeshSurface"): NavMeshSurface
+---@overload fun(self: Entity, name: "NavMeshAgent"): NavMeshAgent
 ---@overload fun(self: Entity, name: "AudioSource"): AudioSource
 ---@overload fun(self: Entity, name: "AudioListener"): AudioListener
 ---@overload fun(self: Entity, name: "Animator"): Animator
@@ -1602,6 +1606,53 @@ function SwingTwistJoint:GetForce() end
 ---The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with.
 ---@return number
 function SwingTwistJoint:GetTorque() end
+
+---Bakes where agents can walk from the scene's static geometry (navigation.bake, or Bake in the Inspector).
+---@class NavMeshSurface : Component
+---@field navMeshData Asset|nil The baked navmesh (a .navmesh next to the scene).
+---@field useGeometry "PhysicsColliders"|"RenderMeshes" Static colliders (triggers excluded) or static MeshRenderers.
+---@field collectChildrenOnly boolean Only this entity and its children, instead of the whole scene.
+---@field includeLayers integer Bit mask of the layers to bake (-1 = all).
+---@field agentRadius number Walkable area keeps this distance from walls. Range [0, 50].
+---@field agentHeight number Headroom agents need. Range [0.01, 100].
+---@field maxSlope number Steepest walkable slope, degrees. Range [0, 89].
+---@field stepHeight number Highest step agents climb. Range [0, 50].
+---@field voxelSize number 0 = AgentRadius / 3; smaller follows walls closely and bakes slower. Range [0, 10].
+---@field minRegionArea number Islands smaller than this (square metres) are dropped. Range [0, 10000].
+local NavMeshSurface = {}
+
+---Walks its entity along paths on the scene's navmesh, steering around other agents.
+---@class NavMeshAgent : Component
+---@field speed number Maximum speed, metres per second. Range [0, 1000000].
+---@field acceleration number Metres per second squared. Range [0, 1000000].
+---@field angularSpeed number Degrees per second the entity turns towards its movement. Range [0, 1000000].
+---@field stoppingDistance number Stops this far from the destination. Range [0, 1000000].
+---@field radius number For avoiding other agents. Range [0.05, 50].
+---@field height number Height (Height). Range [0.1, 100].
+---@field obstacleAvoidance boolean Steer around other agents.
+---@field avoidanceQuality integer 0 (cheapest) to 3 (best). Range [0, 3].
+---@field baseOffset number The entity's height above the navmesh. Range [-1000000, 1000000].
+---@field updatePosition boolean Off: the agent plans and steers, scripts move the entity (a CharacterController with the agent's velocity).
+---@field updateRotation boolean Turn the entity towards its movement.
+---@field isStopped boolean Pauses the agent without dropping its path.
+---@field hasPath boolean A destination was set and not reached yet. (read-only)
+---@field remainingDistance number Along the path to the destination (infinite without one). (read-only)
+---@field velocity Vec3 Metres per second. (read-only)
+---@field destination Vec3 The navmesh point the agent walks to. (read-only)
+local NavMeshAgent = {}
+
+---Walks to the navmesh point nearest the destination; false when it is off the navmesh.
+---@param destination Vec3
+---@return boolean
+function NavMeshAgent:SetDestination(destination) end
+
+---Drops the path and halts (set isStopped to pause and keep it).
+function NavMeshAgent:Stop() end
+
+---Moves the agent to the navmesh point nearest the position without walking; false when it is off the navmesh.
+---@param position Vec3
+---@return boolean
+function NavMeshAgent:Warp(position) end
 
 ---Plays an audio clip, in 3D or 2D.
 ---@class AudioSource : Component
@@ -2496,6 +2547,41 @@ function AudioMixer.DecibelsToLinear(decibels) end
 ---@param linear number
 ---@return number
 function AudioMixer.LinearToDecibels(linear) end
+
+---Queries on the running scene's baked navmesh. Agents walk with NavMeshAgent components (agent:SetDestination(point)).
+---@class NavMeshNamespace
+NavMesh = {}
+
+---Whether the scene has a baked NavMeshSurface (agents and queries need one).
+---@return boolean
+function NavMesh.HasNavMesh() end
+
+---The path's corners between the navmesh points nearest from and to, and whether it reaches to (false: it ends as close as it gets); nil when either point is off the navmesh.
+---@param from Vec3
+---@param to Vec3
+---@return Vec3[]|nil
+---@return boolean
+function NavMesh.FindPath(from, to) end
+
+---Walks from from towards to along the navmesh and stops at the first edge; nil when from is off the navmesh.
+---@param from Vec3
+---@param to Vec3
+---@return NavMeshHit|nil
+function NavMesh.Raycast(from, to) end
+
+---The navmesh point nearest position, or nil when none is within maxDistance.
+---@param position Vec3
+---@param maxDistance number
+---@return Vec3|nil
+function NavMesh.SamplePosition(position, maxDistance) end
+
+---What NavMesh.Raycast found (a new table per call).
+---@class NavMeshHit
+---@field hit boolean True when an edge of the navmesh stopped the ray before to.
+---@field position Vec3 Where the ray stopped (to when nothing was hit).
+---@field normal Vec3 The edge's horizontal normal (zero without a hit).
+---@field distance number From the start to position.
+local NavMeshHit = {}
 
 ---Multiplayer sessions of the running scene: a server (dedicated or a player's host) and its clients. Behaviours hear OnPeerConnected(peer), OnPeerDisconnected(peer, reason), OnNetworkMessage(peer, name, data) for scene-wide messages (from any peer) and OnNetworkEntityMessage(peer, name, data) for their entity's messages (on the server only from its owner); entity messages and ownership are NetworkIdentity methods.
 ---@class NetworkNamespace

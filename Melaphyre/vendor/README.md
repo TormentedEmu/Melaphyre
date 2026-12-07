@@ -36,6 +36,7 @@ fresh clone builds offline and reproducibly. Only the files the engine needs wer
 | [ENet](https://github.com/lsalzman/enet) | 1.3.18 | `2662c0de09e3` | MIT | Reliable UDP transport of the networking module (`Platform/ENet`) |
 | [xxHash](https://github.com/Cyan4973/xxHash) | v0.8.4 | `c87183a77d67` | BSD-2-Clause | XXH3-64 content hashes and checksums of the asset pipeline (import cache keys, artifacts, archives) |
 | [ufbx](https://github.com/ufbx/ufbx) | v0.24.0 | `11d3539f95bd` | MIT or Unlicense | FBX import (`Asset/Importers/FbxImporter`) |
+| [Recast & Detour](https://github.com/recastnavigation/recastnavigation) | v1.6.0 | `6dc1667f5803` | Zlib | Navmesh baking (Recast), queries and crowds (Detour, DetourCrowd) of the navigation module |
 | [zstd](https://github.com/facebook/zstd) | v1.6.0 | `f51e6be603b4` | BSD-3-Clause (or GPL-2.0) | Compression of package archives (exported games' `Assets.mpak`) |
 | [bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) | master | `b9438627eef7` | MIT or Unlicense | BC7 (bc7enc), BC4/BC5 (rgbcx) texture compression at import, and the CPU decoders of the no-BC fallback (bc7decomp, rgbcx) |
 
@@ -84,6 +85,13 @@ Fonts and other data live outside `vendor/`:
   `XXH_IMPLEMENTATION`. Reviewed: no I/O, no global state; `malloc` only for the streaming state, which
   the engine does not use.
 
+- **Recast & Detour**: `Recast/`, `Detour/` and `DetourCrowd/` (`Include/` and `Source/`), `License.txt`,
+  `README.md` and `CHANGELOG.md` of release v1.6.0 (GitHub's archive of the tag, SHA-256
+  `d48ca0121962fa0639502c0f56c4e3ae72f98e55d88727225444f500775c0074`), unmodified; DetourTileCache, the debug
+  utilities, the demo and the tests are not vendored. `recastnavigation/CMakeLists.txt` is Melaphyre's build
+  glue (one static library, optimized in every configuration). Reviewed: no file or network access, no global
+  state other than the allocation and assertion hooks; Detour trusts tile data, so the navigation module
+  validates every tile before handing it over (`Docs/Design/Navigation.md` §3).
 - **ufbx**: `ufbx.c`, `ufbx.h` and `LICENSE` of release v0.24.0 (GitHub's archive of the tag, SHA-256
   `88905580adc06bac03540c5b9bb0320227983ae8314278578d27651cd83999f6`; upstream publishes no checksums, so
   the three files were compared byte for byte with `raw.githubusercontent.com` at the tag's commit
@@ -127,6 +135,7 @@ Fonts and other data live outside `vendor/`:
 - **yaml-cpp** is built by our own target (its CMake script pulls in CTest dashboards).
 - **zstd** is built without threads and assembly, and optimized in Debug too (export tests compress).
 - **ufbx** is optimized in Debug too (large FBX characters parse and bake in Debug test runs).
+- **Recast & Detour** are optimized in Debug too (bakes voxelize whole scenes; crowds update every frame).
 - **bc7enc_rdo** is compiled with optimizations in Debug too (`/O2` without `/RTC1` on MSVC, `-O2`
   elsewhere): a Debug encoder is tens of times slower.
 - **Vulkan-Headers** carry `VK_NO_PROTOTYPES` and `VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1` as interface

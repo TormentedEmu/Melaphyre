@@ -30,6 +30,7 @@ namespace Melaphyre {
 		RegisterUIBindings(binder);
 		RegisterPhysicsBindings(binder);
 		RegisterAudioBindings(binder);
+		RegisterNavigationBindings(binder);
 		RegisterNetworkBindings(binder);
 		RegisterTweenBindings(binder);
 		RegisterAssetBindings(binder);

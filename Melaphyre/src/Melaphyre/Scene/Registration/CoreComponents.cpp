@@ -72,6 +72,7 @@ namespace Melaphyre {
 		RegisterRenderingComponents();
 		RegisterPhysicsComponents();
 		RegisterJointComponents();
+		RegisterNavigationComponents();
 		RegisterAudioComponents();
 		RegisterAnimationComponents();
 		RegisterParticleComponents();

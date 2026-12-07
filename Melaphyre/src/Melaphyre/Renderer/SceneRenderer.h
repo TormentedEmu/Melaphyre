@@ -105,6 +105,7 @@ namespace Melaphyre {
 		bool SelectionOutline = true;   // needs EditorView
 		bool Icons = false;             // lights, cameras and audio sources (also pickable with EditorView)
 		bool Colliders = false;         // collider outlines
+		bool Navigation = false;        // baked navmeshes and agent paths
 		bool CameraFrustums = false;
 		bool LightGizmos = false;       // light ranges and cones
 		bool Wireframe = false;         // needs the GPU's fillModeNonSolid

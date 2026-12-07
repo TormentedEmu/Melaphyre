@@ -72,6 +72,7 @@ namespace Melaphyre {
 		bool Grid = true;
 		bool Icons = true;          // light, camera and audio icons
 		bool Colliders = false;     // collider outlines
+		bool Navigation = true;     // baked navmeshes and agent paths
 		bool CameraFrustums = true;
 		bool LightGizmos = true;    // light ranges and cones
 		bool Gizmos = true;         // the transform and orientation gizmos (GUI)

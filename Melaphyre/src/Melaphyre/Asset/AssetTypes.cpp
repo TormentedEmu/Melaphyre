@@ -23,6 +23,7 @@ namespace Melaphyre {
 			{ AssetType::AnimatorController, "AnimatorController" },
 			{ AssetType::Sprite, "Sprite" },
 			{ AssetType::SurfaceShader, "SurfaceShader" },
+			{ AssetType::NavMesh, "NavMesh" },
 		};
 
 	}

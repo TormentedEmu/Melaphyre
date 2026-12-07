@@ -7,6 +7,7 @@
 #include "Melaphyre/Core/LogBuffer.h"
 #include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
+#include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Physics/JointComponents.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Reflection.h"
@@ -18,6 +19,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/fmt/fmt.h>
 
+#include <cmath>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -85,6 +87,14 @@ namespace {
 		crate.AddComponent<DistanceJointComponent>().MaxDistance = 3.0f;
 		crate.AddComponent<PointJointComponent>().EnableCollision = true;
 		crate.AddComponent<SwingTwistJointComponent>().PlaneConeAngle = 20.0f;
+		auto& surface = crate.AddComponent<NavMeshSurfaceComponent>();
+		surface.UseGeometry = NavMeshGeometry::RenderMeshes;
+		surface.AgentRadius = 0.3f;
+		surface.IncludeLayers = 5;
+		auto& agent = crate.AddComponent<NavMeshAgentComponent>();
+		agent.Speed = 6.0f;
+		agent.UpdatePosition = false;
+		agent.RemainingDistance = 4.0f; // runtime state: never saved
 
 		Entity child = scene->CreateEntity("Handle", crate);
 		child.AddComponent<SphereColliderComponent>().Radius = 0.25f;
@@ -226,6 +236,12 @@ TEST_SUITE("Serialization")
 		const NetworkIdentityComponent& loadedIdentity = scene2->FindEntityByName("Character").GetComponent<NetworkIdentityComponent>();
 		CHECK_FALSE(loadedIdentity.DestroyWithOwner);
 		CHECK_FALSE(loadedIdentity.ReplicateActive);
+		const Entity loadedCrate = scene2->FindEntityByName("Crate");
+		CHECK(loadedCrate.GetComponent<NavMeshSurfaceComponent>().UseGeometry == NavMeshGeometry::RenderMeshes);
+		CHECK(loadedCrate.GetComponent<NavMeshSurfaceComponent>().IncludeLayers == 5);
+		CHECK(loadedCrate.GetComponent<NavMeshAgentComponent>().Speed == 6.0f);
+		CHECK_FALSE(loadedCrate.GetComponent<NavMeshAgentComponent>().UpdatePosition);
+		CHECK(std::isinf(loadedCrate.GetComponent<NavMeshAgentComponent>().RemainingDistance));
 		CHECK(scene2->FindEntityByName("Character").GetComponent<NetworkTransformComponent>().SyncScale);
 		Entity handle = scene2->FindEntityByName("Handle");
 		REQUIRE(handle);

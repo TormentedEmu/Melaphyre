@@ -321,6 +321,15 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   Settings ▸ Audio; offline tests (-6 dB halves, mute silences, parents scale children, filters cut
   high or low frequencies, the delay echoes) and FeatureTest coverage.
 
+- 2026-12-07 — Navigation (`feature/gameplay`, `Docs/Design/Navigation.md`): Recast & Detour 1.6.0 vendored.
+  `NavMeshSurface` bakes static colliders or meshes for an agent size into a `.navmesh` asset next to the
+  scene (`navigation.bake`, the Inspector's Bake button), validated byte by byte before Detour reads it and
+  loaded through the VFS in exported games. `NavMeshAgent` walks with Detour's crowd (speed, acceleration,
+  angular speed, stopping distance, avoidance, `UpdatePosition` for CharacterControllers) with
+  `SetDestination`, `Stop`, `Warp` and runtime `hasPath`, `remainingDistance`, `isStopped`, `velocity`; Lua
+  `NavMesh.FindPath/Raycast/SamplePosition`, C# `Melaphyre.NavMesh`, `navigation.*` commands, the Scene
+  view's navmesh and path overlay, and FeatureTest coverage on a baked asset.
+
 ## Known gaps
 
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
@@ -350,6 +359,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   snapshots, sends, side-chain ducking, compressors, limiters or meters; an effect's type and delay time
   are fixed while the mixer runs; runtime volumes are not saved for the player (games use `Prefs`); the
   Inspector's Output Bus is a text field (no menu of the buses).
+- Navigation (`Docs/Design/Navigation.md` §1): one tile per surface (no tiled or streamed navmeshes; large
+  levels need a coarser VoxelSize) and one navmesh per scene; one agent size, no area types or costs, no
+  off-mesh links (jumps, ladders), no dynamic obstacles, carving or run-time re-baking, no NavMeshModifier or
+  NavMeshLink components; agents do not use root motion.
 
 - Terrain, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see Architecture §1).
 - Networking (`Docs/Design/Networking.md` §12): no encryption or authentication (play on trusted

@@ -63,6 +63,8 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.InputActions", "Reads and edits the input actions, then starts a keyboard rebind of Jump.", _ => UseInputActions());
 			ScriptBridge.Register("TestPlugin.JointBreaks", "The joint breaks so far, and IsConnected of an entity's HingeJoint (by name).", JointBreaks);
 			ScriptBridge.Register("TestPlugin.AudioMixer", "Reads and changes the audio buses, then restores them.", _ => UseAudioMixer());
+			ScriptBridge.Register("TestPlugin.Navigation", "Queries the navmesh and sends the named agent to (4, 0, 7).", UseNavigation);
+			ScriptBridge.Register("TestPlugin.AgentState", "NavMesh.GetAgent of the named entity.", AgentState);
 			ScriptBridge.Register("TestPlugin.InputRebind", "The rebind's result; then removes every override.", _ => FinishRebind());
 		}
 
@@ -287,6 +289,45 @@ namespace TestPlugin
 				AudioMixer.SetSoloed(bus, false);
 			}
 			return report;
+		}
+
+		private static object UseNavigation(JsonElement[] arguments)
+		{
+			var report = new Dictionary<string, object?>();
+			report["hasNavMesh"] = NavMesh.HasNavMesh();
+			NavMeshPath? path = NavMesh.FindPath(new Vector3(-4, 0, 0), new Vector3(4, 0, 0));
+			report["complete"] = path?.Complete;
+			report["corners"] = path?.Points.Count;
+			report["offMesh"] = NavMesh.FindPath(new Vector3(50, 0, 0), new Vector3(4, 0, 0)) == null;
+			NavMeshHit? hit = NavMesh.Raycast(new Vector3(-4, 0, 0), new Vector3(4, 0, 0));
+			report["hit"] = hit?.Hit;
+			report["hitX"] = hit?.Position.X;
+			report["sampleY"] = NavMesh.SamplePosition(new Vector3(5, 0.4f, 5), 1.0f)?.Y;
+			Entity agent = Scene.FindEntityByName(arguments[0].GetString() ?? string.Empty) ?? throw new InvalidOperationException("no agent");
+			report["warped"] = NavMesh.Warp(agent, new Vector3(-4, 0, 7));
+			report["set"] = NavMesh.SetDestination(agent, new Vector3(4, 0, 7));
+			NavMeshAgentState state = NavMesh.GetAgent(agent);
+			report["hasPath"] = state.HasPath;
+			report["destinationX"] = state.Destination.X;
+			NavMesh.SetStopped(agent, true);
+			report["stopped"] = NavMesh.GetAgent(agent).IsStopped;
+			NavMesh.SetStopped(agent, false);
+			report["speed"] = agent.GetComponent("NavMeshAgent")?.Get<float>("Speed");
+			try
+			{
+				NavMesh.GetAgent(Scene.FindEntityByName("Floor") ?? throw new InvalidOperationException("no floor"));
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["notAgent"] = exception.Message;
+			}
+			return report;
+		}
+
+		private static object AgentState(JsonElement[] arguments)
+		{
+			Entity agent = Scene.FindEntityByName(arguments[0].GetString() ?? string.Empty) ?? throw new InvalidOperationException("no agent");
+			return NavMesh.GetAgent(agent);
 		}
 
 		private static object JointBreaks(JsonElement[] arguments)

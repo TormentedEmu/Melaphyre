@@ -249,6 +249,28 @@ end
   joint started in; editing `anchor`, `axis` or `connectedBody` re-anchors it where the bodies are.
 - Limits, motors and springs change at once; joints act from the next physics step.
 
+## Navigation
+
+A `NavMeshSurface` (usually on the level's root) bakes where agents can walk: Bake in the Inspector or
+`navigation.bake`, after the static level changed. `NavMeshAgent`s walk on it.
+
+```lua
+function Enemy:OnUpdate(dt)
+	local agent = self.entity:GetComponent("NavMeshAgent")
+	agent:SetDestination(self.player.transform.position)   -- false when no navmesh point is near it
+	if not agent.hasPath then self:Attack() end           -- arrived (within stoppingDistance)
+end
+
+local path, complete = NavMesh.FindPath(from, to)          -- corners (Vec3[]), or nil off the navmesh
+local hit = NavMesh.Raycast(from, to)                      -- {hit, position, normal, distance}: line of sight on the ground
+local spot = NavMesh.SamplePosition(point, 2)              -- the nearest walkable point within 2 m, or nil
+```
+
+- `agent.isStopped = true` pauses and keeps the path; `agent:Stop()` drops it; `agent:Warp(point)` jumps.
+  `hasPath`, `remainingDistance`, `velocity` and `destination` are read-only and update every frame.
+- The agent moves its entity. With a CharacterController set `updatePosition = false` and move the controller
+  yourself: `controller:Move(agent.velocity * dt)`.
+
 ## Audio mixer
 
 Sounds play on buses (Project Settings ▸ Audio): Master with Music, Effects, Voice and UI under it by
@@ -1272,6 +1294,49 @@ Limits rotation to a cone and a twist range: shoulders, hips and other ragdoll j
 | `GetForce` | method | `SwingTwistJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
 | `GetTorque` | method | `SwingTwistJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
 
+### NavMeshSurface (component)
+
+Bakes where agents can walk from the scene's static geometry (navigation.bake, or Bake in the Inspector).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `navMeshData` | property | `Asset\|nil` | The baked navmesh (a .navmesh next to the scene). |
+| `useGeometry` | property | `"PhysicsColliders"\|"RenderMeshes"` | Static colliders (triggers excluded) or static MeshRenderers. |
+| `collectChildrenOnly` | property | `boolean` | Only this entity and its children, instead of the whole scene. |
+| `includeLayers` | property | `integer` | Bit mask of the layers to bake (-1 = all). |
+| `agentRadius` | property | `number` | Walkable area keeps this distance from walls. Range [0, 50]. |
+| `agentHeight` | property | `number` | Headroom agents need. Range [0.01, 100]. |
+| `maxSlope` | property | `number` | Steepest walkable slope, degrees. Range [0, 89]. |
+| `stepHeight` | property | `number` | Highest step agents climb. Range [0, 50]. |
+| `voxelSize` | property | `number` | 0 = AgentRadius / 3; smaller follows walls closely and bakes slower. Range [0, 10]. |
+| `minRegionArea` | property | `number` | Islands smaller than this (square metres) are dropped. Range [0, 10000]. |
+
+### NavMeshAgent (component)
+
+Walks its entity along paths on the scene's navmesh, steering around other agents.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `speed` | property | `number` | Maximum speed, metres per second. Range [0, 1000000]. |
+| `acceleration` | property | `number` | Metres per second squared. Range [0, 1000000]. |
+| `angularSpeed` | property | `number` | Degrees per second the entity turns towards its movement. Range [0, 1000000]. |
+| `stoppingDistance` | property | `number` | Stops this far from the destination. Range [0, 1000000]. |
+| `radius` | property | `number` | For avoiding other agents. Range [0.05, 50]. |
+| `height` | property | `number` | Height (Height). Range [0.1, 100]. |
+| `obstacleAvoidance` | property | `boolean` | Steer around other agents. |
+| `avoidanceQuality` | property | `integer` | 0 (cheapest) to 3 (best). Range [0, 3]. |
+| `baseOffset` | property | `number` | The entity's height above the navmesh. Range [-1000000, 1000000]. |
+| `updatePosition` | property | `boolean` | Off: the agent plans and steers, scripts move the entity (a CharacterController with the agent's velocity). |
+| `updateRotation` | property | `boolean` | Turn the entity towards its movement. |
+| `isStopped` | property | `boolean` | Pauses the agent without dropping its path. |
+| `hasPath` | property (read-only) | `boolean` | A destination was set and not reached yet. |
+| `remainingDistance` | property (read-only) | `number` | Along the path to the destination (infinite without one). |
+| `velocity` | property (read-only) | `Vec3` | Metres per second. |
+| `destination` | property (read-only) | `Vec3` | The navmesh point the agent walks to. |
+| `SetDestination` | method | `NavMeshAgent:SetDestination(destination: Vec3): boolean` | Walks to the navmesh point nearest the destination; false when it is off the navmesh. |
+| `Stop` | method | `NavMeshAgent:Stop()` | Drops the path and halts (set isStopped to pause and keep it). |
+| `Warp` | method | `NavMeshAgent:Warp(position: Vec3): boolean` | Moves the agent to the navmesh point nearest the position without walking; false when it is off the navmesh. |
+
 ### AudioSource (component)
 
 Plays an audio clip, in 3D or 2D.
@@ -1850,6 +1915,28 @@ The project's audio buses (Project Settings > Audio): volumes in decibels with f
 | `SetEffectParameter` | function | `AudioMixer.SetEffectParameter(bus: string, effect: integer, parameter: "Enabled"\|"Cutoff"\|"Feedback"\|"Wet"\|"Dry", value: number)` | Changes an effect parameter (see GetEffectParameter); values are clamped to their range. |
 | `DecibelsToLinear` | function | `AudioMixer.DecibelsToLinear(decibels: number): number` | The linear gain of a volume (0 dB = 1, -6 dB = about 0.5, -80 and below = 0). |
 | `LinearToDecibels` | function | `AudioMixer.LinearToDecibels(linear: number): number` | The volume in decibels of a linear gain, for 0 to 1 sliders (0 and below = -80). |
+
+### NavMesh (namespace)
+
+Queries on the running scene's baked navmesh. Agents walk with NavMeshAgent components (agent:SetDestination(point)).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `HasNavMesh` | function | `NavMesh.HasNavMesh(): boolean` | Whether the scene has a baked NavMeshSurface (agents and queries need one). |
+| `FindPath` | function | `NavMesh.FindPath(from: Vec3, to: Vec3): Vec3[]\|nil, boolean` | The path's corners between the navmesh points nearest from and to, and whether it reaches to (false: it ends as close as it gets); nil when either point is off the navmesh. |
+| `Raycast` | function | `NavMesh.Raycast(from: Vec3, to: Vec3): NavMeshHit\|nil` | Walks from from towards to along the navmesh and stops at the first edge; nil when from is off the navmesh. |
+| `SamplePosition` | function | `NavMesh.SamplePosition(position: Vec3, maxDistance: number): Vec3\|nil` | The navmesh point nearest position, or nil when none is within maxDistance. |
+
+### NavMeshHit (table)
+
+What NavMesh.Raycast found (a new table per call).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `hit` | field | `boolean` | True when an edge of the navmesh stopped the ray before to. |
+| `position` | field | `Vec3` | Where the ray stopped (to when nothing was hit). |
+| `normal` | field | `Vec3` | The edge's horizontal normal (zero without a hit). |
+| `distance` | field | `number` | From the start to position. |
 
 ### Network (namespace)
 

@@ -1197,6 +1197,8 @@ Unity also writes settings immediately).
 - **Input**: action maps (pick, add, rename, remove, enabled at start) and their actions with bindings:
   control paths typed or picked from a menu per device, composite parts, modifier, dead zone, scale
   (InputActions.md §7). The whole `Input` section goes in one patch per edit.
+- **Navigation** is not a settings page: surfaces and agents are components; the Inspector shows Bake under a
+  NavMeshSurface (`navigation.bake`) and the Scene view's toolbar toggles the navmesh overlay (Navigation.md §6).
 - **Audio**: the mixer's buses (AudioMixer.md §7): name, parent, volume (dB drag, one patch on release),
   mute, solo and each bus's effects (type, enabled, cutoff or delay parameters), add and remove. The
   whole `Audio` section goes in one patch per edit; removing a bus moves its children to its parent.

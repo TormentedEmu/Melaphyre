@@ -286,6 +286,10 @@ mp_configure_vendor_target(xxhash)
 # Its own directory: optimized in every configuration (see ufbx/CMakeLists.txt).
 add_subdirectory(ufbx)
 
+# --- Recast & Detour: navigation meshes, paths and crowds -------------------------------------------
+# Its own directory: optimized in every configuration (see recastnavigation/CMakeLists.txt).
+add_subdirectory(recastnavigation)
+
 # --- zstd: package archive compression ------------------------------------------------------------
 # Its own directory: optimized in every configuration (see zstd/CMakeLists.txt).
 add_subdirectory(zstd)

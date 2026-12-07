@@ -7,6 +7,8 @@
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Navigation/NavMeshBuilder.h"
+#include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
 #include "Melaphyre/Physics/JointComponents.h"
 #include "Melaphyre/Plugins/NativeApi.h"
@@ -356,6 +358,52 @@ namespace Melaphyre::Tests {
 				CHECK_FALSE(AudioMixer::IsSoloed(bus));
 			}
 			scene.OnRuntimeStop();
+		}
+
+		TEST_CASE("DotNet: plugins query the navmesh and steer NavMeshAgents")
+		{
+			ScopedTestPlugin plugin;
+			Scene scene("Navigation");
+			Entity floor = scene.CreateEntity("Floor");
+			floor.GetTransform().Translation = glm::vec3(0.0f, -0.5f, 0.0f);
+			floor.AddComponent<BoxColliderComponent>().Size = glm::vec3(20.0f, 1.0f, 20.0f);
+			Entity wall = scene.CreateEntity("Wall");
+			wall.GetTransform().Translation = glm::vec3(0.0f, 1.0f, 0.0f);
+			wall.AddComponent<BoxColliderComponent>().Size = glm::vec3(1.0f, 2.0f, 10.0f);
+			Entity level = scene.CreateEntity("Level");
+			level.AddComponent<NavMeshSurfaceComponent>();
+			Result<Ref<NavMeshData>> baked = BakeNavMesh(CollectNavMeshGeometry(level, {}), MakeNavMeshBakeSettings(level.GetComponent<NavMeshSurfaceComponent>()));
+			REQUIRE(baked.IsOk());
+			const AssetHandle handle = AssetManager::AddMemoryAsset(*baked);
+			level.GetComponent<NavMeshSurfaceComponent>().NavMeshData = handle;
+			Entity agent = scene.CreateEntity("Walker");
+			agent.GetTransform().Translation = glm::vec3(-6.0f, 0.0f, 7.0f);
+			agent.AddComponent<NavMeshAgentComponent>().Speed = 6.0f;
+			scene.OnRuntimeStart();
+			StepFrames(scene, 1);
+
+			const nlohmann::json report = CallValue("TestPlugin.Navigation", nlohmann::json::array({ "Walker" }));
+			INFO("Report: " << report.dump());
+			CHECK(report["hasNavMesh"] == true);
+			CHECK(report["complete"] == true);
+			CHECK(report["corners"].get<int>() >= 3);
+			CHECK(report["offMesh"] == true);
+			CHECK(report["hit"] == true);
+			CHECK(report["hitX"].get<double>() == doctest::Approx(-1.0).epsilon(0.15));
+			CHECK(report["sampleY"].get<double>() == doctest::Approx(0.0).epsilon(0.2));
+			CHECK(report["warped"] == true);
+			CHECK(report["set"] == true);
+			CHECK(report["hasPath"] == true);
+			CHECK(report["destinationX"].get<double>() == doctest::Approx(4.0).epsilon(0.05));
+			CHECK(report["stopped"] == true);
+			CHECK(report["speed"].get<double>() == doctest::Approx(6.0));
+			CHECK(report["notAgent"].get<std::string>().find("'Floor' has no NavMeshAgent") != std::string::npos);
+			StepFrames(scene, 180);
+			const nlohmann::json state = CallValue("TestPlugin.AgentState", nlohmann::json::array({ "Walker" }));
+			CHECK(state["HasPath"] == false);
+			CHECK(glm::distance(glm::vec3(scene.GetWorldTransform(agent)[3]), glm::vec3(4.0f, 0.0f, 7.0f)) < 0.2f);
+			scene.OnRuntimeStop();
+			AssetManager::GetActive().RemoveMemoryAsset(handle);
 		}
 
 		TEST_CASE("DotNet: plugins hear joint breaks and call joint methods through ComponentProxy")

@@ -37,6 +37,7 @@ namespace Melaphyre {
 		void RegisterInputActionCommands(CommandRegistry& registry);
 		void RegisterJointCommands(CommandRegistry& registry);
 		void RegisterAudioMixerCommands(CommandRegistry& registry);
+		void RegisterNavigationCommands(CommandRegistry& registry);
 		void RegisterLogCommands(CommandRegistry& registry);
 		void RegisterLuaCommands(CommandRegistry& registry);
 		void RegisterViewCommands(CommandRegistry& registry);

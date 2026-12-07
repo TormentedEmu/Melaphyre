@@ -173,6 +173,9 @@ play.stop                                       // the edit scene is exactly as 
   `input.mouseMove {x, y}` (Game-view pixels from the top left), `input.scroll`,
   `input.gamepad {button|axis}`, `input.state`, `input.clear`. Events apply at the next frame (+
   `delay`); results say at which play frame (`play.state.frame`).
+- Navigation (the `navigation` skill): add a `NavMeshSurface` to the level root, `navigation.bake`, then
+  `scene.save`; `NavMeshAgent`s walk with `component.call {"method": "SetDestination", "args": [[x, y, z]]}`;
+  `navigation.info` shows surfaces and, in play mode, agents.
 - Joints (the `physics` skill): `joints.create {entity, type: "Hinge", anchor: [x,y,z], axis: [x,y,z],
   connectedBody?, values: {UseLimits: true, MaxAngle: 90}}` places a joint from world positions on an
   entity with a Rigidbody; `joints.list` shows every joint (in play mode with `connected`, `force`,

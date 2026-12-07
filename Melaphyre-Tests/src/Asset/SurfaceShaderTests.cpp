@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Melaphyre/Asset/Cache/ImportPipeline.h"
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
@@ -524,5 +525,15 @@ void NotSurface(SurfaceInput input, inout SurfaceOutput output) {}
 		for (size_t program = 0; program < SurfaceProgramCount; program++)
 			SurfaceShaderImporter::ParseCompilerMessages("the shader compiler did not finish within 60 seconds", "Assets/A.hlsl", timeouts);
 		CHECK(timeouts.size() == 1);
+	}
+
+	TEST_CASE("SurfaceShaderImporter: surface shaders stay out of the import cache and off the import workers")
+	{
+		// Their own cache (Library/ShaderCache) keys on the engine sources, dxc's arguments and the code,
+		// which the import cache's key does not name; compiling runs dxc, a process per shader.
+		const SurfaceShaderImporter importer;
+		CHECK_FALSE(importer.UsesImportCache());
+		CHECK_FALSE(ImportPipeline::IsCacheable(importer, AssetType::SurfaceShader));
+		CHECK_FALSE(importer.SupportsBackgroundImport());
 	}
 }

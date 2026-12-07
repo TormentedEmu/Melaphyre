@@ -27,6 +27,7 @@ namespace Melaphyre {
 		void RegisterEntityCommands(CommandRegistry& registry);
 		void RegisterComponentCommands(CommandRegistry& registry);
 		void RegisterAssetCommands(CommandRegistry& registry);
+		void RegisterAssetPipelineCommands(CommandRegistry& registry);
 		void RegisterMaterialCommands(CommandRegistry& registry);
 		void RegisterAnimationCommands(CommandRegistry& registry);
 		void RegisterParticleCommands(CommandRegistry& registry);

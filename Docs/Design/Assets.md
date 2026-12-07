@@ -39,8 +39,8 @@ Goals
 
 Non-goals for 1.0 (each needs a `Docs/Roadmap.md` *Known gaps* entry if referenced by code):
 morph targets, KTX2/BasisU, WebP, Draco, meshopt decoding, EXR, CFF-outline
-fonts (§12.2), compressed GPU texture formats (BCn), an on-disk import-artifact cache
-(`Library/Artifacts`), asynchronous imports. glTF skins and animations: [`Animation.md`](Animation.md) §3.
+fonts (§12.2). glTF skins and animations: [`Animation.md`](Animation.md) §3. The import cache,
+background imports, texture compression, archives and FBX came later: [`AssetPipeline.md`](AssetPipeline.md).
 
 ---
 
@@ -351,7 +351,7 @@ public:
 ```
 
 `AssetMetadata { AssetHandle Handle; AssetType Type; std::string Path; std::string SubAssetKey;
-AssetHandle Parent; ImportSettings Settings; AssetState State (Unloaded, Loaded, Missing, Failed); }`.
+AssetHandle Parent; ImportSettings Settings; AssetState State (Unloaded, Importing, Loaded, Missing, Failed); }`.
 `Path` is project-relative with `/` separators in the case found on disk (`Assets/Textures/a.png`).
 
 ### 7.2 EditorAssetManager
@@ -1098,8 +1098,8 @@ private:
 
 Generated on the GPU by the renderer at upload (SceneRenderer §11.1): full chain,
 `floor(log2(max(w, h))) + 1` levels, exact box filter including odd dimensions, sRGB-correct
-(hardware decode on read, encode on write). The CPU never stores mips. Mip count is part of the GPU
-texture only.
+(hardware decode on read, encode on write). Uncompressed textures store no mips; block-compressed
+ones store their whole chain, made on the CPU before encoding ([AssetPipeline.md](AssetPipeline.md) §4.3).
 
 ### 12.3 Environment maps (`.hdr`)
 

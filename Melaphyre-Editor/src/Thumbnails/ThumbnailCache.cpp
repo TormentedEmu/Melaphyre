@@ -3,6 +3,7 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Project/Project.h"
@@ -300,6 +301,20 @@ namespace Melaphyre {
 		}
 		if (!m_Renderer->IsReady())
 			return nullptr;
+		// A thumbnail is kept until the material changes: wait (try again later) while the material or
+		// one of its textures still imports in the background, instead of baking in the placeholders.
+		AssetManagerBase& assets = AssetManager::GetActive();
+		const Ref<Material> asset = assets.RequestAsset<Material>(material);
+		if (!asset && assets.GetAssetState(material) == AssetState::Importing)
+			return nullptr;
+		if (asset)
+		{
+			bool importing = false;
+			for (AssetHandle texture : asset->GetProperties().GetTextureHandles())
+				importing = (!assets.RequestAsset(texture) && assets.GetAssetState(texture) == AssetState::Importing) || importing;
+			if (importing)
+				return nullptr;
+		}
 		Entity sphere = m_PreviewScene->FindEntityByName("Sphere");
 		sphere.GetComponent<MeshRendererComponent>().Materials = { material };
 		m_PreviewScene->UpdateWorldTransforms();

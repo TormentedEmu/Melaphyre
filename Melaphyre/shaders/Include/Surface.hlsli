@@ -59,7 +59,18 @@ struct SurfaceOutput
 	float3 Emission;   // linear HDR, added after lighting
 };
 
-// A tangent-space normal (a normal map's xyz * 2 - 1) in world space.
+// A tangent-space normal from a normal map sample: X and Y from the map, Z rebuilt from them. Two-channel
+// (BC5) maps sample B as 0, and unit-length RGB maps give the same Z (Docs/Design/AssetPipeline.md §4.2).
+// Surface shaders that sample normal maps of their own use it too.
+float3 UnpackNormalMap(float4 value)
+{
+	float3 normal;
+	normal.xy = value.xy * 2.0 - 1.0;
+	normal.z = sqrt(saturate(1.0 - dot(normal.xy, normal.xy)));
+	return normal;
+}
+
+// A tangent-space normal (UnpackNormalMap of a normal map sample) in world space.
 float3 TangentToWorld(SurfaceInput input, float3 tangentNormal)
 {
 	return normalize(input.Tangent * tangentNormal.x + input.Bitangent * tangentNormal.y + input.Normal * tangentNormal.z + 1e-12);
@@ -146,7 +157,7 @@ SurfaceOutput DefaultSurface(SurfaceInput input)
 	const float4 metallicRoughness = g_MetallicRoughnessMap.Sample(g_MetallicRoughnessSampler, MaterialUV(MaterialSlotMetallicRoughness, input.UV0, input.UV1));
 	output.Metallic = g_Material.Metallic * metallicRoughness.b;
 	output.Roughness = g_Material.Roughness * metallicRoughness.g;
-	float3 tangentNormal = g_NormalMap.Sample(g_NormalSampler, MaterialUV(MaterialSlotNormal, input.UV0, input.UV1)).xyz * 2.0 - 1.0;
+	float3 tangentNormal = UnpackNormalMap(g_NormalMap.Sample(g_NormalSampler, MaterialUV(MaterialSlotNormal, input.UV0, input.UV1)));
 	tangentNormal.xy *= g_Material.NormalScale;
 	output.Normal = TangentToWorld(input, tangentNormal);
 	output.Occlusion = lerp(1.0, g_OcclusionMap.Sample(g_OcclusionSampler, MaterialUV(MaterialSlotOcclusion, input.UV0, input.UV1)).r, g_Material.OcclusionStrength);

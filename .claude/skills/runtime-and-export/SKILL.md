@@ -95,8 +95,13 @@ Result<ExportReport> report = GameExporter::Export(*Project::GetActive(), option
 ```
 
 - The output gets `<Game>[.exe]`, shared libraries, `Resources/` (never `Resources/Editor`), `DotNet/`
-  (only with plugins), `Game/` (project file, assets without `.meta`, `AssetRegistry.yaml`, plugins built
-  in Release) and the `.melaphyre-export` marker, written first. `Clean` empties only marked folders.
+  (only with plugins), `Game/` (project file, `Assets.mpak`, plugins built in Release) and the
+  `.melaphyre-export` marker, written first. `Clean` empties only marked folders.
+- `Game/Assets.mpak` (`Docs/Design/AssetPipeline.md` §5) holds `AssetRegistry.yaml`, `Cooked/<handle>.mpa`
+  import artifacts and the asset folder's files (no `.meta`, no sources of fully cooked files). Inspect one
+  with `PackageArchive::Open(...)->GetEntries()`; tests that read exported data mount it
+  (`VirtualFileSystem::Mount(game, archive)`) or read entries directly. Game code that reads files must
+  use `VirtualFileSystem` (never `FileSystem`/`std::ifstream`), or it works only from source projects.
 - The runtime must have the editor's build identity (`GameExporter::QueryRuntimeBuild` runs `--version`):
   otherwise BuildFailed in the "validate" step, before anything is written, naming both identities
   and `GameExporter::GetRebuildCommand(configuration)` ("python Scripts/build.py --config Dist

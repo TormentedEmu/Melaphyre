@@ -7,6 +7,7 @@
 
 #include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/PackageArchive.h"
 
 #include <system_error>
 
@@ -52,7 +53,9 @@ TEST_SUITE("Editor")
 		const Json report = fixture.Call("build.export", ExportParams(target));
 		CHECK(report["outputDir"] == PathText(target));
 		CHECK(FileSystem::Exists(target / GameExporter::MarkerFileName));
-		CHECK(FileSystem::Exists(target / "Game" / "Assets" / "Scenes" / "Main.scene"));
+		Result<Ref<PackageArchive>> archive = PackageArchive::Open(target / "Game" / "Assets.mpak");
+		REQUIRE(archive.IsOk());
+		CHECK((*archive)->Find("Assets/Scenes/Main.scene") != nullptr);
 		CHECK(report["identity"] == std::string(GetBuildInfo().Identity));
 		REQUIRE(report["verification"].is_object());
 		const Json& verification = report["verification"];

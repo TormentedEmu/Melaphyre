@@ -12,7 +12,9 @@
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Input/InputActionSystem.h"
 #include "Melaphyre/Input/InputBindingOverrides.h"
 #include "Melaphyre/Particles/ParticleSceneSystem.h"
@@ -167,7 +169,7 @@ namespace Melaphyre {
 		{
 			if (s_Specification.Assets != AssetDatabaseMode::Auto)
 				return s_Specification.Assets;
-			return FileSystem::Exists(projectDirectory / RuntimeAssetManager::RegistryFileName) ? AssetDatabaseMode::Runtime : AssetDatabaseMode::Editor;
+			return VirtualFileSystem::Exists(projectDirectory / RuntimeAssetManager::RegistryFileName) ? AssetDatabaseMode::Runtime : AssetDatabaseMode::Editor;
 		}
 
 		// Every layer that owned GPU resources has been detached (the engine layer detaches last).
@@ -277,7 +279,11 @@ namespace Melaphyre {
 
 		// Modules shut down here, in reverse order of initialization.
 		PluginManager::Shutdown();
+		// Import workers use the registered importers: they stop before anything else (the manager itself
+		// may outlive this function in other owners' hands).
+		AssetManager::GetActive().StopImports();
 		AssetManager::SetActive(nullptr);
+		VirtualFileSystem::UnmountAll();
 		ScriptEngine::SetAssetProvider(nullptr);
 		s_ScriptAssets.reset();
 		ScriptEngine::Shutdown();
@@ -336,6 +342,16 @@ namespace Melaphyre {
 		ScriptEngine::ApplyProjectSettings(project->GetSettings().Scripting);
 
 		const std::filesystem::path directory = project->GetProjectDirectory();
+		// An exported game's assets live in its archive (Docs/Design/AssetPipeline.md §5); the editor's
+		// projects have none and read loose files.
+		VirtualFileSystem::UnmountAll();
+		if (const std::filesystem::path archive = directory / RuntimeAssetManager::ArchiveFileName; FileSystem::Exists(archive))
+		{
+			Result<Ref<PackageArchive>> opened = PackageArchive::Open(archive);
+			if (opened.IsError())
+				return Error(opened.GetError());
+			VirtualFileSystem::Mount(directory, *opened);
+		}
 		if (ResolveAssetMode(directory) == AssetDatabaseMode::Runtime)
 		{
 			Result<Ref<RuntimeAssetManager>> manager = RuntimeAssetManager::Open(directory);
@@ -351,6 +367,7 @@ namespace Melaphyre {
 		assets.AssetDirectory = project->GetSettings().AssetDirectory;
 		Ref<EditorAssetManager> manager = CreateRef<EditorAssetManager>(assets);
 		manager->Scan();
+		manager->SetImportThreads(s_Specification.AssetImportThreads);
 		AssetManager::SetActive(manager);
 		ConnectAssetEvents();
 		return {};

@@ -44,10 +44,11 @@ namespace Melaphyre {
 		bool Verify = true;
 		uint32_t VerifyFrames = 120; // 1 to GameExporter::MaxVerifyFrames
 		std::chrono::seconds VerifyTimeout = std::chrono::seconds(300);
-		// The project's open asset database (the editor's): its registry is written as is. Null: the
-		// exporter scans the project with an asset database of its own (asset importers must be
-		// registered: Engine::Initialize).
-		const EditorAssetManager* Assets = nullptr;
+		// The project's open asset database (the editor's): its registry is written as is and its import
+		// cache provides the cooked artifacts (assets missing from it are imported). Null: the exporter scans
+		// the project with an asset database of its own (asset importers must be registered:
+		// Engine::Initialize).
+		EditorAssetManager* Assets = nullptr;
 		// Polled between steps and files; returning true stops the export (ExportErrorKind::Cancelled).
 		std::function<bool()> IsCancelled;
 		// Called when a step starts: its name and the fraction of the export done (0 to 1).
@@ -95,6 +96,10 @@ namespace Melaphyre {
 		uint64_t SizeBytes = 0;
 		uint64_t FileCount = 0;
 		double DurationSeconds = 0.0;
+		// Game/Assets.mpak: the files it holds, the cooked assets, and its size.
+		uint64_t ArchivedFiles = 0;
+		uint64_t CookedAssets = 0;
+		uint64_t ArchiveBytes = 0;
 		std::vector<std::string> Plugins; // built and shipped C# plugins
 		// Empty when ExportOptions::Verify is off. A failed verification is part of a successful export:
 		// callers report it (build.export: BuildVerificationFailed with the exit code and the log).
@@ -116,7 +121,7 @@ namespace Melaphyre {
 	struct ExportFailure
 	{
 		ExportErrorKind Kind = ExportErrorKind::None;
-		std::string Step;           // "validate", "prepare", "runtime", "resources", "project", "assets", "registry", "plugins"
+		std::string Step;           // "validate", "prepare", "runtime", "resources", "project", "shaders", "assets", "plugins", "verify"
 		std::filesystem::path Path; // the file or folder concerned, if any
 		std::string Log;            // build output (BuildFailed)
 		std::string Hint;           // what to do about it, when there is something specific (a rebuild command)
@@ -138,10 +143,11 @@ namespace Melaphyre {
 	//   ├─ Resources/                  engine resources (never Resources/Editor)
 	//   ├─ DotNet/                     Melaphyre.ScriptCore + runtime config (only with plugins)
 	//   ├─ Game/<Name>.mproj           the project file
-	//   ├─ Game/AssetRegistry.yaml     every .meta file's content (atomic write)
-	//   ├─ Game/Assets/...             every file under the asset folder (not the .meta files)
+	//   ├─ Game/Assets.mpak            package archive: AssetRegistry.yaml, Cooked/<handle>.mpa (import
+	//   │                              artifacts), Library/ShaderCache/<handle>.mpshader (every surface
+	//   │                              shader compiled: games never compile), and the asset folder's files
+	//   │                              (no .meta files, no sources of fully cooked files); AssetPipeline.md §5
 	//   ├─ Game/Library/Plugins/<P>/   C# plugins, built from source (Release)
-	//   ├─ Game/Library/ShaderCache/   every surface shader compiled (<handle>.mpshader): games never compile
 	//   └─ .melaphyre-export           the marker that allows Clean and re-exports
 	//
 	// The runtime must come from the same sources as the editor: its build identity (`--version`) must

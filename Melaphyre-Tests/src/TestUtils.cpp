@@ -1,9 +1,11 @@
 #include "TestUtils.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Core/UUID.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Renderer/ShaderCompiler.h"
 
 #include <doctest/doctest.h>
@@ -140,6 +142,17 @@ namespace Melaphyre::Tests {
 			static_cast<void>(Platform::SetEnv(m_Name, *m_Previous));
 		else
 			static_cast<void>(Platform::UnsetEnv(m_Name));
+	}
+
+	ScopedMount::ScopedMount(std::filesystem::path root, Ref<PackageArchive> archive)
+		: m_Root(std::move(root))
+	{
+		VirtualFileSystem::Mount(m_Root, std::move(archive));
+	}
+
+	ScopedMount::~ScopedMount()
+	{
+		VirtualFileSystem::Unmount(m_Root);
 	}
 
 	TemporaryDirectory::TemporaryDirectory(std::string_view name)

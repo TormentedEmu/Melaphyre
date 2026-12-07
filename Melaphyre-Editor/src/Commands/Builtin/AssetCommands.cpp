@@ -585,7 +585,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Params(Schema::Object().Required("asset", Schema::Ref("AssetRef")))
 			.Result(AssetInfoWith({ { "size", Schema::Integer() },
 				{ "modified", Schema::String().Nullable() },
-				{ "state", Schema::Enum({ "Unloaded", "Loaded", "Missing", "Failed" }) },
+				{ "state", Schema::Enum({ "Unloaded", "Importing", "Loaded", "Missing", "Failed" }) },
 				{ "importSettings", Schema::Object().AnyProperties() },
 				{ "subAssets", Schema::Array(Schema::Ref("AssetInfo")) },
 				{ "readOnly", Schema::Boolean() },

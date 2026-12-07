@@ -5,6 +5,7 @@
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Asset/Importers/GltfAccessors.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 #include <cgltf.h>
 
@@ -27,7 +28,7 @@ namespace Melaphyre {
 		{
 			std::filesystem::path AllowedRoot;
 			std::filesystem::path MainPath;
-			std::vector<std::filesystem::path>* Dependencies = nullptr;
+			std::vector<ImportFileRecord>* Files = nullptr;
 			std::string Error;
 		};
 
@@ -48,14 +49,11 @@ namespace Melaphyre {
 				context.Error = fmt::format("'{}' is outside the project", path);
 				return cgltf_result_file_not_found;
 			}
-			if (filePath != context.MainPath)
-				context.Dependencies->push_back(filePath);
-
-			Result<ScopedBuffer> bytes = FileSystem::ReadBinary(filePath);
+			Result<ScopedBuffer> bytes = ImportContext::ReadRecorded(filePath, *context.Files);
 			if (bytes.IsError())
 			{
 				context.Error = bytes.GetError();
-				return FileSystem::Exists(filePath) ? cgltf_result_io_error : cgltf_result_file_not_found;
+				return VirtualFileSystem::Exists(filePath) ? cgltf_result_io_error : cgltf_result_file_not_found;
 			}
 			const size_t wanted = *size != 0 ? static_cast<size_t>(*size) : static_cast<size_t>(bytes->Size());
 			if (bytes->Size() < wanted)
@@ -104,18 +102,29 @@ namespace Melaphyre {
 		cgltf_free(m_Data);
 	}
 
-	Result<Ref<GltfDocument>> GltfDocument::Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot)
+	Result<Ref<GltfDocument>> GltfDocument::Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot, std::vector<ImportFileRecord>* filesRead)
 	{
 		MP_PROFILE_FUNCTION();
 
 		Ref<GltfDocument> document = CreateRef<GltfDocument>(PrivateTag());
+		// Reported on every return: a missing buffer is a dependency the importer waits for.
+		struct ReportFiles
+		{
+			std::vector<ImportFileRecord>* Out;
+			const std::vector<ImportFileRecord>& Files;
+			~ReportFiles()
+			{
+				if (Out)
+					*Out = Files;
+			}
+		} report{ filesRead, document->m_Files };
 		document->m_Path = path.lexically_normal();
 		document->m_AllowedRoot = allowedRoot.empty() ? std::filesystem::path() : allowedRoot.lexically_normal();
 
 		ReadContext readContext;
 		readContext.AllowedRoot = document->m_AllowedRoot;
 		readContext.MainPath = document->m_Path;
-		readContext.Dependencies = &document->m_Dependencies;
+		readContext.Files = &document->m_Files;
 
 		cgltf_options options = {};
 		options.file.read = &ReadFile;
@@ -238,7 +247,7 @@ namespace Melaphyre {
 		return text;
 	}
 
-	Result<std::vector<uint8_t>> GltfDocument::ReadImage(const cgltf_texture& texture, std::vector<std::filesystem::path>& dependencies) const
+	Result<std::vector<uint8_t>> GltfDocument::ReadImage(const cgltf_texture& texture, std::vector<ImportFileRecord>& files) const
 	{
 		const cgltf_image* image = texture.image;
 		if (!image)
@@ -286,9 +295,7 @@ namespace Melaphyre {
 		const std::filesystem::path imagePath = (m_Path.parent_path() / relative).lexically_normal();
 		if (!IsInside(m_AllowedRoot, imagePath))
 			return Error("image '{}' is outside the project", decoded);
-		dependencies.push_back(imagePath);
-
-		Result<ScopedBuffer> bytes = FileSystem::ReadBinary(imagePath);
+		Result<ScopedBuffer> bytes = ImportContext::ReadRecorded(imagePath, files);
 		if (bytes.IsError())
 			return Error(bytes.GetError());
 		const std::span<const uint8_t> span = bytes->GetSpan();
@@ -299,12 +306,25 @@ namespace Melaphyre {
 	{
 		const cgltf_data& data = *m_Data;
 		std::vector<int> firstUse(data.textures_count, -1); // -1 unused, 0 linear, 1 sRGB
+		std::vector<int> normalUses(data.textures_count, 0);
+		std::vector<int> otherLinearUses(data.textures_count, 0);
 		m_TextureUsedBothWays.assign(data.textures_count, false);
 
-		const auto use = [&](const cgltf_texture* texture, bool srgb) {
+		std::vector<int> occlusionUses(data.textures_count, 0);
+		std::vector<int> otherUses(data.textures_count, 0);
+		const auto use = [&](const cgltf_texture* texture, bool srgb, bool normal = false, bool occlusion = false) {
 			if (!texture)
 				return;
 			const size_t index = cgltf_texture_index(&data, texture);
+			if (normal)
+				normalUses[index]++;
+			else if (!srgb)
+				otherLinearUses[index]++;
+			// Occlusion reads only .r: such a texture may be stored as one channel (BC4).
+			if (occlusion)
+				occlusionUses[index]++;
+			else
+				otherUses[index]++;
 			if (firstUse[index] < 0)
 				firstUse[index] = srgb ? 1 : 0;
 			else if ((firstUse[index] == 1) != srgb)
@@ -321,14 +341,20 @@ namespace Melaphyre {
 			}
 			else if (material.has_pbr_specular_glossiness)
 				use(material.pbr_specular_glossiness.diffuse_texture.texture, true);
-			use(material.normal_texture.texture, false);
-			use(material.occlusion_texture.texture, false);
+			use(material.normal_texture.texture, false, true);
+			use(material.occlusion_texture.texture, false, false, true);
 			use(material.emissive_texture.texture, true);
 		}
 
 		m_TextureSrgb.resize(data.textures_count);
+		m_TextureNormal.resize(data.textures_count);
+		m_TextureRedOnly.resize(data.textures_count);
 		for (size_t t = 0; t < data.textures_count; t++)
+		{
 			m_TextureSrgb[t] = firstUse[t] != 0;
+			m_TextureNormal[t] = normalUses[t] > 0 && otherLinearUses[t] == 0;
+			m_TextureRedOnly[t] = occlusionUses[t] > 0 && otherUses[t] == 0;
+		}
 	}
 
 	std::vector<SubAssetEntry> GltfDocument::BuildSubAssetTable(const GltfSubAssetOptions& options) const

@@ -118,7 +118,7 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		Result<ScopedBuffer> bytes = FileSystem::ReadBinary(context.SourcePath);
+		Result<ScopedBuffer> bytes = context.ReadFile(context.SourcePath);
 		if (bytes.IsError())
 			return Error(bytes.GetError());
 		std::vector<std::string> warnings;

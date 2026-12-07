@@ -2,6 +2,7 @@
 #include "SceneSerializer.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Reflection/Reflection.h"
 
 #include <nlohmann/json.hpp>
@@ -380,7 +381,7 @@ namespace Melaphyre {
 
 	Result<Ref<Scene>> SceneSerializer::LoadFromFile(const std::filesystem::path& path, const SceneLoadOptions& options)
 	{
-		Result<std::string> text = FileSystem::ReadText(path);
+		Result<std::string> text = VirtualFileSystem::ReadText(path);
 		if (text.IsError())
 			return Error(text.GetError());
 		bool counted = false;
@@ -411,7 +412,7 @@ namespace Melaphyre {
 
 	Result<Ref<Prefab>> SceneSerializer::LoadPrefabFromFile(const std::filesystem::path& path, const SceneLoadOptions& options)
 	{
-		Result<std::string> text = FileSystem::ReadText(path);
+		Result<std::string> text = VirtualFileSystem::ReadText(path);
 		if (text.IsError())
 			return Error(text.GetError());
 		bool counted = false;

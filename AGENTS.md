@@ -672,6 +672,36 @@ changes.
 - **The UI harness display is 900 pixels high**: Inspector rows of a long component lie below it and ignore
   clicks. Scroll the panel first (move the mouse over it, `ImGui::GetIO().AddMouseWheelEvent`, a frame) and
   read the row's rectangle again (`ParticleInspectorTests.cpp`).
+- **A cache must hash the bytes its producer read, not the file afterwards**: hashing an import's
+  dependencies after the import lets a file rewritten during the import pair new hashes with old
+  content, and the stale artifact then hits forever. Importers read through `ImportContext::ReadFile`,
+  which hashes exactly the bytes it returns; results whose source hash differs from the key's are not
+  stored.
+- **The import cache cannot see code changes**: an artifact keyed on stale code hits forever. Bump the
+  importer's `GetVersion()` when one importer's output changes, `ImportArtifactFormat::ImportCodeVersion`
+  when shared import code changes what it produces (`ImageDecoding`, `TextureCompression`, mesh
+  processing, `GltfDocument`), `ImportArtifactFormat::FormatVersion` when an encoding changes, and
+  `ImportLibraries` (`ImportPipeline.cpp`) with every vendored stb, cgltf, ufbx, bc7enc_rdo or MikkTSpace
+  update.
+- **An FBX cluster's `Transform` is geometry-to-bone, not the mesh's world matrix**: a hand-written FBX
+  whose clusters stored the mesh matrix put every joint's bind at the origin. ufbx reads `Transform` as
+  `geometry_to_bone` and derives `bind_to_world` from `TransformLink`; the importer builds glTF-style inverse
+  bind matrices from `bind_to_world` and puts skinned vertices in bind space.
+- **"Where a character faces" is not in an FBX file**: its declared front axis is often opposite to the
+  model (Blender exports for Unity face -Z after a correct conversion). Compare against a known rig (the
+  UAL glTF) rather than trusting the axes; `FlipFacing` is the per-file fix.
+- **Exported games read assets from `Game/Assets.mpak`, not from loose files**: game-data readers must go
+  through `VirtualFileSystem` (or `ImportContext::ReadFile` in importers); a `FileSystem::ReadText` of an
+  asset path works in the editor and fails only in exports. Tests of export output open the archive.
+- **Two-channel (BC5) normal maps sample B as 0**: a shader that decodes `xyz * 2 - 1` gets Z = -1 and
+  lights the surface from behind. `UnpackNormalMap` (`Include/Surface.hlsli`) rebuilds Z from X and Y; every
+  pass and surface shader that reads a normal map must use it.
+- **MSVC cannot optimize a target compiled with `/RTC1`** (D8016): an optimized vendored target in Debug
+  (bc7enc_rdo) lives in its own directory whose `CMAKE_CXX_FLAGS_DEBUG` drop `/RTC1`, `/Od` and `/Ob0`.
+- **"Deterministic" is not "in request order" with random keys**: background import requests kept in a
+  `std::map` keyed by asset handle were submitted in handle order, so a test that opened its first file's
+  gate first waited forever behind the second. Keep requests in an insertion-ordered vector when the order
+  people expect is the order of their calls.
 - **A window's screen coordinates are not its back buffer's pixels on HiDPI displays**: `Input.mousePosition`
   and `Screen.width` are in screen coordinates. Anything laid out for the pointer (canvases) is laid out at
   that size and stretched over the viewport (`SceneRendererOptions::UIScreenSize`), never laid out at the

@@ -42,6 +42,7 @@ namespace Melaphyre {
 			float LightIntensityScale = 1.0f;
 			uint32_t TextureMaxSize = 8192;
 			uint32_t TextureAnisotropy = 8;
+			TextureCompressionQuality TextureCompression = TextureCompressionQuality::None;
 			bool ImportSkins = true;
 			bool ImportAnimations = true;
 			std::string RootMotionNode; // empty: the root joint of the animated skin
@@ -57,6 +58,7 @@ namespace Melaphyre {
 				result.LightIntensityScale = static_cast<float>(settings.GetFloat("LightIntensityScale", 1.0));
 				result.TextureMaxSize = static_cast<uint32_t>(std::clamp<int64_t>(settings.GetInt("TextureMaxSize", 8192), 32, 16384));
 				result.TextureAnisotropy = static_cast<uint32_t>(std::clamp<int64_t>(settings.GetInt("TextureAnisotropy", 8), 1, 16));
+				result.TextureCompression = TextureCompressionQualityFromString(settings.GetString("TextureCompression", "None"));
 				result.ImportSkins = settings.GetBool("ImportSkins", true);
 				result.ImportAnimations = settings.GetBool("ImportAnimations", true);
 				result.RootMotionNode = settings.GetString("RootMotionNode", "");
@@ -774,7 +776,10 @@ namespace Melaphyre {
 				return Error("'Texture{}{}' is not a texture key", index, variant);
 
 			const cgltf_texture& texture = data.textures[index];
-			Result<std::vector<uint8_t>> bytes = document.ReadImage(texture, context.Dependencies);
+			std::vector<ImportFileRecord> files;
+			Result<std::vector<uint8_t>> bytes = document.ReadImage(texture, files);
+			for (const ImportFileRecord& file : files)
+				context.RecordFile(file);
 			if (bytes.IsError())
 				return Error("texture {}: {}", index, bytes.GetError());
 			Result<DecodedImage> image = ImageDecoding::Decode(*bytes);
@@ -782,13 +787,18 @@ namespace Melaphyre {
 				return Error("texture {}: {}", index, image.GetError());
 
 			TextureImportOptions options;
-			options.Usage = srgb ? TextureUsage::Color : TextureUsage::Linear;
+			options.Usage = srgb ? TextureUsage::Color : (document.IsNormalMap(index) ? TextureUsage::Normal : TextureUsage::Linear);
+			options.RedChannelOnly = !srgb && document.IsRedChannelOnly(index);
 			options.Filter = MapFilter(texture.sampler, options.GenerateMipmaps);
 			options.WrapU = texture.sampler ? MapWrap(texture.sampler->wrap_s) : TextureWrap::Repeat;
 			options.WrapV = texture.sampler ? MapWrap(texture.sampler->wrap_t) : TextureWrap::Repeat;
 			options.Anisotropy = settings.TextureAnisotropy;
 			options.MaxSize = settings.TextureMaxSize;
-			return std::static_pointer_cast<Asset>(ImageDecoding::CreateTexture(*image, options));
+			options.Compression = settings.TextureCompression;
+			Result<Ref<Texture2D>> created = ImageDecoding::CreateTexture(*image, options, context.Cancelled);
+			if (created.IsError())
+				return Error("texture {}: {}", index, created.GetError());
+			return std::static_pointer_cast<Asset>(*created);
 		}
 
 		// --- Model ----------------------------------------------------------------------------------
@@ -1311,14 +1321,20 @@ namespace Melaphyre {
 			Ref<GltfDocument> document = context.Cache ? context.Cache->Find<GltfDocument>(key) : nullptr;
 			if (!document)
 			{
-				Result<Ref<GltfDocument>> loaded = GltfDocument::Load(context.SourcePath, context.ProjectDirectory);
+				std::vector<ImportFileRecord> files;
+				Result<Ref<GltfDocument>> loaded = GltfDocument::Load(context.SourcePath, context.ProjectDirectory, &files);
 				if (loaded.IsError())
+				{
+					for (const ImportFileRecord& file : files)
+						context.RecordFile(file);
 					return Error(loaded.GetError());
+				}
 				document = *loaded;
 				if (context.Cache)
 					context.Cache->Store(key, document);
 			}
-			context.Dependencies.insert(context.Dependencies.end(), document->GetDependencies().begin(), document->GetDependencies().end());
+			for (const ImportFileRecord& file : document->GetFiles())
+				context.RecordFile(file);
 			return document;
 		}
 
@@ -1352,6 +1368,7 @@ namespace Melaphyre {
 			maxSize.PowerOfTwo = true;
 			schema.push_back(std::move(maxSize));
 			schema.push_back(ImportSettingInfo::MakeInt("TextureAnisotropy", 8, 1, 16, "Anisotropic filtering of the textures"));
+			schema.push_back(ImportSettingInfo::MakeChoice("TextureCompression", "None", { "None", "Fast", "Normal", "High" }, "Block compression of the textures (BC7 colour and data, BC5 normal maps)"));
 			schema.push_back(ImportSettingInfo::MakeAssetMap("MaterialRemaps", "Material<i> -> material asset used instead (after Extract Material)"));
 			schema.push_back(ImportSettingInfo::MakeBool("ImportSkins", true, "Import skins: skeletons and skinned meshes (otherwise skinned meshes import as static meshes)"));
 			schema.push_back(ImportSettingInfo::MakeBool("ImportAnimations", true, "Import animation clips"));

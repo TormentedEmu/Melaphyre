@@ -11,6 +11,7 @@ namespace Melaphyre {
 			case AssetState::Loaded: return "Loaded";
 			case AssetState::Missing: return "Missing";
 			case AssetState::Failed: return "Failed";
+			case AssetState::Importing: return "Importing";
 		}
 		return "Unknown";
 	}

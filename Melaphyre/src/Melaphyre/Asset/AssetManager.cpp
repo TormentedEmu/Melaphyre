@@ -3,6 +3,7 @@
 
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/Cache/ImportPipeline.h"
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 
@@ -38,7 +39,11 @@ namespace Melaphyre {
 			m_ResourcesDirectory = *resources;
 	}
 
-	AssetManagerBase::~AssetManagerBase() = default;
+	AssetManagerBase::~AssetManagerBase()
+	{
+		// Workers are cancelled and joined before anything they were given goes away.
+		m_ImportQueue.reset();
+	}
 
 	Ref<Asset> AssetManagerBase::GetAsset(AssetHandle handle)
 	{
@@ -51,7 +56,12 @@ namespace Melaphyre {
 		}
 
 		if (const auto it = m_Loaded.find(handle); it != m_Loaded.end())
-			return it->second.State == AssetState::Loaded ? it->second.Object : nullptr;
+		{
+			if (it->second.State != AssetState::Importing)
+				return it->second.State == AssetState::Loaded ? it->second.Object : nullptr;
+			// Wanted now: imported here; the background job's result for it will be ignored.
+			DropImportRequest(handle);
+		}
 
 		if (IsBuiltinAssetHandle(handle))
 		{
@@ -333,7 +343,15 @@ namespace Melaphyre {
 
 	void AssetManagerBase::Update()
 	{
+		ApplyCompletedImports();
+		SubmitImportRequests();
+		ClearImportCache();
+	}
+
+	void AssetManagerBase::ClearImportCache()
+	{
 		m_ImportCache.Clear();
+		m_FileHashes.Clear();
 	}
 
 	Result<Ref<Asset>> AssetManagerBase::ImportAssetObject(AssetHandle handle)
@@ -355,7 +373,11 @@ namespace Melaphyre {
 			return Error("'{}': no importer is registered for {} assets", label, AssetTypeToString(record.Type));
 
 		ImportContext context = MakeImportContext(record, *importer, key);
-		Result<Ref<Asset>> result = importer->RunImport(context);
+		Result<Ref<Asset>> result = Error("not imported");
+		if (Ref<Asset> cooked = LoadCookedAsset(handle, *importer, context, expectedType))
+			result = cooked;
+		else
+			result = ImportPipeline::Run(*importer, context, expectedType, m_ArtifactCache.get(), m_FileHashes);
 		LogImportMessages(context);
 		OnImported(record, context);
 
@@ -423,6 +445,11 @@ namespace Melaphyre {
 	{
 	}
 
+	Ref<Asset> AssetManagerBase::LoadCookedAsset(AssetHandle, const AssetImporter&, ImportContext&, AssetType)
+	{
+		return nullptr;
+	}
+
 	Result<AssetHandle> AssetManagerBase::ResolveUnregisteredPath(std::string_view path) const
 	{
 		return Error("no asset at '{}'", path);
@@ -458,11 +485,13 @@ namespace Melaphyre {
 
 	void AssetManagerBase::UnloadAsset(AssetHandle handle)
 	{
+		DropImportRequest(handle);
 		m_Loaded.erase(handle);
 	}
 
 	void AssetManagerBase::ForgetAsset(AssetHandle handle)
 	{
+		DropImportRequest(handle);
 		m_Loaded.erase(handle);
 		m_ReportedTypeMismatches.erase(handle);
 		Notify(AssetEvent::Removed, handle);
@@ -480,6 +509,325 @@ namespace Melaphyre {
 	bool AssetManagerBase::IsHandleInUse(AssetHandle handle) const
 	{
 		return IsBuiltinAssetHandle(handle) || m_MemoryAssets.contains(handle) || m_Registry.Contains(handle);
+	}
+
+	// --- Background imports (Docs/Design/AssetPipeline.md §3) --------------------------------------------
+
+	Ref<Asset> AssetManagerBase::RequestAsset(AssetHandle handle)
+	{
+		if (const auto it = m_Loaded.find(handle); it != m_Loaded.end())
+		{
+			if (it->second.State == AssetState::Loaded)
+				return it->second.Object;
+			if (it->second.State == AssetState::Importing && m_SynchronousImports == 0)
+				return nullptr;
+		}
+		else if (!IsMemoryAssetHandle(handle) && !IsBuiltinAssetHandle(handle))
+		{
+			const AssetRecord* record = m_Registry.FindOwner(handle);
+			if (record && CanImportInBackground(*record))
+			{
+				m_Loaded[handle] = { nullptr, AssetState::Importing };
+				QueueImport(handle);
+				return nullptr;
+			}
+		}
+		return GetAsset(handle);
+	}
+
+	void AssetManagerBase::SetImportThreads(uint32_t count)
+	{
+		if (count == GetImportThreads())
+			return;
+		// A re-import of a loaded asset is asked for again on the new workers, or runs here without any,
+		// so its new version is not lost.
+		std::vector<AssetHandle> reimports;
+		for (const auto& [handle, sequence] : m_ImportingHandles)
+		{
+			if (GetAssetState(handle) == AssetState::Loaded)
+				reimports.push_back(handle);
+		}
+		StopImports();
+		if (count > 0)
+			m_ImportQueue = CreateScope<AssetImportQueue>(count);
+		std::sort(reimports.begin(), reimports.end(), [](AssetHandle left, AssetHandle right) { return static_cast<uint64_t>(left) < static_cast<uint64_t>(right); });
+		for (AssetHandle handle : reimports)
+		{
+			if (!m_Registry.FindOwner(handle))
+				continue;
+			if (m_ImportQueue)
+			{
+				QueueImport(handle);
+				continue;
+			}
+			Result<Ref<Asset>> asset = ImportAssetObject(handle);
+			if (asset.IsError())
+				MP_CORE_ERROR("Re-import failed, the previous version stays loaded: {}", asset.GetError());
+			else
+				ReplaceLoadedAsset(handle, *asset);
+		}
+	}
+
+	void AssetManagerBase::StopImports()
+	{
+		m_ImportQueue.reset();
+		m_PendingImports.clear();
+		m_ImportRequests.clear();
+		for (const auto& [handle, sequence] : m_ImportingHandles)
+		{
+			if (const auto loaded = m_Loaded.find(handle); loaded != m_Loaded.end() && loaded->second.State == AssetState::Importing)
+				m_Loaded.erase(loaded);
+		}
+		m_ImportingHandles.clear();
+	}
+
+	uint32_t AssetManagerBase::GetImportThreads() const
+	{
+		return m_ImportQueue ? m_ImportQueue->GetThreadCount() : 0;
+	}
+
+	bool AssetManagerBase::HasPendingImports() const
+	{
+		return !m_ImportingHandles.empty() || (m_ImportQueue && !m_ImportQueue->IsIdle());
+	}
+
+	AssetImportStatus AssetManagerBase::GetImportStatus() const
+	{
+		AssetImportStatus status;
+		status.Threads = GetImportThreads();
+		status.Completed = m_ImportsCompleted;
+		status.Failed = m_ImportsFailed;
+		if (m_ImportQueue)
+		{
+			ImportQueueStatus queue = m_ImportQueue->GetStatus();
+			status.Queued = queue.Queued;
+			status.Running = queue.Running;
+			status.Finished = queue.Finished;
+			status.Files = std::move(queue.Files);
+		}
+		status.Requested = static_cast<uint32_t>(m_ImportRequests.size());
+		for (const auto& [record, handles] : m_ImportRequests)
+		{
+			if (const AssetRecord* found = m_Registry.FindRecord(record))
+				status.Files.push_back(found->Path);
+		}
+		return status;
+	}
+
+	bool AssetManagerBase::WaitForImports(std::chrono::milliseconds timeout)
+	{
+		MP_PROFILE_FUNCTION();
+
+		const auto deadline = std::chrono::steady_clock::now() + timeout;
+		SubmitImportRequests();
+		ApplyCompletedImports();
+		while (HasPendingImports())
+		{
+			const auto now = std::chrono::steady_clock::now();
+			if (now >= deadline || !m_ImportQueue)
+				return false;
+			// Bounded waits: a job may finish between the check above and the wait.
+			m_ImportQueue->WaitForCompletion(std::min(deadline, now + std::chrono::milliseconds(100)));
+			SubmitImportRequests();
+			ApplyCompletedImports();
+		}
+		return true;
+	}
+
+	AssetManagerBase::ScopedSynchronousImports::ScopedSynchronousImports(AssetManagerBase& manager)
+		: m_Manager(manager)
+	{
+		// Re-imports in flight finish first, so what is drawn is the current version of every asset.
+		m_Manager.WaitForImports(std::chrono::minutes(5));
+		m_Manager.m_SynchronousImports++;
+	}
+
+	AssetManagerBase::ScopedSynchronousImports::~ScopedSynchronousImports()
+	{
+		m_Manager.m_SynchronousImports--;
+	}
+
+	bool AssetManagerBase::CanImportInBackground(const AssetRecord& record) const
+	{
+		if (!m_ImportQueue || m_SynchronousImports > 0)
+			return false;
+		const AssetImporter* importer = AssetImporterRegistry::FindForFile(record.Path, record.Type);
+		return importer && importer->SupportsBackgroundImport();
+	}
+
+	void AssetManagerBase::QueueImport(AssetHandle handle)
+	{
+		const AssetRecord* record = m_Registry.FindOwner(handle);
+		if (!record)
+			return;
+		auto request = std::find_if(m_ImportRequests.begin(), m_ImportRequests.end(), [&](const auto& entry) { return entry.first == record->Handle; });
+		if (request == m_ImportRequests.end())
+			request = m_ImportRequests.insert(m_ImportRequests.end(), { record->Handle, {} });
+		std::vector<AssetHandle>& handles = request->second;
+		if (std::find(handles.begin(), handles.end(), handle) == handles.end())
+			handles.push_back(handle);
+		// 0: requested; a job already running for it is superseded (its result is ignored).
+		m_ImportingHandles[handle] = 0;
+	}
+
+	void AssetManagerBase::CancelImports(AssetHandle recordHandle, bool requeue)
+	{
+		std::vector<AssetHandle> handles;
+		if (const auto requested = std::find_if(m_ImportRequests.begin(), m_ImportRequests.end(), [&](const auto& entry) { return entry.first == recordHandle; }); requested != m_ImportRequests.end())
+		{
+			handles = std::move(requested->second);
+			m_ImportRequests.erase(requested);
+		}
+		for (auto it = m_PendingImports.begin(); it != m_PendingImports.end(); ++it)
+		{
+			if (it->second.Record != recordHandle)
+				continue;
+			it->second.Cancelled->store(true);
+			for (AssetHandle handle : it->second.Handles)
+			{
+				const auto importing = m_ImportingHandles.find(handle);
+				if (importing != m_ImportingHandles.end() && importing->second == it->first && std::find(handles.begin(), handles.end(), handle) == handles.end())
+					handles.push_back(handle);
+			}
+		}
+		for (AssetHandle handle : handles)
+		{
+			if (requeue && m_Registry.FindOwner(handle))
+			{
+				QueueImport(handle);
+				continue;
+			}
+			m_ImportingHandles.erase(handle);
+			if (const auto loaded = m_Loaded.find(handle); loaded != m_Loaded.end() && loaded->second.State == AssetState::Importing)
+				m_Loaded.erase(loaded);
+		}
+	}
+
+	void AssetManagerBase::SubmitImportRequests()
+	{
+		if (!m_ImportQueue || m_ImportRequests.empty())
+			return;
+		std::vector<std::pair<AssetHandle, std::vector<AssetHandle>>> requests = std::exchange(m_ImportRequests, {});
+		for (auto& [recordHandle, handles] : requests)
+		{
+			const AssetRecord* record = m_Registry.FindRecord(recordHandle);
+			const AssetImporter* importer = record ? AssetImporterRegistry::FindForFile(record->Path, record->Type) : nullptr;
+			Scope<ImportJob> job = CreateScope<ImportJob>();
+			std::vector<AssetHandle> submitted;
+			if (record && importer)
+			{
+				job->Record = *record;
+				job->Importer = importer;
+				job->Cache = m_ArtifactCache;
+				for (AssetHandle handle : handles)
+				{
+					const SubAssetEntry* entry = handle == record->Handle ? nullptr : record->FindSubAsset(handle);
+					if (handle != record->Handle && !entry)
+						continue;
+					ImportJob::Item& item = job->Items.emplace_back();
+					item.Handle = handle;
+					item.ExpectedType = entry ? entry->Type : record->Type;
+					item.Context = MakeImportContext(*record, *importer, entry ? std::string_view(entry->Key) : std::string_view());
+					// Nothing of the main thread goes along (§3.1).
+					item.Context.Resolver = nullptr;
+					item.Context.Handles = nullptr;
+					item.Context.IsHandleUsed = nullptr;
+					item.Context.Cache = nullptr;
+					submitted.push_back(handle);
+				}
+			}
+			for (AssetHandle handle : handles)
+			{
+				if (std::find(submitted.begin(), submitted.end(), handle) != submitted.end())
+					continue;
+				// Gone since it was asked for: back to unknown.
+				m_ImportingHandles.erase(handle);
+				if (const auto loaded = m_Loaded.find(handle); loaded != m_Loaded.end() && loaded->second.State == AssetState::Importing)
+					m_Loaded.erase(loaded);
+			}
+			if (submitted.empty())
+				continue;
+			PendingImport pending;
+			pending.Record = recordHandle;
+			pending.Handles = submitted;
+			pending.Cancelled = job->Cancelled;
+			const uint64_t sequence = m_ImportQueue->Submit(std::move(job));
+			for (AssetHandle handle : submitted)
+				m_ImportingHandles[handle] = sequence;
+			m_PendingImports[sequence] = std::move(pending);
+		}
+	}
+
+	void AssetManagerBase::ApplyCompletedImports()
+	{
+		if (!m_ImportQueue)
+			return;
+		for (Scope<ImportJob>& job : m_ImportQueue->TakeCompleted())
+		{
+			m_PendingImports.erase(job->Sequence);
+			for (ImportJob::Item& item : job->Items)
+				ApplyImport(*job, item);
+		}
+	}
+
+	void AssetManagerBase::ApplyImport(ImportJob& job, ImportJob::Item& item)
+	{
+		// Superseded (asked for again, imported on the main thread meanwhile) or cancelled.
+		const auto importing = m_ImportingHandles.find(item.Handle);
+		if (importing == m_ImportingHandles.end() || importing->second != job.Sequence || job.Cancelled->load())
+			return;
+		m_ImportingHandles.erase(importing);
+		if (!m_Registry.FindOwner(item.Handle))
+			return;
+
+		const std::string label = item.Context.SubAssetKey.empty() ? job.Record.Path : fmt::format("{}#{}", job.Record.Path, item.Context.SubAssetKey);
+		LogImportMessages(item.Context);
+		OnImported(job.Record, item.Context);
+		const bool reimport = GetAssetState(item.Handle) == AssetState::Loaded;
+
+		Result<Ref<Asset>>& object = item.Object;
+		if (object.IsOk() && (!*object || (*object)->GetAssetType() != item.ExpectedType))
+			object = Error("the {} importer produced a {}, expected a {}", job.Importer->GetName(), *object ? AssetTypeToString((*object)->GetAssetType()) : "null asset", AssetTypeToString(item.ExpectedType));
+		if (object.IsError())
+		{
+			m_ImportsFailed++;
+			if (reimport)
+				MP_CORE_ERROR("Re-import failed, the previous version stays loaded: '{}': {}", label, object.GetError());
+			else
+			{
+				MP_CORE_ERROR("Failed to import '{}': {}", label, object.GetError());
+				SetAssetState(item.Handle, AssetState::Failed);
+			}
+			return;
+		}
+
+		m_ImportsCompleted++;
+		if (reimport)
+		{
+			ReplaceLoadedAsset(item.Handle, *object);
+			return;
+		}
+		(*object)->SetHandle(item.Handle);
+		m_Loaded[item.Handle] = { *object, AssetState::Loaded };
+		m_Versions[item.Handle]++;
+		m_Generation++;
+	}
+
+	void AssetManagerBase::DropImportRequest(AssetHandle handle)
+	{
+		if (m_ImportingHandles.erase(handle) == 0)
+			return;
+		for (auto it = m_ImportRequests.begin(); it != m_ImportRequests.end(); ++it)
+		{
+			if (std::erase(it->second, handle) > 0)
+			{
+				if (it->second.empty())
+					m_ImportRequests.erase(it);
+				break;
+			}
+		}
+		if (const auto loaded = m_Loaded.find(handle); loaded != m_Loaded.end() && loaded->second.State == AssetState::Importing)
+			m_Loaded.erase(loaded);
 	}
 
 	void AssetManager::SetActive(Ref<AssetManagerBase> manager)

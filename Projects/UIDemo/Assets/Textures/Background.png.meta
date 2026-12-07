@@ -14,6 +14,7 @@ Settings:
   WrapV: Repeat
   MaxSize: 8192
   ReadWrite: false
+  Compression: None
   SpriteMode: Single
   PixelsPerUnit: 100
   SpritePivotX: 0.5

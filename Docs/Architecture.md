@@ -427,6 +427,42 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   everything stb_truetype reads first), Lua
   scripts, scenes (`SceneAsset`, a reference loaded on demand), prefabs, and a `PluginAssembly`
   placeholder (registered by code as a memory asset until the plugin system owns it).
+- **Import cache** (`Asset/Cache`, [`Design/AssetPipeline.md`](Design/AssetPipeline.md) §2): importers
+  that opt in (`UsesImportCache`: textures, glTF, FBX, fonts, environment maps) keep their results in
+  `Library/ImportCache/<xx>/<key>.mpa`. The key is the XXH3-64 of a text naming the artifact format
+  version, the shared import code's version and the vendored libraries' versions, platform, importer
+  and version, handle, type, sub-asset key, normalized settings, the
+  sub-asset table and the source's size and hash; the artifact stores that text (exact match), the
+  files the import read with their hashes and the files it looked for and missed
+  (`ImportContext::ReadFile`/`RecordMissing` record them), its messages
+  (replayed on a hit) and the object (`AssetCodecs`). Artifacts are length-, checksum- and
+  structure-checked, deleted when damaged, trimmed least-recently-used above
+  `ImportCacheMaxBytes` (4 GiB); `asset.cache`/`asset.clearCache`.
+- **Texture compression** (`Asset/Texture/TextureCompression`, vendored bc7enc_rdo, `Design/AssetPipeline.md`
+  §4): the `Compression` texture setting (`None` by default, `Fast`, `Normal`, `High`; glTF
+  `TextureCompression`) stores BC7 (sRGB colour, linear data), BC5 (normal maps) or BC4 (model occlusion maps)
+  blocks with a CPU-made mip chain (`TextureSpecification::MipLevels`); `ReadWrite` textures stay
+  uncompressed. The renderer uploads the blocks, or decodes them to RGBA8 when the GPU has no BC
+  support; `ForwardPBR.hlsl` rebuilds normal-map Z from X and Y.
+- **FBX** (`Asset/Importers/FbxImporter`, vendored ufbx, `Design/AssetPipeline.md` §6): `.fbx` files are
+  Model assets with `Mesh<i>`, `Material<i>`, `Texture<i>`, `Skeleton<i>` and `Animation<i>` sub-assets
+  like glTF: converted to right-handed, +Y up, metres (`FlipFacing` turns them about +Y), skinned meshes in
+  bind space with glTF-style inverse bind matrices, every take baked to linear keys the Animator plays.
+- **Archives and the virtual file system** (`Core/PackageArchive`, `Core/VirtualFileSystem`,
+  `Design/AssetPipeline.md` §5): exported games carry `Game/Assets.mpak`; every reader of game data
+  (importers through `ImportContext::ReadFile`, the registry, scenes, materials, controllers, scripts,
+  audio including streams) goes through `VirtualFileSystem`, which serves mounted archives and falls back
+  to disk. The runtime manager loads `Cooked/<handle>.mpa` artifacts before importing sources
+  (`LoadCookedAsset`). Archives are untrusted input: ranges, sizes, paths and checksums are checked.
+- **Background imports** (`AssetImportQueue`, `Design/AssetPipeline.md` §3): with import threads (the
+  windowed editor: `EngineSpecification::AssetImportThreads`), `RequestAsset` queues importers that
+  `SupportsBackgroundImport()` (textures, glTF, FBX, fonts, environment maps) on workers (one
+  self-contained job per file and frame, a bounded queue
+  and a main-thread backlog) and returns `nullptr` (state `Importing`) until `Update()` swaps the result
+  in; finished jobs are applied in submission order, re-imports keep the old object until then, a file
+  that changes again cancels its job, and closing the project cancels and joins. `GetAsset` stays
+  synchronous; `ScopedSynchronousImports` makes exact renders (`view.screenshot`) wait.
+  `asset.importStatus`, `asset.waitForImports`; the status bar shows the progress.
 - `ModelInstantiator::Instantiate(scene, model, parent)` creates a root entity named after the
   model and one entity per node (transforms as in the file, `MeshRenderer` with the mesh and
   material sub-assets, `MaterialRemaps` applied, imported cameras never primary; skinned meshes get a
@@ -1020,8 +1056,9 @@ the tests share it; the UI only runs in the windowed editor.
 
 ### 4.16 Runtime and export (`Melaphyre-Runtime`, `Melaphyre-Editor/src/Export`)
 
-- `Melaphyre-Runtime` loads `<exe dir>/Game/` (the single `.mproj`, `AssetRegistry.yaml` →
-  `RuntimeAssetManager`, assets, prebuilt plugins in `Game/Library/Plugins`), or with
+- `Melaphyre-Runtime` loads `<exe dir>/Game/` (the single `.mproj`, `Assets.mpak` mounted in the
+  `VirtualFileSystem` with `AssetRegistry.yaml` → `RuntimeAssetManager`, cooked artifacts and asset files,
+  prebuilt plugins in `Game/Library/Plugins`), or with
   `--project <.mproj or folder>` a source project (editor asset mode, plugins built from source:
   development runs and the FeatureTest). It opens the window from `PlayerSettings` (title, size,
   fullscreen, resizable, VSync), loads `StartScene` (`--scene <path>` overrides it), starts it and
@@ -1084,9 +1121,11 @@ the tests share it; the UI only runs in the windowed editor.
   missing, empty or a previous export), prepare (write the `.melaphyre-export` marker first; `Clean`
   empties only marked folders), copy the runtime of the chosen configuration's build
   (`FindRuntimeDirectory`: `bin/<Configuration>/`) renamed to the game name (a safe file name) plus
-  its shared libraries, `Resources/` without `Resources/Editor`, the project file and every file of
-  the asset folder except `.meta` files into `Game/`, write `Game/AssetRegistry.yaml` atomically
-  (from the editor's open `EditorAssetManager`, else a scan of its own), build every C# plugin
+  its shared libraries, `Resources/` without `Resources/Editor`, the project file into `Game/`, write
+  `Game/Assets.mpak` (`Design/AssetPipeline.md` §5: the registry from the editor's open
+  `EditorAssetManager`, else a scan of its own; `Cooked/<handle>.mpa` artifacts through
+  `EditorAssetManager::CookAsset`; every file of the asset folder except `.meta` files and the sources
+  of fully cooked files; zstd per entry, checksums, a table of contents), build every C# plugin
   (Release, intermediates in a temporary folder) into `Game/Library/Plugins/<Name>/` and copy
   `DotNet/` (ScriptCore, runtime config, deps) when there are plugins, then verify by running the
   game headless for `VerifyFrames` frames. Validation first refuses (BuildFailed, nothing written) a
@@ -1306,7 +1345,8 @@ surface shaders are compiled by the Renderer module's importer, which `Engine::I
   declarations and the user's code under `#line`), against engine sources embedded in the binary
   (`mp_add_shader_sources`). The result is cached in `Library/ShaderCache/<handle>.mpshader` under a key of
   the engine sources, the code and the jobs; `ImportContext::AllowCompilation` is false in exported games,
-  which only read the cache that `build.export` copies.
+  which only read the cache that `build.export` packs into `Assets.mpak` (source and cache are read through
+  `VirtualFileSystem`). Surface shaders stay out of the import cache and off the import workers.
 - Renderer: one material binding layout (space 2: constants, five PBR maps, the surface parameters at b1,
   four surface textures at t5-t8); `GpuMaterial` selects the material's programs or the engine's
   permutations (`ForwardPBR` with `MP_SHADING_MODEL`); masked draws evaluate the surface in the prepass and

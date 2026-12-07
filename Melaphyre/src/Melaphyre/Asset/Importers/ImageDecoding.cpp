@@ -140,6 +140,7 @@ namespace Melaphyre {
 		options.WrapV = wrap(settings.GetString("WrapV", "Repeat"));
 		options.MaxSize = static_cast<uint32_t>(std::clamp<int64_t>(settings.GetInt("MaxSize", 8192), 32, 16384));
 		options.ReadWrite = settings.GetBool("ReadWrite", false);
+		options.Compression = TextureCompressionQualityFromString(settings.GetString("Compression", "None"));
 		return options;
 	}
 
@@ -158,6 +159,8 @@ namespace Melaphyre {
 			maxSize.PowerOfTwo = true;
 			schema.push_back(std::move(maxSize));
 			schema.push_back(ImportSettingInfo::MakeBool("ReadWrite", false, "Keep the pixels in memory after the GPU upload"));
+			schema.push_back(ImportSettingInfo::MakeChoice("Compression", "None", { "None", "Fast", "Normal", "High" },
+				"Block compression at import: BC7 for colour and data, BC5 for normal maps, BC4 for one channel (smaller, faster to sample, slightly lossy). Fast/Normal/High trade import time for quality. ReadWrite textures stay uncompressed"));
 			return schema;
 		}();
 		return s_Schema;
@@ -226,8 +229,10 @@ namespace Melaphyre {
 		return image;
 	}
 
-	Ref<Texture2D> ImageDecoding::CreateTexture(const DecodedImage& image, const TextureImportOptions& options)
+	Result<Ref<Texture2D>> ImageDecoding::CreateTexture(const DecodedImage& image, const TextureImportOptions& options, const std::atomic<bool>* cancelled)
 	{
+		MP_PROFILE_FUNCTION();
+
 		const size_t valueCount = static_cast<size_t>(image.Width) * image.Height * 4;
 		const bool color = options.Usage == TextureUsage::Color;
 		const bool flipGreen = options.FlipGreen && options.Usage == TextureUsage::Normal;
@@ -273,13 +278,15 @@ namespace Melaphyre {
 		specification.ReadWrite = options.ReadWrite;
 
 		const size_t outputCount = static_cast<size_t>(width) * height * 4;
+		// The encoders take 8-bit pixels: 16-bit sources are reduced first.
+		const bool compress = options.Compression != TextureCompressionQuality::None && !options.ReadWrite;
 		ScopedBuffer pixels;
-		if (!image.Is16Bit)
+		if (!image.Is16Bit || compress)
 		{
 			specification.Format = color ? TextureFormat::RGBA8_SRGB : TextureFormat::RGBA8_UNORM;
 			pixels.Allocate(outputCount);
 			uint8_t* out = pixels.Data();
-			if (!resize)
+			if (!resize && !image.Is16Bit)
 			{
 				std::memcpy(out, image.Pixels8.data(), outputCount);
 				if (flipGreen)
@@ -313,6 +320,18 @@ namespace Melaphyre {
 			uint16_t* out = pixels.As<uint16_t>();
 			for (size_t i = 0; i < outputCount; i++)
 				out[i] = static_cast<uint16_t>(std::lround(std::clamp(valueAt(i), 0.0f, 1.0f) * 65535.0f));
+		}
+
+		if (compress)
+		{
+			const TextureFormat format = TextureCompression::ChooseFormat(options.Usage, options.RedChannelOnly);
+			const TextureMipChain chain = TextureCompression::BuildMipChain(pixels.GetSpan(), width, height, options.Usage, options.GenerateMipmaps);
+			Result<ScopedBuffer> blocks = TextureCompression::Compress(chain, format, options.Compression, cancelled);
+			if (blocks.IsError())
+				return Error(blocks.GetError());
+			specification.Format = format;
+			specification.MipLevels = static_cast<uint32_t>(chain.Levels.size());
+			pixels = std::move(*blocks);
 		}
 
 		Ref<Texture2D> texture = CreateRef<Texture2D>(specification, std::move(pixels));

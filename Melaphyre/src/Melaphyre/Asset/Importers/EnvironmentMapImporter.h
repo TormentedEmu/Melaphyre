@@ -18,6 +18,8 @@ namespace Melaphyre {
 		AssetType GetAssetType() const override { return AssetType::EnvironmentMap; }
 		std::vector<std::string> GetExtensions() const override { return { ".hdr" }; }
 		const ImportSettingsSchema& GetSettingsSchema() const override;
+		bool UsesImportCache() const override { return true; }
+		bool SupportsBackgroundImport() const override { return true; }
 		Result<Ref<Asset>> Import(ImportContext& context) const override;
 
 		// The import itself, from bytes (built-in skies use it too).

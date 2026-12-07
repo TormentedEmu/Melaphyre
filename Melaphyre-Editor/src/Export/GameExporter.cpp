@@ -1,10 +1,12 @@
 #include "Export/GameExporter.h"
 
+#include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
 #include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Core/UUID.h"
@@ -21,6 +23,7 @@
 #include <array>
 #include <optional>
 #include <system_error>
+#include <unordered_set>
 
 namespace Melaphyre {
 
@@ -58,6 +61,14 @@ namespace Melaphyre {
 			const std::string name = FileSystem::ToUTF8(path.filename());
 			return name.ends_with(".so") || name.find(".so.") != std::string::npos;
 #endif
+		}
+
+		// Formats that are compressed already gain nothing from zstd.
+		bool IsWorthCompressing(std::string_view path)
+		{
+			static constexpr std::array<std::string_view, 8> Compressed = { ".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".flac", ".glb", ".zip" };
+			const std::string extension = AssetPath::GetExtension(path); // lower case
+			return std::find(Compressed.begin(), Compressed.end(), extension) == Compressed.end();
 		}
 
 		bool IsMetaFile(const std::filesystem::path& path)
@@ -182,15 +193,14 @@ namespace Melaphyre {
 					std::string_view Name;
 					Result<void> (ExportJob::*Function)();
 				};
-				constexpr std::array<Step, 9> steps = { {
+				constexpr std::array<Step, 8> steps = { {
 					{ "validate", &ExportJob::Validate },
 					{ "prepare", &ExportJob::PrepareOutput },
 					{ "runtime", &ExportJob::CopyRuntime },
 					{ "resources", &ExportJob::CopyResources },
 					{ "project", &ExportJob::CopyProject },
-					{ "assets", &ExportJob::CopyAssets },
-					{ "registry", &ExportJob::WriteRegistry },
 					{ "shaders", &ExportJob::CompileShaders },
+					{ "assets", &ExportJob::WriteArchive },
 					{ "plugins", &ExportJob::BuildPlugins },
 				} };
 				for (size_t i = 0; i < steps.size(); i++)
@@ -455,42 +465,113 @@ namespace Melaphyre {
 				return Copy(m_Project.GetProjectFile(), m_Game / m_Project.GetProjectFile().filename());
 			}
 
-			Result<void> CopyAssets()
+			// The open asset database, or one opened on the project for the export.
+			EditorAssetManager* GetAssets()
 			{
-				const std::filesystem::path assets = m_Project.GetAssetDirectory();
-				if (!FileSystem::IsDirectory(assets))
-					return Fail(ExportErrorKind::IoError, fmt::format("the project has no asset folder '{}'", assets), assets);
-				// The runtime reads AssetRegistry.yaml, never .meta files.
-				auto skipMeta = [](const std::filesystem::path& relative, bool isDirectory) {
-					return !isDirectory && IsMetaFile(relative);
-				};
-				return CopyTree(assets, m_Game / m_Project.GetSettings().AssetDirectory, skipMeta);
-			}
-
-			Result<void> WriteRegistry()
-			{
-				const std::filesystem::path file = m_Game / RuntimeAssetManager::RegistryFileName;
-				Result<void> written;
 				if (m_Options.Assets)
-				{
-					written = m_Options.Assets->WriteRegistry(file);
-					CollectShaders(m_Options.Assets->GetRegistry());
-				}
-				else
+					return m_Options.Assets;
+				if (!m_Assets)
 				{
 					EditorAssetManagerSpecification specification;
 					specification.ProjectDirectory = m_Project.GetProjectDirectory();
 					specification.AssetDirectory = m_Project.GetSettings().AssetDirectory;
 					specification.WatchFiles = false;
-					EditorAssetManager assets(specification);
-					const AssetScanResult scan = assets.Scan();
+					m_Assets = CreateScope<EditorAssetManager>(specification);
+					const AssetScanResult scan = m_Assets->Scan();
 					if (scan.Failed > 0)
 						MP_WARN("Export: {} file(s) of '{}' could not be registered and are not in the game's asset registry (see the log)", scan.Failed, m_Project.GetSettings().Name);
-					written = assets.WriteRegistry(file);
-					CollectShaders(assets.GetRegistry());
 				}
-				if (written.IsError())
-					return Fail(ExportErrorKind::IoError, fmt::format("cannot write the asset registry: {}", written.GetError()), file);
+				return m_Assets.get();
+			}
+
+			// Game/Assets.mpak (Docs/Design/AssetPipeline.md §5.1): the registry, the cooked artifact of every
+			// asset that has one, the compiled surface shaders, and every file under Assets/ except .meta files
+			// and the sources of files whose assets are all cooked.
+			Result<void> WriteArchive()
+			{
+				const std::filesystem::path assetDirectory = m_Project.GetAssetDirectory();
+				if (!FileSystem::IsDirectory(assetDirectory))
+					return Fail(ExportErrorKind::IoError, fmt::format("the project has no asset folder '{}'", assetDirectory), assetDirectory);
+				EditorAssetManager& assets = *GetAssets();
+				const std::filesystem::path file = m_Game / RuntimeAssetManager::ArchiveFileName;
+				PackageArchiveWriter writer;
+				if (Result<void> begun = writer.Begin(file); begun.IsError())
+					return Fail(ExportErrorKind::IoError, begun.GetError(), file);
+
+				const std::string registry = assets.GetRegistry().Serialize();
+				if (Result<void> added = writer.Add(RuntimeAssetManager::RegistryFileName, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(registry.data()), registry.size()), true); added.IsError())
+					return Fail(ExportErrorKind::IoError, added.GetError(), file);
+
+				// Cooked artifacts; a file is left out only when every one of its assets was cooked.
+				std::unordered_set<std::string> cookedFiles;
+				for (const AssetRecord* record : assets.GetRegistry().GetRecords())
+				{
+					const AssetImporter* importer = AssetImporterRegistry::FindForFile(record->Path, record->Type);
+					if (!importer || !importer->UsesImportCache())
+						continue;
+					std::vector<AssetHandle> handles = { record->Handle };
+					for (const SubAssetEntry& entry : record->SubAssets)
+						handles.push_back(entry.Handle);
+					bool complete = true;
+					for (AssetHandle handle : handles)
+					{
+						if (Result<void> cancelled = CheckCancelled(); cancelled.IsError())
+							return cancelled;
+						Result<std::vector<uint8_t>> artifact = assets.CookAsset(handle);
+						if (artifact.IsError())
+						{
+							complete = false;
+							MP_INFO("Export: {} (its source is shipped instead)", artifact.GetError());
+							continue;
+						}
+						const std::string entry = fmt::format("{}/{:016x}.mpa", RuntimeAssetManager::CookedFolderName, static_cast<uint64_t>(handle));
+						if (Result<void> added = writer.Add(entry, *artifact, true); added.IsError())
+							return Fail(ExportErrorKind::IoError, added.GetError(), file);
+						m_Report.CookedAssets++;
+					}
+					if (complete)
+						cookedFiles.insert(record->Path);
+				}
+
+				// Compiled surface shaders, where the game's importer looks for them: <game>/Library/ShaderCache.
+				for (const auto& [handle, path] : m_Shaders)
+				{
+					const std::filesystem::path cached = SurfaceShaderImporter::GetCachePath(m_Project.GetProjectDirectory(), handle);
+					Result<ScopedBuffer> bytes = FileSystem::ReadBinary(cached);
+					if (bytes.IsError())
+						return Fail(ExportErrorKind::IoError, bytes.GetError(), cached);
+					const std::string entry = AssetPath::ToGenericUTF8(SurfaceShaderImporter::GetCachePath(m_Game, handle).lexically_relative(m_Game));
+					if (Result<void> added = writer.Add(entry, bytes->GetSpan(), true); added.IsError())
+						return Fail(ExportErrorKind::IoError, added.GetError(), cached);
+				}
+
+				// The files of Assets/ (a game may read any of them by path), without .meta files.
+				const std::string prefix = AssetPath::ToGenericUTF8(m_Project.GetSettings().AssetDirectory) + "/";
+				std::error_code error;
+				std::filesystem::recursive_directory_iterator it(assetDirectory, error);
+				for (; !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error))
+				{
+					std::error_code typeError;
+					if (!it->is_regular_file(typeError) || IsMetaFile(it->path()))
+						continue;
+					const std::string path = prefix + AssetPath::ToGenericUTF8(it->path().lexically_relative(assetDirectory));
+					if (cookedFiles.contains(path))
+						continue;
+					if (Result<void> cancelled = CheckCancelled(); cancelled.IsError())
+						return cancelled;
+					Result<ScopedBuffer> bytes = FileSystem::ReadBinary(it->path());
+					if (bytes.IsError())
+						return Fail(ExportErrorKind::IoError, bytes.GetError(), it->path());
+					if (Result<void> added = writer.Add(path, bytes->GetSpan(), IsWorthCompressing(path)); added.IsError())
+						return Fail(ExportErrorKind::IoError, added.GetError(), it->path());
+					m_Report.ArchivedFiles++;
+				}
+				if (error)
+					return Fail(ExportErrorKind::IoError, fmt::format("cannot list '{}': {}", assetDirectory, error.message()), assetDirectory);
+				if (Result<void> finished = writer.Finish(); finished.IsError())
+					return Fail(ExportErrorKind::IoError, finished.GetError(), file);
+				m_Report.ArchiveBytes = writer.GetStoredBytes();
+				MP_INFO("Export: {} ({} files, {} cooked assets, {} bytes from {})", FileSystem::ToUTF8(file), m_Report.ArchivedFiles, m_Report.CookedAssets, writer.GetStoredBytes(), writer.GetOriginalBytes());
 				return {};
 			}
 
@@ -505,10 +586,11 @@ namespace Melaphyre {
 			}
 
 			// Surface shaders (Docs/Design/Materials.md §8): compiled now when their cache is stale, and their
-			// compiled programs copied, so the game never needs a compiler. A shader with errors fails the
-			// export with its first errors.
+			// compiled programs packed into the archive (WriteArchive), so the game never needs a compiler. A
+			// shader with errors fails the export with its first errors.
 			Result<void> CompileShaders()
 			{
+				CollectShaders(GetAssets()->GetRegistry());
 				const SurfaceShaderImporter importer;
 				for (const auto& [handle, path] : m_Shaders)
 				{
@@ -530,9 +612,6 @@ namespace Melaphyre {
 							errors.resize(3);
 						return Fail(ExportErrorKind::BuildFailed, fmt::format("the surface shader '{}' does not compile: {}", path, fmt::join(errors, "; ")), context.SourcePath);
 					}
-					const std::filesystem::path cached = SurfaceShaderImporter::GetCachePath(m_Project.GetProjectDirectory(), handle);
-					if (Result<void> copied = Copy(cached, SurfaceShaderImporter::GetCachePath(m_Game, handle)); copied.IsError())
-						return copied;
 				}
 				return {};
 			}
@@ -666,6 +745,7 @@ namespace Melaphyre {
 			const ExportOptions& m_Options;
 			ExportFailure* m_Failure = nullptr;
 			std::string_view m_Step = "validate";
+			Scope<EditorAssetManager> m_Assets; // when ExportOptions::Assets is not given
 			std::filesystem::path m_Output;
 			std::filesystem::path m_Runtime;
 			std::filesystem::path m_Game;

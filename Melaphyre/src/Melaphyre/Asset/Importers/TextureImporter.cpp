@@ -59,23 +59,34 @@ namespace Melaphyre {
 			return index;
 		}
 
+		struct ImageSize
+		{
+			std::pair<uint32_t, uint32_t> Size;
+			ImportFileRecord File; // the read that measured it
+		};
+
 		// The image's size from its header; cached for the frame (the sprites of a sheet share it).
 		Result<std::pair<uint32_t, uint32_t>> ReadImageSize(ImportContext& context)
 		{
 			const std::string cacheKey = fmt::format("TextureSize:{}", FileSystem::ToUTF8(context.SourcePath));
 			if (context.Cache)
 			{
-				if (Ref<std::pair<uint32_t, uint32_t>> cached = context.Cache->Find<std::pair<uint32_t, uint32_t>>(cacheKey))
-					return *cached;
+				if (Ref<ImageSize> cached = context.Cache->Find<ImageSize>(cacheKey))
+				{
+					context.RecordFile(cached->File);
+					return cached->Size;
+				}
 			}
-			Result<ScopedBuffer> bytes = FileSystem::ReadBinary(context.SourcePath);
+			Result<ScopedBuffer> bytes = context.ReadFile(context.SourcePath);
 			if (bytes.IsError())
 				return Error(bytes.GetError());
 			Result<std::pair<uint32_t, uint32_t>> size = ImageDecoding::ReadSize(bytes->GetSpan());
 			if (size.IsError())
 				return Error(size.GetError());
-			if (context.Cache)
-				context.Cache->Store(cacheKey, std::make_shared<std::pair<uint32_t, uint32_t>>(*size));
+			const std::filesystem::path source = context.SourcePath.lexically_normal();
+			const auto file = std::find_if(context.FilesRead.begin(), context.FilesRead.end(), [&](const ImportFileRecord& record) { return record.Path == source; });
+			if (context.Cache && file != context.FilesRead.end())
+				context.Cache->Store(cacheKey, std::make_shared<ImageSize>(ImageSize{ *size, *file }));
 			return *size;
 		}
 
@@ -269,13 +280,16 @@ namespace Melaphyre {
 			return std::static_pointer_cast<Asset>(CreateRef<Sprite>(specification, name));
 		}
 
-		Result<ScopedBuffer> bytes = FileSystem::ReadBinary(context.SourcePath);
+		Result<ScopedBuffer> bytes = context.ReadFile(context.SourcePath);
 		if (bytes.IsError())
 			return Error(bytes.GetError());
 		Result<DecodedImage> image = ImageDecoding::Decode(bytes->GetSpan());
 		if (image.IsError())
 			return Error(image.GetError());
-		return std::static_pointer_cast<Asset>(ImageDecoding::CreateTexture(*image, TextureImportOptions::FromSettings(context.Settings)));
+		Result<Ref<Texture2D>> texture = ImageDecoding::CreateTexture(*image, TextureImportOptions::FromSettings(context.Settings), context.Cancelled);
+		if (texture.IsError())
+			return Error(texture.GetError());
+		return std::static_pointer_cast<Asset>(*texture);
 	}
 
 }

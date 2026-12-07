@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Melaphyre/Asset/AssetMetadata.h"
+#include "Melaphyre/Asset/Importers/AssetImporter.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Result.h"
 
@@ -43,19 +44,21 @@ namespace Melaphyre {
 
 		// Parses, loads buffers, runs cgltf_validate and the engine's own checks (required
 		// extensions, alignment). `allowedRoot` empty = no restriction.
-		static Result<Ref<GltfDocument>> Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot);
+		// `filesRead` (optional) receives every file read or looked for, also when loading fails.
+		static Result<Ref<GltfDocument>> Load(const std::filesystem::path& path, const std::filesystem::path& allowedRoot, std::vector<ImportFileRecord>* filesRead = nullptr);
 
 		const cgltf_data& GetData() const { return *m_Data; }
 		const std::filesystem::path& GetPath() const { return m_Path; }
-		const std::vector<std::filesystem::path>& GetDependencies() const { return m_Dependencies; }
+		// Every file the document read (the glTF file itself and its external buffers), with hashes.
+		const std::vector<ImportFileRecord>& GetFiles() const { return m_Files; }
 
 		// A glTF name with its JSON escapes decoded (cgltf keeps the raw token text); empty for null.
 		static std::string DecodeName(const char* name);
 
 		// The image bytes of a texture: from a buffer view, a base64 data URI or a relative file
-		// (percent- and JSON-decoded, never outside the allowed root). External files are added to
-		// `dependencies`.
-		Result<std::vector<uint8_t>> ReadImage(const cgltf_texture& texture, std::vector<std::filesystem::path>& dependencies) const;
+		// (percent- and JSON-decoded, never outside the allowed root). External files read are added to
+		// `files`.
+		Result<std::vector<uint8_t>> ReadImage(const cgltf_texture& texture, std::vector<ImportFileRecord>& files) const;
 
 		// The sub-asset table of the file's current structure (Docs/Design/Assets.md §6): one Mesh<i>
 		// per mesh, Material<i> per material, Texture<t> per texture in the colour space of its first
@@ -67,6 +70,11 @@ namespace Melaphyre {
 		std::string GetTextureKey(size_t index, bool srgb) const;
 		// The colour space of each texture's first use (true = sRGB); unused textures are sRGB.
 		const std::vector<bool>& GetTextureColorSpaces() const { return m_TextureSrgb; }
+		// Whether texture `index` is used as a normal map and in no other linear slot (it may then be
+		// compressed to two channels).
+		bool IsNormalMap(size_t index) const { return index < m_TextureNormal.size() && m_TextureNormal[index]; }
+		// Whether texture `index` is used only as an occlusion map (sampled through .r alone).
+		bool IsRedChannelOnly(size_t index) const { return index < m_TextureRedOnly.size() && m_TextureRedOnly[index]; }
 
 		// The nodes a model instantiates: the default scene's (or the first scene's) root nodes, or
 		// every parentless node without scenes.
@@ -87,8 +95,10 @@ namespace Melaphyre {
 		cgltf_data* m_Data = nullptr;
 		std::filesystem::path m_Path;
 		std::filesystem::path m_AllowedRoot;
-		std::vector<std::filesystem::path> m_Dependencies;
+		std::vector<ImportFileRecord> m_Files;
 		std::vector<bool> m_TextureSrgb;
+		std::vector<bool> m_TextureNormal;
+		std::vector<bool> m_TextureRedOnly;
 		std::vector<bool> m_TextureUsedBothWays;
 		std::vector<const cgltf_node*> m_RootNodes;
 		std::vector<int32_t> m_NodeParents;

@@ -2,6 +2,7 @@
 #include "AudioClipLoader.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 #include <miniaudio.h>
 
@@ -180,7 +181,7 @@ namespace Melaphyre {
 
 		Result<ScopedBuffer> ReadFile(const std::filesystem::path& path)
 		{
-			Result<ScopedBuffer> bytes = FileSystem::ReadBinary(path);
+			Result<ScopedBuffer> bytes = VirtualFileSystem::ReadBinary(path);
 			if (bytes.IsError())
 				return Error("cannot read audio clip: {}", bytes.GetError());
 			return bytes;

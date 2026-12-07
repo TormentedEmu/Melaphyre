@@ -79,6 +79,58 @@ if (handle)
   (a compile error) is a diagnostic of an imported asset plus `context.Fail` messages, not a failed import;
   fail only when the file cannot be read.
 
+## Import cache (`Library/ImportCache`)
+
+Design: `Docs/Design/AssetPipeline.md` §2. Code: `Asset/Cache/` (`ImportPipeline`, `ImportArtifactCache`,
+`ImportArtifact`, `AssetCodecs`).
+
+- An importer opts in with `UsesImportCache()`; it must read **every** file through
+  `context.ReadFile(path)` (or `ImportContext::ReadRecorded` + `context.RecordFile` for a document shared
+  through the per-frame `ImportCache`), so the artifact knows each file's hash. A file read any other way
+  is simply absent from the key: when it changes, the stale artifact still hits. A file the importer
+  looks for and does not find goes through `context.RecordMissing(path)` (`ReadFile` does this for
+  reads that fail), so the import is stale once the file appears.
+- Every type it produces needs a codec in `AssetCodecs` (write all fields; read with `BinaryReader`,
+  bound every count, range-check enums, validate the object). **Changing an encoding or what an importer
+  produces?** Bump `ImportArtifactFormat::FormatVersion` (codecs), the importer's `GetVersion()` (one
+  importer), or `ImportArtifactFormat::ImportCodeVersion` (code shared by importers); a vendored decoder
+  or encoder update changes `ImportLibraries` in `ImportPipeline.cpp`.
+- A hit replays the import's messages and dependencies, so tests behave the same with a warm cache. Tests
+  get the cache by default (`TestProject::CreateManager`); turn it off with
+  `EditorAssetManagerSpecification::UseImportCache = false` when a test must watch an importer run.
+- Commands: `asset.cache` (artifacts, bytes, limit, hits/misses/rejected), `asset.clearCache`.
+
+## Texture compression
+
+`Docs/Design/AssetPipeline.md` §4; `Asset/Texture/TextureCompression.*` (vendored bc7enc_rdo, optimized in
+Debug too). `Compression: None | Fast | Normal | High` on textures (glTF: `TextureCompression`) makes
+`ImageDecoding::CreateTexture` build CPU mips and store BC7/BC5/BC4 blocks (`MipLevels > 1`,
+`GetMipData(level)`; `GetPixels()` is level 0). `ReadWrite` textures never compress. Code that reads
+`Texture2D` pixels must check `IsBlockCompressedFormat(format)` (decode with `TextureCompression::Decompress`).
+
+## Background imports
+
+Design: `Docs/Design/AssetPipeline.md` §3. Code: `Asset/AssetImportQueue.*`, the background part of
+`AssetManager.cpp`.
+
+- `GetAsset` is always synchronous. `RequestAsset` (the renderer, thumbnails) returns `nullptr` with state
+  `Importing` while a worker imports the asset, when the manager has import threads (the windowed editor:
+  `EngineSpecification::AssetImportThreads`); draw a placeholder and ask again next frame. Re-imports of
+  loaded assets keep the old object until `Update()` swaps the new one in (in submission order).
+- An importer runs on workers only with `SupportsBackgroundImport()`: no `context.Resolver`, no handle
+  allocation, nothing global; check `context.IsCancelled()` between expensive steps.
+- Tests: `manager->SetImportThreads(n)`, then `WaitForImports(timeout)`; never sleep. Exact renders use
+  `AssetManagerBase::ScopedSynchronousImports` (`view.screenshot` does). Commands: `asset.importStatus`,
+  `asset.waitForImports`.
+
+## FBX
+
+`Asset/Importers/FbxImporter.cpp` (vendored ufbx). The same sub-asset kinds as glTF; files are converted to
+right-handed +Y-up metres by ufbx (`MODIFY_GEOMETRY`), `FlipFacing` turns them 180° about +Y. Skinned
+vertices are in bind (model) space with `inverse(bind_to_world)` inverse bind matrices. Synthetic test files
+come from `Melaphyre-Tests/Assets/Synthetic/generate.py` (`write_fbx`); the UAL character test (checked
+against its glTF twin) runs when `MP_TEST_UAL_FBX` names `UAL1_Standard.fbx`, which is not in the repository.
+
 ## Gotchas
 
 - cgltf 1.15's `cgltf_accessor_unpack_floats` reads sparse values with the base view's stride and

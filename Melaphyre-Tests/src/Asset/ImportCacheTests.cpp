@@ -769,4 +769,21 @@ TEST_SUITE("Asset")
 		CHECK(manager->GetAsset<Model>(model));
 		CHECK(manager->GetAsset<StaticMesh>(*manager->ResolveReference("Assets/Models/Coords.gltf#Mesh0")));
 	}
+
+	TEST_CASE("ImportContext: missing probes an artifact cannot name are not recorded")
+	{
+		// A colon (or, on POSIX, a backslash) in a probed name: recording it would make the whole result
+		// uncacheable, since artifacts hold relative project paths only.
+		TestProject project;
+		ImportContext context;
+		context.ProjectDirectory = project.GetDirectory();
+		context.SourcePath = project.GetPath("Assets/Models/Box.fbx");
+		context.RecordMissing(project.GetPath("Assets/Models/Textures/Wood.png"));
+		// One path parsed as a whole: appending "C:x" on its own would mean a drive on Windows.
+		context.RecordMissing(project.GetDirectory() / FileSystem::FromUTF8("Assets/Models/Wood:1.png"));
+		REQUIRE(context.FilesRead.size() == 1);
+		CHECK(context.FilesRead[0].Missing);
+		CHECK(context.FilesRead[0].Path == project.GetPath("Assets/Models/Textures/Wood.png").lexically_normal());
+		CHECK(context.Dependencies.size() == 1);
+	}
 }

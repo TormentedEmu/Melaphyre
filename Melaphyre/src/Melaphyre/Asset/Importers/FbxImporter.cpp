@@ -20,7 +20,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -33,18 +36,20 @@ namespace Melaphyre {
 		// The engine's budgets on top of ufbx's own checks (the glTF importer's limits for geometry). The
 		// memory caps bound what a hostile file can make the editor allocate. Measured on the Universal
 		// Animation Library's Unity FBX (23.7 MB, 65 joints): loading takes 64 MiB of results and 8 MiB of
-		// scratch (2.8 and 0.34 times the file), and baking one clip about 1 MiB. At the largest file
-		// accepted the load caps are four and six times those ratios; a clip's bake may use 256 times
-		// what the library's clips need.
+		// scratch (2.8 and 0.34 times the file), and baking one clip about 1 MiB. The load caps allow 4 and
+		// 2 times the largest file accepted (1.4 and 6 times the measured ratios).
 		constexpr uint64_t MaxFileSize = 512ull << 20;
 		constexpr size_t MaxLoadResultMemory = 2ull << 30;
 		constexpr size_t MaxLoadTempMemory = 1ull << 30;
+		// A baked key is a time and a value in doubles plus ufbx's flags: 40 bytes (ufbx_baked_vec3) or 48
+		// (ufbx_baked_quat). MaxClipKeys keys of 48 bytes are 192 MiB, inside the bake cap, so a clip over
+		// the key budget is refused by that check rather than by ufbx running out of memory.
+		constexpr size_t MaxClipKeys = 4u << 20;
 		constexpr size_t MaxBakeMemory = 256ull << 20; // per clip, for results and for scratch
 		constexpr size_t MaxVertices = 16u << 20;
 		constexpr size_t MaxIndices = 64u << 20;
 		constexpr size_t MaxNodes = 1u << 20;
 		constexpr size_t MaxPathDepth = 1024;
-		constexpr size_t MaxClipKeys = 16u << 20;
 
 		struct FbxSettings
 		{
@@ -100,14 +105,30 @@ namespace Melaphyre {
 			std::vector<TextureUse> Textures;          // per texture
 		};
 
+		// ufbx's doubles as floats. Converting a double outside float's range is undefined behaviour, so such
+		// values (and infinities and NaN) become NaN here, which every finiteness check refuses.
+		float ToFloat(double value)
+		{
+			if (!(std::abs(value) <= static_cast<double>(std::numeric_limits<float>::max())))
+				return std::numeric_limits<float>::quiet_NaN();
+			return static_cast<float>(value);
+		}
+
+		// A material value from the file, or `fallback` when it does not fit a float.
+		float ToFloatOr(double value, float fallback)
+		{
+			const float result = ToFloat(value);
+			return std::isfinite(result) ? result : fallback;
+		}
+
 		glm::vec3 ToVec3(const ufbx_vec3& value)
 		{
-			return glm::vec3(static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z));
+			return glm::vec3(ToFloat(value.x), ToFloat(value.y), ToFloat(value.z));
 		}
 
 		glm::quat ToQuat(const ufbx_quat& value)
 		{
-			return glm::quat(static_cast<float>(value.w), static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z));
+			return glm::quat(ToFloat(value.w), ToFloat(value.x), ToFloat(value.y), ToFloat(value.z));
 		}
 
 		glm::mat4 ToMat4(const ufbx_matrix& matrix)
@@ -322,7 +343,7 @@ namespace Melaphyre {
 			for (uint32_t i = 0; i < source.num_weights && source.weight_begin + i < skin.weights.count; i++)
 			{
 				const ufbx_skin_weight& weight = skin.weights.data[source.weight_begin + i];
-				const float value = static_cast<float>(weight.weight);
+				const float value = ToFloat(weight.weight);
 				if (!(value > 0.0f) || weight.cluster_index >= skin.clusters.count)
 					continue;
 				auto weakest = std::min_element(strongest.begin(), strongest.end());
@@ -426,12 +447,18 @@ namespace Melaphyre {
 							{
 								// FBX UVs start at the bottom-left, the engine's (glTF's) at the top-left.
 								const ufbx_vec2 uv = mesh.vertex_uv.values.data[key.UV];
-								part.UV0.emplace_back(static_cast<float>(uv.x), 1.0f - static_cast<float>(uv.y));
+								const glm::vec2 value(ToFloat(uv.x), 1.0f - ToFloat(uv.y));
+								if (!std::isfinite(value.x) || !std::isfinite(value.y))
+									return Error("mesh \"{}\" has a texture coordinate that is not finite", name);
+								part.UV0.push_back(value);
 							}
 							if (mesh.vertex_color.exists)
 							{
 								const ufbx_vec4 color = mesh.vertex_color.values.data[key.Color];
-								part.Colors.emplace_back(static_cast<float>(color.x), static_cast<float>(color.y), static_cast<float>(color.z), static_cast<float>(color.w));
+								const glm::vec4 value(ToFloat(color.x), ToFloat(color.y), ToFloat(color.z), ToFloat(color.w));
+								if (!IsFinite(value))
+									return Error("mesh \"{}\" has a vertex colour that is not finite", name);
+								part.Colors.push_back(value);
 							}
 							if (skin)
 							{
@@ -574,7 +601,7 @@ namespace Melaphyre {
 			channel.Interpolation = AnimationInterpolation::Linear;
 			for (size_t k = 0; k < count; k++)
 			{
-				const float time = static_cast<float>(std::max(keys[k].time, 0.0));
+				const float time = ToFloat(std::max(keys[k].time, 0.0));
 				// Strictly increasing, finite times (bakes can repeat a time at steps).
 				if (!std::isfinite(time) || (!channel.Times.empty() && time <= channel.Times.back()))
 					continue;
@@ -692,22 +719,26 @@ namespace Melaphyre {
 			// FBX colours are what the authoring tool shows: sRGB, like the engine's material colours.
 			if (pbr.base_color.has_value)
 			{
-				const float factor = pbr.base_factor.has_value ? static_cast<float>(pbr.base_factor.value_real) : 1.0f;
-				properties.BaseColor = glm::vec4(glm::clamp(ToVec3(pbr.base_color.value_vec3) * factor, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f);
+				const float factor = pbr.base_factor.has_value ? ToFloatOr(pbr.base_factor.value_real, 1.0f) : 1.0f;
+				const glm::vec3 color = ToVec3(pbr.base_color.value_vec3) * factor;
+				if (IsFinite(color))
+					properties.BaseColor = glm::vec4(glm::clamp(color, glm::vec3(0.0f), glm::vec3(1.0f)), 1.0f);
 			}
 			if (pbr.opacity.has_value && pbr.opacity.value_real < 0.999)
 			{
-				properties.BaseColor.a = std::clamp(static_cast<float>(pbr.opacity.value_real), 0.0f, 1.0f);
+				properties.BaseColor.a = std::clamp(ToFloatOr(pbr.opacity.value_real, 1.0f), 0.0f, 1.0f);
 				properties.AlphaMode = MaterialAlphaMode::Blend;
 			}
 			if (pbr.metalness.has_value)
-				properties.Metallic = std::clamp(static_cast<float>(pbr.metalness.value_real), 0.0f, 1.0f);
+				properties.Metallic = std::clamp(ToFloatOr(pbr.metalness.value_real, properties.Metallic), 0.0f, 1.0f);
 			if (pbr.roughness.has_value)
-				properties.Roughness = std::clamp(static_cast<float>(pbr.roughness.value_real), 0.0f, 1.0f);
+				properties.Roughness = std::clamp(ToFloatOr(pbr.roughness.value_real, properties.Roughness), 0.0f, 1.0f);
 			if (pbr.emission_color.has_value)
 			{
-				const float factor = pbr.emission_factor.has_value ? static_cast<float>(pbr.emission_factor.value_real) : 1.0f;
-				properties.Emissive = glm::clamp(ToVec3(pbr.emission_color.value_vec3), glm::vec3(0.0f), glm::vec3(1.0f));
+				const float factor = pbr.emission_factor.has_value ? ToFloatOr(pbr.emission_factor.value_real, 1.0f) : 1.0f;
+				const glm::vec3 emission = ToVec3(pbr.emission_color.value_vec3);
+				if (IsFinite(emission))
+					properties.Emissive = glm::clamp(emission, glm::vec3(0.0f), glm::vec3(1.0f));
 				properties.EmissiveIntensity = std::max(factor, 0.0f);
 			}
 			properties.BaseColorMap = TextureHandle(context, pbr.base_color);
@@ -719,6 +750,22 @@ namespace Melaphyre {
 			return std::static_pointer_cast<Asset>(CreateRef<Material>(properties, ObjectName(material.name, "Material", index)));
 		}
 
+		// A path from the file with '/' separators. ufbx converts separators in `filename` only; an FBX
+		// written on Windows keeps "Textures\Wood.png" in RelativeFilename and FileName, which POSIX would
+		// read as one name with a backslash in it.
+		std::string ToGenericPath(const ufbx_string& text)
+		{
+			std::string path = ToString(text);
+			std::replace(path.begin(), path.end(), '\\', '/');
+			return path;
+		}
+
+		// "C:/..." or "C:": absolute on Windows, a relative name elsewhere; absolute everywhere here.
+		bool IsDrivePath(std::string_view path)
+		{
+			return path.size() >= 2 && path[1] == ':' && std::isalpha(static_cast<unsigned char>(path[0]));
+		}
+
 		// The texture's bytes: embedded content, else a file next to the model (or below its folder).
 		Result<ScopedBuffer> ReadTexture(ImportContext& context, const ufbx_texture& texture)
 		{
@@ -728,12 +775,15 @@ namespace Melaphyre {
 			std::vector<std::filesystem::path> candidates;
 			for (const ufbx_string* name : { &texture.relative_filename, &texture.filename })
 			{
-				const std::filesystem::path path = FileSystem::FromUTF8(ToString(*name));
-				if (name->length > 0 && !path.has_root_path())
+				const std::string generic = ToGenericPath(*name);
+				const std::filesystem::path path = FileSystem::FromUTF8(generic);
+				if (!generic.empty() && !path.has_root_path() && !IsDrivePath(generic))
 					candidates.push_back((folder / path).lexically_normal());
 			}
-			if (texture.absolute_filename.length > 0)
-				candidates.push_back(folder / FileSystem::FromUTF8(ToString(texture.absolute_filename)).filename());
+			// The file name after the last separator of either kind ("C:\Art\Wood.png" on any OS).
+			const std::string absolute = ToGenericPath(texture.absolute_filename);
+			if (const std::string name = absolute.substr(absolute.find_last_of('/') + 1); !name.empty() && name != "." && name != "..")
+				candidates.push_back(folder / FileSystem::FromUTF8(name));
 			for (const std::filesystem::path& candidate : candidates)
 			{
 				if (!context.IsPathAllowed(candidate))

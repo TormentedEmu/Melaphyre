@@ -9,6 +9,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -52,7 +53,10 @@ namespace Melaphyre {
 		// hit refreshes the file's time, which orders the least recently used for Trim().
 		std::optional<ImportArtifact> Load(uint64_t key, std::string_view keyText, AssetType type, const std::function<bool(const std::vector<ArtifactDependency>&)>& dependenciesCurrent = {});
 		// Writes the artifact (temporary file, then rename); failures are counted and logged as warnings.
+		// One that would not read back (ImportArtifactFormat::EncodeVerified) is counted as Uncacheable.
 		void Store(uint64_t key, const ImportArtifact& artifact);
+		// Writes bytes ImportArtifactFormat::EncodeVerified returned.
+		void StoreVerified(uint64_t key, std::span<const uint8_t> bytes);
 
 		Statistics GetStatistics() const;
 		uint64_t GetMaxBytes() const { return m_MaxBytes; }

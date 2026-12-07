@@ -83,8 +83,11 @@ libraries (AGENTS.md, Known gotchas).
 artifact lists each one as project path, size and XXH3-64; a lookup re-hashes them and misses when one
 differs or is gone. Files an import **looked for and did not find** are dependencies too, marked
 missing: a buffer a `.gltf` names, or an FBX texture's candidate paths searched before the one found.
-The artifact is stale once such a file exists, and the watcher re-imports the dependents when it
-appears. A file an importer reads without recording it (`ImportContext::ReadFile` records) is simply
+The artifact is stale once such a file exists. When it appears under `Assets/`, the open editor's
+watcher re-imports the dependents; a file elsewhere in the project (a texture searched in `../Textures`)
+is not watched, so the next session's lookup notices it instead. A probe whose name an artifact cannot
+hold (a backslash or colon in it) is not recorded at all, so one odd candidate never makes an import
+uncacheable. FBX texture names are read with either separator (`Textures\Wood.png` works on Linux). A file an importer reads without recording it (`ImportContext::ReadFile` records) is simply
 not in the key: a change to it is not noticed, so importers must not do that.
 
 The **source guard**: an import's own reads record the hash of the bytes it got. A result is stored only
@@ -402,10 +405,13 @@ need, a C++ exception-based API and its own scene graph) for no gain on FBX.
   `AnimationSampleRate`, which the existing `AnimationClip` and Animator play unchanged.
 - Limits on top of ufbx's: file size (512 MiB), ufbx memory (2 GiB of results and 1 GiB of scratch for
   loading, 256 MiB of each per baked clip), nodes (1 M, 1024 levels), vertices (16 M), indices (64 M),
-  joints (65536), keys per clip (16 M) — the glTF importer's budgets for geometry. The memory caps come
-  from the UAL character (23.7 MB): 64 MiB of results and 8 MiB of scratch to load (2.8 and 0.34 times
-  the file), about 1 MiB per baked clip; the caps keep four to six times those ratios at the largest file
-  accepted. ufbx is optimized in Debug too (its own vendor directory).
+  joints (65536) — the glTF importer's budgets for geometry — and 4 M keys per clip (baked keys are
+  doubles, up to 48 bytes each: 4 M fit the bake's 256 MiB, so a longer clip is refused by the key count,
+  not by ufbx running out of memory). The memory caps come from the UAL character (23.7 MB): 64 MiB of
+  results and 8 MiB of scratch to load (2.8 and 0.34 times the file), about 1 MiB per baked clip; the
+  load caps allow 4 and 2 times the largest file accepted. Values outside float's range are refused like
+  infinities (converting them would be undefined behaviour). ufbx is optimized in Debug too (its own
+  vendor directory).
 - Tested with generated ASCII FBX files (a Z-up centimetre box, a skinned bar with two takes, malformed
   files) and, when `MP_TEST_UAL_FBX` names it (the 23.7 MB file is not in the repository), the Universal
   Animation Library character (CC0): its 65 joints stand within 2 cm of the

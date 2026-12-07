@@ -590,6 +590,10 @@ def write_fbx() -> None:
     document = fbx_document(fbx_global_settings(2, 1, 1, -1, 1.0), objects + texture,
                             ['C: "OO",2001,0', 'C: "OO",1001,2001', 'C: "OO",3001,2001', 'C: "OP",5001,3001, "DiffuseColor"'])
     (FBX / "textured_cube.fbx").write_text(document, encoding="ascii", newline="\n")
+    # The same written on Windows: backslashes in both names (ufbx converts them in `filename` only).
+    windows = document.replace('"C:/Art/Wood.png"', '"C:\\Art\\Wood.png"').replace('"Textures/Wood.png"', '"Textures\\Wood.png"')
+    assert windows.count("\\") == 3
+    (FBX / "textured_cube_windows.fbx").write_text(windows, encoding="ascii", newline="\n")
 
     # A 2 m bar authored Y-up in metres, skinned to Root (y = 0) and Tip (y = 1); clips Bend (Tip turns
     # 90 degrees about Z in 1 s) and Lift (Root rises 1 m in 0.5 s).
@@ -643,10 +647,12 @@ def write_fbx() -> None:
     document = fbx_document(fbx_global_settings(1, 1, 2, 1, 100.0), objects, connections)
     (FBX / "skinned.fbx").write_text(document, encoding="ascii", newline="\n")
 
-    # Values the importer must refuse: an overflowing (infinite) joint translation, a singular bind matrix.
+    # Values the importer must refuse: a joint translation beyond float's range (finite as a double), an
+    # overflowing (infinite) one, a singular bind matrix.
     tip_translation = '"Lcl Translation", "Lcl Translation", "", "A",0,1,0'
     tip_link = "a: 1,0,0,0,0,1,0,0,0,0,1,0,0,1,0,1"
     assert document.count(tip_translation) == 1 and document.count(tip_link) == 1
+    (FBX / "huge_joint.fbx").write_text(document.replace(tip_translation, tip_translation.replace("0,1,0", "0,1e300,0")), encoding="ascii", newline="\n")
     (FBX / "infinite_joint.fbx").write_text(document.replace(tip_translation, tip_translation.replace("0,1,0", "0,1e400,0")), encoding="ascii", newline="\n")
     (FBX / "singular_bind.fbx").write_text(document.replace(tip_link, "a: 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"), encoding="ascii", newline="\n")
 

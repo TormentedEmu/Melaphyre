@@ -5,6 +5,7 @@
 #include "Melaphyre/Asset/Cache/AssetCodecs.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/VirtualFileSystem.h"
 
 #include <yaml-cpp/yaml.h>
@@ -28,6 +29,10 @@ namespace Melaphyre {
 				if (record == context.FilesRead.end())
 					return std::nullopt;
 				std::optional<std::string> relative = AssetPath::MakeRelative(context.ProjectDirectory, record->Path);
+				// A file looked for under a name an artifact cannot hold is left out (its appearance goes
+				// unnoticed); a file that was read must be listed, or the result is not stored.
+				if (record->Missing && (!relative || !PackageArchive::IsValidEntryPath(*relative)))
+					continue;
 				if (!relative)
 					return std::nullopt;
 				dependencies.push_back({ std::move(*relative), record->Size, record->Hash, record->Missing });
@@ -161,7 +166,7 @@ namespace Melaphyre {
 		return imported;
 	}
 
-	Result<ImportArtifact> ImportPipeline::Cook(const AssetImporter& importer, ImportContext& context, AssetType type, ImportArtifactCache* cache, FileHashMemo& hashes)
+	Result<std::vector<uint8_t>> ImportPipeline::Cook(const AssetImporter& importer, ImportContext& context, AssetType type, ImportArtifactCache* cache, FileHashMemo& hashes)
 	{
 		MP_PROFILE_FUNCTION();
 
@@ -174,8 +179,9 @@ namespace Melaphyre {
 		const uint64_t key = Hash::XXH3(keyText);
 		if (cache)
 		{
+			// Decoded just now: its encoding reads back.
 			if (std::optional<ImportArtifact> artifact = cache->Load(key, keyText, type, MakeDependencyCheck(context, hashes)))
-				return std::move(*artifact);
+				return ImportArtifactFormat::Encode(*artifact);
 		}
 
 		const size_t firstMessage = context.Messages.size();
@@ -196,13 +202,16 @@ namespace Melaphyre {
 		artifact.Messages.assign(context.Messages.begin() + static_cast<std::ptrdiff_t>(firstMessage), context.Messages.end());
 		// The editor's cache keeps it only under the same guard as Run(): a source saved after the key was
 		// made must not pair the old hash with the new content.
-		if (std::optional<std::vector<ArtifactDependency>> dependencies = CheckStorable(context, *source))
-		{
+		std::optional<std::vector<ArtifactDependency>> dependencies = CheckStorable(context, *source);
+		if (dependencies)
 			artifact.Dependencies = std::move(*dependencies);
-			if (cache)
-				cache->Store(key, artifact);
-		}
-		return artifact;
+		// Shipped only when a game can read it back; verified once for the export and the cache.
+		Result<std::vector<uint8_t>> encoded = ImportArtifactFormat::EncodeVerified(artifact);
+		if (encoded.IsError())
+			return Error(encoded.GetError());
+		if (dependencies && cache)
+			cache->StoreVerified(key, *encoded);
+		return encoded;
 	}
 
 }

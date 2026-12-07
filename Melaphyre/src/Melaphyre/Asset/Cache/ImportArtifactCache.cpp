@@ -109,13 +109,6 @@ namespace Melaphyre {
 
 	void ImportArtifactCache::Store(uint64_t key, const ImportArtifact& artifact)
 	{
-		MP_PROFILE_FUNCTION();
-
-		const std::filesystem::path file = GetArtifactPath(key);
-		const auto fail = [&](std::string_view reason) {
-			m_WriteFailures++;
-			MP_CORE_WARN("Import cache: cannot write '{}': {}", FileSystem::ToUTF8(file), reason);
-		};
 		Result<std::vector<uint8_t>> encoded = ImportArtifactFormat::EncodeVerified(artifact);
 		if (encoded.IsError())
 		{
@@ -124,7 +117,18 @@ namespace Melaphyre {
 			MP_CORE_INFO("Import cache: not cached ({})", encoded.GetError());
 			return;
 		}
-		const std::vector<uint8_t>& bytes = *encoded;
+		StoreVerified(key, *encoded);
+	}
+
+	void ImportArtifactCache::StoreVerified(uint64_t key, std::span<const uint8_t> bytes)
+	{
+		MP_PROFILE_FUNCTION();
+
+		const std::filesystem::path file = GetArtifactPath(key);
+		const auto fail = [&](std::string_view reason) {
+			m_WriteFailures++;
+			MP_CORE_WARN("Import cache: cannot write '{}': {}", FileSystem::ToUTF8(file), reason);
+		};
 		if (Result<void> created = FileSystem::CreateDirectories(file.parent_path()); created.IsError())
 			return fail(created.GetError());
 

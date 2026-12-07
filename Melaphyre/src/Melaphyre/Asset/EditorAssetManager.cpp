@@ -517,14 +517,11 @@ namespace Melaphyre {
 			return Error("'{}': no importer is registered for {} assets", record.Path, AssetTypeToString(record.Type));
 		ImportContext context = MakeImportContext(record, *importer, entry ? std::string_view(entry->Key) : std::string_view());
 		FileHashMemo hashes;
-		Result<ImportArtifact> artifact = ImportPipeline::Cook(*importer, context, type, GetArtifactCache(), hashes);
+		// Verified by Cook: a game can read it back (otherwise the export ships the source).
+		Result<std::vector<uint8_t>> artifact = ImportPipeline::Cook(*importer, context, type, GetArtifactCache(), hashes);
 		if (artifact.IsError())
 			return Error("'{}{}{}': {}", record.Path, entry ? "#" : "", entry ? entry->Key : std::string(), artifact.GetError());
-		// Shipped only when the game can read it back; otherwise the export ships the source.
-		Result<std::vector<uint8_t>> encoded = ImportArtifactFormat::EncodeVerified(*artifact);
-		if (encoded.IsError())
-			return Error("'{}{}{}': {}", record.Path, entry ? "#" : "", entry ? entry->Key : std::string(), encoded.GetError());
-		return std::move(*encoded);
+		return artifact;
 	}
 
 	void EditorAssetManager::OnImported(const AssetRecord& record, const ImportContext& context)

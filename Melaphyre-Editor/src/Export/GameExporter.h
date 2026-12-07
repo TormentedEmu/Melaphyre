@@ -144,10 +144,10 @@ namespace Melaphyre {
 	//   ├─ DotNet/                     Melaphyre.ScriptCore + runtime config (only with plugins)
 	//   ├─ Game/<Name>.mproj           the project file
 	//   ├─ Game/Assets.mpak            package archive: AssetRegistry.yaml, Cooked/<handle>.mpa (import
-	//   │                              artifacts), and the asset folder's files (no .meta files, no sources
-	//   │                              of fully cooked files); Docs/Design/AssetPipeline.md §5
+	//   │                              artifacts), Library/ShaderCache/<handle>.mpshader (every surface
+	//   │                              shader compiled: games never compile), and the asset folder's files
+	//   │                              (no .meta files, no sources of fully cooked files); AssetPipeline.md §5
 	//   ├─ Game/Library/Plugins/<P>/   C# plugins, built from source (Release)
-	//   ├─ Game/Library/ShaderCache/   every surface shader compiled (<handle>.mpshader): games never compile
 	//   └─ .melaphyre-export           the marker that allows Clean and re-exports
 	//
 	// The runtime must come from the same sources as the editor: its build identity (`--version`) must

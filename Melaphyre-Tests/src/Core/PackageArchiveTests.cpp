@@ -282,7 +282,7 @@ TEST_SUITE("Core")
 			CHECK(VirtualFileSystem::ReadBinary(game / "Assets" / "Noise.bin")->Size() == 512); // the archive wins
 			CHECK(VirtualFileSystem::ReadBinary(game / "Assets" / "Nothing.txt").IsError());
 
-        // Streams: a stored entry read in place, a compressed one inflated, a loose file from disk.
+			// Streams: a stored entry read in place, a compressed one inflated, a loose file from disk.
 			Result<Scope<VirtualFile>> stored = VirtualFileSystem::Open(game / "Assets" / "Audio" / "Music.ogg");
 			REQUIRE(stored.IsOk());
 			CHECK((*stored)->GetSize() == 17);

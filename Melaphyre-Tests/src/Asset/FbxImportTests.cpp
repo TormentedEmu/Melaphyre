@@ -266,13 +266,19 @@ TEST_SUITE("Asset")
 
 	TEST_CASE("FBX import: non-finite transforms and singular bind matrices are refused")
 	{
-		DirectImport infinite(GetSyntheticFbx("infinite_joint.fbx"));
-		Result<void> table = infinite.UpdateSubAssets();
-		if (table.IsOk())
+		// 1e400 parses as infinity and 1e300 does not fit a float: ufbx keeps both (its own parser, the same
+		// everywhere), and the model and the skeleton refuse them.
+		for (std::string_view file : { "infinite_joint.fbx", "huge_joint.fbx" })
 		{
-			// ufbx keeps the overflowing value: the model and the skeleton refuse it.
-			CHECK(infinite.Import().IsError());
-			CHECK(infinite.Import("Skeleton0").IsError());
+			INFO(file);
+			DirectImport import(GetSyntheticFbx(file));
+			REQUIRE(import.UpdateSubAssets().IsOk());
+			Result<Ref<Asset>> model = import.Import();
+			REQUIRE(model.IsError());
+			CHECK(model.GetError().find("not finite") != std::string::npos);
+			Result<Ref<Asset>> skeleton = import.Import("Skeleton0");
+			REQUIRE(skeleton.IsError());
+			CHECK(skeleton.GetError().find("not finite") != std::string::npos);
 		}
 
 		DirectImport singular(GetSyntheticFbx("singular_bind.fbx"));
@@ -421,5 +427,29 @@ TEST_SUITE("Asset")
 		const Ref<Texture2D> again = manager->GetAsset<Texture2D>(texture);
 		REQUIRE(again);
 		CHECK(again->GetWidth() == 64);
+	}
+
+	TEST_CASE("FBX import: texture names written with backslashes are found, cached and cooked on every OS")
+	{
+		// Beside its RelativeFilename (Textures\Wood.png), and next to the model by its FileName's name
+		// (C:\Art\Wood.png). Every probe has a name an artifact can hold, so both cache and cook.
+		for (const char* location : { "Assets/Models/Textures/Wood.png", "Assets/Models/Wood.png" })
+		{
+			INFO(location);
+			TestProject project;
+			project.Copy(GetSyntheticFbx("textured_cube_windows.fbx"), "Assets/Models/Windows.fbx");
+			project.Copy(GetSyntheticImage("rgba8.png"), location);
+			Ref<EditorAssetManager> manager = project.CreateManager();
+			manager->Scan();
+			const AssetHandle texture = *manager->ResolveReference("Assets/Models/Windows.fbx#Texture0");
+			const Ref<Texture2D> loaded = manager->GetAsset<Texture2D>(texture);
+			REQUIRE(loaded);
+			CHECK(loaded->GetWidth() == 4);
+			const ImportArtifactCache::Statistics statistics = manager->GetArtifactCache()->GetStatistics();
+			CHECK(statistics.Writes == 1);
+			CHECK(statistics.Uncacheable == 0);
+			CHECK(manager->CookAsset(texture).IsOk());
+			CHECK(manager->CookAsset(*manager->ResolveReference("Assets/Models/Windows.fbx")).IsOk());
+		}
 	}
 }

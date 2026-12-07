@@ -15,6 +15,7 @@
 #include "Melaphyre/Asset/Importers/TextureImporter.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/VirtualFileSystem.h"
 
 namespace Melaphyre {
@@ -95,8 +96,14 @@ namespace Melaphyre {
 
 	void ImportContext::RecordMissing(const std::filesystem::path& path)
 	{
-		if (IsPathAllowed(path))
-			RecordFile({ path.lexically_normal(), 0, 0, true });
+		// Only paths an artifact can name (relative project paths without backslashes or colons,
+		// Docs/Design/AssetPipeline.md §2.3): one odd probe must not make the whole import uncacheable.
+		if (!IsPathAllowed(path))
+			return;
+		const std::filesystem::path normal = path.lexically_normal();
+		const std::optional<std::string> relative = AssetPath::MakeRelative(ProjectDirectory, normal);
+		if (relative && PackageArchive::IsValidEntryPath(*relative))
+			RecordFile({ normal, 0, 0, true });
 	}
 
 	void ImportContext::RecordFile(const ImportFileRecord& record)

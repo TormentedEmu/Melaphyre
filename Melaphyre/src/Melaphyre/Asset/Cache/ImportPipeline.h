@@ -44,9 +44,10 @@ namespace Melaphyre {
 	{
 	public:
 		static Result<Ref<Asset>> Run(const AssetImporter& importer, ImportContext& context, AssetType expectedType, ImportArtifactCache* cache, FileHashMemo& hashes);
-		// The artifact of an import, from the cache or a fresh import (stored in the cache when it can be):
-		// what exports ship as cooked data (§5.4). Fails for imports that report errors.
-		static Result<ImportArtifact> Cook(const AssetImporter& importer, ImportContext& context, AssetType type, ImportArtifactCache* cache, FileHashMemo& hashes);
+		// The encoded artifact of an import, from the cache or a fresh import (stored in the cache when it
+		// can be): what exports ship as cooked data (§5.4). Fails for imports that report errors, read a
+		// file twice with different contents, or whose artifact a game could not read back.
+		static Result<std::vector<uint8_t>> Cook(const AssetImporter& importer, ImportContext& context, AssetType type, ImportArtifactCache* cache, FileHashMemo& hashes);
 
 		// Whether imports of `type` by `importer` go through the cache.
 		static bool IsCacheable(const AssetImporter& importer, AssetType type);

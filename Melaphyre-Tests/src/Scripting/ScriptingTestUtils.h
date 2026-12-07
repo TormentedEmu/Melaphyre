@@ -19,8 +19,8 @@
 namespace Melaphyre::Tests {
 
 	// Configures the scripting module for one test and restores it afterwards: an in-memory script
-	// provider, a fixed random seed, an optional small instruction budget, a temporary Prefs file and
-	// an input state the test drives by injection.
+	// provider, a fixed random seed, an optional small instruction budget, temporary Prefs and input
+	// binding override files and an input state the test drives by injection.
 	class ScriptingFixture
 	{
 	public:
@@ -62,6 +62,7 @@ namespace Melaphyre::Tests {
 		InputState* m_PreviousInput = nullptr;
 		TemporaryDirectory m_Directory;
 		std::filesystem::path m_PrefsFile;
+		std::filesystem::path m_PreviousInputOverrides;
 		Scope<Scene> m_Scene;
 		uint64_t m_NextHandle = 0x5C0000;
 		bool m_Started = false;

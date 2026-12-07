@@ -4,7 +4,9 @@
 #include "Melaphyre/Plugins/DotNetHost.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Plugins/PluginManager.h"
+#include "Melaphyre/Physics/PhysicsScene.h"
 #include "Melaphyre/Plugins/PluginNetworkBridge.h"
+#include "Melaphyre/Plugins/PluginPhysicsBridge.h"
 
 namespace Melaphyre {
 
@@ -40,6 +42,11 @@ namespace Melaphyre {
 			m_NetworkBridge = CreateScope<PluginNetworkBridge>(m_Scene);
 			network->AddEventHandler(*m_NetworkBridge);
 		}
+		if (PhysicsScene* physics = PhysicsScene::Get(m_Scene))
+		{
+			m_PhysicsBridge = CreateScope<PluginPhysicsBridge>(m_Scene);
+			physics->AddContactHandler(*m_PhysicsBridge);
+		}
 		// Also without loaded plugins: the managed side counts playing scenes, and a plugin that loads
 		// while this one plays joins it with OnSceneStart.
 		if (!DotNetHost::IsRunning())
@@ -58,6 +65,12 @@ namespace Melaphyre {
 			if (NetworkSystem* network = NetworkSystem::Get(m_Scene))
 				network->RemoveEventHandler(*m_NetworkBridge);
 			m_NetworkBridge.reset();
+		}
+		if (m_PhysicsBridge)
+		{
+			if (PhysicsScene* physics = PhysicsScene::Get(m_Scene))
+				physics->RemoveContactHandler(*m_PhysicsBridge);
+			m_PhysicsBridge.reset();
 		}
 		// Plugins see the scene for the last time; they only get OnSceneStop if they got OnSceneStart.
 		if (DotNetHost::IsRunning())

@@ -16,7 +16,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
 | 9. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
 | 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
-| 11. Instancing and LOD | Instanced drawing of repeated meshes in every pass (deterministic batching, per-instance data, the same image with instancing off) · render statistics in the editor, Lua and commands · the scene-side costs of many objects (world transform cache, cached hierarchy order) · LODGroup (levels by size on screen per view, LOD bias and maximum level in the project's Rendering settings and `Graphics`, ForceLOD, `_LOD<n>` model nodes, Inspector bar, LOD Levels shading, `lod.*` commands, Lua and C#) · InstancingDemo sample | ✅ on `feature/instancing` |
+| 11. Gameplay | Input actions (maps, composites, dead zones, modifiers, rebinding saved for the player) · physics joints · audio buses and mixing · navigation (Recast/Detour) · GameplayDemo sample | ✅ on `feature/gameplay` (awaiting merge) |
+| 12. Instancing and LOD | Instanced drawing of repeated meshes in every pass (deterministic batching, per-instance data, the same image with instancing off) · render statistics in the editor, Lua and commands · the scene-side costs of many objects (world transform cache, cached hierarchy order) · LODGroup (levels by size on screen per view, LOD bias and maximum level in the project's Rendering settings and `Graphics`, ForceLOD, `_LOD<n>` model nodes, Inspector bar, LOD Levels shading, `lod.*` commands, Lua and C#) · InstancingDemo sample | ✅ on `feature/instancing` |
 
 ## Log
 
@@ -289,6 +290,52 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `asset.*` support, Lua `Material` members and `MeshRenderer` reflection methods (C#), export of the
   compiled shaders (games never compile), FeatureTest coverage and the `Projects/ShaderShowcase` sample.
 
+- 2026-12-07 — Input actions (`feature/gameplay`, `Docs/Design/InputActions.md`): the project's `Input` section
+  holds action maps of Button, Value and Vector2 actions bound to keys (and either Shift/Control/Alt/Super),
+  mouse buttons and motion, gamepad buttons, axes, triggers and sticks, with Axis and Vector2 composites,
+  dead zones, scales and modifier buttons, validated with errors naming map, action, binding and field. Each
+  running scene evaluates them at the start of every frame (largest magnitude wins, taps between frames
+  report both events, maps enabled per scene). Players rebind slots interactively (the next accepted control,
+  a cancel control, device filters) or by path; overrides are saved for the player in the user data
+  directory and loaded at start. `Input.GetAxis` reads the Value actions ("Horizontal"/"Vertical" are
+  defaults). Lua `InputActions`, C# `Melaphyre.InputActions` through a new generic interop entry
+  (`InvokeEngineJson`, interop version 3), Project Settings ▸ Input, seven `inputActions.*` commands, and
+  FeatureTest coverage.
+
+- 2026-12-07 — Physics joints (`feature/gameplay`, `Docs/Design/Joints.md`): `FixedJoint`, `HingeJoint`
+  (limits, velocity motor, position spring, friction), `SliderJoint` (limits, motor, friction),
+  `DistanceJoint` (min/max range, soft spring), `PointJoint` and `SwingTwistJoint` (cone and twist limits)
+  components as Jolt constraints between their entity's rigidbody and `ConnectedBody` or the world.
+  Constraints follow body rebuilds, activation and destroyed entities without ever holding a removed body;
+  limits, motors and springs change in place. `BreakForce`/`BreakTorque` end a joint with Lua
+  `OnJointBreak(info)` and C# `Plugin.OnJointBreak` (a generic `OnEngineEvent` interop entry), then remove
+  its component. `EnableCollision`, reflection methods (`IsConnected`, `GetForce`, `GetTorque`,
+  `GetAngle`, `GetPosition`, `GetDistance`), joint gizmos, `joints.create`/`joints.list`, and FeatureTest
+  coverage. Deterministic with any worker count.
+
+- 2026-12-07 — Audio buses and mixing (`feature/gameplay`, `Docs/Design/AudioMixer.md`): the project's
+  `Audio` section holds buses (Master with Music, Effects, Voice and UI by default) with a parent, a
+  volume in decibels, mute, solo and low-pass, high-pass and delay effects (miniaudio's nodes), built as
+  a node graph between the scenes' voices and the endpoint. `AudioSource.OutputBus` and a bus argument
+  on `Audio.PlayOneShot`/`PlayClipAtPoint` route sounds; runtime volumes with fades, mutes, solos and
+  effect parameters from Lua `AudioMixer`, C# `Melaphyre.AudioMixer` and `audio.*` commands; Project
+  Settings ▸ Audio; offline tests (-6 dB halves, mute silences, parents scale children, filters cut
+  high or low frequencies, the delay echoes) and FeatureTest coverage.
+
+- 2026-12-07 — Navigation (`feature/gameplay`, `Docs/Design/Navigation.md`): Recast & Detour 1.6.0 vendored.
+  `NavMeshSurface` bakes static colliders or meshes for an agent size into a `.navmesh` asset next to the
+  scene (`navigation.bake`, the Inspector's Bake button), validated byte by byte before Detour reads it and
+  loaded through the VFS in exported games. `NavMeshAgent` walks with Detour's crowd (speed, acceleration,
+  angular speed, stopping distance, avoidance, `UpdatePosition` for CharacterControllers) with
+  `SetDestination`, `Stop`, `Warp` and runtime `hasPath`, `remainingDistance`, `isStopped`, `velocity`; Lua
+  `NavMesh.FindPath/Raycast/SamplePosition`, C# `Melaphyre.NavMesh`, `navigation.*` commands, the Scene
+  view's navmesh and path overlay, and FeatureTest coverage on a baked asset.
+
+- 2026-12-07 — GameplayDemo (`Projects/GameplayDemo`, built with the editor's commands): an arena with a
+  hunter that chases the player along the navmesh while it sees them, a patroller, a door on a motor-driven
+  hinge, a swinging chain of point joints, a pause menu whose sliders set the Music and Effects buses, and
+  input actions with a rebindable Jump; its self-test runs in "Sample games" and CTest.
+
 - 2026-12-07 — Instancing, stage 1 (`feature/instancing`, `Docs/Design/Instancing.md`): every mesh draw of
   every pass (shadows, depth, forward, transparent, selection outline, wireframe) is an instanced draw over
   per-frame instance buffers (world matrix rows, pick ID, flags; an instance index list per pass and shadow
@@ -348,6 +395,26 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   per-parameter reset button (`material.set` with null resets).
 
 (Every `TODO` in code must reference an entry here.)
+
+- Input actions (`Docs/Design/InputActions.md` §1): gamepad controls read every connected pad (no per-player
+  device assignment for local multiplayer); no interactions (hold, double tap), processors beyond dead zone
+  and scale, control schemes, touch or pen; scripts poll (no action callbacks); map enable flags belong to
+  each scene (`Scene.Load` starts with the project's); interactive rebinding never takes mouse motion and
+  takes whole sticks for Vector2 slots (no stick directions as buttons); the editor's Input page edits
+  paths as text with a control menu (no "press a key" field in the editor).
+- Physics joints (`Docs/Design/Joints.md` §1): no configurable six-degree-of-freedom joint, soft limits on
+  hinges and sliders, swing twist motors, joints on characters, ragdoll or vehicle helpers, per-axis break
+  thresholds or projection; the Scene view draws anchors but has no handles to drag them (the Inspector and
+  `joints.create` place them); C# plugins receive joint breaks but no collision or trigger events.
+- Audio mixer (`Docs/Design/AudioMixer.md` §1): no reverb (miniaudio's core has no reverb node and a
+  hand-written one is out of scope), no effect zones (scripts toggle bus effects from triggers),
+  snapshots, sends, side-chain ducking, compressors, limiters or meters; an effect's type and delay time
+  are fixed while the mixer runs; runtime volumes are not saved for the player (games use `Prefs`); the
+  Inspector's Output Bus is a text field (no menu of the buses).
+- Navigation (`Docs/Design/Navigation.md` §1): one tile per surface (no tiled or streamed navmeshes; large
+  levels need a coarser VoxelSize) and one navmesh per scene; one agent size, no area types or costs, no
+  off-mesh links (jumps, ladders), no dynamic obstacles, carving or run-time re-baking, no NavMeshModifier or
+  NavMeshLink components; agents do not use root motion.
 
 - Terrain, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see Architecture §1).
 - Networking (`Docs/Design/Networking.md` §12): no encryption or authentication (play on trusted

@@ -32,16 +32,18 @@ namespace Melaphyre {
 		bool operator==(const VoiceParameters& other) const = default;
 	};
 
-	// A scene's mixing bus: a passthrough node between its voices and the engine's endpoint. Stopping
-	// it freezes every voice at once (a stopped node does not pull its inputs) and its volume scales
-	// them all. A passthrough reads its inputs straight into its output; an ma_sound_group would
-	// resample once more and cache up to 480 input frames, so voices would keep sounding for ~10 ms
-	// after they were stopped. Never moves (miniaudio keeps pointers to it).
+	// A scene's mixing bus: a passthrough node between its voices and a bus of the mixer (AudioMixer; the
+	// engine's endpoint without one). Each scene has one per mixer bus its voices use. Stopping it freezes
+	// every voice at once (a stopped node does not pull its inputs) and its volume scales them all. A
+	// passthrough reads its inputs straight into its output; an ma_sound_group would resample once more and
+	// cache up to 480 input frames, so voices would keep sounding for ~10 ms after they were stopped. Never
+	// moves (miniaudio keeps pointers to it).
 	class AudioBus
 	{
 	public:
-		// nullptr (logged) when the engine is not initialized or miniaudio fails.
-		static Scope<AudioBus> Create();
+		// nullptr (logged) when the engine is not initialized or miniaudio fails. `output`: the node it feeds
+		// (null: the engine's endpoint).
+		static Scope<AudioBus> Create(ma_node* output);
 		AudioBus() = default; // use Create()
 		~AudioBus();
 
@@ -53,6 +55,8 @@ namespace Melaphyre {
 		void Start();
 		void Stop();
 		void SetVolume(float volume);
+		// Feeds another node (null: the engine's endpoint); the mixer was rebuilt.
+		void AttachTo(ma_node* output);
 
 		ma_node* Get() { return &m_Node; }
 	private:
@@ -100,6 +104,9 @@ namespace Melaphyre {
 		uint64_t GetCursor() const;
 
 		void SetParameters(const VoiceParameters& parameters);
+		// Moves the voice to another bus of its scene (an AudioSource's OutputBus changed).
+		void SetBus(AudioBus& bus);
+		const ma_node* GetBus() const { return m_Bus; }
 		const VoiceParameters& GetParameters() const { return m_Parameters; }
 		const Ref<AudioClip>& GetClip() const { return m_Clip; }
 	private:

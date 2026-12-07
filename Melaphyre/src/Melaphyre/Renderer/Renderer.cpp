@@ -14,6 +14,7 @@ namespace Melaphyre {
 		SceneLineProvider s_ColliderLines;
 		RenderSettings s_RenderSettings;
 		SceneRendererStats s_GameStats;
+		SceneLineProvider s_NavigationLines;
 
 	}
 
@@ -96,6 +97,16 @@ namespace Melaphyre {
 	void Renderer::SetGameStats(const SceneRendererStats& stats)
 	{
 		s_GameStats = stats;
+	}
+
+	void Renderer::SetNavigationLineProvider(SceneLineProvider provider)
+	{
+		s_NavigationLines = std::move(provider);
+	}
+
+	const SceneLineProvider& Renderer::GetNavigationLineProvider()
+	{
+		return s_NavigationLines;
 	}
 
 }

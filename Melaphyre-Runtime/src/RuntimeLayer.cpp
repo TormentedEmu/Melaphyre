@@ -9,6 +9,7 @@
 #include "Melaphyre/Debug/Instrumentor.h"
 #include "Melaphyre/Engine/Engine.h"
 #include "Melaphyre/Engine/VerificationReport.h"
+#include "Melaphyre/Input/InputBindingOverrides.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Renderer/DemoScene.h"
@@ -74,6 +75,8 @@ namespace Melaphyre {
 		ScriptEngine::SetSettings(scripting);
 		if (m_Specification.PrefsFile)
 			ScriptEngine::SetPrefsFile(m_Specification.PrefsFile);
+		if (m_Specification.InputOverridesFile)
+			InputBindingOverrides::SetFile(m_Specification.InputOverridesFile);
 
 		if (GraphicsDevice::Exists())
 		{
@@ -478,6 +481,12 @@ namespace Melaphyre {
 			ScriptEngine::SetPrefsFile(std::nullopt);
 			std::error_code error;
 			std::filesystem::remove(*m_Specification.PrefsFile, error);
+		}
+		if (m_Specification.InputOverridesFile)
+		{
+			InputBindingOverrides::SetFile(std::nullopt);
+			std::error_code error;
+			std::filesystem::remove(*m_Specification.InputOverridesFile, error);
 		}
 
 		uint64_t unusedApi = 0;

@@ -112,13 +112,17 @@ run from anywhere.
 Core ─┬─ Events, Math, Debug (profiling)
       ├─ Reflection ── Scene ──┬─ Asset ──┬─ UI ── Renderer ── ImGui
       │                        │          ├─ Particles ──┘ (the renderer draws the simulations)
-      │                        │          ├─ Audio
-      │                        │          ├─ Physics ── Animation (root motion moves characters)
+      │                        │          ├─ Audio (its mixer settings type, AudioMixerSettings, is part of Project:
+      │                        │          │         Project includes Audio/AudioMixerSettings.h, plain data only)
+      │                        │          ├─ Physics ─┬─ Animation (root motion moves characters)
+      │                        │          │            └─ Navigation (bakes static colliders; Recast/Detour)
       │                        │          └─ Networking (+ Project settings; ENet only in Platform/ENet)
+      │                        ├─ Input (actions over Core's InputState; its settings types are part of Project,
+      │                        │         and it reads the active Project's name and settings: one pair of modules)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services, ENet transport)
-Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Renderer (queries, quality settings), Input
-Plugins (C#)     → Scene, Networking, Scripting bridge, editor command registry (through an interface)
+Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Navigation, Renderer (queries, quality settings), Input
+Plugins (C#)     → Scene, Networking, Input, Physics (joint breaks), Audio (mixer), Navigation, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
 
@@ -178,7 +182,8 @@ Hazel's structure, adapted:
   `IsKeyDown/Pressed(ThisFrame)/Released(ThisFrame)`, mouse buttons, position, delta,
   scroll, gamepads (GLFW). Supports **injection** (`Input::InjectKey`, `InjectMouseButton`,
   `InjectMousePosition`) so tests and AI agents can drive games deterministically. Key and
-  mouse codes mirror GLFW values (`KeyCodes.h`, `MouseCodes.h`).
+  mouse codes mirror GLFW values (`KeyCodes.h`, `MouseCodes.h`). Named actions with rebinding are
+  built on it in the Input module (§4.22).
 - `FileSystem`: read/write text and binary, **atomic writes** (temp file + rename), directory
   helpers, `GetExecutableDirectory()`, `GetUserDataDirectory()` (per-OS), `GetResourcesDirectory()`.
 - `Platform/<OS>` services (behind `Melaphyre/Core/Platform.h`): high-resolution time,
@@ -342,7 +347,10 @@ not appear in "Add Component". Field names below are the serialized names.
 | `CapsuleColliderComponent` | `Radius: 0.5`, `Height: 2` (total, Y axis), `Center`, `IsTrigger`, `Friction`, `Restitution` | |
 | `MeshColliderComponent` | `Mesh: Asset<StaticMesh>` (empty = MeshRenderer's mesh), `Convex: false`, `IsTrigger`, `Friction`, `Restitution` | Non-convex only on static/kinematic bodies |
 | `CharacterControllerComponent` | `Height: 2`, `Radius: 0.5`, `StepHeight: 0.3`, `SlopeLimit: 45`, `Center` | Jolt `CharacterVirtual`; `Move(delta)`, `isGrounded` |
-| `AudioSourceComponent` | `Clip: Asset<AudioClip>`, `Volume: 1` (0–1), `Pitch: 1` (0.01–3; no reverse playback), `Loop: false`, `PlayOnAwake: true`, `Spatial: true`, `MinDistance: 1`, `MaxDistance: 50`, `Rolloff: Logarithmic\|Linear`, `DopplerLevel: 1` (0–5; 0 disables doppler) | Methods: `Play`, `Pause`, `UnPause`, `Stop`, `IsPlaying`, `PlayOneShot(Clip, VolumeScale)`, `GetTime`, `SetTime(Seconds)` |
+| `FixedJointComponent`, `HingeJointComponent`, `SliderJointComponent`, `DistanceJointComponent`, `PointJointComponent`, `SwingTwistJointComponent` | `ConnectedBody: Entity` (none = the world), `Anchor`, `AutoConfigureConnectedAnchor`, `ConnectedAnchor`, `BreakForce`, `BreakTorque` (0 = unbreakable), `EnableCollision`; hinge `Axis`, limits, motor, spring, friction; slider `Axis`, limits, motor; distance `MinDistance`/`MaxDistance` (-1 = start distance), spring; swing twist cone and twist limits | Jolt constraints (§4.9); `IsConnected`, `GetForce`, `GetTorque`, `GetAngle`, `GetPosition`, `GetDistance`; `OnJointBreak` |
+| `NavMeshSurfaceComponent` | `NavMeshData: Asset<NavMesh>`, `UseGeometry: PhysicsColliders\|RenderMeshes`, `CollectChildrenOnly`, `IncludeLayers: -1`, `AgentRadius: 0.5`, `AgentHeight: 2`, `MaxSlope: 45`, `StepHeight: 0.4`, `VoxelSize: 0` (= radius / 3), `MinRegionArea: 2` | Baked by `navigation.bake` (§4.23) |
+| `NavMeshAgentComponent` | `Speed: 3.5`, `Acceleration: 8`, `AngularSpeed: 120`, `StoppingDistance: 0`, `Radius: 0.5`, `Height: 2`, `BaseOffset: 0`, `ObstacleAvoidance: true`, `AvoidanceQuality: 2`, `UpdatePosition: true`, `UpdateRotation: true`; runtime only: `IsStopped`, `HasPath`, `RemainingDistance`, `Velocity`, `Destination` | `SetDestination`, `Stop`, `Warp` (§4.23) |
+| `AudioSourceComponent` | `Clip: Asset<AudioClip>`, `Volume: 1` (0–1), `Pitch: 1` (0.01–3; no reverse playback), `Loop: false`, `PlayOnAwake: true`, `Spatial: true`, `MinDistance: 1`, `MaxDistance: 50`, `Rolloff: Logarithmic\|Linear`, `DopplerLevel: 1` (0–5; 0 disables doppler), `OutputBus: ""` (a mixer bus; empty = Master) | Methods: `Play`, `Pause`, `UnPause`, `Stop`, `IsPlaying`, `PlayOneShot(Clip, VolumeScale)`, `GetTime`, `SetTime(Seconds)` |
 | `AudioListenerComponent` | `Volume: 1` (0–10, scales the scene) | First active one is the listener (else the primary camera) |
 | `ScriptComponent` | `Scripts: [{ Script: Asset<LuaScript>, Enabled: true, Properties: Map }]` | Several Lua behaviours per entity, like MonoBehaviours |
 | `TextRendererComponent` | `Text: ""`, `Font: Asset<Font>` (empty = Inter), `FontSize: 32` (pixels in Screen space, canvas units in UI text, world units ×100 in World space), `Color: (1,1,1,1)`, `Space: Screen\|World`, `Anchor: TopLeft…BottomRight\|Center` (9 values: the screen point and the same point of the text block, so also the block's pivot), `Offset: vec2` (screen pixels added after anchoring, +x right, +y down for every anchor), `Alignment: Left\|Center\|Right` (lines inside the block; UI text: inside the rect), `VerticalAlignment: Top\|Middle\|Bottom`, `Wrap: true` (UI text only) | Screen-space text, 3D text (ScriptingAPI.md "Screen text"), or with a `RectTransform` UI text laid out in its rect by its canvas (never by the screen-text pass) |
@@ -663,7 +671,18 @@ public headers; `Physics/Jolt/*` is private to the module.
   to the asset system (`PhysicsSystem::SetMeshColliderProvider`, `InvalidateMeshCollider` on
   reload); non-convex meshes only on static and kinematic bodies (convex hull elsewhere).
 - **Editor**: `ColliderWireframes.h` builds collider outlines from component data (solid,
-  trigger, invalid) for the renderer's debug-line pass.
+  trigger, invalid) for the renderer's debug-line pass; `JointWireframes.h` adds joint anchors, axes
+  and limit arcs.
+- **Joints** ([`Design/Joints.md`](Design/Joints.md)): `FixedJoint`, `HingeJoint` (limits, velocity
+  motor, position spring), `SliderJoint` (limits, motor), `DistanceJoint` (range, soft spring),
+  `PointJoint` and `SwingTwistJoint` components connect their entity's rigidbody to `ConnectedBody` or
+  the world as Jolt constraints (`JoltSceneJoints.cpp`, synced each step after the bodies, in (entity,
+  type) order). A constraint never outlives a body it uses (`DetachJointsOfBody` before any body is
+  removed or reshaped); the connected side's frame survives rebuilds. `BreakForce`/`BreakTorque`
+  compare the constraint's impulses over the fixed step; a break reaches `IPhysicsContactHandler::OnJointBreak`
+  (Lua `OnJointBreak`, C# `Plugin.OnJointBreak`) and removes the component. `EnableCollision` false
+  filters the pair (a counted `GroupFilter`). Reflection methods `IsConnected`, `GetForce`, `GetTorque`,
+  `GetAngle`, `GetPosition`, `GetDistance`; editor commands `joints.create` and `joints.list`.
 
 ### 4.10 Audio (`Melaphyre/Audio`)
 
@@ -721,8 +740,17 @@ skill. miniaudio headers appear only in `.cpp` files and `Audio/Miniaudio/` (pri
 - **Threads**: everything above runs on the main thread. miniaudio's audio thread mixes and its
   job thread decodes stream pages; the engine touches no engine state from either (the log
   bridge is thread-safe). End of playback is polled on the main thread (`ma_sound_at_end`), so no
-  engine code runs in miniaudio callbacks. Each scene's voices feed a passthrough bus node:
-  pausing the scene stops the bus (voices freeze in place), runtime stop destroys every voice.
+  engine code runs in miniaudio callbacks. Each scene's voices feed a passthrough bus node per mixer
+  bus they use: pausing the scene stops its buses (voices freeze in place), runtime stop destroys every
+  voice.
+- **Mixer** ([`Design/AudioMixer.md`](Design/AudioMixer.md)): `AudioMixer` (static) builds the project's
+  `Audio` buses (Master with Music, Effects, Voice and UI by default; parent, volume in dB, mute, solo,
+  low-pass/high-pass/delay effects) as nodes in the engine's graph: each bus is an input node, its
+  enabled effects and a gain node feeding its parent. `AudioSourceComponent::OutputBus` and the
+  one-shots' bus argument pick a bus (unknown: Master, one warning). Runtime volumes (with fades in
+  unscaled time), mutes, solos and effect parameters belong to the process (they outlive `Scene.Load`;
+  the editor reconfigures at play stop); Lua `AudioMixer`, C# `Melaphyre.AudioMixer`, `audio.*` commands
+  and Project Settings ▸ Audio. No reverb: miniaudio's core has none.
 
 ### 4.11 Scripting — Lua (`Melaphyre/Scripting`)
 
@@ -800,8 +828,9 @@ Overrides stored in `ScriptComponent.Scripts[i].Properties` are converted to the
 
 API surface (namespaces PascalCase and called with `.`, functions PascalCase, properties camelCase):
 `Vec2/Vec3/Vec4/Quat/Color` (operators, static helpers and constants), `Mathf`, `Time`, `Input`
-(`GetKey/GetKeyDown/GetKeyUp`, mouse, gamepads, `GetAxis("Horizontal"|"Vertical")`, enums `Key`,
-`MouseButton`, `GamepadButton`, `GamepadAxis`), `Debug` (`Log`, `LogWarning`, `LogError`, `DrawLine`,
+(`GetKey/GetKeyDown/GetKeyUp`, mouse, gamepads, `GetAxis(name)` over the Value input actions, enums
+`Key`, `MouseButton`, `GamepadButton`, `GamepadAxis`), `InputActions` (named actions, map flags,
+binding overrides and interactive rebinding; §4.22), `Debug` (`Log`, `LogWarning`, `LogError`, `DrawLine`,
 `DrawRay`, `DrawWireBox`, `DrawWireSphere` → `ScriptSystem::GetDebugLines()` for the renderer),
 `Scene` (`CreateEntity`, `DestroyEntity`, `Instantiate`, `FindEntityByName`, `FindEntitiesWithTag`,
 `GetEntityByID`, `GetRootEntities`), `Entity` (identity, active, hierarchy, components by name,
@@ -892,6 +921,9 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
 
 - Typed wrappers over `ComponentProxy.Invoke`: `Animator` (states, parameters, crossfades, bones, root
   motion; `Design/Animation.md` §10.1).
+- Engine services without NativeApi entries of their own go through one generic function,
+  `InvokeEngineJson("<Service>.<Function>", argumentsJson)` (interop version 3;
+  `Plugins/PluginEngineFunctions`): `InputActions` (§4.22), `AudioMixer` (§4.10), `NavMesh` (§4.23).
 
 ### 4.13 Project (`Melaphyre/Project`)
 
@@ -909,7 +941,9 @@ MyGame/
 `HeadlessFrameRate`: the frame rate of headless runs, default 60, 0 = as fast as possible, at most
 `MaxFrameRate` = 1000), `Physics` (gravity, fixed timestep, 32 layer names, collision matrix),
 `Scripting` (Lua limits), `Network` (port, bind address, max clients, tick and send rates, interpolation
-delay, timeout, message size and rate limits; §4.19, `NetworkSettings::Validate`), `Tags`, `StartScene`.
+delay, timeout, message size and rate limits; §4.19, `NetworkSettings::Validate`), `Input` (action maps;
+§4.22), `Audio` (mixer buses, volumes and effects; §4.10, `AudioMixerSettings::Validate`), `Tags`,
+`StartScene`.
 
 ### 4.14 Editor (`Melaphyre-Editor`)
 
@@ -1024,7 +1058,7 @@ the tests share it; the UI only runs in the windowed editor.
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (135 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (160 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
   `material.*`, `prefab.*`, `animation.*` (animator controllers, play-mode Animators, the edit-mode
   preview; Design/Animation.md §11), `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
@@ -1032,7 +1066,10 @@ the tests share it; the UI only runs in the windowed editor.
   context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera, frame, options, Game resolution, pick),
   `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export),
   `ui.*` (create, layout, setAnchors, setRect; §4.18), `network.*` (status, start, connect, disconnect
-  of the play scene's session, launchClient: a headless game process joining it; §4.19) and the
+  of the play scene's session, launchClient: a headless game process joining it; §4.19),
+  `inputActions.*` (get, setAction, removeAction, setMap, override, state, control; §4.22), `joints.*`
+  (create from world positions, list with play-mode forces and angles; §4.9), `audio.*` (mixer, setBus,
+  removeBus, setVolume; §4.10), `navigation.*` (bake, info, findPath; §4.23) and the
   windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
   commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
   validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.
@@ -1368,6 +1405,52 @@ surface shaders are compiled by the Renderer module's importer, which `Engine::I
 - Editor and scripting: `MaterialJson` (fields + `Parameters`), the material and shader Inspector,
   `asset.create`/`asset.write`/`asset.info` shader results; Lua `Material` members and the
   `MeshRenderer` methods of `Scripting/MaterialMethods` (reflection, so C# too).
+
+### 4.22 Input actions (`Melaphyre/Input`)
+
+Design: [`Design/InputActions.md`](Design/InputActions.md). Named actions over Core's `InputState`, so
+players can rebind controls and scripts work with keyboards and gamepads alike.
+
+- `InputControl`: a control and its path (`Keyboard/W`, `Keyboard/Shift`, `Mouse/Delta`, `Gamepad/A`,
+  `Gamepad/LeftStick`, `Gamepad/RightTrigger`); reads every connected gamepad, +Y up for sticks and mouse
+  motion, triggers 0 to 1.
+- `InputActionSettings` (the project's `Input` section; defaults: a "Player" map with Move, Look, Jump, Fire,
+  Horizontal, Vertical): maps (`Enabled` at scene start) → actions (`Button`, `Value`, `Vector2`) → bindings
+  (one path, or an `Axis`/`Vector2` composite of buttons; `Modifier`, `DeadZone`, `Scale`). One validating
+  reader over `Value` trees serves the file, `project.setSettings` and the commands; errors name the map,
+  action, binding and field.
+- `InputActionSet`: compiled bindings with the player's overrides, per-frame values (largest magnitude
+  wins, press point 0.5, taps between frames report both events), map flags, interactive rebinding (the
+  next accepted control in a fixed order; cancel control; device filter; the action is suppressed until
+  released). `InputActionSystem` (`ISceneSystem` "Input", order -300) owns one per running scene and updates
+  it in `OnBeginFrame` from `Input::GetActiveState()`.
+- `InputBindingOverrides`: the player's overrides, `Map/Action/slot` → path (and the slot's project control
+  when it was rebound: a slot holding another control ignores it), shared by every scene, saved after each
+  change to `<user data>/Prefs/<project>.input.yaml` and reloaded when the project changes; bad entries are
+  skipped, files that cannot be read or are newer are never overwritten, unparseable ones are kept as
+  `.corrupt`; test runs of the player and the unit tests use temporary files.
+- Lua `InputActions` (and `Input.GetAxis`), C# `Melaphyre.InputActions` (through `InvokeEngineJson`),
+  Project Settings ▸ Input, `inputActions.*` commands.
+
+### 4.23 Navigation (`Melaphyre/Navigation`)
+
+Design: [`Design/Navigation.md`](Design/Navigation.md). Recast & Detour 1.6.0 (vendored, private to the
+module; tests may include them for white-box checks).
+
+- `NavMeshSurfaceComponent` bakes (`NavMeshBuilder`: collect static colliders or MeshRenderers without a
+  Rigidbody, CharacterController or NavMeshAgent above them; Recast; one Detour tile) into `NavMeshData`, an
+  asset (`AssetType::NavMesh`, `.navmesh` next to the scene, importer `NavMesh` reading through the VFS).
+  `ValidateNavMeshTile` checks every count, size and index the way Detour reads them before Detour sees the
+  data; malformed and truncated files are import errors.
+- `NavigationSystem` (`ISceneSystem` "Navigation", order 100, not in Simulate): the scene's first baked
+  surface as a `NavMeshQuery` (paths, surface raycasts, nearest points) and a `dtCrowd` of up to 256
+  `NavMeshAgentComponent`s updated per frame in UUID order (deterministic), writing transforms, yaw and the
+  runtime-only fields `HasPath`, `RemainingDistance`, `Velocity`, `Destination` (`IsStopped` pauses).
+  `UpdatePosition` false hands movement to scripts (a CharacterController follows the agent's velocity).
+- Agent methods `SetDestination`, `Stop`, `Warp` (reflection); Lua `NavMesh` (`FindPath`, `Raycast`,
+  `SamplePosition`, `HasNavMesh`); C# `Melaphyre.NavMesh` (`InvokeEngineJson`); `navigation.*` commands
+  (bake, info, findPath); the Inspector's Bake button; the Scene view's navigation overlay
+  (`SceneRendererOptions::Navigation`, `Renderer::SetNavigationLineProvider`).
 
 ## 5. File formats
 

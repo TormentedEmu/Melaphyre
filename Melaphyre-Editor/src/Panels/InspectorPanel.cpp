@@ -19,6 +19,8 @@
 #include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Navigation/NavMeshData.h"
+#include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Particles/ParticleSceneSystem.h"
 #include "Melaphyre/Particles/ParticleSimulation.h"
 #include "Melaphyre/Project/Project.h"
@@ -582,6 +584,8 @@ namespace Melaphyre {
 			DrawParticleControls(entities.front());
 		if (info.Name == "LODGroup" && entities.size() == 1)
 			DrawLODGroupControls(entities.front());
+		if (info.Name == "NavMeshSurface" && entities.size() == 1)
+			DrawNavMeshControls(entities.front());
 		ImGui::PopID();
 		ImGui::Spacing();
 	}
@@ -706,6 +710,26 @@ namespace Melaphyre {
 		else
 			ImGui::TextDisabled("%s  stopped", mode);
 		RecordItemRect(PathKey({ "ParticleSystem", "Controls" }));
+		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawNavMeshControls(const Entity& entity)
+	{
+		const NavMeshSurfaceComponent& surface = entity.GetComponent<NavMeshSurfaceComponent>();
+		ImGui::Spacing();
+		ImGui::PushID("NavMeshControls");
+		ImGui::BeginDisabled(GetUI().GetEditor().IsPlaying());
+		if (ImGui::Button("Bake"))
+			GetUI().Enqueue("navigation.bake", Json{ { "entity", std::to_string(static_cast<uint64_t>(entity.GetUUID())) } });
+		ImGui::EndDisabled();
+		RecordItemRect(PathKey({ "NavMeshSurface", "Bake" }));
+		ImGui::SameLine();
+		ImGui::AlignTextToFramePadding();
+		const Ref<NavMeshData> data = static_cast<uint64_t>(surface.NavMeshData) != 0 ? AssetManager::GetAsset<NavMeshData>(surface.NavMeshData) : nullptr;
+		if (data)
+			ImGui::TextDisabled("%u polygons, %u vertices", data->GetPolygonCount(), data->GetVertexCount());
+		else
+			ImGui::TextDisabled("Not baked");
 		ImGui::PopID();
 	}
 

@@ -45,6 +45,9 @@ namespace Melaphyre {
 		// the runtime, the editor's Game view); zeros before the first. Lua's Graphics.stats reads them.
 		static const SceneRendererStats& GetGameStats();
 		static void SetGameStats(const SceneRendererStats& stats);
+		// Baked navmeshes and agent paths for the editor overlay (SceneRendererOptions::Navigation).
+		static void SetNavigationLineProvider(SceneLineProvider provider);
+		static const SceneLineProvider& GetNavigationLineProvider();
 	};
 
 }

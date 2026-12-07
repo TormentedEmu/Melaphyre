@@ -25,6 +25,7 @@ namespace TestPlugin
 
 		private static readonly List<string> s_Events = new();
 		private static readonly List<string> s_NetworkEvents = new();
+		private static readonly List<JointBreak> s_JointBreaks = new();
 		private static string s_ThrowIn = string.Empty;
 
 		public override void OnLoad()
@@ -59,6 +60,12 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.NetworkHost", "Starts a host on 127.0.0.1 and reports the state.", _ => NetworkHost());
 			ScriptBridge.Register("TestPlugin.NetworkTalk", "Sends, broadcasts and spawns (the prefab's ID), then uses the identity.", NetworkTalk);
 			ScriptBridge.Register("TestPlugin.NetworkEvents", "The network callbacks so far.", _ => s_NetworkEvents.ToArray());
+			ScriptBridge.Register("TestPlugin.InputActions", "Reads and edits the input actions, then starts a keyboard rebind of Jump.", _ => UseInputActions());
+			ScriptBridge.Register("TestPlugin.JointBreaks", "The joint breaks so far, and IsConnected of an entity's HingeJoint (by name).", JointBreaks);
+			ScriptBridge.Register("TestPlugin.AudioMixer", "Reads and changes the audio buses, then restores them.", _ => UseAudioMixer());
+			ScriptBridge.Register("TestPlugin.Navigation", "Queries the navmesh and sends the named agent to (4, 0, 7).", UseNavigation);
+			ScriptBridge.Register("TestPlugin.AgentState", "NavMesh.GetAgent of the named entity.", AgentState);
+			ScriptBridge.Register("TestPlugin.InputRebind", "The rebind's result; then removes every override.", _ => FinishRebind());
 		}
 
 		public override void OnUnload()
@@ -76,6 +83,8 @@ namespace TestPlugin
 		public override void OnFixedUpdate(float fixedDeltaTime) => Record("OnFixedUpdate");
 
 		public override void OnPeerConnected(uint peer) => s_NetworkEvents.Add($"connected:{peer}");
+
+		public override void OnJointBreak(JointBreak info) => s_JointBreaks.Add(info);
 
 		public override void OnPeerDisconnected(uint peer, string reason) => s_NetworkEvents.Add($"disconnected:{peer}:{reason}");
 
@@ -187,6 +196,152 @@ namespace TestPlugin
 				report["connect"] = exception.Message;
 			}
 			return report;
+		}
+
+		private static object UseInputActions()
+		{
+			var report = new Dictionary<string, object?>();
+			report["pressed"] = InputActions.IsPressed("Jump");
+			report["pressedThisFrame"] = InputActions.WasPressedThisFrame("Player/Jump");
+			report["releasedThisFrame"] = InputActions.WasReleasedThisFrame("Jump");
+			report["value"] = InputActions.ReadValue("Jump");
+			report["move"] = InputActions.ReadVector2("Move");
+			report["type"] = InputActions.GetActionType("Move");
+			InputActions.DisableMap("Player");
+			report["disabled"] = !InputActions.IsMapEnabled("Player");
+			report["pressedWhileDisabled"] = InputActions.IsPressed("Jump");
+			InputActions.EnableMap("Player");
+			IReadOnlyList<InputBindingSlot> bindings = InputActions.GetBindings("Move");
+			report["moveSlots"] = bindings.Count;
+			report["firstSlot"] = bindings[0];
+			InputActions.SetBindingOverride("Jump", 0, "Keyboard/J");
+			report["overridden"] = InputActions.GetBindings("Jump")[0].Path;
+			InputActions.RemoveBindingOverride("Jump", 0);
+			report["restored"] = InputActions.GetBindings("Jump")[0].Path;
+			InputActions.SetBindingOverride("Jump", 1, "Gamepad/B");
+			InputActions.ResetBindingOverrides("Jump");
+			InputActions.ResetBindingOverrides();
+			report["reset"] = InputActions.GetBindings("Jump")[1].Path;
+			try
+			{
+				InputActions.IsPressed("Jmup");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["unknown"] = exception.Message;
+			}
+			try
+			{
+				InputActions.SetBindingOverride("Jump", 9, "Keyboard/J");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["badSlot"] = exception.Message;
+			}
+			InputActions.StartRebind("Jump", 0, "", "Gamepad");
+			InputActions.CancelRebind();
+			report["cancelled"] = InputActions.RebindStatus.ToString();
+			report["cancelledPath"] = InputActions.RebindPath;
+			InputActions.StartRebind("Jump", 0, "Keyboard/Escape", "Keyboard");
+			report["waiting"] = InputActions.RebindStatus.ToString();
+			return report;
+		}
+
+		private static object UseAudioMixer()
+		{
+			var report = new Dictionary<string, object?>();
+			report["buses"] = AudioMixer.GetBuses();
+			report["hasMusic"] = AudioMixer.HasBus("Music");
+			AudioMixer.SetVolume("Music", -6.0f);
+			report["volume"] = AudioMixer.GetVolume("Music");
+			report["gain"] = AudioMixer.GetEffectiveGain("Music");
+			AudioMixer.SetVolume("Effects", -80.0f, 2.0f);
+			report["fading"] = AudioMixer.GetVolume("Effects");
+			AudioMixer.SetMuted("Voice", true);
+			report["muted"] = AudioMixer.IsMuted("Voice");
+			report["voiceGain"] = AudioMixer.GetEffectiveGain("Voice");
+			AudioMixer.SetSoloed("UI", true);
+			report["soloed"] = AudioMixer.IsSoloed("UI");
+			report["musicWhileSolo"] = AudioMixer.GetEffectiveGain("Music");
+			report["effects"] = AudioMixer.GetEffectCount("Music");
+			report["half"] = AudioMixer.DecibelsToLinear(-6.0f);
+			report["slider"] = AudioMixer.LinearToDecibels(0.5f);
+			try
+			{
+				AudioMixer.GetVolume("Musik");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["unknown"] = exception.Message;
+			}
+			try
+			{
+				AudioMixer.GetEffectParameter("Music", 0, "Cutoff");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["noEffect"] = exception.Message;
+			}
+			foreach (string bus in AudioMixer.GetBuses())
+			{
+				AudioMixer.SetVolume(bus, 0.0f);
+				AudioMixer.SetMuted(bus, false);
+				AudioMixer.SetSoloed(bus, false);
+			}
+			return report;
+		}
+
+		private static object UseNavigation(JsonElement[] arguments)
+		{
+			var report = new Dictionary<string, object?>();
+			report["hasNavMesh"] = NavMesh.HasNavMesh();
+			NavMeshPath? path = NavMesh.FindPath(new Vector3(-4, 0, 0), new Vector3(4, 0, 0));
+			report["complete"] = path?.Complete;
+			report["corners"] = path?.Points.Count;
+			report["offMesh"] = NavMesh.FindPath(new Vector3(50, 0, 0), new Vector3(4, 0, 0)) == null;
+			NavMeshHit? hit = NavMesh.Raycast(new Vector3(-4, 0, 0), new Vector3(4, 0, 0));
+			report["hit"] = hit?.Hit;
+			report["hitX"] = hit?.Position.X;
+			report["sampleY"] = NavMesh.SamplePosition(new Vector3(5, 0.4f, 5), 1.0f)?.Y;
+			Entity agent = Scene.FindEntityByName(arguments[0].GetString() ?? string.Empty) ?? throw new InvalidOperationException("no agent");
+			report["warped"] = NavMesh.Warp(agent, new Vector3(-4, 0, 7));
+			report["set"] = NavMesh.SetDestination(agent, new Vector3(4, 0, 7));
+			NavMeshAgentState state = NavMesh.GetAgent(agent);
+			report["hasPath"] = state.HasPath;
+			report["destinationX"] = state.Destination.X;
+			NavMesh.SetStopped(agent, true);
+			report["stopped"] = NavMesh.GetAgent(agent).IsStopped;
+			NavMesh.SetStopped(agent, false);
+			report["speed"] = agent.GetComponent("NavMeshAgent")?.Get<float>("Speed");
+			try
+			{
+				NavMesh.GetAgent(Scene.FindEntityByName("Floor") ?? throw new InvalidOperationException("no floor"));
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["notAgent"] = exception.Message;
+			}
+			return report;
+		}
+
+		private static object AgentState(JsonElement[] arguments)
+		{
+			Entity agent = Scene.FindEntityByName(arguments[0].GetString() ?? string.Empty) ?? throw new InvalidOperationException("no agent");
+			return NavMesh.GetAgent(agent);
+		}
+
+		private static object JointBreaks(JsonElement[] arguments)
+		{
+			Entity? hinged = Scene.FindEntityByName(arguments[0].GetString() ?? string.Empty);
+			bool? connected = hinged?.GetComponent("HingeJoint")?.Invoke<bool>("IsConnected");
+			return new { Breaks = s_JointBreaks.ToArray(), HingeConnected = connected };
+		}
+
+		private static object FinishRebind()
+		{
+			var result = new { Status = InputActions.RebindStatus.ToString(), Path = InputActions.RebindPath };
+			InputActions.ResetBindingOverrides();
+			return result;
 		}
 
 		// Every NativeApi function at least once; the test checks the results and the call counts.
@@ -308,6 +463,14 @@ namespace TestPlugin
 			catch (InvalidOperationException exception)
 			{
 				report["networkState"] = exception.Message;
+			}
+			try
+			{
+				report["inputActions"] = InputActions.IsPressed("Jump");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["inputActions"] = exception.Message;
 			}
 
 			child.Destroy();

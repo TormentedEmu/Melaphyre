@@ -55,6 +55,9 @@ namespace Melaphyre {
 		std::optional<int64_t> RandomSeed;
 		// Prefs file for the run (test runs use a temporary one, deleted at the end); empty: the default.
 		std::optional<std::filesystem::path> PrefsFile;
+		// Input binding overrides for the run (test runs: a temporary file, deleted at the end); empty: the
+		// player's file in the user data directory.
+		std::optional<std::filesystem::path> InputOverridesFile;
 		// --verify-report: where the run's VerificationReport goes when it ends (written atomically; a
 		// report that cannot be written fails the run). Empty: no report.
 		std::optional<std::filesystem::path> VerifyReportFile;

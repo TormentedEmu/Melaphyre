@@ -309,6 +309,8 @@ namespace Melaphyre {
 		ImGui::SameLine();
 		StripToggle("colliders", Icons::Physics, options.Colliders, "Collider outlines");
 		ImGui::SameLine();
+		StripToggle("navigation", Icons::Navigation, options.Navigation, "Baked navmeshes and agent paths");
+		ImGui::SameLine();
 		bool selectionGizmos = options.CameraFrustums && options.LightGizmos;
 		if (StripToggle("selection", Icons::Camera, selectionGizmos, "Camera frustums and light ranges of the selection"))
 		{

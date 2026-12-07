@@ -36,7 +36,7 @@ namespace Melaphyre {
 
 	}
 
-	Scope<AudioBus> AudioBus::Create()
+	Scope<AudioBus> AudioBus::Create(ma_node* output)
 	{
 		ma_engine* engine = AudioEngineAccess::GetEngine();
 		if (!engine)
@@ -54,7 +54,7 @@ namespace Melaphyre {
 			return nullptr;
 		}
 		bus->m_Generation = AudioEngineAccess::GetGeneration();
-		if (ma_result result = ma_node_attach_output_bus(&bus->m_Node, 0, ma_engine_get_endpoint(engine), 0); result != MA_SUCCESS)
+		if (ma_result result = ma_node_attach_output_bus(&bus->m_Node, 0, output ? output : ma_engine_get_endpoint(engine), 0); result != MA_SUCCESS)
 		{
 			MP_CORE_ERROR("Audio: cannot attach a mixing bus: {}", ma_result_description(result));
 			return nullptr;
@@ -90,6 +90,15 @@ namespace Melaphyre {
 	{
 		if (IsEngineAlive(m_Generation))
 			ma_node_set_output_bus_volume(&m_Node, 0, volume);
+	}
+
+	void AudioBus::AttachTo(ma_node* output)
+	{
+		ma_engine* engine = AudioEngineAccess::GetEngine();
+		if (!engine || !IsEngineAlive(m_Generation))
+			return;
+		if (ma_result result = ma_node_attach_output_bus(&m_Node, 0, output ? output : ma_engine_get_endpoint(engine), 0); result != MA_SUCCESS)
+			MP_CORE_ERROR("Audio: cannot attach a mixing bus: {}", ma_result_description(result));
 	}
 
 	// --- AudioVoice ------------------------------------------------------------------------------
@@ -188,6 +197,16 @@ namespace Melaphyre {
 		}
 		m_SoundInitialized = true;
 		return true;
+	}
+
+	void AudioVoice::SetBus(AudioBus& bus)
+	{
+		if (bus.Get() == m_Bus)
+			return;
+		m_Bus = bus.Get();
+		// A stream still loading attaches when its sound is made (InitSound reads m_Bus).
+		if (m_SoundInitialized && IsEngineAlive(m_Generation))
+			ma_node_attach_output_bus(&m_Sound, 0, m_Bus, 0);
 	}
 
 	AudioVoice::State AudioVoice::Update()

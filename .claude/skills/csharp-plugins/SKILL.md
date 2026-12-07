@@ -15,6 +15,7 @@ Contract: `Docs/Architecture.md` §4.12. Design: `Docs/Design/CSharpPlugins.md`.
 | Runtime host (nethost → hostfxr → `load_assembly_and_get_function_pointer`) | `Plugins/DotNetHost.*` |
 | Interop ABI (two blittable function tables, `InteropVersion`) | `Plugins/PluginInterop.h` ⇄ `Source/Interop/InteropTypes.cs` |
 | Engine functions plugins call | `Plugins/NativeApi.*` |
+| Engine services by name (`InvokeEngineJson`: `InputActions.*`, …) | `Plugins/PluginEngineFunctions.*` ⇄ `Source/InputActions.cs` |
 | Discover / build / load / hot reload, context scene | `Plugins/PluginManager.*`, `Plugins/PluginBuilder.*` |
 | Editor commands + script functions | `Plugins/PluginRegistry.*` (the command layer reads it) |
 | Scene lifecycle forwarding (`ISceneSystem`, order −50) | `Plugins/PluginSystem.*` |
@@ -56,7 +57,12 @@ namespace Spawner
 		public override void OnNetworkMessage(uint peer, string name, JsonElement data, Entity? target) { } // the scene's network
 		// Typed component wrappers over ComponentProxy.Invoke: Animator.Of(entity)?.CrossFade("Run", 0.2f),
 		// ParticleSystem.Of(entity)?.Emit(30), LODGroup.Of(entity)?.CurrentLOD
-		public override void OnUpdate(float deltaTime) { }
+		public override void OnUpdate(float deltaTime)
+		{
+			// Named input actions of the project (Docs/Design/InputActions.md §8); slots count from 0.
+			if (InputActions.WasPressedThisFrame("Jump")) { }
+			Vector2 move = InputActions.ReadVector2("Move");
+		}
 		public override void OnUnload() { }        // stop threads, unhook static events
 	}
 }
@@ -124,6 +130,9 @@ Rules the runtime enforces (each breaks with a clear exception or log line):
 - ABI change: edit `PluginInterop.h` **and** `InteropTypes.cs` in the same order, bump `InteropVersion` on
   both sides, add the entry to `NativeApiEntry`/`EntryNames` (a `static_assert` checks the count) and make
   the test plugin call it (`TestPlugin.Exercise` — the test fails for any uncalled entry).
+- A new engine service for plugins needs no ABI change: add `"<Service>.<Function>"` handlers to
+  `InvokeEngineFunction` (`Plugins/PluginEngineFunctions.cpp`: validate every JSON argument, return errors)
+  and a static class in ScriptCore that calls `Native.InvokeEngineJson` (`Source/InputActions.cs`).
 - Every `UnmanagedCallersOnly` method catches **every** exception (one reaching native frames ends the
   process); every NativeApi function validates strings, pointers, IDs and JSON and returns a status.
 - ScriptCore is warnings-as-errors with documentation required on every public member (CS1591).

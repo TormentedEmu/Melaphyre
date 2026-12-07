@@ -160,6 +160,47 @@ per scene; names are case-exact on every platform, and a wrong case gets a "did 
 - **Time.** `Time.deltaTime` and `Time.time` follow `Time.timeScale`; `Time.unscaledDeltaTime` and
   `Time.unscaledTime` keep running while it is 0 (pause menus, UI animation).
 
+## Input actions
+
+Read named actions instead of keys, so players can rebind controls and gamepads work without extra code.
+The project's Input settings (Project Settings ▸ Input, `inputActions.*` commands) define action maps;
+a project without them gets a "Player" map with `Move`, `Look` (Vector2), `Jump`, `Fire` (Button) and
+`Horizontal`, `Vertical` (Value, what `Input.GetAxis` reads).
+
+```lua
+function Player:OnUpdate(dt)
+	local move = InputActions.ReadVector2("Move")          -- WASD, arrows or the left stick; +Y is up
+	self.transform:Translate(Vec3(move.x, 0, -move.y) * self.speed * dt)
+	if InputActions.WasPressedThisFrame("Jump") then self:Jump() end
+	if InputActions.IsPressed("Player/Fire") then self:Fire() end   -- "Map/Action" when names repeat
+end
+
+-- A settings menu: show the controls, rebind one, reset all.
+for _, binding in ipairs(InputActions.GetBindings("Jump")) do
+	print(binding.slot, binding.part, binding.displayName, binding.overridden)
+end
+InputActions.StartRebind("Jump", 1, { devices = { "Keyboard", "Mouse" } })   -- Escape cancels
+-- ...each frame: InputActions.rebindStatus is "Waiting", then "Completed" (or "Cancelled")
+InputActions.ResetBindingOverrides()
+```
+
+- **Types.** Button actions are pressed or not (`ReadValue` gives how far: triggers are analog);
+  Value actions are one signed axis; Vector2 actions are sticks and composites. When several bindings
+  act, the one with the largest magnitude wins. `IsPressed` means at least halfway (0.5).
+- **Frames.** Every running scene evaluates its actions at the start of each frame, before scripts:
+  answers are the same for the whole frame, also in `OnFixedUpdate`. A press and release between two
+  frames reports both `WasPressedThisFrame` and `WasReleasedThisFrame`.
+- **Control paths**: `Keyboard/W`, `Keyboard/Shift` (either side), `Mouse/Left`, `Mouse/Delta`,
+  `Mouse/ScrollY`, `Gamepad/A`, `Gamepad/LeftStick`, `Gamepad/LeftX`, `Gamepad/RightTrigger` (0 to 1).
+  Sticks and mouse Y read +Y up (raw `Input.GetGamepadAxis` keeps GLFW's +Y down). Gamepad controls
+  read every connected pad.
+- **Maps.** `InputActions.DisableMap("Player")` while a menu is open; maps start enabled as the project
+  says, per scene (`Scene.Load` starts the next scene with the project's flags).
+- **Rebinding.** Slots count the bindings' parts from 1 (a WASD composite has four slots). Overrides are
+  the player's: saved at once in the user data directory (`<project>.input.yaml` next to the Prefs),
+  shared by every scene and loaded at the next start. The rebound action reads nothing while it waits and
+  until the new control is released, so the press that chose it does not act.
+
 ## Physics queries
 
 ```lua
@@ -183,6 +224,72 @@ local ground = Physics.RaycastPlane(ray.origin, ray.direction)   -- Vec3 on y = 
   `Physics.queriesHitTriggers` is false.
 - `Physics.RaycastPlane` is plain geometry (no colliders): useful for "the point on the ground under
   the mouse".
+
+## Joints
+
+Joints are components on the entity with the `Rigidbody` (Docs/Design/Joints.md): `HingeJoint` (doors,
+wheels), `SliderJoint` (drawers, elevators), `DistanceJoint` (ropes, springs), `PointJoint` (chains),
+`FixedJoint` (glue that can break) and `SwingTwistJoint` (ragdoll limbs). `connectedBody` is another
+entity with a Rigidbody, or nil for the world.
+
+```lua
+local door = self.entity:AddComponent("HingeJoint")
+door.anchor = Vec3(-0.5, 0, 0)          -- local space: the door's left edge
+door.axis = Vec3(0, 1, 0)
+door.useLimits, door.minAngle, door.maxAngle = true, 0, 100
+door.useMotor, door.motorTargetVelocity, door.motorMaxTorque = true, 90, 50
+print(door:GetAngle(), door:IsConnected(), door:GetForce())
+
+function Bridge:OnJointBreak(info)       -- BreakForce or BreakTorque exceeded
+	print(info.joint, info.force, info.connectedBody)   -- the component is removed right after
+end
+```
+
+- Angles and positions are the joint entity's relative to what it is connected to, from the pose the
+  joint started in; editing `anchor`, `axis` or `connectedBody` re-anchors it where the bodies are.
+- Limits, motors and springs change at once; joints act from the next physics step.
+
+## Navigation
+
+A `NavMeshSurface` (usually on the level's root) bakes where agents can walk: Bake in the Inspector or
+`navigation.bake`, after the static level changed. `NavMeshAgent`s walk on it.
+
+```lua
+function Enemy:OnUpdate(dt)
+	local agent = self.entity:GetComponent("NavMeshAgent")
+	agent:SetDestination(self.player.transform.position)   -- false when no navmesh point is near it
+	if not agent.hasPath then self:Attack() end           -- arrived (within stoppingDistance)
+end
+
+local path, complete = NavMesh.FindPath(from, to)          -- corners (Vec3[]), or nil off the navmesh
+local hit = NavMesh.Raycast(from, to)                      -- {hit, position, normal, distance}: line of sight on the ground
+local spot = NavMesh.SamplePosition(point, 2)              -- the nearest walkable point within 2 m, or nil
+```
+
+- `agent.isStopped = true` pauses and keeps the path; `agent:Stop()` drops it; `agent:Warp(point)` jumps.
+  `hasPath`, `remainingDistance`, `velocity` and `destination` are read-only and update every frame.
+- The agent moves its entity. With a CharacterController set `updatePosition = false` and move the controller
+  yourself: `controller:Move(agent.velocity * dt)`.
+
+## Audio mixer
+
+Sounds play on buses (Project Settings ▸ Audio): Master with Music, Effects, Voice and UI under it by
+default. An AudioSource picks one with `outputBus`; one-shots take a bus as their last argument. Volumes
+are decibels: 0 is unchanged, -6 about half, -80 silent.
+
+```lua
+-- A settings menu's sliders (0 to 1).
+UI.AddListener(musicSlider, "ValueChanged", function(_, value) AudioMixer.SetVolume("Music", AudioMixer.LinearToDecibels(value)) end)
+AudioMixer.SetVolume("Music", -80, 2.0)                  -- fade out over 2 s (unscaled time)
+AudioMixer.SetMuted("Effects", true)
+AudioMixer.SetEffectParameter("Effects", 1, "Enabled", 1)  -- the first effect: a low-pass while underwater
+Audio.PlayOneShot("Assets/Audio/Click.wav", 1, "UI")
+```
+
+- Mixer changes belong to the running game: they survive `Scene.Load` (set them once) and the editor
+  resets them when play stops. Keep the player's choices in `Prefs` and set them at start.
+- Effects (low-pass, high-pass, delay) are set up in the project settings; scripts switch them and change
+  their parameters. There is no reverb yet.
 
 ## Camera and screen
 
@@ -646,7 +753,7 @@ Keyboard, mouse and gamepad state of the current frame. Keys and buttons accept 
 | `mousePosition` | property (read-only) | `Vec2` | Cursor position in window pixels from the top-left corner. |
 | `mouseDelta` | property (read-only) | `Vec2` | Cursor movement since the last frame. |
 | `mouseScrollDelta` | property (read-only) | `Vec2` | Scrolling since the last frame (positive Y scrolls up). |
-| `GetAxis` | function | `Input.GetAxis(name: "Horizontal"\|"Vertical"): number` | -1 to 1 from WASD, the arrow keys and the first gamepad's left stick (up and right are positive). |
+| `GetAxis` | function | `Input.GetAxis(name: string): number` | The value of the Value input action called name: "Horizontal" and "Vertical" read -1 to 1 from WASD, the arrow keys and the left stick by default (up and right are positive). See InputActions. |
 | `IsGamepadConnected` | function | `Input.IsGamepadConnected(index: integer): boolean` | True when gamepad index (0 to 15) is connected. |
 | `GetGamepadButton` | function | `Input.GetGamepadButton(index: integer, button: integer\|string): boolean` | True while the gamepad button is held down. |
 | `GetGamepadButtonDown` | function | `Input.GetGamepadButtonDown(index: integer, button: integer\|string): boolean` | True in the frame the gamepad button was pressed. |
@@ -676,6 +783,48 @@ Gamepad buttons in the standard (Xbox-style) layout.
 Gamepad axes: the sticks and the triggers.
 
 `LeftX` = 0, `LeftY` = 1, `RightX` = 2, `RightY` = 3, `LeftTrigger` = 4, `RightTrigger` = 5
+
+### InputBinding (table)
+
+One rebindable control of an input action (a new table per call).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `slot` | field | `integer` | The slot (1 = the first): the bindings' parts in order; pass it to SetBindingOverride and StartRebind. |
+| `binding` | field | `integer` | The binding the slot belongs to (1 = the first). |
+| `composite` | field | `"None"\|"Axis"\|"Vector2"` | The binding's kind: one control, or a composite of buttons. |
+| `part` | field | `string` | The composite part ("Negative", "Positive", "Up", "Down", "Left", "Right"), or "". |
+| `path` | field | `string` | The control the slot reads: the player's override when there is one ("Keyboard/Space"). |
+| `defaultPath` | field | `string` | The control the project's settings give the slot. |
+| `overridden` | field | `boolean` | True when the player rebound the slot. |
+| `displayName` | field | `string` | A label for menus ("Space", "Mouse Left", "Gamepad A"). |
+| `modifier` | field | `string` | A button that must be held for the binding to act, or "". |
+
+### InputActions (namespace)
+
+Named input actions from the project's Input settings, read by name ("Map/Action", or "Action" for the first map that has it). Values are the same for the whole frame; actions of disabled maps read nothing.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `IsPressed` | function | `InputActions.IsPressed(action: string): boolean` | True while the action is held: a button, or an axis or stick moved at least halfway. |
+| `WasPressedThisFrame` | function | `InputActions.WasPressedThisFrame(action: string): boolean` | True in the frame the action became pressed (also for a tap between two frames). |
+| `WasReleasedThisFrame` | function | `InputActions.WasReleasedThisFrame(action: string): boolean` | True in the frame the action stopped being pressed. |
+| `ReadValue` | function | `InputActions.ReadValue(action: string): number` | Button actions: how far the strongest control is pressed (0 to 1); Value actions: the axis; Vector2 actions: the vector's length. |
+| `ReadVector2` | function | `InputActions.ReadVector2(action: string): Vec2` | Vector2 actions: the vector (+Y up, at most length 1 for composites); other actions: (ReadValue, 0). |
+| `EnableMap` | function | `InputActions.EnableMap(map: string)` | Enables an action map; its actions read input from the next frame. |
+| `DisableMap` | function | `InputActions.DisableMap(map: string)` | Disables an action map: its actions read nothing at once (no release events). |
+| `IsMapEnabled` | function | `InputActions.IsMapEnabled(map: string): boolean` | True when the action map is enabled (maps start as the project's settings say). |
+| `GetMaps` | function | `InputActions.GetMaps(): string[]` | The names of the action maps, in the settings' order. |
+| `GetActions` | function | `InputActions.GetActions(map?: string): string[]` | The actions as "Map/Action" names, of one map or of every map. |
+| `GetActionType` | function | `InputActions.GetActionType(action: string): "Button"\|"Value"\|"Vector2"` | What the action reports. |
+| `GetBindings` | function | `InputActions.GetBindings(action: string): InputBinding[]` | The action's rebindable slots with their current and default controls. |
+| `SetBindingOverride` | function | `InputActions.SetBindingOverride(action: string, slot: integer, path: string)` | Rebinds a slot to a control path ("Keyboard/J", "Gamepad/X"), saved for the player; the project's own path removes the override. |
+| `RemoveBindingOverride` | function | `InputActions.RemoveBindingOverride(action: string, slot: integer)` | Gives a slot its project control back. |
+| `ResetBindingOverrides` | function | `InputActions.ResetBindingOverrides(action?: string)` | Removes the player's overrides of one action, or of every action. |
+| `StartRebind` | function | `InputActions.StartRebind(action: string, slot: integer, options?: { cancel?: string\|false, devices?: string[] })` | Waits for the next button (or axis or stick, as the slot takes) the player presses and makes it the slot's override. options.cancel: the control that cancels (default "Keyboard/Escape"; false = none); options.devices: accepted devices ("Keyboard", "Mouse", "Gamepad"). Poll rebindStatus. |
+| `CancelRebind` | function | `InputActions.CancelRebind()` | Cancels a waiting rebind (rebindStatus becomes "Cancelled"). |
+| `rebindStatus` | property (read-only) | `"None"\|"Waiting"\|"Completed"\|"Cancelled"` | The state of the last StartRebind of this scene. |
+| `rebindPath` | property (read-only) | `string\|nil` | The control the last rebind chose (when rebindStatus is "Completed"). |
 
 ### Debug (namespace)
 
@@ -1022,6 +1171,185 @@ A capsule character moved by scripts that slides along walls and climbs steps.
 | `IsGrounded` | method | `CharacterController:IsGrounded(): boolean` | Whether the last Move ended on walkable ground. |
 | `GetVelocity` | method | `CharacterController:GetVelocity(): Vec3` | The velocity of the last Move (m/s). |
 
+### FixedJoint (component)
+
+Glues this rigidbody to another one (or to the world).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `IsConnected` | method | `FixedJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `FixedJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `FixedJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+
+### HingeJoint (component)
+
+Lets this rigidbody rotate about one axis only: doors, wheels, levers.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `axis` | property | `Vec3` | The rotation axis in local space. |
+| `useLimits` | property | `boolean` | Use Limits (UseLimits). |
+| `minAngle` | property | `number` | Degrees from the start orientation. Range [-180, 0]. |
+| `maxAngle` | property | `number` | Max Angle (MaxAngle). Range [0, 180]. |
+| `useMotor` | property | `boolean` | Use Motor (UseMotor). |
+| `motorTargetVelocity` | property | `number` | Degrees per second. Range [-1000000000, 1000000000]. |
+| `motorMaxTorque` | property | `number` | Newton metres. Range [0, 1000000000]. |
+| `useSpring` | property | `boolean` | Use Spring (UseSpring). |
+| `springTargetAngle` | property | `number` | The angle the spring pulls towards (when the motor is off). Range [-180, 180]. |
+| `springFrequency` | property | `number` | Hertz. Range [0, 1000]. |
+| `springDamping` | property | `number` | 1 = critically damped. Range [0, 100]. |
+| `frictionTorque` | property | `number` | Newton metres resisting rotation. Range [0, 1000000000]. |
+| `IsConnected` | method | `HingeJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `HingeJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `HingeJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+| `GetAngle` | method | `HingeJoint:GetAngle(): number` | The current angle in degrees from the orientation the joint started in. |
+
+### SliderJoint (component)
+
+Lets this rigidbody move along one axis only: drawers, pistons, elevators.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `axis` | property | `Vec3` | The movement axis in local space. |
+| `useLimits` | property | `boolean` | Use Limits (UseLimits). |
+| `minDistance` | property | `number` | Metres from the start position. Range [-1000000000, 0]. |
+| `maxDistance` | property | `number` | Max Distance (MaxDistance). Range [0, 1000000000]. |
+| `useMotor` | property | `boolean` | Use Motor (UseMotor). |
+| `motorTargetVelocity` | property | `number` | Metres per second. Range [-1000000000, 1000000000]. |
+| `motorMaxForce` | property | `number` | Newtons. Range [0, 1000000000]. |
+| `frictionForce` | property | `number` | Newtons resisting movement. Range [0, 1000000000]. |
+| `IsConnected` | method | `SliderJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `SliderJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `SliderJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+| `GetPosition` | method | `SliderJoint:GetPosition(): number` | The current position along the axis in metres from the start. |
+
+### DistanceJoint (component)
+
+Keeps the anchors of two bodies within a distance range: ropes, chains, rods, springs.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `minDistance` | property | `number` | Metres; negative = the distance when the joint starts. Range [-1, 1000000000]. |
+| `maxDistance` | property | `number` | Metres; negative = the distance when the joint starts. Range [-1, 1000000000]. |
+| `springFrequency` | property | `number` | Hertz; 0 = rigid limits. Range [0, 1000]. |
+| `springDamping` | property | `number` | Spring Damping (SpringDamping). Range [0, 100]. |
+| `IsConnected` | method | `DistanceJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `DistanceJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `DistanceJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+| `GetDistance` | method | `DistanceJoint:GetDistance(): number` | The current distance between the anchors in metres. |
+
+### PointJoint (component)
+
+A ball and socket: the anchors stay together, any rotation.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `IsConnected` | method | `PointJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `PointJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `PointJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+
+### SwingTwistJoint (component)
+
+Limits rotation to a cone and a twist range: shoulders, hips and other ragdoll joints.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `connectedBody` | property | `Entity\|nil` | An entity with a Rigidbody; empty = the world. |
+| `anchor` | property | `Vec3` | Where the joint attaches, in this entity's local space. |
+| `autoConfigureConnectedAnchor` | property | `boolean` | The connected body's anchor is where Anchor is when the joint starts. |
+| `connectedAnchor` | property | `Vec3` | The connected body's anchor in its local space (world space for the world), when not configured automatically. |
+| `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
+| `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `twistAxis` | property | `Vec3` | The limb's axis in local space. |
+| `swingAxis` | property | `Vec3` | A local axis perpendicular to TwistAxis: the plane cone's axis. |
+| `normalConeAngle` | property | `number` | Half angle of the swing towards the normal (TwistAxis x SwingAxis), degrees. Range [0, 180]. |
+| `planeConeAngle` | property | `number` | Half angle of the swing in the plane, degrees. Range [0, 180]. |
+| `twistMinAngle` | property | `number` | Degrees about TwistAxis. Range [-180, 180]. |
+| `twistMaxAngle` | property | `number` | Twist Max Angle (TwistMaxAngle). Range [-180, 180]. |
+| `frictionTorque` | property | `number` | Newton metres resisting rotation. Range [0, 1000000000]. |
+| `IsConnected` | method | `SwingTwistJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
+| `GetForce` | method | `SwingTwistJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
+| `GetTorque` | method | `SwingTwistJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
+
+### NavMeshSurface (component)
+
+Bakes where agents can walk from the scene's static geometry (navigation.bake, or Bake in the Inspector).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `navMeshData` | property | `Asset\|nil` | The baked navmesh (a .navmesh next to the scene). |
+| `useGeometry` | property | `"PhysicsColliders"\|"RenderMeshes"` | Static colliders (triggers excluded) or static MeshRenderers. |
+| `collectChildrenOnly` | property | `boolean` | Only this entity and its children, instead of the whole scene. |
+| `includeLayers` | property | `integer` | Bit mask of the layers to bake (-1 = all). |
+| `agentRadius` | property | `number` | Walkable area keeps this distance from walls. Range [0, 50]. |
+| `agentHeight` | property | `number` | Headroom agents need. Range [0.01, 100]. |
+| `maxSlope` | property | `number` | Steepest walkable slope, degrees. Range [0, 89]. |
+| `stepHeight` | property | `number` | Highest step agents climb. Range [0, 50]. |
+| `voxelSize` | property | `number` | 0 = AgentRadius / 3; smaller follows walls closely and bakes slower. Range [0, 10]. |
+| `minRegionArea` | property | `number` | Islands smaller than this (square metres) are dropped. Range [0, 10000]. |
+
+### NavMeshAgent (component)
+
+Walks its entity along paths on the scene's navmesh, steering around other agents.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `speed` | property | `number` | Maximum speed, metres per second. Range [0, 1000000]. |
+| `acceleration` | property | `number` | Metres per second squared. Range [0, 1000000]. |
+| `angularSpeed` | property | `number` | Degrees per second the entity turns towards its movement. Range [0, 1000000]. |
+| `stoppingDistance` | property | `number` | Stops this far from the destination. Range [0, 1000000]. |
+| `radius` | property | `number` | For avoiding other agents. Range [0.05, 50]. |
+| `height` | property | `number` | Height (Height). Range [0.1, 100]. |
+| `obstacleAvoidance` | property | `boolean` | Steer around other agents. |
+| `avoidanceQuality` | property | `integer` | 0 (cheapest) to 3 (best). Range [0, 3]. |
+| `baseOffset` | property | `number` | The entity's height above the navmesh. Range [-1000000, 1000000]. |
+| `updatePosition` | property | `boolean` | Off: the agent plans and steers, scripts move the entity (a CharacterController with the agent's velocity). |
+| `updateRotation` | property | `boolean` | Turn the entity towards its movement. |
+| `isStopped` | property | `boolean` | Pauses the agent without dropping its path. |
+| `hasPath` | property (read-only) | `boolean` | A destination was set and not reached yet. |
+| `remainingDistance` | property (read-only) | `number` | Along the path to the destination (infinite without one). |
+| `velocity` | property (read-only) | `Vec3` | Metres per second. |
+| `destination` | property (read-only) | `Vec3` | The navmesh point the agent walks to. |
+| `SetDestination` | method | `NavMeshAgent:SetDestination(destination: Vec3): boolean` | Walks to the navmesh point nearest the destination; false when it is off the navmesh. |
+| `Stop` | method | `NavMeshAgent:Stop()` | Drops the path and halts (set isStopped to pause and keep it). |
+| `Warp` | method | `NavMeshAgent:Warp(position: Vec3): boolean` | Moves the agent to the navmesh point nearest the position without walking; false when it is off the navmesh. |
+
 ### AudioSource (component)
 
 Plays an audio clip, in 3D or 2D.
@@ -1038,6 +1366,7 @@ Plays an audio clip, in 3D or 2D.
 | `maxDistance` | property | `number` | Logarithmic: no further attenuation beyond it; Linear: silent at it. Range [0.02, 100000]. |
 | `rolloff` | property | `"Logarithmic"\|"Linear"` | Rolloff (Rolloff). |
 | `dopplerLevel` | property | `number` | Pitch shift from relative motion; 0 disables it. Range [0, 5]. |
+| `outputBus` | property | `string` | The mixer bus it plays on (Project Settings > Audio): Music, Effects, Voice, UI, ...; empty = Master. |
 | `Play` | method | `AudioSource:Play()` | Plays the clip from the start (resumes a paused source). |
 | `Pause` | method | `AudioSource:Pause()` | Pauses the clip and the source's one-shots. |
 | `UnPause` | method | `AudioSource:UnPause()` | Resumes a paused source. |
@@ -1441,6 +1770,18 @@ A script instance (self in the lifecycle callbacks): the class table returned by
 | `OnTriggerEnter` | callback | `Behaviour.OnTriggerEnter(other: Entity)` | Called when another collider enters a trigger. |
 | `OnTriggerStay` | callback | `Behaviour.OnTriggerStay(other: Entity)` | Called every physics step while another collider is inside a trigger. |
 | `OnTriggerExit` | callback | `Behaviour.OnTriggerExit(other: Entity)` | Called when another collider leaves a trigger. |
+| `OnJointBreak` | callback | `Behaviour.OnJointBreak(info: JointBreak)` | Called when a joint of this entity breaks (its BreakForce or BreakTorque was exceeded); the joint component is removed right after. |
+
+### JointBreak (table)
+
+The table passed to OnJointBreak (a new table per call).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `joint` | field | `string` | The joint's component name ("HingeJoint", ...). |
+| `connectedBody` | field | `Entity\|nil` | The connected entity, or nil when the joint held on to the world. |
+| `force` | field | `number` | The force (N) in the step that broke the joint. |
+| `torque` | field | `number` | The torque (N m) in the step that broke the joint. |
 
 ### Collision (table)
 
@@ -1591,9 +1932,52 @@ Sounds owned by the running scene and the master volume. Sounds that follow an e
 
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
-| `PlayClipAtPoint` | function | `Audio.PlayClipAtPoint(clip: Asset\|string, position: Vec3, volume?: number)` | Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1. |
-| `PlayOneShot` | function | `Audio.PlayOneShot(clip: Asset\|string, volume?: number)` | Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1. |
+| `PlayClipAtPoint` | function | `Audio.PlayClipAtPoint(clip: Asset\|string, position: Vec3, volume?: number, bus?: string)` | Plays a clip (Asset, id or path) once as a 3D sound at a fixed world position (Unity's AudioSource.PlayClipAtPoint); volume 0 to 1, default 1; bus: the mixer bus (default Master). |
+| `PlayOneShot` | function | `Audio.PlayOneShot(clip: Asset\|string, volume?: number, bus?: string)` | Plays a clip once as a 2D sound (interface sounds, music stingers); volume 0 to 1, default 1; bus: the mixer bus (default Master). |
 | `masterVolume` | property | `number` | Volume of everything the application plays, 0 to 1. It is not reset when the scene changes. |
+
+### AudioMixer (namespace)
+
+The project's audio buses (Project Settings > Audio): volumes in decibels with fades, mute, solo and effect parameters. Changes last until the game quits (the editor resets them when play stops).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `GetBuses` | function | `AudioMixer.GetBuses(): string[]` | The bus names in the settings' order (Master first). |
+| `HasBus` | function | `AudioMixer.HasBus(bus: string): boolean` | Whether the mixer has the bus. |
+| `GetVolume` | function | `AudioMixer.GetVolume(bus: string): number` | The bus's volume in decibels (moving while a fade runs). |
+| `SetVolume` | function | `AudioMixer.SetVolume(bus: string, decibels: number, fadeSeconds?: number)` | Sets the bus's volume in decibels (0 = unchanged, -6 = about half, -80 and below = silent, at most +20), at once or over fadeSeconds of unscaled time. |
+| `IsMuted` | function | `AudioMixer.IsMuted(bus: string): boolean` | Whether the bus is muted. |
+| `SetMuted` | function | `AudioMixer.SetMuted(bus: string, muted: boolean)` | Mutes or unmutes the bus and everything under it. |
+| `IsSoloed` | function | `AudioMixer.IsSoloed(bus: string): boolean` | Whether the bus is soloed. |
+| `SetSoloed` | function | `AudioMixer.SetSoloed(bus: string, soloed: boolean)` | Solos the bus: while any bus is soloed, only soloed buses, their parents and children are heard. |
+| `GetEffectiveGain` | function | `AudioMixer.GetEffectiveGain(bus: string): number` | The linear gain a sound on the bus gets from the mixer: its and its parents' volumes, mutes and solos. |
+| `GetEffectCount` | function | `AudioMixer.GetEffectCount(bus: string): integer` | How many effects the bus has. |
+| `GetEffectParameter` | function | `AudioMixer.GetEffectParameter(bus: string, effect: integer, parameter: "Enabled"\|"Cutoff"\|"Feedback"\|"Wet"\|"Dry"): number` | A parameter of the bus's effect number `effect` (1 = the first): Enabled 0 or 1, Cutoff in hertz (filters), Feedback, Wet and Dry 0 to 1 (delays). |
+| `SetEffectParameter` | function | `AudioMixer.SetEffectParameter(bus: string, effect: integer, parameter: "Enabled"\|"Cutoff"\|"Feedback"\|"Wet"\|"Dry", value: number)` | Changes an effect parameter (see GetEffectParameter); values are clamped to their range. |
+| `DecibelsToLinear` | function | `AudioMixer.DecibelsToLinear(decibels: number): number` | The linear gain of a volume (0 dB = 1, -6 dB = about 0.5, -80 and below = 0). |
+| `LinearToDecibels` | function | `AudioMixer.LinearToDecibels(linear: number): number` | The volume in decibels of a linear gain, for 0 to 1 sliders (0 and below = -80). |
+
+### NavMesh (namespace)
+
+Queries on the running scene's baked navmesh. Agents walk with NavMeshAgent components (agent:SetDestination(point)).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `HasNavMesh` | function | `NavMesh.HasNavMesh(): boolean` | Whether the scene has a baked NavMeshSurface (agents and queries need one). |
+| `FindPath` | function | `NavMesh.FindPath(from: Vec3, to: Vec3): Vec3[]\|nil, boolean` | The path's corners between the navmesh points nearest from and to, and whether it reaches to (false: it ends as close as it gets); nil when either point is off the navmesh. |
+| `Raycast` | function | `NavMesh.Raycast(from: Vec3, to: Vec3): NavMeshHit\|nil` | Walks from from towards to along the navmesh and stops at the first edge; nil when from is off the navmesh. |
+| `SamplePosition` | function | `NavMesh.SamplePosition(position: Vec3, maxDistance: number): Vec3\|nil` | The navmesh point nearest position, or nil when none is within maxDistance. |
+
+### NavMeshHit (table)
+
+What NavMesh.Raycast found (a new table per call).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `hit` | field | `boolean` | True when an edge of the navmesh stopped the ray before to. |
+| `position` | field | `Vec3` | Where the ray stopped (to when nothing was hit). |
+| `normal` | field | `Vec3` | The edge's horizontal normal (zero without a hit). |
+| `distance` | field | `number` | From the start to position. |
 
 ### Network (namespace)
 

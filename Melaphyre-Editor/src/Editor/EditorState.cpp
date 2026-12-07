@@ -100,6 +100,7 @@ namespace Melaphyre {
 		out << YAML::Key << "Grid" << YAML::Value << SceneOptions.Grid;
 		out << YAML::Key << "Icons" << YAML::Value << SceneOptions.Icons;
 		out << YAML::Key << "Colliders" << YAML::Value << SceneOptions.Colliders;
+		out << YAML::Key << "Navigation" << YAML::Value << SceneOptions.Navigation;
 		out << YAML::Key << "CameraFrustums" << YAML::Value << SceneOptions.CameraFrustums;
 		out << YAML::Key << "LightGizmos" << YAML::Value << SceneOptions.LightGizmos;
 		out << YAML::Key << "Gizmos" << YAML::Value << SceneOptions.Gizmos;
@@ -188,6 +189,7 @@ namespace Melaphyre {
 				Read(scene, "Grid", state.SceneOptions.Grid, warnings);
 				Read(scene, "Icons", state.SceneOptions.Icons, warnings);
 				Read(scene, "Colliders", state.SceneOptions.Colliders, warnings);
+				Read(scene, "Navigation", state.SceneOptions.Navigation, warnings);
 				Read(scene, "CameraFrustums", state.SceneOptions.CameraFrustums, warnings);
 				Read(scene, "LightGizmos", state.SceneOptions.LightGizmos, warnings);
 				Read(scene, "Gizmos", state.SceneOptions.Gizmos, warnings);

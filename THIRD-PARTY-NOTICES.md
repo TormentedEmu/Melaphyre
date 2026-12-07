@@ -33,6 +33,7 @@ libraries and `Resources/` (fonts, HDRIs), so keep these notices with a game you
 | [ENet](https://github.com/lsalzman/enet) | MIT | `Melaphyre/vendor/enet/LICENSE` |
 | [xxHash](https://github.com/Cyan4973/xxHash) | BSD 2-Clause | `Melaphyre/vendor/xxhash/LICENSE` |
 | [ufbx](https://github.com/ufbx/ufbx) | MIT or public domain (Unlicense); Melaphyre uses it under MIT | `Melaphyre/vendor/ufbx/LICENSE` |
+| [Recast & Detour](https://github.com/recastnavigation/recastnavigation) (Recast, Detour, DetourCrowd) | Zlib | `Melaphyre/vendor/recastnavigation/License.txt` |
 | [zstd](https://github.com/facebook/zstd) (lib/common, compress, decompress) | BSD 3-Clause (or GPLv2; Melaphyre uses it under BSD) | `Melaphyre/vendor/zstd/LICENSE` |
 | [bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) (bc7enc, bc7decomp, rgbcx) | MIT or public domain (Unlicense); Melaphyre uses it under MIT | `Melaphyre/vendor/bc7enc_rdo/LICENSE` |
 | [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) (editor only) | Zlib | `Melaphyre/vendor/IconFontCppHeaders/licence.txt` |

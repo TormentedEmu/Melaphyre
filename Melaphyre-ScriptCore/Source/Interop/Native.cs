@@ -183,6 +183,18 @@ namespace Melaphyre.Interop
 			return result.Value;
 		}
 
+		// --- Engine services ----------------------------------------------------------------------------
+
+		/// <summary>Calls "Service.Function" of the context scene ("InputActions.IsPressed"); returns its JSON result.</summary>
+		public static string InvokeEngineJson(string function, string argumentsJson)
+		{
+			using var name = new Utf8Buffer(function);
+			using var arguments = new Utf8Buffer(argumentsJson);
+			using var result = new StringReceiver();
+			Check(Api.InvokeEngineJson(name.Value, arguments.Value, result.Context, StringReceiver.Writer), function, result.IsEmpty ? null : result.Value);
+			return result.Value;
+		}
+
 		// --- Input, time, physics -----------------------------------------------------------------------
 
 		public static bool GetKey(Key key, int query)

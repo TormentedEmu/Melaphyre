@@ -66,6 +66,17 @@ namespace Melaphyre {
 		});
 	}
 
+	void ScriptPhysicsBridge::OnJointBreak(const JointBreakEvent& event)
+	{
+		ScriptJointBreak jointBreak;
+		jointBreak.Self = event.JointEntity.GetHandle();
+		jointBreak.Joint = JointTypeToComponentName(event.Type);
+		jointBreak.Connected = event.ConnectedEntity ? event.ConnectedEntity.GetHandle() : entt::null;
+		jointBreak.Force = event.Force;
+		jointBreak.Torque = event.Torque;
+		m_Scripts.DispatchJointBreak(jointBreak);
+	}
+
 	void ScriptPhysicsBridge::OnTrigger(const TriggerEvent& event)
 	{
 		const ScriptContactPhase phase = ToScriptPhase(event.Phase);

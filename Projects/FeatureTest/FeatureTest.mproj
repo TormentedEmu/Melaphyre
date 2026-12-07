@@ -23,4 +23,78 @@ Physics:
     8: Pickups
   IgnoredCollisions:
     - [5, 8]
+Input:
+  Maps:
+    - Name: Player
+      Enabled: true
+      Actions:
+        - Name: Move
+          Type: Vector2
+          Bindings:
+            - Composite: Vector2
+              Up: Keyboard/W
+              Down: Keyboard/S
+              Left: Keyboard/A
+              Right: Keyboard/D
+            - Path: Gamepad/LeftStick
+              DeadZone: 0.15
+        - Name: Jump
+          Type: Button
+          Bindings:
+            - Path: Keyboard/Space
+            - Path: Gamepad/A
+        - Name: Sprint
+          Type: Button
+          Bindings:
+            - Path: Keyboard/W
+              Modifier: Keyboard/Shift
+        - Name: Horizontal
+          Type: Value
+          Bindings:
+            - Composite: Axis
+              Negative: Keyboard/A
+              Positive: Keyboard/D
+            - Path: Gamepad/LeftX
+        - Name: Vertical
+          Type: Value
+          Bindings:
+            - Composite: Axis
+              Negative: Keyboard/S
+              Positive: Keyboard/W
+            - Path: Gamepad/LeftY
+    - Name: Menu
+      Enabled: false
+      Actions:
+        - Name: Submit
+          Type: Button
+          Bindings:
+            - Path: Keyboard/Enter
+            - Path: Gamepad/A
+        - Name: Zoom
+          Type: Value
+          Bindings:
+            - Path: Mouse/ScrollY
+              Scale: 0.5
+Audio:
+  Buses:
+    - Name: Master
+      Parent: ""
+    - Name: Music
+      Volume: -3
+    - Name: Effects
+    - Name: Voice
+    - Name: UI
+    - Name: Ambience
+      Parent: Effects
+      Volume: -6
+      Effects:
+        - Type: LowPass
+          Enabled: false
+          Cutoff: 1200
+        - Type: Delay
+          Enabled: false
+          DelayTime: 0.2
+          Feedback: 0.3
+          Wet: 0.4
+          Dry: 1
 Tags: [Untagged, MainCamera, Player, EditorOnly, Respawn, Finish, GameController, Enemy, Pickup]

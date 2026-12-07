@@ -174,6 +174,11 @@ namespace Melaphyre {
 			if (const SceneLineProvider& provider = Renderer::GetColliderLineProvider())
 				provider(scene, m_FrameLines);
 		}
+		if (options.Navigation)
+		{
+			if (const SceneLineProvider& provider = Renderer::GetNavigationLineProvider())
+				provider(scene, m_FrameLines);
+		}
 
 		entt::registry& registry = scene.GetRegistry();
 		if (options.CameraFrustums)

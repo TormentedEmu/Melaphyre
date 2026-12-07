@@ -1186,7 +1186,7 @@ Post-processing (RemoteControl.md `scene.new`).
 
 ### 13.8 Project Settings
 
-Left: category list (Player, Physics, Tags and Layers, Scenes), search field filtering settings by
+Left: category list (Player, Physics, Scripting, Network, Input, Tags and Layers, Scenes), search field filtering settings by
 label. Right: the category's fields from the project settings reflection, edited with
 `project.setSettings` (merge patch; undoable; written to the `.mproj` atomically after each change,
 Unity also writes settings immediately).
@@ -1194,6 +1194,14 @@ Unity also writes settings immediately).
 - **Physics** includes the 32-layer collision matrix, drawn as a table with
   `ImGuiTableColumnFlags_AngledHeader` columns and `TableAngledHeadersRow()` **[V]**; only named
   layers are shown, as in Unity.
+- **Input**: action maps (pick, add, rename, remove, enabled at start) and their actions with bindings:
+  control paths typed or picked from a menu per device, composite parts, modifier, dead zone, scale
+  (InputActions.md §7). The whole `Input` section goes in one patch per edit.
+- **Navigation** is not a settings page: surfaces and agents are components; the Inspector shows Bake under a
+  NavMeshSurface (`navigation.bake`) and the Scene view's toolbar toggles the navmesh overlay (Navigation.md §6).
+- **Audio**: the mixer's buses (AudioMixer.md §7): name, parent, volume (dB drag, one patch on release),
+  mute, solo and each bus's effects (type, enabled, cutoff or delay parameters), add and remove. The
+  whole `Audio` section goes in one patch per edit; removing a bus moves its children to its parent.
 - **Tags and Layers**: tag list with add/remove, 32 layer name fields (layer 0 "Default" read-only).
 - **Scenes**: start scene asset field.
 

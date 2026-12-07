@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 148 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 164 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -17,16 +17,20 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 |---|---|
 | [animation](#animation) | `animation.addParameter`, `animation.addState`, `animation.addTransition`, `animation.createController`, `animation.getController`, `animation.getState`, `animation.play`, `animation.preview`, `animation.removeParameter`, `animation.removeState`, `animation.removeTransition`, `animation.setController`, `animation.setParameter` |
 | [asset](#asset) | `asset.cache`, `asset.clearCache`, `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.importStatus`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.waitForImports`, `asset.write` |
+| [audio](#audio) | `audio.mixer`, `audio.removeBus`, `audio.setBus`, `audio.setVolume` |
 | [build](#build) | `build.export`, `build.run` |
 | [component](#component) | `component.add`, `component.call`, `component.copy`, `component.get`, `component.list`, `component.remove`, `component.reset`, `component.set`, `component.setField` |
 | [editor](#editor) | `editor.batch`, `editor.commands`, `editor.describe`, `editor.history`, `editor.info`, `editor.notify`, `editor.openWindow`, `editor.quit`, `editor.redo`, `editor.screenshot`, `editor.select`, `editor.selection`, `editor.setLayout`, `editor.undo` |
 | [entity](#entity) | `entity.copy`, `entity.create`, `entity.destroy`, `entity.duplicate`, `entity.find`, `entity.get`, `entity.lookAt`, `entity.paste`, `entity.rename`, `entity.reorder`, `entity.setActive`, `entity.setLayer`, `entity.setParent`, `entity.setTag`, `entity.setTransform` |
 | [hdri](#hdri) | `hdri.apply`, `hdri.categories`, `hdri.download`, `hdri.info`, `hdri.search` |
 | [input](#input) | `input.clear`, `input.gamepad`, `input.key`, `input.mouseButton`, `input.mouseMove`, `input.scroll`, `input.sequence`, `input.state` |
+| [inputActions](#inputActions) | `inputActions.control`, `inputActions.get`, `inputActions.override`, `inputActions.removeAction`, `inputActions.setAction`, `inputActions.setMap`, `inputActions.state` |
+| [joints](#joints) | `joints.create`, `joints.list` |
 | [lod](#lod) | `lod.recalculateBounds`, `lod.setup`, `lod.state` |
 | [log](#log) | `log.clear`, `log.read` |
 | [lua](#lua) | `lua.api`, `lua.attach`, `lua.check`, `lua.detach`, `lua.exec`, `lua.setProperty` |
 | [material](#material) | `material.assign`, `material.create`, `material.get`, `material.set` |
+| [navigation](#navigation) | `navigation.bake`, `navigation.findPath`, `navigation.info` |
 | [network](#network) | `network.connect`, `network.disconnect`, `network.launchClient`, `network.start`, `network.status` |
 | [particles](#particles) | `particles.pause`, `particles.play`, `particles.restart`, `particles.state`, `particles.stop` |
 | [play](#play) | `play.pause`, `play.start`, `play.state`, `play.step`, `play.stop`, `play.wait` |
@@ -1490,6 +1494,160 @@ Example — A Lua behaviour:
 ```json
 {"path":"Assets/Scripts/Spinner.lua","content":"local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt)\n\tself.transform:Rotate(Vec3(0, self.speed * dt, 0))\nend\nreturn Spinner\n"}
 ```
+
+## audio
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `audio.mixer` | Returns the project's audio buses and, in play mode, the running mixer: volumes (moving during fades), mutes, solos and the gain each bus gives its sounds. | readOnly, idempotent, requiresProject | any |
+| `audio.removeBus` | Removes a bus from the project's mixer (its child buses move to its parent) and saves the project. Master cannot be removed. | undoable, requiresProject | editOnly |
+| `audio.setBus` | Adds a bus to the project's mixer or replaces the bus with the same name, and saves the project. | undoable, idempotent, requiresProject | editOnly |
+| `audio.setVolume` | Sets a bus's runtime volume in play mode, at once or with a fade, like a game's settings slider; play stop restores the project's volumes. | requiresProject | playOnly |
+
+### audio.mixer
+
+**Get the audio mixer.** Returns the project's audio buses and, in play mode, the running mixer: volumes (moving during fades), mutes, solos and the gain each bus gives its sounds.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "buses": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "runtime": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "buses"
+  ],
+  "additionalProperties": false
+}
+```
+
+### audio.removeBus
+
+**Remove an audio bus.** Removes a bus from the project's mixer (its child buses move to its parent) and saves the project. Master cannot be removed.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | string [1..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "removed": {
+      "type": "string"
+    },
+    "reparented": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "removed",
+    "reparented"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `NotAllowed`, `IoError` (and `InvalidParams`).
+
+### audio.setBus
+
+**Add or change an audio bus.** Adds a bus to the project's mixer or replaces the bus with the same name, and saves the project.
+
+The bus is validated like the project file (unique names, an existing parent, no cycles, volumes up to +20 dB, at most 8 effects). AudioSources pick a bus with their OutputBus field; Audio.PlayOneShot and Audio.PlayClipAtPoint take one as their last argument.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `bus` | object | yes |  | An audio bus as in the project file. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "bus": {
+      "type": "object"
+    },
+    "created": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "bus",
+    "created"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue`, `IoError` (and `InvalidParams`).
+
+Example — Ambience under Effects at -6 dB:
+
+```json
+{"bus":{"Name":"Ambience","Parent":"Effects","Volume":-6}}
+```
+
+Example — Muffle Effects with a low-pass filter:
+
+```json
+{"bus":{"Name":"Effects","Effects":[{"Type":"LowPass","Cutoff":800}]}}
+```
+
+### audio.setVolume
+
+**Set a bus volume while playing.** Sets a bus's runtime volume in play mode, at once or with a fade, like a game's settings slider; play stop restores the project's volumes.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `bus` | string [1..] | yes |  |  |
+| `volume` | number |  |  | Decibels (clamped to -80..+20). |
+| `mute` | boolean |  |  |  |
+| `solo` | boolean |  |  |  |
+| `fade` | number [0..3600] |  | `0.0` | Seconds of unscaled time to reach the volume. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "buses": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "buses"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `InvalidValue` (and `InvalidParams`).
 
 ## build
 
@@ -4179,6 +4337,495 @@ Result:
 
 Errors: `WrongPlayMode` (and `InvalidParams`).
 
+## inputActions
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `inputActions.control` | Play mode: enables or disables action maps, starts or cancels an interactive rebind, and returns the live state. | requiresProject | playOnly |
+| `inputActions.get` | Returns the project's input action maps (or one map) and the player's binding overrides. | readOnly, idempotent, requiresProject | any |
+| `inputActions.override` | Rebinds one slot of an action for the player (saved in the user data directory, like a rebind in the game), or removes the override with path null. | requiresProject | any |
+| `inputActions.removeAction` | Removes an action from a map, or the whole map when no action is given, and saves the project. | undoable, requiresProject | editOnly |
+| `inputActions.setAction` | Adds an action to a map (creating the map) or replaces the action with the same name, and saves the project. | undoable, idempotent, requiresProject | editOnly |
+| `inputActions.setMap` | Creates an action map, renames it or sets whether it is enabled when a scene starts, and saves the project. | undoable, idempotent, requiresProject | editOnly |
+| `inputActions.state` | Returns every action's value in the play scene's current frame, the map enable flags and the rebind status. | readOnly, idempotent, requiresProject | playOnly |
+
+### inputActions.control
+
+**Control live input actions.** Play mode: enables or disables action maps, starts or cancels an interactive rebind, and returns the live state.
+
+`rebind` {action, slot, cancel?, devices?} waits for the next control injected with input.* (or pressed in the Game view) and makes it the slot's override; `cancelRebind` stops a waiting one. Map changes last until Play stops.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `enableMaps` | string[] [..64] |  |  |  |
+| `disableMaps` | string[] [..64] |  |  |  |
+| `rebind` | object |  |  |  |
+| `cancelRebind` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "maps": {
+      "type": "object"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "rebind": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "maps",
+    "actions",
+    "rebind"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `NotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — Rebind Jump's first slot:
+
+```json
+{"rebind":{"action":"Player/Jump","slot":0}}
+```
+
+### inputActions.get
+
+**Get input actions.** Returns the project's input action maps (or one map) and the player's binding overrides.
+
+Control paths: Keyboard/<Key> (W, Space, LeftShift; Shift, Control, Alt, Super for either side), Mouse/<Left|Right|Middle|Button3..7|Delta|DeltaX|DeltaY|Scroll|ScrollX|ScrollY>, Gamepad/<A|B|X|Y|LeftBumper|...|DpadUp|LeftX|LeftY|RightX|RightY|LeftTrigger|RightTrigger|LeftStick|RightStick>. Sticks and mouse Y read +Y up. Overrides are the player's rebound controls (<user data>/Prefs/<project>.input.yaml), keyed "Map/Action/slot" (slots count every binding part from 0).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `map` | string |  |  | Only this map. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "maps": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "overrides": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "maps",
+    "overrides"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound` (and `InvalidParams`).
+
+### inputActions.override
+
+**Set a player binding override.** Rebinds one slot of an action for the player (saved in the user data directory, like a rebind in the game), or removes the override with path null.
+
+Works in edit and play mode (overrides are shared by every scene). A path equal to the project's removes the override. `slot` counts every binding part from 0 (see inputActions.get).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `action` | string | yes |  | "Map/Action" or "Action". |
+| `slot` | integer [0..127] | yes |  |  |
+| `path` | string \| null | yes |  | A control path, or null to remove the override. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "bindings": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "overrides": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "bindings",
+    "overrides"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — Jump on J:
+
+```json
+{"action":"Player/Jump","slot":0,"path":"Keyboard/J"}
+```
+
+### inputActions.removeAction
+
+**Remove an input action or map.** Removes an action from a map, or the whole map when no action is given, and saves the project.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `map` | string | yes |  |  |
+| `action` | string |  |  | The action; omit to remove the map. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "removed": {
+      "type": "string",
+      "description": "\"Map\" or \"Map/Action\"."
+    }
+  },
+  "required": [
+    "removed"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `IoError` (and `InvalidParams`).
+
+### inputActions.setAction
+
+**Add or change an input action.** Adds an action to a map (creating the map) or replaces the action with the same name, and saves the project.
+
+The action is validated like the project file: names without '/', known control paths, composite parts that are buttons, 2D controls only on Vector2 actions. `index` places a new action (default: last); a replaced action keeps its place.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `map` | string [1..64] | yes |  |  |
+| `action` | object | yes |  | An input action as in the project file. |
+| `index` | integer [0..255] |  |  | Position of a new action in the map. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "map": {
+      "type": "string"
+    },
+    "action": {
+      "type": "object"
+    },
+    "created": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "map",
+    "action",
+    "created"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue`, `IoError` (and `InvalidParams`).
+
+Example — WASD movement:
+
+```json
+{"map":"Player","action":{"Name":"Move","Type":"Vector2","Bindings":[{"Composite":"Vector2","Up":"Keyboard/W","Down":"Keyboard/S","Left":"Keyboard/A","Right":"Keyboard/D"},{"Path":"Gamepad/LeftStick","DeadZone":0.15}]}}
+```
+
+Example — Sprint while Shift is held:
+
+```json
+{"map":"Player","action":{"Name":"Sprint","Type":"Button","Bindings":[{"Path":"Keyboard/W","Modifier":"Keyboard/Shift"}]}}
+```
+
+### inputActions.setMap
+
+**Add or change an action map.** Creates an action map, renames it or sets whether it is enabled when a scene starts, and saves the project.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `map` | string [1..64] | yes |  |  |
+| `enabled` | boolean |  |  | Enabled when a scene starts (scripts enable and disable maps while it plays). |
+| `rename` | string [1..64] |  |  | A new name. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "map": {
+      "type": "object"
+    },
+    "created": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "map",
+    "created"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue`, `IoError` (and `InvalidParams`).
+
+### inputActions.state
+
+**Get live input actions.** Returns every action's value in the play scene's current frame, the map enable flags and the rebind status.
+
+Drive input with input.key, input.gamepad, ... and play.step, then read the actions here.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "maps": {
+      "type": "object"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "rebind": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "maps",
+    "actions",
+    "rebind"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
+## joints
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `joints.create` | Adds a joint component to an entity with a Rigidbody, placed from world positions, connected to another body or to the world. | undoable | any |
+| `joints.list` | Returns every joint of the open scene (or of the given entities) with its type, connected body and world anchors; in play mode also whether it acts, its force, torque and angle or position. | readOnly, idempotent | any |
+
+### joints.create
+
+**Create a joint.** Adds a joint component to an entity with a Rigidbody, placed from world positions, connected to another body or to the world.
+
+type: Fixed, Hinge, Slider, Distance, Point or SwingTwist (the HingeJoint, ... components). `anchor` is a world position (default: the entity's origin); `axis` a world direction for hinges, sliders and swing twist joints (default +X in the entity's space). Distance joints get the connected anchor at `connectedAnchor` (a world position; default the connected entity's origin, or the anchor for the world). `values` sets other fields by name ("UseLimits", "MaxAngle", "BreakForce", ...). Replaces an existing joint of the same type. Joints act from the next physics step.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef | yes |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `type` | "Fixed" \| "Hinge" \| "Slider" \| "Distance" \| "Point" \| "SwingTwist" | yes |  |  |
+| `connectedBody` | EntityRef |  |  | An entity with a Rigidbody; omit for the world. |
+| `anchor` | number[] [3..3] |  |  |  |
+| `axis` | number[] [3..3] |  |  |  |
+| `connectedAnchor` | number[] [3..3] |  |  |  |
+| `values` | object |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "type": {
+      "type": "string"
+    },
+    "connectedBody": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EntityInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "anchor": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "World position of the anchor."
+    },
+    "connectedAnchor": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "World position of the connected anchor (when not configured automatically)."
+    },
+    "connected": {
+      "type": "boolean",
+      "description": "Play mode: the constraint exists."
+    },
+    "force": {
+      "type": "number",
+      "description": "Play mode: newtons in the last step."
+    },
+    "torque": {
+      "type": "number",
+      "description": "Play mode: newton metres in the last step."
+    },
+    "angle": {
+      "type": "number",
+      "description": "Play mode, hinges: degrees from the start orientation."
+    },
+    "position": {
+      "type": "number",
+      "description": "Play mode: slider metres from the start, or the distance joint's length."
+    },
+    "transient": {
+      "type": "boolean",
+      "description": "Play mode: the joint is gone when play stops."
+    }
+  },
+  "required": [
+    "entity",
+    "type",
+    "connectedBody",
+    "anchor"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference`, `ComponentMissing`, `InvalidValue`, `FieldNotFound` (and `InvalidParams`).
+
+Example — A door hinged at its left edge:
+
+```json
+{"entity":"Door","type":"Hinge","anchor":[-0.5,1,0],"axis":[0,1,0],"values":{"UseLimits":true,"MinAngle":0,"MaxAngle":100}}
+```
+
+Example — A chain link hanging from the previous one:
+
+```json
+{"entity":"Link2","type":"Point","connectedBody":"Link1","anchor":[0,4.5,0]}
+```
+
+### joints.list
+
+**List joints.** Returns every joint of the open scene (or of the given entities) with its type, connected body and world anchors; in play mode also whether it acts, its force, torque and angle or position.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entities` | EntityRef[] [1..1024] |  |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "joints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "type": {
+            "type": "string"
+          },
+          "connectedBody": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/EntityInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anchor": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "World position of the anchor."
+          },
+          "connectedAnchor": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "World position of the connected anchor (when not configured automatically)."
+          },
+          "connected": {
+            "type": "boolean",
+            "description": "Play mode: the constraint exists."
+          },
+          "force": {
+            "type": "number",
+            "description": "Play mode: newtons in the last step."
+          },
+          "torque": {
+            "type": "number",
+            "description": "Play mode: newton metres in the last step."
+          },
+          "angle": {
+            "type": "number",
+            "description": "Play mode, hinges: degrees from the start orientation."
+          },
+          "position": {
+            "type": "number",
+            "description": "Play mode: slider metres from the start, or the distance joint's length."
+          }
+        },
+        "required": [
+          "entity",
+          "type",
+          "connectedBody",
+          "anchor"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "joints"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `AmbiguousReference` (and `InvalidParams`).
+
 ## lod
 
 | Command | Summary | Flags | Mode |
@@ -5008,6 +5655,167 @@ Example — A surface shader and its parameters:
 
 ```json
 {"material":"Assets/Materials/Dissolve.mat","values":{"Shader":"Assets/Shaders/Dissolve.hlsl","AlphaMode":"Mask","Parameters":{"Progress":0.3}}}
+```
+
+## navigation
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `navigation.bake` | Bakes a NavMeshSurface (default: the scene's first) from the scene's static geometry, writes it as a .navmesh asset next to the scene and assigns it to the surface. | undoable, requiresProject | editOnly |
+| `navigation.findPath` | Play mode: the path an agent would walk between two world points on the scene's navmesh (corners), and whether it reaches the end. | readOnly, idempotent | playOnly |
+| `navigation.info` | Returns the scene's NavMeshSurfaces with their baked navmeshes (polygons, bounds) and, in play mode, every NavMeshAgent's position, destination, path state and velocity. | readOnly, idempotent | any |
+
+### navigation.bake
+
+**Bake a navmesh.** Bakes a NavMeshSurface (default: the scene's first) from the scene's static geometry, writes it as a .navmesh asset next to the scene and assigns it to the surface.
+
+The surface's fields choose the geometry (UseGeometry: static colliders or static MeshRenderers; CollectChildrenOnly; IncludeLayers) and the agent (AgentRadius, AgentHeight, MaxSlope, StepHeight, VoxelSize). Entities with a Rigidbody, CharacterController or NavMeshAgent (or under one) never bake. The file is <scene folder>/<scene>.navmesh (<scene>-<entity id>.navmesh with several surfaces); re-baking overwrites it, never another scene's file (a scene saved under a new name gets its own). Save the scene afterwards (scene.save).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `entity` | EntityRef |  |  | The entity with the NavMeshSurface. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "#/$defs/EntityInfo"
+    },
+    "path": {
+      "type": "string"
+    },
+    "handle": {
+      "type": "string"
+    },
+    "polygons": {
+      "type": "integer"
+    },
+    "vertices": {
+      "type": "integer"
+    },
+    "sources": {
+      "type": "integer",
+      "description": "Colliders or meshes baked."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "boundsMin": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "boundsMax": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "bytes": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "entity",
+    "path",
+    "handle",
+    "polygons",
+    "vertices",
+    "sources",
+    "warnings"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+Example — Bake the scene's surface:
+
+```json
+{}
+```
+
+### navigation.findPath
+
+**Find a navmesh path.** Play mode: the path an agent would walk between two world points on the scene's navmesh (corners), and whether it reaches the end.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `from` | number[] [3..3] | yes |  |  |
+| `to` | number[] [3..3] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "found": {
+      "type": "boolean"
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      }
+    },
+    "complete": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "found",
+    "points",
+    "complete"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue`, `NotFound` (and `InvalidParams`).
+
+### navigation.info
+
+**Navigation state.** Returns the scene's NavMeshSurfaces with their baked navmeshes (polygons, bounds) and, in play mode, every NavMeshAgent's position, destination, path state and velocity.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "surfaces": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "surfaces",
+    "agents"
+  ],
+  "additionalProperties": false
+}
 ```
 
 ## network
@@ -6494,7 +7302,7 @@ Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `project.create` | Creates a project folder from a template and opens it. | nonTransactional | editOnly |
-| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Rendering, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
+| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
 | `project.info` | Returns the open project's name, folder, start scene, open scene, asset count and recovery files. | readOnly, idempotent, requiresProject | any |
 | `project.open` | Opens a project (its folder or .mproj file) and its start scene. | nonTransactional | editOnly |
 | `project.recover` | Lists, restores or discards the recovery files a forced quit left in Library/Recovery. | requiresProject, nonTransactional | editOnly |
@@ -6596,13 +7404,13 @@ Example — A new 3D project:
 
 ### project.getSettings
 
-**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Rendering, Tags) as stored in the .mproj file.
+**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file.
 
-Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Rendering` holds the quality settings every view starts from (Docs/Design/Instancing.md §6): `Instancing` (instanced drawing of repeated meshes), `LODBias` (multiplies LOD groups' sizes on screen, 0.01 to 100) and `MaximumLODLevel` (the most detailed LOD level drawn, 0 to 7); scripts change them at run time with `Graphics.*`.
+Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs when no script sets `Application.targetFrameRate` (0 = unpaced). `Physics.Layers`: the 32 layer names ("" = unused); `Physics.IgnoredCollisions`: the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{"Maps": [{"Name", "Enabled", "Actions": [{"Name", "Type": "Button"|"Value"|"Vector2", "Bindings": [{"Path": "Keyboard/Space"} or {"Composite": "Axis", "Negative", "Positive"} or {"Composite": "Vector2", "Up", "Down", "Left", "Right"}, optional "Modifier", "DeadZone", "Scale"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time. `Rendering`: `Instancing`, `LODBias` (0.01 to 100), `MaximumLODLevel` (0 to 7).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Rendering" \| "Tags" |  |  | Only this section. |
+| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Input" \| "Audio" \| "Rendering" \| "Tags" |  |  | Only this section. |
 
 Result:
 
@@ -7666,7 +8474,7 @@ Example — Inset a stretched panel by 24 units:
 | `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
 | `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport | any |
 | `view.setGameResolution` | Sets the Game view's aspect (free, 16:9, 16:10, 21:9, 4:3, 5:4, 9:16) or a fixed resolution; returns the size the game renders at and Screen.width/height report. | idempotent, requiresViewport | any |
-| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all. | idempotent, requiresViewport | any |
+| `view.setOptions` | Changes the Scene view's shading and overlays (grid, icons, colliders, navmeshes, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all. | idempotent, requiresViewport | any |
 
 ### view.frame
 
@@ -8085,7 +8893,7 @@ Example — Full HD:
 
 ### view.setOptions
 
-**Set Scene view options.** Changes the Scene view's shading and overlays (grid, icons, colliders, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all.
+**Set Scene view options.** Changes the Scene view's shading and overlays (grid, icons, colliders, navmeshes, camera frustums, light gizmos, transform gizmos, camera preview, UI canvases) and the 2D mode; returns them all.
 
 Call it without parameters to read the options. They also apply to Scene view screenshots with `overlays: true`. Camera frustums and light gizmos are drawn for the selected entities, like in Unity. `ui` shows the canvases in the scene (centred on the origin at 0.01 units per pixel, laid out at the Game view's resolution) with their bounds and the selected elements' rects. `mode2D` turns the camera to look down -Z orthographically (2D games and UI); dragging then pans, and turning it off restores the 3D view's angle and projection.
 
@@ -8095,6 +8903,7 @@ Call it without parameters to read the options. They also apply to Scene view sc
 | `grid` | boolean |  |  |  |
 | `icons` | boolean |  |  |  |
 | `colliders` | boolean |  |  |  |
+| `navigation` | boolean |  |  | Baked navmeshes and agent paths. |
 | `cameraFrustums` | boolean |  |  |  |
 | `lightGizmos` | boolean |  |  |  |
 | `gizmos` | boolean |  |  |  |
@@ -8134,6 +8943,9 @@ Result:
         "colliders": {
           "type": "boolean"
         },
+        "navigation": {
+          "type": "boolean"
+        },
         "cameraFrustums": {
           "type": "boolean"
         },
@@ -8158,6 +8970,7 @@ Result:
         "grid",
         "icons",
         "colliders",
+        "navigation",
         "cameraFrustums",
         "lightGizmos",
         "gizmos",

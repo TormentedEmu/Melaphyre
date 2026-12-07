@@ -107,23 +107,82 @@ TEST_SUITE("Scripting")
 		CHECK_FALSE(prefs.HasKey("muted"));
 		CHECK(prefs.HasKey("score"));
 
-		// Invalid files are reported and treated as empty.
-		REQUIRE(FileSystem::WriteText(directory / "Broken.prefs.yaml", "FileVersion: 1\nStrings: [1, 2]\n").IsOk());
+		// Invalid sections and entries are skipped one by one (the others stay); files that are no Prefs files
+		// fail as a whole.
+		REQUIRE(FileSystem::WriteText(directory / "Broken.prefs.yaml", "FileVersion: 1\nStrings: [1, 2]\nBools:\n  kept: true\n").IsOk());
 		ScriptLogCapture log;
 		ScriptPrefs broken;
 		broken.Bind(directory / "Broken.prefs.yaml");
 		CHECK_FALSE(broken.HasKey("x"));
-		CHECK(log.Contains({ "is invalid" }));
+		CHECK(broken.GetBool("kept") == true);
+		CHECK(log.Contains({ "skipping Strings: it must be a map" }));
 		CHECK(ScriptPrefs::Deserialize("FileVersion: 9\n").IsError());
-		CHECK(ScriptPrefs::Deserialize("FileVersion: 1\nNumbers:\n  a: .nan\n").IsError());
-		CHECK(ScriptPrefs::Deserialize("FileVersion: 1\nBools:\n  a: [1]\n").IsError());
 		CHECK(ScriptPrefs::Deserialize("[").IsError());
+		Result<ScriptPrefs::ParsedFile> mixed = ScriptPrefs::Deserialize("FileVersion: 1\nNumbers:\n  a: .nan\n  b: 2\n  c: [1]\nBools:\n  d: maybe\n  e: false\n");
+		REQUIRE(mixed.IsOk());
+		CHECK(mixed->Entries.size() == 2);
+		CHECK(mixed->Entries.at("b").GetFloat() == 2.0);
+		CHECK(mixed->Entries.at("e").GetBool() == false);
+		REQUIRE(mixed->Skipped.size() == 3);
+		CHECK(mixed->Skipped[0] == "Numbers.a: not a finite number");
+		CHECK(mixed->Skipped[1] == "Numbers.c: expected a plain value");
+		CHECK(mixed->Skipped[2] == "Bools.d: not true or false");
 
 		// Limits for values coming from scripts.
 		CHECK(broken.SetString(std::string(ScriptPrefs::MaxKeyLength + 1, 'k'), "x").IsError());
 		CHECK(broken.SetString("big", std::string(ScriptPrefs::MaxStringLength + 1, 'x')).IsError());
 		CHECK(broken.SetString("utf8", "\xff").IsError());
 		CHECK(broken.Save().IsOk());
+	}
+
+	TEST_CASE("Scripting: Prefs never overwrite a file they could not read, and keep an unparseable one (regression)")
+	{
+		// They used to start empty and write the empty store over the player's file at the next save.
+		TemporaryDirectory directory("MelaphyrePrefsSafety");
+		ScriptLogCapture log;
+
+		// A newer engine's file: not used, not overwritten; Save says so.
+		const std::filesystem::path newer = directory / "Newer.prefs.yaml";
+		const std::string newerText = "FileVersion: 99\nStrings:\n  name: \"Ada\"\n";
+		REQUIRE(FileSystem::WriteText(newer, newerText).IsOk());
+		{
+			ScriptPrefs prefs;
+			prefs.Bind(newer);
+			CHECK_FALSE(prefs.HasKey("name"));
+			REQUIRE(prefs.SetNumber("score", 1.0).IsOk());
+			const Result<void> saved = prefs.Save();
+			REQUIRE(saved.IsError());
+			CHECK(saved.GetError().find("left as it is") != std::string::npos);
+			CHECK(prefs.GetNumber("score") == 1.0);
+		}
+		CHECK(*FileSystem::ReadText(newer) == newerText);
+		CHECK(log.Contains({ "written by a newer engine" }));
+
+		// A file that cannot be read (here a folder in its place): left alone.
+		const std::filesystem::path unreadable = directory / "Folder.prefs.yaml";
+		REQUIRE(FileSystem::CreateDirectories(unreadable).IsOk());
+		{
+			ScriptPrefs prefs;
+			prefs.Bind(unreadable);
+			REQUIRE(prefs.SetBool("muted", true).IsOk());
+			CHECK(prefs.Save().IsError());
+		}
+		CHECK(std::filesystem::is_directory(unreadable));
+
+		// An unparseable file is renamed to .corrupt at the first save, then the new values are written.
+		const std::filesystem::path corrupt = directory / "Corrupt.prefs.yaml";
+		REQUIRE(FileSystem::WriteText(corrupt, "FileVersion: 1\nStrings: {name: \"unterminated\n").IsOk());
+		{
+			ScriptPrefs prefs;
+			prefs.Bind(corrupt);
+			CHECK_FALSE(prefs.HasKey("name"));
+			REQUIRE(prefs.SetString("name", "Grace").IsOk());
+			REQUIRE(prefs.Save().IsOk());
+		}
+		CHECK(FileSystem::Exists(std::filesystem::path(corrupt).concat(".corrupt")));
+		ScriptPrefs reread;
+		reread.Bind(corrupt);
+		CHECK(reread.GetString("name") == "Grace");
 	}
 
 	TEST_CASE("Scripting: Prefs files are named after the project and stopped scenes save them")

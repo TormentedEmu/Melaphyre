@@ -11,6 +11,8 @@
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Navigation/NavMeshBuilder.h"
+#include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Scene/Prefab.h"
@@ -272,6 +274,24 @@ namespace Melaphyre::Tests {
 			return 1;
 		}
 
+		// Test.BakeNavMesh(entity): bakes the entity's NavMeshSurface from its scene's colliders into a memory
+		// asset, assigns it, and returns the polygon count (what navigation.bake does, without files).
+		int BakeNavMesh(lua_State* L)
+		{
+			Entity entity = CheckEntity(L, 1, "BakeNavMesh");
+			if (!entity.HasComponent<NavMeshSurfaceComponent>())
+				return luaL_error(L, "BakeNavMesh: the entity has no NavMeshSurface");
+			const NavMeshInputGeometry geometry = CollectNavMeshGeometry(entity, {});
+			Result<Ref<NavMeshData>> baked = BakeNavMesh(geometry, MakeNavMeshBakeSettings(entity.GetComponent<NavMeshSurfaceComponent>()));
+			if (baked.IsError())
+				return luaL_error(L, "BakeNavMesh: %s", baked.GetError().c_str());
+			const AssetHandle handle = AssetManager::AddMemoryAsset(*baked);
+			Driver(L).MemoryAssets.push_back(handle);
+			entity.GetComponent<NavMeshSurfaceComponent>().NavMeshData = handle;
+			lua_pushinteger(L, static_cast<lua_Integer>((*baked)->GetPolygonCount()));
+			return 1;
+		}
+
 		// Test.MakeSurfaceShader(source): a surface shader (a memory asset) with the source's declarations and
 		// no compiled programs: enough for parameters, without the shader compiler.
 		int MakeSurfaceShader(lua_State* L)
@@ -498,6 +518,7 @@ namespace Melaphyre::Tests {
 				{ "MakePrefab", &MakePrefab },
 				{ "MakeAudioClip", &MakeAudioClip },
 				{ "MakeSurfaceShader", &MakeSurfaceShader },
+				{ "BakeNavMesh", &BakeNavMesh },
 				{ "MakeAnimatorController", &MakeAnimatorController },
 				{ "MakeScene", &MakeScene },
 				{ "SetScreenSize", &SetScreenSize },

@@ -33,11 +33,6 @@ namespace Melaphyre {
 			return s_Data;
 		}
 
-		bool IsValidManagedApi(const Interop::ManagedApi& api)
-		{
-			return api.Version == Interop::InteropVersion && api.Size == sizeof(Interop::ManagedApi) && api.LoadPlugin && api.UnloadPlugin && api.UnloadAllPlugins && api.OnSceneStart && api.OnSceneStop && api.OnUpdate && api.OnFixedUpdate && api.InvokeHandler && api.OnNetworkEvent;
-		}
-
 		std::filesystem::path ResolveRuntimeConfig(const DotNetHostSpecification& specification)
 		{
 			if (!specification.RuntimeConfig.empty())
@@ -221,7 +216,7 @@ namespace Melaphyre {
 				return Error("Melaphyre.ScriptCore does not match this engine (interop version {}): rebuild it with the engine", Interop::InteropVersion);
 			if (status != Interop::InitializeOk)
 				return Error("Melaphyre.ScriptCore failed to initialize (status {})", status);
-			if (!IsValidManagedApi(managed))
+			if (!DotNetHost::IsValidManagedApi(managed))
 				return Error("Melaphyre.ScriptCore returned an incomplete interop table (version {}, size {}; expected version {}, size {})", managed.Version, managed.Size, Interop::InteropVersion, sizeof(Interop::ManagedApi));
 			return {};
 		}
@@ -281,6 +276,12 @@ namespace Melaphyre {
 	bool DotNetHost::IsRunning()
 	{
 		return GetData().Running;
+	}
+
+	bool DotNetHost::IsValidManagedApi(const Interop::ManagedApi& api)
+	{
+		return api.Version == Interop::InteropVersion && api.Size == sizeof(Interop::ManagedApi) && api.LoadPlugin && api.UnloadPlugin && api.UnloadAllPlugins && api.OnSceneStart && api.OnSceneStop &&
+			api.OnUpdate && api.OnFixedUpdate && api.InvokeHandler && api.OnNetworkEvent && api.OnEngineEvent;
 	}
 
 	const Interop::ManagedApi& DotNetHost::GetManagedApi()

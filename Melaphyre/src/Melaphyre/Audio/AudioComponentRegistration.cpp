@@ -187,6 +187,7 @@ namespace Melaphyre {
 			builder.Field("MaxDistance", &AudioSourceComponent::MaxDistance).Range(0.02, 100000.0).Tooltip("Logarithmic: no further attenuation beyond it; Linear: silent at it");
 			builder.Field("Rolloff", &AudioSourceComponent::Rolloff).Enum({ "Logarithmic", "Linear" });
 			builder.Field("DopplerLevel", &AudioSourceComponent::DopplerLevel).Range(0.0, 5.0).Tooltip("Pitch shift from relative motion; 0 disables it");
+			builder.Field("OutputBus", &AudioSourceComponent::OutputBus).Tooltip("The mixer bus it plays on (Project Settings > Audio): Music, Effects, Voice, UI, ...; empty = Master");
 			ComponentInfo& info = builder.Register();
 			AddAudioSourceMethods(info);
 		}

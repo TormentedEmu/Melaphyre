@@ -4,6 +4,8 @@
 #include "Melaphyre/Audio/AudioClip.h"
 #include "Melaphyre/Audio/AudioClipProvider.h"
 #include "Melaphyre/Audio/AudioEngine.h"
+#include "Melaphyre/Audio/AudioMixer.h"
+#include "Melaphyre/Audio/Miniaudio/AudioMixerAccess.h"
 #include "Melaphyre/Audio/Miniaudio/AudioVoice.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -103,8 +105,8 @@ namespace Melaphyre {
 			MP_CORE_WARN("Scene '{}' plays without sound: the audio engine is not initialized", m_Scene.GetName());
 			return;
 		}
-		m_Bus = AudioBus::Create();
-		m_Running = m_Bus != nullptr;
+		m_MixerVersion = AudioMixer::GetGraphVersion();
+		m_Running = GetSceneBus(AudioMixerSettings::MasterBus) != nullptr;
 		UpdateListener(0.0f);
 	}
 
@@ -123,12 +125,12 @@ namespace Melaphyre {
 		MP_PROFILE_FUNCTION();
 
 		m_Running = false;
-		// Stopping the bus first means detaching voices never waits for the mixer to finish them.
-		if (m_Bus)
-			m_Bus->Stop();
+		// Stopping the buses first means detaching voices never waits for the mixer to finish them.
+		for (SceneBus& bus : m_Buses)
+			bus.Bus->Stop();
 		m_SceneOneShots.clear();
 		m_Sources.clear();
-		m_Bus.reset();
+		m_Buses.clear();
 	}
 
 	void AudioSystem::OnPostUpdate(Timestep timestep)
@@ -137,6 +139,8 @@ namespace Melaphyre {
 			return;
 
 		MP_PROFILE_FUNCTION();
+		if (m_MixerVersion != AudioMixer::GetGraphVersion())
+			ReattachSceneBuses();
 		const float deltaTime = std::max(0.0f, timestep.GetSeconds());
 		UpdateListener(deltaTime);
 		UpdateSources(deltaTime);
@@ -145,7 +149,7 @@ namespace Melaphyre {
 
 	void AudioSystem::OnPauseChanged(bool paused)
 	{
-		if (!m_Bus)
+		if (m_Buses.empty())
 			return;
 		// With the game clock, audio time passes only with game frames: a paused scene is frozen
 		// already, and its stepped frames (the editor's play.step and play.wait) must be heard, so the
@@ -153,10 +157,14 @@ namespace Melaphyre {
 		if (paused && AudioEngine::IsDrivenByGameClock())
 			return;
 		// A stopped bus does not pull its voices: they freeze where they are and keep their state.
-		if (paused)
-			m_Bus->Stop();
-		else
-			m_Bus->Start();
+		m_BusesStopped = paused;
+		for (SceneBus& bus : m_Buses)
+		{
+			if (paused)
+				bus.Bus->Stop();
+			else
+				bus.Bus->Start();
+		}
 	}
 
 	void AudioSystem::OnEntityDestroyed(Entity entity)
@@ -339,7 +347,10 @@ namespace Melaphyre {
 		oneShot.Clip = clip;
 		oneShot.VolumeScale = std::clamp(volumeScale, 0.0f, 1.0f);
 		const VoiceParameters parameters = MakeParameters(entity, *source, glm::vec3(m_Scene.GetWorldTransform(entity)[3]), source->Velocity, oneShot.VolumeScale, false);
-		oneShot.Voice = AudioVoice::Create(audioClip, *m_Bus, parameters);
+		AudioBus* bus = GetSourceBus(entity, *source);
+		if (!bus)
+			return;
+		oneShot.Voice = AudioVoice::Create(audioClip, *bus, parameters);
 		if (!oneShot.Voice)
 			return;
 		oneShot.Voice->Play();
@@ -348,7 +359,7 @@ namespace Melaphyre {
 
 	// --- Scene-owned one-shots -------------------------------------------------------------------
 
-	void AudioSystem::PlayClipAtPoint(AssetHandle clip, const glm::vec3& position, float volume)
+	void AudioSystem::PlayClipAtPoint(AssetHandle clip, const glm::vec3& position, float volume, std::string_view bus)
 	{
 		if (!IsLive())
 			return;
@@ -371,14 +382,17 @@ namespace Melaphyre {
 		oneShot.Position = position;
 		oneShot.Spatial = true;
 		oneShot.Volume = std::clamp(volume, 0.0f, 1.0f);
-		oneShot.Voice = AudioVoice::Create(audioClip, *m_Bus, MakeSceneOneShotParameters(oneShot));
+		AudioBus* sceneBus = GetSceneBus(bus);
+		if (!sceneBus)
+			return;
+		oneShot.Voice = AudioVoice::Create(audioClip, *sceneBus, MakeSceneOneShotParameters(oneShot));
 		if (!oneShot.Voice)
 			return;
 		oneShot.Voice->Play();
 		m_SceneOneShots.push_back(std::move(oneShot));
 	}
 
-	void AudioSystem::PlayClip(AssetHandle clip, float volume)
+	void AudioSystem::PlayClip(AssetHandle clip, float volume, std::string_view bus)
 	{
 		if (!IsLive())
 			return;
@@ -400,7 +414,10 @@ namespace Melaphyre {
 		oneShot.Clip = clip;
 		oneShot.Spatial = false;
 		oneShot.Volume = std::clamp(volume, 0.0f, 1.0f);
-		oneShot.Voice = AudioVoice::Create(audioClip, *m_Bus, MakeSceneOneShotParameters(oneShot));
+		AudioBus* sceneBus = GetSceneBus(bus);
+		if (!sceneBus)
+			return;
+		oneShot.Voice = AudioVoice::Create(audioClip, *sceneBus, MakeSceneOneShotParameters(oneShot));
 		if (!oneShot.Voice)
 			return;
 		oneShot.Voice->Play();
@@ -424,7 +441,44 @@ namespace Melaphyre {
 
 	bool AudioSystem::IsLive() const
 	{
-		return m_Running && m_Bus && m_Bus->IsAlive();
+		return m_Running && !m_Buses.empty() && m_Buses.front().Bus->IsAlive();
+	}
+
+	AudioBus* AudioSystem::GetSceneBus(std::string_view name)
+	{
+		const uint32_t index = AudioMixer::ResolveBus(name);
+		const std::string& resolved = AudioMixer::GetBusName(index);
+		for (SceneBus& bus : m_Buses)
+		{
+			if (bus.Name == resolved)
+				return bus.Bus.get();
+		}
+		Scope<AudioBus> created = AudioBus::Create(AudioMixerAccess::GetBusInput(index));
+		if (!created)
+			return nullptr;
+		created->SetVolume(m_ListenerVolume);
+		if (m_BusesStopped)
+			created->Stop();
+		m_Buses.push_back({ resolved, std::move(created) });
+		return m_Buses.back().Bus.get();
+	}
+
+	AudioBus* AudioSystem::GetSourceBus(Entity entity, SourceState& source)
+	{
+		const std::string& requested = entity.GetComponent<AudioSourceComponent>().OutputBus;
+		if (!requested.empty() && !AudioMixer::FindBus(requested) && !source.WarnedUnknownBus)
+		{
+			MP_CORE_WARN("AudioSource on '{}': there is no mixer bus '{}'; it plays on {}", entity.GetName(), requested, AudioMixerSettings::MasterBus);
+			source.WarnedUnknownBus = true;
+		}
+		return GetSceneBus(requested);
+	}
+
+	void AudioSystem::ReattachSceneBuses()
+	{
+		m_MixerVersion = AudioMixer::GetGraphVersion();
+		for (SceneBus& bus : m_Buses)
+			bus.Bus->AttachTo(AudioMixerAccess::GetBusInput(AudioMixer::ResolveBus(bus.Name)));
 	}
 
 	AudioSystem::SourceState* AudioSystem::FindSource(Entity entity)
@@ -557,7 +611,10 @@ namespace Melaphyre {
 		source.Voice.reset();
 		source.State = PlaybackState::Stopped;
 		const VoiceParameters parameters = MakeParameters(entity, source, glm::vec3(m_Scene.GetWorldTransform(entity)[3]), source.Velocity, 1.0f, component.Loop);
-		source.Voice = AudioVoice::Create(clip, *m_Bus, parameters);
+		AudioBus* bus = GetSourceBus(entity, source);
+		if (!bus)
+			return false;
+		source.Voice = AudioVoice::Create(clip, *bus, parameters);
 		source.VoiceClip = component.Clip;
 		return source.Voice != nullptr;
 	}
@@ -701,9 +758,10 @@ namespace Melaphyre {
 		m_Listener.Rotation = rotation;
 		m_Listener.HasPosition = true;
 
-		if (m_Bus && volume != m_ListenerVolume)
+		if (volume != m_ListenerVolume)
 		{
-			m_Bus->SetVolume(volume);
+			for (SceneBus& bus : m_Buses)
+				bus.Bus->SetVolume(volume);
 			m_ListenerVolume = volume;
 		}
 	}
@@ -791,6 +849,21 @@ namespace Melaphyre {
 				source.State = PlaybackState::Stopped;
 			}
 
+			// Every voice plays on the OutputBus's scene bus: a changed OutputBus moves them, also when
+			// PlayOneShot or Play already resolved the new bus this frame.
+			if (source.Voice || !source.OneShots.empty())
+			{
+				if (AudioBus* bus = GetSourceBus(entity, source))
+				{
+					if (source.Voice && source.Voice->GetBus() != bus->Get())
+						source.Voice->SetBus(*bus);
+					for (OneShot& oneShot : source.OneShots)
+					{
+						if (oneShot.Voice->GetBus() != bus->Get())
+							oneShot.Voice->SetBus(*bus);
+					}
+				}
+			}
 			if (source.Voice)
 				source.Voice->SetParameters(MakeParameters(entity, source, position, source.Velocity, 1.0f, component.Loop));
 			for (OneShot& oneShot : source.OneShots)

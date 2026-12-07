@@ -8,6 +8,7 @@
 #include "Melaphyre/Asset/RuntimeAssetManager.h"
 #include "Melaphyre/Audio/AudioClipImporter.h"
 #include "Melaphyre/Audio/AudioEngine.h"
+#include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Audio/AudioSystem.h"
 #include "Melaphyre/Core/Application.h"
 #include "Melaphyre/Core/CommandLine.h"
@@ -15,9 +16,17 @@
 #include "Melaphyre/Core/PackageArchive.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Core/VirtualFileSystem.h"
+#include "Melaphyre/Input/InputActionSystem.h"
+#include "Melaphyre/Input/InputBindingOverrides.h"
+#include "Melaphyre/Navigation/NavMeshData.h"
+#include "Melaphyre/Navigation/NavMeshImporter.h"
+#include "Melaphyre/Navigation/NavMeshQuery.h"
+#include "Melaphyre/Navigation/NavigationComponents.h"
+#include "Melaphyre/Navigation/NavigationSystem.h"
 #include "Melaphyre/Particles/ParticleSceneSystem.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Physics/ColliderWireframes.h"
+#include "Melaphyre/Physics/JointWireframes.h"
 #include "Melaphyre/Physics/PhysicsAssets.h"
 #include "Melaphyre/Physics/PhysicsMethods.h"
 #include "Melaphyre/Physics/PhysicsScene.h"
@@ -80,6 +89,45 @@ namespace Melaphyre {
 				lines.AddLine(line.Start, line.End, TriggerColor, 1.0f);
 			for (const WireLine& line : wireframes.Invalid)
 				lines.AddLine(line.Start, line.End, InvalidColor, 1.0f);
+			// Joint anchors, axes and limits with the colliders they connect.
+			constexpr glm::vec4 JointColor(1.0f, 0.65f, 0.15f, 1.0f);
+			// Reused every frame (the renderer calls this on the main thread): no allocation once grown.
+			static JointWireframes joints;
+			joints.Clear();
+			AppendSceneJointWireframes(scene, joints);
+			for (const WireLine& line : joints.Lines)
+				lines.AddLine(line.Start, line.End, JointColor, 1.0f);
+		}
+
+		// The baked navmeshes' polygon outlines (just above the surface) and, while the scene runs, each
+		// agent's path ahead.
+		void AppendNavigationLines(Scene& scene, DebugDrawList& lines)
+		{
+			constexpr glm::vec4 NavMeshColor(0.25f, 0.8f, 1.0f, 1.0f);
+			constexpr glm::vec4 PathColor(1.0f, 0.9f, 0.2f, 1.0f);
+			constexpr glm::vec3 Lift(0.0f, 0.05f, 0.0f);
+			entt::registry& registry = scene.GetRegistry();
+			for (entt::entity handle : registry.view<NavMeshSurfaceComponent>())
+			{
+				const AssetHandle data = registry.get<NavMeshSurfaceComponent>(handle).NavMeshData;
+				if (static_cast<uint64_t>(data) == 0)
+					continue;
+				const Ref<NavMeshData> navmesh = AssetManager::GetAsset<NavMeshData>(data);
+				if (!navmesh)
+					continue;
+				const std::vector<glm::vec3>& edges = navmesh->GetEdgeLines();
+				for (size_t i = 0; i + 1 < edges.size(); i += 2)
+					lines.AddLine(edges[i] + Lift, edges[i + 1] + Lift, NavMeshColor, 1.0f);
+			}
+			NavigationSystem* navigation = NavigationSystem::Get(scene);
+			if (!navigation)
+				return;
+			for (entt::entity handle : registry.view<NavMeshAgentComponent>())
+			{
+				const std::vector<glm::vec3> corners = navigation->GetAgentCorners(Entity(handle, &scene));
+				for (size_t i = 0; i + 1 < corners.size(); i++)
+					lines.AddLine(corners[i] + Lift, corners[i + 1] + Lift, PathColor, 1.0f);
+			}
 		}
 
 		bool IsGraphicsValidationEnabled(const EngineSpecification& specification)
@@ -115,6 +163,7 @@ namespace Melaphyre {
 			}
 			Renderer::SetScriptLineProvider(AppendScriptLines);
 			Renderer::SetColliderLineProvider(AppendColliderLines);
+			Renderer::SetNavigationLineProvider(AppendNavigationLines);
 			s_GraphicsDevice = std::move(*device);
 			if (hasApplication)
 				Application::Get().SetGraphicsContext(s_GraphicsDevice.get());
@@ -194,6 +243,7 @@ namespace Melaphyre {
 		AssetImporterRegistry::RegisterBuiltinImporters();
 		// Importers of asset types owned by other modules (before the project's assets are scanned).
 		AssetImporterRegistry::Register(CreateScope<AudioClipImporter>());
+		AssetImporterRegistry::Register(CreateScope<NavMeshImporter>());
 		AssetImporterRegistry::Register(CreateScope<SurfaceShaderImporter>());
 
 		// Modules initialize here, lower modules first (Docs/Architecture.md §4).
@@ -228,6 +278,9 @@ namespace Melaphyre {
 				MP_CORE_ERROR("Physics is unavailable: scenes run without physics");
 		}
 
+		InputActionSystem::Register();
+		InstallNavigationAssertHandlers();
+		NavigationSystem::Register();
 		UISystem::Register();
 		UISystem::SetScreenSizeProvider(GetGameScreenSize);
 		UISystem::SetPointerLockedProvider(IsGamePointerLocked);
@@ -284,6 +337,8 @@ namespace Melaphyre {
 		UISystem::SetScreenSizeProvider(nullptr);
 		UISystem::SetPointerLockedProvider(nullptr);
 		UISystem::Unregister();
+		InputActionSystem::Unregister();
+		NavigationSystem::Unregister();
 		AnimationSystem::Unregister();
 
 		PhysicsSystem::UnregisterSceneSystem();
@@ -327,6 +382,10 @@ namespace Melaphyre {
 	Result<void> Engine::OpenProjectAssets()
 	{
 		MP_PROFILE_FUNCTION();
+
+		// The player's rebound controls belong to the project (its name picks the file), and so does the mixer.
+		InputBindingOverrides::Reload();
+		AudioMixer::Configure(Project::GetActive() ? Project::GetActive()->GetSettings().Audio : AudioMixerSettings::MakeDefault());
 
 		const Ref<Project>& project = Project::GetActive();
 		if (!project)

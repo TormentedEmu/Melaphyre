@@ -9,7 +9,8 @@ mp_configure_executable(Melaphyre-Tests)
 target_include_directories(Melaphyre-Tests PRIVATE "${MP_TESTS_SOURCE_DIR}")
 # Vulkan-Headers: the Vulkan back end's selection logic is unit-tested with Vulkan types.
 # stb: tests write images (JPEG round trips) with stb_image_write.
-target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest Vulkan::Headers stb)
+# recastnavigation: the navigation tests write malformed Detour tiles (white-box).
+target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre doctest Vulkan::Headers stb recastnavigation)
 if(TARGET Melaphyre-EditorLib)
 	target_link_libraries(Melaphyre-Tests PRIVATE Melaphyre-EditorLib)
 	# Remote-control tests run the editor and the CLI as processes from the same folder.
@@ -105,6 +106,10 @@ add_test(NAME "Sample games: InstancingDemo"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/InstancingDemo/InstancingDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("Sample games: InstancingDemo" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
+add_test(NAME "Sample games: GameplayDemo"
+	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/GameplayDemo/GameplayDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
+	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("Sample games: GameplayDemo" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
 # NetArena's self-test is a dedicated server and a client at once: Melaphyre-Tests runs both on a free port.
 add_test(NAME "Sample games: NetArena" COMMAND Melaphyre-Tests "--test-suite=SampleGames*" WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("Sample games: NetArena" PROPERTIES LABELS "SampleGames" TIMEOUT 900)

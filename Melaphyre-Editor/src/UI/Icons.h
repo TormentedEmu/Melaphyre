@@ -34,6 +34,7 @@ namespace Melaphyre::Icons {
 	inline constexpr const char* Audio = ICON_FA_VOLUME_HIGH;
 	inline constexpr const char* Text = ICON_FA_FONT;
 	inline constexpr const char* Physics = ICON_FA_WEIGHT_HANGING;
+	inline constexpr const char* Navigation = ICON_FA_ROUTE;
 	inline constexpr const char* Script = ICON_FA_FILE_CODE;
 	inline constexpr const char* Sky = ICON_FA_CLOUD_SUN;
 	inline constexpr const char* PostProcess = ICON_FA_WAND_MAGIC_SPARKLES;

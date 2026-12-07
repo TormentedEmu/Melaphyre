@@ -29,11 +29,13 @@ function Player:OnCreate()
 end
 
 function Player:OnUpdate(dt)
-	local move = Vec3(Input.GetAxis("Horizontal"), 0, -Input.GetAxis("Vertical"))
+	-- Named input actions (the project's Input settings): keyboard and gamepad, rebindable by players.
+	local stick = InputActions.ReadVector2("Move")      -- +Y is up/forward
+	local move = Vec3(stick.x, 0, -stick.y)
 	if move.sqrMagnitude > 0 then
-		self.transform.position = self.transform.position + move.normalized * self.speed * dt
+		self.transform.position = self.transform.position + move * self.speed * dt
 	end
-	if Input.GetKeyDown(Key.Space) and self.bullet then
+	if InputActions.WasPressedThisFrame("Jump") and self.bullet then
 		Scene.Instantiate(self.bullet, self.transform.position, self.transform.rotation)
 	end
 end
@@ -41,6 +43,9 @@ end
 return Player
 ```
 
+- Prefer `InputActions` (named actions: `IsPressed`, `WasPressedThisFrame`, `ReadValue`, `ReadVector2`;
+  the `input` skill) over raw keys: players can rebind them and gamepads work. Raw `Input.GetKey` stays for
+  debug keys and text-like input.
 - The file **returns** the class table; the class name is the file name (`Player`).
 - Properties become fields of `self` and appear in the Inspector; plain numbers are Float (declare
   `type = "Int"` for integers). Use the long form for ranges, tooltips, enums, arrays and assets.

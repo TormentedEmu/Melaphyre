@@ -5,6 +5,7 @@
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Reflection/ValueSerialization.h"
 
 #include <spdlog/fmt/fmt.h>
 
@@ -95,6 +96,8 @@ namespace Melaphyre::BuiltinCommands {
 				{ "Timeout", network.Timeout },
 				{ "MaxMessageSize", network.MaxMessageSize },
 				{ "MaxMessagesPerSecond", network.MaxMessagesPerSecond } };
+			json["Input"] = ValueToJson(settings.Input.ToValue());
+			json["Audio"] = ValueToJson(settings.Audio.ToValue());
 			json["Rendering"] = Json{ { "Instancing", settings.Rendering.Instancing },
 				{ "LODBias", JsonUtils::Number(settings.Rendering.LODBias) },
 				{ "MaximumLODLevel", settings.Rendering.MaximumLODLevel } };
@@ -139,7 +142,7 @@ namespace Melaphyre::BuiltinCommands {
 		// Reads the whole settings document (current settings with the patch merged in).
 		Expected<ProjectSettings> SettingsFromJson(CommandContext& context, const Json& json, const ProjectSettings& current)
 		{
-			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Network", "Rendering", "Tags" }))
+			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Tags" }))
 				return *keys;
 			ProjectSettings settings = current;
 
@@ -262,6 +265,36 @@ namespace Melaphyre::BuiltinCommands {
 			networkSettings.InterpolationDelay = static_cast<float>(*delay);
 			if (Result<void> valid = networkSettings.Validate(); valid.IsError())
 				return CommandError::Make(ErrorCode::InvalidValue, valid.GetError()).WithData("field", std::string("Network"));
+
+			// Input: the action maps (Docs/Design/InputActions.md §2); a removed section restores the defaults.
+			const Json& input = Member(json, "Input");
+			if (input.is_null())
+				settings.Input = InputActionSettings::MakeDefault();
+			else
+			{
+				Result<Value> value = ValueFromJson(input);
+				if (value.IsError())
+					return BadValue("Input", value.GetError());
+				Result<InputActionSettings> actions = InputActionSettings::FromValue(*value);
+				if (actions.IsError())
+					return CommandError::Make(ErrorCode::InvalidValue, actions.GetError()).WithData("field", std::string("Input"));
+				settings.Input = std::move(actions).GetValue();
+			}
+
+			// Audio: the mixer's buses (Docs/Design/AudioMixer.md §2); a removed section restores the defaults.
+			const Json& audio = Member(json, "Audio");
+			if (audio.is_null())
+				settings.Audio = AudioMixerSettings::MakeDefault();
+			else
+			{
+				Result<Value> value = ValueFromJson(audio);
+				if (value.IsError())
+					return BadValue("Audio", value.GetError());
+				Result<AudioMixerSettings> mixer = AudioMixerSettings::FromValue(*value);
+				if (mixer.IsError())
+					return CommandError::Make(ErrorCode::InvalidValue, mixer.GetError()).WithData("field", std::string("Audio"));
+				settings.Audio = std::move(mixer).GetValue();
+			}
 
 			const Json& rendering = Member(json, "Rendering");
 			if (std::optional<CommandError> keys = CheckKeys(rendering, "Rendering", { "Instancing", "LODBias", "MaximumLODLevel" }))
@@ -391,9 +424,9 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "project.getSettings", "Get project settings")
-			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Network, Rendering, Tags) as stored in the .mproj file.")
-			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Rendering` holds the quality settings every view starts from (Docs/Design/Instancing.md §6): `Instancing` (instanced drawing of repeated meshes), `LODBias` (multiplies LOD groups' sizes on screen, 0.01 to 100) and `MaximumLODLevel` (the most detailed LOD level drawn, 0 to 7); scripts change them at run time with `Graphics.*`.")
-			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Network", "Rendering", "Tags" }).Description("Only this section.")))
+			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file.")
+			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs when no script sets `Application.targetFrameRate` (0 = unpaced). `Physics.Layers`: the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions`: the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{\"Maps\": [{\"Name\", \"Enabled\", \"Actions\": [{\"Name\", \"Type\": \"Button\"|\"Value\"|\"Vector2\", \"Bindings\": [{\"Path\": \"Keyboard/Space\"} or {\"Composite\": \"Axis\", \"Negative\", \"Positive\"} or {\"Composite\": \"Vector2\", \"Up\", \"Down\", \"Left\", \"Right\"}, optional \"Modifier\", \"DeadZone\", \"Scale\"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time. `Rendering`: `Instancing`, `LODBias` (0.01 to 100), `MaximumLODLevel` (0 to 7).")
+			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Tags" }).Description("Only this section.")))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {

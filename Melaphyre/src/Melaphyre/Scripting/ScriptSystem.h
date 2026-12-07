@@ -53,6 +53,7 @@ namespace Melaphyre {
 		OnTriggerEnter,
 		OnTriggerStay,
 		OnTriggerExit,
+		OnJointBreak,
 		Count
 	};
 
@@ -105,6 +106,16 @@ namespace Melaphyre {
 		entt::entity Other = entt::null;
 	};
 
+	// A joint of Self that broke (Docs/Design/Joints.md §5).
+	struct ScriptJointBreak
+	{
+		entt::entity Self = entt::null;
+		std::string_view Joint;                 // the component name ("HingeJoint")
+		entt::entity Connected = entt::null;    // null: the world
+		float Force = 0.0f;
+		float Torque = 0.0f;
+	};
+
 	// Runs the Lua behaviours of a playing scene (Docs/Design/Scripting.md §8): one sandboxed Lua
 	// state per running scene, created when the first script needs it and destroyed at
 	// OnRuntimeStop, so every Play starts fresh. Instances are created in hierarchy order and
@@ -136,6 +147,7 @@ namespace Melaphyre {
 		// order, on the main thread after the step).
 		void DispatchCollision(const ScriptCollision& collision);
 		void DispatchTrigger(const ScriptTrigger& trigger);
+		void DispatchJointBreak(const ScriptJointBreak& jointBreak);
 		// The bridge that delivers UI events to the behaviours and UI.AddListener listeners while the scene
 		// runs with a UI system; null otherwise.
 		ScriptUIBridge* GetUIBridge() { return m_UIBridge.get(); }

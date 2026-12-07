@@ -1,0 +1,10 @@
+FileVersion: 1
+Handle: 6190894891148324216
+Type: NavMesh
+Importer:
+  Name: NavMesh
+  Version: 1
+Settings:
+  {}
+SubAssets:
+  []

@@ -292,8 +292,9 @@ changes.
 | `lua-api` | extend or change the Lua scripting API with docs, annotations and coverage tests |
 | `write-lua-scripts` | write game behaviours in Lua: properties, lifecycle, coroutines, common patterns |
 | `renderer` | add a render pass or shader; render tests |
-| `audio` | audio engine, clips, AudioSource playback and spatialization; deterministic audio tests |
-| `physics` | change the Jolt physics module; deterministic physics tests |
+| `audio` | audio engine, clips, AudioSource playback and spatialization, the mixer's buses and effects (`AudioMixer`); deterministic audio tests |
+| `navigation` | NavMeshSurface baking (Recast), the .navmesh asset and its validation, NavMeshAgents (Detour crowd), NavMesh queries, `navigation.*` commands; navigation tests |
+| `physics` | change the Jolt physics module, joints (hinges, sliders, ropes, breaking); deterministic physics tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
@@ -304,6 +305,7 @@ changes.
 | `networking` | multiplayer: transport, protocol, sessions, replication, `Network` APIs, `network.*` commands, `--server`/`--connect`; network tests |
 | `particles` | particle effects: the ParticleSystem component, bursts, shapes, curves and gradients, texture sheets, the edit-mode preview, `particles.*` commands, deterministic effect tests |
 | `materials` | shading models (Lit, Unlit), HLSL surface shaders and their parameters, compile errors, hot reload, `material.*`/`asset.*` authoring, Lua and C# access, the surface shader pipeline |
+| `input` | named input actions (maps, composites, dead zones, modifiers), the player's overrides and interactive rebinding, `Input.GetAxis`, `InputActions` in Lua and C#, `inputActions.*` commands; tests with injected input |
 
 ## Known gotchas
 
@@ -369,6 +371,10 @@ changes.
 - **Jolt SIMD types as struct members** (`JPH::Vec3`, `Quat`, `MassProperties`, `ShapeCastResult`)
   trigger MSVC C4324 (alignment padding) → `/WX` error: store glm values or scalar fields and
   convert at the call (`Physics/Jolt/JoltUtils.h`). Locals are fine.
+- **Deriving from Jolt classes links only with RTTI on Linux and macOS**: a subclass of a Jolt class
+  whose first virtual function is defined in Jolt (`JPH::GroupFilter`) needs Jolt's typeinfo; Jolt is
+  therefore built with `CPP_RTTI_ENABLED` (`Melaphyre/vendor/CMakeLists.txt`). MSVC links without it, so
+  a Windows build alone does not catch the "undefined reference to typeinfo" error.
 - **Jolt asserts on huge finite vectors**: it squares lengths (velocity clamping), so a velocity
   of 1e30 overflows to infinity and asserts. Physics APIs reject vectors longer than 1e12.
 - **Jolt asserts on kinematic mass**: `MotionProperties::GetInverseMass()` asserts the body is
@@ -744,3 +750,26 @@ changes.
   `-fvk-support-nonzero-base-instance`) maps it to `InstanceIndex`, which counts from `firstInstance`, while
   D3D's counts from 0. Instanced draws therefore keep `startInstanceLocation` at 0 and pass their first
   instance in push constants (`DrawConstants::FirstInstance`), which reads the same on either convention.
+- **Input actions read +Y up, raw input does not**: `InputActions.ReadVector2("Move")` and the `Gamepad/LeftY`
+  and `Mouse/Delta` controls report up as positive (Unity's Input System), while `Input.GetGamepadAxis` keeps
+  GLFW's +Y down and triggers -1..1 (actions: 0..1). Mixing the two flips a game's vertical axis.
+- **Input action slots are 1-based in Lua only**: `InputActions.SetBindingOverride("Jump", 1, ...)` is the
+  first slot; C++, C#, the `inputActions.*` commands and the overrides file count from 0 (`Player/Jump/0`).
+- **Joint signs follow the joint's own entity**: Jolt measures its body 2 relative to body 1, so the joint's
+  entity is Jolt's body 2 and the connected body (or the world) body 1 (`JoltSceneJoints.cpp`
+  `MakeSettings`). Swapping them flips every hinge angle, slider position and motor direction.
+- **Remove constraints before their bodies**: Jolt constraints hold `Body*`. Every path that removes,
+  recreates or reshapes a body calls `DetachJointsOfBody` first; a new path that skips it leaves a
+  dangling pointer that crashes only later, inside a step.
+- **The audio mixer is process-wide**: `AudioMixer` volumes, mutes, solos and effect parameters outlive
+  scenes (and tests). Tests that change them restore the defaults (`ScopedMixer` in `AudioMixerTests.cpp`,
+  `afterEach` in Lua); the editor reconfigures the mixer when play stops.
+- **Detour trusts its tile data**: it indexes with every count and index in a navmesh tile. Navmesh bytes
+  reach Detour only through `ValidateNavMeshTile` (`NavMeshData::Deserialize`, `NavMeshQuery::Create`); a new
+  way of loading or patching tiles must validate them the same way.
+- **Navigation agents move transforms**: a NavMeshAgent writes its entity's transform every frame; on a
+  dynamic Rigidbody that teleports the body. Use a kinematic body, or `UpdatePosition = false` with a
+  CharacterController moved by the agent's velocity.
+- **Tests must not reach the player's files**: input binding overrides persist in the user data directory
+  like Prefs. The test main, `ScriptingFixture` and `ScopedInputOverrides` redirect them, and `--test` runs of
+  the game player use a temporary file; anything new that writes overrides needs one of these.

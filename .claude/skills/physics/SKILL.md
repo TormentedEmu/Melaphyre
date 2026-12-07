@@ -1,6 +1,6 @@
 ---
 name: physics
-description: Work on Melaphyre's physics module (Jolt Physics) — bodies from Rigidbody/collider/CharacterController components, the fixed step, contact events, queries, component methods, mesh colliders, wireframes — and write deterministic physics tests. Use when changing anything under Melaphyre/src/Melaphyre/Physics or adding physics behaviour.
+description: Work on Melaphyre's physics module (Jolt Physics) — bodies from Rigidbody/collider/CharacterController components, joints (hinges, sliders, distance, point, fixed, swing twist; breaking), the fixed step, contact events, queries, component methods, mesh colliders, wireframes — and write deterministic physics tests. Use when changing anything under Melaphyre/src/Melaphyre/Physics or adding physics behaviour.
 ---
 
 # Physics (Jolt)
@@ -22,6 +22,9 @@ Contract: `Docs/Architecture.md` §4.9. Design, Jolt facts and the verification 
 | `Physics/Jolt/JoltScene*.cpp` | Implementation: lifecycle and step, structure (notifications, build, rebuild), sync, events, characters |
 | `Physics/Jolt/JoltBodyRecord.h` | `BodyRecord` (per owner entity), `JoltBody` (per Jolt body, `Body::GetUserData`), slots |
 | `Physics/Jolt/JoltContactListener.*` | Worker-thread contact capture (lock-free buffer), friction/restitution combine |
+| `Physics/JointComponents.h`, `JointComponentRegistration.cpp` | The six joint components and their methods (`Docs/Design/Joints.md`) |
+| `Physics/Jolt/JoltSceneJoints.cpp`, `JoltJointRecord.h` | Joints as constraints: sync, rebuild, breaks, no-collision filter |
+| `Physics/JointWireframes.h` | Joint gizmos (anchors, axes, limit arcs) |
 
 Only `Physics/` may include `Physics/Jolt/*` or Jolt headers (tests may, for white-box checks).
 Never `using namespace JPH` (`JPH::PhysicsSystem`/`JPH::PhysicsScene` collide with ours).
@@ -42,7 +45,8 @@ Never `using namespace JPH` (`JPH::PhysicsSystem`/`JPH::PhysicsScene` collide wi
 5. `SyncTransforms` — transform edits (bitwise vs `LastWorld`): static → move + wake, kinematic →
    `MoveKinematic`, dynamic → teleport; `MovePosition` targets; zero stale kinematic velocity.
 6. `PhysicsSystem::Update` (Jolt workers run here and only here).
-7. `WriteBack` (parents first), `ProcessContacts`, `Dispatch`.
+7. `SyncJoints` runs before the update (after the bodies); `CheckJointBreaks` after it, then
+   `WriteBack` (parents first), `ProcessContacts`, `Dispatch`, `DispatchJointBreaks`.
 
 Rules that keep it deterministic: Jolt calls in UUID order (records live in a `std::map`), raw
 contacts sorted before processing, events sorted by (A, B, kind, phase), query results sorted.
@@ -83,6 +87,18 @@ CHECK(world.GetEvents().Count(false, ContactPhase::Enter, "Floor", "Box") == 1);
   re-initializes Jolt with a worker count (determinism tests compare 0 and 4 workers).
 - Run: `python Scripts/test.py --no-build --filter "Physics*,Character*,ColliderGeometry*,CollisionMatrix*,JoltLayers*"`
   or `Melaphyre-Tests --test-suite=Physics`.
+
+## Joints
+
+- A joint is a component on the entity with the `Rigidbody`; `ConnectedBody` names another body
+  (or none: the world). Place joints in world space with `joints.create` (anchor, axis) and read what
+  they do with `joints.list` in play mode or the component methods (`GetAngle`, `GetForce`, ...).
+- Hinge angles and slider positions are the joint entity's relative to the connected body, from the
+  pose the joint was made in; limits clamp to -180..0 / 0..180 degrees (min / max).
+- Never keep a `JPH::Body*` or constraint across steps outside `JointRecord`; anything that removes or
+  reshapes a body calls `DetachJointsOfBody` first.
+- Tests: `Melaphyre-Tests/src/Physics/JointTests.cpp` (door, pendulum, chain, breaking, springs,
+  determinism), `Lua/Physics/Joints.test.lua`, the FeatureTest `Joints` suite.
 
 ## Common problems
 

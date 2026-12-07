@@ -2,6 +2,9 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Core/Input.h"
+#include "Melaphyre/Input/InputActionSystem.h"
+#include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 
 // Input: keyboard, mouse and gamepads of the application (Core/InputState). Every query answers for
@@ -181,29 +184,37 @@ namespace Melaphyre {
 			return GetState() ? GetState()->GetGamepadAxis(gamepad, code) : 0.0;
 		}
 
-		// Unity's default "Horizontal"/"Vertical" axes: keys plus the first gamepad's left stick.
+		// Unity's Input.GetAxis over the input actions: the Value action called `name` (the project's
+		// "Horizontal" and "Vertical" by default). Without a running scene the action is evaluated from the
+		// current input state; projects that removed Horizontal or Vertical get the default definitions.
 		double GetAxis(sol::this_state state, std::string_view name)
 		{
-			const bool horizontal = name == "Horizontal";
-			if (!horizontal && name != "Vertical")
-				ScriptRaise(state, "Input.GetAxis: unknown axis '{}' (use \"Horizontal\" or \"Vertical\")", name);
-			const InputState* input = GetState();
-			if (!input)
-				return 0.0;
-			const KeyCode positive[] = { horizontal ? KeyCode::D : KeyCode::W, horizontal ? KeyCode::Right : KeyCode::Up };
-			const KeyCode negative[] = { horizontal ? KeyCode::A : KeyCode::S, horizontal ? KeyCode::Left : KeyCode::Down };
-			double value = 0.0;
-			if (input->IsKeyDown(positive[0]) || input->IsKeyDown(positive[1]))
-				value += 1.0;
-			if (input->IsKeyDown(negative[0]) || input->IsKeyDown(negative[1]))
-				value -= 1.0;
-			if (input->IsGamepadConnected(0))
+			Scene* scene = LuaContext::From(state).GetScene();
+			if (InputActionSystem* system = scene ? scene->GetSystem<InputActionSystem>() : nullptr)
 			{
-				// Stick +Y points down (GLFW); "Vertical" is positive up.
-				const double stick = horizontal ? input->GetGamepadAxis(0, GamepadAxis::LeftX) : -input->GetGamepadAxis(0, GamepadAxis::LeftY);
-				value += stick;
+				InputActionSet& actions = system->GetActions();
+				if (std::optional<uint32_t> action = actions.FindAction(name); action && actions.GetDefinition(*action).Type == InputActionType::Value)
+					return actions.GetValue(*action).Value;
+				// The default axes the project removed: compiled once into the scene's set.
+				if (const InputState* input = GetState())
+				{
+					if (std::optional<float> value = actions.ReadDefaultAxis(name, *input))
+						return *value;
+				}
+				else if (const InputActionDefinition* fallback = InputActionSettings::GetDefault().FindAction(name); fallback && fallback->Type == InputActionType::Value)
+					return 0.0;
 			}
-			return std::clamp(value, -1.0, 1.0);
+			const Ref<Project>& project = Project::GetActive();
+			const InputActionSettings& settings = project ? project->GetSettings().Input : InputActionSettings::GetDefault();
+			const InputActionMapDefinition* map = nullptr;
+			const InputActionDefinition* action = settings.FindAction(name, &map);
+			if (!action || action->Type != InputActionType::Value)
+				action = InputActionSettings::GetDefault().FindAction(name, &map);
+			if (!action || action->Type != InputActionType::Value)
+				ScriptRaise(state, "Input.GetAxis: unknown axis '{}' (use a Value action of the project's Input settings, such as \"Horizontal\" or \"Vertical\")", name);
+			// A running scene's actions answer above; this path only evaluates when no scene runs them.
+			const InputState* input = GetState();
+			return input ? InputActionSet::Evaluate(map->Name, *action, *input).Value : 0.0;
 		}
 
 		template<typename Code, size_t N>
@@ -230,7 +241,7 @@ namespace Melaphyre {
 			.Property("mousePosition", "Vec2", "Cursor position in window pixels from the top-left corner.", &MousePosition)
 			.Property("mouseDelta", "Vec2", "Cursor movement since the last frame.", &MouseDelta)
 			.Property("mouseScrollDelta", "Vec2", "Scrolling since the last frame (positive Y scrolls up).", &MouseScrollDelta)
-			.Function("GetAxis", "(name: \"Horizontal\"|\"Vertical\"): number", "-1 to 1 from WASD, the arrow keys and the first gamepad's left stick (up and right are positive).", &GetAxis)
+			.Function("GetAxis", "(name: string): number", "The value of the Value input action called name: \"Horizontal\" and \"Vertical\" read -1 to 1 from WASD, the arrow keys and the left stick by default (up and right are positive). See InputActions.", &GetAxis)
 			.Function("IsGamepadConnected", "(index: integer): boolean", "True when gamepad index (0 to 15) is connected.", &IsGamepadConnected)
 			.Function("GetGamepadButton", "(index: integer, button: integer|string): boolean", "True while the gamepad button is held down.", &GetGamepadButton)
 			.Function("GetGamepadButtonDown", "(index: integer, button: integer|string): boolean", "True in the frame the gamepad button was pressed.", &GetGamepadButtonDown)

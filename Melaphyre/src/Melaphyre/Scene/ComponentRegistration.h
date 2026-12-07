@@ -23,5 +23,9 @@ namespace Melaphyre {
 	void RegisterNetworkComponents();
 	// Defined in Renderer/LODGroupRegistration.cpp (with the LODGroup methods).
 	void RegisterLODComponents();
+	// Defined in Physics/JointComponentRegistration.cpp (with the joint methods).
+	void RegisterJointComponents();
+	// Defined in Navigation/NavigationComponentRegistration.cpp (with the NavMeshAgent methods).
+	void RegisterNavigationComponents();
 
 }

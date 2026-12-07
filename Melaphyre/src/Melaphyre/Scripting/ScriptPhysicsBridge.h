@@ -16,6 +16,8 @@ namespace Melaphyre {
 
 		void OnCollision(const CollisionEvent& event) override;
 		void OnTrigger(const TriggerEvent& event) override;
+		// OnJointBreak(info) on the joint entity's behaviours.
+		void OnJointBreak(const JointBreakEvent& event) override;
 	private:
 		ScriptSystem& m_Scripts;
 	};

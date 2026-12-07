@@ -2,6 +2,7 @@
 
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Input/InputBindingOverrides.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scripting/ScriptPrefs.h"
 
@@ -20,6 +21,8 @@ namespace Melaphyre::Tests {
 		ScriptEngine::SetAssetProvider(m_Assets);
 		ScriptEngine::SetSettings(settings);
 		ScriptEngine::SetPrefsFile(m_PrefsFile);
+		m_PreviousInputOverrides = InputBindingOverrides::GetFile();
+		InputBindingOverrides::SetFile(m_Directory / "Prefs" / "Test.input.yaml");
 		Input::SetActiveState(&m_Input);
 		m_Scene = CreateScope<Scene>("ScriptTest");
 	}
@@ -32,6 +35,7 @@ namespace Melaphyre::Tests {
 		// Unsaved Prefs go to this test's file, never into another test's or the user's.
 		ScriptEngine::GetPrefs().Bind({});
 		ScriptEngine::SetPrefsFile(std::nullopt);
+		InputBindingOverrides::SetFile(m_PreviousInputOverrides);
 		Input::SetActiveState(m_PreviousInput);
 		// Host services a test may have installed or changed.
 		ScriptEngine::SetSceneLoadHandler({});

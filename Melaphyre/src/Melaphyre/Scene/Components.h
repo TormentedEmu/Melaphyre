@@ -342,6 +342,8 @@ namespace Melaphyre {
 		float MaxDistance = 50.0f;
 		AudioRolloff Rolloff = AudioRolloff::Logarithmic;
 		float DopplerLevel = 1.0f; // 0 disables the pitch shift from relative motion
+		// The mixer bus the source plays on (AudioMixer, the project's Audio settings); "" = Master.
+		std::string OutputBus;
 	};
 
 	// The first active listener hears the scene; without one the primary camera does.

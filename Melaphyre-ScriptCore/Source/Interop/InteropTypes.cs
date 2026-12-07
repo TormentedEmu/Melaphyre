@@ -143,6 +143,8 @@ namespace Melaphyre.Interop
 		public delegate* unmanaged[Cdecl]<int, int> UnregisterPlugin;
 
 		public delegate* unmanaged[Cdecl]<InteropString, InteropString, void*, WriteStringFn, int> InvokeNetworkJson;
+
+		public delegate* unmanaged[Cdecl]<InteropString, InteropString, void*, WriteStringFn, int> InvokeEngineJson;
 	}
 
 	/// <summary>Functions of this assembly the engine calls (ManagedApi in PluginInterop.h).</summary>
@@ -161,5 +163,6 @@ namespace Melaphyre.Interop
 		public delegate* unmanaged[Cdecl]<float, void> OnFixedUpdate;
 		public delegate* unmanaged[Cdecl]<int, InteropString, void*, WriteStringFn, int> InvokeHandler;
 		public delegate* unmanaged[Cdecl]<int, uint, InteropString, InteropString, ulong, void> OnNetworkEvent;
+		public delegate* unmanaged[Cdecl]<InteropString, InteropString, void> OnEngineEvent;
 	}
 }

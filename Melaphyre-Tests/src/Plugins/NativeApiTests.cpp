@@ -1,6 +1,8 @@
 #include "Scripting/ScriptingTestUtils.h"
 
+#include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Core/Input.h"
+#include "Melaphyre/Plugins/DotNetHost.h"
 #include "Melaphyre/Plugins/NativeApi.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Scene/Components.h"
@@ -63,6 +65,29 @@ namespace Melaphyre::Tests {
 
 	TEST_SUITE("Plugins")
 	{
+		TEST_CASE("Plugins: the managed API table is refused when an entry is missing, OnEngineEvent included (regression)")
+		{
+			ManagedApi api;
+			api.Version = InteropVersion;
+			api.Size = sizeof(ManagedApi);
+			api.LoadPlugin = [](int32_t, InteropString, InteropString, void*, WriteStringFn) -> int32_t { return 0; };
+			api.UnloadPlugin = [](int32_t) -> int32_t { return 0; };
+			api.UnloadAllPlugins = []() -> int32_t { return 0; };
+			api.OnSceneStart = []() {};
+			api.OnSceneStop = []() {};
+			api.OnUpdate = [](float) {};
+			api.OnFixedUpdate = [](float) {};
+			api.InvokeHandler = [](int32_t, InteropString, void*, WriteStringFn) -> int32_t { return 0; };
+			api.OnNetworkEvent = [](int32_t, uint32_t, InteropString, InteropString, uint64_t) {};
+			api.OnEngineEvent = [](InteropString, InteropString) {};
+			CHECK(DotNetHost::IsValidManagedApi(api));
+			api.OnEngineEvent = nullptr;
+			CHECK_FALSE(DotNetHost::IsValidManagedApi(api));
+			api.OnEngineEvent = [](InteropString, InteropString) {};
+			api.Version = InteropVersion + 1;
+			CHECK_FALSE(DotNetHost::IsValidManagedApi(api));
+		}
+
 		TEST_CASE("Plugins: native API functions without a context scene report it")
 		{
 			const NativeApi& api = GetNativeApi();
@@ -279,6 +304,24 @@ namespace Melaphyre::Tests {
 			CHECK(error.find("main thread") != std::string::npos);
 			CHECK(log.Contains({ "from a worker thread" }));
 			CHECK(api.FindEntityByName(Text("Visible")) != 0);
+		}
+
+		TEST_CASE("Plugins: engine functions refuse numbers past the float range (regression)")
+		{
+			// They used to cast any finite double to float (undefined past the float range).
+			ScopedContextScene scene;
+			AudioMixer::Configure(AudioMixerSettings::MakeDefault());
+			const NativeApi& api = GetNativeApi();
+			std::string result;
+			CHECK(api.InvokeEngineJson(Text("AudioMixer.SetVolume"), Text(R"(["Master", 1e300])"), &result, &AppendToString) == StatusFailed);
+			CHECK(result.find("decibels is out of the float range") != std::string::npos);
+			result.clear();
+			CHECK(api.InvokeEngineJson(Text("AudioMixer.SetVolume"), Text(R"(["Master", -6, -1e39])"), &result, &AppendToString) == StatusFailed);
+			CHECK(result.find("fadeSeconds is out of the float range") != std::string::npos);
+			result.clear();
+			CHECK(api.InvokeEngineJson(Text("AudioMixer.SetVolume"), Text(R"(["Master", -6])"), &result, &AppendToString) == StatusOk);
+			CHECK(AudioMixer::GetTargetVolume(*AudioMixer::FindBus("Master")) == -6.0f);
+			AudioMixer::Configure(AudioMixerSettings::MakeDefault());
 		}
 
 		TEST_CASE("Plugins: native API registrations need a loaded plugin")

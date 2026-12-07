@@ -415,7 +415,8 @@ transforms three times a frame, extraction).
   scene of opaque, masked, mirrored, blended and shadowed objects (sun, spot and point shadows), and for
   surface-shader materials (one varying per instance origin, one masked); picking and the selection outline
   of instanced objects; exact statistics of a known scene with and without instancing; the game view's
-  published statistics; the instance buffers growing past their first capacity with the same image.
+  published statistics; the instance buffers growing past their first capacity with the same image; a frame
+  over the instance buffer limit skipped and reported once, and the next that fits drawing the same image.
 - `Scene/SceneTests.cpp`: the cached hierarchy order follows every kind of change (including direct writes
   of children and an entity recreated with an old ID); world transforms are kept and recomputed exactly
   when they should be.
@@ -423,11 +424,15 @@ transforms three times a frame, extraction).
 - `Renderer/LODTests.cpp` (CPU): the screen-relative height at known distances, fields of view, scales and
   orthographic sizes; levels by height, the culled level, the bias, `MaximumLODLevel` and `ForceLOD`; the
   settings' clamping; extraction (levels per camera, culled groups, unlisted renderers, inactive groups,
-  two groups sharing a renderer in either order, hidden skinned renderers keeping their instance);
-  `_LOD<n>` name parsing, more than eight levels; bounds; copies remapping their renderers; `_LOD<n>` nodes of the synthetic `lod_levels.gltf` and `lod_levels.fbx` becoming groups.
+  two unrelated groups sharing a renderer in either order, hidden skinned renderers keeping their
+  instance, a hidden renderer's light); nested groups at three distances (both setup orders, a culled
+  enclosing group) and a nested glTF model (`nested_lod.gltf`) never drawing two window levels; the walk's
+  selection against the separate pass; the flattened groups following the Levels setter, groups added,
+  removed and replaced and renderers destroyed and re-created; `_LOD<n>` name parsing, more than eight
+  levels; bounds; copies remapping their renderers; `_LOD<n>` nodes of the synthetic `lod_levels.gltf` and `lod_levels.fbx` becoming groups.
 - `Renderer/GpuInstancingTests.cpp`: each view draws the level its camera sees (colours at known distances,
   the culled level, the bias) and the LOD Levels shading.
-- `Editor/LODCommandTests.cpp`: `lod.setup` (names, explicit levels, undo, errors), `lod.recalculateBounds`,
+- `Editor/LODCommandTests.cpp`: `lod.setup` (names, nested groups, explicit levels, undo, errors), `lod.recalculateBounds`,
   `lod.state`, and the project's Rendering settings (validation, saving, play mode, undo).
   `Scene/SerializerTests.cpp`: the component and the project section round-trip; invalid values are refused.
 - `Lua/Rendering/LODGroup.test.lua`, the FeatureTest's `LODGroup` suite (an entity of the scene file) and

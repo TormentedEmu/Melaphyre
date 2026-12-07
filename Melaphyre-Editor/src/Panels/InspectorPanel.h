@@ -64,6 +64,8 @@ namespace Melaphyre {
 		// Below a LODGroup: Unity's LOD bar (the levels' screen-relative heights, the main camera's mark) and
 		// Recalculate Bounds (lod.recalculateBounds).
 		void DrawLODGroupControls(const Entity& entity);
+		// Bake button and the baked navmesh's size under a NavMeshSurface (navigation.bake).
+		void DrawNavMeshControls(const Entity& entity);
 		void DrawScripts(const Entity& entity);
 		void DrawAddComponent(std::span<const Entity> entities);
 		void DrawAsset(AssetHandle handle);

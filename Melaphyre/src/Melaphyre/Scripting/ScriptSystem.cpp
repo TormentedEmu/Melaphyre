@@ -31,7 +31,7 @@ namespace Melaphyre {
 
 		constexpr std::string_view MethodNames[] = {
 			"OnCreate", "OnStart", "OnUpdate", "OnFixedUpdate", "OnLateUpdate", "OnEnable", "OnDisable", "OnDestroy",
-			"OnCollisionEnter", "OnCollisionStay", "OnCollisionExit", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit"
+			"OnCollisionEnter", "OnCollisionStay", "OnCollisionExit", "OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnJointBreak"
 		};
 		static_assert(std::size(MethodNames) == static_cast<size_t>(ScriptMethod::Count));
 
@@ -1094,6 +1094,55 @@ namespace Melaphyre {
 				}, error);
 				if (!dispatched)
 					Fault(id, ScriptMethodName(method), std::move(error));
+			}
+		}
+		catch (const LuaPanic& panic)
+		{
+			HandlePanic(panic);
+		}
+	}
+
+	void ScriptSystem::DispatchJointBreak(const ScriptJointBreak& jointBreak)
+	{
+		auto it = m_EntityInstances.find(jointBreak.Self);
+		if (!m_Context || it == m_EntityInstances.end())
+			return;
+		const std::vector<uint32_t> ids = it->second;
+		try
+		{
+			for (uint32_t id : ids)
+			{
+				// Like collision messages, breaks reach disabled behaviours too.
+				const Instance* instance = FindInstance(id);
+				if (!instance || !instance->Created || instance->Faulted || instance->Destroyed || instance->Destroying || !instance->Active || !instance->Class->Implements(ScriptMethod::OnJointBreak))
+					continue;
+				const int methodRef = instance->Class->GetMethodRef(ScriptMethod::OnJointBreak);
+				const int selfRef = instance->SelfRef;
+				ScriptError error;
+				const bool dispatched = m_Context->ProtectedInvoke([&](lua_State* L) -> int {
+					lua_rawgeti(L, LUA_REGISTRYINDEX, methodRef);
+					lua_rawgeti(L, LUA_REGISTRYINDEX, selfRef);
+					lua_createtable(L, 0, 4);
+					lua_pushliteral(L, "joint");
+					lua_pushlstring(L, jointBreak.Joint.data(), jointBreak.Joint.size());
+					lua_rawset(L, -3);
+					lua_pushliteral(L, "connectedBody");
+					if (jointBreak.Connected != entt::null)
+						PushEntity(L, jointBreak.Connected);
+					else
+						lua_pushnil(L);
+					lua_rawset(L, -3);
+					lua_pushliteral(L, "force");
+					lua_pushnumber(L, static_cast<lua_Number>(jointBreak.Force));
+					lua_rawset(L, -3);
+					lua_pushliteral(L, "torque");
+					lua_pushnumber(L, static_cast<lua_Number>(jointBreak.Torque));
+					lua_rawset(L, -3);
+					lua_call(L, 2, 0);
+					return 0;
+				}, error);
+				if (!dispatched)
+					Fault(id, ScriptMethodName(ScriptMethod::OnJointBreak), std::move(error));
 			}
 		}
 		catch (const LuaPanic& panic)

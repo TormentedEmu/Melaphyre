@@ -90,10 +90,24 @@ namespace Melaphyre {
 		// looking every child up by its ID. Each call compares it with the live hierarchy (one linear pass,
 		// no lookups) and rebuilds it when anything moved; the span is valid until the next call.
 		std::span<const HierarchyNode> GetHierarchyOrder();
-		// Changes whenever an entity is created or destroyed and whenever a LODGroup is added, replaced or
-		// removed; never the same for two scenes (or one scene at two moments), so a cache keyed by it (the
-		// renderer's LOD groups) never mistakes one scene's entities for another's.
-		uint64_t GetStructureVersion() const { return m_StructureVersion; }
+		// --- Change tracking for caches over entities (the renderer's LOD groups) ------------------
+		// Unique per Scene object in the process, so a cache never mistakes one scene's entities for another's.
+		uint64_t GetInstanceID() const { return m_InstanceID; }
+		// Change when a LODGroup is added, replaced or removed, and when an existing entity changes parent.
+		uint64_t GetLODGroupVersion() const { return m_LODGroupVersion; }
+		uint64_t GetParentVersion() const { return m_ParentVersion; }
+		// Entity creations and destructions in order, numbered from 0: a cache reads the ones since the number
+		// it saw last. The log keeps the last StructureLogCapacity; a cache further behind rebuilds.
+		struct StructureChange
+		{
+			entt::entity Handle = entt::null;
+			UUID ID = 0;
+			bool Created = false;
+		};
+		static constexpr uint64_t StructureLogCapacity = 1024;
+		uint64_t GetStructureSequence() const { return m_StructureSequence; }
+		// The change numbered `sequence`, or nullptr when the log no longer (or not yet) holds it.
+		const StructureChange* GetStructureChange(uint64_t sequence) const;
 		// Every entity, parents before children, siblings in order.
 		std::vector<Entity> GetEntitiesInHierarchyOrder() const;
 		// Where an entity sits in that order: its sibling indices from the root down. Positions compare
@@ -225,13 +239,20 @@ namespace Melaphyre {
 		void NotifyActiveChanges(const std::vector<UUID>& changed);
 		bool IsHierarchyOrderCurrent() const;
 		void RebuildHierarchyOrder();
-		void OnStructureChanged(entt::registry& registry, entt::entity entity);
+		void OnEntityCreated(entt::registry& registry, entt::entity entity);
+		void OnEntityDestroyed(entt::registry& registry, entt::entity entity);
+		void OnLODGroupChanged(entt::registry& registry, entt::entity entity);
+		void RecordStructureChange(entt::entity entity, bool created);
 		void ConnectStructureSignals();
 		void DisconnectStructureSignals();
 	private:
 		std::string m_Name;
 		entt::registry m_Registry;
-		uint64_t m_StructureVersion = 0;
+		uint64_t m_InstanceID = 0;
+		uint64_t m_LODGroupVersion = 0;
+		uint64_t m_ParentVersion = 0;
+		uint64_t m_StructureSequence = 0;
+		std::vector<StructureChange> m_StructureLog; // a ring of StructureLogCapacity, allocated at the first change
 		// A flat hash map: the hierarchy walks (world transforms, rendering) look up every entity by its ID
 		// several times per frame, and its packed storage keeps those lookups in cache.
 		entt::dense_map<UUID, entt::entity> m_EntityMap;

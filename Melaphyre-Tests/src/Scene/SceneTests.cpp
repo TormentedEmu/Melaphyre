@@ -2,6 +2,7 @@
 
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -10,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <span>
@@ -295,6 +297,53 @@ TEST_SUITE("Scene")
 		const glm::quat rotation = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1, 2, 3)));
 		const glm::mat4 expected = glm::translate(glm::mat4(1.0f), glm::vec3(1, -2, 3)) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), glm::vec3(2, -1, 0.5f));
 		CHECK(NearMatrix(Math::ComposeTransform(glm::vec3(1, -2, 3), rotation, glm::vec3(2, -1, 0.5f)), expected, 1e-6f));
+	}
+
+	TEST_CASE("Scene: the change log lists created and destroyed entities in order, as far back as it keeps")
+	{
+		Scene scene;
+		const uint64_t start = scene.GetStructureSequence();
+		Entity a = scene.CreateEntity("A");
+		Entity b = scene.CreateEntity("B", a);
+		const UUID aID = a.GetUUID();
+		const UUID bID = b.GetUUID();
+		scene.DestroyEntity(a); // and its child
+		REQUIRE(scene.GetStructureSequence() == start + 4);
+		const Scene::StructureChange* created = scene.GetStructureChange(start);
+		REQUIRE(created);
+		CHECK(created->Created);
+		CHECK(created->ID == aID);
+		CHECK(scene.GetStructureChange(start + 1)->ID == bID);
+		std::vector<UUID> destroyed;
+		for (uint64_t sequence = start + 2; sequence < start + 4; sequence++)
+		{
+			CHECK_FALSE(scene.GetStructureChange(sequence)->Created);
+			destroyed.push_back(scene.GetStructureChange(sequence)->ID);
+		}
+		std::sort(destroyed.begin(), destroyed.end());
+		std::vector<UUID> expected = { aID, bID };
+		std::sort(expected.begin(), expected.end());
+		CHECK(destroyed == expected);
+		CHECK(scene.GetStructureChange(start + 4) == nullptr);
+
+		// Only the last StructureLogCapacity changes are kept.
+		for (uint64_t i = 0; i < Scene::StructureLogCapacity; i++)
+			scene.CreateEntity("More");
+		CHECK(scene.GetStructureChange(start) == nullptr);
+		CHECK(scene.GetStructureChange(scene.GetStructureSequence() - 1) != nullptr);
+
+		// Reparenting and LOD groups have their own versions; another scene has another instance.
+		const uint64_t parents = scene.GetParentVersion();
+		Entity c = scene.CreateEntity("C");
+		Entity d = scene.CreateEntity("D");
+		CHECK(scene.GetParentVersion() == parents);
+		REQUIRE(scene.SetParent(d, c).IsOk());
+		CHECK(scene.GetParentVersion() != parents);
+		const uint64_t groups = scene.GetLODGroupVersion();
+		c.AddComponent<LODGroupComponent>();
+		CHECK(scene.GetLODGroupVersion() != groups);
+		Scene other;
+		CHECK(other.GetInstanceID() != scene.GetInstanceID());
 	}
 
 	TEST_CASE("Scene: SetParent keeps the world transform")

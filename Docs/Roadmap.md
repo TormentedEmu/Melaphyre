@@ -373,12 +373,16 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 
 - 2026-12-07 — LOD review round (`feature/instancing`): nested groups (a `_LOD<n>` node inside another
   group's level is listed as a nested group and culled while that level is hidden; a renderer two unrelated
-  groups list draws only while both show it); the selection's CPU cost cut (flat arrays rebuilt on the
-  scene's new structure version or a group's `LevelsVersion`, selection during the hierarchy walk, stamped
+  groups list draws only while both show it); the selection's CPU cost cut (flat arrays rebuilt only when a
+  change touches them: the scene's new change log of created and destroyed entities, LOD-group and parent
+  versions, a group's `LevelsVersion`; selection during the hierarchy walk, stamped
   marks, hidden renderers leaving the walk early); the demo's levels end at Unity's 1 % culled range.
   Release, 1920 × 1080, the demo's field: 10,000 objects 7.95 ms with LOD and 7.84 ms without (12× fewer
   triangles), 50,000 objects 31.9 against 38.8 ms; without instancing 12.7 / 13.4 and 40.6 / 54.1 ms
   (Instancing.md §7). Also: the SV_InstanceID rule corrected, the instance-limit error logged once, docs.
+  Then entity creation and destruction stopped rebuilding the groups (a scene change log, components looked
+  up by handle): spawning one entity per frame next to 50,000 groups went from 71.8 to 47.5 ms (54.1 without
+  LOD).
 
 ## Known gaps
 
@@ -386,6 +390,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   culling or indirect draws); one instance record per submesh of a renderer; skinned renderers are never
   batched (each has its own skinned vertex buffers); blended objects batch only with their neighbours in
   back-to-front order.
+- Scene: creating or destroying any entity rebuilds the cached hierarchy order of the whole scene (2 ms at
+  40,000 entities, 15 ms at 200,000 per frame that spawns; `Docs/Design/Instancing.md` §7); an incremental
+  update would make spawning next to large scenes cheap.
 - LOD (`Docs/Design/Instancing.md` §5.6, §7, §9): levels switch without a cross-fade (no dithered
   transition); no automatic generation of simplified levels at import (models bring their own `_LOD<n>`
   meshes, no meshoptimizer); shadow maps use the level the camera's view selected; the selection runs on the

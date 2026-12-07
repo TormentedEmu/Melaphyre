@@ -258,11 +258,16 @@ renderers, from **the view's own camera**: the Game view and the runtime from th
 view from the editor camera. Inactive groups control nothing.
 
 - **Flat lists.** `BuildLODCache` flattens the groups in the `LODGroup` storage's order: per group its
-  world transform (a pointer), `LevelsVersion` and a range of levels; per level its threshold and a range
-  of renderer entity handles; which listed entities are nested groups, and an order with enclosing groups
-  first. It is rebuilt only when the scene, its **structure version** (`Scene::GetStructureVersion`:
-  entities created or destroyed, LOD groups added, replaced or removed; unique across scenes) or a group's
-  `LevelsVersion` changes, so a frame reads one contiguous array per kind and resolves no IDs.
+  handle, `LevelsVersion` and a range of levels; per level its threshold and a range of renderer entity
+  handles; which listed entities are nested groups, and an order with enclosing groups first. Components
+  are looked up by handle every frame (a sparse-set lookup), never cached as pointers, so a destroyed entity
+  that moves others' components in their storages changes nothing. The arrays are rebuilt only when a
+  change touches what they refer to (`IsLODCacheCurrent`): another scene (`Scene::GetInstanceID`), a LOD
+  group added, replaced or removed (`GetLODGroupVersion`), an existing entity reparented
+  (`GetParentVersion`), a group's `LevelsVersion`, or in the scene's **change log** of created and
+  destroyed entities (`GetStructureChange`) a destroyed listed renderer or group, or a created entity whose
+  ID a level lists but was missing. A game that spawns and destroys effects next to a forest of groups keeps
+  them; a rebuild reuses its scratch arrays. A frame reads one contiguous array per kind and resolves no IDs.
 - **Selection in the walk.** When every group lists only its own descendants, each at most once (what
   `_LOD<n>` models and `lod.setup` from names make), no separate pass runs: the hierarchy walk selects a
   group when it reaches it (`SelectLODInline`), with its world matrix at hand and before any of its
@@ -411,6 +416,21 @@ marks carry a stamp instead of being reset; and a hidden leaf renderer leaves th
 What remains (about 0.3 ms at 10,000) is the selection math and the walk over the hidden levels' entities,
 which an inactive entity costs too. The 50,000-object field (200,000 entities) is dominated by the scene
 walks shared by both (world transforms three times a frame, extraction).
+
+**Spawning next to LOD groups** (the Benchmark's `churn`: one unrelated entity created and one destroyed every
+frame, as effects or projectiles do). When any creation or destruction rebuilt the flattened groups, it cost
+4.5 ms at 10,000 objects and 40 ms at 50,000 (12.23 and 71.84 ms against 7.76 and 31.84 without spawning).
+With the scene's change log and lookups by handle the groups are kept, and spawning costs the same with LOD
+as without (medians of three):
+
+| Objects | LOD | LOD, spawning | No LOD | No LOD, spawning |
+|---|---|---|---|---|
+| 10,000 | 7.90 ms | 9.63 ms | 7.36 ms | 9.50 ms |
+| 50,000 | 32.00 ms | 47.54 ms | 39.02 ms | 53.56 ms |
+
+What spawning still costs (2 ms at 10,000, 15 ms at 50,000, with or without LOD) is the scene's: a created
+entity changes the hierarchy, and the cached hierarchy order of 40,000 or 200,000 entities is rebuilt
+(`Scene::GetHierarchyOrder`). Making that incremental is a Roadmap Known gap.
 
 ---
 

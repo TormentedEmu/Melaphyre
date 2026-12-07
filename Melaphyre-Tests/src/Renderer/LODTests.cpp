@@ -8,6 +8,7 @@
 #include "Melaphyre/Asset/Model.h"
 #include "Melaphyre/Asset/ModelInstantiator.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Particles/ParticleComponents.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Renderer/LODSelection.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
@@ -502,23 +503,119 @@ TEST_SUITE("Renderer")
 		CHECK(extract() == std::vector<std::string>{ "Near", "Far Again" });
 	}
 
-	TEST_CASE("LOD: a hidden renderer's light, text or particles are still extracted")
+	TEST_CASE("LOD: a hidden renderer's light, text, sprite, particles, sky, post-processing and icons are still extracted")
 	{
+		// Every component type the extraction walk stamps (m_ExtractsMore) on an entity of a culled level, next
+		// to a mesh renderer the level hides. A type read by the walk but not stamped would fail here.
 		Scene scene("LOD Lamp");
 		Entity lamp = scene.CreateEntity("Lamp");
-		Entity lit = AddCube(scene, "Lit", lamp);
-		lit.AddComponent<LightComponent>().Type = LightType::Point;
-		Entity plain = AddCube(scene, "Plain", lamp);
-		lamp.AddComponent<LODGroupComponent>().Levels = { { 0.5f, { lit.GetUUID(), plain.GetUUID() } } };
+		std::vector<UUID> listed;
+		const auto add = [&](const char* name) {
+			Entity entity = AddCube(scene, name, lamp);
+			listed.push_back(entity.GetUUID());
+			return entity;
+		};
+		add("Light").AddComponent<LightComponent>().Type = LightType::Point;
+		add("Text").AddComponent<TextRendererComponent>().Text = "Hidden";
+		add("Sprite").AddComponent<SpriteRendererComponent>().Sprite = AssetHandle(4242);
+		add("Particles").AddComponent<ParticleSystemComponent>();
+		add("Sky").AddComponent<SkyLightComponent>();
+		add("Post").AddComponent<PostProcessComponent>();
+		add("Camera").AddComponent<CameraComponent>().Primary = false;
+		add("Audio").AddComponent<AudioSourceComponent>();
+		add("Plain");
+		lamp.AddComponent<LODGroupComponent>().Levels = { { 0.5f, listed } };
 		scene.UpdateWorldTransforms();
 
 		CubeResources resources;
 		RenderScene renderScene;
-		// Far: the level is culled; both meshes are hidden, the light still shines.
-		renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.0f, 100.0f)), resources, RenderSceneSettings());
+		RenderSceneSettings settings;
+		settings.CollectEditorItems = true;
+		// Far: the level is culled, every mesh hidden; everything else on the entities is still extracted.
+		renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.0f, 100.0f)), resources, settings);
 		CHECK(renderScene.GetDrawItems().empty());
-		CHECK(renderScene.GetStats().LODHidden == 2);
+		CHECK(renderScene.GetStats().LODHidden == listed.size());
 		CHECK(renderScene.GetLights().size() == 1);
+		CHECK(renderScene.GetTextItems().size() == 1);
+		CHECK(renderScene.GetSpriteItems().size() == 1);
+		CHECK(renderScene.GetParticleItems().size() == 1);
+		CHECK(renderScene.GetSkyLight() != nullptr);
+		CHECK(renderScene.GetPostProcess() != nullptr);
+		CHECK(renderScene.GetCameraItems().size() == 1);
+		// Icons: the light, the particles, the camera and the audio source.
+		CHECK(renderScene.GetIconItems().size() == 4);
+	}
+
+	TEST_CASE("LOD: unrelated entities created and destroyed keep the flattened groups")
+	{
+		Scene scene("LOD Churn");
+		// Destroying an entity created first moves the last ones' components in their storages.
+		Entity early = scene.CreateEntity("Early");
+		Entity tree = scene.CreateEntity("Tree");
+		Entity near = AddCube(scene, "Near", tree);
+		Entity far = AddCube(scene, "Far", tree);
+		LODGroupComponent& group = tree.AddComponent<LODGroupComponent>();
+		group.Levels = { { 0.5f, { near.GetUUID() } }, { 0.1f, { far.GetUUID() } } };
+		group.Size = 2.0f;
+		// A group whose renderer is elsewhere (not its child), culled at these distances.
+		Entity remote = scene.CreateEntity("Remote");
+		Entity elsewhere = AddCube(scene, "Elsewhere", Entity());
+		remote.AddComponent<LODGroupComponent>().Levels = { { 0.99f, { elsewhere.GetUUID() } } };
+		scene.UpdateWorldTransforms();
+
+		CubeResources resources;
+		RenderScene renderScene;
+		const auto extract = [&]() {
+			scene.UpdateWorldTransforms();
+			renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.0f, DistanceFor(0.2f))), resources, RenderSceneSettings());
+			return DrawnNames(scene, renderScene);
+		};
+		CHECK(extract() == std::vector<std::string>{ "Far" });
+		const uint32_t builds = renderScene.GetLODCacheBuilds();
+		scene.DestroyEntity(early);
+		CHECK(extract() == std::vector<std::string>{ "Far" });
+
+		// Spawned and destroyed effects elsewhere, frame after frame: the groups are not flattened again.
+		for (int frame = 0; frame < 5; frame++)
+		{
+			Entity spark = scene.CreateEntity("Spark");
+			AddCube(scene, "Debris", spark);
+			CHECK(extract() == std::vector<std::string>{ "Far", "Debris" });
+			scene.DestroyEntity(spark);
+		}
+		CHECK(extract() == std::vector<std::string>{ "Far" });
+		CHECK(renderScene.GetLODCacheBuilds() == builds);
+
+		// More changes than the scene's log keeps: flattened again, still right.
+		for (uint64_t i = 0; i < Scene::StructureLogCapacity; i++)
+			scene.DestroyEntity(scene.CreateEntity("Churn"));
+		CHECK(extract() == std::vector<std::string>{ "Far" });
+		CHECK(renderScene.GetLODCacheBuilds() == builds + 1);
+
+		// A listed renderer destroyed: the level shows nothing.
+		const UUID farID = far.GetUUID();
+		scene.DestroyEntity(far);
+		CHECK(extract().empty());
+		CHECK(renderScene.GetLODCacheBuilds() == builds + 2);
+		// An entity created with the missing ID: the group shows it again.
+		Entity again = scene.CreateEntityWithUUID(farID, "Far Again", tree);
+		again.AddComponent<MeshRendererComponent>().Mesh = BuiltinAssets::Cube;
+		CHECK(extract() == std::vector<std::string>{ "Far Again" });
+		CHECK(renderScene.GetLODCacheBuilds() == builds + 3);
+		// Unrelated creations do not look the missing IDs up again once they are found.
+		scene.DestroyEntity(scene.CreateEntity("Spark"));
+		CHECK(extract() == std::vector<std::string>{ "Far Again" });
+		CHECK(renderScene.GetLODCacheBuilds() == builds + 3);
+
+		// A group destroyed: the renderer it hid draws.
+		scene.DestroyEntity(remote);
+		CHECK(extract() == std::vector<std::string>{ "Far Again", "Elsewhere" });
+		CHECK(renderScene.GetLODCacheBuilds() == builds + 4);
+
+		// A listed renderer moved out of its group: the renderer selects in a separate pass now, still right.
+		REQUIRE(scene.SetParent(near, Entity(), false).IsOk());
+		CHECK(extract() == std::vector<std::string>{ "Far Again", "Elsewhere" });
+		CHECK(renderScene.GetLODCacheBuilds() == builds + 5);
 	}
 
 	TEST_CASE("LOD: a skinned renderer a group hides keeps its skinned instance")

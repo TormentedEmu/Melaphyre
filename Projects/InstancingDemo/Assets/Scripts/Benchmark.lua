@@ -11,6 +11,7 @@ Benchmark.Properties = {
 	frames = 300,
 	instancing = true,
 	lodGroups = true, -- false: every object without its LOD group, at LOD 0 (the field without LOD)
+	churn = false, -- true: one unrelated entity created and one destroyed every frame (spawned effects)
 }
 
 function Benchmark:OnCreate()
@@ -35,6 +36,12 @@ function Benchmark:OnStart()
 end
 
 function Benchmark:OnUpdate()
+	if self.churn then
+		if self.spawned and self.spawned.isValid then
+			self.spawned:Destroy()
+		end
+		self.spawned = Scene.CreateEntity("Spark")
+	end
 	self.frame = self.frame + 1
 	if self.frame > self.warmup then
 		self.total = self.total + Time.unscaledDeltaTime
@@ -42,9 +49,9 @@ function Benchmark:OnUpdate()
 	if self.frame == self.warmup + self.frames then
 		local stats = Graphics.stats
 		local milliseconds = self.total / self.frames * 1000.0
-		Debug.Log(string.format("BENCH instancing=%s lodGroups=%s frames=%d avg_ms=%.3f fps=%.1f batches=%d instances=%d triangles=%d lodHidden=%d",
-			tostring(self.instancing), tostring(self.lodGroups), self.frames, milliseconds, 1000.0 / milliseconds, stats.batches, stats.instances, stats.triangles,
-			stats.lodHidden))
+		Debug.Log(string.format("BENCH instancing=%s lodGroups=%s churn=%s frames=%d avg_ms=%.3f fps=%.1f batches=%d instances=%d triangles=%d lodHidden=%d",
+			tostring(self.instancing), tostring(self.lodGroups), tostring(self.churn), self.frames, milliseconds, 1000.0 / milliseconds, stats.batches, stats.instances,
+			stats.triangles, stats.lodHidden))
 		Application.Quit(0)
 	end
 end

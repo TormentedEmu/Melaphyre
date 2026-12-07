@@ -56,8 +56,8 @@ namespace Melaphyre {
 
 	namespace {
 
-		// Structure versions come from one process-wide counter, so two scenes never share one.
-		uint64_t NextStructureVersion()
+		// Scene instance IDs come from one process-wide counter, so two scenes never share one.
+		uint64_t NextInstanceID()
 		{
 			static std::atomic<uint64_t> s_Next{ 1 };
 			return s_Next.fetch_add(1, std::memory_order_relaxed);
@@ -66,7 +66,7 @@ namespace Melaphyre {
 	}
 
 	Scene::Scene(std::string name)
-		: m_Name(std::move(name)), m_StructureVersion(NextStructureVersion())
+		: m_Name(std::move(name)), m_InstanceID(NextInstanceID())
 	{
 		ConnectStructureSignals();
 	}
@@ -80,29 +80,57 @@ namespace Melaphyre {
 
 	void Scene::ConnectStructureSignals()
 	{
-		// Every entity has an ID (created and destroyed with it); WorldTransforms move in their storage only
-		// when one is removed; LOD groups are what the renderer flattens (RenderScene's LOD cache).
-		m_Registry.on_construct<IDComponent>().connect<&Scene::OnStructureChanged>(*this);
-		m_Registry.on_destroy<IDComponent>().connect<&Scene::OnStructureChanged>(*this);
-		m_Registry.on_destroy<WorldTransformComponent>().connect<&Scene::OnStructureChanged>(*this);
-		m_Registry.on_construct<LODGroupComponent>().connect<&Scene::OnStructureChanged>(*this);
-		m_Registry.on_update<LODGroupComponent>().connect<&Scene::OnStructureChanged>(*this);
-		m_Registry.on_destroy<LODGroupComponent>().connect<&Scene::OnStructureChanged>(*this);
+		// Every entity has an ID (created and destroyed with it); LOD groups are what the renderer flattens
+		// (RenderScene's LOD cache).
+		m_Registry.on_construct<IDComponent>().connect<&Scene::OnEntityCreated>(*this);
+		m_Registry.on_destroy<IDComponent>().connect<&Scene::OnEntityDestroyed>(*this);
+		m_Registry.on_construct<LODGroupComponent>().connect<&Scene::OnLODGroupChanged>(*this);
+		m_Registry.on_update<LODGroupComponent>().connect<&Scene::OnLODGroupChanged>(*this);
+		m_Registry.on_destroy<LODGroupComponent>().connect<&Scene::OnLODGroupChanged>(*this);
 	}
 
 	void Scene::DisconnectStructureSignals()
 	{
 		m_Registry.on_construct<IDComponent>().disconnect(this);
 		m_Registry.on_destroy<IDComponent>().disconnect(this);
-		m_Registry.on_destroy<WorldTransformComponent>().disconnect(this);
 		m_Registry.on_construct<LODGroupComponent>().disconnect(this);
 		m_Registry.on_update<LODGroupComponent>().disconnect(this);
 		m_Registry.on_destroy<LODGroupComponent>().disconnect(this);
 	}
 
-	void Scene::OnStructureChanged(entt::registry&, entt::entity)
+	void Scene::OnEntityCreated(entt::registry&, entt::entity entity)
 	{
-		m_StructureVersion = NextStructureVersion();
+		RecordStructureChange(entity, true);
+	}
+
+	void Scene::OnEntityDestroyed(entt::registry&, entt::entity entity)
+	{
+		RecordStructureChange(entity, false);
+	}
+
+	void Scene::OnLODGroupChanged(entt::registry&, entt::entity)
+	{
+		m_LODGroupVersion++;
+	}
+
+	void Scene::RecordStructureChange(entt::entity entity, bool created)
+	{
+		if (m_StructureLog.empty())
+			m_StructureLog.resize(StructureLogCapacity);
+		StructureChange& change = m_StructureLog[m_StructureSequence % StructureLogCapacity];
+		change.Handle = entity;
+		// The ID is set when IDComponent is constructed (and still there while it is destroyed).
+		const IDComponent* id = m_Registry.try_get<IDComponent>(entity);
+		change.ID = id ? id->ID : UUID(0);
+		change.Created = created;
+		m_StructureSequence++;
+	}
+
+	const Scene::StructureChange* Scene::GetStructureChange(uint64_t sequence) const
+	{
+		if (sequence >= m_StructureSequence || m_StructureSequence - sequence > StructureLogCapacity || m_StructureLog.empty())
+			return nullptr;
+		return &m_StructureLog[sequence % StructureLogCapacity];
 	}
 
 	Ref<Scene> Scene::Copy(const Scene& source)
@@ -560,6 +588,7 @@ namespace Melaphyre {
 		}
 		if (entity.GetComponent<RelationshipComponent>().Parent != previousParent)
 		{
+			m_ParentVersion++;
 			for (RunningSystem& system : m_Systems)
 				system.System->OnEntityParentChanged(entity);
 			// Under an inactive parent the subtree becomes inactive in the hierarchy (and vice versa).

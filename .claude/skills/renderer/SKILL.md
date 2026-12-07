@@ -191,9 +191,14 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
   not shown, so every pass (shadows included) and picking see the same level. New per-view geometry must
   read the extracted draw items, never walk `MeshRendererComponent`s itself, or it will draw every level
   at once.
-- `SelectLODs` works on flat arrays (`BuildLODCache`) rebuilt only when `Scene::GetStructureVersion()` or a
-  group's `LevelsVersion` changes: code that edits `Levels` in place calls `MarkLevelsChanged()`, and a
-  cache of your own over scene entities can key on the structure version the same way.
+- `SelectLODs` works on flat arrays (`BuildLODCache`) rebuilt only when a change touches them
+  (`IsLODCacheCurrent`: `Scene::GetLODGroupVersion`, `GetParentVersion`, the change log
+  `GetStructureChange`) or a group's `LevelsVersion` changes: code that edits `Levels` in place calls
+  `MarkLevelsChanged()`. A cache of your own over scene entities can read the change log the same way;
+  look components up by handle rather than keeping pointers (a destroy moves components in storages).
+  `RenderScene::GetLODCacheBuilds()` lets tests check a cache is kept.
+- Extraction skips a hidden LOD renderer early unless its entity is stamped in `m_ExtractsMore`: a new
+  component type the walk reads must be stamped there too (AGENTS.md).
 - Selection is a pure function (`LODSelection::SelectLevel` / `ChooseLevel`): test it on the CPU at known
   distances (`Renderer/LODTests.cpp`); `GetCurrentLOD` and `lod.state` use `EffectiveLevel` (enclosing
   groups among the ancestors) with the main camera. `MaximumLODLevel` keeps culled groups culled;

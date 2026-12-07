@@ -212,6 +212,8 @@ namespace Melaphyre {
 		const PostProcessComponent* GetPostProcess() const { return m_HasPostProcess ? &m_PostProcess : nullptr; }
 
 		const RenderSceneStats& GetStats() const { return m_Stats; }
+		// How often the LOD groups were flattened (tests check that unrelated changes keep them).
+		uint32_t GetLODCacheBuilds() const { return m_LODCacheBuilds; }
 	private:
 		struct LightCandidate
 		{
@@ -243,11 +245,15 @@ namespace Melaphyre {
 		// Flattens the scene's LOD groups (m_LODGroups, in the LODGroup storage's order): every level's
 		// threshold and renderer handles, the nested groups and the order to cull them in.
 		void BuildLODCache(Scene& scene);
+		// Whether the flattened groups still describe `scene`: the same scene, LOD groups and parents, and no
+		// entity created or destroyed since that the cache refers to (listed renderers, groups, IDs listed but
+		// missing). Reads the scene's change log since the last call.
+		bool IsLODCacheCurrent(const Scene& scene);
 		// Marks one group's renderers for its selected level (no renderer listed twice): shown or hidden.
 		void MarkLODLevels(uint32_t group, uint32_t selected);
 		// The walk's selection of a group whose renderers are all its descendants (m_LODInline): with its
 		// world matrix at hand, right before its renderers are visited; culled when an enclosing group hid it.
-		void SelectLODInline(Scene& scene, uint32_t group, bool enclosingHidden, const RenderCamera& camera);
+		void SelectLODInline(Scene& scene, uint32_t group, const LODGroupComponent& component, const glm::mat4& world, bool enclosingHidden, const RenderCamera& camera);
 		void ShowLOD(entt::entity renderer, uint8_t mark, uint32_t group);
 		// Returns whether the renderer became hidden now (each hidden renderer is counted once).
 		bool HideLOD(entt::entity renderer, uint32_t group);
@@ -296,13 +302,12 @@ namespace Melaphyre {
 		uint32_t& LODMarkSlot(uint32_t entityIndex);
 		// The LOD groups flattened (Docs/Design/Instancing.md §5.3): resolving every renderer's ID and reading
 		// every level's vectors each frame cost more than the selection itself in fields of thousands of
-		// groups. Rebuilt only when the scene, its structure version (entities or groups added, replaced or
-		// removed) or a group's LevelsVersion changes.
+		// groups. Rebuilt only when a change touches what it refers to (IsLODCacheCurrent) or a group's
+		// LevelsVersion changes; components are looked up by handle each frame, so an unrelated entity's
+		// destruction (which moves components in their storages) keeps it.
 		struct LODGroupEntry
 		{
 			entt::entity Handle = entt::null;
-			const WorldTransformComponent* World = nullptr; // stable until the structure version changes
-			const LODGroupComponent* Component = nullptr;   // likewise
 			uint64_t LevelsVersion = 0;
 			uint32_t FirstLevel = 0;
 			uint32_t LevelCount = 0;
@@ -315,7 +320,19 @@ namespace Melaphyre {
 		static constexpr uint32_t NoLODGroup = UINT32_MAX;
 		static constexpr uint32_t LODInactive = UINT32_MAX - 1; // m_LODSelected: the group is inactive (LODSelection::Culled is UINT32_MAX)
 		const Scene* m_LODScene = nullptr;
-		uint64_t m_LODSceneVersion = 0;
+		uint64_t m_LODSceneID = 0;
+		uint64_t m_LODGroupVersion = 0;
+		uint64_t m_LODParentVersion = 0;
+		uint64_t m_LODSequence = 0;                   // the scene's change log read up to here
+		bool m_LODStale = true;                       // a group's levels changed during the walk: rebuild next time
+		uint32_t m_LODCacheBuilds = 0;
+		std::vector<uint8_t> m_LODReferenced;         // per entity index: a listed entity or a group
+		std::vector<UUID> m_LODUnresolved;            // listed IDs with no entity, sorted
+		// Scratch of BuildLODCache, kept so a rebuild allocates nothing once grown.
+		std::vector<uint32_t> m_LODListedBy;
+		std::vector<uint32_t> m_LODParentCounts;
+		std::vector<uint8_t> m_LODInvolved;
+		std::vector<uint8_t> m_LODPlaced;
 		std::vector<LODGroupEntry> m_LODGroups;
 		std::vector<LODLevelEntry> m_LODLevels;
 		std::vector<float> m_LODThresholds;           // per level

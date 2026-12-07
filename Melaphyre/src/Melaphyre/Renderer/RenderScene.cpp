@@ -188,9 +188,12 @@ namespace Melaphyre {
 		const auto* cameras = registry.storage<CameraComponent>();
 		const auto* audioSources = registry.storage<AudioSourceComponent>();
 		const auto* rectTransforms = registry.storage<RectTransformComponent>();
+		const auto* lodGroups = registry.storage<LODGroupComponent>();
 
 		// With LOD groups, the entities that have more to extract than renderers are stamped first (their
-		// storages are small), so a hidden renderer leaves the walk after one read.
+		// storages are small), so a hidden renderer leaves the walk after one read. EVERY COMPONENT TYPE THE WALK
+		// BELOW READS, other than EntityInfo, WorldTransform and the mesh renderers, MUST BE STAMPED HERE: an
+		// unstamped one is silently skipped on entities in hidden LOD levels (AGENTS.md).
 		const bool lodMarks = m_LODGroups.size() > 0 && m_LODScene == &scene;
 		if (lodMarks)
 		{
@@ -260,8 +263,13 @@ namespace Melaphyre {
 				continue;
 			// A group selects its level before its descendants (its renderers) are visited; hidden by an
 			// enclosing group, it is culled.
+			const WorldTransformComponent* transform = TryGet(transforms, handle);
 			if (lodGroup != NoLODGroup)
-				SelectLODInline(scene, lodGroup, lod == LODHiddenMark, camera);
+			{
+				const LODGroupComponent* group = TryGet(lodGroups, handle);
+				if (transform && group)
+					SelectLODInline(scene, lodGroup, *group, transform->Matrix, lod == LODHiddenMark, camera);
+			}
 			if (hiddenAlone)
 			{
 				if (skinning && has(skinnedRenderers))
@@ -269,6 +277,8 @@ namespace Melaphyre {
 				continue;
 			}
 
+			// Every component read from here on (besides the renderers and the transform) must be stamped in
+			// m_ExtractsMore above, or hidden LOD renderers skip it.
 			if (const SkyLightComponent* skyLight = TryGet(skyLights, handle); skyLight && !m_HasSkyLight)
 			{
 				m_SkyLight = *skyLight;
@@ -280,7 +290,6 @@ namespace Melaphyre {
 				m_HasPostProcess = true;
 			}
 
-			const WorldTransformComponent* transform = TryGet(transforms, handle);
 			if (!transform)
 				continue;
 			const glm::mat4& world = transform->Matrix;
@@ -404,8 +413,15 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
+		m_LODCacheBuilds++;
 		m_LODScene = &scene;
-		m_LODSceneVersion = scene.GetStructureVersion();
+		m_LODSceneID = scene.GetInstanceID();
+		m_LODGroupVersion = scene.GetLODGroupVersion();
+		m_LODParentVersion = scene.GetParentVersion();
+		m_LODSequence = scene.GetStructureSequence();
+		m_LODStale = false;
+		m_LODUnresolved.clear();
+		std::fill(m_LODReferenced.begin(), m_LODReferenced.end(), uint8_t(0));
 		m_LODGroups.clear();
 		m_LODLevels.clear();
 		m_LODThresholds.clear();
@@ -417,9 +433,14 @@ namespace Melaphyre {
 		m_LODMarkSize = 0;
 		const entt::registry& registry = scene.GetRegistry();
 		const auto* groups = registry.storage<LODGroupComponent>();
-		const auto* worlds = registry.storage<WorldTransformComponent>();
 		if (!groups)
 			return;
+		const auto reference = [this](entt::entity entity) {
+			const size_t entityIndex = static_cast<size_t>(entt::to_entity(entity));
+			if (entityIndex >= m_LODReferenced.size())
+				m_LODReferenced.resize(entityIndex + 1, 0);
+			m_LODReferenced[entityIndex] = 1;
+		};
 
 		// Every group in the storage's order (SelectLODs walks the storage alongside), its levels' thresholds and
 		// renderer handles in flat arrays.
@@ -427,9 +448,8 @@ namespace Melaphyre {
 		{
 			LODGroupEntry& entry = m_LODGroups.emplace_back();
 			entry.Handle = entity;
-			entry.World = TryGet(worlds, entity);
-			entry.Component = &group;
 			entry.LevelsVersion = group.LevelsVersion;
+			reference(entity);
 			entry.FirstLevel = static_cast<uint32_t>(m_LODLevels.size());
 			entry.LevelCount = static_cast<uint32_t>(group.Levels.size());
 			for (const LODLevel& level : group.Levels)
@@ -442,12 +462,18 @@ namespace Melaphyre {
 				{
 					const Entity found = scene.GetEntityByUUID(renderer);
 					m_LODRenderers.push_back(found ? found.GetHandle() : entt::entity(entt::null));
+					if (found)
+						reference(found.GetHandle());
+					else if (static_cast<uint64_t>(renderer) != 0)
+						m_LODUnresolved.push_back(renderer);
 					m_LODRendererCounts.push_back(found && (found.HasComponent<MeshRendererComponent>() || found.HasComponent<SkinnedMeshRendererComponent>()) ? 1 : 0);
 					if (found)
 						m_LODMarkSize = std::max<size_t>(m_LODMarkSize, static_cast<size_t>(entt::to_entity(found.GetHandle())) + 1);
 				}
 			}
 		}
+
+		std::sort(m_LODUnresolved.begin(), m_LODUnresolved.end());
 
 		// Listed entities that are groups themselves (nested groups), and entities two groups list.
 		std::vector<uint32_t>& groupOf = m_LODGroupOf;
@@ -459,10 +485,13 @@ namespace Melaphyre {
 				groupOf.resize(entityIndex + 1, NoLODGroup);
 			groupOf[entityIndex] = index;
 		}
-		std::vector<uint32_t> listedBy;
+		std::vector<uint32_t>& listedBy = m_LODListedBy;
+		listedBy.clear();
 		m_LODRendererGroups.assign(m_LODRenderers.size(), NoLODGroup);
-		std::vector<uint32_t> parents(m_LODGroups.size(), 0);
-		std::vector<uint8_t> involved(m_LODGroups.size(), 0);
+		std::vector<uint32_t>& parents = m_LODParentCounts;
+		parents.assign(m_LODGroups.size(), 0);
+		std::vector<uint8_t>& involved = m_LODInvolved;
+		involved.assign(m_LODGroups.size(), 0);
 		bool nested = false;
 		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
 		{
@@ -534,7 +563,8 @@ namespace Melaphyre {
 
 		// Enclosing groups before the groups they list (Kahn's order); groups in a cycle of listings follow in
 		// storage order.
-		std::vector<uint8_t> placed(m_LODGroups.size(), 0);
+		std::vector<uint8_t>& placed = m_LODPlaced;
+		placed.assign(m_LODGroups.size(), 0);
 		for (uint32_t index = 0; index < m_LODGroups.size(); index++)
 		{
 			if (involved[index] && parents[index] == 0)
@@ -575,6 +605,33 @@ namespace Melaphyre {
 		}
 	}
 
+	bool RenderScene::IsLODCacheCurrent(const Scene& scene)
+	{
+		if (m_LODStale || m_LODScene != &scene || m_LODSceneID != scene.GetInstanceID() || m_LODGroupVersion != scene.GetLODGroupVersion() || m_LODParentVersion != scene.GetParentVersion())
+			return false;
+		// Created and destroyed entities since the last look: only those the cache refers to matter.
+		const uint64_t end = scene.GetStructureSequence();
+		for (uint64_t sequence = m_LODSequence; sequence < end; sequence++)
+		{
+			const Scene::StructureChange* change = scene.GetStructureChange(sequence);
+			if (!change)
+				return false; // further behind than the log holds
+			if (change->Created)
+			{
+				if (!m_LODUnresolved.empty() && std::binary_search(m_LODUnresolved.begin(), m_LODUnresolved.end(), change->ID))
+					return false;
+			}
+			else
+			{
+				const size_t entityIndex = static_cast<size_t>(entt::to_entity(change->Handle));
+				if (entityIndex < m_LODReferenced.size() && m_LODReferenced[entityIndex])
+					return false;
+			}
+		}
+		m_LODSequence = end;
+		return true;
+	}
+
 	void RenderScene::MarkLODLevels(uint32_t group, uint32_t selected)
 	{
 		const LODGroupEntry& entry = m_LODGroups[group];
@@ -595,17 +652,16 @@ namespace Melaphyre {
 		}
 	}
 
-	void RenderScene::SelectLODInline(Scene& scene, uint32_t group, bool enclosingHidden, const RenderCamera& camera)
+	void RenderScene::SelectLODInline(Scene& scene, uint32_t group, const LODGroupComponent& component, const glm::mat4& world, bool enclosingHidden, const RenderCamera& camera)
 	{
 		const LODGroupEntry& entry = m_LODGroups[group];
-		const LODGroupComponent& component = *entry.Component;
 		m_Stats.LODGroups++;
 		if (component.LevelsVersion != entry.LevelsVersion)
 		{
 			// Levels changed since the cache was built: this group straight from its component, the cache is
 			// rebuilt at the next selection.
-			m_LODSceneVersion = 0;
-			const uint32_t selected = enclosingHidden ? LODSelection::Culled : LODSelection::SelectLevel(component, entry.World->Matrix, camera, m_LODQuality);
+			m_LODStale = true;
+			const uint32_t selected = enclosingHidden ? LODSelection::Culled : LODSelection::SelectLevel(component, world, camera, m_LODQuality);
 			for (uint32_t level = 0; level < component.Levels.size(); level++)
 			{
 				for (UUID id : component.Levels[level].Renderers)
@@ -624,7 +680,7 @@ namespace Melaphyre {
 		uint32_t selected = LODSelection::Culled;
 		if (!enclosingHidden)
 		{
-			const float height = component.ForceLOD >= 0 ? 0.0f : LODSelection::ScreenRelativeHeight(component.Size, component.LocalReferencePoint, entry.World->Matrix, camera) * m_LODQuality.LODBias;
+			const float height = component.ForceLOD >= 0 ? 0.0f : LODSelection::ScreenRelativeHeight(component.Size, component.LocalReferencePoint, world, camera) * m_LODQuality.LODBias;
 			selected = LODSelection::ChooseLevel(height, std::span<const float>(m_LODThresholds.data() + entry.FirstLevel, entry.LevelCount), component.ForceLOD, m_LODQuality);
 		}
 		MarkLODLevels(group, selected);
@@ -692,7 +748,8 @@ namespace Melaphyre {
 
 		// Each group's own level. The flat cache follows the storage; a changed scene, structure or group's
 		// levels rebuild it first.
-		bool current = m_LODScene == &scene && m_LODSceneVersion == scene.GetStructureVersion() && m_LODGroups.size() == groups->size();
+		const auto* worlds = registry.storage<WorldTransformComponent>();
+		bool current = IsLODCacheCurrent(scene) && m_LODGroups.size() == groups->size();
 		if (!current)
 			BuildLODCache(scene);
 		if (m_LODMarks.size() < m_LODMarkSize)
@@ -724,7 +781,7 @@ namespace Melaphyre {
 					current = false;
 					break;
 				}
-				const WorldTransformComponent* world = entry.World;
+				const WorldTransformComponent* world = TryGet(worlds, entity);
 				if (!world || !world->ActiveInHierarchy)
 				{
 					// An inactive group controls nothing.

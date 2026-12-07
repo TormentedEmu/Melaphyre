@@ -743,9 +743,15 @@ changes.
   `WorldTransformComponent::Matrix` itself (the animation preview) must call `Invalidate()`, or the written
   matrix survives the next update.
 - **`LODGroupComponent::Levels` edited in place needs `MarkLevelsChanged()`**: the renderer keeps every
-  group's levels flattened and rebuilds them only when the scene's structure version or a group's
-  `LevelsVersion` changes. The reflected setter (scripts, commands, files) and replacing the component do
-  it; `group.Levels[0].Renderers.push_back(...)` in C++ does not.
+  group's levels flattened and rebuilds them only when a change it can see touches them (LOD groups added,
+  replaced or removed, reparenting, a listed entity created or destroyed: `Scene`'s change log) or a
+  group's `LevelsVersion` changes. The reflected setter (scripts, commands, files) and replacing the
+  component do it; `group.Levels[0].Renderers.push_back(...)` in C++ does not.
+- **A component `RenderScene::Extract` reads must be stamped for hidden LOD renderers**: a renderer a LOD
+  group hides leaves the walk early unless its entity is stamped in `m_ExtractsMore` (lights, text, sprites,
+  particles, sky, post-processing, and cameras and audio sources for editor icons). A component type added
+  to the walk without a stamp is silently skipped on entities in hidden LOD levels; add it to the stamp
+  list and to the test "LOD: a hidden renderer's light, text, ... are still extracted".
 - **On Vulkan `SV_InstanceID` includes the draw's first instance**: dxc (without
   `-fvk-support-nonzero-base-instance`) maps it to `InstanceIndex`, which counts from `firstInstance`, while
   D3D's counts from 0. Instanced draws therefore keep `startInstanceLocation` at 0 and pass their first

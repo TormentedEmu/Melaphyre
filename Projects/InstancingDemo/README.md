@@ -62,8 +62,9 @@ Melaphyre-Runtime --project Projects/InstancingDemo/InstancingDemo.mproj --test 
 
 Benchmark: `Assets/Scenes/Benchmark.scene` (10,000 objects, the camera standing still) logs one `BENCH`
 line with the average frame time after 120 warm-up frames and quits. Change the Field's `count` and the
-Benchmark's `instancing` and `lodGroups` properties (`lodGroups` false removes every LOD group and keeps
-LOD 0: the field without LOD) to compare; results are in Docs/Design/Instancing.md §7.
+Benchmark's `instancing`, `lodGroups` (false removes every LOD group and keeps LOD 0: the field without
+LOD) and `churn` (one unrelated entity created and one destroyed every frame) properties to compare;
+results are in Docs/Design/Instancing.md §7.
 
 ```sh
 Melaphyre-Runtime --project Projects/InstancingDemo/InstancingDemo.mproj --scene Assets/Scenes/Benchmark.scene

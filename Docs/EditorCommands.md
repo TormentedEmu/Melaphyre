@@ -2311,8 +2311,11 @@ Result:
       "type": "boolean"
     },
     "stop": {
-      "type": "object",
-      "description": "Where and why it stopped, with the innermost frames (as debug.getState's stop)."
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Where and why it stopped, with the innermost frames (as debug.getState's stop); null while it runs."
     }
   }
 }
@@ -2474,8 +2477,11 @@ Result:
       "type": "boolean"
     },
     "stop": {
-      "type": "object",
-      "description": "Where and why it stopped, with the innermost frames (as debug.getState's stop)."
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Where and why it stopped, with the innermost frames (as debug.getState's stop); null while it runs."
     }
   }
 }

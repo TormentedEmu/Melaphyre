@@ -141,7 +141,7 @@ namespace Melaphyre::BuiltinCommands {
 				.Property("frames", Schema::Integer())
 				.Property("frame", Schema::Integer().Description("The play frame the game stopped in."))
 				.Property("playing", Schema::Boolean())
-				.Property("stop", Schema::Object().AnyProperties().Description("Where and why it stopped, with the innermost frames (as debug.getState's stop)."))
+				.Property("stop", Schema::Object().AnyProperties().Nullable().Description("Where and why it stopped, with the innermost frames (as debug.getState's stop); null while it runs."))
 				.AnyProperties();
 		}
 

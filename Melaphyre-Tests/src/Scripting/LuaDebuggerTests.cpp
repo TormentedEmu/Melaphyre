@@ -599,6 +599,53 @@ return Inspect
 	CHECK(LuaDebugger::Get().GetVariables(1).IsError());
 }
 
+TEST_CASE("LuaDebugger: varargs are listed and assigned by their bracketed index")
+{
+	ScriptingFixture fixture;
+	TestDebugHost host;
+	fixture.AddScript("Varargs", R"lua(local Varargs = {}
+local function Sum(...)
+	local total = 0
+	for _, value in ipairs({ ... }) do total = total + value end
+	return total
+end
+function Varargs:OnStart()
+	self.total = Sum(1, 2, 3)
+end
+return Varargs
+)lua");
+	fixture.CreateEntityWithScripts("Varargs", { fixture.GetAssets().FindScript("Assets/Scripts/Varargs.lua").value_or(0) });
+	SetLines("Assets/Scripts/Varargs.lua", { 3 });
+	std::vector<std::string> names;
+	std::vector<bool> refused;
+	bool assigned = false;
+	host.SetHandler([&](LuaDebugger& debugger, const LuaStopInfo& stop) {
+		Result<LuaStackTrace> trace = debugger.GetStackTrace(stop.ThreadId);
+		Result<std::vector<LuaScope>> scopes = trace && !trace->Frames.empty() ? debugger.GetScopes(trace->Frames[0].Id) : Result<std::vector<LuaScope>>(Error("no frame"));
+		uint32_t varargs = 0;
+		if (scopes)
+		{
+			for (const LuaScope& scope : *scopes)
+				varargs = scope.Name == "Varargs" ? scope.VariablesReference : varargs;
+		}
+		if (Result<std::vector<LuaVariable>> listed = debugger.GetVariables(varargs))
+		{
+			for (const LuaVariable& variable : *listed)
+				names.push_back(variable.Name);
+		}
+		assigned = debugger.SetVariable(varargs, "[2]", "20").IsOk();
+		// Names that are not "[n]" with n >= 1 are errors, never parsed past their ends.
+		for (std::string_view name : { "]", "[", "[]", "[0]", "[x]", "[2", "2]", "[2]x" })
+			refused.push_back(debugger.SetVariable(varargs, name, "1").IsError());
+		static_cast<void>(debugger.Continue());
+	});
+	fixture.Step(1);
+	CHECK(names == std::vector<std::string>{ "[1]", "[2]", "[3]" });
+	CHECK(assigned);
+	CHECK(refused == std::vector<bool>(8, true));
+	CHECK(fixture.Run("return Scene.FindEntityByName('Varargs'):GetScript('Varargs').total") == "24");
+}
+
 TEST_CASE("LuaDebugger: evaluation never stops at breakpoints and has an instruction budget")
 {
 	ScriptSettings settings = ScriptingFixture::DefaultSettings();

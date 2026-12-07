@@ -293,6 +293,26 @@ TEST_CASE("DebugCommands: play.stop while stopped ends the scripts without runni
 	CHECK(loop.GetStops() == 2);
 }
 
+TEST_CASE("DebugCommands: a pause that no script line reached ends with play")
+{
+	EditorFixture fixture;
+	fixture.WriteAsset("Assets/Scripts/Quiet.lua", "local Quiet = {}\nfunction Quiet:OnUpdate(dt)\n\tself.t = dt\nend\nreturn Quiet\n");
+	fixture.CreateEntity(Json{ { "name", "Quiet" } });
+	fixture.Call("lua.attach", Json{ { "entities", Json::array({ "Quiet" }) }, { "script", "Assets/Scripts/Quiet.lua" } });
+	StopLoop loop(fixture);
+	fixture.Call("play.start", Json{ { "paused", true } });
+	// Paused play runs no script line, and stopping it runs none either (no OnDisable or OnDestroy).
+	Json paused = fixture.Call("debug.pause");
+	CHECK(paused["pausePending"] == true);
+	CHECK(paused["stop"].is_null());
+	fixture.Call("play.stop");
+	CHECK(fixture.Call("debug.getState")["pausePending"] == false);
+	// The next play does not stop at its first line.
+	fixture.Call("play.start", Json{ { "paused", true } });
+	fixture.Call("play.step", Json{ { "frames", 1 } });
+	CHECK(loop.GetStops() == 0);
+}
+
 TEST_CASE("DebugCommands: a breakpoint hit by lua.exec stops inside the command")
 {
 	EditorFixture fixture;

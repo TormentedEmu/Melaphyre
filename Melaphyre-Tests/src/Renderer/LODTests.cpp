@@ -346,6 +346,7 @@ TEST_SUITE("Renderer")
 			CHECK(RenderersOf(houseGroup.Levels[1]) == std::vector<UUID>{ houseFar.GetUUID() });
 			LODGroupComponent& windowGroup = window.GetComponent<LODGroupComponent>();
 			CHECK(RenderersOf(windowGroup.Levels[0]) == std::vector<UUID>{ windowNear.GetUUID() });
+			CHECK(RenderersOf(windowGroup.Levels[1]) == std::vector<UUID>{ windowFar.GetUUID() });
 			houseGroup.Size = 4.0f;
 			houseGroup.LocalReferencePoint = glm::vec3(0.0f);
 			windowGroup.Size = 1.0f;

@@ -396,9 +396,12 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   waits answered at the next stop and early `DebuggerStopped` answers for requests caught by a stop, the
   Debugger window (source with gutter, call stack, variables, watches, breakpoints, F5/F6/F9/F10/F11), and a
   Debug Adapter Protocol server for VS Code in the editor (Preferences, `debug.startAdapter`) and the game
-  player (`--lua-debug-port`, `--lua-debug-wait`). Cost on a script-heavy scene (Debug, 200 behaviours,
-  ~30 000 Lua lines a frame): 4.98 ms per frame without a session, 4.86 ms with a session and no breakpoints
-  (the same hook mask), 46–47 ms with a breakpoint set (Lua's per-line trap).
+  player (`--lua-debug-port`, `--lua-debug-wait`). Cost on a script-heavy scene (200 behaviours, ~30 000 Lua
+  lines a frame): without a session 0.65 ms per frame in Release (4.98 in Debug), with a session and no
+  breakpoints 0.62 (4.86) — the same hook mask, so no overhead — and 1.26–1.41 ms (46–47) with a breakpoint
+  set (Lua's per-line trap). A review round fixed the budget of engine calls made by evaluations, coroutines
+  freed during a stop, a kept `_ENV` proxy, paging of big tables, a reentrant adapter pump and an abort that
+  let one more instruction run.
 
 ## Known gaps
 

@@ -382,19 +382,21 @@ The skipped benchmark `LuaDebugger: cost of the debugger on a script-heavy scene
 `Melaphyre-Tests --no-skip --test-case="LuaDebugger: cost*"`) steps 300 frames of 200 behaviours whose
 `OnUpdate` runs a 50-iteration loop (about 30 000 Lua lines a frame), plus one behaviour of another file:
 
-| State | Debug, Windows (ms per frame) |
-|-------|-------------------------------|
-| No debugger session | 4.98 |
-| Session (the editor always has one), no breakpoints | 4.86 |
-| A breakpoint in another file | 46.3 |
-| A breakpoint in the busy file, on a line no frame runs | 47.2 |
+| State | Debug, Windows (ms per frame) | Release, Windows (ms per frame) |
+|-------|-------------------------------|---------------------------------|
+| No debugger session | 4.98 | 0.65 |
+| Session (the editor always has one), no breakpoints | 4.86 | 0.62 |
+| A breakpoint in another file | 46.3 | 1.26–1.37 |
+| A breakpoint in the busy file, on a line no frame runs | 47.2 | 1.38–1.41 |
 
 - **No session and a session without breakpoints are the same**: the hook mask is the budget's count
-  event in both (§2), so the differences are noise (5.0–5.2 and 4.9–5.1 ms over several runs). Nothing of
+  event in both (§2), so the differences are noise (Debug 5.0–5.2 and 4.9–5.1 ms over several runs,
+  Release 0.65–0.66 and 0.61–0.62 ms). Nothing of
   the debugger runs per instruction, per line or per call; `Debug.Break()` costs one function call.
 - **A breakpoint anywhere turns the line event on** for every running Lua function: Lua's interpreter
   traps every instruction while a line hook is set (`luaG_traceexec`) and calls the hook on each new line.
-  That trap and the hook call are most of the cost (≈1.4 µs a line in Debug); our side is a pointer read of
+  That trap and the hook call are most of the cost (≈1.4 µs a line in Debug, ≈25 ns in Release, about twice
+  the frame's Lua time); our side is a pointer read of
   the chunk name and a comparison with each file that has breakpoints (§2). Stepping adds call and return
   events only while a step is active. Keeping breakpoints only while debugging (the editor's Debugger window
   makes that visible) keeps play at full speed otherwise.

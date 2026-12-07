@@ -270,9 +270,12 @@ TEST_SUITE("Scene")
 		scene.UpdateWorldTransforms();
 		CHECK(NearMatrix(world(child), glm::translate(glm::mat4(1.0f), glm::vec3(0, 2, 5))));
 
-		// A matrix written directly (the animation preview) is recomputed once invalidated.
+		// A matrix written directly (the animation preview) stays while nothing it depends on changes (the
+		// cache is used), and is recomputed once invalidated.
 		WorldTransformComponent& cached = child.GetComponent<WorldTransformComponent>();
 		cached.Matrix = glm::scale(glm::mat4(1.0f), glm::vec3(9.0f));
+		scene.UpdateWorldTransforms();
+		CHECK(NearMatrix(world(child), glm::scale(glm::mat4(1.0f), glm::vec3(9.0f))));
 		cached.Invalidate();
 		scene.UpdateWorldTransforms();
 		CHECK(NearMatrix(world(child), glm::translate(glm::mat4(1.0f), glm::vec3(0, 2, 5))));

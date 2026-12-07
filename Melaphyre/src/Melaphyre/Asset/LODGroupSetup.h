@@ -31,7 +31,8 @@ namespace Melaphyre {
 		// The LOD group of `parent`'s children named "<name>_LOD<n>" when two or more n differ (several
 		// names may share a level): level k (in order of n) shows the renderers (MeshRenderer,
 		// SkinnedMeshRenderer) in those children's subtrees, with the default heights; at most
-		// LODGroupComponent::MaxLevels levels. The bounds are not computed.
+		// LODGroupComponent::MaxLevels levels (further ones join the last, with a warning). The bounds are
+		// not computed.
 		std::optional<LODGroupComponent> BuildFromChildNames(Entity parent);
 
 		// Gives `parent` the group of BuildFromChildNames and recalculates its bounds; does nothing when the

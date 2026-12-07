@@ -174,6 +174,49 @@ TEST_SUITE("GPU")
 		CheckSameImages(field.World, "InstancingSurface");
 	}
 
+	TEST_CASE("GPU instancing: the instance buffers grow past their first capacity and draw the same image")
+	{
+		GpuTestScope gpu;
+		ScopedRenderSettings settings;
+		Scene scene("Instancing Growth");
+		AddCamera(scene, glm::vec3(0.0f, 28.0f, 26.0f), glm::vec3(0.0f));
+		AddDirectionalLight(scene, glm::normalize(glm::vec3(-0.3f, -1.0f, -0.2f)), 2.0f, true);
+		AddNeutralPostProcess(scene);
+		const AssetHandle material = CreateMaterial(glm::vec4(0.8f, 0.6f, 0.4f, 1.0f));
+		// 1,600 cubes: depth, forward and four cascades need several thousand instance records, past the
+		// buffers' first 1,024; the first frame draws only 16.
+		std::vector<Entity> cubes;
+		for (int z = 0; z < 40; z++)
+		{
+			for (int x = 0; x < 40; x++)
+				cubes.push_back(AddMesh(scene, "Cube", BuiltinAssets::Cube, material, glm::vec3(1.2f * static_cast<float>(x - 20), 0.0f, 1.2f * static_cast<float>(z - 20))));
+		}
+		for (size_t i = 16; i < cubes.size(); i++)
+			cubes[i].GetComponent<EntityInfoComponent>().Active = false;
+
+		SceneRenderer renderer({ .Width = 128, .Height = 96 });
+		settings.SetInstancing(true);
+		REQUIRE(RenderImage(renderer, scene, {}, "InstancingSmall"));
+		CHECK(renderer.GetStats().Instances < 1024);
+		for (Entity& cube : cubes)
+			cube.GetComponent<EntityInfoComponent>().Active = true;
+		const std::optional<Image> grown = RenderImage(renderer, scene, {}, "InstancingGrown");
+		REQUIRE(grown);
+		const SceneRendererStats grownStats = renderer.GetStats();
+		CHECK(grownStats.Instances > 2048);
+		// The same frame again with the grown buffers, and every cube drawn separately: the same pixels.
+		const std::optional<Image> again = RenderImage(renderer, scene, {}, "InstancingGrownAgain");
+		settings.SetInstancing(false);
+		const std::optional<Image> separate = RenderImage(renderer, scene, {}, "InstancingGrownSeparate");
+		REQUIRE(again);
+		REQUIRE(separate);
+		CHECK(grown->CountBrighterThan(0.05f) > grown->Width * grown->Height / 4);
+		CHECK(CountDifferentPixels(*grown, *again) == 0);
+		CHECK(CountDifferentPixels(*grown, *separate) == 0);
+		CHECK(renderer.GetStats().Instances == grownStats.Instances);
+		CHECK(renderer.GetStats().Batches == grownStats.Instances);
+	}
+
 	TEST_CASE("GPU instancing: picking an instanced object returns its entity")
 	{
 		GpuTestScope gpu;

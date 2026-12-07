@@ -35,6 +35,9 @@ namespace Melaphyre {
 		// The mesh the entity's skinned vertices are written to this frame, or null (the renderer then
 		// draws the bind pose).
 		virtual const GpuMesh* GetInstance(UUID entity, const GpuMesh& source) = 0;
+		// Keeps the entity's instance this frame without skinning into it (a LOD group hides the renderer
+		// now; rebuilding its buffers each time the level shows again would allocate at every switch).
+		virtual void KeepInstance(UUID entity) = 0;
 	};
 
 	// One skinning dispatch: the bind-pose mesh, the instance it is skinned into, and the range of the

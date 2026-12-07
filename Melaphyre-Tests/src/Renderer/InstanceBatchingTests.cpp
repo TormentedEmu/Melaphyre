@@ -286,6 +286,16 @@ TEST_CASE("Instance batching: transparent items share draws only as neighbours b
 		runs.push_back(InstancesOf(batcher, batch));
 	const std::vector<std::vector<uint32_t>> split = { { 0, 1 }, { 2 }, { 3 }, { 4 }, { 5 }, { 6 }, { 7 } };
 	CHECK(runs == split);
+
+	// A particle batch exactly as deep as an item draws after it (TransparentPass draws particles first only
+	// when they are strictly deeper): at depth 3 it follows item 7, so items 6 and 7 still share a draw.
+	const float tiedDepths[] = { 3.0f };
+	batcher.Begin(items, true);
+	batcher.BuildTransparent(items, backToFront, tiedDepths);
+	runs.clear();
+	for (const DrawBatch& batch : batcher.GetTransparentBatches())
+		runs.push_back(InstancesOf(batcher, batch));
+	CHECK(runs == expected);
 }
 
 TEST_CASE("Instance batching: shadow views cull per view and keep their batches apart")

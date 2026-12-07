@@ -21,6 +21,8 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <string>
 #include <vector>
 
 using namespace Melaphyre;
@@ -93,6 +95,21 @@ namespace {
 	{
 		return level.Renderers;
 	}
+
+	// Records which entities' skinned instances extraction asked for or kept.
+	class RecordingSkinning final : public ISkinnedMeshProvider
+	{
+	public:
+		const GpuMesh* GetInstance(UUID entity, const GpuMesh&) override
+		{
+			Requested.push_back(entity);
+			return nullptr;
+		}
+		void KeepInstance(UUID entity) override { Kept.push_back(entity); }
+
+		std::vector<UUID> Requested;
+		std::vector<UUID> Kept;
+	};
 
 }
 
@@ -246,6 +263,43 @@ TEST_SUITE("Renderer")
 		AddCube(scene, "Late", Entity());
 		scene.UpdateWorldTransforms();
 		CHECK(extract(0.05f) == std::vector<std::string>{ "Unlisted", "Late" });
+	}
+
+	TEST_CASE("LOD: a skinned renderer a group hides keeps its skinned instance")
+	{
+		Scene scene("LOD Skinned");
+		Entity group = scene.CreateEntity("Character");
+		Entity detailed = scene.CreateEntity("Detailed", group);
+		detailed.AddComponent<SkinnedMeshRendererComponent>().Mesh = BuiltinAssets::Cube;
+		Entity coarse = AddCube(scene, "Coarse", group);
+		LODGroupComponent& component = group.AddComponent<LODGroupComponent>();
+		component.Levels = { { 0.5f, { detailed.GetUUID() } }, { 0.01f, { coarse.GetUUID() } } };
+		component.Size = 2.0f;
+		scene.UpdateWorldTransforms();
+
+		CubeResources resources;
+		RenderScene renderScene;
+		RecordingSkinning skinning;
+		// Far: the skinned level is hidden, its instance kept (not rebuilt when it shows again).
+		renderScene.Extract(scene, CameraAt(glm::vec3(0.0f, 0.0f, DistanceFor(0.1f))), resources, RenderSceneSettings(), &skinning);
+		CHECK(skinning.Kept == std::vector<UUID>{ detailed.GetUUID() });
+		CHECK(skinning.Requested.empty());
+		CHECK(DrawnNames(scene, renderScene) == std::vector<std::string>{ "Coarse" });
+	}
+
+	TEST_CASE("LOD: models with more than eight _LOD<n> nodes put the rest in the last level")
+	{
+		Scene scene("LOD Many");
+		Entity parent = scene.CreateEntity("Tower");
+		std::vector<UUID> renderers;
+		for (int level = 0; level < 10; level++)
+			renderers.push_back(AddCube(scene, "Tower_LOD" + std::to_string(level), parent).GetUUID());
+		const std::optional<LODGroupComponent> group = LODGroupSetup::BuildFromChildNames(parent);
+		REQUIRE(group);
+		REQUIRE(group->Levels.size() == LODGroupComponent::MaxLevels);
+		CHECK(RenderersOf(group->Levels[6]) == std::vector<UUID>{ renderers[6] });
+		// No node is left out (it would draw at every distance).
+		CHECK(RenderersOf(group->Levels[7]) == std::vector<UUID>{ renderers[7], renderers[8], renderers[9] });
 	}
 
 	TEST_CASE("LOD: names that end in _LOD<n> are levels")

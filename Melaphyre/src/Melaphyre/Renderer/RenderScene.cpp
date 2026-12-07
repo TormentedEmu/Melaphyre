@@ -250,6 +250,8 @@ namespace Melaphyre {
 			{
 				if (hasMesh)
 					m_Stats.LODHidden++;
+				if (skinning && skinnedRenderer)
+					skinning->KeepInstance(uuid);
 			}
 			else
 			{

@@ -56,7 +56,6 @@ namespace Melaphyre {
 			return static_cast<int>(static_cast<uint32_t>(key ^ (key >> 32)));
 		}
 
-		// The key of a test rectangle: FNV-1a over "a/b/c" without building the string.
 		// The LOD bar's colours: the LOD Levels shading's (ForwardPBR.hlsl LODColor), dimmed for the text.
 		ImU32 LODBarColor(uint32_t level)
 		{
@@ -66,6 +65,7 @@ namespace Melaphyre {
 			return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x * 0.55f, color.y * 0.55f, color.z * 0.55f, 1.0f));
 		}
 
+		// The key of a test rectangle: FNV-1a over "a/b/c" without building the string.
 		uint64_t PathKey(std::initializer_list<std::string_view> parts)
 		{
 			uint64_t key = Hash::FNV1a64OffsetBasis;

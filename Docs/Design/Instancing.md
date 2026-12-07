@@ -247,7 +247,8 @@ renderers, from **the view's own camera**: the Game view and the runtime from th
 view from the editor camera. Per entity index it keeps a mark: hidden (listed in some level of a group) or
 shown with a level. A renderer that any group shows is drawn, whatever the order of the groups (a renderer
 listed in two groups is shown by either), and the more detailed level wins its colour in the LOD shading;
-hidden renderers are not extracted at all, so they cost nothing in any pass. The marks are reset through
+hidden renderers are not extracted at all, so they cost nothing in any pass (a hidden skinned renderer
+keeps its skinned buffers, so switching levels never allocates GPU memory). The marks are reset through
 a list of the marked indices: no per-frame allocation once the vectors have grown.
 
 - **Shadows** use the view's selection (as Unity does): shadow casters come from the same extraction. A
@@ -263,7 +264,8 @@ a list of the marked indices: no per-frame allocation once the vectors have grow
 
 Unity's import convention. When a model is instantiated (`ModelInstantiator`, for glTF and FBX alike), every
 entity with **two or more children named `<anything>_LOD<n>` with different `n`** (`_lod` in any case, `n`
-of one or two digits) gets a `LODGroup`: level `k` is the `k`-th distinct `n` in increasing order and shows
+of one or two digits) gets a `LODGroup`: level `k` is the `k`-th distinct `n` in increasing order (past the
+eighth, the rest join the last level, with a warning) and shows
 every renderer in the subtree of its children (a level node with child meshes works; nodes with other names
 stay always visible, like a label or a collider). Scene roots of a file count as children of the model's root
 entity. Thresholds default to 0.5, 0.25, 0.125, ... halving, with the last level at 0.01; `Size` and
@@ -356,7 +358,7 @@ improvements of §2 and draws every cube separately: instanced drawing accounts 
   scene of opaque, masked, mirrored, blended and shadowed objects (sun, spot and point shadows), and for
   surface-shader materials (one varying per instance origin, one masked); picking and the selection outline
   of instanced objects; exact statistics of a known scene with and without instancing; the game view's
-  published statistics.
+  published statistics; the instance buffers growing past their first capacity with the same image.
 - `Scene/SceneTests.cpp`: the cached hierarchy order follows every kind of change (including direct writes
   of children and an entity recreated with an old ID); world transforms are kept and recomputed exactly
   when they should be.
@@ -364,8 +366,8 @@ improvements of §2 and draws every cube separately: instanced drawing accounts 
 - `Renderer/LODTests.cpp` (CPU): the screen-relative height at known distances, fields of view, scales and
   orthographic sizes; levels by height, the culled level, the bias, `MaximumLODLevel` and `ForceLOD`; the
   settings' clamping; extraction (levels per camera, culled groups, unlisted renderers, inactive groups,
-  two groups sharing a renderer in either order); `_LOD<n>` name parsing; bounds; copies remapping their
-  renderers; `_LOD<n>` nodes of the synthetic `lod_levels.gltf` and `lod_levels.fbx` becoming groups.
+  two groups sharing a renderer in either order, hidden skinned renderers keeping their instance);
+  `_LOD<n>` name parsing, more than eight levels; bounds; copies remapping their renderers; `_LOD<n>` nodes of the synthetic `lod_levels.gltf` and `lod_levels.fbx` becoming groups.
 - `Renderer/GpuInstancingTests.cpp`: each view draws the level its camera sees (colours at known distances,
   the culled level, the bias) and the LOD Levels shading.
 - `Editor/LODCommandTests.cpp`: `lod.setup` (names, explicit levels, undo, errors), `lod.recalculateBounds`,

@@ -137,9 +137,10 @@ namespace Melaphyre::LODGroupSetup {
 		LODGroupComponent group;
 		for (const auto& [number, children] : byLevel)
 		{
+			// Levels past the last one a group holds join it, so none of their renderers draws at every distance.
 			if (group.Levels.size() == LODGroupComponent::MaxLevels)
-				break;
-			LODLevel& level = group.Levels.emplace_back();
+				MP_CORE_WARN("'{}': more than {} LOD levels; the renderers of _LOD{} join the last level", parent.GetName(), LODGroupComponent::MaxLevels, number);
+			LODLevel& level = group.Levels.size() == LODGroupComponent::MaxLevels ? group.Levels.back() : group.Levels.emplace_back();
 			for (const Entity& child : children)
 				CollectRenderers(child, level.Renderers);
 		}

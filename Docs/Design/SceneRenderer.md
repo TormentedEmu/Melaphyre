@@ -468,6 +468,8 @@ nvrhi::BindingLayoutHandle CreateViewLayout(nvrhi::IDevice* device)
 		.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(6))     // EnvironmentSH (9 x float4)
 		.addItem(nvrhi::BindingLayoutItem::Texture_SRV(7))              // AmbientOcclusion
 		.addItem(nvrhi::BindingLayoutItem::Texture_SRV(8))              // RadianceEnvironment (skybox)
+		.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(9))     // g_Instances (InstanceData)
+		.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(10))    // g_InstanceIndices (per pass)
 		.addItem(nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Interop::DrawConstants)));
 	return device->createBindingLayout(desc);
 }
@@ -487,7 +489,8 @@ nvrhi::BindingLayoutHandle CreateMaterialLayout(nvrhi::IDevice* device)
 }
 ```
 
-Shadow pipelines use a space-1 layout that holds only `PushConstants(0, sizeof(Interop::ShadowDrawConstants))`.
+Shadow pipelines use a space-1 layout that holds the instance buffers (`StructuredBuffer_SRV(9)` and `(10)`,
+Docs/Design/Instancing.md §3) and `PushConstants(0, sizeof(Interop::ShadowDrawConstants))`.
 Post-processing, GTAO, IBL and overlay passes define their own space-1 layouts (inputs as `Texture_SRV`,
 outputs as render targets, parameters as push constants). Binding sets: Frame (one), View (per
 SceneRenderer; recreated through the cache when the AO texture, IBL textures or sizes change),
@@ -1046,9 +1049,9 @@ Vertex shader: world position `mul(World, float4(p, 1))`; normal through the cof
 (handles non-uniform and negative scale without an inverse):
 
 ```hlsl
-float3x3 m = (float3x3)g_Draw.World;                             // rows r0, r1, r2
+float3x3 m = InstanceWorldLinear(instance);                       // rows r0, r1, r2
 float3x3 cofactor = float3x3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
-float mirror = (g_Draw.DrawFlags & DrawFlagMirrored) ? -1.0 : 1.0; // sign(det), decided on the CPU
+float mirror = InstanceMirror(instance);                           // sign(det), decided on the CPU
 float3 normalWorld = normalize(mul(cofactor, input.Normal) * mirror);   // = inverse-transpose direction
 float3 tangentWorld = normalize(mul(m, input.Tangent.xyz));
 float tangentSign = input.Tangent.w * mirror;                     // mirrored basis flips the bitangent

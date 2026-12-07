@@ -81,6 +81,12 @@ namespace Melaphyre {
 		return instance.Mesh.get();
 	}
 
+	void SkinnedMeshCache::KeepInstance(UUID entity)
+	{
+		if (const auto it = m_Instances.find(entity); it != m_Instances.end())
+			it->second.Used = true;
+	}
+
 	void SkinnedMeshCache::EndExtraction()
 	{
 		std::erase_if(m_Instances, [](const auto& entry) { return !entry.second.Used; });

@@ -202,15 +202,17 @@ namespace Melaphyre {
 		const nvrhi::IBuffer* indexBuffer = m_InstanceIndexBuffer;
 		const size_t instanceCount = std::max<size_t>(m_Instances.GetInstances().size(), 1);
 		const size_t indexCount = std::max<size_t>(m_Instances.GetInstanceIndices().size(), 1);
-		const bool fits = instanceCount <= MaxInstanceBufferElements && indexCount <= MaxInstanceBufferElements;
-		if (!fits || !EnsureBufferCapacity(m_InstanceBuffer, m_InstanceCapacity, static_cast<uint32_t>(instanceCount), sizeof(Interop::InstanceData), "Mesh Instances") ||
-			!EnsureBufferCapacity(m_InstanceIndexBuffer, m_InstanceIndexCapacity, static_cast<uint32_t>(indexCount), sizeof(uint32_t), "Mesh Instance Indices"))
+		const bool fits = instanceCount * sizeof(Interop::InstanceData) <= MaxStorageBufferBytes && indexCount * sizeof(uint32_t) <= MaxStorageBufferBytes;
+		const bool allocated = fits && EnsureBufferCapacity(m_InstanceBuffer, m_InstanceCapacity, static_cast<uint32_t>(instanceCount), sizeof(Interop::InstanceData), "Mesh Instances") &&
+			EnsureBufferCapacity(m_InstanceIndexBuffer, m_InstanceIndexCapacity, static_cast<uint32_t>(indexCount), sizeof(uint32_t), "Mesh Instance Indices");
+		// Binding sets that hold a replaced buffer are rebuilt, also after a frame that then failed.
+		if (m_InstanceBuffer.Get() != instanceBuffer || m_InstanceIndexBuffer.Get() != indexBuffer)
+			m_InstanceBuffersGeneration++;
+		if (!allocated)
 		{
 			MP_CORE_ERROR("SceneRenderer '{}': no instance buffers for {} mesh instances and {} instance indices; the frame is not rendered", m_Specification.DebugName, instanceCount, indexCount);
 			return false;
 		}
-		if (m_InstanceBuffer.Get() != instanceBuffer || m_InstanceIndexBuffer.Get() != indexBuffer)
-			m_InstanceBuffersGeneration++;
 		return CreateInstanceBindingSets();
 	}
 

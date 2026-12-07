@@ -304,6 +304,7 @@ changes.
 | `networking` | multiplayer: transport, protocol, sessions, replication, `Network` APIs, `network.*` commands, `--server`/`--connect`; network tests |
 | `particles` | particle effects: the ParticleSystem component, bursts, shapes, curves and gradients, texture sheets, the edit-mode preview, `particles.*` commands, deterministic effect tests |
 | `materials` | shading models (Lit, Unlit), HLSL surface shaders and their parameters, compile errors, hot reload, `material.*`/`asset.*` authoring, Lua and C# access, the surface shader pipeline |
+| `input` | named input actions (maps, composites, dead zones, modifiers), the player's overrides and interactive rebinding, `Input.GetAxis`, `InputActions` in Lua and C#, `inputActions.*` commands; tests with injected input |
 
 ## Known gotchas
 
@@ -690,3 +691,11 @@ changes.
   must be checked with `IsScalar()` before `Scalar()`.
 - **The HLSL struct `Surface` is `ShadingSurface`**: `Surface` is the user's surface function
   (`Include/Surface.hlsli`); engine shaders name their shading inputs `ShadingSurface`.
+- **Input actions read +Y up, raw input does not**: `InputActions.ReadVector2("Move")` and the `Gamepad/LeftY`
+  and `Mouse/Delta` controls report up as positive (Unity's Input System), while `Input.GetGamepadAxis` keeps
+  GLFW's +Y down and triggers -1..1 (actions: 0..1). Mixing the two flips a game's vertical axis.
+- **Input action slots are 1-based in Lua only**: `InputActions.SetBindingOverride("Jump", 1, ...)` is the
+  first slot; C++, C#, the `inputActions.*` commands and the overrides file count from 0 (`Player/Jump/0`).
+- **Tests must not reach the player's files**: input binding overrides persist in the user data directory
+  like Prefs. The test main, `ScriptingFixture` and `ScopedInputOverrides` redirect them, and `--test` runs of
+  the game player use a temporary file; anything new that writes overrides needs one of these.

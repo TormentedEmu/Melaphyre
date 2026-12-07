@@ -107,9 +107,8 @@ local PlayerController = {}
 PlayerController.Properties = { speed = 8.0, limit = 7.0 }
 
 function PlayerController:OnUpdate(dt)
-	local move = 0
-	if Input.GetKey(Key.Left) or Input.GetKey(Key.A) then move = move - 1 end
-	if Input.GetKey(Key.Right) or Input.GetKey(Key.D) then move = move + 1 end
+	-- "Horizontal" is a default input action (A/D, the arrows, the left stick); see the input skill.
+	local move = InputActions.ReadValue("Horizontal")
 	local p = self.transform.position
 	local x = Mathf.Clamp(p.x + move * self.speed * dt, -self.limit, self.limit)
 	self.transform.position = Vec3(x, p.y, p.z)

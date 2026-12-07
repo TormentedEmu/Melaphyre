@@ -1,7 +1,9 @@
+#include "Input/InputTestUtils.h"
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Scripting/ScriptingTestUtils.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
@@ -173,6 +175,7 @@ namespace Melaphyre::Tests {
 				CHECK(report["fixedDeltaTime"].get<double>() == doctest::Approx(scene.Get().GetFixedTimestep()));
 				CHECK(report["raycast"].get<std::string>().find("running scene with physics") != std::string::npos);
 				CHECK(report["networkState"].get<std::string>().find("is not playing") != std::string::npos);
+				CHECK(report["inputActions"].get<std::string>().find("is not playing") != std::string::npos);
 				CHECK(report["childValidAfterDestroy"] == false);
 				CHECK(report["destroyedName"].get<std::string>().find("does not exist") != std::string::npos);
 
@@ -268,6 +271,57 @@ namespace Melaphyre::Tests {
 			CHECK(CallValue("TestPlugin.NetworkEvents") == expected);
 			scene.OnRuntimeStop();
 			AssetManager::RemoveMemoryAsset(prefab);
+		}
+
+		TEST_CASE("DotNet: plugins read and rebind input actions")
+		{
+			ScopedInputOverrides overrides;
+			ScopedTestPlugin plugin;
+			InputState input;
+			InputState* previous = Input::GetActiveState();
+			Input::SetActiveState(&input);
+			Scene scene("Actions");
+			scene.OnRuntimeStart();
+			auto frame = [&]() {
+				input.BeginFrame();
+				scene.OnUpdateRuntime(scene.GetFixedTimestep());
+				input.EndFrame();
+			};
+			input.InjectKey(KeyCode::Space, true);
+			input.InjectKey(KeyCode::D, true);
+			frame();
+
+			const nlohmann::json report = CallValue("TestPlugin.InputActions");
+			INFO("Report: " << report.dump());
+			CHECK(report["pressed"] == true);
+			CHECK(report["pressedThisFrame"] == true);
+			CHECK(report["releasedThisFrame"] == false);
+			CHECK(report["value"].get<double>() == doctest::Approx(1.0));
+			CHECK(report["move"] == nlohmann::json::parse("[1.0, 0.0]"));
+			CHECK(report["type"] == "Vector2");
+			CHECK(report["disabled"] == true);
+			CHECK(report["pressedWhileDisabled"] == false);
+			CHECK(report["moveSlots"] == 9);
+			CHECK(report["firstSlot"]["Path"] == "Keyboard/W");
+			CHECK(report["firstSlot"]["Part"] == "Up");
+			CHECK(report["firstSlot"]["Composite"] == "Vector2");
+			CHECK(report["overridden"] == "Keyboard/J");
+			CHECK(report["restored"] == "Keyboard/Space");
+			CHECK(report["reset"] == "Gamepad/A");
+			CHECK(report["unknown"].get<std::string>().find("no input action 'Jmup'") != std::string::npos);
+			CHECK(report["badSlot"].get<std::string>().find("no slot 9") != std::string::npos);
+			CHECK(report["cancelled"] == "Cancelled");
+			CHECK(report["cancelledPath"].is_null());
+			CHECK(report["waiting"] == "Waiting");
+
+			input.InjectKey(KeyCode::L, true);
+			frame();
+			const nlohmann::json rebind = CallValue("TestPlugin.InputRebind");
+			CHECK(rebind["Status"] == "Completed");
+			CHECK(rebind["Path"] == "Keyboard/L");
+			CHECK(InputBindingOverrides::GetAll().empty());
+			scene.OnRuntimeStop();
+			Input::SetActiveState(previous);
 		}
 
 		TEST_CASE("DotNet: a plugin loaded while a scene plays joins it")

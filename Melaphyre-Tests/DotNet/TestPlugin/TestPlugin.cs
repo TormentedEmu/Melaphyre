@@ -59,6 +59,8 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.NetworkHost", "Starts a host on 127.0.0.1 and reports the state.", _ => NetworkHost());
 			ScriptBridge.Register("TestPlugin.NetworkTalk", "Sends, broadcasts and spawns (the prefab's ID), then uses the identity.", NetworkTalk);
 			ScriptBridge.Register("TestPlugin.NetworkEvents", "The network callbacks so far.", _ => s_NetworkEvents.ToArray());
+			ScriptBridge.Register("TestPlugin.InputActions", "Reads and edits the input actions, then starts a keyboard rebind of Jump.", _ => UseInputActions());
+			ScriptBridge.Register("TestPlugin.InputRebind", "The rebind's result; then removes every override.", _ => FinishRebind());
 		}
 
 		public override void OnUnload()
@@ -189,6 +191,62 @@ namespace TestPlugin
 			return report;
 		}
 
+		private static object UseInputActions()
+		{
+			var report = new Dictionary<string, object?>();
+			report["pressed"] = InputActions.IsPressed("Jump");
+			report["pressedThisFrame"] = InputActions.WasPressedThisFrame("Player/Jump");
+			report["releasedThisFrame"] = InputActions.WasReleasedThisFrame("Jump");
+			report["value"] = InputActions.ReadValue("Jump");
+			report["move"] = InputActions.ReadVector2("Move");
+			report["type"] = InputActions.GetActionType("Move");
+			InputActions.DisableMap("Player");
+			report["disabled"] = !InputActions.IsMapEnabled("Player");
+			report["pressedWhileDisabled"] = InputActions.IsPressed("Jump");
+			InputActions.EnableMap("Player");
+			IReadOnlyList<InputBindingSlot> bindings = InputActions.GetBindings("Move");
+			report["moveSlots"] = bindings.Count;
+			report["firstSlot"] = bindings[0];
+			InputActions.SetBindingOverride("Jump", 0, "Keyboard/J");
+			report["overridden"] = InputActions.GetBindings("Jump")[0].Path;
+			InputActions.RemoveBindingOverride("Jump", 0);
+			report["restored"] = InputActions.GetBindings("Jump")[0].Path;
+			InputActions.SetBindingOverride("Jump", 1, "Gamepad/B");
+			InputActions.ResetBindingOverrides("Jump");
+			InputActions.ResetBindingOverrides();
+			report["reset"] = InputActions.GetBindings("Jump")[1].Path;
+			try
+			{
+				InputActions.IsPressed("Jmup");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["unknown"] = exception.Message;
+			}
+			try
+			{
+				InputActions.SetBindingOverride("Jump", 9, "Keyboard/J");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["badSlot"] = exception.Message;
+			}
+			InputActions.StartRebind("Jump", 0, "", "Gamepad");
+			InputActions.CancelRebind();
+			report["cancelled"] = InputActions.RebindStatus.ToString();
+			report["cancelledPath"] = InputActions.RebindPath;
+			InputActions.StartRebind("Jump", 0, "Keyboard/Escape", "Keyboard");
+			report["waiting"] = InputActions.RebindStatus.ToString();
+			return report;
+		}
+
+		private static object FinishRebind()
+		{
+			var result = new { Status = InputActions.RebindStatus.ToString(), Path = InputActions.RebindPath };
+			InputActions.ResetBindingOverrides();
+			return result;
+		}
+
 		// Every NativeApi function at least once; the test checks the results and the call counts.
 		private static Dictionary<string, object?> Exercise()
 		{
@@ -296,6 +354,14 @@ namespace TestPlugin
 			catch (InvalidOperationException exception)
 			{
 				report["networkState"] = exception.Message;
+			}
+			try
+			{
+				report["inputActions"] = InputActions.IsPressed("Jump");
+			}
+			catch (InvalidOperationException exception)
+			{
+				report["inputActions"] = exception.Message;
 			}
 
 			child.Destroy();

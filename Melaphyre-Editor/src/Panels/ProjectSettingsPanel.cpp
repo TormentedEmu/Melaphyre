@@ -8,6 +8,11 @@
 #include "UI/Widgets.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/GamepadCodes.h"
+#include "Melaphyre/Core/KeyCodes.h"
+#include "Melaphyre/Core/MouseCodes.h"
+#include "Melaphyre/Input/InputActionSettings.h"
+#include "Melaphyre/Input/InputControl.h"
 #include "Melaphyre/Project/Project.h"
 
 #include <imgui_stdlib.h>
@@ -25,7 +30,89 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Tags and Layers", "Scenes" };
+		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Input", "Tags and Layers", "Scenes" };
+
+		constexpr const char* ActionTypes[] = { "Button", "Value", "Vector2" };
+
+		// Common control paths for the binding fields' menu, by device.
+		std::vector<std::string> ControlPaths(InputDevice device)
+		{
+			std::vector<std::string> paths;
+			switch (device)
+			{
+				case InputDevice::Keyboard:
+					for (const char* modifier : { "Shift", "Control", "Alt", "Super" })
+						paths.push_back(fmt::format("Keyboard/{}", modifier));
+					for (KeyCode key : AllKeyCodes)
+						paths.push_back(fmt::format("Keyboard/{}", KeyCodeToString(key)));
+					break;
+				case InputDevice::Mouse:
+					for (uint8_t button = 0; button <= MaxMouseCode; button++)
+						paths.push_back(fmt::format("Mouse/{}", MouseCodeToString(static_cast<MouseCode>(button))));
+					for (const char* motion : { "Delta", "DeltaX", "DeltaY", "Scroll", "ScrollX", "ScrollY" })
+						paths.push_back(fmt::format("Mouse/{}", motion));
+					break;
+				case InputDevice::Gamepad:
+					for (uint32_t button = 0; button < GamepadButtonCount; button++)
+						paths.push_back(fmt::format("Gamepad/{}", GamepadButtonToString(static_cast<GamepadButton>(button))));
+					for (uint32_t axis = 0; axis < GamepadAxisCount; axis++)
+						paths.push_back(fmt::format("Gamepad/{}", GamepadAxisToString(static_cast<GamepadAxis>(axis))));
+					paths.push_back("Gamepad/LeftStick");
+					paths.push_back("Gamepad/RightStick");
+					break;
+				case InputDevice::None:
+					break;
+			}
+			return paths;
+		}
+
+		// A control path field with a menu of controls; true when `path` changed.
+		bool ControlPathField(const char* id, std::string& path)
+		{
+			ImGui::PushID(id);
+			const float buttonWidth = ImGui::GetFrameHeight();
+			ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - buttonWidth - ImGui::GetStyle().ItemInnerSpacing.x));
+			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+			bool changed = ImGui::InputTextWithHint("##path", "Keyboard/Space", &path);
+			ImGui::PopItemFlag();
+			if (!path.empty() && InputControl::Parse(path).IsError())
+				ImGui::SetItemTooltip("%s", InputControl::Parse(path).GetError().c_str());
+			ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+			if (ImGui::Button(Icons::ChevronDown, ImVec2(buttonWidth, 0.0f)))
+				ImGui::OpenPopup("controls");
+			if (ImGui::BeginPopup("controls"))
+			{
+				for (InputDevice device : { InputDevice::Keyboard, InputDevice::Mouse, InputDevice::Gamepad })
+				{
+					const std::string deviceName(InputDeviceToString(device));
+					if (!ImGui::BeginMenu(deviceName.c_str()))
+						continue;
+					for (const std::string& candidate : ControlPaths(device))
+					{
+						if (ImGui::MenuItem(candidate.c_str() + deviceName.size() + 1, nullptr, candidate == path))
+						{
+							path = candidate;
+							changed = true;
+						}
+					}
+					ImGui::EndMenu();
+				}
+				ImGui::EndPopup();
+			}
+			ImGui::PopID();
+			return changed;
+		}
+
+		Json MakeBinding(InputCompositeType composite)
+		{
+			switch (composite)
+			{
+				case InputCompositeType::Axis: return Json{ { "Composite", "Axis" }, { "Negative", "Keyboard/A" }, { "Positive", "Keyboard/D" } };
+				case InputCompositeType::Vector2: return Json{ { "Composite", "Vector2" }, { "Up", "Keyboard/W" }, { "Down", "Keyboard/S" }, { "Left", "Keyboard/A" }, { "Right", "Keyboard/D" } };
+				case InputCompositeType::None: break;
+			}
+			return Json{ { "Path", "Keyboard/Space" } };
+		}
 
 		std::string LayerLabel(const Json& layers, int index)
 		{
@@ -53,6 +140,27 @@ namespace Melaphyre {
 	ProjectSettingsPanel::ProjectSettingsPanel(EditorUI& ui)
 		: EditorPanel(ui, "ProjectSettings", "Project Settings", Icons::Settings, false)
 	{
+	}
+
+	bool ProjectSettingsPanel::SetCategory(std::string_view name)
+	{
+		for (int i = 0; i < static_cast<int>(std::size(Categories)); i++)
+		{
+			if (name == Categories[i])
+			{
+				m_Category = i;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	std::optional<std::pair<ImVec2, ImVec2>> ProjectSettingsPanel::GetItemRect(std::string_view control) const
+	{
+		auto it = m_ItemRects.find(control);
+		if (it == m_ItemRects.end())
+			return std::nullopt;
+		return it->second;
 	}
 
 	void ProjectSettingsPanel::Patch(Json patch)
@@ -107,7 +215,8 @@ namespace Melaphyre {
 			case 1: DrawPhysics(settings); break;
 			case 2: DrawScripting(settings); break;
 			case 3: DrawNetwork(settings); break;
-			case 4: DrawTagsAndLayers(settings); break;
+			case 4: DrawInput(settings); break;
+			case 5: DrawTagsAndLayers(settings); break;
 			default: DrawScenes(settings); break;
 		}
 		ImGui::EndDisabled();
@@ -334,6 +443,251 @@ namespace Melaphyre {
 		if (ImGui::InputFloat("##interpolationDelay", &delay, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
 			Patch(Json{ { "Network", Json{ { "InterpolationDelay", JsonUtils::Number(std::clamp(delay, 0.0f, NetworkSettings::MaxInterpolationDelay)) } } } });
 		Widgets::EndProperties();
+	}
+
+	bool ProjectSettingsPanel::DrawBinding(Json& binding, bool vectorAction, bool& remove)
+	{
+		bool changed = false;
+		const std::string composite = binding.value("Composite", std::string());
+		const InputCompositeType type = InputCompositeTypeFromString(composite).value_or(InputCompositeType::None);
+		InputBindingDefinition shape;
+		shape.Composite = type;
+		if (!Widgets::BeginProperties("binding"))
+			return false;
+		for (uint32_t part = 0; part < shape.GetPartCount(); part++)
+		{
+			const std::string_view partName = InputBindingDefinition::GetPartName(type, part);
+			const std::string key = partName.empty() ? std::string("Path") : std::string(partName);
+			Widgets::PropertyLabel(key, partName.empty() ? "The control this binding reads" : "The button for this part of the composite");
+			std::string path = binding.value(key, std::string());
+			if (ControlPathField(key.c_str(), path))
+			{
+				binding[key] = path;
+				changed = true;
+			}
+		}
+		Widgets::PropertyLabel("Modifier", "A button that must be held for the binding to act (empty = none)");
+		std::string modifier = binding.value("Modifier", std::string());
+		if (ControlPathField("Modifier", modifier))
+		{
+			if (modifier.empty())
+				binding.erase("Modifier");
+			else
+				binding["Modifier"] = modifier;
+			changed = true;
+		}
+		float deadZone = static_cast<float>(JsonUtils::GetNumber(binding, "DeadZone").value_or(0.0));
+		Widgets::PropertyLabel("Dead Zone", "Smaller values read 0; sticks and axes are rescaled to start at 0 (mouse motion: pixels)");
+		if (ImGui::InputFloat("##deadZone", &deadZone, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+		{
+			binding["DeadZone"] = JsonUtils::Number(std::clamp(deadZone, 0.0f, InputActionSettings::MaxDeadZone));
+			changed = true;
+		}
+		float scale = static_cast<float>(JsonUtils::GetNumber(binding, "Scale").value_or(1.0));
+		Widgets::PropertyLabel("Scale", "Multiplies the value (-1 inverts)");
+		if (ImGui::InputFloat("##scale", &scale, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+		{
+			binding["Scale"] = JsonUtils::Number(std::clamp(scale, -InputActionSettings::MaxScale, InputActionSettings::MaxScale));
+			changed = true;
+		}
+		Widgets::EndProperties();
+		if (type == InputCompositeType::Vector2 && !vectorAction)
+			ImGui::TextColored(Theme::Warning, "%s A Vector2 composite needs a Vector2 action.", Icons::Warning);
+		if (ImGui::SmallButton("Remove Binding"))
+			remove = true;
+		return changed;
+	}
+
+	void ProjectSettingsPanel::DrawInput(const Json& settings)
+	{
+		ImGui::TextDisabled("Named actions scripts read with InputActions (and Input.GetAxis); players rebind them in the game.");
+		m_ItemRects.clear();
+		auto record = [this](std::string key) {
+			m_ItemRects[std::move(key)] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
+		};
+		Json maps = settings.value("Input", Json::object()).value("Maps", Json::array());
+		if (!maps.is_array())
+			maps = Json::array();
+		bool changed = false;
+
+		// The map: pick, add, rename, remove.
+		m_InputMap = std::clamp(m_InputMap, 0, std::max(0, static_cast<int>(maps.size()) - 1));
+		const std::string current = maps.empty() ? std::string() : maps[static_cast<size_t>(m_InputMap)].value("Name", std::string());
+		ImGui::SetNextItemWidth(200.0f * ImGui::GetStyle().FontScaleDpi);
+		if (ImGui::BeginCombo("##map", maps.empty() ? "(no maps)" : current.c_str()))
+		{
+			for (int i = 0; i < static_cast<int>(maps.size()); i++)
+			{
+				const std::string name = maps[static_cast<size_t>(i)].value("Name", std::string());
+				ImGui::PushID(i);
+				if (ImGui::Selectable(name.c_str(), i == m_InputMap))
+					m_InputMap = i;
+				ImGui::PopID();
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(160.0f * ImGui::GetStyle().FontScaleDpi);
+		const bool addMap = ImGui::InputTextWithHint("##newmap", "New map", &m_NewMap, ImGuiInputTextFlags_EnterReturnsTrue);
+		ImGui::SameLine();
+		if ((ImGui::Button("Add Map") || addMap) && InputActionSettings::IsValidName(m_NewMap))
+		{
+			maps.push_back(Json{ { "Name", m_NewMap }, { "Enabled", true }, { "Actions", Json::array() } });
+			m_InputMap = static_cast<int>(maps.size()) - 1;
+			m_NewMap.clear();
+			changed = true;
+		}
+		if (maps.empty())
+		{
+			if (changed)
+				Patch(Json{ { "Input", Json{ { "Maps", maps } } } });
+			return;
+		}
+
+		Json& map = maps[static_cast<size_t>(m_InputMap)];
+		if (Widgets::BeginProperties("map"))
+		{
+			std::string name = map.value("Name", std::string());
+			Widgets::PropertyLabel("Name", "The map's name: InputActions.EnableMap(name) and Map/Action names");
+			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+			if (ImGui::InputText("##mapName", &name) && InputActionSettings::IsValidName(name))
+			{
+				map["Name"] = name;
+				changed = true;
+			}
+			ImGui::PopItemFlag();
+			bool enabled = map.value("Enabled", true);
+			Widgets::PropertyLabel("Enabled at Start", "Whether the map is enabled when a scene starts");
+			if (ImGui::Checkbox("##enabled", &enabled))
+			{
+				map["Enabled"] = enabled;
+				changed = true;
+			}
+			Widgets::EndProperties();
+		}
+		bool removeMap = Widgets::IconButton("removeMap", Icons::Trash, false, "Remove the map and its actions");
+
+		Widgets::SectionTitle("Actions");
+		Json& actions = map["Actions"];
+		if (!actions.is_array())
+			actions = Json::array();
+		int removeAction = -1;
+		for (int a = 0; a < static_cast<int>(actions.size()); a++)
+		{
+			Json& action = actions[static_cast<size_t>(a)];
+			ImGui::PushID("Action");
+			ImGui::PushID(a);
+			const std::string actionName = action.value("Name", std::string());
+			const std::string actionType = action.value("Type", std::string("Button"));
+			const std::string header = fmt::format("{} ({})###action", actionName, actionType);
+			const bool open = ImGui::CollapsingHeader(header.c_str());
+			record("action:" + actionName);
+			if (open)
+			{
+				ImGui::Indent();
+				if (Widgets::BeginProperties("action"))
+				{
+					std::string name = actionName;
+					Widgets::PropertyLabel("Name", "InputActions reads the action by Map/Action or by this name");
+					ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+					if (ImGui::InputText("##actionName", &name) && InputActionSettings::IsValidName(name))
+					{
+						action["Name"] = name;
+						changed = true;
+					}
+					ImGui::PopItemFlag();
+					Widgets::PropertyLabel("Type", "Button: pressed or not; Value: an axis; Vector2: a stick or WASD");
+					if (ImGui::BeginCombo("##type", actionType.c_str()))
+					{
+						for (const char* type : ActionTypes)
+						{
+							if (ImGui::Selectable(type, actionType == type))
+							{
+								action["Type"] = type;
+								changed = true;
+							}
+						}
+						ImGui::EndCombo();
+					}
+					Widgets::EndProperties();
+				}
+				Json& bindings = action["Bindings"];
+				if (!bindings.is_array())
+					bindings = Json::array();
+				int removeBinding = -1;
+				for (int b = 0; b < static_cast<int>(bindings.size()); b++)
+				{
+					ImGui::PushID("Binding");
+					ImGui::PushID(b);
+					ImGui::SeparatorText(fmt::format("Binding {}", b + 1).c_str());
+					bool remove = false;
+					changed = DrawBinding(bindings[static_cast<size_t>(b)], actionType == "Vector2", remove) || changed;
+					record(fmt::format("removeBinding:{}:{}", actionName, b));
+					if (remove)
+						removeBinding = b;
+					ImGui::PopID();
+					ImGui::PopID();
+				}
+				if (removeBinding >= 0)
+				{
+					bindings.erase(static_cast<size_t>(removeBinding));
+					changed = true;
+				}
+				const bool addBinding = ImGui::Button("Add Binding");
+				record("addBinding:" + actionName);
+				if (addBinding)
+				{
+					bindings.push_back(MakeBinding(InputCompositeType::None));
+					changed = true;
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Add Axis Composite"))
+				{
+					bindings.push_back(MakeBinding(InputCompositeType::Axis));
+					changed = true;
+				}
+				if (actionType == "Vector2")
+				{
+					ImGui::SameLine();
+					if (ImGui::Button("Add 2D Composite"))
+					{
+						bindings.push_back(MakeBinding(InputCompositeType::Vector2));
+						changed = true;
+					}
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Remove Action"))
+					removeAction = a;
+				ImGui::Unindent();
+			}
+			ImGui::PopID();
+			ImGui::PopID();
+		}
+		if (removeAction >= 0)
+		{
+			actions.erase(static_cast<size_t>(removeAction));
+			changed = true;
+		}
+		ImGui::SetNextItemWidth(200.0f * ImGui::GetStyle().FontScaleDpi);
+		const bool addAction = ImGui::InputTextWithHint("##newaction", "New action", &m_NewAction, ImGuiInputTextFlags_EnterReturnsTrue);
+		ImGui::SameLine();
+		const bool addActionButton = ImGui::Button("Add Action");
+		record("addAction");
+		if ((addActionButton || addAction) && InputActionSettings::IsValidName(m_NewAction))
+		{
+			actions.push_back(Json{ { "Name", m_NewAction }, { "Type", "Button" }, { "Bindings", Json::array({ MakeBinding(InputCompositeType::None) }) } });
+			m_NewAction.clear();
+			changed = true;
+		}
+
+		if (removeMap)
+		{
+			maps.erase(static_cast<size_t>(m_InputMap));
+			m_InputMap = std::max(0, m_InputMap - 1);
+			changed = true;
+		}
+		if (changed)
+			Patch(Json{ { "Input", Json{ { "Maps", maps } } } });
 	}
 
 	void ProjectSettingsPanel::DrawTagsAndLayers(const Json& settings)

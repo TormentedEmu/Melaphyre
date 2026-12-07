@@ -17,7 +17,7 @@
 
 namespace Melaphyre::Interop {
 
-	inline constexpr uint32_t InteropVersion = 2;
+	inline constexpr uint32_t InteropVersion = 3;
 
 	// UTF-8 text, not null-terminated. Length is in bytes; Data may be null when Length is 0.
 	struct InteropString
@@ -109,6 +109,11 @@ namespace Melaphyre::Interop {
 		// "Disconnect", "Kick", "Send", "Broadcast", "Spawn", "GetPeers", "GetStats") with a JSON array of
 		// arguments; on success writes the JSON result, on failure the error.
 		int32_t (*InvokeNetworkJson)(InteropString function, InteropString argumentsJson, void* context, WriteStringFn writeResult);
+
+		// --- Engine services (PluginEngineFunctions.h) ---------------------------------------------------
+		// Calls "<Service>.<Function>" of the context scene ("InputActions.IsPressed", ...) with a JSON array
+		// of arguments; on success writes the JSON result, on failure the error.
+		int32_t (*InvokeEngineJson)(InteropString function, InteropString argumentsJson, void* context, WriteStringFn writeResult);
 	};
 
 	// Indices of the NativeApi functions, for call statistics (NativeApi.h).
@@ -137,6 +142,7 @@ namespace Melaphyre::Interop {
 		RegisterScriptFunction,
 		UnregisterPlugin,
 		InvokeNetworkJson,
+		InvokeEngineJson,
 		Count
 	};
 

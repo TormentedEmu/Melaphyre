@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 140 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 147 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -23,6 +23,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | [entity](#entity) | `entity.copy`, `entity.create`, `entity.destroy`, `entity.duplicate`, `entity.find`, `entity.get`, `entity.lookAt`, `entity.paste`, `entity.rename`, `entity.reorder`, `entity.setActive`, `entity.setLayer`, `entity.setParent`, `entity.setTag`, `entity.setTransform` |
 | [hdri](#hdri) | `hdri.apply`, `hdri.categories`, `hdri.download`, `hdri.info`, `hdri.search` |
 | [input](#input) | `input.clear`, `input.gamepad`, `input.key`, `input.mouseButton`, `input.mouseMove`, `input.scroll`, `input.sequence`, `input.state` |
+| [inputActions](#inputActions) | `inputActions.control`, `inputActions.get`, `inputActions.override`, `inputActions.removeAction`, `inputActions.setAction`, `inputActions.setMap`, `inputActions.state` |
 | [log](#log) | `log.clear`, `log.read` |
 | [lua](#lua) | `lua.api`, `lua.attach`, `lua.check`, `lua.detach`, `lua.exec`, `lua.setProperty` |
 | [material](#material) | `material.assign`, `material.create`, `material.get`, `material.set` |
@@ -3942,6 +3943,298 @@ Result:
 
 Errors: `WrongPlayMode` (and `InvalidParams`).
 
+## inputActions
+
+| Command | Summary | Flags | Mode |
+|---|---|---|---|
+| `inputActions.control` | Play mode: enables or disables action maps, starts or cancels an interactive rebind, and returns the live state. | requiresProject | playOnly |
+| `inputActions.get` | Returns the project's input action maps (or one map) and the player's binding overrides. | readOnly, idempotent, requiresProject | any |
+| `inputActions.override` | Rebinds one slot of an action for the player (saved in the user data directory, like a rebind in the game), or removes the override with path null. | requiresProject | any |
+| `inputActions.removeAction` | Removes an action from a map, or the whole map when no action is given, and saves the project. | undoable, requiresProject | editOnly |
+| `inputActions.setAction` | Adds an action to a map (creating the map) or replaces the action with the same name, and saves the project. | undoable, idempotent, requiresProject | editOnly |
+| `inputActions.setMap` | Creates an action map, renames it or sets whether it is enabled when a scene starts, and saves the project. | undoable, idempotent, requiresProject | editOnly |
+| `inputActions.state` | Returns every action's value in the play scene's current frame, the map enable flags and the rebind status. | readOnly, idempotent, requiresProject | playOnly |
+
+### inputActions.control
+
+**Control live input actions.** Play mode: enables or disables action maps, starts or cancels an interactive rebind, and returns the live state.
+
+`rebind` {action, slot, cancel?, devices?} waits for the next control injected with input.* (or pressed in the Game view) and makes it the slot's override; `cancelRebind` stops a waiting one. Map changes last until Play stops.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `enableMaps` | string[] [..64] |  |  |  |
+| `disableMaps` | string[] [..64] |  |  |  |
+| `rebind` | object |  |  |  |
+| `cancelRebind` | boolean |  | `false` |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "maps": {
+      "type": "object"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "rebind": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "maps",
+    "actions",
+    "rebind"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode`, `NotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — Rebind Jump's first slot:
+
+```json
+{"rebind":{"action":"Player/Jump","slot":0}}
+```
+
+### inputActions.get
+
+**Get input actions.** Returns the project's input action maps (or one map) and the player's binding overrides.
+
+Control paths: Keyboard/<Key> (W, Space, LeftShift; Shift, Control, Alt, Super for either side), Mouse/<Left|Right|Middle|Button3..7|Delta|DeltaX|DeltaY|Scroll|ScrollX|ScrollY>, Gamepad/<A|B|X|Y|LeftBumper|...|DpadUp|LeftX|LeftY|RightX|RightY|LeftTrigger|RightTrigger|LeftStick|RightStick>. Sticks and mouse Y read +Y up. Overrides are the player's rebound controls (<user data>/Prefs/<project>.input.yaml), keyed "Map/Action/slot" (slots count every binding part from 0).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `map` | string |  |  | Only this map. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "maps": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "overrides": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "maps",
+    "overrides"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound` (and `InvalidParams`).
+
+### inputActions.override
+
+**Set a player binding override.** Rebinds one slot of an action for the player (saved in the user data directory, like a rebind in the game), or removes the override with path null.
+
+Works in edit and play mode (overrides are shared by every scene). A path equal to the project's removes the override. `slot` counts every binding part from 0 (see inputActions.get).
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `action` | string | yes |  | "Map/Action" or "Action". |
+| `slot` | integer [0..127] | yes |  |  |
+| `path` | string \| null | yes |  | A control path, or null to remove the override. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "bindings": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "overrides": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "bindings",
+    "overrides"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `InvalidValue` (and `InvalidParams`).
+
+Example — Jump on J:
+
+```json
+{"action":"Player/Jump","slot":0,"path":"Keyboard/J"}
+```
+
+### inputActions.removeAction
+
+**Remove an input action or map.** Removes an action from a map, or the whole map when no action is given, and saves the project.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `map` | string | yes |  |  |
+| `action` | string |  |  | The action; omit to remove the map. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "removed": {
+      "type": "string",
+      "description": "\"Map\" or \"Map/Action\"."
+    }
+  },
+  "required": [
+    "removed"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `NotFound`, `IoError` (and `InvalidParams`).
+
+### inputActions.setAction
+
+**Add or change an input action.** Adds an action to a map (creating the map) or replaces the action with the same name, and saves the project.
+
+The action is validated like the project file: names without '/', known control paths, composite parts that are buttons, 2D controls only on Vector2 actions. `index` places a new action (default: last); a replaced action keeps its place.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `map` | string [1..64] | yes |  |  |
+| `action` | object | yes |  | An input action as in the project file. |
+| `index` | integer [0..255] |  |  | Position of a new action in the map. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "map": {
+      "type": "string"
+    },
+    "action": {
+      "type": "object"
+    },
+    "created": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "map",
+    "action",
+    "created"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue`, `IoError` (and `InvalidParams`).
+
+Example — WASD movement:
+
+```json
+{"map":"Player","action":{"Name":"Move","Type":"Vector2","Bindings":[{"Composite":"Vector2","Up":"Keyboard/W","Down":"Keyboard/S","Left":"Keyboard/A","Right":"Keyboard/D"},{"Path":"Gamepad/LeftStick","DeadZone":0.15}]}}
+```
+
+Example — Sprint while Shift is held:
+
+```json
+{"map":"Player","action":{"Name":"Sprint","Type":"Button","Bindings":[{"Path":"Keyboard/W","Modifier":"Keyboard/Shift"}]}}
+```
+
+### inputActions.setMap
+
+**Add or change an action map.** Creates an action map, renames it or sets whether it is enabled when a scene starts, and saves the project.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `map` | string [1..64] | yes |  |  |
+| `enabled` | boolean |  |  | Enabled when a scene starts (scripts enable and disable maps while it plays). |
+| `rename` | string [1..64] |  |  | A new name. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "map": {
+      "type": "object"
+    },
+    "created": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "map",
+    "created"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `InvalidValue`, `IoError` (and `InvalidParams`).
+
+### inputActions.state
+
+**Get live input actions.** Returns every action's value in the play scene's current frame, the map enable flags and the rebind status.
+
+Drive input with input.key, input.gamepad, ... and play.step, then read the actions here.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "maps": {
+      "type": "object"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "rebind": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "maps",
+    "actions",
+    "rebind"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `WrongPlayMode` (and `InvalidParams`).
+
 ## log
 
 | Command | Summary | Flags | Mode |
@@ -6022,7 +6315,7 @@ Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `project.create` | Creates a project folder from a template and opens it. | nonTransactional | editOnly |
-| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
+| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
 | `project.info` | Returns the open project's name, folder, start scene, open scene, asset count and recovery files. | readOnly, idempotent, requiresProject | any |
 | `project.open` | Opens a project (its folder or .mproj file) and its start scene. | nonTransactional | editOnly |
 | `project.recover` | Lists, restores or discards the recovery files a forced quit left in Library/Recovery. | requiresProject, nonTransactional | editOnly |
@@ -6124,13 +6417,13 @@ Example — A new 3D project:
 
 ### project.getSettings
 
-**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Tags) as stored in the .mproj file.
+**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Tags) as stored in the .mproj file.
 
-Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client).
+Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs (dedicated servers) when no script sets `Application.targetFrameRate` (0 = as fast as possible). `Physics.Layers` holds the 32 layer names ("" = unused); `Physics.IgnoredCollisions` lists the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{"Maps": [{"Name", "Enabled", "Actions": [{"Name", "Type": "Button"|"Value"|"Vector2", "Bindings": [{"Path": "Keyboard/Space"} or {"Composite": "Axis", "Negative", "Positive"} or {"Composite": "Vector2", "Up", "Down", "Left", "Right"}, optional "Modifier", "DeadZone", "Scale"]}]}]}`; the inputActions.* commands edit one action at a time.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Tags" |  |  | Only this section. |
+| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Input" \| "Tags" |  |  | Only this section. |
 
 Result:
 

@@ -143,6 +143,8 @@ namespace Melaphyre.Interop
 		public delegate* unmanaged[Cdecl]<int, int> UnregisterPlugin;
 
 		public delegate* unmanaged[Cdecl]<InteropString, InteropString, void*, WriteStringFn, int> InvokeNetworkJson;
+
+		public delegate* unmanaged[Cdecl]<InteropString, InteropString, void*, WriteStringFn, int> InvokeEngineJson;
 	}
 
 	/// <summary>Functions of this assembly the engine calls (ManagedApi in PluginInterop.h).</summary>

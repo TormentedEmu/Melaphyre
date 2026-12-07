@@ -115,10 +115,11 @@ Core ─┬─ Events, Math, Debug (profiling)
       │                        │          ├─ Audio
       │                        │          ├─ Physics ── Animation (root motion moves characters)
       │                        │          └─ Networking (+ Project settings; ENet only in Platform/ENet)
+      │                        ├─ Input (actions over Core's InputState; settings types used by Project)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services, ENet transport)
 Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Renderer (read-only queries), Input
-Plugins (C#)     → Scene, Networking, Scripting bridge, editor command registry (through an interface)
+Plugins (C#)     → Scene, Networking, Input, Scripting bridge, editor command registry (through an interface)
 Editor           → everything; Runtime → everything except Editor
 ```
 
@@ -178,7 +179,8 @@ Hazel's structure, adapted:
   `IsKeyDown/Pressed(ThisFrame)/Released(ThisFrame)`, mouse buttons, position, delta,
   scroll, gamepads (GLFW). Supports **injection** (`Input::InjectKey`, `InjectMouseButton`,
   `InjectMousePosition`) so tests and AI agents can drive games deterministically. Key and
-  mouse codes mirror GLFW values (`KeyCodes.h`, `MouseCodes.h`).
+  mouse codes mirror GLFW values (`KeyCodes.h`, `MouseCodes.h`). Named actions with rebinding are
+  built on it in the Input module (§4.22).
 - `FileSystem`: read/write text and binary, **atomic writes** (temp file + rename), directory
   helpers, `GetExecutableDirectory()`, `GetUserDataDirectory()` (per-OS), `GetResourcesDirectory()`.
 - `Platform/<OS>` services (behind `Melaphyre/Core/Platform.h`): high-resolution time,
@@ -743,8 +745,9 @@ Overrides stored in `ScriptComponent.Scripts[i].Properties` are converted to the
 
 API surface (namespaces PascalCase and called with `.`, functions PascalCase, properties camelCase):
 `Vec2/Vec3/Vec4/Quat/Color` (operators, static helpers and constants), `Mathf`, `Time`, `Input`
-(`GetKey/GetKeyDown/GetKeyUp`, mouse, gamepads, `GetAxis("Horizontal"|"Vertical")`, enums `Key`,
-`MouseButton`, `GamepadButton`, `GamepadAxis`), `Debug` (`Log`, `LogWarning`, `LogError`, `DrawLine`,
+(`GetKey/GetKeyDown/GetKeyUp`, mouse, gamepads, `GetAxis(name)` over the Value input actions, enums
+`Key`, `MouseButton`, `GamepadButton`, `GamepadAxis`), `InputActions` (named actions, map flags,
+binding overrides and interactive rebinding; §4.22), `Debug` (`Log`, `LogWarning`, `LogError`, `DrawLine`,
 `DrawRay`, `DrawWireBox`, `DrawWireSphere` → `ScriptSystem::GetDebugLines()` for the renderer),
 `Scene` (`CreateEntity`, `DestroyEntity`, `Instantiate`, `FindEntityByName`, `FindEntitiesWithTag`,
 `GetEntityByID`, `GetRootEntities`), `Entity` (identity, active, hierarchy, components by name,
@@ -835,6 +838,9 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
 
 - Typed wrappers over `ComponentProxy.Invoke`: `Animator` (states, parameters, crossfades, bones, root
   motion; `Design/Animation.md` §10.1).
+- Engine services without NativeApi entries of their own go through one generic function,
+  `InvokeEngineJson("<Service>.<Function>", argumentsJson)` (interop version 3;
+  `Plugins/PluginEngineFunctions`): `InputActions` (§4.22).
 
 ### 4.13 Project (`Melaphyre/Project`)
 
@@ -852,7 +858,8 @@ MyGame/
 `HeadlessFrameRate`: the frame rate of headless runs, default 60, 0 = as fast as possible, at most
 `MaxFrameRate` = 1000), `Physics` (gravity, fixed timestep, 32 layer names, collision matrix),
 `Scripting` (Lua limits), `Network` (port, bind address, max clients, tick and send rates, interpolation
-delay, timeout, message size and rate limits; §4.19, `NetworkSettings::Validate`), `Tags`, `StartScene`.
+delay, timeout, message size and rate limits; §4.19, `NetworkSettings::Validate`), `Input` (action maps;
+§4.22), `Tags`, `StartScene`.
 
 ### 4.14 Editor (`Melaphyre-Editor`)
 
@@ -967,7 +974,7 @@ the tests share it; the UI only runs in the windowed editor.
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (135 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (147 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
   `material.*`, `prefab.*`, `animation.*` (animator controllers, play-mode Animators, the edit-mode
   preview; Design/Animation.md §11), `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
@@ -975,7 +982,8 @@ the tests share it; the UI only runs in the windowed editor.
   context, check, attach, detach, setProperty, api), `view.*` (screenshot, scene camera, frame, options, Game resolution, pick),
   `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export),
   `ui.*` (create, layout, setAnchors, setRect; §4.18), `network.*` (status, start, connect, disconnect
-  of the play scene's session, launchClient: a headless game process joining it; §4.19) and the
+  of the play scene's session, launchClient: a headless game process joining it; §4.19),
+  `inputActions.*` (get, setAction, removeAction, setMap, override, state, control; §4.22) and the
   windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
   commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
   validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.
@@ -1307,6 +1315,30 @@ surface shaders are compiled by the Renderer module's importer, which `Engine::I
 - Editor and scripting: `MaterialJson` (fields + `Parameters`), the material and shader Inspector,
   `asset.create`/`asset.write`/`asset.info` shader results; Lua `Material` members and the
   `MeshRenderer` methods of `Scripting/MaterialMethods` (reflection, so C# too).
+
+### 4.22 Input actions (`Melaphyre/Input`)
+
+Design: [`Design/InputActions.md`](Design/InputActions.md). Named actions over Core's `InputState`, so
+players can rebind controls and scripts work with keyboards and gamepads alike.
+
+- `InputControl`: a control and its path (`Keyboard/W`, `Keyboard/Shift`, `Mouse/Delta`, `Gamepad/A`,
+  `Gamepad/LeftStick`, `Gamepad/RightTrigger`); reads every connected gamepad, +Y up for sticks and mouse
+  motion, triggers 0 to 1.
+- `InputActionSettings` (the project's `Input` section; defaults: a "Player" map with Move, Look, Jump, Fire,
+  Horizontal, Vertical): maps (`Enabled` at scene start) → actions (`Button`, `Value`, `Vector2`) → bindings
+  (one path, or an `Axis`/`Vector2` composite of buttons; `Modifier`, `DeadZone`, `Scale`). One validating
+  reader over `Value` trees serves the file, `project.setSettings` and the commands; errors name the map,
+  action, binding and field.
+- `InputActionSet`: compiled bindings with the player's overrides, per-frame values (largest magnitude
+  wins, press point 0.5, taps between frames report both events), map flags, interactive rebinding (the
+  next accepted control in a fixed order; cancel control; device filter; the action is suppressed until
+  released). `InputActionSystem` (`ISceneSystem` "Input", order -300) owns one per running scene and updates
+  it in `OnBeginFrame` from `Input::GetActiveState()`.
+- `InputBindingOverrides`: the player's overrides, `Map/Action/slot` → path, shared by every scene, saved
+  after each change to `<user data>/Prefs/<project>.input.yaml` and reloaded when the project changes; test
+  runs of the player and the unit tests use temporary files.
+- Lua `InputActions` (and `Input.GetAxis`), C# `Melaphyre.InputActions` (through `InvokeEngineJson`),
+  Project Settings ▸ Input, `inputActions.*` commands.
 
 ## 5. File formats
 

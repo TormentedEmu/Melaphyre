@@ -169,6 +169,12 @@ play.stop                                       // the edit scene is exactly as 
   `input.mouseMove {x, y}` (Game-view pixels from the top left), `input.scroll`,
   `input.gamepad {button|axis}`, `input.state`, `input.clear`. Events apply at the next frame (+
   `delay`); results say at which play frame (`play.state.frame`).
+- Input actions (the `input` skill): edit them with `inputActions.setAction {map, action}`,
+  `inputActions.removeAction`, `inputActions.setMap`, `inputActions.get` (edit mode; or the whole `Input`
+  section with `project.setSettings`); in play mode read every action's value after a `play.step` with
+  `inputActions.state`, enable maps or run an interactive rebind with `inputActions.control {rebind:
+  {action, slot}}` (then inject the new key and step), and set a player override with
+  `inputActions.override {action, slot, path}`.
 - `Application.Quit()` in a script stops play mode. Simulate mode (`"mode": "simulate"`) runs
   physics without scripts.
 - Script errors do not stop the game: they are logged with file:line and a traceback; read them with

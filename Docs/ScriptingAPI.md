@@ -160,6 +160,47 @@ per scene; names are case-exact on every platform, and a wrong case gets a "did 
 - **Time.** `Time.deltaTime` and `Time.time` follow `Time.timeScale`; `Time.unscaledDeltaTime` and
   `Time.unscaledTime` keep running while it is 0 (pause menus, UI animation).
 
+## Input actions
+
+Read named actions instead of keys, so players can rebind controls and gamepads work without extra code.
+The project's Input settings (Project Settings ▸ Input, `inputActions.*` commands) define action maps;
+a project without them gets a "Player" map with `Move`, `Look` (Vector2), `Jump`, `Fire` (Button) and
+`Horizontal`, `Vertical` (Value, what `Input.GetAxis` reads).
+
+```lua
+function Player:OnUpdate(dt)
+	local move = InputActions.ReadVector2("Move")          -- WASD, arrows or the left stick; +Y is up
+	self.transform:Translate(Vec3(move.x, 0, -move.y) * self.speed * dt)
+	if InputActions.WasPressedThisFrame("Jump") then self:Jump() end
+	if InputActions.IsPressed("Player/Fire") then self:Fire() end   -- "Map/Action" when names repeat
+end
+
+-- A settings menu: show the controls, rebind one, reset all.
+for _, binding in ipairs(InputActions.GetBindings("Jump")) do
+	print(binding.slot, binding.part, binding.displayName, binding.overridden)
+end
+InputActions.StartRebind("Jump", 1, { devices = { "Keyboard", "Mouse" } })   -- Escape cancels
+-- ...each frame: InputActions.rebindStatus is "Waiting", then "Completed" (or "Cancelled")
+InputActions.ResetBindingOverrides()
+```
+
+- **Types.** Button actions are pressed or not (`ReadValue` gives how far: triggers are analog);
+  Value actions are one signed axis; Vector2 actions are sticks and composites. When several bindings
+  act, the one with the largest magnitude wins. `IsPressed` means at least halfway (0.5).
+- **Frames.** Every running scene evaluates its actions at the start of each frame, before scripts:
+  answers are the same for the whole frame, also in `OnFixedUpdate`. A press and release between two
+  frames reports both `WasPressedThisFrame` and `WasReleasedThisFrame`.
+- **Control paths**: `Keyboard/W`, `Keyboard/Shift` (either side), `Mouse/Left`, `Mouse/Delta`,
+  `Mouse/ScrollY`, `Gamepad/A`, `Gamepad/LeftStick`, `Gamepad/LeftX`, `Gamepad/RightTrigger` (0 to 1).
+  Sticks and mouse Y read +Y up (raw `Input.GetGamepadAxis` keeps GLFW's +Y down). Gamepad controls
+  read every connected pad.
+- **Maps.** `InputActions.DisableMap("Player")` while a menu is open; maps start enabled as the project
+  says, per scene (`Scene.Load` starts the next scene with the project's flags).
+- **Rebinding.** Slots count the bindings' parts from 1 (a WASD composite has four slots). Overrides are
+  the player's: saved at once in the user data directory (`<project>.input.yaml` next to the Prefs),
+  shared by every scene and loaded at the next start. The rebound action reads nothing while it waits and
+  until the new control is released, so the press that chose it does not act.
+
 ## Physics queries
 
 ```lua
@@ -646,7 +687,7 @@ Keyboard, mouse and gamepad state of the current frame. Keys and buttons accept 
 | `mousePosition` | property (read-only) | `Vec2` | Cursor position in window pixels from the top-left corner. |
 | `mouseDelta` | property (read-only) | `Vec2` | Cursor movement since the last frame. |
 | `mouseScrollDelta` | property (read-only) | `Vec2` | Scrolling since the last frame (positive Y scrolls up). |
-| `GetAxis` | function | `Input.GetAxis(name: "Horizontal"\|"Vertical"): number` | -1 to 1 from WASD, the arrow keys and the first gamepad's left stick (up and right are positive). |
+| `GetAxis` | function | `Input.GetAxis(name: string): number` | The value of the Value input action called name: "Horizontal" and "Vertical" read -1 to 1 from WASD, the arrow keys and the left stick by default (up and right are positive). See InputActions. |
 | `IsGamepadConnected` | function | `Input.IsGamepadConnected(index: integer): boolean` | True when gamepad index (0 to 15) is connected. |
 | `GetGamepadButton` | function | `Input.GetGamepadButton(index: integer, button: integer\|string): boolean` | True while the gamepad button is held down. |
 | `GetGamepadButtonDown` | function | `Input.GetGamepadButtonDown(index: integer, button: integer\|string): boolean` | True in the frame the gamepad button was pressed. |
@@ -676,6 +717,48 @@ Gamepad buttons in the standard (Xbox-style) layout.
 Gamepad axes: the sticks and the triggers.
 
 `LeftX` = 0, `LeftY` = 1, `RightX` = 2, `RightY` = 3, `LeftTrigger` = 4, `RightTrigger` = 5
+
+### InputBinding (table)
+
+One rebindable control of an input action (a new table per call).
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `slot` | field | `integer` | The slot (1 = the first): the bindings' parts in order; pass it to SetBindingOverride and StartRebind. |
+| `binding` | field | `integer` | The binding the slot belongs to (1 = the first). |
+| `composite` | field | `"None"\|"Axis"\|"Vector2"` | The binding's kind: one control, or a composite of buttons. |
+| `part` | field | `string` | The composite part ("Negative", "Positive", "Up", "Down", "Left", "Right"), or "". |
+| `path` | field | `string` | The control the slot reads: the player's override when there is one ("Keyboard/Space"). |
+| `defaultPath` | field | `string` | The control the project's settings give the slot. |
+| `overridden` | field | `boolean` | True when the player rebound the slot. |
+| `displayName` | field | `string` | A label for menus ("Space", "Mouse Left", "Gamepad A"). |
+| `modifier` | field | `string` | A button that must be held for the binding to act, or "". |
+
+### InputActions (namespace)
+
+Named input actions from the project's Input settings, read by name ("Map/Action", or "Action" for the first map that has it). Values are the same for the whole frame; actions of disabled maps read nothing.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `IsPressed` | function | `InputActions.IsPressed(action: string): boolean` | True while the action is held: a button, or an axis or stick moved at least halfway. |
+| `WasPressedThisFrame` | function | `InputActions.WasPressedThisFrame(action: string): boolean` | True in the frame the action became pressed (also for a tap between two frames). |
+| `WasReleasedThisFrame` | function | `InputActions.WasReleasedThisFrame(action: string): boolean` | True in the frame the action stopped being pressed. |
+| `ReadValue` | function | `InputActions.ReadValue(action: string): number` | Button actions: how far the strongest control is pressed (0 to 1); Value actions: the axis; Vector2 actions: the vector's length. |
+| `ReadVector2` | function | `InputActions.ReadVector2(action: string): Vec2` | Vector2 actions: the vector (+Y up, at most length 1 for composites); other actions: (ReadValue, 0). |
+| `EnableMap` | function | `InputActions.EnableMap(map: string)` | Enables an action map; its actions read input from the next frame. |
+| `DisableMap` | function | `InputActions.DisableMap(map: string)` | Disables an action map: its actions read nothing at once (no release events). |
+| `IsMapEnabled` | function | `InputActions.IsMapEnabled(map: string): boolean` | True when the action map is enabled (maps start as the project's settings say). |
+| `GetMaps` | function | `InputActions.GetMaps(): string[]` | The names of the action maps, in the settings' order. |
+| `GetActions` | function | `InputActions.GetActions(map?: string): string[]` | The actions as "Map/Action" names, of one map or of every map. |
+| `GetActionType` | function | `InputActions.GetActionType(action: string): "Button"\|"Value"\|"Vector2"` | What the action reports. |
+| `GetBindings` | function | `InputActions.GetBindings(action: string): InputBinding[]` | The action's rebindable slots with their current and default controls. |
+| `SetBindingOverride` | function | `InputActions.SetBindingOverride(action: string, slot: integer, path: string)` | Rebinds a slot to a control path ("Keyboard/J", "Gamepad/X"), saved for the player; the project's own path removes the override. |
+| `RemoveBindingOverride` | function | `InputActions.RemoveBindingOverride(action: string, slot: integer)` | Gives a slot its project control back. |
+| `ResetBindingOverrides` | function | `InputActions.ResetBindingOverrides(action?: string)` | Removes the player's overrides of one action, or of every action. |
+| `StartRebind` | function | `InputActions.StartRebind(action: string, slot: integer, options?: { cancel?: string\|false, devices?: string[] })` | Waits for the next button (or axis or stick, as the slot takes) the player presses and makes it the slot's override. options.cancel: the control that cancels (default "Keyboard/Escape"; false = none); options.devices: accepted devices ("Keyboard", "Mouse", "Gamepad"). Poll rebindStatus. |
+| `CancelRebind` | function | `InputActions.CancelRebind()` | Cancels a waiting rebind (rebindStatus becomes "Cancelled"). |
+| `rebindStatus` | property (read-only) | `"None"\|"Waiting"\|"Completed"\|"Cancelled"` | The state of the last StartRebind of this scene. |
+| `rebindPath` | property (read-only) | `string\|nil` | The control the last rebind chose (when rebindStatus is "Completed"). |
 
 ### Debug (namespace)
 

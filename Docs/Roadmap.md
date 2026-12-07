@@ -16,6 +16,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
 | 9. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
 | 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
+| 11. Gameplay | Input actions (maps, composites, dead zones, modifiers, rebinding saved for the player) · physics joints · audio buses and mixing · navigation (Recast/Detour) · GameplayDemo sample | 🔄 on `feature/gameplay` |
 
 ## Log
 
@@ -288,6 +289,18 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `asset.*` support, Lua `Material` members and `MeshRenderer` reflection methods (C#), export of the
   compiled shaders (games never compile), FeatureTest coverage and the `Projects/ShaderShowcase` sample.
 
+- 2026-12-07 — Input actions (`feature/gameplay`, `Docs/Design/InputActions.md`): the project's `Input` section
+  holds action maps of Button, Value and Vector2 actions bound to keys (and either Shift/Control/Alt/Super),
+  mouse buttons and motion, gamepad buttons, axes, triggers and sticks, with Axis and Vector2 composites,
+  dead zones, scales and modifier buttons, validated with errors naming map, action, binding and field. Each
+  running scene evaluates them at the start of every frame (largest magnitude wins, taps between frames
+  report both events, maps enabled per scene). Players rebind slots interactively (the next accepted control,
+  a cancel control, device filters) or by path; overrides are saved for the player in the user data
+  directory and loaded at start. `Input.GetAxis` reads the Value actions ("Horizontal"/"Vertical" are
+  defaults). Lua `InputActions`, C# `Melaphyre.InputActions` through a new generic interop entry
+  (`InvokeEngineJson`, interop version 3), Project Settings ▸ Input, seven `inputActions.*` commands, and
+  FeatureTest coverage.
+
 ## Known gaps
 
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
@@ -301,6 +314,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   per-parameter reset button (`material.set` with null resets).
 
 (Every `TODO` in code must reference an entry here.)
+
+- Input actions (`Docs/Design/InputActions.md` §1): gamepad controls read every connected pad (no per-player
+  device assignment for local multiplayer); no interactions (hold, double tap), processors beyond dead zone
+  and scale, control schemes, touch or pen; scripts poll (no action callbacks); map enable flags belong to
+  each scene (`Scene.Load` starts with the project's); interactive rebinding never takes mouse motion and
+  takes whole sticks for Vector2 slots (no stick directions as buttons); the editor's Input page edits
+  paths as text with a control menu (no "press a key" field in the editor).
 
 - Terrain, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see Architecture §1).
 - Networking (`Docs/Design/Networking.md` §12): no encryption or authentication (play on trusted

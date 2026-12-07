@@ -10,7 +10,7 @@ namespace Melaphyre.Interop
 	/// </summary>
 	internal static unsafe class Host
 	{
-		public const uint InteropVersion = 2;
+		public const uint InteropVersion = 3;
 
 		private const int InitializeOk = 0;
 		private const int InitializeFailed = -1;

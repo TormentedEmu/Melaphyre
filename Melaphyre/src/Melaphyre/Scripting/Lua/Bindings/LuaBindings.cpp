@@ -16,6 +16,7 @@ namespace Melaphyre {
 		RegisterGlobalBindings(binder);
 		RegisterTimeBindings(binder);
 		RegisterInputBindings(binder);
+		RegisterInputActionBindings(binder);
 		RegisterDebugBindings(binder);
 		RegisterEntityBindings(binder);
 		RegisterTransformBindings(binder);

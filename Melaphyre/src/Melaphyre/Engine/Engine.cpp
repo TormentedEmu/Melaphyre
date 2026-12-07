@@ -13,6 +13,8 @@
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Input/InputActionSystem.h"
+#include "Melaphyre/Input/InputBindingOverrides.h"
 #include "Melaphyre/Particles/ParticleSceneSystem.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Physics/ColliderWireframes.h"
@@ -226,6 +228,7 @@ namespace Melaphyre {
 				MP_CORE_ERROR("Physics is unavailable: scenes run without physics");
 		}
 
+		InputActionSystem::Register();
 		UISystem::Register();
 		UISystem::SetScreenSizeProvider(GetGameScreenSize);
 		UISystem::SetPointerLockedProvider(IsGamePointerLocked);
@@ -278,6 +281,7 @@ namespace Melaphyre {
 		UISystem::SetScreenSizeProvider(nullptr);
 		UISystem::SetPointerLockedProvider(nullptr);
 		UISystem::Unregister();
+		InputActionSystem::Unregister();
 		AnimationSystem::Unregister();
 
 		PhysicsSystem::UnregisterSceneSystem();
@@ -308,6 +312,9 @@ namespace Melaphyre {
 	Result<void> Engine::OpenProjectAssets()
 	{
 		MP_PROFILE_FUNCTION();
+
+		// The player's rebound controls belong to the project (its name picks the file).
+		InputBindingOverrides::Reload();
 
 		const Ref<Project>& project = Project::GetActive();
 		if (!project)

@@ -141,19 +141,20 @@ namespace Melaphyre {
 			return {};
 		}
 
-		// A Prefs file of its own for each test run, so runs never see each other's values.
-		std::optional<std::filesystem::path> MakeTestPrefsFile(const Project& project)
+		// A file of its own for each test run (Prefs, input binding overrides), so runs never see each other's
+		// values or the player's: "<temp>/Melaphyre-<project>-<process>.<extension>".
+		std::optional<std::filesystem::path> MakeTestFile(const Project& project, std::string_view extension)
 		{
 			std::error_code error;
 			const std::filesystem::path directory = std::filesystem::temp_directory_path(error);
 			if (error)
 			{
-				MP_WARN("Test run: no temporary directory ({}); Prefs use the project's file", error.message());
+				MP_WARN("Test run: no temporary directory ({}); the project's {} file is used", error.message(), extension);
 				return std::nullopt;
 			}
 			std::string name = project.GetSettings().Name;
 			std::replace_if(name.begin(), name.end(), IsNotAlphanumeric, '_');
-			return directory / FileSystem::FromUTF8(fmt::format("Melaphyre-{}-{}.prefs.yaml", name, Process::GetCurrentProcessID()));
+			return directory / FileSystem::FromUTF8(fmt::format("Melaphyre-{}-{}.{}", name, Process::GetCurrentProcessID(), extension));
 		}
 
 	}
@@ -293,7 +294,8 @@ namespace Melaphyre {
 				// One fixed step per frame: test runs repeat exactly, however fast the machine is.
 				specification.FixedFrameTime = settings.Physics.FixedTimestep;
 				runtime.RandomSeed = TestRandomSeed;
-				runtime.PrefsFile = MakeTestPrefsFile(*project);
+				runtime.PrefsFile = MakeTestFile(*project, "prefs.yaml");
+				runtime.InputOverridesFile = MakeTestFile(*project, "input.yaml");
 			}
 			MP_INFO("Game '{}' ({})", settings.Name, project->GetProjectFile());
 			Project::SetActive(project);

@@ -540,8 +540,8 @@ function Input.GetMouseButtonDown(button) end
 ---@return boolean
 function Input.GetMouseButtonUp(button) end
 
-----1 to 1 from WASD, the arrow keys and the first gamepad's left stick (up and right are positive).
----@param name "Horizontal"|"Vertical"
+---The value of the Value input action called name: "Horizontal" and "Vertical" read -1 to 1 from WASD, the arrow keys and the left stick by default (up and right are positive). See InputActions.
+---@param name string
 ---@return number
 function Input.GetAxis(name) end
 
@@ -742,6 +742,106 @@ GamepadAxis = {
 	LeftTrigger = 4,
 	RightTrigger = 5,
 }
+
+---One rebindable control of an input action (a new table per call).
+---@class InputBinding
+---@field slot integer The slot (1 = the first): the bindings' parts in order; pass it to SetBindingOverride and StartRebind.
+---@field binding integer The binding the slot belongs to (1 = the first).
+---@field composite "None"|"Axis"|"Vector2" The binding's kind: one control, or a composite of buttons.
+---@field part string The composite part ("Negative", "Positive", "Up", "Down", "Left", "Right"), or "".
+---@field path string The control the slot reads: the player's override when there is one ("Keyboard/Space").
+---@field defaultPath string The control the project's settings give the slot.
+---@field overridden boolean True when the player rebound the slot.
+---@field displayName string A label for menus ("Space", "Mouse Left", "Gamepad A").
+---@field modifier string A button that must be held for the binding to act, or "".
+local InputBinding = {}
+
+---Named input actions from the project's Input settings, read by name ("Map/Action", or "Action" for the first map that has it). Values are the same for the whole frame; actions of disabled maps read nothing.
+---@class InputActionsNamespace
+---@field rebindStatus "None"|"Waiting"|"Completed"|"Cancelled" The state of the last StartRebind of this scene. (read-only)
+---@field rebindPath string|nil The control the last rebind chose (when rebindStatus is "Completed"). (read-only)
+InputActions = {}
+
+---True while the action is held: a button, or an axis or stick moved at least halfway.
+---@param action string
+---@return boolean
+function InputActions.IsPressed(action) end
+
+---True in the frame the action became pressed (also for a tap between two frames).
+---@param action string
+---@return boolean
+function InputActions.WasPressedThisFrame(action) end
+
+---True in the frame the action stopped being pressed.
+---@param action string
+---@return boolean
+function InputActions.WasReleasedThisFrame(action) end
+
+---Button actions: how far the strongest control is pressed (0 to 1); Value actions: the axis; Vector2 actions: the vector's length.
+---@param action string
+---@return number
+function InputActions.ReadValue(action) end
+
+---Vector2 actions: the vector (+Y up, at most length 1 for composites); other actions: (ReadValue, 0).
+---@param action string
+---@return Vec2
+function InputActions.ReadVector2(action) end
+
+---Enables an action map; its actions read input from the next frame.
+---@param map string
+function InputActions.EnableMap(map) end
+
+---Disables an action map: its actions read nothing at once (no release events).
+---@param map string
+function InputActions.DisableMap(map) end
+
+---True when the action map is enabled (maps start as the project's settings say).
+---@param map string
+---@return boolean
+function InputActions.IsMapEnabled(map) end
+
+---The names of the action maps, in the settings' order.
+---@return string[]
+function InputActions.GetMaps() end
+
+---The actions as "Map/Action" names, of one map or of every map.
+---@param map? string
+---@return string[]
+function InputActions.GetActions(map) end
+
+---What the action reports.
+---@param action string
+---@return "Button"|"Value"|"Vector2"
+function InputActions.GetActionType(action) end
+
+---The action's rebindable slots with their current and default controls.
+---@param action string
+---@return InputBinding[]
+function InputActions.GetBindings(action) end
+
+---Rebinds a slot to a control path ("Keyboard/J", "Gamepad/X"), saved for the player; the project's own path removes the override.
+---@param action string
+---@param slot integer
+---@param path string
+function InputActions.SetBindingOverride(action, slot, path) end
+
+---Gives a slot its project control back.
+---@param action string
+---@param slot integer
+function InputActions.RemoveBindingOverride(action, slot) end
+
+---Removes the player's overrides of one action, or of every action.
+---@param action? string
+function InputActions.ResetBindingOverrides(action) end
+
+---Waits for the next button (or axis or stick, as the slot takes) the player presses and makes it the slot's override. options.cancel: the control that cancels (default "Keyboard/Escape"; false = none); options.devices: accepted devices ("Keyboard", "Mouse", "Gamepad"). Poll rebindStatus.
+---@param action string
+---@param slot integer
+---@param options? { cancel?: string|false, devices?: string[] }
+function InputActions.StartRebind(action, slot, options) end
+
+---Cancels a waiting rebind (rebindStatus becomes "Cancelled").
+function InputActions.CancelRebind() end
 
 ---Logging with the caller's file and line, and debug lines drawn over the scene.
 ---@class DebugNamespace

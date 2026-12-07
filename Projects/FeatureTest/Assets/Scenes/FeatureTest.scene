@@ -292,6 +292,7 @@ Entities:
               - Scripts.FeatureTest.Suites.SceneObjects
               - Scripts.FeatureTest.Suites.Math
               - Scripts.FeatureTest.Suites.Core
+              - Scripts.FeatureTest.Suites.InputActions
               - Scripts.FeatureTest.Suites.Entities
               - Scripts.FeatureTest.Suites.Behaviours
               - Scripts.FeatureTest.Suites.Physics

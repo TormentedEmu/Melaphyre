@@ -36,8 +36,9 @@ namespace Melaphyre {
 		static void SetColliderLineProvider(SceneLineProvider provider);
 		static const SceneLineProvider& GetColliderLineProvider();
 
-		// Quality settings of every SceneRenderer; they do not need graphics, so scripts of headless runs can
-		// set them.
+		// Quality settings of every SceneRenderer (instancing, LOD bias, the most detailed LOD level); they do
+		// not need graphics, so scripts of headless runs can set them. Values out of range are clamped; a NaN
+		// bias keeps the old one.
 		static const RenderSettings& GetRenderSettings();
 		static void SetRenderSettings(const RenderSettings& settings);
 		// The statistics of the last frame rendered for the player (SceneRendererSpecification::GameView:

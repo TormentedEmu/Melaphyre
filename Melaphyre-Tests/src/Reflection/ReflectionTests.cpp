@@ -241,7 +241,7 @@ TEST_SUITE("Reflection")
 	TEST_CASE("ComponentRegistry: every component is registered once with consistent metadata")
 	{
 		const char* expected[] = { "ID", "EntityInfo", "Relationship", "Transform", "WorldTransform", "PrefabInstance", "Camera", "Light",
-			"MeshRenderer", "SkinnedMeshRenderer", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider",
+			"MeshRenderer", "SkinnedMeshRenderer", "LODGroup", "SkyLight", "PostProcess", "SpriteRenderer", "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider",
 			"MeshCollider", "CharacterController", "AudioSource", "AudioListener", "Animator", "ParticleSystem", "Script", "Canvas", "RectTransform", "Image", "RectMask", "Button",
 			"Toggle", "Slider", "ScrollRect", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup", "LayoutElement", "TextRenderer", "NetworkIdentity", "NetworkTransform" };
 		for (const char* name : expected)
@@ -265,6 +265,12 @@ TEST_SUITE("Reflection")
 
 	TEST_CASE("ComponentRegistry: defaults match the documented values")
 	{
+		const LODGroupComponent lod;
+		CHECK(lod.Levels.empty());
+		CHECK(lod.Size == 1.0f);
+		CHECK(lod.ForceLOD == -1);
+		CHECK(lod.LocalReferencePoint == glm::vec3(0.0f));
+		CHECK(LODLevel().ScreenRelativeHeight == 0.5f);
 		const LightComponent light;
 		CHECK(light.Type == LightType::Directional);
 		CHECK(light.OuterConeAngle == 35.0f);

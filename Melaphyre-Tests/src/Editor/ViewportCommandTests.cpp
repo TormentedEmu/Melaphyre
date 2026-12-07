@@ -258,6 +258,17 @@ TEST_SUITE("GPU")
 		const Json scene = fixture.Call("view.getStats", Json{ { "view", "scene" } });
 		CHECK(scene["view"] == "scene");
 		CHECK(scene["visible"].get<int>() > 0);
+		CHECK(scene["lodGroups"] == 0);
+
+		// A LOD group about 10 m from the main camera shows its last level (thresholds 0.5 and 0.01).
+		fixture.CreateEntity(Json{ { "name", "Tree" }, { "position", Json::array({ 0, 0.5, 0 }) } });
+		fixture.CreateEntity(Json{ { "name", "Tree_LOD0" }, { "preset", "Sphere" }, { "parent", "Tree" } });
+		fixture.CreateEntity(Json{ { "name", "Tree_LOD1" }, { "preset", "Cube" }, { "parent", "Tree" } });
+		fixture.Call("lod.setup", Json{ { "entity", "Tree" } });
+		const Json lod = fixture.Call("view.getStats");
+		CHECK(lod["lodGroups"] == 1);
+		CHECK(lod["lodHidden"] == 1);
+		CHECK(lod["renderables"].get<int>() == separate["renderables"].get<int>() + 1);
 		fixture.Fail("view.getStats", Json{ { "view", "side" } }, ErrorCode::InvalidParams);
 	}
 

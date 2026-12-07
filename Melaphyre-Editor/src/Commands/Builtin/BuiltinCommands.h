@@ -31,6 +31,7 @@ namespace Melaphyre {
 		void RegisterMaterialCommands(CommandRegistry& registry);
 		void RegisterAnimationCommands(CommandRegistry& registry);
 		void RegisterParticleCommands(CommandRegistry& registry);
+		void RegisterLODCommands(CommandRegistry& registry);
 		void RegisterPrefabCommands(CommandRegistry& registry);
 		void RegisterPlayCommands(CommandRegistry& registry);
 		void RegisterInputCommands(CommandRegistry& registry);

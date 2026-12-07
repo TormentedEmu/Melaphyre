@@ -55,6 +55,7 @@ namespace Melaphyre {
 		RegisterMaterialCommands(registry);
 		RegisterAnimationCommands(registry);
 		RegisterParticleCommands(registry);
+		RegisterLODCommands(registry);
 		RegisterPrefabCommands(registry);
 		RegisterPlayCommands(registry);
 		RegisterInputCommands(registry);

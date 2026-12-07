@@ -79,9 +79,14 @@ namespace Melaphyre {
 		static const EngineSpecification& GetSpecification();
 
 		// Creates the asset manager for Project::GetActive() (or the project-less one when no project
-		// is active) and applies the project's scripting limits (ScriptEngine::ApplyProjectSettings).
+		// is active) and applies the project's scripting limits (ScriptEngine::ApplyProjectSettings) and
+		// rendering settings (ApplyProjectRenderSettings).
 		// Initialize() calls it; the editor calls it again after opening a project.
 		static Result<void> OpenProjectAssets();
+		// Makes the active project's Rendering settings the renderer's quality settings (instancing, LOD bias,
+		// the most detailed LOD level); without a project the defaults. OpenProjectAssets calls it, and the
+		// editor when the settings change and when Play stops (scripts may have changed them).
+		static void ApplyProjectRenderSettings();
 	};
 
 	// Initializes the engine when attached and shuts it down when detached. Push it first (the

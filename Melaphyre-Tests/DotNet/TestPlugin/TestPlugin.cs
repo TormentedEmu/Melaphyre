@@ -278,6 +278,18 @@ namespace TestPlugin
 			}
 			root.RemoveComponent("ParticleSystem");
 
+			// The typed LODGroup wrapper: fields, and methods that work in edit mode too.
+			var lod = new LODGroup(root.AddComponent("LODGroup"));
+			lod.Size = 3.0f;
+			lod.ForceLOD = 1;
+			report["lodSize"] = lod.Size;
+			report["lodForce"] = lod.ForceLOD;
+			report["lodLevels"] = lod.LevelCount;
+			report["lodCurrent"] = lod.CurrentLOD;
+			report["lodBounds"] = lod.RecalculateBounds();
+			report["lodOfChild"] = LODGroup.Of(child) is null;
+			root.RemoveComponent("LODGroup");
+
 			report["spaceDown"] = Input.GetKey(Key.Space);
 			report["fixedDeltaTime"] = Time.FixedDeltaTime;
 			try

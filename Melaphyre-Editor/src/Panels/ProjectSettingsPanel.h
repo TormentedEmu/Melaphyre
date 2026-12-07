@@ -11,7 +11,8 @@
 namespace Melaphyre {
 
 	// Project Settings (Docs/Design/Editor.md §13.8): Player, Physics (gravity, fixed step, the layer
-	// collision matrix), Tags and Layers, and Scenes (start scene). Every change is a project.setSettings
+	// collision matrix), Scripting, Network, Rendering (instancing, LOD bias), Tags and Layers, and Scenes
+	// (start scene). Every change is a project.setSettings
 	// merge patch (undoable, written to the .mproj at once). Drag fields edit a local copy and send one
 	// patch when released: one undo entry and one file write per gesture.
 	class ProjectSettingsPanel final : public EditorPanel
@@ -28,6 +29,7 @@ namespace Melaphyre {
 		void DrawPhysics(const Json& settings);
 		void DrawScripting(const Json& settings);
 		void DrawNetwork(const Json& settings);
+		void DrawRendering(const Json& settings);
 		void DrawTagsAndLayers(const Json& settings);
 		void DrawScenes(const Json& settings);
 		void Patch(Json patch);

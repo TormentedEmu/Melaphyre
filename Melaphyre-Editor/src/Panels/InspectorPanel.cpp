@@ -22,6 +22,8 @@
 #include "Melaphyre/Particles/ParticleSceneSystem.h"
 #include "Melaphyre/Particles/ParticleSimulation.h"
 #include "Melaphyre/Project/Project.h"
+#include "Melaphyre/Renderer/LODSelection.h"
+#include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -37,6 +39,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <charconv>
+#include <cmath>
 #include <initializer_list>
 #include <system_error>
 
@@ -54,6 +57,15 @@ namespace Melaphyre {
 		}
 
 		// The key of a test rectangle: FNV-1a over "a/b/c" without building the string.
+		// The LOD bar's colours: the LOD Levels shading's (ForwardPBR.hlsl LODColor), dimmed for the text.
+		ImU32 LODBarColor(uint32_t level)
+		{
+			constexpr ImVec4 colors[8] = { { 0.2f, 0.9f, 0.2f, 1.0f }, { 0.95f, 0.85f, 0.15f, 1.0f }, { 0.95f, 0.45f, 0.1f, 1.0f }, { 0.9f, 0.15f, 0.15f, 1.0f },
+				{ 0.75f, 0.2f, 0.85f, 1.0f }, { 0.2f, 0.45f, 0.95f, 1.0f }, { 0.2f, 0.85f, 0.85f, 1.0f }, { 0.95f, 0.95f, 0.95f, 1.0f } };
+			const ImVec4& color = colors[level & 7u];
+			return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x * 0.55f, color.y * 0.55f, color.z * 0.55f, 1.0f));
+		}
+
 		uint64_t PathKey(std::initializer_list<std::string_view> parts)
 		{
 			uint64_t key = Hash::FNV1a64OffsetBasis;
@@ -568,6 +580,8 @@ namespace Melaphyre {
 			m_Animator.DrawAnimator(entities.front());
 		if (info.Name == "ParticleSystem" && entities.size() == 1)
 			DrawParticleControls(entities.front());
+		if (info.Name == "LODGroup" && entities.size() == 1)
+			DrawLODGroupControls(entities.front());
 		ImGui::PopID();
 		ImGui::Spacing();
 	}
@@ -606,6 +620,62 @@ namespace Melaphyre {
 		ImGui::TextUnformatted(group.c_str());
 		ImGui::PopID();
 		return open;
+	}
+
+	void InspectorPanel::DrawLODGroupControls(const Entity& entity)
+	{
+		// Unity's LOD bar: the screen-relative heights from 100 % (left) to 0 % (right), one segment per level and
+		// the culled rest, with the height and level the main camera shows marked on it.
+		const LODGroupComponent& group = entity.GetComponent<LODGroupComponent>();
+		Scene& scene = GetUI().GetEditor().GetActiveScene();
+		ImGui::Spacing();
+		ImGui::PushID("LODGroupControls");
+		const float width = std::max(ImGui::GetContentRegionAvail().x, 1.0f);
+		const float height = ImGui::GetFrameHeight() * 1.6f;
+		const ImVec2 origin = ImGui::GetCursorScreenPos();
+		ImGui::Dummy(ImVec2(width, height));
+		RecordItemRect(PathKey({ "LODGroup", "Bar" }));
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const auto xOf = [&](float relativeHeight) { return origin.x + width * (1.0f - std::min(std::max(relativeHeight, 0.0f), 1.0f)); };
+		float start = 1.0f;
+		const size_t count = std::min<size_t>(group.Levels.size(), LODGroupComponent::MaxLevels);
+		for (size_t level = 0; level <= count; level++)
+		{
+			const bool culled = level == count;
+			const float end = culled ? 0.0f : std::min(group.Levels[level].ScreenRelativeHeight, start);
+			const ImVec2 min(xOf(start), origin.y);
+			const ImVec2 max(std::max(xOf(end), min.x + 1.0f), origin.y + height);
+			drawList->AddRectFilled(min, max, culled ? ImGui::GetColorU32(ImGuiCol_FrameBg) : LODBarColor(static_cast<uint32_t>(level)));
+			drawList->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_Border));
+			const std::string label = culled ? std::string("Culled") : fmt::format("LOD {}\n{:.0f}%", level, end * 100.0f);
+			drawList->PushClipRect(min, max, true);
+			drawList->AddText(ImVec2(min.x + 4.0f, min.y + 2.0f), ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+			drawList->PopClipRect();
+			start = end;
+		}
+		// The main camera's view of the group.
+		const Entity camera = scene.GetPrimaryCameraEntity();
+		if (camera)
+		{
+			const RenderCamera view = RenderCamera::FromComponent(camera.GetComponent<CameraComponent>(), scene.GetWorldTransform(camera), 1.0f);
+			const glm::mat4 world = scene.GetWorldTransform(entity);
+			const RenderSettings& settings = Renderer::GetRenderSettings();
+			const float relative = LODSelection::ScreenRelativeHeight(group, world, view) * settings.LODBias;
+			const uint32_t level = LODSelection::SelectLevel(group, world, view, settings);
+			const float x = xOf(std::isfinite(relative) ? relative : 1.0f);
+			drawList->AddLine(ImVec2(x, origin.y - 2.0f), ImVec2(x, origin.y + height + 2.0f), ImGui::GetColorU32(Theme::Accent), 2.0f);
+			ImGui::TextDisabled("Main camera: %s at %.1f%% of the view height", level == LODSelection::Culled ? "culled" : fmt::format("LOD {}", level).c_str(), static_cast<double>(std::isfinite(relative) ? relative * 100.0f : 100.0f));
+		}
+		else
+		{
+			ImGui::TextDisabled("No main camera");
+		}
+		const Json target = Json{ { "entities", Json::array({ std::to_string(static_cast<uint64_t>(entity.GetUUID())) }) } };
+		if (ImGui::Button("Recalculate Bounds"))
+			GetUI().Enqueue("lod.recalculateBounds", target);
+		RecordItemRect(PathKey({ "LODGroup", "RecalculateBounds" }));
+		ImGui::SetItemTooltip("Sets Size and the reference point from the bounds of every level's meshes");
+		ImGui::PopID();
 	}
 
 	void InspectorPanel::DrawParticleControls(const Entity& entity)

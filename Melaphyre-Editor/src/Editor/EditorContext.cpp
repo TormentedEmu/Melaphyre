@@ -278,6 +278,8 @@ namespace Melaphyre {
 			// Lua states created from now on (the next Play, edit-mode script previews) use the limits;
 			// running ones keep theirs.
 			ScriptEngine::ApplyProjectSettings(m_Project->GetSettings().Scripting);
+			// The views' quality settings at once (project.setSettings is refused during Play).
+			Engine::ApplyProjectRenderSettings();
 		}
 		m_StateVersion++;
 	}
@@ -662,8 +664,10 @@ namespace Melaphyre {
 	void EditorContext::RemovePlayHost()
 	{
 		// Requests made during play (cursor lock, frame-rate cap) end with it; the handler still
-		// sees the reset, so the window gets its cursor back.
+		// sees the reset, so the window gets its cursor back. Quality settings scripts changed
+		// (Graphics.*) go back to the project's.
 		ScriptEngine::ResetHostRequests();
+		Engine::ApplyProjectRenderSettings();
 		ScriptEngine::SetCursorHandler(nullptr);
 		ScriptEngine::SetSceneLoadHandler(nullptr);
 		ScriptEngine::SetScreenSize(std::nullopt);

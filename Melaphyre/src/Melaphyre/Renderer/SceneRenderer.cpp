@@ -747,6 +747,8 @@ namespace Melaphyre {
 		sceneSettings.PointShadowResolution = m_Context->GetSpecification().PointShadowResolution;
 		sceneSettings.Shadows = m_Specification.Settings.Shadows;
 		sceneSettings.CollectEditorItems = options.Icons || options.CameraFrustums || options.LightGizmos;
+		sceneSettings.LODBias = Renderer::GetRenderSettings().LODBias;
+		sceneSettings.MaximumLODLevel = Renderer::GetRenderSettings().MaximumLODLevel;
 		if (m_Skinning)
 			m_Skinning->BeginFrame();
 		m_RenderScene.Extract(scene, camera, resources, sceneSettings, m_Skinning.get());

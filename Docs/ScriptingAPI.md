@@ -917,6 +917,19 @@ Draws a 2D sprite in the entity's XY plane, sorted by layer and order.
 | `sortingLayer` | property | `integer` | Lower layers draw first. Range [-32768, 32767]. |
 | `orderInLayer` | property | `integer` | Within a layer, lower orders draw first. Range [-32768, 32767]. |
 
+### LODGroup (component)
+
+Shows one level of detail of an object at a time, chosen by its size on screen.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `levels` | property | `{ ScreenRelativeHeight: number, Renderers: (Entity\|nil)[] }[]` | The most detailed level first: each shows its renderers while the object's height on screen is at least its ScreenRelativeHeight. |
+| `localReferencePoint` | property | `Vec3` | The object's centre in the entity's space (RecalculateBounds sets it). |
+| `size` | property | `number` | The object's largest extent in the entity's space (RecalculateBounds sets it). Range [0.0001, 1000000]. |
+| `forceLOD` | property | `integer` | -1: chosen by size on screen; else always this level (past the last: none). Range [-1, 8]. |
+| `GetCurrentLOD` | method | `LODGroup:GetCurrentLOD(): integer` | The level the main camera shows now (-1: none, the group is culled, or there is no main camera). |
+| `RecalculateBounds` | method | `LODGroup:RecalculateBounds(): boolean` | Sets Size and LocalReferencePoint from the bounds of every level's meshes; false when no renderer has a mesh. |
+
 ### Rigidbody (component)
 
 Simulates the entity as a dynamic or kinematic body.
@@ -1496,11 +1509,13 @@ The view the game draws into (the window, or the editor's Game view) and the mou
 
 ### Graphics (namespace)
 
-Rendering quality settings of every view (like Unity's QualitySettings) and the statistics of the game's last frame. The settings are not reset when the scene changes.
+Rendering quality settings of every view (like Unity's QualitySettings) and the statistics of the game's last frame. The settings start from the project's Rendering settings and are not reset when the scene changes.
 
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `instancing` | property | `boolean` | Draws objects that share a mesh, a material and pipeline state together (instanced draws; the default). Off draws every object separately: the same image, for comparing frame times. |
+| `lodBias` | property | `number` | Multiplies every LOD group's size on screen before its level is chosen: above 1 keeps detailed levels longer, below 1 switches to coarser ones sooner (0.01 to 100, default 1). |
+| `maximumLODLevel` | property | `integer` | The most detailed LOD level drawn: 0 draws every level, 1 never draws LOD 0, and so on (0 to 7; a group with fewer levels uses its last). |
 | `stats` | property (read-only) | `GraphicsStats` | The statistics of the last frame drawn for the game (the window, or the editor's Game view), as a new table; zeros before the first frame and without graphics. |
 
 ### GraphicsStats (table)
@@ -1514,8 +1529,10 @@ What one frame drew (Graphics.stats).
 | `batches` | field | `integer` | Mesh draw calls of every pass (each draws one or more instances). |
 | `instances` | field | `integer` | Mesh instances those draws drew: the mesh draw calls the frame would take without instancing. |
 | `triangles` | field | `integer` | Triangles of every mesh instance in every pass. |
-| `renderables` | field | `integer` | Submeshes of the active mesh renderers. |
+| `renderables` | field | `integer` | Submeshes of the active mesh renderers that LOD groups did not hide. |
 | `visible` | field | `integer` | Of those, the ones inside the camera's view. |
+| `lodGroups` | field | `integer` | Active LOD groups. |
+| `lodHidden` | field | `integer` | Renderers the LOD groups hid (other levels, culled groups). |
 | `instancing` | field | `boolean` | Whether the frame was drawn with instancing. |
 
 ### UI (namespace)

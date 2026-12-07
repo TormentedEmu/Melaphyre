@@ -729,7 +729,9 @@ changes.
   sources pass `encoding="utf-8"` (and `newline=""` to keep line ends).
 - **`registry.get`/`try_get` find the component's storage in a hash map on every call**: a walk over tens of
   thousands of entities spent most of its time there. Hot loops fetch `registry.storage<T>()` once and use
-  `contains`/`get` on it (`RenderScene::Extract`, `Scene::UpdateWorldTransforms`).
+  `contains`/`get` on it (`RenderScene::Extract`, `Scene::UpdateWorldTransforms`). Iterating a component
+  storage itself yields the **components**, not entities: iterate
+  `static_cast<const entt::sparse_set&>(*storage)` for the entities.
 - **World matrices are cached by their inputs**: `UpdateWorldTransforms` keeps an entity's matrix while its
   local transform, parent and parent matrix are unchanged, so code that writes
   `WorldTransformComponent::Matrix` itself (the animation preview) must call `Invalidate()`, or the written

@@ -22,7 +22,8 @@ Build and test as in the `build-and-test` skill.
 | `Renderer/SceneRenderer.h` (+ `SceneRendererPasses/Post/Overlays.cpp`) | one per viewport: extraction, passes, picking, screenshots |
 | `Renderer/RenderScene.h`, `CascadedShadows.h`, `TextLayout.h`, `RenderCamera.h` | CPU parts (unit-tested without a GPU) |
 | `Renderer/InstanceBatching.h`, `RadixSort.h` | instanced draws: per-item `InstanceData`, the batches of every pass, the stable radix sort (`Docs/Design/Instancing.md`) |
-| `Renderer/RenderSettings.h` | process-wide quality settings (`Renderer::Get/SetRenderSettings`: instancing) and `Renderer::GetGameStats()` |
+| `Renderer/RenderSettings.h` | process-wide quality settings (`Renderer::Get/SetRenderSettings`: instancing, LOD bias, maximum LOD level; the project's `Rendering` section applies them) and `Renderer::GetGameStats()` |
+| `Renderer/LODSelection.h`, `LODGroupRegistration.cpp`, `Asset/LODGroupSetup.h` | level of detail: the selection math, the `LODGroup` component's registration and methods, groups from `_LOD<n>` nodes and bounds from meshes (`Docs/Design/Instancing.md` §5) |
 | `Renderer/RenderResourceCache.h` | GPU meshes, textures, materials, environments, fonts by asset handle + version |
 | `Renderer/Renderer2D.h`, `ParticleRenderer.h` | sprites and canvases; particle instances, sorting and per-emitter draws (the `particles` skill) |
 | `Renderer/DebugDraw.h`, `DemoScene.h` | C++ debug lines; the demo scene of the runtime and editor |
@@ -182,6 +183,22 @@ renderers may render in one frame. Lines: `DebugDraw::Line(...)` (process-wide, 
    is a permutation in `ShaderManifest.cmake`, the `PipelineKey` choice, and for user shaders a
    `SurfaceProgram` + `ShaderCompiler::GetSurfaceJobs()` entry (the `materials` skill). Editing an include
    recompiles every project's surface shaders once (the embedded sources' hash is their cache key).
+
+## Level of detail
+
+- `LODGroupComponent` lists levels (renderer entities + `ScreenRelativeHeight`); `RenderScene::Extract`
+  calls `SelectLODs` with the view's camera and skips the renderers of the levels not shown, so every pass
+  (shadows included) and picking see the same level. New per-view geometry must read the extracted draw
+  items, never walk `MeshRendererComponent`s itself, or it will draw every level at once.
+- Selection is a pure function (`LODSelection::SelectLevel(group, world, camera, settings)`): test it on
+  the CPU at known distances (`Renderer/LODTests.cpp`); `GetCurrentLOD` and `lod.state` use the same call
+  with the main camera. `MaximumLODLevel` keeps culled groups culled; `ForceLOD` past the last level culls.
+- Models: `ModelInstantiator` calls `LODGroupSetup::AddFromChildNames` for every instantiated entity
+  (glTF and FBX); synthetic test models are in `Melaphyre-Tests/Assets/Synthetic/{glTF,FBX}/lod_levels.*`
+  (`generate.py`).
+- Look at it: the Scene view's "LOD Levels" shading (`view.setOptions {"shading": "lodLevels"}`,
+  `RenderDebugView::LODLevel`; the level travels in `InstanceData::Flags` bits 8-15), the Inspector bar,
+  `Graphics.stats.lodGroups` / `lodHidden`.
 
 ## Debug the scene renderer
 

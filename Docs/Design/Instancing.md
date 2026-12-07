@@ -12,9 +12,11 @@ reduced the work: 10,000 static cubes ran at 90 frames per second and 50,000 at 
 | Stage | What | Where |
 |-------|------|-------|
 | 1 | Instanced drawing in every pass, render statistics, the scene-side costs of many objects | `Renderer/InstanceBatching.*`, `Renderer/SceneRenderer*.cpp`, `shaders/Include/MeshInstances.hlsli`, `Scene/Scene.cpp` |
+| 2 | `LODGroup`: levels by size on screen, quality settings, `_LOD<n>` model nodes, editor and scripting | `Renderer/LODSelection.*`, `Renderer/LODGroupRegistration.cpp`, `Renderer/RenderScene.cpp`, `Asset/LODGroupSetup.*` |
 
 Contents: 1 Principles · 2 Where the time went · 3 Instance data and shaders · 4 Batching ·
-6 Settings, statistics and tools · 7 Measurements · 8 Tests · 9 Limits and rejected alternatives
+5 Level of detail · 6 Settings, statistics and tools · 7 Measurements · 8 Tests · 9 Limits and rejected
+alternatives
 
 ---
 
@@ -195,20 +197,130 @@ material, or a row of windows, becomes one draw; unrelated transparent objects s
 
 ---
 
+## 5. Level of detail (`LODGroup`)
+
+Unity's model: a `LODGroup` component lists levels from the most detailed down, each with the renderers it
+shows and a **screen-relative height** threshold; every view shows at most one level of each group.
+
+### 5.1 The component
+
+```cpp
+struct LODLevel { float ScreenRelativeHeight = 0.5f; std::vector<UUID> Renderers; };
+struct LODGroupComponent
+{
+	static constexpr uint32_t MaxLevels = 8;
+	std::vector<LODLevel> Levels;        // the most detailed first
+	glm::vec3 LocalReferencePoint{ 0 };  // the object's centre, in the entity's space
+	float Size = 1.0f;                   // the object's largest extent, in the entity's space
+	int32_t ForceLOD = -1;               // -1: by size on screen
+};
+```
+
+`Levels` is a reflected array of records (`ScreenRelativeHeight` 0 to 1, `Renderers`: entity references),
+so scene files, prefabs, `Scene::Copy`, duplication (references inside the copied subtree are remapped),
+JSON and Lua get it from the registration (`Renderer/LODGroupRegistration.cpp`). A renderer is an entity
+with a `MeshRenderer` or `SkinnedMeshRenderer`; renderers that no level lists are not affected.
+
+### 5.2 Selection (`Renderer/LODSelection.h`)
+
+For a view with camera position `p`, vertical field of view `fovY` (or orthographic half-height `o`):
+
+```
+s     = largest axis length of the group's world matrix (Unity's lossy scale)
+h     = Size * s / (2 * |world(LocalReferencePoint) - p| * tan(fovY / 2))     perspective
+h     = Size * s / (2 * o)                                                   orthographic
+h    *= RenderSettings::LODBias
+level = the first i with h >= Levels[i].ScreenRelativeHeight; none -> culled (nothing drawn)
+level = max(level, min(MaximumLODLevel, count - 1))                          unless culled
+ForceLOD >= 0 replaces all of this: that level, or culled when it is past the last level
+```
+
+Everything is a pure function of the camera, the group's world matrix and the settings: no time, no
+hysteresis, so the same frame selects the same levels on every machine and in every test. A camera at the
+reference point sees an infinite height (level 0); non-finite sizes and scales count as zero (only a
+level with threshold 0 matches).
+
+### 5.3 In the renderer
+
+`RenderScene::Extract` selects the levels of every active group (`ActiveInHierarchy`) before it walks the
+renderers, from **the view's own camera**: the Game view and the runtime from the main camera, the Scene
+view from the editor camera. Per entity index it keeps a mark: hidden (listed in some level of a group) or
+shown with a level. A renderer that any group shows is drawn, whatever the order of the groups (a renderer
+listed in two groups is shown by either), and the more detailed level wins its colour in the LOD shading;
+hidden renderers are not extracted at all, so they cost nothing in any pass. The marks are reset through
+a list of the marked indices: no per-frame allocation once the vectors have grown.
+
+- **Shadows** use the view's selection (as Unity does): shadow casters come from the same extraction. A
+  distant object therefore casts the shadow of the level the camera sees, and a culled group casts none.
+- **Picking and the outline** see the same draw items: clicking picks the level that is drawn.
+- **Instancing**: each level is an ordinary renderer, so the instances of one level of many groups batch
+  together (`DrawItem::LODLevel` is written into the instance record's flags for the LOD shading, not into
+  the batch key).
+- **Statistics**: `RenderSceneStats::LODGroups` (active groups) and `LODHidden` (renderers hidden),
+  shown in the Game view overlay and `Graphics.stats` (`lodGroups`, `lodHidden`).
+
+### 5.4 Models: `<name>_LOD<n>` nodes (`Asset/LODGroupSetup.h`)
+
+Unity's import convention. When a model is instantiated (`ModelInstantiator`, for glTF and FBX alike), every
+entity with **two or more children named `<anything>_LOD<n>` with different `n`** (`_lod` in any case, `n`
+of one or two digits) gets a `LODGroup`: level `k` is the `k`-th distinct `n` in increasing order and shows
+every renderer in the subtree of its children (a level node with child meshes works; nodes with other names
+stay always visible, like a label or a collider). Scene roots of a file count as children of the model's root
+entity. Thresholds default to 0.5, 0.25, 0.125, ... halving, with the last level at 0.01; `Size` and
+`LocalReferencePoint` come from the levels' mesh bounds (`RecalculateBounds`). The editor's `lod.setup`
+applies the same rule to any entity. Nothing is stored in the import cache: the group is built from the
+node names each time a model is instantiated, so no importer version changes.
+
+### 5.5 Tools
+
+- **Inspector**: the generic fields plus a Unity-like bar with one coloured cell per level (widths from the
+  thresholds), the culled range, a marker for the level the main camera shows now, and a **Recalculate
+  Bounds** button (`lod.recalculateBounds`, undoable).
+- **Scene view shading "LOD Levels"** (`view.setOptions {"shading": "lodLevels"}`, `RenderDebugView::LODLevel`): every
+  mesh in its level's colour (0 green, 1 yellow, 2 orange, 3 red, 4 purple, 5 blue, 6 cyan, 7 white;
+  grey for meshes of no group), with simple lighting so shapes stay readable. The Inspector bar uses the
+  same colours.
+- **Commands**: `lod.setup` (from `_LOD<n>` children or explicit levels; replaces an existing group;
+  undoable), `lod.recalculateBounds`, `lod.state` (the level each group shows from the main camera, its
+  biased screen-relative height, the camera and the bias); the fields change with `component.set`.
+- **Lua**: `entity:GetComponent("LODGroup")` with `levels`, `localReferencePoint`, `size`, `forceLOD`,
+  `GetCurrentLOD()` (the level the main camera shows with the current settings; -1 for none) and
+  `RecalculateBounds()`; `Graphics.lodBias`, `Graphics.maximumLODLevel`.
+- **C#**: `LODGroup` (`ForceLOD`, `Size`, `LevelCount`, `CurrentLOD`, `RecalculateBounds()`,
+  `LODGroup.Of(entity)`).
+
+### 5.6 Not done: cross-fading
+
+Switching levels pops. Unity's optional dithered cross-fade draws both levels during a transition with
+complementary dither masks. It needs per-group transition state per view (the previous level and a fade
+timer, which makes selection depend on time and frame history), both levels in the depth prepass and the
+shadow maps, and a dither term in every surface shader's discard path (a change to the `Surface.hlsli`
+contract). It is listed in the Roadmap's Known gaps; `LODBias` and well-chosen thresholds keep pops at
+distances where they are hard to see.
+
+---
+
 ## 6. Settings, statistics and tools
 
 - **`RenderSettings`** (`Renderer/RenderSettings.h`, `Renderer::Get/SetRenderSettings`): process-wide
-  quality settings every SceneRenderer applies. `Instancing` (default on) is the debug switch. Lua:
-  `Graphics.instancing`.
+  quality settings every SceneRenderer applies, like Unity's `QualitySettings`. `Instancing` (default on)
+  is the debug switch; `LODBias` (0.01 to 100, default 1) multiplies every group's height on screen;
+  `MaximumLODLevel` (0 to 7, default 0) is the most detailed level drawn. `SetRenderSettings` clamps (a
+  NaN bias keeps the old one). Lua: `Graphics.instancing`, `Graphics.lodBias`, `Graphics.maximumLODLevel`
+  (out-of-range values raise).
+- **The project's `Rendering` section** (`.mproj`: `Instancing`, `LODBias`, `MaximumLODLevel`; validated on
+  load; Project Settings → Rendering; `project.setSettings`) is what every run starts from:
+  `Engine::ApplyProjectRenderSettings` applies it when a project opens, when the editor changes or undoes
+  the settings, and when play mode stops (so a game script's `Graphics.*` changes end with play mode).
 - **`SceneRendererStats`**: `DrawCalls` (outside the shadow maps, as before), `ShadowDrawCalls`,
   `Batches` (mesh draws of every pass), `Instances` (the instances they drew: the mesh draw calls the
   frame would take without instancing), `Triangles` (every instance in every pass), `Instancing`, and the
-  scene counts (`Scene.Renderables`, `Scene.Visible`).
+  scene counts (`Scene.Renderables`, `Scene.Visible`, `Scene.LODGroups`, `Scene.LODHidden`).
 - A renderer created with `SceneRendererSpecification::GameView` (the runtime, the editor's Game view)
   publishes its statistics after each frame (`Renderer::GetGameStats`); Lua reads them as
   `Graphics.stats` (`GraphicsStats`).
 - The editor's Game view statistics overlay shows draw calls, shadow draw calls, batches, instances,
-  triangles and visible objects; the `view.getStats` command renders the Scene or Game view and returns
+  triangles, visible objects and LOD groups; the `view.getStats` command renders the Scene or Game view and returns
   the same numbers.
 
 ---
@@ -249,6 +361,18 @@ improvements of §2 and draws every cube separately: instanced drawing accounts 
   of children and an entity recreated with an old ID); world transforms are kept and recomputed exactly
   when they should be.
 - `Editor/ViewportCommandTests.cpp`: `view.getStats`. `Lua/Rendering/Graphics.test.lua`: the Lua API.
+- `Renderer/LODTests.cpp` (CPU): the screen-relative height at known distances, fields of view, scales and
+  orthographic sizes; levels by height, the culled level, the bias, `MaximumLODLevel` and `ForceLOD`; the
+  settings' clamping; extraction (levels per camera, culled groups, unlisted renderers, inactive groups,
+  two groups sharing a renderer in either order); `_LOD<n>` name parsing; bounds; copies remapping their
+  renderers; `_LOD<n>` nodes of the synthetic `lod_levels.gltf` and `lod_levels.fbx` becoming groups.
+- `Renderer/GpuInstancingTests.cpp`: each view draws the level its camera sees (colours at known distances,
+  the culled level, the bias) and the LOD Levels shading.
+- `Editor/LODCommandTests.cpp`: `lod.setup` (names, explicit levels, undo, errors), `lod.recalculateBounds`,
+  `lod.state`, and the project's Rendering settings (validation, saving, play mode, undo).
+  `Scene/SerializerTests.cpp`: the component and the project section round-trip; invalid values are refused.
+- `Lua/Rendering/LODGroup.test.lua`, the FeatureTest's `LODGroup` suite (an entity of the scene file) and
+  `Plugins/PluginLifecycleTests.cpp` (the C# wrapper).
 - `Renderer/InstancingBenchmarkTests.cpp`: opt-in benchmarks (`--no-skip --test-case="Instancing benchmark*"`).
 
 ---
@@ -263,3 +387,8 @@ improvements of §2 and draws every cube separately: instanced drawing accounts 
 - **Duplicating instance data per pass** (no index list) was rejected: four shadow cascades would copy
   every record four more times (16 MB per frame at 50,000 objects instead of about 1.2 MB of indices).
 - **Batching non-adjacent transparent items** would reorder blending; only neighbours share a draw.
+- **LOD: no cross-fade** (§5.6) and **no automatic LOD generation** at import: models bring their own
+  `_LOD<n>` meshes. Generating simplified levels (meshoptimizer) is a Roadmap Known gap.
+- **LOD selection per view, not per shadow view**: a shadow map shows the level its camera's view selected.
+  Selecting from the light would change shadows when only the camera moves closer and would need a second
+  extraction per light.

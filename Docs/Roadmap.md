@@ -16,7 +16,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
 | 9. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
 | 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
-| 11. Instancing and LOD | Instanced drawing of repeated meshes in every pass (deterministic batching, per-instance data, the same image with instancing off) · render statistics in the editor, Lua and commands · the scene-side costs of many objects (world transform cache, cached hierarchy order) | 🔄 on `feature/instancing`: stage 1 (instancing) done |
+| 11. Instancing and LOD | Instanced drawing of repeated meshes in every pass (deterministic batching, per-instance data, the same image with instancing off) · render statistics in the editor, Lua and commands · the scene-side costs of many objects (world transform cache, cached hierarchy order) · LODGroup (levels by size on screen per view, LOD bias and maximum level in the project's Rendering settings and `Graphics`, ForceLOD, `_LOD<n>` model nodes, Inspector bar, LOD Levels shading, `lod.*` commands, Lua and C#) | 🔄 on `feature/instancing`: stages 1 (instancing) and 2 (LOD) done |
 
 ## Log
 
@@ -304,12 +304,28 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   10,000 static cubes from 11.1 to 3.2 ms per frame (90 to 311 fps, 3.4×), 50,000 from 57.4 to 15.0 ms (17
   to 67 fps, 3.8×); with instancing off the same build takes 8.4 and 35.4 ms.
 
+- 2026-12-07 — LOD, stage 2 (`feature/instancing`, `Docs/Design/Instancing.md` §5): the `LODGroup` component
+  (Unity's model: levels of renderer entities with screen-relative height thresholds, the culled range below
+  the last, `LocalReferencePoint` and `Size`, `ForceLOD`). Every view picks each group's level from its own
+  camera during extraction (deterministic: no time or hysteresis) and skips the other levels' renderers in
+  every pass, so shadows, picking and the outline follow the level drawn; levels of many groups batch as
+  instances. Quality settings `LODBias` and `MaximumLODLevel` join `Instancing` in `RenderSettings`, start
+  from the project's new `Rendering` settings section (Project Settings window, `project.setSettings`) and
+  change at run time through `Graphics.lodBias` / `Graphics.maximumLODLevel`; play mode's changes end with
+  it. glTF and FBX models whose nodes are named `<name>_LOD<n>` instantiate with LOD groups (bounds from the
+  meshes). Editor: an Inspector bar with the level the main camera shows and Recalculate Bounds, the Scene
+  view's "LOD Levels" shading, `lod.setup` / `lod.recalculateBounds` / `lod.state`; Lua `GetCurrentLOD`,
+  `RecalculateBounds`, statistics `lodGroups` / `lodHidden`; C# `LODGroup`.
+
 ## Known gaps
 
 - Instancing (`Docs/Design/Instancing.md` §9): culling and batching run on the CPU per instance (no GPU
   culling or indirect draws); one instance record per submesh of a renderer; skinned renderers are never
   batched (each has its own skinned vertex buffers); blended objects batch only with their neighbours in
   back-to-front order.
+- LOD (`Docs/Design/Instancing.md` §5.6, §9): levels switch without a cross-fade (no dithered transition);
+  no automatic generation of simplified levels at import (models bring their own `_LOD<n>` meshes); shadow
+  maps use the level the camera's view selected.
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
   such as wind or displacement, no custom lighting functions; toon shading is an Unlit surface reading
   `GetMainLight`, without shadows); two shading models (no subsurface, cloth or clear coat); no `#include` of

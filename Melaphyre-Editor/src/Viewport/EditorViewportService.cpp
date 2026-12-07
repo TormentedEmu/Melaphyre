@@ -43,6 +43,7 @@ namespace Melaphyre {
 				case SceneShading::Roughness: return RenderDebugView::Roughness;
 				case SceneShading::Metallic: return RenderDebugView::Metallic;
 				case SceneShading::Cascades: return RenderDebugView::Cascades;
+				case SceneShading::LODLevels: return RenderDebugView::LODLevel;
 				case SceneShading::Lit:
 				case SceneShading::LitWireframe: return RenderDebugView::None;
 			}

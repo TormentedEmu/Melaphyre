@@ -72,6 +72,15 @@ namespace Melaphyre {
 		return parts == 4;
 	}
 
+	Result<void> RenderingSettings::Validate() const
+	{
+		if (!std::isfinite(LODBias) || LODBias < MinLODBias || LODBias > MaxLODBias)
+			return Error("Rendering.LODBias must be {} to {} (got {})", MinLODBias, MaxLODBias, LODBias);
+		if (MaximumLODLevel > MaxLODLevel)
+			return Error("Rendering.MaximumLODLevel must be 0 to {} (got {})", MaxLODLevel, MaximumLODLevel);
+		return {};
+	}
+
 	Result<void> NetworkSettings::Validate() const
 	{
 		if (Port > 65535)
@@ -291,6 +300,13 @@ namespace Melaphyre {
 		out << YAML::Key << "MaxMessagesPerSecond" << YAML::Value << network.MaxMessagesPerSecond;
 		out << YAML::EndMap;
 
+		const RenderingSettings& rendering = settings.Rendering;
+		out << YAML::Key << "Rendering" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << "Instancing" << YAML::Value << rendering.Instancing;
+		out << YAML::Key << "LODBias" << YAML::Value << FormatNumber(rendering.LODBias);
+		out << YAML::Key << "MaximumLODLevel" << YAML::Value << rendering.MaximumLODLevel;
+		out << YAML::EndMap;
+
 		out << YAML::Key << "Tags" << YAML::Value << YAML::Flow << settings.Tags;
 		out << YAML::EndMap;
 
@@ -429,6 +445,20 @@ namespace Melaphyre {
 						 ReadScalar(network, "Timeout", target.Timeout, "Network"),
 						 ReadScalar(network, "MaxMessageSize", target.MaxMessageSize, "Network"),
 						 ReadScalar(network, "MaxMessagesPerSecond", target.MaxMessagesPerSecond, "Network") })
+				{
+					if (read.IsError())
+						return Error(read.GetError());
+				}
+				if (Result<void> valid = target.Validate(); valid.IsError())
+					return Error(valid.GetError());
+			}
+
+			if (const YAML::Node rendering = root["Rendering"]; rendering && rendering.IsMap())
+			{
+				RenderingSettings& target = settings.Rendering;
+				for (Result<void> read : { ReadScalar(rendering, "Instancing", target.Instancing, "Rendering"),
+						 ReadScalar(rendering, "LODBias", target.LODBias, "Rendering"),
+						 ReadScalar(rendering, "MaximumLODLevel", target.MaximumLODLevel, "Rendering") })
 				{
 					if (read.IsError())
 						return Error(read.GetError());

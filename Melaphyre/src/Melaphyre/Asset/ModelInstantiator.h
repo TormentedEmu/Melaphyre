@@ -11,8 +11,9 @@ namespace Melaphyre {
 	// with one child entity per node (local transforms as in the file), MeshRenderer components that
 	// reference the model's mesh and material sub-assets, SkinnedMeshRenderer components for skinned
 	// meshes (bones = the joint nodes' entities) and an Animator on the root of a model with skins or
-	// clips (Docs/Design/Animation.md §3), and Camera / Light components for imported cameras and
-	// lights. Instances are plain entities (they are not linked to the model).
+	// clips (Docs/Design/Animation.md §3), Camera / Light components for imported cameras and
+	// lights, and a LODGroup on every entity with children named "<name>_LOD<n>" (Docs/Design/Instancing.md
+	// §5.3). Instances are plain entities (they are not linked to the model).
 	class ModelInstantiator
 	{
 	public:

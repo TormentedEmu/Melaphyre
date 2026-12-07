@@ -147,6 +147,31 @@ namespace Melaphyre {
 		bool ReceiveShadows = true;
 	};
 
+	// One level of a LOD group (Docs/Design/Instancing.md §5): the renderers it shows, and the group's
+	// screen-relative height below which the next level takes over.
+	struct LODLevel
+	{
+		float ScreenRelativeHeight = 0.5f; // 0 to 1: the group's height on screen over the view's height
+		std::vector<UUID> Renderers;       // entities whose MeshRenderer or SkinnedMeshRenderer this level shows
+	};
+
+	// Shows one level of detail of an object at a time, chosen per view by its size on screen (Unity's
+	// LODGroup): level i while the group's screen-relative height (times Graphics.lodBias) is at least
+	// Levels[i].ScreenRelativeHeight, nothing below the last level's (culled). Renderers no level lists are
+	// not affected. Shadows use the level the view shows.
+	struct LODGroupComponent
+	{
+		static constexpr uint32_t MaxLevels = 8;
+
+		// The most detailed first.
+		std::vector<LODLevel> Levels;
+		// The object's centre and largest extent in the entity's space (RecalculateBounds sets them).
+		glm::vec3 LocalReferencePoint = glm::vec3(0.0f);
+		float Size = 1.0f;
+		// -1: chosen by size on screen; else always this level (past the last: none).
+		int32_t ForceLOD = -1;
+	};
+
 	// --- Animation ------------------------------------------------------------------------------
 
 	enum class AnimatorRootMotion

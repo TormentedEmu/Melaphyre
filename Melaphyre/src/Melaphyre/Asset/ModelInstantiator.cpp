@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "ModelInstantiator.h"
 
+#include "Melaphyre/Asset/LODGroupSetup.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Scene.h"
 
@@ -86,6 +87,10 @@ namespace Melaphyre {
 		// A model with skins or clips gets an Animator to assign a controller to.
 		if (!description.Skins.empty() || !description.Animations.empty())
 			root.AddComponent<AnimatorComponent>();
+		// Children named "<name>_LOD0", "_LOD1", ... make their parent a LOD group (Unity's convention).
+		LODGroupSetup::AddFromChildNames(scene, root);
+		for (const Entity& entity : entities)
+			LODGroupSetup::AddFromChildNames(scene, entity);
 
 		scene.UpdateWorldTransforms();
 		return root;

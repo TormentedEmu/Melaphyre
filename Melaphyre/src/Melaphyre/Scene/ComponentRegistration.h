@@ -21,5 +21,7 @@ namespace Melaphyre {
 	void RegisterParticleComponents();
 	// Defined in Networking/NetworkComponentRegistration.cpp (with the NetworkIdentity methods).
 	void RegisterNetworkComponents();
+	// Defined in Renderer/LODGroupRegistration.cpp (with the LODGroup methods).
+	void RegisterLODComponents();
 
 }

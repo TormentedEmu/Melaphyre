@@ -58,6 +58,10 @@ namespace Melaphyre {
 		bool Shadows = true;
 		// Collect icons (lights, cameras, audio sources) and camera frustums (editor overlays).
 		bool CollectEditorItems = false;
+		// LOD selection (RenderSettings): the multiplier of every group's screen-relative height and the most
+		// detailed level drawn.
+		float LODBias = 1.0f;
+		uint32_t MaximumLODLevel = 0;
 	};
 
 	// One submesh of one MeshRenderer.
@@ -150,6 +154,8 @@ namespace Melaphyre {
 		uint32_t DroppedLights = 0; // over MaxLights
 		uint32_t SkippedRenderers = 0; // invalid transform or missing mesh
 		uint32_t SkinnedRenderers = 0; // skinned mesh renderers drawn
+		uint32_t LODGroups = 0;        // active LOD groups
+		uint32_t LODHidden = 0;        // renderers a LOD group hid (another level shows, or the group is culled)
 	};
 
 	// Converts a light to its GPU form (Docs/Design/SceneRenderer.md §3.6, §12.2): colour =
@@ -226,6 +232,10 @@ namespace Melaphyre {
 		// skin matrices mirror), which flips the winding but not the normals' transform.
 		void AddSubmeshes(entt::entity entity, const GpuMesh& mesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds = nullptr, bool skinMirrored = false);
 		void SelectLights(const RenderSceneSettings& settings);
+		// Chooses the level of every active LOD group for the camera and marks the renderers it hides and the
+		// level of those it shows (m_LODMarks); a renderer any group shows is drawn.
+		void SelectLODs(Scene& scene, const RenderCamera& camera, const RenderSceneSettings& settings);
+		void MarkLOD(Scene& scene, UUID renderer, uint8_t mark);
 		void BuildDrawOrders(const RenderCamera& camera);
 	private:
 		std::vector<DrawItem> m_DrawItems;
@@ -255,6 +265,11 @@ namespace Melaphyre {
 		bool m_HasPostProcess = false;
 
 		std::vector<uint8_t> m_ActiveNodes; // per hierarchy node: active in the hierarchy
+		// Per entity index (entt::to_entity): 0 not in a shown LOD level, LODHidden hidden by its group, else the
+		// level + 1 it shows; the entries set this frame are listed to be reset at the next.
+		static constexpr uint8_t LODHiddenMark = 0xFF;
+		std::vector<uint8_t> m_LODMarks;
+		std::vector<uint32_t> m_LODMarked;
 		std::vector<std::pair<uint64_t, uint32_t>> m_SortKeys;
 		std::vector<uint64_t> m_DepthKeys;
 		std::vector<uint64_t> m_KeyScratch;

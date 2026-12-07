@@ -82,7 +82,10 @@ namespace Melaphyre {
 
 	void Renderer::SetRenderSettings(const RenderSettings& settings)
 	{
-		s_RenderSettings = settings;
+		s_RenderSettings.Instancing = settings.Instancing;
+		if (!std::isnan(settings.LODBias))
+			s_RenderSettings.LODBias = std::min(std::max(settings.LODBias, RenderSettings::MinLODBias), RenderSettings::MaxLODBias);
+		s_RenderSettings.MaximumLODLevel = std::min(settings.MaximumLODLevel, RenderSettings::MaxLODLevels - 1);
 	}
 
 	const SceneRendererStats& Renderer::GetGameStats()

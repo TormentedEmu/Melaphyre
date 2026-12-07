@@ -25,7 +25,7 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Tags and Layers", "Scenes" };
+		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Rendering", "Tags and Layers", "Scenes" };
 
 		std::string LayerLabel(const Json& layers, int index)
 		{
@@ -107,7 +107,8 @@ namespace Melaphyre {
 			case 1: DrawPhysics(settings); break;
 			case 2: DrawScripting(settings); break;
 			case 3: DrawNetwork(settings); break;
-			case 4: DrawTagsAndLayers(settings); break;
+			case 4: DrawRendering(settings); break;
+			case 5: DrawTagsAndLayers(settings); break;
 			default: DrawScenes(settings); break;
 		}
 		ImGui::EndDisabled();
@@ -333,6 +334,29 @@ namespace Melaphyre {
 		Widgets::PropertyLabel("Interpolation Delay (s)", "How far behind the server clients show replicated transforms (about three snapshots)");
 		if (ImGui::InputFloat("##interpolationDelay", &delay, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
 			Patch(Json{ { "Network", Json{ { "InterpolationDelay", JsonUtils::Number(std::clamp(delay, 0.0f, NetworkSettings::MaxInterpolationDelay)) } } } });
+		Widgets::EndProperties();
+	}
+
+	void ProjectSettingsPanel::DrawRendering(const Json& settings)
+	{
+		const Json rendering = settings.value("Rendering", Json::object());
+		ImGui::TextDisabled("Quality settings every view starts from; scripts change them at run time (Graphics.*).");
+		if (!Widgets::BeginProperties("rendering"))
+			return;
+		bool instancing = rendering.value("Instancing", true);
+		Widgets::PropertyLabel("Instancing", "Draw objects that share a mesh, a material and pipeline state together (off: one draw per object, the same image)");
+		if (ImGui::Checkbox("##instancing", &instancing))
+			Patch(Json{ { "Rendering", Json{ { "Instancing", instancing } } } });
+		float bias = static_cast<float>(JsonUtils::GetNumber(rendering, "LODBias").value_or(1.0));
+		Widgets::PropertyLabel("LOD Bias", "Multiplies LOD groups' sizes on screen: above 1 keeps detailed levels longer, below 1 switches to coarser ones sooner");
+		if (ImGui::InputFloat("##lodBias", &bias, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+			Patch(Json{ { "Rendering", Json{ { "LODBias", JsonUtils::Number(std::min(std::max(bias, RenderingSettings::MinLODBias), RenderingSettings::MaxLODBias)) } } } });
+		int level = static_cast<int>(JsonUtils::GetInteger(rendering, "MaximumLODLevel").value_or(0));
+		Widgets::PropertyLabel("Maximum LOD Level", "The most detailed LOD level drawn (0: every level)");
+		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+		if (ImGui::InputInt("##maximumLODLevel", &level, 1, 1))
+			Patch(Json{ { "Rendering", Json{ { "MaximumLODLevel", std::min(std::max(level, 0), static_cast<int>(RenderingSettings::MaxLODLevel)) } } } });
+		ImGui::PopItemFlag();
 		Widgets::EndProperties();
 	}
 

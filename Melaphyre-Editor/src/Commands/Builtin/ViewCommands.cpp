@@ -363,8 +363,10 @@ namespace Melaphyre::BuiltinCommands {
 					.Required("batches", Schema::Integer().Description("Mesh draw calls of every pass."))
 					.Required("instances", Schema::Integer().Description("Mesh instances those draws drew."))
 					.Required("triangles", Schema::Integer())
-					.Required("renderables", Schema::Integer().Description("Submeshes of active mesh renderers."))
+					.Required("renderables", Schema::Integer().Description("Submeshes of active mesh renderers that LOD groups did not hide."))
 					.Required("visible", Schema::Integer().Description("Renderables inside the camera's view."))
+					.Required("lodGroups", Schema::Integer().Description("Active LOD groups."))
+					.Required("lodHidden", Schema::Integer().Description("Renderers the LOD groups hid (other levels, culled groups)."))
 					.Required("lights", Schema::Integer())
 					.Required("instancing", Schema::Boolean()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::RequiresViewport)
@@ -385,6 +387,8 @@ namespace Melaphyre::BuiltinCommands {
 				{ "triangles", stats->Triangles },
 				{ "renderables", stats->Scene.Renderables },
 				{ "visible", stats->Scene.Visible },
+				{ "lodGroups", stats->Scene.LODGroups },
+				{ "lodHidden", stats->Scene.LODHidden },
 				{ "lights", stats->Lights },
 				{ "instancing", stats->Instancing } };
 		});

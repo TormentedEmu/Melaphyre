@@ -113,6 +113,27 @@ Entities:
         - { Time: 1.0, Value: 0.25 }
       BlendMode: Additive
       Intensity: 2
+  - Entity: 1401
+    EntityInfo: { Name: LOD Tree, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [1402, 1403] }
+    Transform: { Translation: [8, 0, -6], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    LODGroup:
+      Levels:
+        - { ScreenRelativeHeight: 0.1, Renderers: [1402] }
+        - { ScreenRelativeHeight: 0.02, Renderers: [1403] }
+      LocalReferencePoint: [0, 0.5, 0]
+      Size: 1
+      ForceLOD: -1
+  - Entity: 1402
+    EntityInfo: { Name: LOD Tree_LOD0, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1401, Children: [] }
+    Transform: { Translation: [0, 0.5, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Sphere, Materials: [Assets/Materials/Red.mat] }
+  - Entity: 1403
+    EntityInfo: { Name: LOD Tree_LOD1, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 1401, Children: [] }
+    Transform: { Translation: [0, 0.5, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    MeshRenderer: { Mesh: Builtin/Cube }
   - Entity: 1040
     EntityInfo: { Name: Animated Rig, Tag: Untagged, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [1041] }

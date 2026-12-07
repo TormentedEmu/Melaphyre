@@ -59,7 +59,8 @@ namespace Melaphyre {
 		AmbientOcclusion,
 		Roughness,
 		Metallic,
-		Cascades      // shadow cascade colours
+		Cascades,     // shadow cascade colours
+		LODLevels     // the LOD level each object shows (LODGroup), grey outside LOD groups
 	};
 
 	std::string_view SceneShadingName(SceneShading shading);

@@ -61,6 +61,9 @@ namespace Melaphyre {
 		bool DrawFieldGroup(const ComponentInfo& info, const std::string& group, const FieldInfo* toggle, std::span<const Value> toggleValues, std::span<const Entity> entities, bool readOnly);
 		// Play/Pause, Restart and Stop for a particle system (the edit-mode preview or the running system).
 		void DrawParticleControls(const Entity& entity);
+		// Below a LODGroup: Unity's LOD bar (the levels' screen-relative heights, the main camera's mark) and
+		// Recalculate Bounds (lod.recalculateBounds).
+		void DrawLODGroupControls(const Entity& entity);
 		void DrawScripts(const Entity& entity);
 		void DrawAddComponent(std::span<const Entity> entities);
 		void DrawAsset(AssetHandle handle);

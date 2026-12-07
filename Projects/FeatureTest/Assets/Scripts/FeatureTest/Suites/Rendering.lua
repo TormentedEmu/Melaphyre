@@ -1,6 +1,6 @@
 -- Rendering: the main camera and screen conversions, the fields of every rendering component
--- (Camera, Light, SkyLight, PostProcess, MeshRenderer, TextRenderer, SpriteRenderer), and the Graphics
--- settings and statistics. The renderer draws whatever these tests leave in the scene for a frame (headless
+-- (Camera, Light, SkyLight, PostProcess, MeshRenderer, TextRenderer, SpriteRenderer, LODGroup), and the
+-- Graphics settings and statistics. The renderer draws whatever these tests leave in the scene for a frame (headless
 -- runs render offscreen when a GPU exists).
 local T = require("Scripts.FeatureTest.Harness")
 local describe, it, expect, afterEach = T.describe, T.it, T.expect, T.afterEach
@@ -200,16 +200,93 @@ describe("Rendering components", function()
 	end)
 end)
 
+describe("LODGroup", function()
+	afterEach(function()
+		local group = Scene.FindEntityByName("LOD Tree"):GetComponent("LODGroup")
+		group.forceLOD = -1
+		group.size = 1
+		group.localReferencePoint = Vec3(0, 0.5, 0)
+		Graphics.lodBias = 1
+		Graphics.maximumLODLevel = 0
+	end)
+
+	it("reads the scene's group and shows the level its size on screen picks", function()
+		local tree = Scene.FindEntityByName("LOD Tree")
+		local group = tree:GetComponent("LODGroup")
+		expect(#group.levels):toBe(2)
+		expect(group.levels[1].ScreenRelativeHeight):toBeNear(0.1, 1e-6)
+		expect(group.levels[1].Renderers[1]):toBe(Scene.FindEntityByName("LOD Tree_LOD0"))
+		expect(group.levels[2].Renderers[1]):toBe(Scene.FindEntityByName("LOD Tree_LOD1"))
+		expect(group.localReferencePoint):toBeNear(Vec3(0, 0.5, 0), 1e-6)
+		expect(group.size):toBe(1)
+		expect(group.forceLOD):toBe(-1)
+		-- About 20 units from the main camera: 1 / (2 * 20 * tan 30°) = 0.043, between 0.1 and 0.02.
+		expect(group:GetCurrentLOD()):toBe(1)
+		Graphics.lodBias = 3
+		expect(group:GetCurrentLOD()):toBe(0)
+		Graphics.maximumLODLevel = 1
+		expect(group:GetCurrentLOD()):toBe(1)
+		Graphics.maximumLODLevel = 0
+		Graphics.lodBias = 0.25
+		expect(group:GetCurrentLOD()):toBe(-1)
+		Coroutine.WaitForFrames(1)
+		local stats = Graphics.stats
+		if stats.renderables > 0 then
+			-- The culled tree's two renderers are hidden.
+			expect(stats.lodGroups >= 1):toBe(true)
+			expect(stats.lodHidden >= 2):toBe(true)
+		end
+		Graphics.lodBias = 1
+		group.forceLOD = 0
+		expect(group:GetCurrentLOD()):toBe(0)
+		group.forceLOD = 2
+		expect(group:GetCurrentLOD()):toBe(-1)
+	end)
+
+	it("writes every field and recalculates its bounds", function()
+		local tree = Scene.FindEntityByName("LOD Tree")
+		local group = tree:GetComponent("LODGroup")
+		group.size = 4
+		group.localReferencePoint = Vec3(1, 2, 3)
+		expect(group.size):toBe(4)
+		expect(group.localReferencePoint):toBeNear(Vec3(1, 2, 3), 1e-6)
+		-- A unit sphere and a unit cube centred 0.5 up.
+		expect(group:RecalculateBounds()):toBe(true)
+		expect(group.size):toBeNear(1, 1e-5)
+		expect(group.localReferencePoint):toBeNear(Vec3(0, 0.5, 0), 1e-5)
+		local levels = group.levels
+		group.levels = { { ScreenRelativeHeight = 0.2, Renderers = { Scene.FindEntityByName("LOD Tree_LOD1") } } }
+		expect(#group.levels):toBe(1)
+		expect(group.levels[1].ScreenRelativeHeight):toBeNear(0.2, 1e-6)
+		group.levels = levels
+		expect(#group.levels):toBe(2)
+		-- Out-of-range values are clamped like every ranged field.
+		group.forceLOD = 9
+		expect(group.forceLOD):toBe(8)
+	end)
+end)
+
 describe("Graphics", function()
 	afterEach(function()
 		Graphics.instancing = true
+		Graphics.lodBias = 1
+		Graphics.maximumLODLevel = 0
+	end)
+
+	it("sets the LOD quality settings within their ranges", function()
+		Graphics.lodBias = 2
+		expect(Graphics.lodBias):toBe(2)
+		Graphics.maximumLODLevel = 3
+		expect(Graphics.maximumLODLevel):toBe(3)
+		expect(function() Graphics.lodBias = 0 end):toFail("lodBias")
+		expect(function() Graphics.maximumLODLevel = 8 end):toFail("maximumLODLevel")
 	end)
 
 	it("switches instancing and reports the game's frame statistics", function()
 		expect(Graphics.instancing):toBe(true)
 		Coroutine.WaitForFrames(1)
 		local stats = Graphics.stats
-		for _, name in ipairs({ "drawCalls", "shadowDrawCalls", "batches", "instances", "triangles", "renderables", "visible" }) do
+		for _, name in ipairs({ "drawCalls", "shadowDrawCalls", "batches", "instances", "triangles", "renderables", "visible", "lodGroups", "lodHidden" }) do
 			expect(math.type(stats[name])):toBe("integer")
 		end
 		-- Every instance is drawn by some batch; without graphics every count is 0.

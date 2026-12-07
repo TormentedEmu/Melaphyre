@@ -16,8 +16,9 @@
 using namespace Melaphyre;
 using namespace Melaphyre::Tests;
 
-// Instanced drawing on the GPU (Docs/Design/Instancing.md §8): the same image with and without instancing
-// for every kind of material, picking of instanced objects and exact statistics. Validation-clean.
+// Instanced drawing and LOD on the GPU (Docs/Design/Instancing.md §8): the same image with and without
+// instancing for every kind of material, picking of instanced objects, exact statistics, and the LOD level
+// each view draws. Validation-clean.
 
 namespace {
 
@@ -96,6 +97,16 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
 			AddNeutralPostProcess(World);
 		}
 	};
+
+	// An emissive material: its colour does not depend on lighting.
+	AssetHandle CreateEmissive(const glm::vec3& color)
+	{
+		MaterialProperties properties;
+		properties.BaseColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+		properties.Emissive = color;
+		properties.EmissiveIntensity = 1.0f;
+		return CreateMaterial(properties);
+	}
 
 	uint32_t CountDifferentPixels(const Image& a, const Image& b)
 	{
@@ -255,6 +266,69 @@ TEST_SUITE("GPU")
 		CHECK(stats.Batches == 36);
 		CHECK(stats.Instances == 36);
 		CHECK(stats.Triangles == cubeTriangles * 30 + quadTriangles * 6);
+	}
+
+	TEST_CASE("GPU LOD: each view draws the level its camera sees, and the LOD shading tells the levels apart")
+	{
+		GpuTestScope gpu;
+		ScopedRenderSettings settings;
+		// A red cube (LOD 0) and a blue cube (LOD 1), both 2 m wide in the same place: a 2 m group.
+		Scene scene("LOD Views");
+		AddCamera(scene, glm::vec3(0.0f, 0.0f, 4.0f), glm::vec3(0.0f));
+		Entity group = scene.CreateEntity("Crate");
+		Entity near = AddMesh(scene, "Near", BuiltinAssets::Cube, CreateEmissive(glm::vec3(1.0f, 0.0f, 0.0f)), glm::vec3(0.0f), glm::vec3(2.0f));
+		Entity far = AddMesh(scene, "Far", BuiltinAssets::Cube, CreateEmissive(glm::vec3(0.0f, 0.0f, 1.0f)), glm::vec3(0.0f), glm::vec3(2.0f));
+		REQUIRE(scene.SetParent(near, group).IsOk());
+		REQUIRE(scene.SetParent(far, group).IsOk());
+		LODGroupComponent& lod = group.AddComponent<LODGroupComponent>();
+		lod.Levels = { { 0.3f, { near.GetUUID() } }, { 0.05f, { far.GetUUID() } } };
+		lod.Size = 2.0f;
+		AddNeutralPostProcess(scene);
+
+		SceneRenderer renderer({ .Width = 96, .Height = 64 });
+		const auto centre = [&](const glm::vec3& eye) {
+			scene.FindEntityByName("Camera").GetTransform().Translation = eye;
+			const std::optional<Image> image = RenderImage(renderer, scene);
+			REQUIRE(image);
+			return image->MeanColor(46, 30, 50, 34);
+		};
+		// 4 m away: 2 / (2 * 4 * tan 30°) = 0.43, LOD 0 (red).
+		glm::vec3 color = centre(glm::vec3(0.0f, 0.0f, 4.0f));
+		CHECK(color.r > 0.9f);
+		CHECK(color.b < 0.1f);
+		CHECK(renderer.GetStats().Scene.LODGroups == 1);
+		CHECK(renderer.GetStats().Scene.LODHidden == 1);
+		// 12 m: 0.14, LOD 1 (blue).
+		color = centre(glm::vec3(0.0f, 0.0f, 12.0f));
+		CHECK(color.b > 0.9f);
+		CHECK(color.r < 0.1f);
+		// 60 m: 0.03, culled: the background.
+		color = centre(glm::vec3(0.0f, 0.0f, 60.0f));
+		CHECK(glm::length(color) < 0.05f);
+		CHECK(renderer.GetStats().Scene.LODHidden == 2);
+		CHECK(renderer.GetStats().Instances == 0);
+		// The bias keeps the detailed level longer.
+		RenderSettings biased = Renderer::GetRenderSettings();
+		biased.LODBias = 4.0f;
+		settings.Set(biased);
+		color = centre(glm::vec3(0.0f, 0.0f, 12.0f));
+		CHECK(color.r > 0.9f);
+
+		// The LOD Levels shading: level 0 green, level 1 yellow.
+		SceneRendererOptions options;
+		options.DebugView = RenderDebugView::LODLevel;
+		scene.FindEntityByName("Camera").GetTransform().Translation = glm::vec3(0.0f, 0.0f, 4.0f);
+		std::optional<Image> image = RenderImage(renderer, scene, options, "LODLevels");
+		REQUIRE(image);
+		color = image->MeanColor(46, 30, 50, 34);
+		CHECK(color.g > color.r + 0.2f);
+		lod.ForceLOD = 1;
+		image = RenderImage(renderer, scene, options, "LODLevels1");
+		REQUIRE(image);
+		color = image->MeanColor(46, 30, 50, 34);
+		CHECK(color.r > 0.5f);
+		CHECK(color.g > 0.5f);
+		CHECK(color.b < color.g * 0.5f);
 	}
 
 	TEST_CASE("GPU instancing: a game view publishes its statistics")

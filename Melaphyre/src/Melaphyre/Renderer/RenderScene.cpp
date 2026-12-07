@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/ColorSpace.h"
 #include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Particles/ParticleComponents.h"
+#include "Melaphyre/Renderer/LODSelection.h"
 #include "Melaphyre/Renderer/RadixSort.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -172,6 +173,7 @@ namespace Melaphyre {
 
 		Clear();
 		m_Frustum = camera.GetCullingFrustum();
+		SelectLODs(scene, camera, settings);
 		const entt::registry& registry = scene.GetRegistry();
 		const auto* infos = registry.storage<EntityInfoComponent>();
 		const auto* skyLights = registry.storage<SkyLightComponent>();
@@ -240,15 +242,30 @@ namespace Melaphyre {
 
 			uint32_t pickID = 0;
 			const size_t before = m_DrawItems.size();
-			if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
-				AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources);
-			if (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0)
-				AddSkinnedMeshRenderer(scene, handle, uuid, *skinnedRenderer, world, entityOrder, resources, skinning);
+			// A LOD group may hide this entity's renderers or tell the level they show.
+			const uint32_t entityIndex = static_cast<uint32_t>(entt::to_entity(handle));
+			const uint8_t lod = entityIndex < m_LODMarks.size() ? m_LODMarks[entityIndex] : 0;
+			const bool hasMesh = (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0) || (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0);
+			if (lod == LODHiddenMark)
+			{
+				if (hasMesh)
+					m_Stats.LODHidden++;
+			}
+			else
+			{
+				if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
+					AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources);
+				if (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0)
+					AddSkinnedMeshRenderer(scene, handle, uuid, *skinnedRenderer, world, entityOrder, resources, skinning);
+			}
 			if (m_DrawItems.size() > before)
 			{
 				pickID = AddPickEntry(uuid);
 				for (size_t i = before; i < m_DrawItems.size(); i++)
+				{
 					m_DrawItems[i].PickID = pickID;
+					m_DrawItems[i].LODLevel = lod;
+				}
 			}
 
 			if (light)
@@ -318,6 +335,65 @@ namespace Melaphyre {
 
 		BuildDrawOrders(camera);
 		SelectLights(settings);
+	}
+
+	void RenderScene::MarkLOD(Scene& scene, UUID renderer, uint8_t mark)
+	{
+		const Entity entity = scene.GetEntityByUUID(renderer);
+		if (!entity)
+			return;
+		const uint32_t index = static_cast<uint32_t>(entt::to_entity(entity.GetHandle()));
+		if (index >= m_LODMarks.size())
+			m_LODMarks.resize(static_cast<size_t>(index) + 1, 0);
+		uint8_t& current = m_LODMarks[index];
+		if (current == 0)
+		{
+			m_LODMarked.push_back(index);
+			current = mark;
+		}
+		else if (mark != LODHiddenMark)
+		{
+			// Shown wins over hidden whatever the order of the groups; of two shown levels, the more detailed.
+			current = current == LODHiddenMark ? mark : std::min(current, mark);
+		}
+	}
+
+	void RenderScene::SelectLODs(Scene& scene, const RenderCamera& camera, const RenderSceneSettings& settings)
+	{
+		// Marks of the last frame go first (entity indices are reused).
+		for (uint32_t index : m_LODMarked)
+			m_LODMarks[index] = 0;
+		m_LODMarked.clear();
+		const entt::registry& registry = scene.GetRegistry();
+		const auto* groups = registry.storage<LODGroupComponent>();
+		const auto* worlds = registry.storage<WorldTransformComponent>();
+		if (!groups || !worlds)
+			return;
+		RenderSettings quality;
+		quality.LODBias = settings.LODBias;
+		quality.MaximumLODLevel = settings.MaximumLODLevel;
+		// A renderer a group shows draws even when another group (or another level) hides it, so the result
+		// does not depend on the order of the groups.
+		for (const entt::entity handle : static_cast<const entt::sparse_set&>(*groups))
+		{
+			const WorldTransformComponent* world = TryGet(worlds, handle);
+			if (!world || !world->ActiveInHierarchy)
+				continue;
+			const LODGroupComponent& group = groups->get(handle);
+			m_Stats.LODGroups++;
+			const uint32_t selected = LODSelection::SelectLevel(group, world->Matrix, camera, quality);
+			// Hide every listed renderer, then show the selected level's (a renderer may be in several levels).
+			for (const LODLevel& level : group.Levels)
+			{
+				for (UUID renderer : level.Renderers)
+					MarkLOD(scene, renderer, LODHiddenMark);
+			}
+			if (selected != LODSelection::Culled)
+			{
+				for (UUID renderer : group.Levels[selected].Renderers)
+					MarkLOD(scene, renderer, static_cast<uint8_t>(selected + 1));
+			}
+		}
 	}
 
 	void RenderScene::AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources)

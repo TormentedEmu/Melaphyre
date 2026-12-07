@@ -100,7 +100,10 @@ TEST_SUITE("Asset")
 		const std::filesystem::file_time_type marked = std::filesystem::last_write_time(include) - std::chrono::hours(1);
 		std::filesystem::last_write_time(include, marked);
 		CHECK(*ShaderCompiler::ExtractEngineSources(directory.GetPath()) == *extracted);
-		CHECK(std::filesystem::last_write_time(include) == marked);
+		// Compared into a bool: doctest would print the two times, and libc++ formats file times with
+		// floating-point to_chars, which macOS 13.0 lacks.
+		const bool untouched = std::filesystem::last_write_time(include) == marked;
+		CHECK(untouched);
 
 		// A changed file makes the folder invalid: it is moved aside (never deleted in place) and the
 		// sources are written again; nothing else is left behind.
@@ -177,7 +180,8 @@ TEST_SUITE("Asset")
 		Ref<SurfaceShader> cached = LoadShader(*manager, "Assets/Shaders/Glow.hlsl");
 		REQUIRE(cached);
 		CHECK(cached->IsCompiled());
-		CHECK(std::filesystem::last_write_time(cache) == marked);
+		const bool reused = std::filesystem::last_write_time(cache) == marked; // a bool: macOS 13.0 cannot print file times
+		CHECK(reused);
 	}
 
 	TEST_CASE("Surface shader import reports compile errors with the file and line and still imports")

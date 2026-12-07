@@ -1877,6 +1877,19 @@ What one frame drew (Graphics.stats).
 | `lodHidden` | field | `integer` | Renderers the LOD groups hid (other levels, culled groups). |
 | `instancing` | field | `boolean` | Whether the frame was drawn with instancing. |
 
+### Profiler (namespace)
+
+Markers around your own code in the engine's profiler (the editor's Profiler window, profiler.* commands, Melaphyre-Runtime --profile), and the last frame's times. Samples nest and must end in the callback that began them.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `BeginSample` | function | `Profiler.BeginSample(name: string)` | Starts a sample named `name` (1 to 256 bytes of UTF-8) inside the current callback; it shows in the profiler under the callback. Costs next to nothing while the profiler does not record. |
+| `EndSample` | function | `Profiler.EndSample(name?: string)` | Ends the innermost open sample; with a name, raises an error unless that is the innermost one. Raises an error when the callback has no open sample. |
+| `Sample` | function | `Profiler.Sample(name: string, fn: function, ...: any): any` | Calls fn(...) inside a sample and returns its results; the sample ends even when fn raises an error. fn must not yield. |
+| `enabled` | property | `boolean` | Whether the profiler records frames; set it to start or stop recording (like the Profiler window's record button). |
+| `lastCpuFrameTime` | property (read-only) | `number\|nil` | Milliseconds of the main thread's last recorded frame; nil while nothing was recorded. |
+| `lastGpuFrameTime` | property (read-only) | `number\|nil` | Milliseconds of the GPU's passes in the last frame whose timings are in (a few frames late); nil without GPU timings. |
+
 ### UI (namespace)
 
 The running scene's game UI: keyboard and gamepad focus, the element under the pointer, event listeners and the standard elements. Elements also send their events to their own behaviours as methods: OnClick(), OnValueChanged(value), OnSelect(), OnDeselect(), OnSubmit(), OnCancel() (also sent to the ancestors), OnPointerEnter(), OnPointerExit(), OnPointerDown(), OnPointerUp().

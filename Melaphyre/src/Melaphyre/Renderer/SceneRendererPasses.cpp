@@ -12,8 +12,6 @@
 #include "ShaderInterop/FrameConstants.h"
 #include "ShaderInterop/PassConstants.h"
 
-#include <nvrhi/utils.h>
-
 // The scene passes of SceneRenderer (Docs/Design/SceneRenderer.md §11, passes 0-7).
 
 namespace Melaphyre {
@@ -137,7 +135,8 @@ namespace Melaphyre {
 
 	void SceneRenderer::UploadFrameData(const SceneRendererOptions& options)
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Uploads");
+		static const RenderPassId s_Pass("Uploads", ProfileCategory::Rendering);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		Interop::FrameConstants frame = {};
 		frame.Time = std::isfinite(options.Time) ? options.Time : 0.0f;
 		frame.DeltaTime = std::isfinite(options.DeltaTime) ? std::max(options.DeltaTime, 0.0f) : 0.0f;
@@ -291,15 +290,19 @@ namespace Melaphyre {
 	{
 		if (!m_Specification.Settings.Shadows || m_RenderScene.GetShadowCasters().empty())
 			return;
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Shadows");
+		static const RenderPassId s_Pass("Shadows", ProfileCategory::Shadows);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		nvrhi::IDevice* device = m_Context->GetNvrhiDevice();
 
 		if (m_HasCascades)
 		{
 			nvrhi::ITexture* cascades = m_Context->GetCascadeShadowMap();
 			const float resolution = static_cast<float>(cascades->getDesc().width);
+			static const std::array<RenderPassId, ShadowMath::CascadeCount> s_CascadePasses = { RenderPassId("Cascade 0", ProfileCategory::Shadows), RenderPassId("Cascade 1", ProfileCategory::Shadows),
+				RenderPassId("Cascade 2", ProfileCategory::Shadows), RenderPassId("Cascade 3", ProfileCategory::Shadows) };
 			for (uint32_t cascade = 0; cascade < ShadowMath::CascadeCount; cascade++)
 			{
+				const RenderPassScope cascadeScope(m_CommandList, s_CascadePasses[cascade], GetGpuProfiler());
 				if (!m_CascadeFramebuffers[cascade])
 					m_CascadeFramebuffers[cascade] = device->createFramebuffer(nvrhi::FramebufferDesc().setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(cascades).setArraySlice(cascade)));
 				m_CommandList->clearDepthStencilTexture(cascades, nvrhi::TextureSubresourceSet(0, 1, cascade, 1), true, 0.0f, false, 0);
@@ -322,6 +325,8 @@ namespace Melaphyre {
 				const LocalShadow& shadow = localShadows[index];
 				if (shadow.Type != LightType::Spot)
 					continue;
+				static const RenderPassId s_SpotPass("Spot Shadow", ProfileCategory::Shadows);
+				const RenderPassScope spotScope(m_CommandList, s_SpotPass, GetGpuProfiler());
 				const float x = static_cast<float>(shadow.Slot % RendererContext::SpotAtlasTilesPerRow) * tile;
 				const float y = static_cast<float>(shadow.Slot / RendererContext::SpotAtlasTilesPerRow) * tile;
 				DrawShadowCasters(m_SpotFramebuffer, nvrhi::Viewport(x, x + tile, y, y + tile, 0.0f, 1.0f), shadowData[shadow.ShadowIndex].ViewProjection, false, m_LocalShadowViews[index]);
@@ -341,6 +346,8 @@ namespace Melaphyre {
 				const uint32_t slice = shadow.Slot * 6 + face;
 				if (slice >= m_PointFramebuffers.size())
 					break;
+				static const RenderPassId s_PointPass("Point Shadow Face", ProfileCategory::Shadows);
+				const RenderPassScope pointScope(m_CommandList, s_PointPass, GetGpuProfiler());
 				if (!m_PointFramebuffers[slice])
 					m_PointFramebuffers[slice] = device->createFramebuffer(nvrhi::FramebufferDesc().setDepthAttachment(nvrhi::FramebufferAttachment().setTexture(cubes).setArraySlice(slice)));
 				m_CommandList->clearDepthStencilTexture(cubes, nvrhi::TextureSubresourceSet(0, 1, slice, 1), true, 0.0f, false, 0);
@@ -402,7 +409,8 @@ namespace Melaphyre {
 
 	void SceneRenderer::PrepassPass()
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Prepass");
+		static const RenderPassId s_Pass("Depth Prepass", ProfileCategory::Rendering);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		m_CommandList->clearDepthStencilTexture(t.Depth, nvrhi::AllSubresources, true, 0.0f, false, 0);
 		m_CommandList->clearTextureFloat(t.Normals, nvrhi::AllSubresources, nvrhi::Color(0.0f));
@@ -460,7 +468,8 @@ namespace Melaphyre {
 		const Targets& t = *m_Targets;
 		if (!options.Icons || !t.EntityIDFramebuffer || m_RenderScene.GetIconItems().empty())
 			return;
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Icon Picking");
+		static const RenderPassId s_Pass("Icon Picking", ProfileCategory::Editor);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Pipelines& p = *m_Pipelines;
 		PipelineKey key;
 		key.VertexShader = p.IconVS;
@@ -492,7 +501,8 @@ namespace Melaphyre {
 
 	void SceneRenderer::ForwardPass()
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Forward");
+		static const RenderPassId s_Pass("Opaque", ProfileCategory::Rendering);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const RenderCamera& camera = m_Camera;
 		if (camera.ClearMode == CameraClearMode::SolidColor)
@@ -540,7 +550,8 @@ namespace Melaphyre {
 	{
 		if (!m_SkyboxVisible)
 			return;
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Skybox");
+		static const RenderPassId s_Pass("Skybox", ProfileCategory::Rendering);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		PipelineKey key;
@@ -571,23 +582,56 @@ namespace Melaphyre {
 		const bool worldText = std::any_of(m_TextDraws.begin(), m_TextDraws.end(), [](const TextDraw& draw) { return draw.WorldSpace; });
 		if (transparent.empty() && particles.empty() && !worldText)
 			return;
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Transparent");
+		static const RenderPassId s_Pass("Transparent", ProfileCategory::Rendering);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const uint32_t burley = m_Specification.Settings.Diffuse == DiffuseModel::Burley ? 3 : 0;
 		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.ForwardFramebuffer);
 		// Both lists are back to front: merge them by view depth (a fire behind a window draws first). A mesh
 		// batch never spans a particle batch (InstanceBatcher::BuildTransparent), so its first item decides.
+		auto particleFirst = [&](size_t mesh, size_t particle) {
+			return particle < particles.size() && (mesh == transparent.size() || particles[particle].ViewDepth > items[transparent[mesh].Item].ViewDepth);
+		};
+		// Consecutive particle batches are one "Particles" pass. On the GPU only while there are a few runs:
+		// every timer query costs a pass from a fixed pool and breaks the render pass, and many particle
+		// systems interleaved with glass would use them up (their GPU time is then the Transparent pass's).
+		constexpr size_t MaxTimedParticleRuns = 4;
+		size_t runs = 0;
+		if (GetGpuProfiler())
+		{
+			bool inRun = false;
+			for (size_t mesh = 0, particle = 0; mesh < transparent.size() || particle < particles.size();)
+			{
+				const bool first = particleFirst(mesh, particle);
+				runs += first && !inRun ? 1 : 0;
+				inRun = first;
+				if (first)
+					particle++;
+				else
+					mesh++;
+			}
+		}
+		GpuProfiler* particleTimer = runs <= MaxTimedParticleRuns ? GetGpuProfiler() : nullptr;
+		static const RenderPassId s_ParticlesPass("Particles", ProfileCategory::Particles);
+		std::optional<RenderPassScope> particleRun;
 		size_t mesh = 0;
 		size_t particle = 0;
 		while (mesh < transparent.size() || particle < particles.size())
 		{
-			const bool particleFirst = particle < particles.size() && (mesh == transparent.size() || particles[particle].ViewDepth > items[transparent[mesh].Item].ViewDepth);
-			if (particleFirst)
+			if (particleFirst(mesh, particle))
+			{
+				if (!particleRun)
+					particleRun.emplace(m_CommandList, s_ParticlesPass, particleTimer);
 				m_Particles->Render(m_CommandList, t.ForwardFramebuffer, static_cast<uint32_t>(particle++));
+			}
 			else
+			{
+				particleRun.reset();
 				DrawTransparentBatch(transparent[mesh++], burley, viewport);
+			}
 		}
+		particleRun.reset();
 		if (worldText)
 			TextPass(true);
 	}

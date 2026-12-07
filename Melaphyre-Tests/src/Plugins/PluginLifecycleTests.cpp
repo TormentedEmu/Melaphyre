@@ -1,3 +1,4 @@
+#include "Debug/ProfilerTestUtils.h"
 #include "Input/InputTestUtils.h"
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Scripting/ScriptingTestUtils.h"
@@ -7,6 +8,7 @@
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/KeyCodes.h"
 #include "Melaphyre/Core/Log.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Navigation/NavMeshBuilder.h"
 #include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Networking/NetworkComponents.h"
@@ -25,6 +27,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -193,6 +196,16 @@ namespace Melaphyre::Tests {
 				CHECK(glm::vec3(scene.Get().GetWorldTransform(root)[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
 				CHECK_FALSE(root.HasComponent<LightComponent>());
 				CHECK_FALSE(scene.Get().FindEntityByName("Exercise.Child"));
+				CHECK(report["profilerRefused"].get<std::string>().find("no sample is open") != std::string::npos);
+				CHECK(report["profilerThrown"] == "thrown");
+
+				// A callback that leaves a sample open (its report names the plugin; a name of its own, since the
+				// warning is once per plugin and sample in the process).
+				CallValue("TestPlugin.LeaveExerciseSampleOpen");
+				Scene running("Exercise Callbacks");
+				running.OnRuntimeStart();
+				StepFrames(running, 1);
+				running.OnRuntimeStop();
 			}
 
 			const std::pair<LogLevel, std::string_view> levels[] = {
@@ -214,6 +227,84 @@ namespace Melaphyre::Tests {
 				INFO("NativeApi::" << Interop::GetNativeApiEntryName(entry) << " was not called by the test plugin");
 				CHECK(Interop::GetNativeApiCallCount(entry) > before[i]);
 			}
+		}
+
+		TEST_CASE("DotNet: profiler markers pair, report mismatches, and each plugin callback is timed")
+		{
+			ProfilerResetScope profiling;
+			ScriptLogCapture log;
+			ScopedTestPlugin plugin;
+			const nlohmann::json report = CallValue("TestPlugin.Profile");
+			INFO("Report: " << report.dump());
+			CHECK(report["mismatch"].get<std::string>().find("the innermost open sample is 'TestPlugin Outer'") != std::string::npos);
+			CHECK(report["notOpen"].get<std::string>().find("no sample is open") != std::string::npos);
+			CHECK(report["sum"] == 5);
+			CHECK(report["thrown"] == "thrown inside");
+			CHECK(report["afterThrow"].get<std::string>().find("no sample is open") != std::string::npos);
+			CHECK(report["thrownInside"] == "thrown with a sample open");
+			CHECK(report["afterThrowInside"].get<std::string>().find("no sample is open") != std::string::npos);
+			CHECK(report["badName"].get<std::string>().find("not a usable sample name") != std::string::npos);
+			CHECK(report["enabledOn"] == true);
+			CHECK(report["enabledAfter"] == false);
+			CHECK(report["lastCpuIsNumberOrNull"] == true);
+			CHECK(report["lastGpuIsNumberOrNull"] == true);
+			// Sample after its action ended its own sample and threw: the sample begun before it stays open.
+			CHECK(report["endedOwnThenThrew"] == "thrown after ending its sample");
+			CHECK(report["beforeStillOpen"] == "");
+			// Off the main thread: said so, not "not a usable name".
+			for (const char* key : { "workerSample", "workerEnabled", "workerSetEnabled" })
+			{
+				CAPTURE(key);
+				CHECK(report[key].get<std::string>().find("main thread") != std::string::npos);
+			}
+
+			// Markers and Samples allocate no managed memory, whether the profiler records or not.
+			const nlohmann::json allocations = CallValue("TestPlugin.ProfilerAllocations");
+			INFO("Allocations: " << allocations.dump());
+			CHECK(allocations["off"] == 0);
+			CHECK(allocations["on"] == 0);
+
+			// The plugin's callbacks are scopes named after it. A callback that leaves no sample open hands its
+			// plugin's name to nobody (nothing to report, nothing encoded); one that does is reported once.
+			Scene scene("Profiled Plugin");
+			scene.OnRuntimeStart();
+			Profiler::SetEnabled(true);
+			const uint64_t endsBefore = Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerEndCallback);
+			const uint64_t reportsBefore = Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerReportUnclosed);
+			for (int frame = 0; frame < 2; frame++)
+			{
+				ProfileFrameScope scope;
+				StepFrames(scene, 1);
+			}
+			CHECK(Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerEndCallback) > endsBefore);
+			CHECK(Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerReportUnclosed) == reportsBefore);
+			CallValue("TestPlugin.LeaveSampleOpen");
+			for (int frame = 0; frame < 3; frame++)
+			{
+				ProfileFrameScope scope;
+				StepFrames(scene, 1);
+			}
+			CHECK(Interop::GetNativeApiCallCount(Interop::NativeApiEntry::ProfilerReportUnclosed) > reportsBefore);
+			Profiler::SetEnabled(false);
+			scene.OnRuntimeStop();
+			CHECK(log.Count("was not ended before its callback returned") == 1);
+			CHECK(log.Contains({ "TestPlugin Forgotten", "plugin 'TestPlugin'" }));
+			const ProfileLane& lane = Profiler::GetHistory().GetFrame(2).Lanes[0];
+			std::optional<uint16_t> callbackDepth;
+			bool markerUnderCallback = false;
+			for (const ProfileSample& sample : lane.Samples)
+			{
+				const ProfileScopeInfo info = Profiler::GetScopeInfo(sample.Scope);
+				if (info.Name.find("TestPlugin.") == 0 && info.Name.ends_with(".OnUpdate"))
+				{
+					CHECK(info.Category == ProfileCategory::Plugins);
+					callbackDepth = sample.Depth;
+				}
+				else if (callbackDepth && info.Name == "TestPlugin Forgotten")
+					markerUnderCallback = sample.Depth == *callbackDepth + 1;
+			}
+			CHECK(callbackDepth.has_value());
+			CHECK(markerUnderCallback);
 		}
 
 		TEST_CASE("DotNet: lifecycle callbacks run in order with deterministic fixed steps")

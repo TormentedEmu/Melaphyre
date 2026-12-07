@@ -12,13 +12,13 @@ option(MP_BUILD_EDITOR "Build the editor (Melaphyre-Editor)" ON)
 option(MP_BUILD_TESTS "Build the unit tests (Melaphyre-Tests) and register them with CTest" ON)
 set(MP_ENABLE_DOTNET "AUTO" CACHE STRING "C# plugin support: AUTO (when a .NET 8+ SDK is found), ON or OFF")
 set_property(CACHE MP_ENABLE_DOTNET PROPERTY STRINGS AUTO ON OFF)
-option(MP_ENABLE_PROFILING "Compile the MP_PROFILE_* instrumentation in (never in Dist)" OFF)
 option(MP_WARNINGS_AS_ERRORS "Treat compiler warnings in engine code as errors" ON)
 option(MP_ENABLE_ASAN "Instrument every target with AddressSanitizer (MSVC /fsanitize=address, GCC/Clang -fsanitize=address)" OFF)
 
 # --- Configurations: Debug, Release, Dist ---------------------------------------------------------
-# Dist is Release optimization for shipped games: MP_DIST is defined (asserts and profiling are
-# compiled out, logs go to the file only) and no debug information is generated.
+# Dist is Release optimization for shipped games: MP_DIST is defined (asserts are compiled out, logs
+# go to the file only) and no debug information is generated. The profiler stays in: it is switched
+# on at run time (Docs/Design/Profiler.md).
 get_property(MP_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(MP_MULTI_CONFIG)
 	set(CMAKE_CONFIGURATION_TYPES "Debug;Release;Dist" CACHE STRING "Build configurations" FORCE)
@@ -105,4 +105,4 @@ if(MP_DOTNET_ENABLED)
 	endforeach()
 endif()
 
-message(STATUS "Melaphyre ${PROJECT_VERSION}: editor=${MP_BUILD_EDITOR} tests=${MP_BUILD_TESTS} profiling=${MP_ENABLE_PROFILING} warnings-as-errors=${MP_WARNINGS_AS_ERRORS} dotnet=${MP_DOTNET_ENABLED} asan=${MP_ENABLE_ASAN}")
+message(STATUS "Melaphyre ${PROJECT_VERSION}: editor=${MP_BUILD_EDITOR} tests=${MP_BUILD_TESTS} warnings-as-errors=${MP_WARNINGS_AS_ERRORS} dotnet=${MP_DOTNET_ENABLED} asan=${MP_ENABLE_ASAN}")

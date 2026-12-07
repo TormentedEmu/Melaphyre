@@ -102,6 +102,7 @@ namespace Melaphyre {
 		int resultCount = 0;
 		int status = LUA_OK;
 		{
+			const ScriptSystem::ScopedCall call(m_System, m_Coroutines[index].Owner, ScriptSystem::CoroutineCall{});
 			LuaBudgetScope budget(m_Context.GetBudget());
 			status = lua_resume(thread, from, argumentCount, &resultCount);
 		}

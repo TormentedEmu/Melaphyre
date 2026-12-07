@@ -2,6 +2,7 @@
 
 #include "Melaphyre/Asset/AssetTypes.h"
 #include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Debug/ProfileTypes.h"
 #include "Melaphyre/Scripting/ScriptError.h"
 #include "Melaphyre/Scripting/ScriptPropertySchema.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
@@ -9,6 +10,8 @@
 #include <array>
 #include <set>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace Melaphyre {
@@ -58,6 +61,13 @@ namespace Melaphyre {
 		int GetInstanceMetatableRef() const { return m_InstanceMetatableRef; }
 		std::vector<std::string> GetImplementedMethods() const;
 
+		// The profiler's scopes of this class (Docs/Design/Profiler.md §4): "Player.OnUpdate" for a method,
+		// "Player.Coroutine" for its coroutines, "Player.<message>" for SendMessage, each a Script scope with
+		// the script's path as its source. Registered on first use.
+		ProfileScopeId GetProfileScope(ScriptMethod method) const;
+		ProfileScopeId GetCoroutineProfileScope() const;
+		ProfileScopeId GetMessageProfileScope(std::string_view message) const;
+
 		// "Player" for Assets/Scripts/Player.lua.
 		static std::string ClassNameFromPath(std::string_view path);
 		// Names a class may not define and properties may not use.
@@ -78,6 +88,10 @@ namespace Melaphyre {
 		int m_ClassRef = -2;
 		int m_MethodsRef = -2;
 		int m_InstanceMetatableRef = -2;
+		// Profiler scopes: the methods, then the coroutines (NoProfileScope until registered).
+		static constexpr ProfileScopeId NoProfileScope = UINT32_MAX;
+		mutable std::array<ProfileScopeId, static_cast<size_t>(ScriptMethod::Count) + 1> m_ProfileScopes;
+		mutable std::unordered_map<std::string, ProfileScopeId> m_MessageProfileScopes;
 	};
 
 }

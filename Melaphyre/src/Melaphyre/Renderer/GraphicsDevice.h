@@ -16,6 +16,7 @@
 
 namespace Melaphyre {
 
+	class GpuProfiler;
 	class ShaderLibrary;
 	class ValidationMessageSink;
 	class VulkanDeviceManager;
@@ -127,6 +128,11 @@ namespace Melaphyre {
 
 		// --- Diagnostics ---
 		const GraphicsDeviceInfo& GetInfo() const;
+		// Times passes for the profiler (Docs/Design/Profiler.md §5); every submission and frame goes through it.
+		GpuProfiler& GetGpuProfiler() { return *m_GpuProfiler; }
+		// Device memory the process uses and may use (bytes, over the device-local heaps), when the device
+		// reports it (GraphicsDeviceInfo::MemoryBudget).
+		std::optional<GpuMemoryUsage> GetMemoryUsage() const;
 		ValidationMessageStats GetValidationStats() const;
 		// The counted validation messages since the last call (at most 64, oldest first).
 		std::vector<std::string> TakeValidationMessages();
@@ -148,6 +154,7 @@ namespace Melaphyre {
 		Scope<VulkanSwapchain> m_Swapchain;
 		Scope<ShaderLibrary> m_ShaderLibrary;
 		nvrhi::IDevice* m_Device = nullptr; // owned by m_DeviceManager
+		Scope<GpuProfiler> m_GpuProfiler;
 		std::vector<nvrhi::EventQueryHandle> m_FrameQueries;
 		nvrhi::CommandListHandle m_UtilityCommandList;
 

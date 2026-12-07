@@ -37,7 +37,6 @@ target_compile_definitions(Melaphyre
 		$<$<CONFIG:Debug>:MP_DEBUG>
 		$<$<CONFIG:Release>:MP_RELEASE>
 		$<$<CONFIG:Dist>:MP_DIST>
-		$<$<AND:$<BOOL:${MP_ENABLE_PROFILING}>,$<NOT:$<CONFIG:Dist>>>:MP_ENABLE_PROFILING>
 	PRIVATE
 		"$<$<PLATFORM_ID:Windows>:WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE>")
 

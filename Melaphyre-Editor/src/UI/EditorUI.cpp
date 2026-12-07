@@ -15,6 +15,7 @@
 #include "Panels/Models/HierarchyModel.h"
 #include "Panels/PolyHavenPanel.h"
 #include "Panels/PreferencesPanel.h"
+#include "Panels/ProfilerPanel.h"
 #include "Panels/ProjectBrowserPanel.h"
 #include "Panels/ProjectLauncherPanel.h"
 #include "Panels/ProjectSettingsPanel.h"
@@ -156,6 +157,7 @@ namespace Melaphyre {
 		m_Panels.push_back(CreateScope<PolyHavenPanel>(*this));
 		m_Panels.push_back(CreateScope<PreferencesPanel>(*this));
 		m_Panels.push_back(CreateScope<UndoHistoryPanel>(*this));
+		m_Panels.push_back(CreateScope<ProfilerPanel>(*this));
 		m_Panels.push_back(CreateScope<ShortcutsPanel>(*this));
 		auto debugger = CreateScope<DebuggerPanel>(*this);
 		m_Debugger = debugger.get();
@@ -824,6 +826,7 @@ namespace Melaphyre {
 		add("Window/Hierarchy", "Hierarchy", global, { ImGuiMod_Ctrl | ImGuiKey_4 }, [this] { ShowWindow("Hierarchy"); });
 		add("Window/Project", "Project", global, { ImGuiMod_Ctrl | ImGuiKey_5 }, [this] { ShowWindow("Project"); });
 		add("Window/Console", "Console", global, { ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_C }, [this] { ShowWindow("Console"); });
+		add("Window/Profiler", "Profiler", global, { ImGuiMod_Ctrl | ImGuiKey_7 }, [this] { ShowWindow("Profiler"); });
 		add("Assets/Refresh", "Refresh Assets", global, { ImGuiMod_Ctrl | ImGuiKey_R }, [this] { Enqueue("project.refresh", Json::object()); });
 		add("Entity/CreateEmpty", "Create Empty", global, { ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_N }, [this] { CreateEntity("Empty", 0); });
 		add("Entity/CreateEmptyChild", "Create Empty Child", global, { ImGuiMod_Alt | ImGuiMod_Shift | ImGuiKey_N }, [this] {
@@ -1447,6 +1450,12 @@ namespace Melaphyre {
 			{
 				if (ImGui::MenuItem("Lighting"))
 					ShowWindow("Lighting");
+				ImGui::EndMenu();
+			}
+			if (ImGui::BeginMenu("Analysis"))
+			{
+				if (ImGui::MenuItem("Profiler", label("Window/Profiler").c_str()))
+					ShowWindow("Profiler");
 				ImGui::EndMenu();
 			}
 			if (ImGui::MenuItem("Poly Haven HDRIs"))

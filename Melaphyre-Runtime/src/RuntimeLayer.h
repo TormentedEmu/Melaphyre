@@ -72,6 +72,12 @@ namespace Melaphyre {
 		std::optional<uint16_t> NetworkPort;
 		// Client: the run ends when the connection ends (exit code 0 when the server closed it, else 1).
 		bool QuitOnDisconnect = false;
+		// --profile: a profiler capture of the first ProfileFrames frames after the start scene starts,
+		// written to this file once complete (or when the run ends first, with the frames it has); the
+		// capture format, or a Chrome trace (ProfileChromeTrace). Docs/Design/Profiler.md §11.
+		std::optional<std::filesystem::path> ProfileFile;
+		uint32_t ProfileFrames = 300;
+		bool ProfileChromeTrace = false;
 		// --lua-debug-port: the Lua debugger's Debug Adapter Protocol server on 127.0.0.1 (VS Code attaches
 		// to it; Docs/Design/LuaDebugger.md §8). Empty: off. --lua-debug-wait: the start scene loads once a
 		// client attached and finished its configuration (so breakpoints in OnCreate and OnStart stop).
@@ -146,6 +152,10 @@ namespace Melaphyre {
 		void Finish();
 		// Writes the --verify-report file; false (logged) when it cannot be written.
 		bool WriteReportFile(int exitCode) const;
+		// --profile: starts the capture with the first scene, and writes it once it is complete; `finishing`
+		// (the run ends) writes what there is.
+		void StartProfiling();
+		void WriteProfile(bool finishing);
 	private:
 		RuntimeSpecification m_Specification;
 		nvrhi::CommandListHandle m_CommandList;
@@ -169,6 +179,7 @@ namespace Melaphyre {
 		bool m_StartSceneLoaded = false;
 		bool m_QuitRequested = false;
 		bool m_TimedOut = false;
+		bool m_ProfileWritten = false;
 	};
 
 }

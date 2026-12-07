@@ -4,12 +4,14 @@
 #include "Melaphyre/Core/Result.h"
 #include "Melaphyre/Core/Timestep.h"
 #include "Melaphyre/Core/UUID.h"
+#include "Melaphyre/Debug/ProfileTypes.h"
 #include "Melaphyre/Scene/SceneSystem.h"
 
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -217,11 +219,23 @@ namespace Melaphyre {
 			return m_Registry.view<Components...>();
 		}
 	private:
+		// The profiler's scope of each per-frame phase of a system ("Physics.FixedUpdate").
+		enum class SystemPhase : uint8_t
+		{
+			BeginFrame = 0,
+			FixedUpdate,
+			Update,
+			LateUpdate,
+			PostUpdate,
+			Count
+		};
+
 		struct RunningSystem
 		{
 			std::string Name;
 			int32_t Order = 0;
 			Scope<ISceneSystem> System;
+			std::array<ProfileScopeId, static_cast<size_t>(SystemPhase::Count)> ProfileScopes = {};
 		};
 
 		void StartSystems(bool simulation);

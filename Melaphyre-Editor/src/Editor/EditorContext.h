@@ -4,6 +4,7 @@
 #include "Editor/EditorSelection.h"
 #include "Editor/NotificationCenter.h"
 #include "Editor/PlayInput.h"
+#include "Editor/ProfilerSession.h"
 #include "Editor/UndoSystem.h"
 
 #include "Melaphyre/Asset/AssetTypes.h"
@@ -266,6 +267,8 @@ namespace Melaphyre {
 		// --- Services -------------------------------------------------------------------------
 		// Toasts for the person at the editor (logged too; the headless editor only logs).
 		NotificationCenter& GetNotifications() { return m_Notifications; }
+		// The Profiler panel's view and stepped captures (Docs/Design/Profiler.md §8).
+		ProfilerSession& GetProfilerSession() { return m_ProfilerSession; }
 		void SetViewportService(IViewportService* service) { m_Viewport = service; }
 		IViewportService* GetViewportService() const { return m_Viewport; }
 		// The windowed editor's UI (GUI-only commands); null in the headless editor.
@@ -340,6 +343,7 @@ namespace Melaphyre {
 		CursorListener m_CursorListener;
 
 		NotificationCenter m_Notifications;
+		ProfilerSession m_ProfilerSession{ *this };
 		ProjectGuard m_ProjectGuard;
 		IViewportService* m_Viewport = nullptr;
 		IEditorUiService* m_Ui = nullptr;

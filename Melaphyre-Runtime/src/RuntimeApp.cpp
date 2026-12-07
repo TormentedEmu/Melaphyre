@@ -6,6 +6,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Engine/Engine.h"
 #include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Project/Project.h"
@@ -13,6 +14,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <filesystem>
+#include <optional>
 #include <system_error>
 
 namespace Melaphyre {
@@ -24,6 +27,7 @@ namespace Melaphyre {
 		// Test runs end after this many frames when the game never calls Application.Quit (ten minutes
 		// of game time at 60 frames per second).
 		constexpr uint64_t DefaultTimeoutFrames = 36'000;
+		constexpr uint32_t DefaultProfileFrames = 300;
 		// math.random seed of test runs, so they repeat exactly.
 		constexpr int64_t TestRandomSeed = 1;
 
@@ -94,6 +98,37 @@ namespace Melaphyre {
 			if (port.IsError() || *port < minimum || *port > 65535)
 				return Error("Invalid value for --{}: '{}' is not a port ({} to 65535)", option, text, minimum);
 			return static_cast<uint16_t>(*port);
+		}
+
+		// --profile PATH, --profile-frames N and --profile-format capture|chrome.
+		Result<void> ReadProfileOptions(const CommandLine& commandLine, RuntimeSpecification& runtime)
+		{
+			const std::optional<std::string> file = commandLine.GetValue("profile");
+			if (!file)
+			{
+				if (commandLine.Has("profile-frames") || commandLine.Has("profile-format"))
+					return Error("--profile-frames and --profile-format need --profile");
+				return {};
+			}
+			if (file->empty())
+				return Error("Invalid value for --profile: the path is empty");
+			std::error_code error;
+			runtime.ProfileFile = std::filesystem::absolute(FileSystem::FromUTF8(*file), error).lexically_normal();
+			runtime.ProfileFrames = DefaultProfileFrames;
+			if (std::optional<std::string> frames = commandLine.GetValue("profile-frames"))
+			{
+				Result<uint32_t> count = CommandLine::ParseInteger<uint32_t>(*frames);
+				if (count.IsError() || *count == 0 || *count > Profiler::MaxCaptureFrames)
+					return Error("Invalid value for --profile-frames: {}", count.IsError() ? count.GetError() : fmt::format("must be 1 to {} (got {})", Profiler::MaxCaptureFrames, *count));
+				runtime.ProfileFrames = *count;
+			}
+			if (std::optional<std::string> format = commandLine.GetValue("profile-format"))
+			{
+				if (*format != "capture" && *format != "chrome")
+					return Error("Invalid value for --profile-format: '{}' (capture or chrome)", *format);
+				runtime.ProfileChromeTrace = *format == "chrome";
+			}
+			return {};
 		}
 
 		// --server, --host, --connect ADDRESS[:PORT], --port N and --quit-on-disconnect.
@@ -194,6 +229,9 @@ namespace Melaphyre {
 		commandLine.AddFlag("vk-validation", "Enable the Vulkan validation layers (on by default in Debug builds)");
 		commandLine.AddFlag("demo-scene", "Show the renderer's built-in demo scene instead of a game");
 		commandLine.AddOption("verify-report", "PATH", "When the run ends, write what it proved to PATH as JSON: build identity, game, start scene, frames, script faults, engine errors, validation messages");
+		commandLine.AddOption("profile", "PATH", "Record a profiler capture of the game's first frames (--profile-frames) and write it to PATH: CPU scopes per thread, GPU passes and counters, for the editor's Profiler window (profiler.load)");
+		commandLine.AddOption("profile-frames", "N", fmt::format("With --profile: the frames to capture (1 to {}, default {})", Profiler::MaxCaptureFrames, DefaultProfileFrames));
+		commandLine.AddOption("profile-format", "FORMAT", "With --profile: capture (default; profiler.load reads it) or chrome (the Chrome trace event format, for chrome://tracing and ui.perfetto.dev)");
 		commandLine.AddFlag("version", "Print the build identity as one line of JSON and exit");
 		DeclareEngineCommandLineOptions(commandLine);
 		if (std::optional<int> exitCode = ParseApplicationCommandLine(commandLine, args, specification))
@@ -239,6 +277,8 @@ namespace Melaphyre {
 			runtime.VerifyReportFile = std::filesystem::absolute(FileSystem::FromUTF8(*report), error).lexically_normal();
 			runtime.RequestedFrames = specification.FrameLimit.value_or(0);
 		}
+		if (Result<void> profile = ReadProfileOptions(commandLine, runtime); profile.IsError())
+			return { nullptr, ReportUsageError(commandLine, profile.GetError()) };
 		const bool noGraphics = commandLine.Has("no-graphics");
 		if (noGraphics && (runtime.DemoScene || commandLine.Has("vk-validation")))
 			return { nullptr, ReportUsageError(commandLine, "--no-graphics creates no GPU device: it cannot be combined with --demo-scene or --vk-validation") };

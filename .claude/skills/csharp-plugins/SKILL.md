@@ -77,8 +77,11 @@ FixedDeltaTime`; `Physics.Raycast(..., out RaycastHit)`; `Network` (`StartServer
 `Plugin.OnPeerConnected/OnPeerDisconnected/OnNetworkMessage` callbacks (`target` null: a scene-wide
 message, which any peer may send; else an entity message, owner-checked on the server) and `NetworkIdentity.Of(entity)`
 (`IsOwner`, `SendToServer`, `SendToClients`, `SendToOwner`, `SetOwner`; message data is JSON, entities as ID
-strings that are not translated between peers); `Log.Trace…Critical` (prefixed `[Plugin]`, any
-thread); `PluginJson.Deserialize<T>/Serialize/CreateOptions`.
+strings that are not translated between peers); `Profiler` (`BeginSample(name)`/`EndSample(name?)`,
+`Sample(name, action)` and `Sample<T>(name, function)`, which end the samples a throwing action left
+open; `Enabled`, `LastCpuFrameTime`, `LastGpuFrameTime`; samples pair inside one callback, forgotten ones
+are ended and reported once; no managed allocation per marker; the `profiling` skill);
+`Log.Trace…Critical` (prefixed `[Plugin]`, any thread); `PluginJson.Deserialize<T>/Serialize/CreateOptions`.
 
 Rules the runtime enforces (each breaks with a clear exception or log line):
 

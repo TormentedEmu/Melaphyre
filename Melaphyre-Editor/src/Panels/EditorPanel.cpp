@@ -3,6 +3,8 @@
 #include "UI/EditorUI.h"
 #include "UI/LayoutManager.h"
 
+#include "Melaphyre/Debug/Profiler.h"
+
 #include <imgui_internal.h>
 #include <spdlog/fmt/fmt.h>
 
@@ -15,6 +17,8 @@ namespace Melaphyre {
 		: m_UI(ui), m_ID(std::move(id)), m_Title(std::move(title)), m_Icon(icon), m_Open(openByDefault), m_OpenByDefault(openByDefault)
 	{
 		m_WindowName = fmt::format("{}  {}###{}", m_Icon ? m_Icon : "", m_Title, m_ID);
+		// The profiler shows each panel's drawing under its title (with editor detail on).
+		m_ProfileScope = Profiler::RegisterScope(fmt::format("{} Panel", m_Title), ProfileCategory::Editor);
 	}
 
 	void EditorPanel::Focus()
@@ -46,6 +50,7 @@ namespace Melaphyre {
 
 	void EditorPanel::Draw()
 	{
+		const ProfileScope scope(m_ProfileScope);
 		m_Visible = false;
 		m_Focused = false;
 		if (!m_Open)

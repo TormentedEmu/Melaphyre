@@ -7,6 +7,7 @@
 #include <nvrhi/vulkan.h>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -55,6 +56,8 @@ namespace Melaphyre {
 		nvrhi::vulkan::IDevice* GetNvrhiVulkanDevice() const { return m_NvrhiVulkanDevice; }
 
 		const GraphicsDeviceInfo& GetInfo() const { return m_Info; }
+		// Device-local memory use and budget (VK_EXT_memory_budget); nullopt when the device lacks it.
+		std::optional<GpuMemoryUsage> GetMemoryUsage() const;
 		bool IsDebugUtilsEnabled() const { return m_DebugUtilsEnabled; }
 
 		// Records a transfer-write -> host-read memory barrier into an open command list, so the CPU may
@@ -82,6 +85,7 @@ namespace Melaphyre {
 		bool m_SyncValidationEnabled = false;
 		bool m_DebugUtilsEnabled = false;
 		bool m_PortabilitySubset = false;
+		bool m_MemoryBudgetSupported = false;
 		std::vector<const char*> m_InstanceExtensions;
 		std::vector<const char*> m_DeviceExtensions;
 

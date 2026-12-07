@@ -21,6 +21,8 @@ namespace Melaphyre.Interop
 		public bool Faulted { get; set; }
 		// Scenes that delivered OnSceneStart without OnSceneStop yet; they are stopped at unload.
 		public int ActiveScenes { get; set; }
+		// The profiler's scope of each scene callback ("MyPlugin.Rules.OnUpdate"), registered on first use.
+		public Dictionary<PluginCallback, uint> ProfilerScopes { get; } = new();
 	}
 
 	/// <summary>A plugin assembly loaded into its own collectible context.</summary>

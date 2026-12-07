@@ -23,6 +23,7 @@ namespace Melaphyre {
 	void RegisterApplicationBindings(LuaApiBinder& binder); // Application, Prefs
 	void RegisterScreenBindings(LuaApiBinder& binder);      // Screen
 	void RegisterGraphicsBindings(LuaApiBinder& binder);    // Graphics, GraphicsStats
+	void RegisterProfilerBindings(LuaApiBinder& binder);    // Profiler
 	void RegisterUIBindings(LuaApiBinder& binder);          // UI
 	void RegisterPhysicsBindings(LuaApiBinder& binder);     // Physics, RaycastHit
 	void RegisterAudioBindings(LuaApiBinder& binder);       // Audio, AudioMixer

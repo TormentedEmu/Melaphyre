@@ -67,8 +67,8 @@ run from anywhere.
 
 - CMake ≥ 3.28, C++20, generators: Ninja Multi-Config (preferred) or Visual Studio.
 - Configurations: `Debug` (asserts, validation layers, no optimization), `Release`
-  (optimized, asserts and logging on), `Dist` (optimized, `MP_DIST` defined: asserts and
-  profiling compiled out, logs to file only). Exported games use the `Dist` runtime when built.
+  (optimized, asserts and logging on), `Dist` (optimized, `MP_DIST` defined: asserts compiled
+  out, logs to file only). The profiler is in every configuration, off until switched on ([Design/Profiler.md](Design/Profiler.md)). Exported games use the `Dist` runtime when built.
 - Presets: `windows-msvc`, `linux-gcc`, `linux-clang`, `macos-clang` (+ `-ci` variants).
 - `Scripts/build.py` wraps configure+build and sets up the MSVC environment on Windows;
   `MP_BUILD_ROOT` moves the build directories out of the checkout (`$MP_BUILD_ROOT/<preset>`);
@@ -78,7 +78,7 @@ run from anywhere.
 - Sources are collected with `file(GLOB_RECURSE ... CONFIGURE_DEPENDS)` per module so
   parallel work never conflicts on source lists.
 - Options: `MP_BUILD_EDITOR` (ON), `MP_BUILD_TESTS` (ON), `MP_ENABLE_DOTNET` (AUTO: ON when a
-  .NET 10+ SDK and its host pack are found), `MP_ENABLE_PROFILING` (OFF), `MP_WARNINGS_AS_ERRORS` (ON),
+  .NET 10+ SDK and its host pack are found), `MP_WARNINGS_AS_ERRORS` (ON),
   `MP_ENABLE_ASAN` (OFF: AddressSanitizer for every target, vendored code included; MSVC
   `/fsanitize=address` without `/RTC` and incremental linking, the ASan runtime DLLs copied next to the
   executables; GCC/Clang `-fsanitize=address -fno-omit-frame-pointer`; `cmake/MelaphyreSanitizers.cmake`).
@@ -189,6 +189,19 @@ Hazel's structure, adapted:
 - `Platform/<OS>` services (behind `Melaphyre/Core/Platform.h`): high-resolution time,
   process spawning with captured output (`Process::Run`), localhost TCP sockets
   (`TcpListener`/`TcpStream`), environment variables, opening URLs/folders.
+- **Profiler** (`Melaphyre/Debug`, design: [`Design/Profiler.md`](Design/Profiler.md)): in every
+  configuration, off until `Profiler::SetEnabled(true)` (an `MP_PROFILE_*` site costs one relaxed atomic load while off: its scope id is registered on first use while recording, without a static guard).
+  `MP_PROFILE_FUNCTION()`, `MP_PROFILE_SCOPE(name)` and `MP_PROFILE_SCOPE_CATEGORY(name, category)` record
+  scopes (named once per site, the category from the source file's module) into a lock-free ring per
+  thread; `Application::Run` makes each iteration a frame (`BeginFrame`/`EndFrame`; frames nest, so a
+  frame the editor runs inside another is recorded on its own), and the main thread collects every
+  thread's scopes into `ProfileFrame`s: a history ring (300 frames) and explicit captures of N frames.
+  Frames carry GPU pass timings (the renderer's `GpuProfiler`, §4.8), counters (`Engine/EngineProfiling`:
+  render statistics, entities, physics bodies, script instances, Lua memory, audio voices, GPU memory) and
+  the entity names of script samples. `ProfileAnalysis` summarizes frames (slowest scopes by self and total
+  time with percentiles, GPU passes, counters, slowest scripts, the CPU-vs-GPU verdict);
+  `ProfileCaptureFile` reads and writes captures (`.mprof`: JSON, zstd above 1 MiB) and exports Chrome
+  traces. The clock is injectable (`Profiler::SetClock`) for tests.
 
 ### 4.2 Events (`Melaphyre/Events`)
 
@@ -597,6 +610,13 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
     `Graphics.instancing`) turns batching off for comparisons; `SceneRendererStats` counts draw calls,
     batches, instances and triangles; renderers with `SceneRendererSpecification::GameView` publish them
     (`Renderer::GetGameStats`, Lua `Graphics.stats`, `view.getStats`).
+  - GPU pass timings ([`Design/Profiler.md`](Design/Profiler.md) §5): every pass is recorded in a
+    `RenderPassScope` (`Renderer/RenderPassProfiling.h`: a debug marker, a CPU scope and an NVRHI timer
+    query), each `SceneRenderer`'s command list in one top-level pass named after its `DebugName`. The
+    `GraphicsDevice` owns the `GpuProfiler`: queries only while the profiler records a frame, read back after
+    an event query says the GPU finished their command list (`Resolve` at every `BeginFrame`, never
+    waiting), delivered to the CPU frame that recorded them. Without timestamps (`GraphicsDeviceInfo::
+    TimestampValidBits` under 32) or a device, frames have no GPU timings and say why.
   - Level of detail (Design/Instancing.md §5): `RenderScene::Extract` picks each active `LODGroup`'s
     level from the view's camera (`LODSelection::SelectLevel`: screen-relative height × `LODBias`, the
     first level reached, `MaximumLODLevel`, `ForceLOD`) and skips the renderers of the other levels in
@@ -890,6 +910,12 @@ Lua numbers exactly). Built-in binding files also cover the modules Scripting de
   and rotations with Penner's easings (`Math/Easing`), delays, loops and yoyo, on scaled or unscaled
   time; one runner per running scene's `ScriptSystem`, updated after the coroutines. Writes go through
   the target's `__newindex` (component writes notify systems); a failed write stops the tween.
+- **Profiling** ([`Design/Profiler.md`](Design/Profiler.md) §4.1, §10): `ScriptSystem::ScopedCall` wraps every
+  call into a behaviour (lifecycle methods, collisions, triggers, joint breaks, messages, coroutine resumes):
+  a profiler scope `<Class>.<Callback>` (cached per class, the script asset as its source, the entity's UUID
+  as its context) and the extent of the script's markers. `Profiler.BeginSample`/`EndSample`/`Sample` pair
+  inside one callback whether or not the profiler records; samples a callback leaves open end when it
+  returns, with one warning per script and sample. No Lua hook is used (the debugger owns `lua_sethook`).
 
 ### 4.12 Plugins — C# (`Melaphyre/Plugins`, `Melaphyre-ScriptCore`)
 
@@ -912,7 +938,9 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
 - Managed API: `Melaphyre.Plugin` (`OnLoad`, `OnUnload`, `OnSceneStart`, `OnSceneStop`,
   `OnUpdate(float)`, `OnFixedUpdate(float)`), `Log`, `Scene`, `Entity` (UUID handle, world position and
   rotation), `ComponentProxy` (fields by serialized name through System.Text.Json, methods), `Input` +
-  `Key` (mirrors `KeyCodes.h`, test-enforced), `Time`, `Physics.Raycast`, `PluginJson`, and the
+  `Key` (mirrors `KeyCodes.h`, test-enforced), `Time`, `Physics.Raycast`, `PluginJson`, `Profiler` (markers,
+  the recording switch, the last frame's times; the loader times every plugin callback as
+  `<Plugin>.<Class>.On<Callback>`; [`Design/Profiler.md`](Design/Profiler.md) §10), and the
   extension points `EditorCommands.Register(action, description, schemaJson, handler)` (registered as
   `plugin.<plugin>.<action>` in the `PluginRegistry`, which the command layer exposes to RPC/CLI/MCP)
   and `ScriptBridge.Register(name, func)` (Lua: `Plugins.Call(name, ...)`, `Plugins.Has(name)`).
@@ -984,7 +1012,9 @@ Unity 6–style dark editor built with ImGui docking:
   script errors with file:line.
 - Windows: Lighting (environment, post-processing defaults), Project Settings, Build
   (export), Poly Haven HDRI browser (search, preview, download into `Assets/HDRI`),
-  Preferences.
+  Preferences, Profiler (Window > Analysis, Ctrl+7: a CPU/GPU frame-time graph stacked by category,
+  hierarchy, timeline, GPU passes, counters and slowest scripts of the selected frame; record, pause,
+  capture, save and load through `profiler.*`; [`Design/Profiler.md`](Design/Profiler.md) §8).
 - Play mode: scene copy, tinted UI, Pause/Step, stop restores the edit scene exactly.
 - **Undo/redo for every edit**, snapshot-based (serialized before/after state of the affected
   entities/assets), merged for continuous drags.
@@ -1089,7 +1119,9 @@ the tests share it; the UI only runs in the windowed editor.
   of the play scene's session, launchClient: a headless game process joining it; §4.19),
   `inputActions.*` (get, setAction, removeAction, setMap, override, state, control; §4.22), `joints.*`
   (create from world positions, list with play-mode forces and angles; §4.9), `audio.*` (mixer, setBus,
-  removeBus, setVolume; §4.10), `navigation.*` (bake, info, findPath; §4.23) and the
+  removeBus, setVolume; §4.10), `navigation.*` (bake, info, findPath; §4.23), `profiler.*` (start, stop,
+  clear, setOptions, capture: stepped Play frames or live frames, getState, getSummary with the CPU-vs-GPU
+  verdict, getScripts, getFrame, select, save, load; [`Design/Profiler.md`](Design/Profiler.md) §9) and the
   windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`, and `debug.*` (the Lua
   debugger: breakpoints, exception filters, continue/pause/step with `wait`, threads, stackTrace, scopes,
   variables, evaluate, setVariable, source, startAdapter/stopAdapter; `Design/LuaDebugger.md` §7). While
@@ -1160,6 +1192,9 @@ the tests share it; the UI only runs in the windowed editor.
   failures exits with at least 1 (`Application.Quit`'s code otherwise); a game that cannot start
   exits 1, a bad command line 2. Layers may set the exit code in `OnDetach` (scenes stop there, so
   faults in `OnDestroy` count): `ApplicationMain` reads it after `DetachAllLayers()`.
+- Profiling: `--profile <path> [--profile-frames N] [--profile-format capture|chrome]` writes a profiler
+  capture of the game's first N frames (default 300; exported Dist games too;
+  [`Design/Profiler.md`](Design/Profiler.md) §11).
 - Automated runs: `--headless --frames N` runs N frames (export verification). `--verify-report
   <path>` writes, when the run ends, what it proved as JSON (`Engine/VerificationReport.h`, file
   version 1): `build` (as `--version`), `game`, `startScene { reference, loaded, name }`, `frames` run

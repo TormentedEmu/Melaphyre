@@ -31,4 +31,4 @@
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Math/Projection.h"
 
-#include "Melaphyre/Debug/Instrumentor.h"
+#include "Melaphyre/Debug/Profiler.h"

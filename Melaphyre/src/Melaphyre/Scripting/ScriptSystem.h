@@ -3,6 +3,7 @@
 #include "Melaphyre/Asset/AssetTypes.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Result.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Reflection/Value.h"
 #include "Melaphyre/Scene/SceneSystem.h"
 #include "Melaphyre/Scripting/ScriptError.h"
@@ -12,10 +13,12 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 struct lua_State;
@@ -225,7 +228,41 @@ namespace Melaphyre {
 		// Script code is on the stack (an engine call into Lua has not returned): the scene must not be
 		// stopped or replaced now.
 		bool IsRunningScripts() const;
+
+		// Around every call into a script instance (Docs/Design/Profiler.md §4): the profiler times it as
+		// "<Class>.<Callback>" on the instance's entity, and Profiler.BeginSample samples the call leaves
+		// open end when it returns (reported once per script and sample name).
+		struct CoroutineCall
+		{
+		};
+		class ScopedCall
+		{
+		public:
+			ScopedCall(ScriptSystem& system, uint32_t instanceId, ScriptMethod method);
+			// SendMessage(`message`).
+			ScopedCall(ScriptSystem& system, uint32_t instanceId, std::string_view message);
+			ScopedCall(ScriptSystem& system, uint32_t instanceId, CoroutineCall);
+			~ScopedCall();
+
+			ScopedCall(const ScopedCall&) = delete;
+			ScopedCall& operator=(const ScopedCall&) = delete;
+		private:
+			ScriptSystem& m_System;
+			uint32_t m_InstanceId;
+			std::string_view m_Callback;
+			int m_UncaughtExceptions = std::uncaught_exceptions();
+			ProfileScope m_Scope;
+			ProfileUserSampleFrame m_Samples;
+		};
 	private:
+		// The profiler scope of a call (when the profiler records) and the instance's entity.
+		ProfileScopeId GetCallScope(uint32_t instanceId, ScriptMethod method) const;
+		ProfileScopeId GetMessageScope(uint32_t instanceId, std::string_view message) const;
+		ProfileScopeId GetCoroutineScope(uint32_t instanceId) const;
+		uint64_t GetCallContext(uint32_t instanceId) const;
+		// Reports samples a call left open (once per script and sample).
+		void ReportUnclosedSamples(uint32_t instanceId, std::string_view callback, uint32_t count, ProfileScopeId outermost);
+
 		struct Instance
 		{
 			uint32_t Id = 0;
@@ -290,6 +327,8 @@ namespace Melaphyre {
 		std::unordered_map<entt::entity, std::vector<uint32_t>> m_EntityInstances; // component order
 		std::vector<TimedDestroy> m_TimedDestroys;
 		std::vector<ScriptDebugLine> m_DebugLines;
+		// (script, sample) pairs whose unclosed Profiler.BeginSample was reported.
+		std::unordered_set<uint64_t> m_ReportedUnclosedSamples;
 		ScriptMaterials m_Materials;
 		ScriptTime m_Time;
 		int m_InstanceIdsRef = -2; // weak-keyed table: self -> instance id

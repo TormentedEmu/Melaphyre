@@ -4,11 +4,10 @@
 #include "Melaphyre/Renderer/GpuGuard.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/GraphicsResources.h"
+#include "Melaphyre/Renderer/RenderPassProfiling.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
 #include "Melaphyre/Renderer/RendererContext.h"
 #include "Melaphyre/Renderer/ShaderLibrary.h"
-
-#include <nvrhi/utils.h>
 
 namespace Melaphyre {
 
@@ -143,7 +142,8 @@ namespace Melaphyre {
 	{
 		if (!IsReady() || jobs.empty() || matrices.empty() || !EnsureJointCapacity(matrices.size()))
 			return;
-		nvrhi::utils::ScopedMarker marker(commandList, "Skinning");
+		static const RenderPassId s_Pass("Skinning", ProfileCategory::Animation);
+		const RenderPassScope passScope(commandList, s_Pass, GetGpuProfiler());
 		commandList->writeBuffer(m_JointBuffer, matrices.data(), matrices.size_bytes());
 
 		nvrhi::IDevice* device = m_Context.GetNvrhiDevice();

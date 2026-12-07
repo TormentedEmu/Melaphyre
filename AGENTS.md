@@ -228,7 +228,8 @@ uses PascalCase for engine namespaces/functions and camelCase for locals and pro
 - **Data formats**: YAML with PascalCase keys and a `FileVersion`; loaders accept old versions
   or fail with a clear message; writers are atomic (temp file + rename).
 - **Performance**: no per-frame heap churn in hot paths; `MP_PROFILE_FUNCTION()` on
-  significant functions; GPU work batched per pass.
+  significant functions (the profiler is in every build, off until switched on; `profiling` skill); GPU
+  work batched per pass, each pass in a `RenderPassScope` (marker, CPU scope, GPU timing).
 
 ## Testing rules
 
@@ -307,6 +308,7 @@ changes.
 | `particles` | particle effects: the ParticleSystem component, bursts, shapes, curves and gradients, texture sheets, the edit-mode preview, `particles.*` commands, deterministic effect tests |
 | `materials` | shading models (Lit, Unlit), HLSL surface shaders and their parameters, compile errors, hot reload, `material.*`/`asset.*` authoring, Lua and C# access, the surface shader pipeline |
 | `input` | named input actions (maps, composites, dead zones, modifiers), the player's overrides and interactive rebinding, `Input.GetAxis`, `InputActions` in Lua and C#, `inputActions.*` commands; tests with injected input |
+| `profiling` | find why a game is slow: `profiler.*` captures and summaries (slowest scopes, GPU passes, scripts, CPU-vs-GPU verdict), `--profile` runs, `Profiler.BeginSample` markers; change the profiler and its panel |
 
 ## Known gotchas
 
@@ -802,3 +804,24 @@ changes.
 - **Tests must not reach the player's files**: input binding overrides persist in the user data directory
   like Prefs. The test main, `ScriptingFixture` and `ScopedInputOverrides` redirect them, and `--test` runs of
   the game player use a temporary file; anything new that writes overrides needs one of these.
+- **An NVRHI timer query polled too early returns its previous use's values**: `pollTimerQuery` reads the
+  query pool without waiting, and until the GPU runs the reset the new command list recorded, the old
+  results still count as available. `GpuProfiler` reads a command list's queries only after an event query
+  set after its submission says the GPU finished it. NVRHI also reads timestamps as 32 bits (no 64-bit
+  flag): devices with fewer valid bits are treated as having no timestamps.
+- **The engine records into the profiler during tests**: `Engine::Initialize` installs `EngineProfiling`'s
+  counter collector and entity namer, so a test frame gains a `CollectCounters` scope. Tests that check a
+  frame's exact contents use `ProfilerTestFixture` (injected clock, engine hooks off, restored after);
+  tests of what the engine records use `ProfilerResetScope`.
+- **Profiler frames nest**: a frame begun inside another (`profiler.capture` stepping Play frames inside a
+  command; `Application::RunNestedFrame`, the editor's frames while the game is stopped in the Lua debugger) is
+  recorded as a frame of its own
+  (flag `nested`); the outer one continues around it and is published when it ends. Never assume one open
+  frame, and keep scope begin/end strictly nested per thread (use `ProfileScope`).
+- **doctest cannot print `std::string_view` or `Ref<T>` everywhere**: `CHECK(view == "x")` needs `<ostream>`
+  (MSVC fails in `__msvc_string_view.hpp`) and `REQUIRE(ref)` on a `shared_ptr<const T>` fails to compile;
+  compare `std::string(view)` and `ref.get() != nullptr`.
+- **ImGui's "next item" settings go to the very next item**: `SetNextItemOpen`/`SetNextItemWidth` before a
+  `Dummy` or a drawn swatch apply to that, not to the tree node after it (the Profiler's hierarchy showed
+  open nodes as closed and closed them again every frame). And `ImGui::Indent(0)` indents by the default
+  spacing: indent by a depth only when it is above zero.

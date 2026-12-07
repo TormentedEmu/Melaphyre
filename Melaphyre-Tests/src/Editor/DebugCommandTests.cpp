@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Debug/ProfilerTestUtils.h"
 #include "Editor/EditorTestUtils.h"
 
 #include "Editor/EditorDebugger.h"
@@ -8,6 +9,7 @@
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/LogBuffer.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Scripting/Debug/LuaDebugger.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 
@@ -227,6 +229,46 @@ TEST_CASE("DebugCommands: a wait is answered at the stop, and the stopped game i
 	CHECK(second->GetResult()->GetValue()["stopped"] == false);
 	CHECK(second->GetResult()->GetValue()["frames"] == 3);
 	CHECK(second->GetResult()->GetValue()["reason"] == "frames");
+}
+
+TEST_CASE("DebugCommands: the profiler's commands run while stopped, except captures, which run game frames")
+{
+	ProfilerResetScope profiler;
+	EditorFixture fixture;
+	SetUpCounter(fixture);
+	StopLoop loop(fixture);
+	fixture.Call("profiler.start");
+	// Frames in the history before the stop (the application loop's frames; the test makes its own).
+	for (int frame = 0; frame < 3; frame++)
+	{
+		ProfileFrameScope scope;
+		fixture.GetEditor().Update(Timestep(1.0f / 60.0f));
+	}
+	fixture.Call("debug.setBreakpoints", Json{ { "script", "Assets/Scripts/Counter.lua" }, { "breakpoints", Json::array({ Json{ { "line", 4 } } }) } });
+	fixture.Call("play.start");
+
+	bool inspected = false;
+	loop.SetHandler([&] {
+		// Looking at a slow frame while the game is stopped: the read commands answer.
+		CHECK(fixture.Call("profiler.getState")["recording"] == true);
+		CHECK(fixture.Call("profiler.getSummary", Json{ { "source", "history" } })["frames"].get<int>() >= 3);
+		CHECK(fixture.Call("profiler.getFrame", Json{ { "source", "history" } }).contains("threads"));
+		CHECK(fixture.Call("profiler.getScripts", Json{ { "source", "history" } }).contains("scripts"));
+		CHECK(fixture.Call("profiler.select", Json{ { "tab", "timeline" } })["view"]["tab"] == "timeline");
+		CHECK(fixture.Call("profiler.save", Json{ { "path", "Captures/WhileStopped.mprof" }, { "source", "history" } })["frames"].get<int>() >= 3);
+		// A capture steps or records game frames: it waits until the game continues.
+		fixture.Fail("profiler.capture", Json{ { "frames", 5 } }, ErrorCode::DebuggerStopped);
+		fixture.Call("debug.continue");
+		inspected = true;
+	});
+	{
+		ProfileFrameScope stopped;
+		fixture.GetEditor().Update(Timestep(1.0f / 60.0f));
+	}
+	CHECK(inspected);
+	CHECK(loop.GetStops() == 1);
+	LuaDebugger::Get().ClearBreakpoints();
+	fixture.Call("play.stop");
 }
 
 TEST_CASE("DebugCommands: waits of callers that cannot wait run their frames, steps end a play.step early")

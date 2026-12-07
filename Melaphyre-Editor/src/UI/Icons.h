@@ -97,6 +97,9 @@ namespace Melaphyre::Icons {
 	inline constexpr const char* Project = ICON_FA_FOLDER_TREE;
 	inline constexpr const char* Game = ICON_FA_GAMEPAD;
 	inline constexpr const char* History = ICON_FA_CLOCK_ROTATE_LEFT;
+	inline constexpr const char* Profiler = ICON_FA_GAUGE_HIGH;
+	inline constexpr const char* Record = ICON_FA_CIRCLE;
+	inline constexpr const char* Capture = ICON_FA_STOPWATCH;
 	inline constexpr const char* Keyboard = ICON_FA_KEYBOARD;
 	inline constexpr const char* Sliders = ICON_FA_SLIDERS;
 	inline constexpr const char* Pick = ICON_FA_BULLSEYE;

@@ -15,7 +15,6 @@
 #include "ShaderInterop/PassConstants.h"
 
 #include <glm/gtc/constants.hpp>
-#include <nvrhi/utils.h>
 
 // Text, debug lines and editor overlays of SceneRenderer (Docs/Design/SceneRenderer.md §16).
 
@@ -258,7 +257,8 @@ namespace Melaphyre {
 
 	void SceneRenderer::OverlayPass(const SceneRendererOptions& options)
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Overlays");
+		static const RenderPassId s_Pass("Overlays", ProfileCategory::Rendering);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		SelectionPass(options);
 		if (options.Grid)
 			GridPass(options);
@@ -318,7 +318,8 @@ namespace Melaphyre {
 		const std::span<const DrawBatch> children = m_Instances.GetChildBatches();
 		if (!t.MaskFramebuffer || (selected.empty() && children.empty()))
 			return;
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Selection Outline");
+		static const RenderPassId s_Pass("Selection Outline", ProfileCategory::Editor);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 
 		const Pipelines& p = *m_Pipelines;
 		PipelineCache& pipelines = m_Context->GetPipelines();
@@ -377,7 +378,8 @@ namespace Melaphyre {
 
 	void SceneRenderer::GridPass(const SceneRendererOptions& options)
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Grid");
+		static const RenderPassId s_Pass("Grid", ProfileCategory::Editor);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		PipelineKey key;
@@ -418,7 +420,8 @@ namespace Melaphyre {
 			m_WireframeWarned = true;
 			return;
 		}
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Wireframe");
+		static const RenderPassId s_Pass("Wireframe", ProfileCategory::Editor);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		PipelineKey key;
@@ -458,7 +461,8 @@ namespace Melaphyre {
 
 	void SceneRenderer::LinePass()
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Debug Lines");
+		static const RenderPassId s_Pass("Debug Lines", ProfileCategory::Rendering);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		const uint32_t total = static_cast<uint32_t>(m_LineSegments.size());
@@ -496,7 +500,8 @@ namespace Melaphyre {
 
 	void SceneRenderer::IconPass(const SceneRendererOptions& options)
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, "Icons");
+		static const RenderPassId s_Pass("Icons", ProfileCategory::Editor);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		PipelineKey key;
@@ -529,7 +534,9 @@ namespace Melaphyre {
 
 	void SceneRenderer::TextPass(bool worldSpace)
 	{
-		nvrhi::utils::ScopedMarker marker(m_CommandList, worldSpace ? "World Text" : "Screen Text");
+		static const RenderPassId s_WorldTextPass("World Text", ProfileCategory::UI);
+		static const RenderPassId s_ScreenTextPass("Screen Text", ProfileCategory::UI);
+		const RenderPassScope passScope(m_CommandList, worldSpace ? s_WorldTextPass : s_ScreenTextPass, GetGpuProfiler());
 		const Targets& t = *m_Targets;
 		const Pipelines& p = *m_Pipelines;
 		PipelineKey key;

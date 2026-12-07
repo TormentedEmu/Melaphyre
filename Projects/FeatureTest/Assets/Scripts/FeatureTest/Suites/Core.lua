@@ -1,4 +1,4 @@
--- Application, Time, Debug, print and require, Prefs, Input (no input is injected) and Screen.
+-- Application, Time, Debug, print and require, Prefs, Input (no input is injected), Screen and Profiler.
 local T = require("Scripts.FeatureTest.Harness")
 local describe, it, expect, afterEach = T.describe, T.it, T.expect, T.afterEach
 
@@ -170,5 +170,25 @@ describe("Screen", function()
 		Screen.cursorVisible = true
 		Screen.cursorLockMode = "None"
 		expect(function() Screen.cursorLockMode = "Hidden" end):toFail("not one of")
+	end)
+end)
+
+describe("Profiler", function()
+	it("records markers and frame times in the player", function()
+		local was = Profiler.enabled
+		Profiler.enabled = true
+		expect(Profiler.enabled):toBe(true)
+		Profiler.BeginSample("FeatureTest Outer")
+		local doubled = Profiler.Sample("FeatureTest Inner", function(value) return value * 2 end, 21)
+		expect(doubled):toBe(42)
+		expect(function() Profiler.EndSample("FeatureTest Inner") end):toFail("innermost open sample is 'FeatureTest Outer'")
+		Profiler.EndSample("FeatureTest Outer")
+		expect(function() Profiler.EndSample() end):toFail("no sample is open")
+		-- The player records frames while it is on: the last one's time is known a frame later.
+		Coroutine.WaitForFrames(2)
+		expect(Profiler.lastCpuFrameTime >= 0):toBe(true)
+		local gpu = Profiler.lastGpuFrameTime
+		expect(gpu == nil or gpu >= 0):toBe(true)
+		Profiler.enabled = was
 	end)
 end)

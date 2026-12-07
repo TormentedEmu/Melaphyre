@@ -202,6 +202,8 @@ play.stop
   `editor.undo`.
 - `view.screenshot` shows the result once the scene renderer is available
   (`editor.info.viewport.available`); until then verify through entity state, component values and logs.
+- Too slow? `profiler.capture {"frames": 120}` in Play mode, then `profiler.getSummary` (CPU- or GPU-bound,
+  slowest scopes and passes) and `profiler.getScripts` (which script on which entity): the `profiling` skill.
 
 ## 5. Polish
 

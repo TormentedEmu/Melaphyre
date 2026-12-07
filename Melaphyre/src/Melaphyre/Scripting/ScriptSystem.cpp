@@ -689,6 +689,7 @@ namespace Melaphyre {
 			Fault(instanceId, ScriptMethodName(method), ScriptError{ "the Lua stack is exhausted" });
 			return false;
 		}
+		const ScopedCall call(*this, instanceId, method);
 		// No allocation on this path: registry references and a number.
 		lua_rawgeti(L, LUA_REGISTRYINDEX, instance->Class->GetMethodRef(method));
 		lua_rawgeti(L, LUA_REGISTRYINDEX, instance->SelfRef);
@@ -828,6 +829,67 @@ namespace Melaphyre {
 			m_Coroutines->StopAll(instanceId);
 	}
 
+	ScriptSystem::ScopedCall::ScopedCall(ScriptSystem& system, uint32_t instanceId, ScriptMethod method)
+		: m_System(system), m_InstanceId(instanceId), m_Callback(ScriptMethodName(method)), m_Scope(Profiler::IsEnabled() ? system.GetCallScope(instanceId, method) : FrameScopeId, Profiler::IsEnabled() ? system.GetCallContext(instanceId) : 0)
+	{
+	}
+
+	ScriptSystem::ScopedCall::ScopedCall(ScriptSystem& system, uint32_t instanceId, std::string_view message)
+		: m_System(system), m_InstanceId(instanceId), m_Callback(message), m_Scope(Profiler::IsEnabled() ? system.GetMessageScope(instanceId, message) : FrameScopeId, Profiler::IsEnabled() ? system.GetCallContext(instanceId) : 0)
+	{
+	}
+
+	ScriptSystem::ScopedCall::ScopedCall(ScriptSystem& system, uint32_t instanceId, CoroutineCall)
+		: m_System(system), m_InstanceId(instanceId), m_Callback("a coroutine"), m_Scope(Profiler::IsEnabled() ? system.GetCoroutineScope(instanceId) : FrameScopeId, Profiler::IsEnabled() ? system.GetCallContext(instanceId) : 0)
+	{
+	}
+
+	ScriptSystem::ScopedCall::~ScopedCall()
+	{
+		ProfileScopeId outermost = 0;
+		const uint32_t unclosed = m_Samples.Leave(&outermost);
+		// While a Lua error unwinds the call, the error is what gets reported (the instance faults); a
+		// destructor must not log (and possibly throw) then.
+		if (unclosed > 0 && std::uncaught_exceptions() == m_UncaughtExceptions)
+			m_System.ReportUnclosedSamples(m_InstanceId, m_Callback, unclosed, outermost);
+	}
+
+	ProfileScopeId ScriptSystem::GetCallScope(uint32_t instanceId, ScriptMethod method) const
+	{
+		const Instance* instance = FindInstance(instanceId);
+		return instance && instance->Class ? instance->Class->GetProfileScope(method) : FrameScopeId;
+	}
+
+	ProfileScopeId ScriptSystem::GetMessageScope(uint32_t instanceId, std::string_view message) const
+	{
+		const Instance* instance = FindInstance(instanceId);
+		return instance && instance->Class ? instance->Class->GetMessageProfileScope(message) : FrameScopeId;
+	}
+
+	ProfileScopeId ScriptSystem::GetCoroutineScope(uint32_t instanceId) const
+	{
+		const Instance* instance = FindInstance(instanceId);
+		return instance && instance->Class ? instance->Class->GetCoroutineProfileScope() : FrameScopeId;
+	}
+
+	uint64_t ScriptSystem::GetCallContext(uint32_t instanceId) const
+	{
+		const Instance* instance = FindInstance(instanceId);
+		return instance ? static_cast<uint64_t>(instance->EntityID) : 0;
+	}
+
+	void ScriptSystem::ReportUnclosedSamples(uint32_t instanceId, std::string_view callback, uint32_t count, ProfileScopeId outermost)
+	{
+		const Instance* instance = FindInstance(instanceId);
+		const AssetHandle script = instance ? instance->Script : AssetHandle(0);
+		// One report per script and sample name: a callback that forgets EndSample does so every frame.
+		const uint64_t key = (static_cast<uint64_t>(script) * 1099511628211ull) ^ outermost;
+		if (!m_ReportedUnclosedSamples.insert(key).second)
+			return;
+		MP_CORE_WARN("Profiler.BeginSample('{}') in {} was not ended before the callback returned; {} open sample(s) were ended there (end every sample in the callback that began it)",
+			Profiler::GetScopeInfo(outermost).Name, DescribeInstance(instanceId, callback), count);
+	}
+
 	std::string ScriptSystem::DescribeInstance(uint32_t instanceId, std::string_view what) const
 	{
 		const Instance* instance = FindInstance(instanceId);
@@ -950,13 +1012,14 @@ namespace Melaphyre {
 				lua_pushvalue(L, firstArgument + i);
 			ScriptError error;
 			// On the caller's thread: the arguments are on its stack.
-			const bool sent = m_Context->ProtectedInvokeOn(L, [selfRef, &methodName](lua_State* S) -> int {
+			const bool sent = m_Context->ProtectedInvokeOn(L, [this, id, selfRef, &methodName](lua_State* S) -> int {
 				const int arguments = lua_gettop(S);
 				lua_rawgeti(S, LUA_REGISTRYINDEX, selfRef);
 				if (lua_getfield(S, -1, methodName.c_str()) != LUA_TFUNCTION)
 					return 0;
 				lua_insert(S, 1); // the method first
 				lua_insert(S, 2); // then self, then the arguments
+				const ScopedCall call(*this, id, std::string_view(methodName));
 				lua_call(S, arguments + 1, 0);
 				return 0;
 			}, error, 0, 0, argumentCount);
@@ -1068,6 +1131,7 @@ namespace Melaphyre {
 				const int methodRef = instance->Class->GetMethodRef(method);
 				const int selfRef = instance->SelfRef;
 				ScriptError error;
+				const ScopedCall call(*this, id, method);
 				const bool dispatched = m_Context->ProtectedInvoke([&](lua_State* L) -> int {
 					lua_rawgeti(L, LUA_REGISTRYINDEX, methodRef);
 					lua_rawgeti(L, LUA_REGISTRYINDEX, selfRef);
@@ -1117,6 +1181,7 @@ namespace Melaphyre {
 				const int methodRef = instance->Class->GetMethodRef(method);
 				const int selfRef = instance->SelfRef;
 				ScriptError error;
+				const ScopedCall call(*this, id, method);
 				const bool dispatched = m_Context->ProtectedInvoke([&](lua_State* L) -> int {
 					lua_rawgeti(L, LUA_REGISTRYINDEX, methodRef);
 					lua_rawgeti(L, LUA_REGISTRYINDEX, selfRef);
@@ -1151,6 +1216,7 @@ namespace Melaphyre {
 				const int methodRef = instance->Class->GetMethodRef(ScriptMethod::OnJointBreak);
 				const int selfRef = instance->SelfRef;
 				ScriptError error;
+				const ScopedCall call(*this, id, ScriptMethod::OnJointBreak);
 				const bool dispatched = m_Context->ProtectedInvoke([&](lua_State* L) -> int {
 					lua_rawgeti(L, LUA_REGISTRYINDEX, methodRef);
 					lua_rawgeti(L, LUA_REGISTRYINDEX, selfRef);

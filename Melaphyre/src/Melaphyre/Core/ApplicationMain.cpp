@@ -5,7 +5,6 @@
 #include "Melaphyre/Core/CommandLine.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
-#include "Melaphyre/Debug/Instrumentor.h"
 
 #include <cstdio>
 #include <exception>
@@ -81,29 +80,17 @@ namespace Melaphyre {
 			MP_CORE_WARN("Cannot determine the executable path: {}", executable.GetError());
 		MP_CORE_INFO("Melaphyre {} ({})", GetBuildInfo().Identity, GetBuildInfo().Configuration);
 
-		// Profiling sessions (MP_ENABLE_PROFILING builds) are written next to the log file.
-		[[maybe_unused]] const std::filesystem::path profileDirectory = Log::GetLogFilePath().parent_path();
-		[[maybe_unused]] const std::string& applicationName = logSpecification.ApplicationName;
-
 		int exitCode = 0;
 		{
-			MP_PROFILE_BEGIN_SESSION("Startup", profileDirectory / (applicationName + "-Startup.json"));
 			ApplicationLaunch launch = CreateApplication({ argc, argv });
-			MP_PROFILE_END_SESSION();
-
 			exitCode = launch.ExitCode;
 			if (launch.App)
 			{
-				MP_PROFILE_BEGIN_SESSION("Runtime", profileDirectory / (applicationName + "-Runtime.json"));
 				launch.App->Run();
-				MP_PROFILE_END_SESSION();
-
-				MP_PROFILE_BEGIN_SESSION("Shutdown", profileDirectory / (applicationName + "-Shutdown.json"));
 				// Layers may still set the exit code while they detach.
 				launch.App->DetachAllLayers();
 				exitCode = launch.App->GetExitCode();
 				launch.App.reset();
-				MP_PROFILE_END_SESSION();
 			}
 		}
 

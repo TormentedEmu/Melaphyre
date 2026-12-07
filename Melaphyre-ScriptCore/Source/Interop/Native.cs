@@ -195,6 +195,73 @@ namespace Melaphyre.Interop
 			return result.Value;
 		}
 
+		// --- Profiler (Docs/Design/Profiler.md §10) ----------------------------------------------------------
+
+		public const int ProfilerScopePluginCallback = 0;
+		public const int ProfilerScopeMarker = 1;
+		public const uint NoProfilerScope = 0xFFFFFFFF;
+
+		/// <summary>The profiler's scope for a name; <see cref="NoProfilerScope"/> for an invalid name.</summary>
+		public static uint RegisterProfilerScope(string name, int kind)
+		{
+			using var text = new Utf8Buffer(name);
+			return Api.ProfilerRegisterScope(text.Value, kind);
+		}
+
+		// What ProfilerBeginSample / ProfilerEndSample return (PluginInterop.h).
+		public const int ProfilerSampleOk = 0;
+
+		public static ulong BeginProfilerCallback(uint scope) => Api.ProfilerBeginCallback(scope);
+
+		/// <summary>
+		/// Ends a callback's profiler scope and the markers it left open. Allocates nothing unless markers were
+		/// left open: only then is the plugin's name encoded for the warning.
+		/// </summary>
+		public static void EndProfilerCallback(uint scope, ulong token, string plugin)
+		{
+			ulong ended = Api.ProfilerEndCallback(scope, token);
+			if (ended == 0)
+				return;
+			using var text = new Utf8Buffer(plugin);
+			Api.ProfilerReportUnclosed(ended, text.Value);
+		}
+
+		/// <summary>Begins a marker sample: <see cref="ProfilerSampleOk"/> or a failure status (no allocation).</summary>
+		public static int BeginProfilerSample(uint scope) => Api.ProfilerBeginSample(scope);
+
+		/// <summary>Ends a sample (<see cref="NoProfilerScope"/>: the innermost): a status, as BeginProfilerSample.</summary>
+		public static int EndProfilerSample(uint scope) => Api.ProfilerEndSample(scope);
+
+		/// <summary>Why a profiler sample call failed (built only for the failure).</summary>
+		public static string DescribeProfilerSampleStatus(int status)
+		{
+			using var receiver = new StringReceiver();
+			Api.ProfilerDescribeSampleStatus(status, receiver.Context, StringReceiver.Writer);
+			return ErrorOr(receiver, "the sample call failed");
+		}
+
+		public static uint GetProfilerSampleDepth() => Api.ProfilerGetSampleDepth();
+
+		public static uint CloseProfilerSamples(uint depth) => Api.ProfilerCloseSamples(depth);
+
+		public static void GetProfilerState(out bool enabled, out double lastCpuMilliseconds, out double lastGpuMilliseconds)
+		{
+			int on = 0;
+			double cpu = double.NaN;
+			double gpu = double.NaN;
+			if (Api.ProfilerGetState(&on, &cpu, &gpu) != Status.Ok)
+				throw new InvalidOperationException("the profiler is used from the main thread only");
+			enabled = on != 0;
+			lastCpuMilliseconds = cpu;
+			lastGpuMilliseconds = gpu;
+		}
+
+		public static void SetProfilerEnabled(bool enabled)
+		{
+			if (Api.ProfilerSetEnabled(enabled ? 1 : 0) != Status.Ok)
+				throw new InvalidOperationException("the profiler is used from the main thread only");
+		}
+
 		// --- Input, time, physics -----------------------------------------------------------------------
 
 		public static bool GetKey(Key key, int query)

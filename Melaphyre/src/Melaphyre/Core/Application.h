@@ -91,7 +91,7 @@ namespace Melaphyre {
 		// window's events; the main-thread queue and the layers' updates wait for the real next frame.
 		// While the window is minimized it only waits for events. FinishNestedFrames() then leaves the
 		// graphics frame as the interrupted code had it, so it finishes its frame as if nothing happened.
-		// Main thread only.
+		// Each nested frame is a profiler frame of its own (Profiler frames nest). Main thread only.
 		void BeginNestedFrames();
 		void RunNestedFrame(const std::function<void(Timestep)>& update);
 		void FinishNestedFrames();

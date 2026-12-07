@@ -11,7 +11,7 @@
 #include "Melaphyre/Core/StringUtils.h"
 #include "Melaphyre/Core/UUID.h"
 #include "Melaphyre/Core/Version.h"
-#include "Melaphyre/Debug/Instrumentor.h"
+#include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Engine/VerificationReport.h"
 #include "Melaphyre/Plugins/PluginBuilder.h"
 #include "Melaphyre/Project/Project.h"

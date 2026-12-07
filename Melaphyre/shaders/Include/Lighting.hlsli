@@ -16,7 +16,7 @@ float DistanceWindow(float distanceSquared, float range)
 	return window * window;
 }
 
-float3 EvaluateLights(Surface s, bool receiveShadows)
+float3 EvaluateLights(ShadingSurface s, bool receiveShadows)
 {
 	float3 result = float3(0.0, 0.0, 0.0);
 	const float2x2 rotation = RotationMatrix(2.0 * MP_PI * InterleavedGradientNoise(s.Pixel));
@@ -102,7 +102,7 @@ float SpecularOcclusion(float NoV, float visibility, float alpha)
 	return saturate(pow(NoV + visibility, exp2(-16.0 * alpha - 1.0)) - 1.0 + visibility);
 }
 
-float3 EvaluateEnvironment(Surface s)
+float3 EvaluateEnvironment(ShadingSurface s)
 {
 	if ((g_View.ViewFlags & ViewFlagEnvironment) == 0)
 		return float3(0.0, 0.0, 0.0);

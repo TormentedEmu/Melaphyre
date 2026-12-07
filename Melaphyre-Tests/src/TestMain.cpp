@@ -5,10 +5,12 @@
 
 #include "Melaphyre/Core/BuildInfo.h"
 #include "Melaphyre/Core/CommandLine.h"
+#include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Log.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Engine/Engine.h"
 #include "Melaphyre/Engine/VerificationReport.h"
+#include "Melaphyre/Renderer/ShaderCompiler.h"
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Renderer/GpuTestEnvironment.h"
 
@@ -30,6 +32,7 @@ namespace {
 	//   Melaphyre-Tests --mp-test-child sleep <ms>
 	//   Melaphyre-Tests --mp-test-child cwd           (prints the working directory)
 	//   Melaphyre-Tests --mp-test-child stdin         (copies stdin to stdout, byte for byte)
+	//   Melaphyre-Tests --mp-test-child alloc <MiB>   (commits <MiB> of memory; exit 3 when that fails)
 	int RunTestChild(int argc, char** argv)
 	{
 		const std::string_view mode = argc >= 3 ? std::string_view(argv[2]) : std::string_view();
@@ -54,6 +57,19 @@ namespace {
 			std::fflush(stdout);
 			std::fflush(stderr);
 			return 0;
+		}
+		if (mode == "alloc" && argc >= 4)
+		{
+			try
+			{
+				std::vector<char> memory(static_cast<size_t>(std::atol(argv[3])) * 1024 * 1024);
+				std::memset(memory.data(), 1, memory.size());
+				return memory.back() == 1 ? 0 : 4;
+			}
+			catch (const std::bad_alloc&)
+			{
+				return 3;
+			}
 		}
 		if (mode == "sleep" && argc >= 4)
 		{
@@ -101,6 +117,17 @@ namespace {
 		std::fputs(line.c_str(), stdout);
 		std::fflush(stdout);
 		return 0;
+	}
+
+	// Tests that compile surface shaders need dxc (every build has it; on a machine without the SDK they
+	// return early, Tests::HasShaderCompiler). The line shows whether they ran.
+	void ReportShaderCompiler()
+	{
+		if (Melaphyre::Result<std::filesystem::path> compiler = Melaphyre::ShaderCompiler::FindCompiler(); compiler.IsOk())
+			std::printf("[dxc] compiler: %s\n", Melaphyre::FileSystem::ToUTF8(*compiler).c_str());
+		else
+			std::printf("[dxc] SKIPPED surface shader compiling tests: %s\n", compiler.GetError().c_str());
+		std::fflush(stdout);
 	}
 
 	// Creates the shared GPU device when the run may include the GPU suite. doctest has no run-time
@@ -190,6 +217,7 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
+	ReportShaderCompiler();
 	doctest::Context context;
 	context.applyCommandLine(argc, argv);
 	PrepareGpuTests(context, argc, argv);

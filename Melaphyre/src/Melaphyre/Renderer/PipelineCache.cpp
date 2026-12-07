@@ -98,6 +98,11 @@ namespace Melaphyre {
 		std::erase_if(m_Pipelines, [layout](const auto& entry) { return std::find(entry.first.BindingLayouts.begin(), entry.first.BindingLayouts.end(), layout) != entry.first.BindingLayouts.end(); });
 	}
 
+	void PipelineCache::EvictUsing(nvrhi::IShader* shader)
+	{
+		std::erase_if(m_Pipelines, [shader](const auto& entry) { return entry.first.VertexShader == shader || entry.first.PixelShader == shader; });
+	}
+
 	nvrhi::FramebufferInfo PipelineCache::MakeFramebufferInfo(const PipelineKey& key)
 	{
 		nvrhi::FramebufferInfo info;

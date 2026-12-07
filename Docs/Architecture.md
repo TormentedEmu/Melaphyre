@@ -1279,6 +1279,35 @@ Asset (handles only); the renderer reads its simulations, scripting reaches it t
   and `state` act on the preview in edit mode and on the running systems in play mode, without undo;
   `entity.create` has a `ParticleSystem` preset ("Effects ▸ Particle System").
 
+### 4.21 Materials (`Asset/Material`, `Asset/SurfaceShader`, `Renderer/ShaderCompiler`)
+
+Design: [`Design/Materials.md`](Design/Materials.md). Materials are assets of the Asset module; their
+surface shaders are compiled by the Renderer module's importer, which `Engine::Initialize` registers.
+
+- `MaterialProperties` (`.mat` FileVersion 2): the PBR properties plus `ShadingModel` (Lit, Unlit),
+  `VertexColor`, `Shader` (a `SurfaceShader` handle) and `Parameters` (untyped values by name, interpreted
+  by the shader's declarations when used).
+- `SurfaceShader` assets (`.hlsl` under `Assets/`): `SurfaceShaderSource` parses `#pragma property`
+  declarations and refuses `#include`; the asset holds the properties, diagnostics (file and line) and one
+  SPIR-V program per `SurfaceProgram` (forward Lit × alpha mode × diffuse model, forward Unlit × alpha
+  mode, and per shading model the masked prepass with and without pick IDs and the masked shadow). A
+  shader with errors still imports. Directives that read files (`#include` in every spelling,
+  `__has_include`) are refused.
+- `SurfaceShaderImporter` + `ShaderCompiler`: dxc (MP_DXC, the Vulkan SDK, the build's dxc, PATH) compiles
+  the engine's scene shaders with `MP_CUSTOM_SURFACE=1` and the generated `UserSurface.hlsl` (property
+  declarations and the user's code under `#line`), against engine sources embedded in the binary
+  (`mp_add_shader_sources`). The result is cached in `Library/ShaderCache/<handle>.mpshader` under a key of
+  the engine sources, the code and the jobs; `ImportContext::AllowCompilation` is false in exported games,
+  which only read the cache that `build.export` copies.
+- Renderer: one material binding layout (space 2: constants, five PBR maps, the surface parameters at b1,
+  four surface textures at t5-t8); `GpuMaterial` selects the material's programs or the engine's
+  permutations (`ForwardPBR` with `MP_SHADING_MODEL`); masked draws evaluate the surface in the prepass and
+  shadow passes (full mesh varyings, frame constants, world matrix in the shadow push constants); missing
+  or broken shaders draw magenta. Rebuilt shaders evict their pipelines and rebuild their materials.
+- Editor and scripting: `MaterialJson` (fields + `Parameters`), the material and shader Inspector,
+  `asset.create`/`asset.write`/`asset.info` shader results; Lua `Material` members and the
+  `MeshRenderer` methods of `Scripting/MaterialMethods` (reflection, so C# too).
+
 ## 5. File formats
 
 All text formats are YAML (UTF-8, LF, two-space indent), with PascalCase keys and a

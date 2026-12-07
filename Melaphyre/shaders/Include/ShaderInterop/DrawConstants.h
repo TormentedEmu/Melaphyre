@@ -16,11 +16,12 @@ MP_INTEROP_BEGIN
 		uint DrawFlags; // 68
 	}; // 72
 
-	// Push constants of shadow-map draws.
+	// Push constants of shadow-map draws. World gives masked surfaces their world position.
 	struct ShadowDrawConstants
 	{
 		float4x4 WorldShadowViewProjection; // 0
-	}; // 64
+		float4x4 World;                     // 64
+	}; // 128
 
 MP_INTEROP_END
 

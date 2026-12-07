@@ -850,6 +850,11 @@ Draws a mesh with one material per submesh.
 | `materials` | property | `(Material\|nil)[]` | Materials (Materials). |
 | `castShadows` | property | `boolean` | Cast Shadows (CastShadows). |
 | `receiveShadows` | property | `boolean` | Receive Shadows (ReceiveShadows). |
+| `SetMaterialParameter` | method | `MeshRenderer:SetMaterialParameter(Name: string, Value: any)` | Sets a surface shader property on this renderer's own material instance (made on first use) of every slot whose shader declares it; nil resets it to the default. Play mode only. |
+| `GetMaterialFloat` | method | `MeshRenderer:GetMaterialFloat(Name: string): number` | The value of a float surface shader property (the first slot that declares it). |
+| `GetMaterialVector` | method | `MeshRenderer:GetMaterialVector(Name: string): Vec4` | A float, float2, float3, float4 or color surface shader property as a Vec4 (missing components 0). |
+| `GetMaterialColor` | method | `MeshRenderer:GetMaterialColor(Name: string): Color` | The value of a color (or float4) surface shader property. |
+| `GetMaterialTexture` | method | `MeshRenderer:GetMaterialTexture(Name: string): Asset\|nil` | The texture of a texture surface shader property (an asset with id 0 when it has none). |
 | `GetMaterial` | method | `MeshRenderer:GetMaterial(slot?: integer): Material\|nil` | The material of a slot (1 = first submesh, the default), shared with everything that uses it; nil for an empty slot (drawn with the default material). |
 | `GetMaterialInstance` | method | `MeshRenderer:GetMaterialInstance(slot?: integer): Material` | This renderer's own copy of a slot's material (Unity's renderer.material): made on first use from the slot's material (or the default material) and assigned to the slot, so changes affect only this renderer. |
 | `SetMaterial` | method | `MeshRenderer:SetMaterial(slot: integer, material: Material\|string\|nil)` | Assigns a material (a Material, an asset path or id) to a slot; nil empties it (the default material). |
@@ -1647,6 +1652,9 @@ A material asset and its PBR properties (metallic-roughness). Project and built-
 | `path` | property (read-only) | `string` | The asset path ("Assets/Materials/Red.mat", "Builtin/DefaultMaterial"); empty for materials made at run time. |
 | `isValid` | property (read-only) | `boolean` | False once the material no longer exists. |
 | `isReadOnly` | property (read-only) | `boolean` | True for project and built-in materials (scripts change copies). |
+| `shadingModel` | property | `"Lit"\|"Unlit"` | Lit: physically based lighting. Unlit: the colour as it is (base colour, vertex colour, emission), no lighting. |
+| `vertexColor` | property | `boolean` | Multiply the base colour by the mesh's vertex colour. |
+| `shader` | property | `Asset\|nil` | The surface shader (a .hlsl SurfaceShader asset) whose Surface() edits the surface, or nil for the built-in surface. |
 | `baseColor` | property | `Color` | Base colour (sRGB like every Color; alpha is the opacity for Mask and Blend). |
 | `baseColorMap` | property | `Asset\|nil` | Base colour texture (Texture2D) multiplied with baseColor, or nil. |
 | `baseColorMapUVSet` | property | `integer` | UV set (0 or 1) baseColorMap samples. |
@@ -1670,6 +1678,10 @@ A material asset and its PBR properties (metallic-roughness). Project and built-
 | `tiling` | property | `Vec2` | UV scale of every texture. |
 | `offset` | property | `Vec2` | UV offset of every texture. |
 | `uvRotation` | property | `number` | UV rotation of every texture in degrees (counter-clockwise), -36000 to 36000. |
+| `GetParameter` | method | `Material:GetParameter(name: string): any` | The value of a surface shader property: number, Vec2, Vec3, Vec4, Color or Asset by its declaration (the stored value, else the default; nil for a texture property without a texture). |
+| `SetParameter` | method | `Material:SetParameter(name: string, value: any)` | Sets a surface shader property (checked against the shader's declaration and range); nil resets it to the default. Raises for project and built-in materials, like every property. |
+| `HasParameter` | method | `Material:HasParameter(name: string): boolean` | True when the material's surface shader declares the property. |
+| `GetParameterNames` | method | `Material:GetParameterNames(): string[]` | The properties the material's surface shader declares, in declaration order (empty without a shader). |
 | `__eq` | operator | `__eq(other: Material\|Asset): boolean` | True for the same material asset. |
 | `__tostring` | operator | `__tostring(): string` | Text such as "Material('Red', 1234)". |
 

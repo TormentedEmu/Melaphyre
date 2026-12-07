@@ -1,0 +1,4 @@
+FileVersion: 2
+Material:
+  ShadingModel: Unlit
+  BaseColor: [0.95, 0.85, 0.2, 1]

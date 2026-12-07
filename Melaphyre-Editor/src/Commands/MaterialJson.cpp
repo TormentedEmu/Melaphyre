@@ -1,10 +1,16 @@
 #include "MaterialJson.h"
 
+#include "Commands/CommandContext.h"
+#include "Commands/Json.h"
 #include "Commands/ValueJson.h"
+
+#include "Melaphyre/Asset/AssetManager.h"
 
 namespace Melaphyre {
 
 	namespace {
+
+		constexpr std::string_view ParametersKey = "Parameters";
 
 		template<typename M>
 		FieldInfo& AddField(ComponentInfo& info, std::string name, M MaterialProperties::* member, ValueType type)
@@ -40,6 +46,13 @@ namespace Melaphyre {
 			ComponentInfo info;
 			info.Name = "Material";
 			info.DisplayName = "Material";
+			FieldInfo& shadingModel = AddField(info, "ShadingModel", &MaterialProperties::ShadingModel, ValueType::Enum);
+			shadingModel.EnumNames = { "Lit", "Unlit" };
+			shadingModel.Tooltip = "Lit: physically based lighting. Unlit: the colour as it is, no lighting";
+			AddField(info, "VertexColor", &MaterialProperties::VertexColor, ValueType::Bool).Tooltip = "Multiply the base colour by the mesh's vertex colour";
+			FieldInfo& shader = AddField(info, "Shader", &MaterialProperties::Shader, ValueType::Asset);
+			shader.AssetFilter = AssetType::SurfaceShader;
+			shader.Tooltip = "A surface shader (.hlsl), or null for the built-in surface";
 			AddField(info, "BaseColor", &MaterialProperties::BaseColor, ValueType::Color4).Tooltip = "sRGB-encoded color, alpha linear";
 			AddTexture(info, "BaseColorMap", &MaterialProperties::BaseColorMap, &MaterialProperties::BaseColorMapUVSet);
 			FieldInfo& metallic = AddField(info, "Metallic", &MaterialProperties::Metallic, ValueType::Float);
@@ -73,6 +86,26 @@ namespace Melaphyre {
 			return info;
 		}
 
+		// The component name in parameter errors ("Material.Parameters.Speed").
+		const ComponentInfo& ParameterInfo()
+		{
+			static const ComponentInfo s_Info = []() {
+				ComponentInfo info;
+				info.Name = "Material.Parameters";
+				info.DisplayName = "Parameters";
+				return info;
+			}();
+			return s_Info;
+		}
+
+		Json NumbersToJson(const glm::vec4& value, uint32_t count)
+		{
+			Json numbers = Json::array();
+			for (uint32_t i = 0; i < count; i++)
+				numbers.push_back(value[static_cast<glm::length_t>(i)]);
+			return numbers;
+		}
+
 	}
 
 	const ComponentInfo& MaterialJson::GetFields()
@@ -81,22 +114,142 @@ namespace Melaphyre {
 		return s_Fields;
 	}
 
-	Json MaterialJson::ToWire(const MaterialProperties& properties)
+	FieldInfo MaterialJson::MakeParameterField(const SurfaceProperty& property)
 	{
-		return ValueJson::ComponentToWire(GetFields(), &properties);
+		FieldInfo field;
+		field.Name = property.Name;
+		field.DisplayName = property.Name;
+		field.Type = property.GetValueType();
+		if (property.IsTexture())
+		{
+			field.AssetFilter = AssetType::Texture2D;
+			field.Tooltip = "A Texture2D asset, or null for the shader's default";
+		}
+		if (property.Range)
+		{
+			field.Min = property.Range->x;
+			field.Max = property.Range->y;
+		}
+		return field;
+	}
+
+	Json MaterialJson::DescribeShader(const SurfaceShader& shader)
+	{
+		Json properties = Json::array();
+		for (const SurfaceProperty& property : shader.GetProperties())
+		{
+			Json entry = { { "name", property.Name }, { "type", std::string(SurfacePropertyTypeToString(property.Type)) }, { "line", property.Line } };
+			if (property.IsTexture())
+			{
+				constexpr std::string_view defaults[] = { "white", "black", "normal" };
+				entry["default"] = std::string(defaults[static_cast<size_t>(property.TextureDefault)]);
+			}
+			else
+				entry["default"] = property.GetComponentCount() == 1 ? Json(property.Default.x) : NumbersToJson(property.Default, property.GetComponentCount());
+			if (property.Range)
+			{
+				entry["min"] = property.Range->x;
+				entry["max"] = property.Range->y;
+			}
+			properties.push_back(std::move(entry));
+		}
+		return Json{ { "compiled", shader.IsCompiled() }, { "properties", std::move(properties) }, { "errors", shader.FormatErrors() } };
+	}
+
+	Json MaterialJson::ToWire(const MaterialProperties& properties, const SurfaceShader* shader)
+	{
+		Json wire = ValueJson::ComponentToWire(GetFields(), &properties);
+		Json parameters = Json::object();
+		if (shader)
+		{
+			for (const SurfaceProperty& property : shader->GetProperties())
+			{
+				const FieldInfo field = MakeParameterField(property);
+				const Value* stored = properties.FindParameter(property.Name);
+				Value value = property.GetDefaultValue();
+				if (stored)
+				{
+					if (Result<Value> valid = property.Validate(*stored); valid.IsOk())
+						value = std::move(*valid);
+				}
+				parameters[property.Name] = ValueJson::ToWire(value, &field);
+			}
+		}
+		for (const MaterialParameter& parameter : properties.Parameters)
+		{
+			if (!parameters.contains(parameter.Name))
+				parameters[parameter.Name] = ValueJson::ToWire(parameter.Data);
+		}
+		wire[std::string(ParametersKey)] = std::move(parameters);
+		return wire;
 	}
 
 	std::optional<CommandError> MaterialJson::Apply(CommandContext& context, MaterialProperties& properties, const Json& values)
 	{
 		const ComponentInfo& fields = GetFields();
-		Expected<ValueJson::FieldValues> parsed = ValueJson::ParseComponentValues(context, fields, values);
+		Json fieldValues = values;
+		Json parameterValues;
+		if (fieldValues.is_object() && fieldValues.contains(ParametersKey))
+		{
+			parameterValues = std::move(fieldValues[std::string(ParametersKey)]);
+			fieldValues.erase(std::string(ParametersKey));
+		}
+		Expected<ValueJson::FieldValues> parsed = ValueJson::ParseComponentValues(context, fields, fieldValues);
 		if (!parsed)
 			return parsed.GetError();
+
+		// Everything goes to a copy first: an invalid value leaves the material unchanged.
+		MaterialProperties updated = properties;
 		for (const auto& [field, value] : *parsed)
 		{
-			if (Result<void> set = field->Set(&properties, value); set.IsError())
+			if (Result<void> set = field->Set(&updated, value); set.IsError())
 				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("Material.{}", set.GetError())).WithData("field", fmt::format("Material.{}", field->Name));
 		}
+
+		if (!parameterValues.is_null())
+		{
+			if (!parameterValues.is_object())
+				return CommandError::Make(ErrorCode::InvalidValue, "Material.Parameters must be an object of property names and values", "For example {\"Parameters\": {\"Speed\": 2, \"Tint\": \"#FF8000\"}}; null resets a property to its default.").WithData("field", "Material.Parameters");
+			const Ref<SurfaceShader> shader = MaterialParameters::FindShader(updated.Shader);
+			for (const auto& [name, json] : parameterValues.items())
+			{
+				const std::string where = fmt::format("Material.Parameters.{}", name);
+				if (json.is_null())
+				{
+					updated.RemoveParameter(name);
+					continue;
+				}
+				if (!shader)
+				{
+					const std::string problem = static_cast<uint64_t>(updated.Shader) == 0 ? std::string("the material has no surface shader") : fmt::format("its shader {} is missing or not a surface shader", updated.Shader);
+					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{}: {}", where, problem), "Set Shader to a surface shader (.hlsl) first, or in the same call.").WithData("field", where);
+				}
+				const SurfaceProperty* property = shader->FindProperty(name);
+				if (!property)
+				{
+					std::vector<std::string> names;
+					for (const SurfaceProperty& declared : shader->GetProperties())
+						names.push_back(declared.Name);
+					const std::vector<std::string> close = Suggestions::Find(name, names, 3);
+					std::string hint = close.empty() ? (names.empty() ? std::string("The shader declares no properties.") : fmt::format("The shader's properties: {}", Suggestions::Join(names))) : fmt::format("Did you mean {}?", Suggestions::Join(close));
+					return CommandError::Make(ErrorCode::FieldNotFound, fmt::format("The shader '{}' declares no property '{}'", shader->GetAssetPath(), name), std::move(hint)).WithData("field", where).WithData("suggestions", close);
+				}
+				const FieldInfo field = MakeParameterField(*property);
+				Expected<Value> value = ValueJson::FieldFromWire(context, ParameterInfo(), field, json);
+				if (!value)
+					return value.GetError();
+				Result<Value> validated = property->Validate(*value);
+				if (validated.IsError())
+					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("Material.Parameters.{}", validated.GetError())).WithData("field", where);
+				if (property->IsTexture() && static_cast<uint64_t>(validated->GetAsset().Handle) == 0)
+					updated.RemoveParameter(name);
+				else
+					updated.SetParameter(name, std::move(*validated));
+			}
+			if (updated.Parameters.size() > MaxMaterialParameters)
+				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("Material.Parameters: at most {} values", MaxMaterialParameters)).WithData("field", "Material.Parameters");
+		}
+		properties = std::move(updated);
 		return std::nullopt;
 	}
 

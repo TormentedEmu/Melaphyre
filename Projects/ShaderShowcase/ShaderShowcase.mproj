@@ -1,0 +1,29 @@
+FileVersion: 1
+Project:
+  Name: ShaderShowcase
+  Version: 1.0
+  StartScene: Assets/Scenes/Main.scene
+  AssetDirectory: Assets
+Player:
+  WindowTitle: Shader Showcase
+  Width: 1280
+  Height: 720
+  Fullscreen: false
+  VSync: true
+  Resizable: true
+Physics:
+  Gravity: [0, -9.81, 0]
+  FixedTimestep: 0.016666668
+  Layers:
+    0: Default
+    1: TransparentFX
+    2: Ignore Raycast
+    4: Water
+    5: UI
+  IgnoredCollisions:
+    []
+Scripting:
+  MemoryLimitMB: 512
+  InstructionBudget: 250000000
+  DefinitionBudget: 10000000
+Tags: [Untagged, MainCamera, Player, EditorOnly, Respawn, Finish, GameController]

@@ -15,6 +15,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 | 7. Game UI | Sprites and a batched 2D renderer · canvases, rect layout, layout groups, images, text, buttons, toggles, sliders, scroll views · event system with keyboard and gamepad navigation · Lua API · editor (Inspector, ui.* commands, Scene view) · UIDemo sample | ✅ on `feature/ui` |
 | 8. Networking | Dedicated servers (`--no-graphics`, headless frame rate) · ENet transport, wire protocol and Value codec · sessions (handshake, limits) · replication (spawns, scene entities, ownership, snapshots, interpolation) · Lua and C# APIs · `network.*` commands and runtime roles · NetArena sample | ✅ on `feature/networking` |
 | 9. Particles | ParticleSystem component (emission with bursts, shapes, colour/size/velocity/rotation over lifetime, noise, texture sheets, four billboard modes, alpha and additive) · deterministic CPU simulation · instanced drawing in the transparent stage · edit-mode preview, Inspector sections, `particles.*` commands · Lua and C# · EffectsDemo sample | ✅ on `feature/particles` |
+| 10. Materials | Lit and Unlit shading models · user HLSL surface shaders (`.hlsl` assets, `#pragma property` parameters) compiled by dxc at import into the forward, prepass and shadow permutations, cached in `Library/ShaderCache` and exported as SPIR-V · magenta fallback · hot reload · Inspector, create menu, `material.*`/`asset.*` · Lua and C# parameters · ShaderShowcase sample | ✅ on `feature/materials` |
 
 ## Log
 
@@ -275,8 +276,29 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `ParticleSystem` wrapper; the `Projects/EffectsDemo` sample with a self-test. Release, one thread: 100,000
   live particles update in 2.5 ms and render (sorted) in 5.9 ms of CPU time per frame; `Simulate` and
   prewarm do bounded work (0.2 s for 100 s of that system).
+- 2026-12-07 — Materials (`feature/materials`, `Docs/Design/Materials.md`): materials get a shading model
+  (Lit, Unlit) and an optional surface shader, a `.hlsl` project asset whose `void Surface(SurfaceInput,
+  inout SurfaceOutput)` edits the surface the engine fills from the material, with `#pragma property`
+  parameters (floats, vectors, colours, textures). The engine's forward, prepass and shadow shaders are the
+  templates (`Include/Surface.hlsli`); the editor compiles 15 pixel programs per shader with dxc at import
+  (`ShaderCompiler`, against engine sources embedded in the binary), caches them in
+  `Library/ShaderCache/<handle>.mpshader`, reports errors with file and line, and recompiles on save (hot
+  reload updates materials in place); broken shaders draw magenta. Masked surfaces cut the shadow and depth
+  passes too. Inspector rows, "Unlit Material" and "Surface Shader" create items, `material.*` and
+  `asset.*` support, Lua `Material` members and `MeshRenderer` reflection methods (C#), export of the
+  compiled shaders (games never compile), FeatureTest coverage and the `Projects/ShaderShowcase` sample.
 
 ## Known gaps
+
+- Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
+  such as wind or displacement, no custom lighting functions; toon shading is an Unlit surface reading
+  `GetMainLight`, without shadows); two shading models (no subsurface, cloth or clear coat); no `#include` of
+  project files; no per-renderer parameter overrides (Unity's MaterialPropertyBlock: scripts make material
+  instances); float, vector, colour and 2D texture parameters only (no integers, matrices, arrays, cube or
+  3D textures), at most 32 values and 4 textures; no user keywords (permutations); shaders compile on the
+  main thread at import (about a second for the 15 programs, once per change; Windows limits each dxc run's
+  memory, other systems only its time); the Inspector has no
+  per-parameter reset button (`material.set` with null resets).
 
 (Every `TODO` in code must reference an entry here.)
 

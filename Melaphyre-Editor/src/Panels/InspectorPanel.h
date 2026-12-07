@@ -25,11 +25,12 @@ namespace Melaphyre {
 	class Entity;
 	struct ComponentInfo;
 	struct FieldInfo;
+	struct MaterialProperties;
 
 	// The Inspector (Docs/Design/Editor.md §13.2): the selected entities' header (active, name, tag,
 	// layer, prefab row), one card per common component drawn from reflection (multi-edit with mixed
 	// values), script entries with their declared properties, Add Component, and asset inspectors
-	// (materials, import settings, scripts, scenes). Every edit is a command. Widget IDs include the
+	// (materials with their surface shader parameters, surface shaders, import settings, scripts, scenes). Every edit is a command. Widget IDs include the
 	// inspected target, so text typed for one target is never applied to another.
 	class InspectorPanel final : public EditorPanel
 	{
@@ -64,11 +65,14 @@ namespace Melaphyre {
 		void DrawAddComponent(std::span<const Entity> entities);
 		void DrawAsset(AssetHandle handle);
 		void DrawMaterial(AssetHandle handle);
+		void DrawMaterialParameters(AssetHandle handle, const MaterialProperties& properties, bool readOnly);
+		void DrawSurfaceShader(AssetHandle handle);
 		void DrawImportSettings(AssetHandle handle);
 		void DrawScriptAsset(AssetHandle handle);
 		// Reads the import settings; `keepPending` rebases the user's pending changes onto them.
 		void LoadImportSettings(AssetHandle handle, bool keepPending);
-		void SubmitMaterialEdit(AssetHandle material, const FieldInfo& field, Json value, const std::string& mergeKey);
+		// `parameter`: the edit is a surface shader property's value (sent as Parameters.<name>).
+		void SubmitMaterialEdit(AssetHandle material, const FieldInfo& field, Json value, const std::string& mergeKey, bool parameter = false);
 		// Sends the held-back material edit; unless `force`, only once its gesture ended, its field is no
 		// longer drawn or MaterialSendInterval passed since the last send.
 		void FlushMaterialEdit(bool force);
@@ -85,6 +89,7 @@ namespace Melaphyre {
 			Json Value;
 			std::string MergeKey;
 			bool Pending = false;
+			bool Parameter = false; // Field names a surface shader property
 		};
 
 		struct RowRect

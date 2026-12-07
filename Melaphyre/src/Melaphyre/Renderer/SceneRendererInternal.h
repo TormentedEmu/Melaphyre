@@ -90,7 +90,7 @@ namespace Melaphyre {
 		std::array<nvrhi::ShaderHandle, 2> PrepassVS;    // [masked]
 		std::array<nvrhi::ShaderHandle, 4> PrepassPS;    // [masked + 2 * pick]
 		nvrhi::ShaderHandle ForwardVS;
-		std::array<nvrhi::ShaderHandle, 6> ForwardPS;    // [alpha mode + 3 * burley]
+		std::array<nvrhi::ShaderHandle, 9> ForwardPS;    // lit: [alpha mode + 3 * burley], unlit: [6 + alpha mode]
 		nvrhi::ShaderHandle SkyboxVS;
 		nvrhi::ShaderHandle SkyboxPS;
 		nvrhi::ShaderHandle AODepthFirstPS;

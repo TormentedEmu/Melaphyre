@@ -17,11 +17,4 @@ float2 MaterialUV(uint slot, float2 uv0, float2 uv1)
 	return float2(dot(g_Material.UVTransformRow0, p), dot(g_Material.UVTransformRow1, p));
 }
 
-// Base colour alpha for alpha testing (mask) and blending.
-float MaterialAlpha(float2 uv0, float2 uv1, float vertexAlpha)
-{
-	const float2 uv = MaterialUV(MaterialSlotBaseColor, uv0, uv1);
-	return g_Material.BaseColorFactor.a * vertexAlpha * g_BaseColorMap.Sample(g_BaseColorSampler, uv).a;
-}
-
 #endif

@@ -10,6 +10,7 @@
 #include "Melaphyre/Renderer/ShaderLibrary.h"
 
 #include "ShaderInterop/DrawConstants.h"
+#include "ShaderInterop/MaterialConstants.h"
 
 #include <nvrhi/utils.h>
 
@@ -125,9 +126,7 @@ namespace Melaphyre {
 		switch (layout)
 		{
 			case VertexLayout::PositionOnly: return m_PositionInputLayout;
-			case VertexLayout::PositionUV: return m_PositionUVInputLayout;
 			case VertexLayout::PositionNormal: return m_PositionNormalInputLayout;
-			case VertexLayout::PositionNormalUVColor: return m_PositionNormalUVColorInputLayout;
 			case VertexLayout::Full: break;
 		}
 		return m_FullInputLayout;
@@ -180,6 +179,13 @@ namespace Melaphyre {
 				material.addItem(nvrhi::BindingLayoutItem::Texture_SRV(slot));
 				material.addItem(nvrhi::BindingLayoutItem::Sampler(slot));
 			}
+			// Surface shaders (Docs/Design/Materials.md §3.2): their parameters and textures.
+			material.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(1));
+			for (uint32_t slot = 0; slot < Interop::SurfaceTextureSlots; slot++)
+			{
+				material.addItem(nvrhi::BindingLayoutItem::Texture_SRV(Interop::SurfaceTextureFirstSlot + slot));
+				material.addItem(nvrhi::BindingLayoutItem::Sampler(Interop::SurfaceTextureFirstSlot + slot));
+			}
 			m_MaterialLayout = device->createBindingLayout(material);
 
 			nvrhi::BindingLayoutDesc shadow;
@@ -196,16 +202,12 @@ namespace Melaphyre {
 			const nvrhi::VertexAttributeDesc full[] = { position, normal, tangent, uv0, uv1, color };
 			// Every layout feeds exactly the inputs its vertex shaders read (unread attributes are validation
 			// warnings).
-			const nvrhi::VertexAttributeDesc positionUV[] = { position, uv0, uv1 };
 			const nvrhi::VertexAttributeDesc positionNormal[] = { position, normal };
-			const nvrhi::VertexAttributeDesc positionNormalUVColor[] = { position, normal, uv0, uv1, color };
 			m_FullInputLayout = device->createInputLayout(full, static_cast<uint32_t>(std::size(full)));
 			m_PositionInputLayout = device->createInputLayout(&position, 1);
-			m_PositionUVInputLayout = device->createInputLayout(positionUV, static_cast<uint32_t>(std::size(positionUV)));
 			m_PositionNormalInputLayout = device->createInputLayout(positionNormal, static_cast<uint32_t>(std::size(positionNormal)));
-			m_PositionNormalUVColorInputLayout = device->createInputLayout(positionNormalUVColor, static_cast<uint32_t>(std::size(positionNormalUVColor)));
 
-			created = m_FrameLayout && m_ViewLayout && m_ViewLiteLayout && m_MaterialLayout && m_ShadowLayout && m_FullInputLayout && m_PositionInputLayout && m_PositionUVInputLayout && m_PositionNormalInputLayout && m_PositionNormalUVColorInputLayout;
+			created = m_FrameLayout && m_ViewLayout && m_ViewLiteLayout && m_MaterialLayout && m_ShadowLayout && m_FullInputLayout && m_PositionInputLayout && m_PositionNormalInputLayout;
 		});
 		return created;
 	}
@@ -276,7 +278,10 @@ namespace Melaphyre {
 		m_BRDFLut = CreateTexture(m_Device, lut);
 
 		m_ZeroSHBuffer = m_Device.CreateBuffer(GraphicsResources::StructuredBuffer("Zero Environment SH", sizeof(glm::vec4), 9));
-		return m_WhiteTexture && m_BlackTexture && m_FlatNormalTexture && m_BlackCube && m_BRDFLut && m_ZeroSHBuffer;
+		nvrhi::BufferDesc surfaceConstants;
+		surfaceConstants.setByteSize(sizeof(glm::vec4)).setIsConstantBuffer(true).setDebugName("Default Surface Parameters").setInitialState(nvrhi::ResourceStates::ConstantBuffer).setKeepInitialState(true);
+		m_ZeroSurfaceConstants = m_Device.CreateBuffer(surfaceConstants);
+		return m_WhiteTexture && m_BlackTexture && m_FlatNormalTexture && m_BlackCube && m_BRDFLut && m_ZeroSHBuffer && m_ZeroSurfaceConstants;
 	}
 
 	bool RendererContext::CreateShadowMaps()
@@ -322,6 +327,8 @@ namespace Melaphyre {
 					commandList->writeTexture(m_BlackCube, face, 0, zeroHalf, sizeof(zeroHalf));
 				const glm::vec4 zeroSH[9] = {};
 				commandList->writeBuffer(m_ZeroSHBuffer, zeroSH, sizeof(zeroSH));
+				const glm::vec4 zeroSurface = glm::vec4(0.0f);
+				commandList->writeBuffer(m_ZeroSurfaceConstants, &zeroSurface, sizeof(zeroSurface));
 
 				// Shadow maps start at the far plane, so a view without shadow casters samples "lit".
 				commandList->clearDepthStencilTexture(m_CascadeShadowMap, nvrhi::AllSubresources, true, 0.0f, false, 0);

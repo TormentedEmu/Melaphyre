@@ -22,6 +22,7 @@ namespace Melaphyre {
 			{ AssetType::AnimationClip, "AnimationClip" },
 			{ AssetType::AnimatorController, "AnimatorController" },
 			{ AssetType::Sprite, "Sprite" },
+			{ AssetType::SurfaceShader, "SurfaceShader" },
 		};
 
 	}

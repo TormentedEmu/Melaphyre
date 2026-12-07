@@ -183,12 +183,16 @@ namespace Melaphyre {
 			return Windows::ScopedHandle(handle);
 		}
 
-		void ReadAll(HANDLE handle, std::string& output)
+		// Reads until the pipe closes; keeps at most `limit` bytes (0: all) and discards the rest.
+		void ReadAll(HANDLE handle, std::string& output, size_t limit)
 		{
 			char buffer[4096];
 			DWORD read = 0;
 			while (ReadFile(handle, buffer, sizeof(buffer), &read, nullptr) && read > 0)
-				output.append(buffer, read);
+			{
+				const size_t keep = limit == 0 ? read : std::min<size_t>(read, limit - std::min(limit, output.size()));
+				output.append(buffer, keep);
+			}
 		}
 
 		// Starts a process whose standard handles are exactly `handles` (stdin, stdout, stderr), which
@@ -269,6 +273,11 @@ namespace Melaphyre {
 			return Error("Cannot create a job object: {}", Windows::FormatLastError());
 		JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
 		limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+		if (options.MaxMemoryBytes != 0)
+		{
+			limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+			limits.JobMemoryLimit = static_cast<SIZE_T>(options.MaxMemoryBytes);
+		}
 		if (!SetInformationJobObject(job.Get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
 			return Error("Cannot configure a job object: {}", Windows::FormatLastError());
 
@@ -302,8 +311,8 @@ namespace Melaphyre {
 		std::thread stdinWriter;
 		try
 		{
-			stderrReader = std::thread([&] { ReadAll(stderrPipe->Read.Get(), result.StdErr); });
-			stdoutReader = std::thread([&] { ReadAll(stdoutPipe->Read.Get(), result.StdOut); });
+			stderrReader = std::thread([&] { ReadAll(stderrPipe->Read.Get(), result.StdErr, options.MaxOutputBytes); });
+			stdoutReader = std::thread([&] { ReadAll(stdoutPipe->Read.Get(), result.StdOut, options.MaxOutputBytes); });
 			stdinWriter = std::thread([&] {
 				WriteAll(stdinPipe->Write.Get(), options.StandardInput);
 				stdinPipe->Write.Reset();

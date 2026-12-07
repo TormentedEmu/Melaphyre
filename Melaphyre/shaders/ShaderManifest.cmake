@@ -15,7 +15,10 @@ mp_shader(ShadowDepth SOURCE Scene/ShadowDepth.hlsl STAGE PS ENTRY MainPS PERMUT
 mp_shader(Prepass SOURCE Scene/Prepass.hlsl STAGE VS ENTRY MainVS PERMUTATIONS DEFAULT "MP_ALPHA_MASK=1")
 mp_shader(Prepass SOURCE Scene/Prepass.hlsl STAGE PS ENTRY MainPS PERMUTATIONS DEFAULT "MP_ALPHA_MASK=1" "MP_WRITE_PICK_ID=1" "MP_ALPHA_MASK=1|MP_WRITE_PICK_ID=1")
 mp_shader(ForwardPBR SOURCE Scene/ForwardPBR.hlsl STAGE VS ENTRY MainVS)
-mp_shader(ForwardPBR SOURCE Scene/ForwardPBR.hlsl STAGE PS ENTRY MainPS PERMUTATIONS DEFAULT "MP_ALPHA_MODE=1" "MP_ALPHA_MODE=2" "MP_DIFFUSE_BURLEY=1" "MP_ALPHA_MODE=1|MP_DIFFUSE_BURLEY=1" "MP_ALPHA_MODE=2|MP_DIFFUSE_BURLEY=1")
+# Lit (default) and unlit shading (Docs/Design/Materials.md §3.1); user surface shaders compile the same
+# permutations with MP_CUSTOM_SURFACE=1 at import time (Renderer/ShaderCompiler).
+mp_shader(ForwardPBR SOURCE Scene/ForwardPBR.hlsl STAGE PS ENTRY MainPS PERMUTATIONS DEFAULT "MP_ALPHA_MODE=1" "MP_ALPHA_MODE=2" "MP_DIFFUSE_BURLEY=1" "MP_ALPHA_MODE=1|MP_DIFFUSE_BURLEY=1" "MP_ALPHA_MODE=2|MP_DIFFUSE_BURLEY=1"
+	"MP_SHADING_MODEL=1" "MP_ALPHA_MODE=1|MP_SHADING_MODEL=1" "MP_ALPHA_MODE=2|MP_SHADING_MODEL=1")
 mp_shader(Skybox SOURCE Scene/Skybox.hlsl STAGE VS ENTRY MainVS)
 mp_shader(Skybox SOURCE Scene/Skybox.hlsl STAGE PS ENTRY MainPS)
 mp_shader(Skinning SOURCE Scene/Skinning.hlsl STAGE CS ENTRY CSMain)

@@ -553,14 +553,14 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
-| `asset.create` | Creates a folder, scene, material, Lua script or prefab, optionally with contents. | undoable, requiresProject | editOnly |
+| `asset.create` | Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents. | undoable, requiresProject | editOnly |
 | `asset.delete` | Deletes files or folders (with their .meta files); undo brings them back with the same handles. | undoable, destructive, requiresProject | editOnly |
 | `asset.dependencies` | Lists what uses an asset: assets whose files read it and entities of the open scene that reference it. | readOnly, idempotent | any |
 | `asset.duplicate` | Copies an asset file next to the original ("Name 1.ext"); the copy gets new handles and the same import settings. | undoable, requiresProject | editOnly |
 | `asset.find` | Finds assets anywhere in the project by file or sub-asset name (wildcards * and ?) and type. | readOnly, idempotent, requiresProject | any |
 | `asset.getImportSettings` | Returns an asset's import settings and the importer's schema (names, kinds, defaults, choices, ranges). | readOnly, idempotent, requiresProject | any |
 | `asset.import` | Copies files or a folder from outside the project into an Assets folder and imports them. | requiresProject, nonTransactional | editOnly |
-| `asset.info` | Returns an asset's path, type, size, modification time, import settings and sub-assets. | readOnly, idempotent | any |
+| `asset.info` | Returns an asset's path, type, size, modification time, import settings and sub-assets (and a surface shader's properties and compile errors). | readOnly, idempotent | any |
 | `asset.list` | Lists the files and folders under a project folder (default Assets) with their asset handles and types. | readOnly, idempotent, requiresProject | any |
 | `asset.move` | Moves files or folders into another folder (created when missing); handles and references stay valid. | undoable, requiresProject | editOnly |
 | `asset.read` | Reads a project file (a script, scene, material, data file) as UTF-8 text or base64. | readOnly, idempotent, requiresProject | any |
@@ -571,15 +571,15 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 
 ### asset.create
 
-**Create an asset.** Creates a folder, scene, material, Lua script or prefab, optionally with contents.
+**Create an asset.** Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents.
 
-Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .prefab). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab.
+Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .prefab). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `type` | "Folder" \| "Scene" \| "Material" \| "LuaScript" \| "Prefab" | yes |  |  |
+| `type` | "Folder" \| "Scene" \| "Material" \| "LuaScript" \| "SurfaceShader" \| "Prefab" | yes |  |  |
 | `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
-| `template` | "Basic" \| "Empty" \| "Behaviour" |  |  |  |
+| `template` | "Basic" \| "Empty" \| "Behaviour" \| "Surface" |  |  |  |
 | `content` | string [..8388608] |  |  |  |
 | `values` | object |  |  | Material properties. |
 | `overwrite` | boolean |  | `false` |  |
@@ -602,6 +602,12 @@ Result:
     "type": {
       "$ref": "#/$defs/AssetType"
     },
+    "shader": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "transient": {
       "type": "boolean"
     }
@@ -609,13 +615,26 @@ Result:
   "required": [
     "handle",
     "path",
-    "type"
+    "type",
+    "shader"
   ],
   "additionalProperties": false
 }
 ```
 
 Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile` (and `InvalidParams`).
+
+Example — An unlit material:
+
+```json
+{"type":"Material","path":"Assets/Materials/Glow.mat","values":{"ShadingModel":"Unlit","BaseColor":"#40C0FF"}}
+```
+
+Example — A surface shader:
+
+```json
+{"type":"SurfaceShader","path":"Assets/Shaders/Glow.hlsl"}
+```
 
 Example — A behaviour script:
 
@@ -848,7 +867,7 @@ Errors: `NotFound`, `AlreadyExists`, `ImportFailed`, `IoError`, `PathOutsideAsse
 
 ### asset.info
 
-**Asset information.** Returns an asset's path, type, size, modification time, import settings and sub-assets.
+**Asset information.** Returns an asset's path, type, size, modification time, import settings and sub-assets (and a surface shader's properties and compile errors).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -902,6 +921,13 @@ Result:
     "readOnly": {
       "type": "boolean"
     },
+    "shader": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "SurfaceShader assets: compiled, properties and errors (file:line: message); null otherwise."
+    },
     "transient": {
       "type": "boolean"
     }
@@ -915,7 +941,8 @@ Result:
     "state",
     "importSettings",
     "subAssets",
-    "readOnly"
+    "readOnly",
+    "shader"
   ],
   "additionalProperties": false
 }
@@ -1197,6 +1224,13 @@ Result:
     "bytes": {
       "type": "integer"
     },
+    "shader": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Surface shaders (.hlsl): compiled, properties and errors after the write."
+    },
     "transient": {
       "type": "boolean"
     }
@@ -1205,7 +1239,8 @@ Result:
     "handle",
     "path",
     "type",
-    "bytes"
+    "bytes",
+    "shader"
   ],
   "additionalProperties": false
 }
@@ -4375,7 +4410,7 @@ Example — Paint the floor:
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
-| `values` | object |  |  | Material properties (.mat keys): BaseColor, BaseColorMap, Metallic, Roughness, NormalMap, NormalScale, Emissive, EmissiveIntensity, AlphaMode (Opaque\|Mask\|Blend), AlphaCutoff, DoubleSided, Tiling, Offset, UVRotation, ... Textures take an AssetRef or null. |
+| `values` | object |  |  | Material properties (.mat keys): ShadingModel (Lit\|Unlit), VertexColor, Shader (a SurfaceShader .hlsl or null), BaseColor, BaseColorMap, Metallic, Roughness, NormalMap, NormalScale, Emissive, EmissiveIntensity, AlphaMode (Opaque\|Mask\|Blend), AlphaCutoff, DoubleSided, Tiling, Offset, UVRotation, ... Textures take an AssetRef or null. Parameters: an object of the surface shader's property values ({"Progress": 0.5, "EdgeColor": "#FF8000", "NoiseMap": "Assets/Textures/Noise.png"}); null resets one to its default. |
 | `overwrite` | boolean |  | `false` |  |
 
 Result:
@@ -4395,6 +4430,12 @@ Result:
     },
     "type": {
       "$ref": "#/$defs/AssetType"
+    },
+    "shader": {
+      "type": [
+        "object",
+        "null"
+      ]
     }
   },
   "required": [
@@ -4436,12 +4477,20 @@ Result:
     },
     "readOnly": {
       "type": "boolean"
+    },
+    "shader": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The surface shader: compiled, properties (name, type, default, min, max, line) and errors (file:line: message); null without one."
     }
   },
   "required": [
     "material",
     "values",
-    "readOnly"
+    "readOnly",
+    "shader"
   ],
   "additionalProperties": false
 }
@@ -4456,7 +4505,7 @@ Errors: `AssetNotFound`, `TypeMismatch`, `InvalidFile` (and `InvalidParams`).
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `material` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
-| `values` | object | yes |  | Material properties (.mat keys): BaseColor, BaseColorMap, Metallic, Roughness, NormalMap, NormalScale, Emissive, EmissiveIntensity, AlphaMode (Opaque\|Mask\|Blend), AlphaCutoff, DoubleSided, Tiling, Offset, UVRotation, ... Textures take an AssetRef or null. |
+| `values` | object | yes |  | Material properties (.mat keys): ShadingModel (Lit\|Unlit), VertexColor, Shader (a SurfaceShader .hlsl or null), BaseColor, BaseColorMap, Metallic, Roughness, NormalMap, NormalScale, Emissive, EmissiveIntensity, AlphaMode (Opaque\|Mask\|Blend), AlphaCutoff, DoubleSided, Tiling, Offset, UVRotation, ... Textures take an AssetRef or null. Parameters: an object of the surface shader's property values ({"Progress": 0.5, "EdgeColor": "#FF8000", "NoiseMap": "Assets/Textures/Noise.png"}); null resets one to its default. |
 
 Result:
 
@@ -4481,6 +4530,12 @@ Example — Rougher and blue:
 
 ```json
 {"material":"Assets/Materials/Floor.mat","values":{"BaseColor":"#3050FF","Roughness":0.9}}
+```
+
+Example — A surface shader and its parameters:
+
+```json
+{"material":"Assets/Materials/Dissolve.mat","values":{"Shader":"Assets/Shaders/Dissolve.hlsl","AlphaMode":"Mask","Parameters":{"Progress":0.3}}}
 ```
 
 ## network
@@ -7630,6 +7685,7 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
     "Skeleton",
     "AnimationClip",
     "AnimatorController",
+    "SurfaceShader",
     "Folder",
     "File"
   ],

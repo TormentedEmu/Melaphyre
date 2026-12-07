@@ -303,6 +303,7 @@ changes.
 | `animation` | skinned characters: glTF skins and clips, animator controllers, root motion, attachments, GPU skinning, `animation.*` commands, tweens |
 | `networking` | multiplayer: transport, protocol, sessions, replication, `Network` APIs, `network.*` commands, `--server`/`--connect`; network tests |
 | `particles` | particle effects: the ParticleSystem component, bursts, shapes, curves and gradients, texture sheets, the edit-mode preview, `particles.*` commands, deterministic effect tests |
+| `materials` | shading models (Lit, Unlit), HLSL surface shaders and their parameters, compile errors, hot reload, `material.*`/`asset.*` authoring, Lua and C# access, the surface shader pipeline |
 
 ## Known gotchas
 
@@ -671,3 +672,18 @@ changes.
   and `Screen.width` are in screen coordinates. Anything laid out for the pointer (canvases) is laid out at
   that size and stretched over the viewport (`SceneRendererOptions::UIScreenSize`), never laid out at the
   back buffer's size.
+- **Raw pointers from one cache entry to another outlive retirement**: a `GpuMaterial` kept pointing at the
+  `GpuSurfaceShader` of a deleted `.hlsl` (the asset version survives removal, so the version check passed)
+  and drew with freed programs. A cache that hands out pointers to its own entries revalidates them against
+  the live map (`RenderResourceCache::IsMaterialCurrent`), not only against asset versions.
+- **dxc reports one error once per program**: a shader compiles to 15 programs, so every message comes 15
+  times; diagnostics are deduplicated, and a run whose lines were all duplicates must not fall back to "no
+  location found" (raw text). dxc on Windows ends lines with `\r\n`.
+- **Headless runs draw nothing, so they import no shaders**: a broken surface shader only fails a test run
+  when something loads it. Self-tests and export tests `Assets.Load` their shaders.
+- **Windows treats a zero file time as "unchanged"**: `last_write_time(path, file_time_type())` succeeds and
+  changes nothing (FILETIME 0). Tests that mark a file's time set a real one (an hour back).
+- **yaml-cpp reads a `Null:` or `~:` key as a null node**, not the string "Null": map keys from user files
+  must be checked with `IsScalar()` before `Scalar()`.
+- **The HLSL struct `Surface` is `ShadingSurface`**: `Surface` is the user's surface function
+  (`Include/Surface.hlsli`); engine shaders name their shading inputs `ShadingSurface`.

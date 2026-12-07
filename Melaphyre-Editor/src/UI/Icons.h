@@ -58,6 +58,7 @@ namespace Melaphyre::Icons {
 	inline constexpr const char* Particles = ICON_FA_WAND_MAGIC_SPARKLES;
 	inline constexpr const char* AnimationClip = ICON_FA_PERSON_RUNNING;
 	inline constexpr const char* AnimatorController = ICON_FA_DIAGRAM_PROJECT;
+	inline constexpr const char* SurfaceShader = ICON_FA_PALETTE;
 	inline constexpr const char* File = ICON_FA_FILE;
 
 	// Messages and states.

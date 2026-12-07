@@ -9,7 +9,7 @@
 // always compare LESS: SampleCmp returns 1 where `reference < stored`, i.e. where an occluder lies
 // between the light and the receiver. lit = 1 - shadowed. The border (depth 0) never occludes.
 //
-// Needs SceneBindings.hlsli with MP_BIND_FRAME and MP_BIND_LIGHTING, and BRDF.hlsli (Surface).
+// Needs SceneBindings.hlsli with MP_BIND_FRAME and MP_BIND_LIGHTING, and BRDF.hlsli (ShadingSurface).
 
 #include "BRDF.hlsli"
 #include "Noise.hlsli"
@@ -56,7 +56,7 @@ float LinearizePerspectiveShadowDepth(float depth, float nearPlane, float farPla
 
 // --- Directional: one cascade ----------------------------------------------------------------------
 
-float SampleCascade(Surface s, LightData light, float3 L, uint cascade, float2x2 rotation)
+float SampleCascade(ShadingSurface s, LightData light, float3 L, uint cascade, float2x2 rotation)
 {
 	const float texelWorld = g_View.CascadeTexelWorldSize[cascade];
 	const float scale = texelWorld / ShadowReferenceTexelSize;
@@ -126,7 +126,7 @@ uint SelectCascade(float viewDepth)
 	return cascade;
 }
 
-float DirectionalShadow(Surface s, LightData light, float3 L, float2x2 rotation)
+float DirectionalShadow(ShadingSurface s, LightData light, float3 L, float2x2 rotation)
 {
 	const float d = s.ViewDepth;
 	if (d >= g_View.ShadowDistance)
@@ -152,7 +152,7 @@ float DirectionalShadow(Surface s, LightData light, float3 L, float2x2 rotation)
 
 // --- Spot: a tile of the atlas ---------------------------------------------------------------------
 
-float SpotShadow(Surface s, LightData light, float3 L, ShadowData shadow, float2x2 rotation)
+float SpotShadow(ShadingSurface s, LightData light, float3 L, ShadowData shadow, float2x2 rotation)
 {
 	const float axisDistance = max(dot(s.Position - light.Position, light.Direction), shadow.NearPlane);
 	const float texelWorld = shadow.TexelSizeAtUnitDepth * axisDistance;
@@ -218,7 +218,7 @@ float SpotShadow(Surface s, LightData light, float3 L, ShadowData shadow, float2
 
 // --- Point: a cube of the cube array ---------------------------------------------------------------
 
-float PointShadow(Surface s, LightData light, float3 L, ShadowData shadow, float2x2 rotation)
+float PointShadow(ShadingSurface s, LightData light, float3 L, ShadowData shadow, float2x2 rotation)
 {
 	const float3 toReceiver = s.Position - light.Position;
 	const float majorDistance = max(max(abs(toReceiver.x), abs(toReceiver.y)), abs(toReceiver.z));

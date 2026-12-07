@@ -8,7 +8,9 @@
 #include "Melaphyre/Asset/Font.h"
 #include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Asset/StaticMesh.h"
+#include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Asset/Texture2D.h"
+#include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/GraphicsResources.h"
@@ -178,6 +180,7 @@ namespace Melaphyre {
 		m_RetiredMaterials.clear();
 		m_RetiredEnvironments.clear();
 		m_RetiredFonts.clear();
+		m_RetiredSurfaceShaders.clear();
 		if (&AssetManager::GetActive() != m_Manager || m_ManagerRef.expired())
 			AttachToActiveManager();
 		for (AssetHandle handle : m_Invalidated)
@@ -192,6 +195,7 @@ namespace Melaphyre {
 		Retire(m_Materials, m_RetiredMaterials, handle);
 		Retire(m_Environments, m_RetiredEnvironments, handle);
 		Retire(m_Fonts, m_RetiredFonts, handle);
+		RetireSurfaceShader(handle);
 		// A replaced asset may fail (or succeed) differently: report it again.
 		m_Reported.erase(handle);
 		m_FailedBuilds.erase(handle);
@@ -207,18 +211,31 @@ namespace Melaphyre {
 			m_RetiredEnvironments.push_back(std::move(environment));
 		for (auto& [handle, font] : m_Fonts)
 			m_RetiredFonts.push_back(std::move(font));
+		while (!m_SurfaceShaders.empty())
+			RetireSurfaceShader(m_SurfaceShaders.begin()->first);
 		m_Meshes.clear();
 		m_Textures.clear();
 		m_Materials.clear();
 		m_Environments.clear();
 		m_Fonts.clear();
 		m_Reported.clear();
+		m_ReportedProblems.clear();
 		m_FailedBuilds.clear();
 	}
 
 	bool RenderResourceCache::ReportOnce(AssetHandle handle)
 	{
 		return m_Reported.insert(handle).second;
+	}
+
+	void RenderResourceCache::ReportChanged(AssetHandle handle, const std::string& problems)
+	{
+		// Scripts may rebuild a material every frame (each parameter change): repeat only news.
+		const uint64_t hash = problems.empty() ? 0 : Hash::FNV1a64(problems);
+		uint64_t& reported = m_ReportedProblems[handle];
+		if (hash != 0 && hash != reported)
+			MP_CORE_WARN("Material {}: {}", handle, problems);
+		reported = hash;
 	}
 
 	bool RenderResourceCache::HasFailed(AssetHandle handle, uint64_t version) const
@@ -568,6 +585,16 @@ namespace Melaphyre {
 	{
 		if (material.ValidatedFrame == m_Frame)
 			return true;
+		// A rebuilt surface shader (hot reload) needs new programs and parameters; a retired one (its file
+		// was removed) must not be drawn with again.
+		if (static_cast<uint64_t>(material.SurfaceHandle) != 0 && AssetManager::GetActive().GetAssetVersion(material.SurfaceHandle) != material.SurfaceVersion)
+			return false;
+		if (material.Surface)
+		{
+			const auto shader = m_SurfaceShaders.find(material.SurfaceHandle);
+			if (shader == m_SurfaceShaders.end() || shader->second.get() != material.Surface)
+				return false;
+		}
 		// A texture that was rebuilt (or whose asset appeared or vanished) needs a new binding set.
 		for (size_t slot = 0; slot < material.TextureHandles.size(); slot++)
 		{
@@ -582,9 +609,37 @@ namespace Melaphyre {
 		return true;
 	}
 
-	bool RenderResourceCache::BuildMaterial(AssetHandle handle, const MaterialProperties& properties, GpuMaterial& material)
+	bool RenderResourceCache::BuildMaterial(AssetHandle handle, const MaterialProperties& source, GpuMaterial& material)
 	{
 		MP_PROFILE_FUNCTION();
+
+		// The surface shader's programs, or magenta when it is missing, not a surface shader or broken
+		// (Docs/Design/Materials.md §5).
+		Ref<SurfaceShader> surface;
+		material.SurfaceHandle = source.Shader;
+		if (static_cast<uint64_t>(source.Shader) != 0)
+		{
+			AssetManagerBase& manager = AssetManager::GetActive();
+			if (manager.GetAssetType(source.Shader) == AssetType::SurfaceShader)
+				surface = manager.GetAsset<SurfaceShader>(source.Shader);
+			material.SurfaceVersion = manager.GetAssetVersion(source.Shader);
+			if (surface && surface->IsCompiled())
+				material.Surface = GetSurfaceShader(source.Shader, *surface);
+			if (!material.Surface)
+			{
+				material.Magenta = true;
+				surface = nullptr;
+				ReportChanged(handle, fmt::format("its surface shader {} is missing, not a surface shader, or does not compile (see the Console); the material is drawn magenta", source.Shader));
+			}
+		}
+		static const MaterialProperties s_Magenta = []() {
+			MaterialProperties magenta;
+			magenta.ShadingModel = MaterialShadingModel::Unlit;
+			magenta.BaseColor = glm::vec4(1.0f, 0.0f, 1.0f, 1.0f);
+			magenta.VertexColor = false;
+			return magenta;
+		}();
+		const MaterialProperties& properties = material.Magenta ? s_Magenta : source;
 
 		Interop::MaterialConstants constants = {};
 		constants.BaseColorFactor = glm::vec4(SrgbToLinear(glm::vec3(properties.BaseColor)), properties.BaseColor.a);
@@ -603,12 +658,36 @@ namespace Melaphyre {
 			if (uvSets[slot] == 1)
 				constants.UVSetMask |= 1u << slot;
 		}
+		constants.MaterialFlags = properties.VertexColor ? Interop::MaterialFlagVertexColor : 0u;
 
 		material.AlphaMode = properties.AlphaMode;
+		material.ShadingModel = properties.ShadingModel;
 		material.DoubleSided = properties.DoubleSided;
 		material.Generation = m_Context.AllocateGeneration();
-		material.TextureHandles = { properties.BaseColorMap, properties.MetallicRoughnessMap, properties.NormalMap, properties.OcclusionMap, properties.EmissiveMap };
-		nvrhi::ITexture* const fallbacks[] = { m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture(), m_Context.GetFlatNormalTexture(), m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture() };
+		material.TextureHandles = { properties.BaseColorMap, properties.MetallicRoughnessMap, properties.NormalMap, properties.OcclusionMap, properties.EmissiveMap, 0, 0, 0, 0 };
+		std::array<nvrhi::ITexture*, GpuMaterialTextureCount> fallbacks = { m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture(), m_Context.GetFlatNormalTexture(), m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture(),
+			m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture(), m_Context.GetWhiteTexture() };
+
+		// The surface shader's parameters and textures; problems with stored values are reported per build.
+		std::vector<uint8_t> surfaceConstants;
+		if (surface)
+		{
+			std::vector<std::string> problems;
+			surfaceConstants = surface->BuildConstants(properties, &problems);
+			const std::vector<AssetHandle> textures = surface->GetTextures(properties, &problems);
+			for (const SurfaceProperty& property : surface->GetProperties())
+			{
+				if (!property.IsTexture() || property.Slot >= Interop::SurfaceTextureSlots)
+					continue;
+				const size_t slot = RendererContext::MaterialTextureSlots + property.Slot;
+				material.TextureHandles[slot] = property.Slot < textures.size() ? textures[property.Slot] : AssetHandle(0);
+				if (property.TextureDefault == SurfaceTextureDefault::Black)
+					fallbacks[slot] = m_Context.GetBlackTexture();
+				else if (property.TextureDefault == SurfaceTextureDefault::Normal)
+					fallbacks[slot] = m_Context.GetFlatNormalTexture();
+			}
+			ReportChanged(handle, fmt::format("{}", fmt::join(problems, "; ")));
+		}
 
 		GraphicsDevice& device = m_Context.GetDevice();
 		nvrhi::BufferDesc bufferDesc;
@@ -616,15 +695,25 @@ namespace Melaphyre {
 		material.Constants = device.CreateBuffer(bufferDesc);
 		if (!material.Constants)
 			return false;
+		if (!surfaceConstants.empty())
+		{
+			bufferDesc.setByteSize(surfaceConstants.size()).setDebugName(fmt::format("Material {} Surface Parameters", handle));
+			material.SurfaceConstants = device.CreateBuffer(bufferDesc);
+			if (!material.SurfaceConstants)
+				return false;
+		}
 
 		nvrhi::BindingSetDesc bindings;
 		bindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, material.Constants));
-		for (uint32_t slot = 0; slot < 5; slot++)
+		bindings.addItem(nvrhi::BindingSetItem::ConstantBuffer(1, material.SurfaceConstants ? material.SurfaceConstants.Get() : m_Context.GetZeroSurfaceConstants()));
+		for (uint32_t slot = 0; slot < GpuMaterialTextureCount; slot++)
 		{
 			const TextureEntry* texture = GetTexture(material.TextureHandles[slot]);
 			material.TextureGenerations[slot] = texture ? texture->Generation : 0;
-			bindings.addItem(nvrhi::BindingSetItem::Texture_SRV(slot, texture ? texture->Texture.Get() : fallbacks[slot]));
-			bindings.addItem(nvrhi::BindingSetItem::Sampler(slot, texture ? texture->Sampler : m_Context.GetLinearWrapSampler()));
+			// Slots 0-4 are the PBR maps; the surface textures follow at t5-t8.
+			const uint32_t binding = slot < RendererContext::MaterialTextureSlots ? slot : Interop::SurfaceTextureFirstSlot + (slot - RendererContext::MaterialTextureSlots);
+			bindings.addItem(nvrhi::BindingSetItem::Texture_SRV(binding, texture ? texture->Texture.Get() : fallbacks[slot]));
+			bindings.addItem(nvrhi::BindingSetItem::Sampler(binding, texture ? texture->Sampler : m_Context.GetLinearWrapSampler()));
 		}
 
 		nvrhi::ICommandList* commandList = GetUploadList();
@@ -632,9 +721,60 @@ namespace Melaphyre {
 			return false;
 		return RunGpuWork(device, "RenderResourceCache::BuildMaterial", [&]() {
 			commandList->writeBuffer(material.Constants, &constants, sizeof(constants));
+			if (material.SurfaceConstants)
+				commandList->writeBuffer(material.SurfaceConstants, surfaceConstants.data(), surfaceConstants.size());
 			material.BindingSet = m_Context.GetNvrhiDevice()->createBindingSet(bindings, m_Context.GetMaterialLayout());
 		}) &&
 			material.BindingSet;
+	}
+
+	// --- Surface shaders -------------------------------------------------------------------------------
+
+	const GpuSurfaceShader* RenderResourceCache::GetSurfaceShader(AssetHandle handle, const SurfaceShader& shader)
+	{
+		const uint64_t version = AssetManager::GetActive().GetAssetVersion(handle);
+		if (const auto found = m_SurfaceShaders.find(handle); found != m_SurfaceShaders.end() && found->second->Version == version)
+			return found->second.get();
+		RetireSurfaceShader(handle);
+		if (HasFailed(handle, version))
+			return nullptr;
+
+		Scope<GpuSurfaceShader> entry = CreateScope<GpuSurfaceShader>();
+		entry->Version = version;
+		bool created = true;
+		RunGpuWork(m_Context.GetDevice(), "RenderResourceCache::GetSurfaceShader", [&]() {
+			for (size_t index = 0; index < SurfaceProgramCount; index++)
+			{
+				const std::span<const uint32_t> words = shader.GetProgram(static_cast<SurfaceProgram>(index));
+				nvrhi::ShaderDesc desc;
+				desc.setShaderType(nvrhi::ShaderType::Pixel).setDebugName(fmt::format("{} (program {})", shader.GetAssetPath(), index));
+				entry->Programs[index] = m_Context.GetNvrhiDevice()->createShader(desc, words.data(), words.size_bytes());
+				created = created && entry->Programs[index];
+			}
+		});
+		if (!created)
+		{
+			RecordFailure(handle);
+			if (ReportOnce(handle))
+				MP_CORE_ERROR("Surface shader '{}': the GPU rejected its programs; materials using it are drawn magenta", shader.GetAssetPath());
+			return nullptr;
+		}
+		return m_SurfaceShaders.emplace(handle, std::move(entry)).first->second.get();
+	}
+
+	void RenderResourceCache::RetireSurfaceShader(AssetHandle handle)
+	{
+		const auto found = m_SurfaceShaders.find(handle);
+		if (found == m_SurfaceShaders.end())
+			return;
+		// Pipelines key on shader objects: drop the rebuilt shader's pipelines with it.
+		for (const nvrhi::ShaderHandle& program : found->second->Programs)
+		{
+			if (program)
+				m_Context.GetPipelines().EvictUsing(program.Get());
+		}
+		m_RetiredSurfaceShaders.push_back(std::move(found->second));
+		m_SurfaceShaders.erase(found);
 	}
 
 	// --- Environments ----------------------------------------------------------------------------------

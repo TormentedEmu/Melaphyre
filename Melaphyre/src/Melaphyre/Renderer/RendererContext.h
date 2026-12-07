@@ -31,11 +31,9 @@ namespace Melaphyre {
 	// The vertex layouts of mesh draws (§6.3): stream 0 = positions, stream 1 = the other attributes.
 	enum class VertexLayout : uint8_t
 	{
-		Full = 0,              // position, normal, tangent, UV0, UV1, colour (forward)
+		Full = 0,              // position, normal, tangent, UV0, UV1, colour (forward, masked prepass and shadows)
 		PositionOnly,          // opaque shadows, overlays
-		PositionUV,            // alpha-masked shadows
-		PositionNormal,        // prepass
-		PositionNormalUVColor  // alpha-masked prepass
+		PositionNormal         // opaque prepass
 	};
 
 	// NVRHI's validation counts push constants as a constant-buffer register (D3D12 root constants), so a
@@ -91,6 +89,8 @@ namespace Melaphyre {
 		nvrhi::ITexture* GetFlatNormalTexture() const { return m_FlatNormalTexture; }
 		nvrhi::ITexture* GetBlackCube() const { return m_BlackCube; }
 		nvrhi::IBuffer* GetZeroSHBuffer() const { return m_ZeroSHBuffer; }
+		// The surface parameter buffer (space 2, b1) of materials without a surface shader.
+		nvrhi::IBuffer* GetZeroSurfaceConstants() const { return m_ZeroSurfaceConstants; }
 		nvrhi::ITexture* GetBRDFLut() const { return m_BRDFLut; }
 
 		// --- Shadow maps ---
@@ -124,9 +124,7 @@ namespace Melaphyre {
 		nvrhi::BindingLayoutHandle m_ShadowLayout;
 		nvrhi::InputLayoutHandle m_FullInputLayout;
 		nvrhi::InputLayoutHandle m_PositionInputLayout;
-		nvrhi::InputLayoutHandle m_PositionUVInputLayout;
 		nvrhi::InputLayoutHandle m_PositionNormalInputLayout;
-		nvrhi::InputLayoutHandle m_PositionNormalUVColorInputLayout;
 
 		nvrhi::SamplerHandle m_LinearClamp;
 		nvrhi::SamplerHandle m_LinearWrap;
@@ -139,6 +137,7 @@ namespace Melaphyre {
 		nvrhi::TextureHandle m_FlatNormalTexture;
 		nvrhi::TextureHandle m_BlackCube;
 		nvrhi::BufferHandle m_ZeroSHBuffer;
+		nvrhi::BufferHandle m_ZeroSurfaceConstants;
 		nvrhi::TextureHandle m_BRDFLut;
 
 		nvrhi::TextureHandle m_CascadeShadowMap;

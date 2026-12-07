@@ -2,9 +2,9 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
-#include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Asset/StaticMesh.h"
+#include "Melaphyre/Asset/SurfaceShader.h"
 #include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/Reflection.h"
@@ -14,13 +14,14 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaComponentProxy.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
+#include "Melaphyre/Scripting/Lua/LuaValue.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
 
 #include <array>
 #include <utility>
 
-// Material: the PBR properties of a material asset (Asset/Material.h), Assets.CreateMaterial and the
-// MeshRenderer material slots. Changes go through the asset system: the material is edited in place
+// Material: the properties of a material asset (Asset/Material.h) and its surface shader parameters,
+// Assets.CreateMaterial and the MeshRenderer material slots. Changes go through the asset system: the material is edited in place
 // and its version bumped (AssetManagerBase::MarkAssetModified), so the renderer rebuilds what it
 // derived from it. Project and built-in materials are read-only from scripts (Play-mode edits must
 // not leak into the project); scripts change copies: renderer:GetMaterialInstance (Unity's
@@ -43,7 +44,9 @@ namespace Melaphyre {
 			Texture,
 			UVSet,
 			AlphaMode,
-			Bool
+			Bool,
+			ShadingModel,
+			Shader
 		};
 
 		// One PBR property of MaterialProperties as Lua sees it. Ranges match the .mat reader
@@ -64,6 +67,7 @@ namespace Melaphyre {
 			uint32_t MaterialProperties::* UVSet = nullptr;
 			MaterialAlphaMode MaterialProperties::* AlphaMode = nullptr;
 			bool MaterialProperties::* Bool = nullptr;
+			MaterialShadingModel MaterialProperties::* ShadingModel = nullptr;
 		};
 
 		constexpr MaterialField FloatField(const char* name, const char* description, float MaterialProperties::* member, float min, float max)
@@ -124,7 +128,24 @@ namespace Melaphyre {
 			return field;
 		}
 
+		constexpr MaterialField ShadingModelField()
+		{
+			MaterialField field{ "shadingModel", "\"Lit\"|\"Unlit\"", "Lit: physically based lighting. Unlit: the colour as it is (base colour, vertex colour, emission), no lighting.", FieldKind::ShadingModel };
+			field.ShadingModel = &MaterialProperties::ShadingModel;
+			return field;
+		}
+
+		constexpr MaterialField ShaderField()
+		{
+			MaterialField field{ "shader", "Asset|nil", "The surface shader (a .hlsl SurfaceShader asset) whose Surface() edits the surface, or nil for the built-in surface.", FieldKind::Shader };
+			field.Texture = &MaterialProperties::Shader;
+			return field;
+		}
+
 		constexpr MaterialField Fields[] = {
+			ShadingModelField(),
+			BoolField("vertexColor", "Multiply the base colour by the mesh's vertex colour.", &MaterialProperties::VertexColor),
+			ShaderField(),
 			Color4Field("baseColor", "Base colour (sRGB like every Color; alpha is the opacity for Mask and Blend).", &MaterialProperties::BaseColor),
 			TextureField("baseColorMap", "Base colour texture (Texture2D) multiplied with baseColor, or nil.", &MaterialProperties::BaseColorMap),
 			UVSetField("baseColorMapUVSet", "UV set (0 or 1) baseColorMap samples.", &MaterialProperties::BaseColorMapUVSet),
@@ -151,6 +172,7 @@ namespace Melaphyre {
 		};
 
 		constexpr std::string_view AlphaModeNames[] = { "Opaque", "Mask", "Blend" };
+		constexpr std::string_view ShadingModelNames[] = { "Lit", "Unlit" };
 
 		// "Material.metallic" for error messages, formatted without allocating (property access may
 		// run every frame).
@@ -257,6 +279,34 @@ namespace Melaphyre {
 			return *handle;
 		}
 
+		AssetHandle ToShader(lua_State* L, int index, std::string_view what)
+		{
+			if (lua_isnoneornil(L, index))
+				return 0;
+			std::optional<AssetHandle> handle = ResolveAssetArgument(L, index, AssetType::SurfaceShader, what);
+			if (!handle)
+				ScriptRaise(L, "{}: no surface shader at '{}'", what, LuaStringView(L, index));
+			const AssetType type = AssetManager::GetActive().GetAssetType(*handle);
+			if (type != AssetType::SurfaceShader)
+				ScriptRaise(L, "{} expects a SurfaceShader (got {})", what, type == AssetType::None ? std::string("an unknown asset") : fmt::format("a {}", AssetTypeToString(type)));
+			return *handle;
+		}
+
+		MaterialShadingModel ToShadingModel(lua_State* L, int index, std::string_view what)
+		{
+			if (lua_type(L, index) == LUA_TSTRING)
+			{
+				const std::string_view name = LuaStringView(L, index);
+				for (size_t i = 0; i < std::size(ShadingModelNames); i++)
+				{
+					if (ShadingModelNames[i] == name)
+						return static_cast<MaterialShadingModel>(i);
+				}
+				ScriptRaise(L, "{}: '{}' is not one of \"Lit\", \"Unlit\"", what, name);
+			}
+			ScriptRaise(L, "{} expects \"Lit\" or \"Unlit\" (got {})", what, LuaTypeName(L, index));
+		}
+
 		MaterialAlphaMode ToAlphaMode(lua_State* L, int index, std::string_view what)
 		{
 			if (lua_type(L, index) == LUA_TSTRING)
@@ -298,6 +348,8 @@ namespace Melaphyre {
 					break;
 				}
 				case FieldKind::AlphaMode: properties.*field.AlphaMode = ToAlphaMode(L, index, what); break;
+				case FieldKind::ShadingModel: properties.*field.ShadingModel = ToShadingModel(L, index, what); break;
+				case FieldKind::Shader: properties.*field.Texture = ToShader(L, index, what); break;
 				case FieldKind::Bool:
 				{
 					if (lua_type(L, index) != LUA_TBOOLEAN)
@@ -335,6 +387,13 @@ namespace Melaphyre {
 					break;
 				}
 				case FieldKind::Bool: lua_pushboolean(L, properties.*field.Bool ? 1 : 0); break;
+				case FieldKind::ShadingModel:
+				{
+					const std::string_view name = ShadingModelNames[static_cast<size_t>(properties.*field.ShadingModel) % std::size(ShadingModelNames)];
+					lua_pushlstring(L, name.data(), name.size());
+					break;
+				}
+				case FieldKind::Shader: PushAssetReference(L, properties.*field.Texture, AssetType::SurfaceShader); break;
 			}
 		}
 
@@ -410,6 +469,82 @@ namespace Melaphyre {
 		bool MaterialIsReadOnly(const ScriptMaterial& self)
 		{
 			return !IsMemoryAssetHandle(self.Handle);
+		}
+
+		// --- Surface shader parameters --------------------------------------------------------------
+
+		// The Lua type a property's values convert from and to.
+		LuaValueType ParameterType(const MaterialProperties& properties, std::string_view name)
+		{
+			LuaValueType type;
+			if (const Ref<SurfaceShader> shader = MaterialParameters::FindShader(properties.Shader))
+			{
+				if (const SurfaceProperty* property = shader->FindProperty(name))
+				{
+					type.Type = property->GetValueType();
+					if (property->IsTexture())
+						type.AssetFilter = AssetType::Texture2D;
+				}
+			}
+			return type;
+		}
+
+		sol::stack_count MaterialGetParameter(const ScriptMaterial& self, const std::string& name, sol::this_state state)
+		{
+			lua_State* L = state;
+			Ref<Material> material = RequireMaterial(L, self, "Material:GetParameter");
+			Result<Value> value = MaterialParameters::Get(material->GetProperties(), name);
+			if (value.IsError())
+				ScriptRaise(L, "Material:GetParameter: {}", value.GetError());
+			if (value->GetType() == ValueType::Asset && static_cast<uint64_t>(value->GetAsset().Handle) == 0)
+				lua_pushnil(L);
+			else
+				LuaValue::Push(L, *value, ParameterType(material->GetProperties(), name));
+			return sol::stack_count(1);
+		}
+
+		void MaterialSetParameter(const ScriptMaterial& self, const std::string& name, sol::stack_object value, sol::this_state state)
+		{
+			lua_State* L = state;
+			constexpr std::string_view what = "Material:SetParameter";
+			Ref<Material> material = RequireWritableMaterial(L, self, what);
+			// Converted into a copy first: an invalid value leaves the material unchanged.
+			MaterialProperties properties = material->GetProperties();
+			Value converted;
+			if (value.valid() && value.get_type() != sol::type::lua_nil)
+			{
+				Result<Value> read = LuaValue::ToValue(L, value.stack_index(), ParameterType(properties, name));
+				if (read.IsError())
+					ScriptRaise(L, "{}({}): {}", what, name, read.GetError());
+				converted = std::move(*read);
+			}
+			if (Result<void> set = MaterialParameters::Set(properties, name, converted); set.IsError())
+				ScriptRaise(L, "{}: {}", what, set.GetError());
+			material->GetProperties() = std::move(properties);
+			AssetManager::GetActive().MarkAssetModified(self.Handle);
+		}
+
+		bool MaterialHasParameter(const ScriptMaterial& self, const std::string& name, sol::this_state state)
+		{
+			Ref<Material> material = RequireMaterial(state, self, "Material:HasParameter");
+			const Ref<SurfaceShader> shader = MaterialParameters::FindShader(material->GetProperties().Shader);
+			return shader && shader->FindProperty(name);
+		}
+
+		sol::stack_count MaterialGetParameterNames(const ScriptMaterial& self, sol::this_state state)
+		{
+			lua_State* L = state;
+			Ref<Material> material = RequireMaterial(L, self, "Material:GetParameterNames");
+			const Ref<SurfaceShader> shader = MaterialParameters::FindShader(material->GetProperties().Shader);
+			const size_t count = shader ? shader->GetProperties().size() : 0;
+			lua_createtable(L, static_cast<int>(count), 0);
+			for (size_t i = 0; i < count; i++)
+			{
+				const std::string& name = shader->GetProperties()[i].Name;
+				lua_pushlstring(L, name.data(), name.size());
+				lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+			}
+			return sol::stack_count(1);
 		}
 
 		bool MaterialEqual(sol::stack_object a, sol::stack_object b)
@@ -497,24 +632,11 @@ namespace Melaphyre {
 			return *info;
 		}
 
-		// Slots: one per submesh of the mesh, or more when more materials are assigned (at least one).
-		size_t SlotCount(const MeshRendererComponent& renderer)
-		{
-			size_t count = std::max<size_t>(renderer.Materials.size(), 1);
-			AssetManagerBase& manager = AssetManager::GetActive();
-			if (manager.GetAssetType(renderer.Mesh) == AssetType::StaticMesh)
-			{
-				if (Ref<StaticMesh> mesh = manager.GetAsset<StaticMesh>(renderer.Mesh))
-					count = std::max(count, mesh->GetSubmeshes().size());
-			}
-			return count;
-		}
-
 		// The 0-based slot of a 1-based Lua index (default 1).
 		size_t ToSlot(lua_State* L, const sol::optional<int64_t>& index, const MeshRendererComponent& renderer, std::string_view what)
 		{
 			const int64_t slot = index.value_or(1);
-			const size_t count = SlotCount(renderer);
+			const size_t count = ScriptMaterials::CountSlots(renderer);
 			if (slot < 1 || static_cast<uint64_t>(slot) > count)
 				ScriptRaise(L, "{}: slot {} does not exist (the renderer has {} material slot{})", what, slot, count, count == 1 ? "" : "s");
 			return static_cast<size_t>(slot - 1);
@@ -543,27 +665,8 @@ namespace Melaphyre {
 			constexpr std::string_view what = "MeshRenderer:GetMaterialInstance";
 			Entity entity = ResolveComponentProxy(state, self.stack_index(), MeshRendererName, what);
 			ScriptSystem& system = RequireSystem(state, what);
-			const auto& renderer = entity.GetComponent<MeshRendererComponent>();
-			const size_t slot = ToSlot(state, index, renderer, what);
-			const AssetHandle current = slot < renderer.Materials.size() ? renderer.Materials[slot] : AssetHandle(0);
-
-			// The instance this renderer slot already made (copies of the entity get their own).
-			const ScriptMaterials::InstanceOwner owner{ entity.GetUUID(), slot };
-			if (current.IsValid() && system.GetMaterials().FindInstanceOwner(current) == owner && FindMaterial(current))
-			{
-				PushAssetReference(state, current, AssetType::Material);
-				return sol::stack_count(1);
-			}
-
-			// A copy of what the slot shows: its material, else the default material.
-			Ref<Material> source = current.IsValid() ? FindMaterial(current) : nullptr;
-			if (!source)
-				source = FindMaterial(BuiltinAssets::DefaultMaterial);
-			const MaterialProperties properties = source ? source->GetProperties() : MaterialProperties();
-			const std::string name = fmt::format("{} (Instance)", source && !source->GetName().empty() ? source->GetName() : std::string("Material"));
-			const AssetHandle instance = system.GetMaterials().Create(properties, name, owner);
-			AssignSlot(entity, slot, instance);
-			PushAssetReference(state, instance, AssetType::Material);
+			const size_t slot = ToSlot(state, index, entity.GetComponent<MeshRendererComponent>(), what);
+			PushAssetReference(state, system.GetMaterials().GetInstance(entity, slot), AssetType::Material);
 			return sol::stack_count(1);
 		}
 
@@ -598,6 +701,12 @@ namespace Melaphyre {
 		type.Property("isValid", "boolean", "False once the material no longer exists.", &MaterialIsValid);
 		type.Property("isReadOnly", "boolean", "True for project and built-in materials (scripts change copies).", &MaterialIsReadOnly);
 		BindFields(type, std::make_index_sequence<std::size(Fields)>());
+		type.Method("GetParameter", "(name: string): any",
+			"The value of a surface shader property: number, Vec2, Vec3, Vec4, Color or Asset by its declaration (the stored value, else the default; nil for a texture property without a texture).", &MaterialGetParameter);
+		type.Method("SetParameter", "(name: string, value: any)",
+			"Sets a surface shader property (checked against the shader's declaration and range); nil resets it to the default. Raises for project and built-in materials, like every property.", &MaterialSetParameter);
+		type.Method("HasParameter", "(name: string): boolean", "True when the material's surface shader declares the property.", &MaterialHasParameter);
+		type.Method("GetParameterNames", "(): string[]", "The properties the material's surface shader declares, in declaration order (empty without a shader).", &MaterialGetParameterNames);
 		type.Operator(sol::meta_function::equal_to, "__eq", "(other: Material|Asset): boolean", "True for the same material asset.", &MaterialEqual);
 		type.Operator(sol::meta_function::to_string, "__tostring", "(): string", "Text such as \"Material('Red', 1234)\".", &MaterialToString);
 		type.Finish();

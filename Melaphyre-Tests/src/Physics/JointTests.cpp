@@ -445,6 +445,29 @@ TEST_SUITE("Physics")
 		CHECK(lean == doctest::Approx(30.0f).epsilon(0.1));
 	}
 
+	TEST_CASE("Joints: swing twist ranges above zero and raised limits never trip Jolt's assertions (regression)")
+	{
+		// Jolt asserts min <= max after each twist setter; PhysicsTestWorld fails the test on any assertion.
+		PhysicsTestWorld world;
+		Entity limb = world.CreateDynamicBox("Limb", glm::vec3(0.5f, 5.0f, 0.0f), glm::vec3(1.0f, 0.2f, 0.2f), 8300);
+		limb.GetComponent<RigidbodyComponent>().Interpolate = false;
+		SwingTwistJointComponent& joint = limb.AddComponent<SwingTwistJointComponent>();
+		joint.Anchor = glm::vec3(-0.5f, 0.0f, 0.0f);
+		joint.TwistMinAngle = 10.0f;
+		joint.TwistMaxAngle = 60.0f;
+		world.Start();
+		world.Step(5);
+		CHECK(world.GetPhysics().GetJointState(limb, JointType::SwingTwist)->Connected);
+		// Both limits raised past the old maximum, then both lowered past the old minimum (edits in place).
+		joint.TwistMinAngle = 70.0f;
+		joint.TwistMaxAngle = 90.0f;
+		world.Step(5);
+		joint.TwistMinAngle = -90.0f;
+		joint.TwistMaxAngle = -70.0f;
+		world.Step(5);
+		CHECK(world.GetPhysics().GetJointState(limb, JointType::SwingTwist)->Connected);
+	}
+
 	TEST_CASE("Joints: joints without bodies, connected to themselves or with invalid values are reported, never simulated")
 	{
 		PhysicsTestWorld world;

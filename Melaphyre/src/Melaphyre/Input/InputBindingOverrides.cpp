@@ -188,6 +188,18 @@ namespace Melaphyre {
 		Save();
 	}
 
+	void InputBindingOverrides::RemoveKey(std::string_view key)
+	{
+		EnsureLoaded();
+		OverrideStore& store = GetStore();
+		auto it = store.Entries.find(key);
+		if (it == store.Entries.end())
+			return;
+		store.Entries.erase(it);
+		store.Version++;
+		Save();
+	}
+
 	uint64_t InputBindingOverrides::GetVersion()
 	{
 		return GetStore().Version;

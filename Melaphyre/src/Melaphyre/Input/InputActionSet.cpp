@@ -426,7 +426,7 @@ namespace Melaphyre {
 			return Error("'{}' is a 2D control and slot {} of {}/{} takes buttons or axes", control->GetPath(), slot, GetMapName(action), definition.Name);
 		const std::string key = GetOverrideKey(action, slot);
 		if (control->GetPath() == ParseOrNone(binding.Paths[resolved->second]).GetPath())
-			InputBindingOverrides::Remove(key);
+			InputBindingOverrides::RemoveKey(key);
 		else if (Result<void> set = InputBindingOverrides::Set(key, control->GetPath()); set.IsError())
 			return set;
 		RefreshOverrides();
@@ -437,7 +437,7 @@ namespace Melaphyre {
 	{
 		if (!ResolveSlot(action, slot))
 			return Error("{}/{} has {} binding slot(s); there is no slot {}", GetMapName(action), GetDefinition(action).Name, GetDefinition(action).GetSlotCount(), slot);
-		InputBindingOverrides::Remove(GetOverrideKey(action, slot));
+		InputBindingOverrides::RemoveKey(GetOverrideKey(action, slot));
 		RefreshOverrides();
 		return {};
 	}

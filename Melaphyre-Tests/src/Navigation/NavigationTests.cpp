@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 // Navigation (Docs/Design/Navigation.md): baking from colliders, the .navmesh reader against malformed input,
@@ -171,6 +172,12 @@ TEST_SUITE("Navigation")
 		CHECK(clear->Distance == doctest::Approx(8.0f).epsilon(0.01));
 		// Off the navmesh: nothing.
 		CHECK_FALSE((*query)->SamplePosition(glm::vec3(50.0f, 0.0f, 0.0f), 2.0f).has_value());
+		// Far or huge queries stay cheap: points beyond the coordinate limit are refused and search boxes are
+		// limited to a few navmesh widths (Detour loops over every tile cell a box touches).
+		CHECK_FALSE((*query)->SamplePosition(glm::vec3(1.0e30f, 0.0f, 0.0f), 2.0f).has_value());
+		CHECK((*query)->SamplePosition(glm::vec3(5.0f, 0.0f, 5.0f), 1.0e9f).has_value());
+		CHECK_FALSE((*query)->FindPath(glm::vec3(-4.0f, 0.0f, 0.0f), glm::vec3(std::numeric_limits<float>::infinity(), 0.0f, 0.0f)).has_value());
+		CHECK_FALSE((*query)->Raycast(glm::vec3(-4.0f, 0.0f, 0.0f), glm::vec3(1.0e30f, 0.0f, 0.0f)).has_value());
 		CHECK_FALSE((*query)->FindPath(glm::vec3(50.0f, 0.0f, 0.0f), glm::vec3(4.0f, 0.0f, 0.0f)).has_value());
 
 		// Steep slopes are not walkable; nothing to bake is an error that says so.
@@ -221,6 +228,10 @@ TEST_SUITE("Navigation")
 		std::vector<uint8_t> settings = bytes;
 		Patch(settings, 12, std::nanf(""));
 		CHECK(Contains(DeserializeError(settings), "not finite"));
+		// A huge agent would make every query box huge: settings must be within the surface's ranges.
+		std::vector<uint8_t> radius = bytes;
+		Patch(radius, 12, 1.0e6f);
+		CHECK(Contains(DeserializeError(radius), "AgentRadius"));
 
 		// Detour's header and arrays: each count and index is checked before Detour reads it.
 		dtMeshHeader header;
@@ -234,7 +245,12 @@ TEST_SUITE("Navigation")
 		};
 		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.magic = 0; }), "wrong magic"));
 		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.version = 99; }), "Detour version 99"));
-		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.polyCount += 1; }), "do not fit"));
+		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.polyCount += 1; }), "start at polygon"));
+		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.offMeshConCount = 1; }), "off-mesh connections"));
+		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.bmax[0] = h.bmin[0] + 0.1f; }), "the tile is"));
+		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.bmax[2] = 5.0e5f; }), "the tile is"));
+		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.bmin[1] = -5.0e6f; }), "from the origin"));
+		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.bvQuantFactor = 1.0e6f; }), "bounding volume scale"));
 		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.detailMeshCount -= 1; }), "detail meshes"));
 		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.polyCount = -1; }), "polygon count (-1)"));
 		CHECK(Contains(withHeader([](dtMeshHeader& h) { h.vertCount += 1; }), "counts need"));
@@ -269,9 +285,22 @@ TEST_SUITE("Navigation")
 		std::vector<uint8_t> detail = bytes;
 		dtPolyDetail polyDetail;
 		std::memcpy(&polyDetail, detail.data() + details, sizeof(polyDetail));
+		const dtPolyDetail goodDetail = polyDetail;
 		polyDetail.triBase = static_cast<unsigned int>(header.detailTriCount);
 		Patch(detail, details, polyDetail);
 		CHECK(Contains(DeserializeError(detail), "reaches past the detail arrays"));
+		// Detour's nearest-point search reads a boundary edge of some detail triangle (a null pointer otherwise).
+		std::vector<uint8_t> noTriangles = bytes;
+		dtPolyDetail empty = goodDetail;
+		empty.triCount = 0;
+		Patch(noTriangles, details, empty);
+		CHECK(Contains(DeserializeError(noTriangles), "has no detail triangles"));
+		const size_t detailVerts = details + ((sizeof(dtPolyDetail) * static_cast<size_t>(header.detailMeshCount) + 3) & ~size_t(3));
+		const size_t detailTris = detailVerts + ((sizeof(float) * 3 * static_cast<size_t>(header.detailVertCount) + 3) & ~size_t(3));
+		std::vector<uint8_t> interior = bytes;
+		for (unsigned int t = 0; t < goodDetail.triCount; t++)
+			interior[detailTris + (static_cast<size_t>(goodDetail.triBase) + t) * 4 + 3] = 0;
+		CHECK(Contains(DeserializeError(interior), "no detail triangle on its boundary"));
 		const size_t bvTree = bytes.size() - sizeof(dtBVNode) * static_cast<size_t>(header.bvNodeCount) - sizeof(dtOffMeshConnection) * static_cast<size_t>(header.offMeshConCount);
 		REQUIRE(header.bvNodeCount > 0);
 		std::vector<uint8_t> bv = bytes;
@@ -283,6 +312,9 @@ TEST_SUITE("Navigation")
 		std::vector<uint8_t> nonFinite = bytes;
 		Patch(nonFinite, TileOffset + ((sizeof(dtMeshHeader) + 3) & ~size_t(3)), std::numeric_limits<float>::infinity());
 		CHECK(Contains(DeserializeError(nonFinite), "vertex 0 is not finite"));
+		std::vector<uint8_t> huge = bytes;
+		Patch(huge, TileOffset + ((sizeof(dtMeshHeader) + 3) & ~size_t(3)), 1.0e30f);
+		CHECK(Contains(DeserializeError(huge), "more than"));
 
 		// Flipped bytes anywhere: refused, or accepted and then safe to query (fixed seed: deterministic).
 		uint32_t seed = 12345;

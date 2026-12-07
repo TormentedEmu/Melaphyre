@@ -29,6 +29,13 @@ namespace Melaphyre {
 		constexpr int MaxPolygons = 0x7FFF;   // neighbour links are 15-bit (bit 15 marks external links)
 		constexpr int MaxDetailCount = 1 << 22;
 		constexpr int MaxLinks = 1 << 22;
+		// Coordinates and tile sizes that keep Detour's arithmetic finite and its tile loops short: Detour
+		// divides by the tile's width and depth and loops over every tile cell a query box touches.
+		constexpr float MaxCoordinate = 1.0e6f;
+		constexpr float MinTileSize = 0.5f;
+		constexpr float MaxTileSize = 1.0e5f;
+		// Detour's detail triangle edge flags (DT_DETAIL_EDGE_BOUNDARY for each of the three edges).
+		constexpr uint8_t AnyBoundaryEdge = DT_DETAIL_EDGE_BOUNDARY | (DT_DETAIL_EDGE_BOUNDARY << 2) | (DT_DETAIL_EDGE_BOUNDARY << 4);
 
 		constexpr size_t Align4(size_t value)
 		{
@@ -51,6 +58,38 @@ namespace Melaphyre {
 					return false;
 			}
 			return true;
+		}
+
+		// Finite and within MaxCoordinate of the origin.
+		bool IsInRange(const float* values, size_t count)
+		{
+			for (size_t i = 0; i < count; i++)
+			{
+				if (!std::isfinite(values[i]) || std::abs(values[i]) > MaxCoordinate)
+					return false;
+			}
+			return true;
+		}
+
+		// The bake settings within the NavMeshSurface's ranges (the query and crowd sizes come from them).
+		Result<void> ValidateSettings(const NavMeshBakeSettings& settings)
+		{
+			struct Range
+			{
+				float Value;
+				float Minimum;
+				float Maximum;
+				const char* Name;
+			};
+			const Range ranges[] = { { settings.AgentRadius, 0.0f, 50.0f, "AgentRadius" }, { settings.AgentHeight, 0.01f, 100.0f, "AgentHeight" }, { settings.MaxSlope, 0.0f, 89.0f, "MaxSlope" },
+				{ settings.StepHeight, 0.0f, 50.0f, "StepHeight" }, { settings.CellSize, 0.01f, 10.0f, "CellSize" }, { settings.CellHeight, 0.005f, 10.0f, "CellHeight" },
+				{ settings.MinRegionArea, 0.0f, 10000.0f, "MinRegionArea" } };
+			for (const Range& range : ranges)
+			{
+				if (!std::isfinite(range.Value) || range.Value < range.Minimum || range.Value > range.Maximum)
+					return Error("the bake setting {} ({}) must be {} to {}", range.Name, range.Value, range.Minimum, range.Maximum);
+			}
+			return {};
 		}
 
 		// The byte offset of each array, as dtNavMesh::addTile lays them out.
@@ -121,8 +160,11 @@ namespace Melaphyre {
 		// addTile writes links[maxLinkCount - 1].
 		if (header.maxLinkCount < 1)
 			return Error("the tile has no link storage (maxLinkCount {})", header.maxLinkCount);
-		if (header.offMeshConCount > header.polyCount || header.offMeshBase != header.polyCount - header.offMeshConCount)
-			return Error("the off-mesh connections ({} from polygon {}) do not fit the {} polygons", header.offMeshConCount, header.offMeshBase, header.polyCount);
+		// Bakes make no off-mesh connections (links are a non-goal): files with them are refused.
+		if (header.offMeshConCount != 0)
+			return Error("the tile has {} off-mesh connections; navmeshes have none", header.offMeshConCount);
+		if (header.offMeshBase != header.polyCount)
+			return Error("the off-mesh connections start at polygon {} of {}", header.offMeshBase, header.polyCount);
 		if (header.detailMeshCount != header.offMeshBase)
 			return Error("the tile has {} detail meshes for {} ground polygons", header.detailMeshCount, header.offMeshBase);
 		if (header.bvNodeCount > 2 * header.polyCount)
@@ -137,6 +179,20 @@ namespace Melaphyre {
 			if (header.bmin[axis] > header.bmax[axis])
 				return Error("the tile's bounds are inverted");
 		}
+		if (!IsInRange(header.bmin, 3) || !IsInRange(header.bmax, 3))
+			return Error("the tile's bounds are more than {} m from the origin", MaxCoordinate);
+		for (int axis : { 0, 2 })
+		{
+			const float size = header.bmax[axis] - header.bmin[axis];
+			if (size < MinTileSize || size > MaxTileSize)
+				return Error("the tile is {} m along {} (it must be {} to {} m)", size, axis == 0 ? "x" : "z", MinTileSize, MaxTileSize);
+		}
+		for (int axis = 0; axis < 3; axis++)
+		{
+			// Detour quantizes positions in the tile to 16 bits for its bounding volumes.
+			if (header.bvQuantFactor * (header.bmax[axis] - header.bmin[axis]) > 65535.0f)
+				return Error("the tile's bounding volume scale ({}) does not fit its size", header.bvQuantFactor);
+		}
 
 		const TileLayout layout = ComputeLayout(header);
 		if (layout.End != tileData.size())
@@ -145,14 +201,14 @@ namespace Melaphyre {
 		for (int v = 0; v < header.vertCount; v++)
 		{
 			const auto vertex = ReadAt<std::array<float, 3>>(tileData, layout.Verts + static_cast<size_t>(v) * 12);
-			if (!IsFinite(vertex.data(), 3))
-				return Error("vertex {} is not finite", v);
+			if (!IsInRange(vertex.data(), 3))
+				return Error("vertex {} is not finite or more than {} m from the origin", v, MaxCoordinate);
 		}
 		for (int v = 0; v < header.detailVertCount; v++)
 		{
 			const auto vertex = ReadAt<std::array<float, 3>>(tileData, layout.DetailVerts + static_cast<size_t>(v) * 12);
-			if (!IsFinite(vertex.data(), 3))
-				return Error("detail vertex {} is not finite", v);
+			if (!IsInRange(vertex.data(), 3))
+				return Error("detail vertex {} is not finite or more than {} m from the origin", v, MaxCoordinate);
 		}
 
 		for (int p = 0; p < header.polyCount; p++)
@@ -179,6 +235,10 @@ namespace Melaphyre {
 			if (static_cast<uint64_t>(detail.vertBase) + detail.vertCount > static_cast<uint64_t>(header.detailVertCount) ||
 				static_cast<uint64_t>(detail.triBase) + detail.triCount > static_cast<uint64_t>(header.detailTriCount))
 				return Error("the detail mesh of polygon {} reaches past the detail arrays", p);
+			// Detour's nearest-point search needs a triangle with an edge on the polygon's boundary.
+			if (detail.triCount == 0)
+				return Error("polygon {} has no detail triangles", p);
+			bool boundary = false;
 			for (unsigned int t = 0; t < detail.triCount; t++)
 			{
 				const size_t offset = layout.DetailTris + (static_cast<size_t>(detail.triBase) + t) * 4;
@@ -188,7 +248,10 @@ namespace Melaphyre {
 					if (index >= poly.vertCount + detail.vertCount)
 						return Error("detail triangle {} of polygon {} uses vertex {} of {}", t, p, index, poly.vertCount + detail.vertCount);
 				}
+				boundary = boundary || (tileData[offset + 3] & AnyBoundaryEdge) != 0;
 			}
+			if (!boundary)
+				return Error("polygon {} has no detail triangle on its boundary", p);
 		}
 
 		for (int n = 0; n < header.bvNodeCount; n++)
@@ -213,6 +276,8 @@ namespace Melaphyre {
 	{
 		if (tileData.size() > MaxFileSize)
 			return Error("the navmesh is {} bytes (at most {})", tileData.size(), MaxFileSize);
+		if (Result<void> valid = ValidateSettings(settings); valid.IsError())
+			return Error(valid.GetError());
 		if (Result<void> valid = ValidateNavMeshTile(tileData); valid.IsError())
 			return Error(valid.GetError());
 		Ref<NavMeshData> data = CreateRef<NavMeshData>();

@@ -268,8 +268,19 @@ namespace Melaphyre {
 				auto& joint = static_cast<JPH::SwingTwistConstraint&>(constraint);
 				joint.SetNormalHalfConeAngle(std::clamp(swingTwist->NormalConeAngle, 0.0f, 180.0f) * DegreesToRadians);
 				joint.SetPlaneHalfConeAngle(std::clamp(swingTwist->PlaneConeAngle, 0.0f, 180.0f) * DegreesToRadians);
-				joint.SetTwistMinAngle(std::clamp(swingTwist->TwistMinAngle, -180.0f, 180.0f) * DegreesToRadians);
-				joint.SetTwistMaxAngle(std::clamp(swingTwist->TwistMaxAngle, -180.0f, 180.0f) * DegreesToRadians);
+				// Jolt asserts min <= max after each setter: move the bound that keeps the range valid first.
+				const float twistMin = std::clamp(swingTwist->TwistMinAngle, -180.0f, 180.0f) * DegreesToRadians;
+				const float twistMax = std::max(twistMin, std::clamp(swingTwist->TwistMaxAngle, -180.0f, 180.0f) * DegreesToRadians);
+				if (twistMin > joint.GetTwistMaxAngle())
+				{
+					joint.SetTwistMaxAngle(twistMax);
+					joint.SetTwistMinAngle(twistMin);
+				}
+				else
+				{
+					joint.SetTwistMinAngle(twistMin);
+					joint.SetTwistMaxAngle(twistMax);
+				}
 				joint.SetMaxFrictionTorque(std::max(0.0f, swingTwist->FrictionTorque));
 			}
 		}
@@ -357,6 +368,12 @@ namespace Melaphyre {
 					settings->mPosition2 = ToJoltR(point2);
 					settings->mTwistAxis2 = ToJolt(axis2);
 					settings->mPlaneAxis2 = ToJolt(normal2);
+					// The limits from the start (ApplyTunables keeps them up to date).
+					const auto& joint = std::get<SwingTwistJointComponent>(snapshot);
+					settings->mNormalHalfConeAngle = std::clamp(joint.NormalConeAngle, 0.0f, 180.0f) * DegreesToRadians;
+					settings->mPlaneHalfConeAngle = std::clamp(joint.PlaneConeAngle, 0.0f, 180.0f) * DegreesToRadians;
+					settings->mTwistMinAngle = std::clamp(joint.TwistMinAngle, -180.0f, 180.0f) * DegreesToRadians;
+					settings->mTwistMaxAngle = std::max(settings->mTwistMinAngle, std::clamp(joint.TwistMaxAngle, -180.0f, 180.0f) * DegreesToRadians);
 					return JPH::Ref<JPH::TwoBodyConstraintSettings>(settings.GetPtr());
 				}
 				default: break;

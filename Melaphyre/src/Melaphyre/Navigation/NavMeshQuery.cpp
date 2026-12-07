@@ -70,8 +70,24 @@ namespace Melaphyre {
 		query->m_Filter->setIncludeFlags(0xFFFF);
 		query->m_Filter->setExcludeFlags(0);
 		const NavMeshBakeSettings& settings = data.GetSettings();
-		query->m_SearchExtents = glm::vec3(std::max(0.5f, settings.AgentRadius * 2.0f), std::max(1.0f, settings.AgentHeight), std::max(0.5f, settings.AgentRadius * 2.0f));
+		query->m_TileSize = data.GetBoundsMax() - data.GetBoundsMin();
+		query->m_SearchExtents = query->ClampExtents(glm::vec3(std::max(0.5f, settings.AgentRadius * 2.0f), std::max(1.0f, settings.AgentHeight), std::max(0.5f, settings.AgentRadius * 2.0f)));
 		return query;
+	}
+
+	bool NavMeshQuery::IsUsablePoint(const glm::vec3& point)
+	{
+		for (int axis = 0; axis < 3; axis++)
+		{
+			if (!std::isfinite(point[axis]) || std::abs(point[axis]) > MaxCoordinate)
+				return false;
+		}
+		return true;
+	}
+
+	glm::vec3 NavMeshQuery::ClampExtents(const glm::vec3& extents) const
+	{
+		return glm::vec3(std::min(extents.x, m_TileSize.x * MaxSearchTiles), std::min(extents.y, MaxCoordinate), std::min(extents.z, m_TileSize.z * MaxSearchTiles));
 	}
 
 	NavMeshQuery::~NavMeshQuery()
@@ -82,6 +98,8 @@ namespace Melaphyre {
 
 	std::optional<NavMeshPath> NavMeshQuery::FindPath(const glm::vec3& from, const glm::vec3& to) const
 	{
+		if (!IsUsablePoint(from) || !IsUsablePoint(to))
+			return std::nullopt;
 		const float extents[3] = { m_SearchExtents.x, m_SearchExtents.y, m_SearchExtents.z };
 		dtPolyRef startRef = 0;
 		dtPolyRef endRef = 0;
@@ -114,6 +132,8 @@ namespace Melaphyre {
 
 	std::optional<NavMeshRaycastHit> NavMeshQuery::Raycast(const glm::vec3& from, const glm::vec3& to) const
 	{
+		if (!IsUsablePoint(from) || !IsUsablePoint(to))
+			return std::nullopt;
 		const float extents[3] = { m_SearchExtents.x, m_SearchExtents.y, m_SearchExtents.z };
 		dtPolyRef startRef = 0;
 		float start[3];
@@ -145,9 +165,10 @@ namespace Melaphyre {
 
 	std::optional<glm::vec3> NavMeshQuery::SamplePosition(const glm::vec3& position, float maxDistance) const
 	{
-		if (!(maxDistance > 0.0f))
+		if (!(maxDistance > 0.0f) || !IsUsablePoint(position))
 			return std::nullopt;
-		const float extents[3] = { maxDistance, maxDistance, maxDistance };
+		const glm::vec3 box = ClampExtents(glm::vec3(maxDistance));
+		const float extents[3] = { box.x, box.y, box.z };
 		dtPolyRef ref = 0;
 		float nearest[3];
 		if (dtStatusFailed(m_Query->findNearestPoly(&position.x, extents, m_Filter.get(), &ref, nearest)) || ref == 0)

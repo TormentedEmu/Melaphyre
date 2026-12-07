@@ -104,8 +104,8 @@ Jolt constraints keep `Body*` pointers, so a constraint must never outlive a bod
 ## 5. Breaking
 
 After each `Update`, joints with a break limit read their constraint's total impulses (Jolt's
-`GetTotalLambda*`), divided by the step: the linear parts make the force, the angular, limit and motor parts the
-torque. Past `BreakForce` or `BreakTorque` the constraint is removed at once and the break queued. After the
+`GetTotalLambda*`), divided by the step: what acts along or across an axis makes the force (a slider's limit
+and motor included), what turns makes the torque (a hinge's limit and motor included). Past `BreakForce` or `BreakTorque` the constraint is removed at once and the break queued. After the
 step's contact events, every contact handler gets `OnJointBreak(JointBreakEvent)` (entity, type, connected
 entity, force, torque) in (entity, type) order; then the joint's component is removed through
 `Scene::RemoveComponent` (systems hear about it), like Unity's `OnJointBreak` followed by the joint's

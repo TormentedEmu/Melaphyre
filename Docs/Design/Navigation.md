@@ -64,18 +64,24 @@ assigns `NavMeshData` (undoable; the file write is undone too).
 ```
 
 Little-endian (every supported platform). `NavMeshData::Deserialize` refuses: short files, other magic,
-newer versions, non-finite settings, a tile size that is not exactly the rest of the file.
+newer versions, settings that are not finite or outside the NavMeshSurface's ranges (the query and crowd boxes
+come from them), a tile size that is not exactly the rest of the file.
 `ValidateNavMeshTile` then reads the Detour header and arrays the way `dtNavMesh::addTile` and the queries do:
 
 - header: Detour magic and version, tile (0, 0, 0), every count within limits (no size computation can
-  overflow), at least one polygon and one link slot (addTile writes `links[maxLinkCount - 1]`), off-mesh
-  polygons after ground polygons, one detail mesh per ground polygon, at most 2 bounding-volume nodes per
-  polygon, finite bounds and agent sizes, positive bounding-volume scale;
+  overflow), at least one polygon and one link slot (addTile writes `links[maxLinkCount - 1]`), no off-mesh
+  connections (bakes make none), one detail mesh per polygon, at most 2 bounding-volume nodes per polygon,
+  finite agent sizes, bounds within 1e6 m of the origin and 0.5 m to 100 km across in x and z (Detour divides
+  by the tile's size and loops over every tile cell a query box touches), a bounding-volume scale that fits
+  16 bits over the tile;
 - the exact byte size of the arrays (4-byte aligned, Detour's layout);
-- vertices finite; polygons of type ground (3 to 6 vertices) or off-mesh (2), vertex indices in range,
-  internal neighbours in range; detail meshes inside the detail arrays, detail triangle indices in range;
-  bounding-volume leaves in range and escape indices inside the tree; off-mesh connections on off-mesh
-  polygons with finite values.
+- vertices and detail vertices finite and within 1e6 m; ground polygons of 3 to 6 vertices, vertex indices in
+  range, internal neighbours in range; detail meshes inside the detail arrays with at least one triangle, one
+  of them on the polygon's boundary (Detour's nearest-point search dereferences a boundary edge), detail
+  triangle indices in range; bounding-volume leaves in range and escape indices inside the tree.
+
+Queries refuse points beyond 1e6 m and limit search boxes to 32 navmesh widths along x and z (and the crowd's
+placement box to 8), so no input makes Detour's tile loop long.
 
 `NavMeshQuery::Create` validates again (anything else could construct a `NavMeshData`), copies the tile into
 Detour's allocator and lets Detour own it. Recast and Detour assertions go to the log and a counter that
@@ -142,7 +148,8 @@ entity's position each frame). `UpdateRotation` false leaves turning to scripts 
 ## 8. Errors and limits
 
 Bakes: 4 M triangles, 2048 x 2048 voxels, 255 voxels of agent size, 32767 polygons, 65534 vertices.
-Runtime: 256 agents (the rest warn once), paths up to 512 polygons. Errors name the entity and what to change.
+Runtime: 256 agents (the rest warn once), paths up to 512 polygons; points within 1e6 m of the origin;
+`SamplePosition` searches at most 32 navmesh widths around the point. Errors name the entity and what to change.
 
 ## 9. Test plan
 

@@ -304,6 +304,30 @@ TEST_SUITE("Input")
 		CHECK(InputBindingOverrides::Find("Elsewhere/Fly/0").has_value());
 	}
 
+	TEST_CASE("InputActionSet: removing one slot's override keeps the slots whose numbers start the same (regression)")
+	{
+		ScopedInputOverrides overrides;
+		std::vector<InputBindingDefinition> bindings;
+		for (const char* key : { "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L" })
+			bindings.push_back(Path(std::string("Keyboard/") + key));
+		InputActionSet actions;
+		actions.Configure(MakeSettings({ MakeAction("Use", InputActionType::Button, bindings) }));
+		const uint32_t use = *actions.FindAction("Use");
+		REQUIRE(actions.SetBindingOverride(use, 1, "Keyboard/M").IsOk());
+		REQUIRE(actions.SetBindingOverride(use, 10, "Keyboard/N").IsOk());
+		REQUIRE(actions.SetBindingOverride(use, 11, "Keyboard/O").IsOk());
+		REQUIRE(actions.RemoveBindingOverride(use, 1).IsOk());
+		CHECK_FALSE(InputBindingOverrides::Find("Test/Use/1").has_value());
+		CHECK(InputBindingOverrides::Find("Test/Use/10") == std::optional<std::string>("Keyboard/N"));
+		CHECK(InputBindingOverrides::Find("Test/Use/11") == std::optional<std::string>("Keyboard/O"));
+		// Setting a slot back to its project control removes only that slot's override too.
+		REQUIRE(actions.SetBindingOverride(use, 1, "Keyboard/P").IsOk());
+		REQUIRE(actions.SetBindingOverride(use, 1, "Keyboard/B").IsOk());
+		CHECK_FALSE(InputBindingOverrides::Find("Test/Use/1").has_value());
+		CHECK(actions.GetBindings(use)[10].Path == "Keyboard/N");
+		CHECK(actions.GetBindings(use)[11].Path == "Keyboard/O");
+	}
+
 	TEST_CASE("InputActionSet: interactive rebinding takes the next control the slot accepts")
 	{
 		ScopedInputOverrides overrides;

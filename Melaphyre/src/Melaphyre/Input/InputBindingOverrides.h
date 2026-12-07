@@ -40,6 +40,9 @@ namespace Melaphyre {
 		// Removes the overrides whose key starts with `prefix` ("" removes all, "Player/Jump/" one action)
 		// and saves when something changed.
 		static void Remove(std::string_view prefix);
+		// Removes the one override with exactly this key ("Player/Jump/1" leaves "Player/Jump/10"), saving when
+		// it existed.
+		static void RemoveKey(std::string_view key);
 		// Counts every change (and every load or reload), so readers know when to apply the overrides again.
 		// Cheap: it never touches the file.
 		static uint64_t GetVersion();

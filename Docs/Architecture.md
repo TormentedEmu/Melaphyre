@@ -116,7 +116,8 @@ Core ─┬─ Events, Math, Debug (profiling)
       │                        │          ├─ Physics ─┬─ Animation (root motion moves characters)
       │                        │          │            └─ Navigation (bakes static colliders; Recast/Detour)
       │                        │          └─ Networking (+ Project settings; ENet only in Platform/ENet)
-      │                        ├─ Input (actions over Core's InputState; settings types used by Project)
+      │                        ├─ Input (actions over Core's InputState; its settings types are part of Project,
+      │                        │         and it reads the active Project's name and settings: one pair of modules)
       │                        └─ Project
       └─ Platform (GLFW window/input, Vulkan device, OS services, ENet transport)
 Scripting (Lua)  → Scene, Asset, UI, Physics, Audio, Animation, Networking, Navigation, Renderer (read-only queries), Input

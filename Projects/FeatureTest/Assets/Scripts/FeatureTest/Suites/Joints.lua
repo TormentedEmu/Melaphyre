@@ -56,9 +56,12 @@ describe("Joints", function()
 		for name in pairs(Fields) do
 			local joint = Joint(name)
 			expect(joint:IsConnected()):toBe(true)
-			expect(joint:GetForce() >= 0):toBe(true)
+			-- Every authored joint carries its body's weight.
+			expect(joint:GetForce() > 1):toBe(true)
 			expect(joint:GetTorque() >= 0):toBe(true)
 		end
+		-- The door's motor pushes it against its limit.
+		expect(Joint("HingeJoint"):GetTorque() > 0):toBe(true)
 		expect(Joint("HingeJoint"):GetAngle()):toBeNear(60, 2)
 		expect(Joint("SliderJoint"):GetPosition()):toBeNear(0.5, 0.05)
 		expect(Joint("DistanceJoint"):GetDistance()):toBeNear(1.5, 0.05)

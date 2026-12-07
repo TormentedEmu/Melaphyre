@@ -39,6 +39,10 @@ namespace Melaphyre {
 	public:
 		static constexpr int MaxPathPolygons = 512;
 		static constexpr int MaxSearchNodes = 4096;
+		// Points farther from the origin are refused (Detour's tile arithmetic must stay finite).
+		static constexpr float MaxCoordinate = 1.0e6f;
+		// Search boxes reach at most this many navmesh widths (Detour loops over every tile cell a box touches).
+		static constexpr float MaxSearchTiles = 32.0f;
 
 		// Detour objects for the data (validated again: Detour trusts its input).
 		static Result<Scope<NavMeshQuery>> Create(const NavMeshData& data);
@@ -57,6 +61,10 @@ namespace Melaphyre {
 
 		// The search box (half extents) for points that should be on the navmesh: the baked agent's size.
 		glm::vec3 GetSearchExtents() const { return m_SearchExtents; }
+		// Whether Detour may be asked about the point: finite and within MaxCoordinate.
+		static bool IsUsablePoint(const glm::vec3& point);
+		// The half extents limited to MaxSearchTiles navmesh widths along x and z.
+		glm::vec3 ClampExtents(const glm::vec3& extents) const;
 
 		dtNavMesh* GetNavMesh() const { return m_NavMesh; }
 		dtNavMeshQuery* GetQuery() const { return m_Query; }
@@ -68,6 +76,7 @@ namespace Melaphyre {
 		dtNavMeshQuery* m_Query = nullptr;
 		Scope<dtQueryFilter> m_Filter;
 		glm::vec3 m_SearchExtents = glm::vec3(2.0f, 4.0f, 2.0f);
+		glm::vec3 m_TileSize = glm::vec3(1.0f);
 	};
 
 	// Recast and Detour assertions that failed since start (logged as errors; tests require none).

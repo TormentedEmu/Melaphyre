@@ -205,7 +205,9 @@ namespace Melaphyre {
 				continue;
 			}
 			dtCrowd* crowd = dtAllocCrowd();
-			const float maxRadius = std::max(1.0f, data->GetSettings().AgentRadius * 4.0f);
+			// The crowd places agents within 2 x maxRadius: keep that box a few navmesh widths at most.
+			const glm::vec3 size = data->GetBoundsMax() - data->GetBoundsMin();
+			const float maxRadius = std::min(std::max(1.0f, data->GetSettings().AgentRadius * 4.0f), 8.0f * std::min(size.x, size.z));
 			if (crowd == nullptr || !crowd->init(MaxAgents, maxRadius, (*query)->GetNavMesh()))
 			{
 				dtFreeCrowd(crowd);
@@ -311,7 +313,7 @@ namespace Melaphyre {
 			if (!component.UpdatePosition)
 			{
 				const glm::vec3 position = GetWorldPosition(m_Scene, entity) - glm::vec3(0.0f, component.BaseOffset, 0.0f);
-				if (dtCrowdAgent* agent = m_Crowd->getEditableAgent(state.CrowdIndex); agent && agent->active && Math::IsFinite(position))
+				if (dtCrowdAgent* agent = m_Crowd->getEditableAgent(state.CrowdIndex); agent && agent->active && NavMeshQuery::IsUsablePoint(position))
 				{
 					agent->corridor.movePosition(&position.x, m_Query->GetQuery(), &filter);
 					dtVcopy(agent->npos, agent->corridor.getPos());
@@ -324,8 +326,13 @@ namespace Melaphyre {
 	{
 		const Entity entity(state.Handle, &m_Scene);
 		const glm::vec3 position = GetWorldPosition(m_Scene, entity) - glm::vec3(0.0f, component.BaseOffset, 0.0f);
-		if (!Math::IsFinite(position))
+		if (!NavMeshQuery::IsUsablePoint(position))
+		{
+			if (!state.WarnedOffMesh)
+				MP_CORE_WARN("Navigation: the NavMeshAgent of '{}' (entity {}) is too far from the origin to be on the navmesh", entity.GetName(), id);
+			state.WarnedOffMesh = true;
 			return false;
+		}
 		const dtCrowdAgentParams parameters = MakeParameters(component);
 		const int index = m_Crowd->addAgent(&position.x, &parameters);
 		if (index < 0)

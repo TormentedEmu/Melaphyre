@@ -24,7 +24,8 @@ supports them"):
   Play mode, and Jolt never holds a constraint to a body that no longer exists.
 - Deterministic, like the rest of physics: a chain simulates the same with and without worker threads.
 
-Non-goals for 1.0 (Roadmap "Known gaps"): configurable six-degree-of-freedom joints, soft limits (limit springs),
+Non-goals for 1.0 (Roadmap "Known gaps"): configurable six-degree-of-freedom joints, soft limits on hinges and
+sliders (distance joints have them),
 swing twist motors, joints between characters, vehicle and ragdoll helpers (a ragdoll is built joint by joint),
 breaking by impulse thresholds per axis, joint projection, and editing anchors with handles in the Scene view
 (the overlay draws them; the Inspector and `joints.create` move them).

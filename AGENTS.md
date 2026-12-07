@@ -293,7 +293,7 @@ changes.
 | `write-lua-scripts` | write game behaviours in Lua: properties, lifecycle, coroutines, common patterns |
 | `renderer` | add a render pass or shader; render tests |
 | `audio` | audio engine, clips, AudioSource playback and spatialization; deterministic audio tests |
-| `physics` | change the Jolt physics module; deterministic physics tests |
+| `physics` | change the Jolt physics module, joints (hinges, sliders, ropes, breaking); deterministic physics tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
 | `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
@@ -726,6 +726,12 @@ changes.
   GLFW's +Y down and triggers -1..1 (actions: 0..1). Mixing the two flips a game's vertical axis.
 - **Input action slots are 1-based in Lua only**: `InputActions.SetBindingOverride("Jump", 1, ...)` is the
   first slot; C++, C#, the `inputActions.*` commands and the overrides file count from 0 (`Player/Jump/0`).
+- **Joint signs follow the joint's own entity**: Jolt measures its body 2 relative to body 1, so the joint's
+  entity is Jolt's body 2 and the connected body (or the world) body 1 (`JoltSceneJoints.cpp`
+  `MakeSettings`). Swapping them flips every hinge angle, slider position and motor direction.
+- **Remove constraints before their bodies**: Jolt constraints hold `Body*`. Every path that removes,
+  recreates or reshapes a body calls `DetachJointsOfBody` first; a new path that skips it leaves a
+  dangling pointer that crashes only later, inside a step.
 - **Tests must not reach the player's files**: input binding overrides persist in the user data directory
   like Prefs. The test main, `ScriptingFixture` and `ScopedInputOverrides` redirect them, and `--test` runs of
   the game player use a temporary file; anything new that writes overrides needs one of these.

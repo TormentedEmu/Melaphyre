@@ -25,8 +25,8 @@ runtime component/scale/hierarchy changes, contact and trigger events dispatched
 ray/shape casts and overlaps, `CharacterControllerComponent` on `JPH::CharacterVirtual`, editor
 collider wireframes, deterministic fixed stepping.
 
-Out of scope (documented extension points): joints/constraints, soft bodies, vehicles, ragdolls,
-height fields (terrain is a 1.0 non-goal), Jolt's GPU compute/hair, network rollback.
+Out of scope (documented extension points): soft bodies, vehicles, ragdolls (joints exist since
+2026-12-07, designed in [`Joints.md`](Joints.md); a ragdoll is built joint by joint), height fields (terrain is a 1.0 non-goal), Jolt's GPU compute/hair, network rollback.
 
 Unity semantics are the reference. Deviations are called out explicitly as **Deviation**.
 

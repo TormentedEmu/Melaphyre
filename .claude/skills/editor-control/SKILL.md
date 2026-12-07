@@ -173,6 +173,10 @@ play.stop                                       // the edit scene is exactly as 
   `input.mouseMove {x, y}` (Game-view pixels from the top left), `input.scroll`,
   `input.gamepad {button|axis}`, `input.state`, `input.clear`. Events apply at the next frame (+
   `delay`); results say at which play frame (`play.state.frame`).
+- Joints (the `physics` skill): `joints.create {entity, type: "Hinge", anchor: [x,y,z], axis: [x,y,z],
+  connectedBody?, values: {UseLimits: true, MaxAngle: 90}}` places a joint from world positions on an
+  entity with a Rigidbody; `joints.list` shows every joint (in play mode with `connected`, `force`,
+  `angle`/`position`).
 - Input actions (the `input` skill): edit them with `inputActions.setAction {map, action}`,
   `inputActions.removeAction`, `inputActions.setMap`, `inputActions.get` (edit mode; or the whole `Input`
   section with `project.setSettings`); in play mode read every action's value after a `play.step` with

@@ -301,6 +301,17 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   (`InvokeEngineJson`, interop version 3), Project Settings ▸ Input, seven `inputActions.*` commands, and
   FeatureTest coverage.
 
+- 2026-12-07 — Physics joints (`feature/gameplay`, `Docs/Design/Joints.md`): `FixedJoint`, `HingeJoint`
+  (limits, velocity motor, position spring, friction), `SliderJoint` (limits, motor, friction),
+  `DistanceJoint` (min/max range, soft spring), `PointJoint` and `SwingTwistJoint` (cone and twist limits)
+  components as Jolt constraints between their entity's rigidbody and `ConnectedBody` or the world.
+  Constraints follow body rebuilds, activation and destroyed entities without ever holding a removed body;
+  limits, motors and springs change in place. `BreakForce`/`BreakTorque` end a joint with Lua
+  `OnJointBreak(info)` and C# `Plugin.OnJointBreak` (a generic `OnEngineEvent` interop entry), then remove
+  its component. `EnableCollision`, reflection methods (`IsConnected`, `GetForce`, `GetTorque`,
+  `GetAngle`, `GetPosition`, `GetDistance`), joint gizmos, `joints.create`/`joints.list`, and FeatureTest
+  coverage. Deterministic with any worker count.
+
 ## Known gaps
 
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
@@ -321,6 +332,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   each scene (`Scene.Load` starts with the project's); interactive rebinding never takes mouse motion and
   takes whole sticks for Vector2 slots (no stick directions as buttons); the editor's Input page edits
   paths as text with a control menu (no "press a key" field in the editor).
+- Physics joints (`Docs/Design/Joints.md` §1): no configurable six-degree-of-freedom joint, soft limits on
+  hinges and sliders, swing twist motors, joints on characters, ragdoll or vehicle helpers, per-axis break
+  thresholds or projection; the Scene view draws anchors but has no handles to drag them (the Inspector and
+  `joints.create` place them); C# plugins receive joint breaks but no collision or trigger events.
 
 - Terrain, D3D12 backend, multi-viewport editor windows: out of scope for 1.0 (see Architecture §1).
 - Networking (`Docs/Design/Networking.md` §12): no encryption or authentication (play on trusted

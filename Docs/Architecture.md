@@ -644,7 +644,18 @@ public headers; `Physics/Jolt/*` is private to the module.
   to the asset system (`PhysicsSystem::SetMeshColliderProvider`, `InvalidateMeshCollider` on
   reload); non-convex meshes only on static and kinematic bodies (convex hull elsewhere).
 - **Editor**: `ColliderWireframes.h` builds collider outlines from component data (solid,
-  trigger, invalid) for the renderer's debug-line pass.
+  trigger, invalid) for the renderer's debug-line pass; `JointWireframes.h` adds joint anchors, axes
+  and limit arcs.
+- **Joints** ([`Design/Joints.md`](Design/Joints.md)): `FixedJoint`, `HingeJoint` (limits, velocity
+  motor, position spring), `SliderJoint` (limits, motor), `DistanceJoint` (range, soft spring),
+  `PointJoint` and `SwingTwistJoint` components connect their entity's rigidbody to `ConnectedBody` or
+  the world as Jolt constraints (`JoltSceneJoints.cpp`, synced each step after the bodies, in (entity,
+  type) order). A constraint never outlives a body it uses (`DetachJointsOfBody` before any body is
+  removed or reshaped); the connected side's frame survives rebuilds. `BreakForce`/`BreakTorque`
+  compare the constraint's impulses over the fixed step; a break reaches `IPhysicsContactHandler::OnJointBreak`
+  (Lua `OnJointBreak`, C# `Plugin.OnJointBreak`) and removes the component. `EnableCollision` false
+  filters the pair (a counted `GroupFilter`). Reflection methods `IsConnected`, `GetForce`, `GetTorque`,
+  `GetAngle`, `GetPosition`, `GetDistance`; editor commands `joints.create` and `joints.list`.
 
 ### 4.10 Audio (`Melaphyre/Audio`)
 
@@ -1010,7 +1021,7 @@ the tests share it; the UI only runs in the windowed editor.
   handler in an undo transaction and turns exceptions into `InternalError`; untrusted input never
   crashes the editor. `editor.commands` returns the catalogue and `Docs/EditorCommands.md` is
   generated from it (`Melaphyre-Editor --dump-commands-md`; a test fails when it is stale).
-- Families (147 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
+- Families (153 commands): `editor.*` (info, commands, describe, undo, redo, history, select,
   batch, notify, quit), `project.*`, `scene.*`, `entity.*`, `component.*`, `asset.*`,
   `material.*`, `prefab.*`, `animation.*` (animator controllers, play-mode Animators, the edit-mode
   preview; Design/Animation.md §11), `play.*` (start, stop, pause, step, state, wait), `input.*` (keys,
@@ -1019,7 +1030,8 @@ the tests share it; the UI only runs in the windowed editor.
   `hdri.*` (Poly Haven through `curl`), `build.*` (export with `GameExporter`, run an export),
   `ui.*` (create, layout, setAnchors, setRect; §4.18), `network.*` (status, start, connect, disconnect
   of the play scene's session, launchClient: a headless game process joining it; §4.19),
-  `inputActions.*` (get, setAction, removeAction, setMap, override, state, control; §4.22) and the
+  `inputActions.*` (get, setAction, removeAction, setMap, override, state, control; §4.22), `joints.*`
+  (create from world positions, list with play-mode forces and angles; §4.9) and the
   windowed editor's `editor.screenshot`, `editor.openWindow`, `editor.setLayout`. C# plugin editor
   commands are mirrored into the registry as `plugin.<plugin>.<action>` (`PluginCommandMirror`: schema
   validation, a whole-scene undo step, `PluginError`), following plugin loads and hot reloads.

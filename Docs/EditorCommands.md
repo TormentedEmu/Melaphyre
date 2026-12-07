@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 140 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 144 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -16,7 +16,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | Family | Commands |
 |---|---|
 | [animation](#animation) | `animation.addParameter`, `animation.addState`, `animation.addTransition`, `animation.createController`, `animation.getController`, `animation.getState`, `animation.play`, `animation.preview`, `animation.removeParameter`, `animation.removeState`, `animation.removeTransition`, `animation.setController`, `animation.setParameter` |
-| [asset](#asset) | `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.write` |
+| [asset](#asset) | `asset.cache`, `asset.clearCache`, `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.importStatus`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.waitForImports`, `asset.write` |
 | [build](#build) | `build.export`, `build.run` |
 | [component](#component) | `component.add`, `component.call`, `component.copy`, `component.get`, `component.list`, `component.remove`, `component.reset`, `component.set`, `component.setField` |
 | [editor](#editor) | `editor.batch`, `editor.commands`, `editor.describe`, `editor.history`, `editor.info`, `editor.notify`, `editor.openWindow`, `editor.quit`, `editor.redo`, `editor.screenshot`, `editor.select`, `editor.selection`, `editor.setLayout`, `editor.undo` |
@@ -553,6 +553,8 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
+| `asset.cache` | Reports the project's import cache (Library/ImportCache): artifacts, size, limit and this session's hits, misses and rejected artifacts. | readOnly, idempotent, requiresProject | any |
+| `asset.clearCache` | Deletes every artifact of the import cache; assets import from their files on their next load. Loaded assets stay loaded. | idempotent, requiresProject, nonTransactional | any |
 | `asset.create` | Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents. | undoable, requiresProject | editOnly |
 | `asset.delete` | Deletes files or folders (with their .meta files); undo brings them back with the same handles. | undoable, destructive, requiresProject | editOnly |
 | `asset.dependencies` | Lists what uses an asset: assets whose files read it and entities of the open scene that reference it. | readOnly, idempotent | any |
@@ -560,6 +562,7 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 | `asset.find` | Finds assets anywhere in the project by file or sub-asset name (wildcards * and ?) and type. | readOnly, idempotent, requiresProject | any |
 | `asset.getImportSettings` | Returns an asset's import settings and the importer's schema (names, kinds, defaults, choices, ranges). | readOnly, idempotent, requiresProject | any |
 | `asset.import` | Copies files or a folder from outside the project into an Assets folder and imports them. | requiresProject, nonTransactional | editOnly |
+| `asset.importStatus` | Reports background imports: worker threads, requested, queued, running and finished jobs, the files in progress, and the imports completed and failed since the project opened. | readOnly, idempotent | any |
 | `asset.info` | Returns an asset's path, type, size, modification time, import settings and sub-assets (and a surface shader's properties and compile errors). | readOnly, idempotent | any |
 | `asset.list` | Lists the files and folders under a project folder (default Assets) with their asset handles and types. | readOnly, idempotent, requiresProject | any |
 | `asset.move` | Moves files or folders into another folder (created when missing); handles and references stay valid. | undoable, requiresProject | editOnly |
@@ -567,7 +570,95 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 | `asset.reimport` | Imports assets again from their files (after outside changes or for a fresh import). | idempotent, requiresProject, nonTransactional | editOnly |
 | `asset.rename` | Renames a file or folder in place (the extension is kept when the new name has none); handles and references stay valid. | undoable, requiresProject | editOnly |
 | `asset.setImportSettings` | Changes an asset's import settings (merge patch, PascalCase names from asset.getImportSettings) and re-imports it. | undoable, idempotent, requiresProject | editOnly |
+| `asset.waitForImports` | Waits until every background import has finished and its asset is swapped in, so scripts and agents read consistent state; returns the final status and whether it timed out. | readOnly, idempotent | any |
 | `asset.write` | Writes a text or binary file in the project (a Lua script, a JSON data file, ...), registering or re-importing it. | undoable, idempotent, requiresProject | editOnly |
+
+### asset.cache
+
+**Import cache.** Reports the project's import cache (Library/ImportCache): artifacts, size, limit and this session's hits, misses and rejected artifacts.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "directory": {
+      "type": "string",
+      "description": "Project-relative folder (Library/ImportCache)."
+    },
+    "artifacts": {
+      "type": "integer"
+    },
+    "bytes": {
+      "type": "integer"
+    },
+    "maxBytes": {
+      "type": "integer",
+      "description": "Above this size the least recently used artifacts are deleted."
+    },
+    "hits": {
+      "type": "integer",
+      "description": "Imports answered from the cache this session."
+    },
+    "misses": {
+      "type": "integer"
+    },
+    "writes": {
+      "type": "integer"
+    },
+    "rejected": {
+      "type": "integer",
+      "description": "Damaged artifacts found and deleted (the assets were imported again)."
+    },
+    "uncacheable": {
+      "type": "integer",
+      "description": "Results beyond the artifact format's limits, not stored (imported every time)."
+    },
+    "writeFailures": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "enabled"
+  ],
+  "additionalProperties": false
+}
+```
+
+### asset.clearCache
+
+**Clear the import cache.** Deletes every artifact of the import cache; assets import from their files on their next load. Loaded assets stay loaded.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deletedArtifacts": {
+      "type": "integer"
+    },
+    "deletedBytes": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "deletedArtifacts",
+    "deletedBytes"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `Unsupported`, `IoError` (and `InvalidParams`).
 
 ### asset.create
 
@@ -865,6 +956,73 @@ Result:
 
 Errors: `NotFound`, `AlreadyExists`, `ImportFailed`, `IoError`, `PathOutsideAssets` (and `InvalidParams`).
 
+### asset.importStatus
+
+**Import status.** Reports background imports: worker threads, requested, queued, running and finished jobs, the files in progress, and the imports completed and failed since the project opened.
+
+Background imports run only in the windowed editor (headless editors import at once). Use asset.waitForImports to wait for them.
+
+Parameters: none.
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "threads": {
+      "type": "integer",
+      "description": "Import worker threads (0: imports run on the main thread when needed)."
+    },
+    "pending": {
+      "type": "boolean",
+      "description": "Imports are requested, queued, running or not yet applied."
+    },
+    "requested": {
+      "type": "integer",
+      "description": "Files asked for this frame, queued at the next frame."
+    },
+    "queued": {
+      "type": "integer"
+    },
+    "running": {
+      "type": "integer"
+    },
+    "finished": {
+      "type": "integer",
+      "description": "Jobs done, applied at the next frame (or by asset.waitForImports)."
+    },
+    "completed": {
+      "type": "integer",
+      "description": "Assets swapped in since the project opened."
+    },
+    "failed": {
+      "type": "integer",
+      "description": "Background imports that failed since the project opened (see the log)."
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Files in progress, in submission order."
+    }
+  },
+  "required": [
+    "threads",
+    "pending",
+    "requested",
+    "queued",
+    "running",
+    "finished",
+    "completed",
+    "failed",
+    "files"
+  ],
+  "additionalProperties": false
+}
+```
+
 ### asset.info
 
 **Asset information.** Returns an asset's path, type, size, modification time, import settings and sub-assets (and a surface shader's properties and compile errors).
@@ -904,6 +1062,7 @@ Result:
       "type": "string",
       "enum": [
         "Unloaded",
+        "Importing",
         "Loaded",
         "Missing",
         "Failed"
@@ -1188,6 +1347,83 @@ Example — A texture as a normal map:
 
 ```json
 {"asset":"Assets/Textures/Bricks_N.png","settings":{"Usage":"Normal"}}
+```
+
+### asset.waitForImports
+
+**Wait for imports.** Waits until every background import has finished and its asset is swapped in, so scripts and agents read consistent state; returns the final status and whether it timed out.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `timeout` | number [0..3600] |  | `120.0` | Seconds to wait at most. |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "threads": {
+      "type": "integer",
+      "description": "Import worker threads (0: imports run on the main thread when needed)."
+    },
+    "pending": {
+      "type": "boolean",
+      "description": "Imports are requested, queued, running or not yet applied."
+    },
+    "requested": {
+      "type": "integer",
+      "description": "Files asked for this frame, queued at the next frame."
+    },
+    "queued": {
+      "type": "integer"
+    },
+    "running": {
+      "type": "integer"
+    },
+    "finished": {
+      "type": "integer",
+      "description": "Jobs done, applied at the next frame (or by asset.waitForImports)."
+    },
+    "completed": {
+      "type": "integer",
+      "description": "Assets swapped in since the project opened."
+    },
+    "failed": {
+      "type": "integer",
+      "description": "Background imports that failed since the project opened (see the log)."
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Files in progress, in submission order."
+    },
+    "timedOut": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "threads",
+    "pending",
+    "requested",
+    "queued",
+    "running",
+    "finished",
+    "completed",
+    "failed",
+    "files",
+    "timedOut"
+  ],
+  "additionalProperties": false
+}
+```
+
+Example — Wait up to a minute:
+
+```json
+{"timeout":60}
 ```
 
 ### asset.write

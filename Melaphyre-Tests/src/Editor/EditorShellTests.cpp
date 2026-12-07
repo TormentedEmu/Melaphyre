@@ -16,6 +16,7 @@
 #include "UI/Widgets.h"
 #include "Viewport/EditorViewportService.h"
 
+#include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Platform.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -843,6 +844,31 @@ TEST_SUITE("Editor")
 		ui.GetPreferences().ShowRemoteActivity = false;
 		CHECK_FALSE(ui.HasRecentRemoteActivity());
 		harness.Frame(2); // the status bar draws without the list
+	}
+
+	TEST_CASE("Editor UI harness: the status bar shows background imports until they are applied")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		EditorUiHarness harness(fixture);
+		harness.Frame(2);
+		CHECK_FALSE(harness.GetUI().IsShowingImportProgress());
+
+		AssetManagerBase& assets = AssetManager::GetActive();
+		assets.SetImportThreads(1);
+		const std::filesystem::path file = fixture.GetProjectDirectory() / "Assets" / "Wood.png";
+		std::filesystem::copy_file(Tests::GetSyntheticImage("rgba8.png"), file);
+		const AssetHandle wood = *assets.ResolveReference("Assets/Wood.png");
+		CHECK(assets.RequestAsset(wood) == nullptr);
+		// Shown until a frame applies the finished import (the worker may be done already).
+		harness.Frame(1);
+		CHECK(harness.GetUI().IsShowingImportProgress());
+		harness.SweepMouse();
+
+		REQUIRE(assets.WaitForImports(std::chrono::seconds(60)));
+		harness.Frame(1);
+		CHECK_FALSE(harness.GetUI().IsShowingImportProgress());
+		CHECK(assets.IsAssetLoaded(wood));
+		assets.SetImportThreads(0);
 	}
 
 	TEST_CASE("Editor UI harness: projects open at the end of the frame and a missing recent one can be removed")

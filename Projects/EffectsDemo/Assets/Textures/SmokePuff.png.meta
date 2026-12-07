@@ -14,6 +14,7 @@ Settings:
   WrapV: Clamp
   MaxSize: 8192
   ReadWrite: false
+  Compression: None
   SpriteMode: None
   PixelsPerUnit: 100
   SpritePivotX: 0.5

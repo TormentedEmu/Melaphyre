@@ -1003,8 +1003,8 @@ formulation): the BRDF LUT stores `A = E[(1 − Fc)·Gv]` and `B = E[Fc·Gv]` (K
 `EnergyCompensation = 1 + F0 · (1 / (A + B) − 1)`, applied to direct and image-based specular.
 
 Surface setup (forward PS): `NoV = max(dot(N, V), 1e-4)`, `DFG = g_BRDFLut.SampleLevel(g_LinearClamp,
-float2(NoV, perceptualRoughness), 0)`. Normal mapping: `ts = normalMap.xyz * 2 - 1`,
-`ts.xy *= NormalScale`, `T = normalize(input.Tangent.xyz)`, `B = cross(N_vertex, T) * input.Tangent.w`,
+float2(NoV, perceptualRoughness), 0)`. Normal mapping: `ts.xy = normalMap.xy * 2 - 1`,
+`ts.z = sqrt(saturate(1 - dot(ts.xy, ts.xy)))` (BC5 maps have no B), `ts.xy *= NormalScale`, `T = normalize(input.Tangent.xyz)`, `B = cross(N_vertex, T) * input.Tangent.w`,
 `N = normalize(T * ts.x + B * ts.y + N_vertex * ts.z)` (glTF +Y-up normal maps, no green flip).
 
 ### 12.2 Lights

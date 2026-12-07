@@ -20,7 +20,7 @@ Design: `Docs/Design/Materials.md`. Contract: `Docs/Architecture.md` §4.21. Exa
 - The editor compiles it with dxc at import (15 programs, about a second, within one 60-second
   deadline) and caches the result in
   `Library/ShaderCache/<handle>.mpshader`; saving the file recompiles it and every material updates. Exported
-  games ship the cache and never compile.
+  games ship the cache inside `Assets.mpak` (read through the VFS) and never compile.
 
 ## Write a surface shader
 
@@ -39,8 +39,9 @@ void Surface(SurfaceInput input, inout SurfaceOutput output)
 
 - Inputs: `WorldPosition`, `Normal` (faces the viewer), `Tangent`, `Bitangent`, `UV0`, `UV1`, `UV` (the
   material's tiling/offset/rotation), `Color`, `ViewDirection`, `ScreenPosition`, `ObjectOrigin`, `Time`,
-  `IsFrontFace`. Outputs: `Albedo`, `Alpha`, `Normal` (world space; `TangentToWorld(input, n)` for normal
-  maps), `Metallic`, `Roughness`, `Occlusion`, `Emission`.
+  `IsFrontFace`. Outputs: `Albedo`, `Alpha`, `Normal` (world space; `TangentToWorld(input,
+  UnpackNormalMap(sample))` for normal maps: compressed maps are two-channel BC5, never decode
+  `xyz * 2 - 1`), `Metallic`, `Roughness`, `Occlusion`, `Emission`.
 - Lighting in an Unlit material: `GetMainLight(out direction, out color)` (the first directional light;
   false and no light in the depth and shadow passes). Pass macros: `MP_SURFACE_PASS` (`_FORWARD`, `_DEPTH`,
   `_SHADOW`), `MP_SHADING_MODEL` (`_LIT`, `_UNLIT`).

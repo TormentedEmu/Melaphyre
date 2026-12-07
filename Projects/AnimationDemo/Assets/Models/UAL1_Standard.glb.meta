@@ -13,6 +13,7 @@ Settings:
   LightIntensityScale: 1
   TextureMaxSize: 8192
   TextureAnisotropy: 8
+  TextureCompression: None
   MaterialRemaps: {}
   ImportSkins: true
   ImportAnimations: true

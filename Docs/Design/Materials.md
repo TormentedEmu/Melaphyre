@@ -147,7 +147,8 @@ entity's world position).
 
 `SurfaceOutput` (filled by the engine from the material, then edited): `Albedo` (linear base colour),
 `Alpha`, `Normal` (world-space shading normal; the engine normalizes it), `Metallic`, `Roughness`
-(perceptual), `Occlusion`, `Emission` (linear HDR). Helpers: `TangentToWorld(input, n)` for tangent-space
+(perceptual), `Occlusion`, `Emission` (linear HDR). Helpers: `UnpackNormalMap(sample)` (X and Y from
+the map, Z rebuilt: compressed normal maps are two-channel BC5), `TangentToWorld(input, n)` for tangent-space
 normals and `bool GetMainLight(out float3 direction, out float3 color)` (the first directional light:
 the direction towards it and its linear colour times its intensity, for toon ramps in Unlit materials;
 false and no light when there is none, and in the depth and shadow passes).
@@ -310,9 +311,13 @@ parameter buffer and binding set. Materials therefore update in place: no reassi
 ## 8. Export
 
 `build.export` imports every surface shader of the project (compiling stale ones), fails when one has
-errors, and copies `Library/ShaderCache/<handle>.mpshader` of each into the game's `Library/ShaderCache/`.
-The runtime reads them through `AllowCompilation = false`: an exported game never starts dxc, also when one
-is installed, so what was tested in the editor is what ships.
+errors, and packs `Library/ShaderCache/<handle>.mpshader` of each into the game's `Assets.mpak` under the
+same path, where the game's `VirtualFileSystem` serves `<game>/Library/ShaderCache/` from the archive
+(`Docs/Design/AssetPipeline.md` §5). The importer reads the source and the cache through the VFS, and
+the runtime imports with `AllowCompilation = false`: an exported game never starts dxc, also when one is
+installed, so what was tested in the editor is what ships. Surface shaders stay out of the import cache
+and off the import workers (they neither opt into `UsesImportCache` nor `SupportsBackgroundImport`):
+their own cache already keys on the engine sources, dxc's arguments and the code.
 
 ## 9. Errors, security and limits
 

@@ -13,6 +13,7 @@ namespace Melaphyre {
 	namespace {
 
 		constexpr std::string_view CacheFileName = "AssetDatabase.yaml";
+		constexpr std::string_view ImportCacheFolderName = "ImportCache";
 
 		uint64_t HashText(std::string_view text)
 		{
@@ -46,6 +47,8 @@ namespace Melaphyre {
 	{
 		Result<std::string> prefix = AssetPath::Normalize(AssetPath::ToGenericUTF8(specification.AssetDirectory));
 		m_AssetPrefix = (prefix ? *prefix : std::string("Assets")) + "/";
+		if (specification.UseImportCache)
+			SetArtifactCache(CreateRef<ImportArtifactCache>(m_ProjectDirectory / "Library" / ImportCacheFolderName, specification.ImportCacheMaxBytes));
 	}
 
 	EditorAssetManager::~EditorAssetManager()
@@ -279,6 +282,11 @@ namespace Melaphyre {
 		}
 
 		SaveCache();
+		if (ImportArtifactCache* artifacts = GetArtifactCache())
+		{
+			artifacts->Measure();
+			artifacts->TrimIfNeeded();
+		}
 		m_Watcher.Reset();
 		if (m_Specification.WatchFiles && !m_Watcher.IsRunning())
 			m_Watcher.Start(m_Specification.PollInterval);
@@ -293,9 +301,15 @@ namespace Melaphyre {
 
 		std::vector<FileChange> changes = m_Watcher.TakeChanges();
 		if (!changes.empty())
+		{
+			// Hashes and documents remembered earlier this frame may describe the old files.
+			ClearImportCache();
 			ProcessChanges(changes);
+		}
 		if (m_CacheDirty)
 			SaveCache();
+		if (ImportArtifactCache* artifacts = GetArtifactCache())
+			artifacts->TrimIfNeeded();
 		AssetManagerBase::Update();
 	}
 
@@ -488,6 +502,26 @@ namespace Melaphyre {
 	Result<void> EditorAssetManager::WriteRegistry(const std::filesystem::path& file) const
 	{
 		return m_Registry.SaveToFile(file);
+	}
+
+	Result<std::vector<uint8_t>> EditorAssetManager::CookAsset(AssetHandle handle)
+	{
+		const AssetRecord* found = m_Registry.FindOwner(handle);
+		if (!found)
+			return Error("asset {} is not registered", handle);
+		const AssetRecord record = *found;
+		const SubAssetEntry* entry = record.Handle == handle ? nullptr : record.FindSubAsset(handle);
+		const AssetType type = entry ? entry->Type : record.Type;
+		const AssetImporter* importer = AssetImporterRegistry::FindForFile(record.Path, record.Type);
+		if (!importer)
+			return Error("'{}': no importer is registered for {} assets", record.Path, AssetTypeToString(record.Type));
+		ImportContext context = MakeImportContext(record, *importer, entry ? std::string_view(entry->Key) : std::string_view());
+		FileHashMemo hashes;
+		// Verified by Cook: a game can read it back (otherwise the export ships the source).
+		Result<std::vector<uint8_t>> artifact = ImportPipeline::Cook(*importer, context, type, GetArtifactCache(), hashes);
+		if (artifact.IsError())
+			return Error("'{}{}{}': {}", record.Path, entry ? "#" : "", entry ? entry->Key : std::string(), artifact.GetError());
+		return artifact;
 	}
 
 	void EditorAssetManager::OnImported(const AssetRecord& record, const ImportContext& context)
@@ -809,6 +843,8 @@ namespace Melaphyre {
 			return Error("cannot move '{}' to '{}': {}", oldPath, newPath, added.GetError());
 		m_Dependencies.Rename(oldPath, newPath);
 		m_Cache.Rename(oldPath, newPath);
+		// Jobs in flight read the old path: ask again with the new one.
+		CancelImports(handle, true);
 		if (const auto known = m_KnownMetaHashes.find(AssetPath::GetMetaPath(oldPath)); known != m_KnownMetaHashes.end())
 		{
 			const uint64_t hash = known->second;
@@ -866,6 +902,7 @@ namespace Melaphyre {
 		if (!found)
 			return;
 		const AssetRecord record = *found;
+		CancelImports(handle, false);
 		m_Registry.Remove(handle);
 		m_Dependencies.RemoveDependent(record.Path);
 		m_Cache.Remove(record.Path);
@@ -880,6 +917,7 @@ namespace Melaphyre {
 		if (!record)
 			return;
 		MP_CORE_WARN("'{}' was deleted; references to it are missing", record->Path);
+		CancelImports(handle, false);
 		for (AssetHandle assetHandle : GetRecordHandles(*record))
 		{
 			SetAssetState(assetHandle, AssetState::Missing);
@@ -898,6 +936,8 @@ namespace Melaphyre {
 		const AssetImporter* importer = AssetImporterRegistry::FindForFile(record.Path, record.Type);
 		if (!importer)
 			return;
+		// The file was just written: nothing remembered about it this frame holds.
+		ClearImportCache();
 
 		if (refreshSubAssets && importer->HasSubAssets())
 		{
@@ -913,16 +953,26 @@ namespace Melaphyre {
 		UpdateCacheEntry(record.Path);
 		m_CacheDirty = true;
 
+		// Background imports (Docs/Design/AssetPipeline.md §3.2): a job in flight read the old file, so it
+		// is cancelled and its first loads asked for again; loaded assets re-import on a worker and keep
+		// their current object until the swap.
+		CancelImports(record.Handle, true);
+		const bool background = CanImportInBackground(record);
 		for (AssetHandle assetHandle : GetRecordHandles(record))
 		{
 			const AssetState state = GetAssetState(assetHandle);
-			if (state == AssetState::Unloaded)
+			if (state == AssetState::Unloaded || state == AssetState::Importing)
 				continue;
 			if (state != AssetState::Loaded)
 			{
 				// Failed or missing before: let the next GetAsset() try again.
 				UnloadAsset(assetHandle);
 				Notify(AssetEvent::Reloaded, assetHandle);
+				continue;
+			}
+			if (background)
+			{
+				QueueImport(assetHandle);
 				continue;
 			}
 			Result<Ref<Asset>> asset = ImportAssetObject(assetHandle);
@@ -933,7 +983,10 @@ namespace Melaphyre {
 			}
 			ReplaceLoadedAsset(assetHandle, *asset);
 		}
-		MP_CORE_INFO("Re-imported '{}'", record.Path);
+		if (background)
+			MP_CORE_INFO("Re-importing '{}' in the background", record.Path);
+		else
+			MP_CORE_INFO("Re-imported '{}'", record.Path);
 	}
 
 	void EditorAssetManager::UpdateCacheEntry(const std::string& path)

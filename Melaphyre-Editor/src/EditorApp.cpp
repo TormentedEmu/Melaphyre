@@ -15,7 +15,9 @@
 
 #include <IconsFontAwesome6.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <thread>
 
 namespace Melaphyre {
 
@@ -109,6 +111,10 @@ namespace Melaphyre {
 		engine.Headless = specification.Headless;
 		// A window needs the GPU; headless runs (batch jobs, servers, smoke tests) also work without one.
 		engine.GraphicsRequired = !specification.Headless;
+		// The windowed editor stays responsive while assets import (Docs/Design/AssetPipeline.md §3);
+		// headless runs import on the main thread, so batch jobs see every asset at once.
+		if (!specification.Headless)
+			engine.AssetImportThreads = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
 		if (commandLine.Has("vk-validation"))
 			engine.GraphicsValidation = true;
 		if (commandLine.Has("no-gpu"))

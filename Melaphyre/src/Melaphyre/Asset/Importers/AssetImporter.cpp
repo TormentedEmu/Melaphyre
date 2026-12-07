@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/Importers/AnimatorControllerImporter.h"
 #include "Melaphyre/Asset/Importers/EnvironmentMapImporter.h"
+#include "Melaphyre/Asset/Importers/FbxImporter.h"
 #include "Melaphyre/Asset/Importers/FontImporter.h"
 #include "Melaphyre/Asset/Importers/GltfImporter.h"
 #include "Melaphyre/Asset/Importers/LuaScriptImporter.h"
@@ -12,6 +13,10 @@
 #include "Melaphyre/Asset/Importers/PrefabImporter.h"
 #include "Melaphyre/Asset/Importers/SceneImporter.h"
 #include "Melaphyre/Asset/Importers/TextureImporter.h"
+#include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Hash.h"
+#include "Melaphyre/Core/PackageArchive.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 namespace Melaphyre {
 
@@ -72,6 +77,61 @@ namespace Melaphyre {
 		if (ProjectDirectory.empty())
 			return true;
 		return AssetPath::MakeRelative(ProjectDirectory, path.lexically_normal()).has_value();
+	}
+
+	Result<ScopedBuffer> ImportContext::ReadFile(const std::filesystem::path& path)
+	{
+		const std::filesystem::path normal = path.lexically_normal();
+		if (!IsPathAllowed(normal))
+			return Error("'{}' is outside the project", FileSystem::ToUTF8(normal));
+		std::vector<ImportFileRecord> records;
+		Result<ScopedBuffer> bytes = ReadRecorded(normal, records);
+		// A missing file is recorded too: when it appears, the import is stale and its dependents re-import.
+		for (const ImportFileRecord& record : records)
+			RecordFile(record);
+		if (bytes.IsError())
+			return Error(bytes.GetError());
+		return bytes;
+	}
+
+	void ImportContext::RecordMissing(const std::filesystem::path& path)
+	{
+		// Only paths an artifact can name (relative project paths without backslashes or colons,
+		// Docs/Design/AssetPipeline.md §2.3): one odd probe must not make the whole import uncacheable.
+		if (!IsPathAllowed(path))
+			return;
+		const std::filesystem::path normal = path.lexically_normal();
+		const std::optional<std::string> relative = AssetPath::MakeRelative(ProjectDirectory, normal);
+		if (relative && PackageArchive::IsValidEntryPath(*relative))
+			RecordFile({ normal, 0, 0, true });
+	}
+
+	void ImportContext::RecordFile(const ImportFileRecord& record)
+	{
+		const auto known = std::find_if(FilesRead.begin(), FilesRead.end(), [&](const ImportFileRecord& file) { return file.Path == record.Path; });
+		if (known == FilesRead.end())
+			FilesRead.push_back(record);
+		else if (known->Missing != record.Missing || known->Size != record.Size || known->Hash != record.Hash)
+			InconsistentReads = true; // read twice with different contents: the result is not cached
+		if (record.Path != SourcePath.lexically_normal() && std::find(Dependencies.begin(), Dependencies.end(), record.Path) == Dependencies.end())
+			Dependencies.push_back(record.Path);
+	}
+
+	Result<ScopedBuffer> ImportContext::ReadRecorded(const std::filesystem::path& path, std::vector<ImportFileRecord>& records)
+	{
+		Result<ScopedBuffer> bytes = VirtualFileSystem::ReadBinary(path);
+		if (bytes.IsError())
+		{
+			if (!VirtualFileSystem::Exists(path))
+				records.push_back({ path.lexically_normal(), 0, 0, true });
+			return Error(bytes.GetError());
+		}
+		ImportFileRecord record;
+		record.Path = path.lexically_normal();
+		record.Size = bytes->Size();
+		record.Hash = Hash::XXH3(bytes->GetSpan());
+		records.push_back(std::move(record));
+		return bytes;
 	}
 
 	const ImportSettingsSchema& AssetImporter::GetSettingsSchema() const
@@ -148,6 +208,7 @@ namespace Melaphyre {
 		Register(CreateScope<TextureImporter>());
 		Register(CreateScope<EnvironmentMapImporter>());
 		Register(CreateScope<GltfImporter>());
+		Register(CreateScope<FbxImporter>());
 		Register(CreateScope<MaterialImporter>());
 		Register(CreateScope<FontImporter>());
 		Register(CreateScope<LuaScriptImporter>());

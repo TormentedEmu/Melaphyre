@@ -5,6 +5,7 @@
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/StringUtils.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -282,7 +283,7 @@ namespace Melaphyre {
 
 	Result<AssetRegistry> AssetRegistry::LoadFromFile(const std::filesystem::path& path, std::vector<std::string>* warnings)
 	{
-		Result<std::string> text = FileSystem::ReadText(path);
+		Result<std::string> text = VirtualFileSystem::ReadText(path);
 		if (text.IsError())
 			return Error(text.GetError());
 		Result<AssetRegistry> registry = Deserialize(*text, warnings);

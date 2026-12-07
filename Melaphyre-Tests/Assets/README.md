@@ -81,6 +81,15 @@ SHA-256 of every downloaded file:
 | `Unicode❤♻Test/glTF/Unicode❤♻Test.gltf` | 2711 | `4b578d1e97bda3a356a9e722dbe0a9d3f9d033d79d35a54382055d5161ba3cf9` |
 | `Unicode❤♻Test/glTF/Unicode❤♻Texture.png` | 4203 | `790e56d92356d9cf607e19ef864e9028d16d8b0806b1579cf1ce335be73becf6` |
 
+## The Universal Animation Library FBX (not in the repository)
+
+One FBX test (and the open-project benchmark) uses `UAL1_Standard.fbx`, the Unity FBX of
+[Universal Animation Library [Standard]](https://quaternius.com) by Quaternius (a mannequin with 65 joints
+and 43 animations, CC0 1.0). At 23.7 MB it is kept out of the repository: set `MP_TEST_UAL_FBX` to its path
+to run that test, which compares it with the same character's glTF in `Projects/AnimationDemo`; without the
+variable the test reports that it skipped. CI covers the importer with the generated files in
+`Synthetic/FBX/`.
+
 ## `Synthetic/`: generated files
 
 Written by [`Synthetic/generate.py`](Synthetic/generate.py) (standard library only, deterministic; run it
@@ -94,5 +103,8 @@ again after editing it and commit its output). They are Melaphyre's own test dat
   extensions, plus malformed files (invalid JSON, wrong GLB magic, truncated GLB, out-of-bounds accessors and
   indices, a node cycle, a huge element count, misaligned data, a missing buffer, an unsupported required
   extension) that must fail with an error and never crash.
+- `FBX/`: ASCII FBX 7.4 files: a 2 x 4 x 6 m box authored Z-up in centimetres, a bar skinned to two
+  bones with two takes (Bend, Lift), and malformed files (not FBX, a binary header with garbage, an ASCII
+  file cut in half).
 
 Fonts and HDRIs come from the engine's own `Melaphyre/Resources` (see `Melaphyre/vendor/README.md`).

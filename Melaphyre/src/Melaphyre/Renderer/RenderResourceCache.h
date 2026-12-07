@@ -23,6 +23,7 @@ namespace Melaphyre {
 	class Font;
 	class RendererContext;
 	class Skeleton;
+	class Texture2D;
 	enum class AssetEvent : uint8_t;
 
 	struct GpuSubmesh
@@ -171,6 +172,10 @@ namespace Melaphyre {
 		size_t GetSurfaceShaderCount() const { return m_SurfaceShaders.size(); }
 		size_t GetEnvironmentCount() const { return m_Environments.size(); }
 		uint64_t GetUploadCount() const { return m_UploadCount; }
+
+		// Tests: decode block-compressed textures on the CPU as on a GPU without BC support (textures
+		// uploaded afterwards).
+		static void SetForceCpuBlockDecode(bool force);
 	private:
 		struct TextureEntry
 		{
@@ -195,6 +200,8 @@ namespace Melaphyre {
 		void AttachToActiveManager();
 		void Invalidate(AssetHandle handle);
 		bool ReportOnce(AssetHandle handle);
+		// The asset's first import runs on an import worker (a placeholder is used meanwhile).
+		static bool IsImporting(AssetHandle handle);
 		// Warns about a material's problems ("; "-joined) when they differ from what was last reported.
 		void ReportChanged(AssetHandle handle, const std::string& problems);
 		bool HasFailed(AssetHandle handle, uint64_t version) const;
@@ -204,6 +211,9 @@ namespace Melaphyre {
 		bool BuildMesh(AssetHandle handle, GpuMesh& mesh);
 		const TextureEntry* GetTexture(AssetHandle handle);
 		bool BuildTexture(AssetHandle handle, TextureEntry& entry);
+		// A texture whose mip levels are stored (block-compressed textures), uploaded as they are or, when the
+		// GPU cannot sample the block format, decoded to RGBA8 first.
+		bool BuildStoredTexture(AssetHandle handle, Texture2D& texture, TextureEntry& entry);
 		bool BuildMaterial(AssetHandle handle, const MaterialProperties& properties, GpuMaterial& material);
 		// The GPU programs of a compiled surface shader; null (reported once) when they cannot be created.
 		const GpuSurfaceShader* GetSurfaceShader(AssetHandle handle, const SurfaceShader& shader);

@@ -1,10 +1,16 @@
 #pragma once
 
+#include "Melaphyre/Core/Base.h"
+
 #include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+
+namespace Melaphyre {
+	class PackageArchive;
+}
 
 namespace Melaphyre::Tests {
 
@@ -48,6 +54,19 @@ namespace Melaphyre::Tests {
 	private:
 		std::string m_Name;
 		std::optional<std::string> m_Previous;
+	};
+
+	// Mounts a package archive over a folder for its lifetime, so a failing check never leaves it mounted.
+	class ScopedMount
+	{
+	public:
+		ScopedMount(std::filesystem::path root, Ref<PackageArchive> archive);
+		~ScopedMount();
+
+		ScopedMount(const ScopedMount&) = delete;
+		ScopedMount& operator=(const ScopedMount&) = delete;
+	private:
+		std::filesystem::path m_Root;
 	};
 
 	// A fresh, empty directory under the system temporary directory, removed on destruction.

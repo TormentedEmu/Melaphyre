@@ -60,8 +60,8 @@ namespace Melaphyre {
 			const std::filesystem::path gameDirectory = *executableDirectory / GameFolderName;
 			if (!FileSystem::IsDirectory(gameDirectory))
 				return Error("there is no game to run: '{}' does not exist (export the game from the editor, or run a project with --project <path>)", gameDirectory);
-			if (!FileSystem::Exists(gameDirectory / RuntimeAssetManager::RegistryFileName))
-				return Error("the game in '{}' is incomplete: {} is missing (export it again)", gameDirectory, RuntimeAssetManager::RegistryFileName);
+			if (!FileSystem::Exists(gameDirectory / RuntimeAssetManager::ArchiveFileName) && !FileSystem::Exists(gameDirectory / RuntimeAssetManager::RegistryFileName))
+				return Error("the game in '{}' is incomplete: {} is missing (export it again)", gameDirectory, RuntimeAssetManager::ArchiveFileName);
 			Result<Ref<Project>> project = Project::Load(gameDirectory);
 			if (project.IsError())
 				return Error("cannot open the game: {}", project.GetError());

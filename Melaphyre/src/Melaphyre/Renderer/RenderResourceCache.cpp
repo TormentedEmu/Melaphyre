@@ -9,6 +9,7 @@
 #include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Asset/SurfaceShader.h"
+#include "Melaphyre/Asset/Texture/TextureCompression.h"
 #include "Melaphyre/Asset/Texture2D.h"
 #include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Renderer/GpuGuard.h"
@@ -25,6 +26,8 @@ namespace Melaphyre {
 
 	namespace {
 
+		bool s_ForceCpuBlockDecode = false;
+
 		// Bytes per vertex of a skinned mesh's skin buffer: four u16 joints, four unorm16 weights.
 		constexpr size_t SkinStride = 16;
 
@@ -37,6 +40,10 @@ namespace Melaphyre {
 				case TextureFormat::RGBA16_UNORM: return nvrhi::Format::RGBA16_UNORM;
 				case TextureFormat::RGBA16_FLOAT: return nvrhi::Format::RGBA16_FLOAT;
 				case TextureFormat::R8_UNORM: return nvrhi::Format::R8_UNORM;
+				case TextureFormat::BC7_SRGB: return nvrhi::Format::BC7_UNORM_SRGB;
+				case TextureFormat::BC7_UNORM: return nvrhi::Format::BC7_UNORM;
+				case TextureFormat::BC5_UNORM: return nvrhi::Format::BC5_UNORM;
+				case TextureFormat::BC4_UNORM: return nvrhi::Format::BC4_UNORM;
 				case TextureFormat::None: break;
 			}
 			return nvrhi::Format::UNKNOWN;
@@ -71,6 +78,10 @@ namespace Melaphyre {
 					std::memcpy(&value, pixels + (index * 4 + channel) * 2, sizeof(value));
 					return glm::unpackHalf1x16(value);
 				}
+				case TextureFormat::BC7_SRGB:
+				case TextureFormat::BC7_UNORM:
+				case TextureFormat::BC5_UNORM:
+				case TextureFormat::BC4_UNORM:
 				case TextureFormat::None: break;
 			}
 			return 0.0f;
@@ -104,6 +115,10 @@ namespace Melaphyre {
 					std::memcpy(pixels + (index * 4 + channel) * 2, &encoded, sizeof(encoded));
 					break;
 				}
+				case TextureFormat::BC7_SRGB:
+				case TextureFormat::BC7_UNORM:
+				case TextureFormat::BC5_UNORM:
+				case TextureFormat::BC4_UNORM:
 				case TextureFormat::None: break;
 			}
 		}
@@ -223,6 +238,11 @@ namespace Melaphyre {
 		m_FailedBuilds.clear();
 	}
 
+	bool RenderResourceCache::IsImporting(AssetHandle handle)
+	{
+		return AssetManager::GetActive().GetAssetState(handle) == AssetState::Importing;
+	}
+
 	bool RenderResourceCache::ReportOnce(AssetHandle handle)
 	{
 		return m_Reported.insert(handle).second;
@@ -309,10 +329,11 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		const Ref<StaticMesh> asset = AssetManager::GetAsset<StaticMesh>(handle);
+		// Requested: in the editor the mesh may still be importing on a worker; it is skipped until then.
+		const Ref<StaticMesh> asset = AssetManager::GetActive().RequestAsset<StaticMesh>(handle);
 		if (!asset)
 		{
-			if (ReportOnce(handle))
+			if (!IsImporting(handle) && ReportOnce(handle))
 				MP_CORE_WARN("Mesh {} is missing or failed to load; renderers using it are skipped", handle);
 			return false;
 		}
@@ -462,14 +483,18 @@ namespace Melaphyre {
 			return true;
 		}
 
-		const Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle);
+		// While a texture imports on a worker its slot keeps the material's default (a placeholder).
+		const Ref<Texture2D> texture = AssetManager::GetActive().RequestAsset<Texture2D>(handle);
 		if (!texture)
 		{
-			if (ReportOnce(handle))
+			if (!IsImporting(handle) && ReportOnce(handle))
 				MP_CORE_WARN("Texture {} is missing or failed to load; materials use a default texture instead", handle);
 			return false;
 		}
 		const TextureSpecification& specification = texture->GetSpecification();
+		// Stored mip chains (block-compressed textures) are uploaded level by level.
+		if (specification.MipLevels > 1 || IsBlockCompressedFormat(specification.Format))
+			return BuildStoredTexture(handle, *texture, entry);
 		const nvrhi::Format format = ToGpuFormat(specification.Format);
 		const size_t expectedBytes = static_cast<size_t>(specification.Width) * specification.Height * GetTextureFormatPixelSize(specification.Format);
 		if (!texture->HasCpuData() || format == nvrhi::Format::UNKNOWN || texture->GetPixels().size() < expectedBytes || specification.Width == 0 || specification.Height == 0)
@@ -534,6 +559,79 @@ namespace Melaphyre {
 		return uploaded;
 	}
 
+	void RenderResourceCache::SetForceCpuBlockDecode(bool force)
+	{
+		s_ForceCpuBlockDecode = force;
+	}
+
+	bool RenderResourceCache::BuildStoredTexture(AssetHandle handle, Texture2D& texture, TextureEntry& entry)
+	{
+		MP_PROFILE_FUNCTION();
+
+		const TextureSpecification& specification = texture.GetSpecification();
+		if (!texture.HasCpuData() || texture.GetData().size() != GetTextureDataSize(specification))
+		{
+			if (ReportOnce(handle))
+				MP_CORE_WARN("Texture {} has no pixel data to upload (released after an earlier upload, or empty); materials use a default texture instead", handle);
+			return false;
+		}
+
+		// Block formats the GPU cannot sample (no BC support) are decoded to RGBA8 here.
+		nvrhi::Format format = ToGpuFormat(specification.Format);
+		const bool compressed = IsBlockCompressedFormat(specification.Format);
+		const bool decode = compressed && (s_ForceCpuBlockDecode || (m_Context.GetNvrhiDevice()->queryFormatSupport(format) & nvrhi::FormatSupport::Texture) != nvrhi::FormatSupport::Texture);
+		if (decode)
+		{
+			if (ReportOnce(handle))
+				MP_CORE_WARN("Texture {}: the GPU cannot sample {}; it is decoded to RGBA8 on the CPU (larger and slower to upload)", handle, nvrhi::getFormatInfo(format).name);
+			format = specification.Format == TextureFormat::BC7_SRGB ? nvrhi::Format::SRGBA8_UNORM : nvrhi::Format::RGBA8_UNORM;
+		}
+
+		// Levels larger than the GPU allows are skipped (the chain is already there: no resampling).
+		const uint32_t maxSize = std::max(m_Context.GetDevice().GetInfo().MaxTextureDimension2D, 1u);
+		uint32_t first = 0;
+		while (first + 1 < specification.MipLevels && (texture.GetMipWidth(first) > maxSize || texture.GetMipHeight(first) > maxSize))
+			first++;
+		if (first > 0)
+			MP_CORE_WARN("Texture {} is {}x{}, larger than the GPU's limit of {}; its first {} mip level(s) are skipped", handle, specification.Width, specification.Height, maxSize, first);
+		const uint32_t levels = specification.MipLevels - first;
+
+		nvrhi::TextureDesc desc = GraphicsResources::Texture2D(fmt::format("Texture {}", handle), texture.GetMipWidth(first), texture.GetMipHeight(first), format, levels);
+		entry.Texture = m_Context.GetDevice().CreateTexture(desc);
+		if (!entry.Texture)
+			return false;
+		entry.Sampler = m_Context.GetMaterialSampler(specification);
+		entry.PointFilter = specification.Filter == TextureFilter::Point;
+
+		nvrhi::ICommandList* commandList = GetUploadList();
+		if (!commandList)
+			return false;
+		const bool uploaded = RunGpuWork(m_Context.GetDevice(), "RenderResourceCache::BuildStoredTexture", [&]() {
+			for (uint32_t level = 0; level < levels; level++)
+			{
+				const uint32_t width = texture.GetMipWidth(first + level);
+				const uint32_t height = texture.GetMipHeight(first + level);
+				const std::span<const uint8_t> data = texture.GetMipData(first + level);
+				if (decode)
+				{
+					const std::vector<uint8_t> pixels = TextureCompression::Decompress(data, specification.Format, width, height);
+					commandList->writeTexture(entry.Texture, 0, level, pixels.data(), static_cast<size_t>(width) * 4);
+				}
+				else
+				{
+					// Rows of 4x4 blocks for block formats, rows of pixels otherwise.
+					const size_t rowPitch = compressed ? GetTextureLevelSize(specification.Format, width, 4) : static_cast<size_t>(width) * GetTextureFormatPixelSize(specification.Format);
+					commandList->writeTexture(entry.Texture, 0, level, data.data(), rowPitch);
+				}
+			}
+			commandList->setPermanentTextureState(entry.Texture, nvrhi::ResourceStates::ShaderResource);
+			m_UploadCount++;
+		});
+		if (uploaded && !specification.ReadWrite)
+			texture.ReleaseCpuData();
+		return uploaded;
+	}
+
 	// --- Materials -------------------------------------------------------------------------------------
 
 	const GpuMaterial* RenderResourceCache::GetDefaultMaterial()
@@ -550,13 +648,14 @@ namespace Melaphyre {
 		if (const auto found = m_Materials.find(handle); found != m_Materials.end() && found->second->Version == version && IsMaterialCurrent(*found->second))
 			return found->second.get();
 
-		const Ref<Material> material = AssetManager::GetAsset<Material>(handle);
+		const Ref<Material> material = AssetManager::GetActive().RequestAsset<Material>(handle);
 		if (material)
 			return GetOrBuildMaterial(handle, material->GetProperties());
 
 		if (handle != BuiltinAssets::DefaultMaterial)
 		{
-			if (ReportOnce(handle))
+			// Still importing: the default material stands in, and the material is asked for again.
+			if (!IsImporting(handle) && ReportOnce(handle))
 				MP_CORE_WARN("Material {} is missing or failed to load; the default material is used instead", handle);
 			return GetDefaultMaterial();
 		}

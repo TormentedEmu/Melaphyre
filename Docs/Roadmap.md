@@ -337,11 +337,23 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   MSVC; there LeakSanitizer is on by default and may need suppressions for vendored libraries.
 - Physics: collision Stay events carry no impulse (Jolt exposes no solved impulses); joints, soft
   bodies, vehicles and ragdolls are out of scope for 1.0 (`Docs/Design/Physics.md` §1).
-- Assets: imports are synchronous on the main thread (no async queue) and there is no import-artifact
-  cache (`Library/Artifacts`): every editor session imports from source files.
+- Assets: background imports run only in the windowed editor and only for importers without text
+  references (textures, glTF, FBX, fonts, environment maps; scenes, prefabs, `.mat`, scripts and audio stay on
+  the main thread); skeletons are still loaded synchronously by the renderer. The import cache keeps audio
+  clips, scripts, scenes, prefabs, `.mat` and `.controller` files out (cheap or source-backed), and
+  remembers file hashes by size and modification time within one frame only.
 - Assets: CFF-flavoured OpenType fonts are refused (stb_truetype's SDF ignores cubic outlines); KTX2/BasisU,
-  WebP, Draco and meshopt glTF data, BCn texture compression and morph targets in glTF are not supported
-  (ignored or reported).
+  WebP, Draco and meshopt glTF data and morph targets in glTF are not supported (ignored or reported).
+- Assets (FBX): no blend shapes, cameras or lights; one skin per mesh; separate roughness and metalness
+  maps are dropped (the engine packs them in one texture); sub-asset handles follow keys only (renaming
+  objects keeps handles, reordering them in the authoring tool does not); takes are baked at a fixed rate
+  (no curve import); `FlipFacing` is per file (no automatic detection of where characters face).
+- Assets: exported games carry one archive (no splitting into several archives or patches, no streaming
+  installs); archive entries above 2 GiB are refused; compressed entries are inflated whole (only stored
+  entries stream in place); Lua scripts, scenes, materials and audio ship as sources (not cooked).
+- Assets: texture compression is opt-in per texture or model (no project-wide default or per-platform
+  override like Unity's); one texture encodes on one thread; no BC6H for HDR data, no BC1/BC3 for older
+  GPUs and no ASTC/ETC for mobile; 16-bit sources lose their extra precision when compressed.
 - Particles: CPU simulation on the main thread only (no GPU simulation, no worker threads); unlit, hard-edged
   billboards (no lit or soft particles, no mesh particles, trails/ribbons, collision, sub-emitters, lights,
   external force fields or inherited emitter velocity); start values and rates are constants or random

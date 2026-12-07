@@ -1512,6 +1512,8 @@ namespace Melaphyre {
 					ShowWindow("Console");
 			}
 
+			DrawImportProgress();
+
 			// Play state, remote control and FPS on the right.
 			std::string state = m_Editor.IsPlaying() ? (m_Editor.IsPaused() ? "Paused" : "Playing") : "Edit mode";
 			if (m_Editor.IsPlaying())
@@ -1541,6 +1543,40 @@ namespace Melaphyre {
 				m_RemotePaused = !m_RemotePaused;
 		}
 		ImGui::End();
+	}
+
+	void EditorUI::DrawImportProgress()
+	{
+		const Ref<AssetManagerBase>& assets = AssetManager::GetActiveRef();
+		if (!assets || !assets->HasPendingImports())
+		{
+			m_ImportsRunning = false;
+			return;
+		}
+		const AssetImportStatus status = assets->GetImportStatus();
+		if (!m_ImportsRunning)
+		{
+			m_ImportsRunning = true;
+			m_ImportProgressStart = status.Completed + status.Failed;
+		}
+		const uint64_t done = status.Completed + status.Failed - m_ImportProgressStart;
+		const uint64_t left = std::max<uint64_t>(status.Files.size(), 1);
+		const float scale = ImGui::GetStyle().FontScaleDpi;
+		ImGui::SameLine(0.0f, 24.0f * scale);
+		ImGui::TextDisabled("Importing %zu file(s)", status.Files.size());
+		ImGui::SameLine();
+		ImGui::ProgressBar(static_cast<float>(done) / static_cast<float>(done + left), ImVec2(120.0f * scale, ImGui::GetTextLineHeight()), "");
+		if (ImGui::IsItemHovered())
+		{
+			ImGui::BeginTooltip();
+			ImGui::Text("%llu imported, %u queued, %u running on %u thread(s)", static_cast<unsigned long long>(done), status.Queued + status.Requested, status.Running, status.Threads);
+			constexpr size_t MaxListed = 12;
+			for (size_t i = 0; i < status.Files.size() && i < MaxListed; i++)
+				ImGui::BulletText("%s", status.Files[i].c_str());
+			if (status.Files.size() > MaxListed)
+				ImGui::TextDisabled("and %zu more", status.Files.size() - MaxListed);
+			ImGui::EndTooltip();
+		}
 	}
 
 	void EditorUI::DrawNotifications()

@@ -64,6 +64,10 @@ live. The same commands are reachable four ways:
 - Assets: `"Assets/Materials/Red.mat"` (case-sensitive), `"Builtin/Cube"` (also Sphere, Plane, Quad,
   Cylinder, Capsule, Cone, Torus, DefaultMaterial, DefaultSky, ...), a sub-asset
   `"Assets/Models/Ship.glb#Mesh0"`, or a handle string.
+- **Background imports** (windowed editor only): after writing, importing or re-importing files, or
+  changing import settings, call `asset.waitForImports {"timeout": 120}` before reading anything that
+  depends on the imported data; `asset.importStatus` shows what is in flight. `view.screenshot` waits
+  by itself. `asset.cache` / `asset.clearCache` report and empty `Library/ImportCache`.
 - Values: vectors `[x, y, z]`; rotations Euler degrees `[x, y, z]` (or a quaternion `[x, y, z, w]`);
   colors `[r, g, b, a]` or `"#RRGGBB"`; enums by name (`"Spot"`, case-insensitive); component fields
   PascalCase (`Intensity`, `BackgroundColor`); entity fields take an entity reference, asset fields an

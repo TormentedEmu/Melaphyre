@@ -2,6 +2,7 @@
 #include "AnimatorController.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/ValueSerialization.h"
 
@@ -549,7 +550,7 @@ namespace Melaphyre {
 
 	Result<AnimatorControllerData> AnimatorControllerSerializer::LoadFromFile(const std::filesystem::path& path, const IAssetReferenceResolver* resolver, std::vector<std::string>* warnings)
 	{
-		Result<std::string> text = FileSystem::ReadText(path);
+		Result<std::string> text = VirtualFileSystem::ReadText(path);
 		if (text.IsError())
 			return Error(text.GetError());
 		return Deserialize(*text, resolver, warnings);

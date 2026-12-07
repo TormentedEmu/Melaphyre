@@ -34,6 +34,10 @@ fresh clone builds offline and reproducibly. Only the files the engine needs wer
 | [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) | master | `210b5a399a64` | Zlib | Font Awesome 6 code points for the editor |
 | [fast_float](https://github.com/fastfloat/fast_float) | v8.3.3 | `dbeabeeb3e67` | MIT OR Apache-2.0 OR BSL-1.0 | Floating-point text parsing with `from_chars` rules on every platform (macOS 13 has no floating-point `std::from_chars`) |
 | [ENet](https://github.com/lsalzman/enet) | 1.3.18 | `2662c0de09e3` | MIT | Reliable UDP transport of the networking module (`Platform/ENet`) |
+| [xxHash](https://github.com/Cyan4973/xxHash) | v0.8.4 | `c87183a77d67` | BSD-2-Clause | XXH3-64 content hashes and checksums of the asset pipeline (import cache keys, artifacts, archives) |
+| [ufbx](https://github.com/ufbx/ufbx) | v0.24.0 | `11d3539f95bd` | MIT or Unlicense | FBX import (`Asset/Importers/FbxImporter`) |
+| [zstd](https://github.com/facebook/zstd) | v1.6.0 | `f51e6be603b4` | BSD-3-Clause (or GPL-2.0) | Compression of package archives (exported games' `Assets.mpak`) |
+| [bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) | master | `b9438627eef7` | MIT or Unlicense | BC7 (bc7enc), BC4/BC5 (rgbcx) texture compression at import, and the CPU decoders of the no-BC fallback (bc7decomp, rgbcx) |
 
 Fonts and other data live outside `vendor/`:
 
@@ -73,6 +77,39 @@ Fonts and other data live outside `vendor/`:
 - **ImGuizmo**: `ImGuizmo.cpp/.h` only.
 - **miniaudio**: `miniaudio.h`, `miniaudio.c`, and `extras/stb_vorbis.c`.
 
+- **xxHash**: `xxhash.h` and `LICENSE` of release v0.8.4 (GitHub's archive of the tag, SHA-256
+  `5738270935e7c3d38a79b3adf7c9692566ce7895a25f67de43ad52ab504acd32`, the checksum Homebrew's
+  `xxhash` formula publishes for it); nothing else (the CLI, tests, `xxhash.c`, `xxh3.h` and the x86
+  dispatcher are not vendored). `Implementation/XxhashImplementation.c` compiles the header once with
+  `XXH_IMPLEMENTATION`. Reviewed: no I/O, no global state; `malloc` only for the streaming state, which
+  the engine does not use.
+
+- **ufbx**: `ufbx.c`, `ufbx.h` and `LICENSE` of release v0.24.0 (GitHub's archive of the tag, SHA-256
+  `88905580adc06bac03540c5b9bb0320227983ae8314278578d27651cd83999f6`; upstream publishes no checksums, so
+  the three files were compared byte for byte with `raw.githubusercontent.com` at the tag's commit
+  `11d3539f95bd65216549f2a961fb3f087c6df800`); not vendored: bindgen, data, examples, extra, misc, test.
+  `ufbx/CMakeLists.txt` is Melaphyre's build glue (optimized in every configuration). Reviewed: it opens
+  files only through `ufbx_load_file` or for external files (`load_external_files`), neither of which the
+  engine uses (`ufbx_load_memory` on bytes read through the import context); allocations are bounded by
+  `memory_limit`.
+- **zstd**: `LICENSE` and `lib/zstd.h`, `lib/zstd_errors.h`, `lib/common`, `lib/compress` and
+  `lib/decompress` of release v1.6.0 (`zstd-1.6.0.tar.gz`, SHA-256
+  `2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8`, the checksum published with the
+  release); not vendored: `huf_decompress_amd64.S` (built with `ZSTD_DISABLE_ASM`), `deprecated`,
+  `dictBuilder`, `legacy`, `dll`, the programs, tests, contrib and build scripts. `zstd/CMakeLists.txt` is
+  Melaphyre's build glue (single-threaded, optimized in every configuration). zstd's own copy of xxHash is
+  namespaced (`XXH_NAMESPACE=ZSTD_`), so it does not clash with `vendor/xxhash`. Reviewed for the archive
+  reader: only the one-shot `ZSTD_compress`/`ZSTD_decompress` and `ZSTD_getFrameContentSize` are used.
+- **bc7enc_rdo**: `bc7enc.cpp/.h`, `bc7decomp.cpp/.h`, `rgbcx.cpp/.h`, `rgbcx_table4.h` and `LICENSE` of
+  commit `b9438627eef73a1157e84201b6fa6eb2ffd6d9f0` (2026-07-31); nothing else (the RDO encoder, ERT,
+  `bc7e.ispc` and its `ispc.exe`, the command-line tool, lodepng, miniz, `rgbcx_table4_small.h`). Upstream
+  has no releases or published checksums: GitHub's archive of the commit (SHA-256
+  `bbb33d1dbb6178a3a2c044956c3cc0b8ea9fc2f2903824379dd86f87d53b64c6`) and the same files from
+  `raw.githubusercontent.com` at the commit were compared byte for byte. `bc7enc_rdo/CMakeLists.txt` is
+  Melaphyre's build glue (an optimized target in every configuration). Reviewed: no I/O; the encoders
+  fill lookup tables once (`bc7enc_compress_block_init`, `rgbcx::init`), which the engine calls under
+  `std::call_once` before any encode, so workers only read them.
+
 ## Build configuration
 
 - **Jolt instruction set**: x86-64 builds target x86-64-v2 (SSE4.1/SSE4.2, no AVX/AVX2/FMA/F16C/
@@ -85,6 +122,10 @@ Fonts and other data live outside `vendor/`:
 - **Lua** is compiled as C++ (errors unwind as C++ exceptions); see the comment in
   `Melaphyre/vendor/CMakeLists.txt` for the platform defines.
 - **yaml-cpp** is built by our own target (its CMake script pulls in CTest dashboards).
+- **zstd** is built without threads and assembly, and optimized in Debug too (export tests compress).
+- **ufbx** is optimized in Debug too (large FBX characters parse and bake in Debug test runs).
+- **bc7enc_rdo** is compiled with optimizations in Debug too (`/O2` without `/RTC1` on MSVC, `-O2`
+  elsewhere): a Debug encoder is tens of times slower.
 - **Vulkan-Headers** carry `VK_NO_PROTOTYPES` and `VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1` as interface
   definitions, so NVRHI and the engine share one vulkan.hpp configuration; the dispatcher storage
   is defined once in `Melaphyre/src/Platform/Vulkan/VulkanLoader.cpp` (NVRHI only defines it in

@@ -2,6 +2,7 @@
 
 #include "Editor/ViewportService.h"
 
+#include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
@@ -119,6 +120,9 @@ namespace Melaphyre::BuiltinCommands {
 			request.Width = static_cast<uint32_t>(context.GetInteger("width"));
 			request.Height = static_cast<uint32_t>(context.GetInteger("height"));
 			request.Overlays = context.GetBool("overlays");
+			// Pictures show every asset as it is now: imports still running finish first, and the
+			// render imports what it needs on the main thread instead of drawing placeholders.
+			AssetManagerBase::ScopedSynchronousImports synchronousImports(AssetManager::GetActive());
 			Result<ViewportImage> image = viewport->Capture(request);
 			if (image.IsError())
 				return CommandError::Make(ErrorCode::GpuUnavailable, fmt::format("The {} view could not be captured: {}", view, image.GetError()));

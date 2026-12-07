@@ -4,6 +4,7 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Core/Platform.h"
+#include "Melaphyre/Core/VirtualFileSystem.h"
 #include "Melaphyre/Renderer/ShaderCompiler.h"
 
 #include <charconv>
@@ -240,17 +241,20 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		// The size first: a huge file is not read to be refused.
-		std::error_code sizeError;
-		const uintmax_t size = std::filesystem::file_size(context.SourcePath, sizeError);
-		if (sizeError)
-			return Error("cannot read the file: {}", sizeError.message());
-		if (size > SurfaceShaderSource::MaxSourceBytes)
-			return MakeFailed(context, SurfaceShaderSource(), { { 0, 0, fmt::format("the file is {} bytes; surface shaders are at most {} bytes", size, SurfaceShaderSource::MaxSourceBytes) } });
-		Result<std::string> text = FileSystem::ReadText(context.SourcePath);
-		if (text.IsError())
-			return Error(text.GetError());
-		const SurfaceShaderSource source = SurfaceShaderSource::Parse(*text);
+		// The size first: a huge file is not read to be refused. Through the VFS: an exported game has the
+		// source in its archive.
+		const std::optional<uint64_t> size = VirtualFileSystem::GetFileSize(context.SourcePath);
+		if (!size)
+			return Error("cannot read the file '{}'", FileSystem::ToUTF8(context.SourcePath));
+		if (*size > SurfaceShaderSource::MaxSourceBytes)
+			return MakeFailed(context, SurfaceShaderSource(), { { 0, 0, fmt::format("the file is {} bytes; surface shaders are at most {} bytes", *size, SurfaceShaderSource::MaxSourceBytes) } });
+		Result<ScopedBuffer> bytes = context.ReadFile(context.SourcePath);
+		if (bytes.IsError())
+			return Error(bytes.GetError());
+		std::string_view text(reinterpret_cast<const char*>(bytes->Data()), bytes->Size());
+		if (text.starts_with("\xEF\xBB\xBF"))
+			text.remove_prefix(3);
+		const SurfaceShaderSource source = SurfaceShaderSource::Parse(text);
 		if (!source.Errors.empty())
 			return MakeFailed(context, source, source.Errors);
 		if (context.ProjectDirectory.empty())
@@ -259,10 +263,10 @@ namespace Melaphyre {
 		const std::string wrapper = source.GenerateWrapper(context.AssetPath);
 		const uint64_t key = ComputeCacheKey(wrapper);
 		const std::filesystem::path cachePath = GetCachePath(context.ProjectDirectory, context.Handle);
-		std::error_code cacheError;
-		if (FileSystem::Exists(cachePath) && std::filesystem::file_size(cachePath, cacheError) <= MaxCacheBytes && !cacheError)
+		// Through the VFS: an exported game has its compiled shaders in its archive (Library/ShaderCache).
+		if (const std::optional<uint64_t> cacheSize = VirtualFileSystem::GetFileSize(cachePath); cacheSize && *cacheSize <= MaxCacheBytes)
 		{
-			if (Result<ScopedBuffer> cached = FileSystem::ReadBinary(cachePath); cached.IsOk())
+			if (Result<ScopedBuffer> cached = VirtualFileSystem::ReadBinary(cachePath); cached.IsOk())
 			{
 				if (Result<SurfaceShader::ProgramArray> programs = DecodeCache(cached->GetSpan(), key); programs.IsOk())
 					return CreateRef<SurfaceShader>(context.AssetPath, source.Properties, std::vector<SurfaceShaderDiagnostic>(), std::move(*programs));

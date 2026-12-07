@@ -5,8 +5,10 @@
 #include "Melaphyre/Asset/AssetMetadata.h"
 #include "Melaphyre/Asset/ImportSettings.h"
 #include "Melaphyre/Core/Base.h"
+#include "Melaphyre/Core/Buffer.h"
 #include "Melaphyre/Core/Result.h"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -56,9 +58,18 @@ namespace Melaphyre {
 		std::vector<std::pair<std::string, std::shared_ptr<void>>> m_Entries;
 	};
 
+	// A file an import read, with what the import cache needs to tell whether it changed since.
+	struct ImportFileRecord
+	{
+		std::filesystem::path Path; // absolute, lexically normal
+		uint64_t Size = 0;
+		uint64_t Hash = 0;    // XXH3-64 of the bytes read
+		bool Missing = false; // looked for and not found (Size and Hash are 0)
+	};
+
 	// Everything an importer gets and returns. Importers are pure functions of this context: they
-	// read files only through it (so dependencies are recorded) and never touch global state, so they
-	// run in headless tests and could later run on worker threads.
+	// read files only through it (ReadFile, so dependencies and their hashes are recorded) and never
+	// touch global state, so they run in headless tests and on the import workers.
 	struct ImportContext
 	{
 		std::filesystem::path SourcePath;       // absolute path of the source file
@@ -73,11 +84,28 @@ namespace Melaphyre {
 		std::function<bool(AssetHandle)> IsHandleUsed; // collision check for new handles
 		const IAssetReferenceResolver* Resolver = nullptr; // text references inside the file
 		ImportCache* Cache = nullptr;
+		// Set by background imports: a newer request or a closing project wants the result no more.
+		const std::atomic<bool>* Cancelled = nullptr;
 		// False in exported games: importers that need a tool (surface shaders need dxc) use only the
 		// output they cached in the project's Library/ (Docs/Design/Materials.md §4.2).
 		bool AllowCompilation = true;
 		std::vector<std::filesystem::path> Dependencies; // out: other files read (absolute)
+		std::vector<ImportFileRecord> FilesRead;         // out: every file read or looked for, the source included
 		std::vector<ImportMessage> Messages;             // out
+		bool InconsistentReads = false;                  // out: a file read twice gave different bytes
+
+		// Reads a file (refused outside the project) and records it in FilesRead, and in Dependencies
+		// unless it is the source. A file that does not exist is recorded as missing.
+		Result<ScopedBuffer> ReadFile(const std::filesystem::path& path);
+		// Records a file an importer looked for and did not find (a texture searched in several places):
+		// the result is stale, and the asset re-imports, once the file appears.
+		void RecordMissing(const std::filesystem::path& path);
+		// Records a file read elsewhere (a parsed document shared between imports).
+		void RecordFile(const ImportFileRecord& record);
+		// Reads a file and appends its record to `records` (for readers that keep their own list).
+		static Result<ScopedBuffer> ReadRecorded(const std::filesystem::path& path, std::vector<ImportFileRecord>& records);
+		// Importers check this between expensive steps and return an error when it is set.
+		bool IsCancelled() const { return Cancelled && Cancelled->load(std::memory_order_relaxed); }
 
 		template<typename... Args>
 		void Info(fmt::format_string<Args...> format, Args&&... args)
@@ -121,6 +149,13 @@ namespace Melaphyre {
 		// rather than found under Assets/ (plugin assemblies).
 		virtual std::vector<std::string> GetExtensions() const = 0;
 		virtual const ImportSettingsSchema& GetSettingsSchema() const;
+
+		// Results may be kept in the project's import cache (Docs/Design/AssetPipeline.md §2): the importer
+		// reads every file through ImportContext::ReadFile and produces types with a codec (AssetCodecs).
+		virtual bool UsesImportCache() const { return false; }
+		// Import() may run on an import worker: it uses no resolver, allocates no handles and touches
+		// nothing outside its context (§3.1).
+		virtual bool SupportsBackgroundImport() const { return false; }
 
 		// Importers whose files contain sub-assets rebuild context.SubAssets from the file's
 		// structure (without decoding heavy data), keeping the handles of entries that still exist.

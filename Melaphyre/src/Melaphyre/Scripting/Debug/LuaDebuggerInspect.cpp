@@ -5,11 +5,14 @@
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/Lua/LuaCoroutineScheduler.h"
 #include "Melaphyre/Scripting/Lua/LuaErrorHandler.h"
+#include "Melaphyre/Scripting/Lua/LuaInternals.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
 #include "Melaphyre/Scripting/ScriptSystem.h"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
+#include <iterator>
 
 // The inspection half of the Lua debugger (Docs/Design/LuaDebugger.md §6): threads, stack frames,
 // scopes, variables and evaluation while the game is stopped. Everything that may run script code
@@ -340,7 +343,7 @@ namespace Melaphyre {
 
 		int FrameIndex(lua_State* E)
 		{
-			lua_Debug frame;
+			lua_Debug frame{};
 			FrameAccess& access = AccessOf(E, frame);
 			lua_State* T = access.Thread;
 			if (lua_type(E, 2) == LUA_TSTRING)
@@ -370,7 +373,7 @@ namespace Melaphyre {
 
 		int FrameNewIndex(lua_State* E)
 		{
-			lua_Debug frame;
+			lua_Debug frame{};
 			FrameAccess& access = AccessOf(E, frame);
 			lua_State* T = access.Thread;
 			if (lua_type(E, 2) == LUA_TSTRING)
@@ -568,7 +571,7 @@ namespace Melaphyre {
 			if (m_Stop->Threads[i].Id != threadId || index == 0)
 				continue;
 			const int level = FirstLevel(i) + static_cast<int>(index) - 1;
-			lua_Debug frame;
+			lua_Debug frame{};
 			if (!lua_getstack(m_Stop->Threads[i].Thread, level, &frame))
 				break;
 			return std::pair<size_t, int>(i, level);
@@ -614,7 +617,7 @@ namespace Melaphyre {
 		const int first = FirstLevel(threadIndex);
 
 		LuaStackTrace trace;
-		lua_Debug frame;
+		lua_Debug frame{};
 		for (int level = first; lua_getstack(T, level, &frame) && trace.TotalFrames < MaxFramesPerThread; level++)
 			trace.TotalFrames++;
 		const uint32_t end = levels == 0 ? trace.TotalFrames : std::min(trace.TotalFrames, startFrame + levels);
@@ -670,7 +673,7 @@ namespace Melaphyre {
 			return Error(resolved.GetError());
 		const auto [threadIndex, level] = *resolved;
 		lua_State* T = m_Stop->Threads[threadIndex].Thread;
-		lua_Debug frame;
+		lua_Debug frame{};
 		lua_getstack(T, level, &frame);
 		if (!lua_getinfo(T, "Su", &frame) || !lua_checkstack(T, 2))
 			return Error("frame {} cannot be read", frameId);
@@ -822,7 +825,7 @@ namespace Melaphyre {
 		return variable;
 	}
 
-	void LuaDebugger::ListTable(lua_State* E, int tableIndex, const std::string& parentName, LuaVariableFilter filter, std::vector<LuaVariable>& variables)
+	void LuaDebugger::ListTable(lua_State* E, int tableIndex, const std::string& parentName, LuaVariableFilter filter, size_t start, size_t limit, std::vector<LuaVariable>& variables)
 	{
 		tableIndex = lua_absindex(E, tableIndex);
 		// The keys go into a scratch table (keys may be any value); C++ sorts their order.
@@ -865,16 +868,20 @@ namespace Melaphyre {
 				return a.Text < b.Text;
 			return a.Number < b.Number;
 		});
-		for (const KeyOrder& key : order)
+		const size_t total = order.size() + 1; // the metatable's place is after the keys
+		const size_t begin = std::min(start, total);
+		const size_t end = begin + std::min(limit, total - begin);
+		for (size_t i = begin; i < std::min(end, order.size()); i++)
 		{
-			lua_rawgeti(E, keys, key.Position);
+			lua_rawgeti(E, keys, order[i].Position);
 			const std::string name = KeyName(E, -1);
 			lua_rawget(E, tableIndex);
 			variables.push_back(DescribeValue(E, -1, name, ChildEvaluateName(parentName, name)));
 			lua_pop(E, 1);
 		}
 		lua_settop(E, keys - 1);
-		if (filter != LuaVariableFilter::Indexed && lua_getmetatable(E, tableIndex))
+		const bool metatableInWindow = begin <= order.size() && order.size() < end;
+		if (metatableInWindow && filter != LuaVariableFilter::Indexed && lua_getmetatable(E, tableIndex))
 		{
 			variables.push_back(DescribeValue(E, -1, "[metatable]", parentName.empty() ? std::string() : fmt::format("getmetatable({})", parentName)));
 			lua_pop(E, 1);
@@ -967,9 +974,12 @@ namespace Melaphyre {
 		const Reference target = m_Stop->References[reference - 1];
 		LuaContext& context = *m_Stop->Context;
 		std::vector<LuaVariable> variables;
+		const size_t first = start;
+		const size_t limit = count == 0 ? MaxListedChildren : count;
+		bool windowed = false; // tables are listed for the window only; other lists are short
 		Result<void> listed = RunIsolated(context, m_Stop->Thread, [&](lua_State* E) -> int {
 			lua_State* T = m_Stop->Threads[target.Thread].Thread;
-			lua_Debug frame;
+			lua_Debug frame{};
 			const bool frameScope = target.Kind != ReferenceKind::Value;
 			if (frameScope && (!lua_getstack(T, target.Level, &frame) || !lua_checkstack(T, 4)))
 				ScriptRaise(E, "the frame no longer exists");
@@ -1013,14 +1023,18 @@ namespace Melaphyre {
 				}
 				case ReferenceKind::Globals:
 					if (PushFrameGlobals(E, T, frame))
-						ListTable(E, -1, "", filter, variables);
+						ListTable(E, -1, "", filter, first, limit, variables);
+					windowed = true;
 					lua_pop(E, 1);
 					break;
 				case ReferenceKind::Value:
 					lua_rawgeti(E, LUA_REGISTRYINDEX, m_Stop->AnchorRef);
 					lua_rawgeti(E, -1, target.Slot);
 					if (lua_type(E, -1) == LUA_TTABLE)
-						ListTable(E, -1, target.EvaluateName, filter, variables);
+					{
+						ListTable(E, -1, target.EvaluateName, filter, first, limit, variables);
+						windowed = true;
+					}
 					else if (lua_type(E, -1) == LUA_TUSERDATA && filter != LuaVariableFilter::Indexed)
 						ListUserdata(E, -1, target.EvaluateName, variables);
 					lua_pop(E, 2);
@@ -1030,10 +1044,11 @@ namespace Melaphyre {
 		});
 		if (listed.IsError())
 			return Error(listed.GetError());
-		const size_t first = std::min<size_t>(start, variables.size());
-		const size_t limit = count == 0 ? MaxListedChildren : count;
-		const size_t last = std::min(variables.size(), first + limit);
-		return std::vector<LuaVariable>(std::make_move_iterator(variables.begin() + static_cast<std::ptrdiff_t>(first)), std::make_move_iterator(variables.begin() + static_cast<std::ptrdiff_t>(last)));
+		if (windowed)
+			return variables;
+		const size_t begin = std::min(first, variables.size());
+		const size_t last = begin + std::min(limit, variables.size() - begin);
+		return std::vector<LuaVariable>(std::make_move_iterator(variables.begin() + static_cast<std::ptrdiff_t>(begin)), std::make_move_iterator(variables.begin() + static_cast<std::ptrdiff_t>(last)));
 	}
 
 	// --- Evaluation --------------------------------------------------------------------------------
@@ -1056,17 +1071,24 @@ namespace Melaphyre {
 			LuaDebugger& Debugger;
 			LuaContext& Context;
 			LuaExecutionGate Gate;
+			bool MainHooksOff;
 
 			Isolation(LuaDebugger& debugger, LuaContext& context)
-				: Debugger(debugger), Context(context), Gate(context.GetGate())
+				: Debugger(debugger), Context(context), Gate(context.GetGate()), MainHooksOff(!LuaInternals::AreHooksAllowed(context.GetState()))
 			{
 				Debugger.m_SuppressDepth++;
 				// What the evaluation calls runs (Scene.Instantiate's OnCreate, SendMessage, ...).
 				Context.SetGate(LuaExecutionGate::Open);
+				// Engine calls run on the main thread. Stopped in a hook on it, Lua has turned its hooks
+				// off: on again for the evaluation, or what it calls would run without the budget.
+				if (MainHooksOff)
+					LuaInternals::SetHooksAllowed(Context.GetState(), true);
 			}
 
 			~Isolation()
 			{
+				if (MainHooksOff)
+					LuaInternals::SetHooksAllowed(Context.GetState(), false);
 				Context.SetGate(Gate);
 				Debugger.m_SuppressDepth--;
 			}
@@ -1104,7 +1126,7 @@ namespace Melaphyre {
 
 	int LuaDebugger::EvaluateOnThread(lua_State* E, lua_State* thread, int level, std::string_view code)
 	{
-		lua_Debug frame;
+		lua_Debug frame{};
 		if (!lua_getstack(thread, level, &frame) || !lua_checkstack(thread, 4))
 			ScriptRaise(E, "the frame no longer exists");
 		const std::string expression = "return " + std::string(code);
@@ -1123,6 +1145,13 @@ namespace Melaphyre {
 		// _ENV: reads and writes go to the frame's locals, then its upvalues, then its globals.
 		auto* access = static_cast<FrameAccess*>(lua_newuserdatauv(E, sizeof(FrameAccess), 0));
 		*access = FrameAccess{ thread, level, true };
+		// The _ENV proxy may outlive the evaluation (stored in a table or a closure): it must stop reaching
+		// the frame however the evaluation ends, errors (C++ exceptions) included.
+		struct AccessEnd
+		{
+			FrameAccess* Access;
+			~AccessEnd() { Access->Valid = false; }
+		} accessEnd{ access };
 		const int accessIndex = lua_gettop(E);
 		lua_createtable(E, 0, 0);
 		lua_createtable(E, 0, 3);
@@ -1146,7 +1175,6 @@ namespace Melaphyre {
 			varargs++;
 		}
 		lua_call(E, varargs, LUA_MULTRET);
-		access->Valid = false;
 		// Results stay above `base`; the chunk and the access userdata are removed below them.
 		const int results = lua_gettop(E) - accessIndex;
 		lua_remove(E, accessIndex);
@@ -1233,7 +1261,7 @@ namespace Melaphyre {
 			}
 			lua_State* T = m_Stop->Thread;
 			level = m_Stop->BaseLevel;
-			lua_Debug frame;
+			lua_Debug frame{};
 			for (int candidate = m_Stop->BaseLevel; lua_getstack(T, candidate, &frame); candidate++)
 			{
 				if (lua_getinfo(T, "S", &frame) && !IsNative(frame))
@@ -1289,7 +1317,7 @@ namespace Melaphyre {
 					threadIndex = i;
 			}
 			level = m_Stop->BaseLevel;
-			lua_Debug frame;
+			lua_Debug frame{};
 			for (int candidate = m_Stop->BaseLevel; lua_getstack(m_Stop->Thread, candidate, &frame); candidate++)
 			{
 				if (lua_getinfo(m_Stop->Thread, "S", &frame) && !IsNative(frame))
@@ -1308,7 +1336,7 @@ namespace Melaphyre {
 			else if (results > 1)
 				lua_pop(E, results - 1);
 			const int newValue = lua_gettop(E);
-			lua_Debug frame;
+			lua_Debug frame{};
 			if (target.Kind != ReferenceKind::Value && (!lua_getstack(T, target.Level, &frame) || !lua_checkstack(T, 4)))
 				ScriptRaise(E, "the frame no longer exists");
 			const std::string key(name);
@@ -1326,9 +1354,12 @@ namespace Melaphyre {
 				}
 				case ReferenceKind::Varargs:
 				{
+					// "[n]": the name the variables list gives varargs.
 					int index = 0;
-					const auto [end, error] = std::from_chars(key.data() + std::min<size_t>(key.size(), 1), key.data() + key.size() - (key.ends_with(']') ? 1 : 0), index);
-					if (error != std::errc() || index < 1)
+					const bool bracketed = key.size() >= 3 && key.front() == '[' && key.back() == ']';
+					const std::string_view digits = bracketed ? std::string_view(key).substr(1, key.size() - 2) : std::string_view();
+					const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+					if (!bracketed || error != std::errc() || end != digits.data() + digits.size() || index < 1)
 						ScriptRaise(E, "'{}' is not a vararg (use [1], [2], ...)", key);
 					lua_pushvalue(E, newValue);
 					lua_xmove(E, T, 1);

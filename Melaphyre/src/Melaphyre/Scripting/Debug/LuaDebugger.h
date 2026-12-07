@@ -253,6 +253,8 @@ namespace Melaphyre {
 		void RequestAbort();
 		bool IsAborting() const { return m_Aborting; }
 		void EndAbort();
+		// The game a pause or step was asked for ended (play stopped): neither carries over to the next.
+		void DropPauseAndStep();
 
 		// --- Inspection (while stopped) -------------------------------------------------------------
 		std::vector<LuaThreadInfo> GetThreads() const;
@@ -386,6 +388,7 @@ namespace Melaphyre {
 		Result<std::vector<int>> GetCodeLines(std::string_view path);
 		void Bind(BreakpointState& breakpoint, const Result<std::vector<int>>& lines) const;
 		void RebindFile(std::string_view path);
+		void RebuildBreakpointChunks();
 
 		// Inspection helpers (implemented in LuaDebuggerInspect.cpp).
 		Result<void> RequireStop() const;
@@ -406,7 +409,9 @@ namespace Melaphyre {
 		std::string Interpolate(LuaContext& context, lua_State* L, std::string_view message);
 		// Formats the value at `index` of E; anchors expandable values and returns their reference.
 		LuaVariable DescribeValue(lua_State* E, int index, std::string name, std::string evaluateName);
-		void ListTable(lua_State* E, int tableIndex, const std::string& parentName, LuaVariableFilter filter, std::vector<LuaVariable>& variables);
+		// The children [start, start + limit) in display order (sorted keys, then the metatable): only those
+		// are described (each may get a reference and run __tostring), so paging a big table stays cheap.
+		void ListTable(lua_State* E, int tableIndex, const std::string& parentName, LuaVariableFilter filter, size_t start, size_t limit, std::vector<LuaVariable>& variables);
 		void ListUserdata(lua_State* E, int index, const std::string& parentName, std::vector<LuaVariable>& variables);
 	private:
 		ILuaDebugHost* m_Host = nullptr;
@@ -416,6 +421,15 @@ namespace Melaphyre {
 		int m_AppliedMask = 0;
 
 		std::map<std::string, std::vector<BreakpointState>, std::less<>> m_Breakpoints;
+		// The chunks that have breakpoints ("@" + path, map nodes are stable): the line hook compares the
+		// running function's chunk name with these before anything else.
+		struct WatchedChunk
+		{
+			std::string Chunk;
+			std::string Path;
+			std::vector<BreakpointState>* Breakpoints = nullptr;
+		};
+		std::vector<WatchedChunk> m_BreakpointChunks;
 		uint32_t m_NextBreakpointId = 1;
 		LuaExceptionFilters m_Exceptions;
 		std::map<std::string, LoadedSource, std::less<>> m_LoadedSources;

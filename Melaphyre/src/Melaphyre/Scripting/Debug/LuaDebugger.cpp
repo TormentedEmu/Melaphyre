@@ -176,6 +176,7 @@ namespace Melaphyre {
 			return;
 		// Nobody is left to continue a stopped game, or to want anything.
 		m_Breakpoints.clear();
+		m_BreakpointChunks.clear();
 		m_Exceptions = LuaExceptionFilters();
 		m_PauseRequested = false;
 		ClearStep();
@@ -318,34 +319,37 @@ namespace Melaphyre {
 
 		std::vector<uint32_t> hits;
 		std::string exceptionText;
-		if (!m_Breakpoints.empty() && lua_getinfo(L, "S", debug))
+		// On every line, the cheap tests first: is this function's chunk one with breakpoints (its name read
+		// from the prototype, no lua_getinfo), and does one bind to this line?
+		const std::string_view chunk = m_BreakpointChunks.empty() ? std::string_view() : LuaInternals::GetSource(debug);
+		const auto watched = chunk.empty() ? m_BreakpointChunks.end() : std::find_if(m_BreakpointChunks.begin(), m_BreakpointChunks.end(), [chunk](const WatchedChunk& candidate) { return candidate.Chunk == chunk; });
+		std::vector<uint32_t> candidates;
+		if (watched != m_BreakpointChunks.end())
 		{
-			const auto file = m_Breakpoints.find(SourcePathOf(debug->source));
-			if (file != m_Breakpoints.end())
+			for (const BreakpointState& breakpoint : *watched->Breakpoints)
 			{
-				// Copies of the ids: conditions run script code, which may not change breakpoints, but the
-				// vector is only read by id afterwards to stay safe.
-				std::vector<uint32_t> candidates;
-				for (const BreakpointState& breakpoint : file->second)
+				if (breakpoint.Info.Verified && breakpoint.Info.Line == debug->currentline)
+					candidates.push_back(breakpoint.Info.Id);
+			}
+		}
+		if (!candidates.empty())
+		{
+			const std::string path = watched->Path;
+			// Conditions run script code, which cannot change breakpoints; each is still looked up again.
+			for (uint32_t id : candidates)
+			{
+				const auto current = m_Breakpoints.find(path);
+				if (current == m_Breakpoints.end())
+					break;
+				const auto it = std::find_if(current->second.begin(), current->second.end(), [id](const BreakpointState& breakpoint) { return breakpoint.Info.Id == id; });
+				if (it == current->second.end())
+					continue;
+				std::string conditionError;
+				if (CheckBreakpoint(context, L, *it, conditionError))
 				{
-					if (breakpoint.Info.Verified && breakpoint.Info.Line == debug->currentline)
-						candidates.push_back(breakpoint.Info.Id);
-				}
-				for (uint32_t id : candidates)
-				{
-					const auto current = m_Breakpoints.find(SourcePathOf(debug->source));
-					if (current == m_Breakpoints.end())
-						break;
-					const auto it = std::find_if(current->second.begin(), current->second.end(), [id](const BreakpointState& breakpoint) { return breakpoint.Info.Id == id; });
-					if (it == current->second.end())
-						continue;
-					std::string conditionError;
-					if (CheckBreakpoint(context, L, *it, conditionError))
-					{
-						hits.push_back(id);
-						if (!conditionError.empty())
-							exceptionText = std::move(conditionError);
-					}
+					hits.push_back(id);
+					if (!conditionError.empty())
+						exceptionText = std::move(conditionError);
 				}
 			}
 		}
@@ -599,6 +603,15 @@ namespace Melaphyre {
 		UpdateMasks();
 	}
 
+	void LuaDebugger::DropPauseAndStep()
+	{
+		if (m_RunState == LuaDebugRunState::Stopped)
+			return;
+		m_PauseRequested = false;
+		ClearStep();
+		UpdateMasks();
+	}
+
 	// --- Stops -------------------------------------------------------------------------------------
 
 	void LuaDebugger::OnUncaughtError(LuaContext& context, lua_State* L, std::string_view message)
@@ -640,6 +653,8 @@ namespace Melaphyre {
 		ClearStep();
 
 		std::optional<std::string> blocker = m_Host ? m_Host->GetStopBlocker() : std::optional<std::string>("no debugger host is running");
+		if (!blocker && !lua_checkstack(context.GetState(), 3))
+			blocker = "the Lua stack is exhausted";
 		if (blocker)
 		{
 			lua_Debug frame;
@@ -682,6 +697,18 @@ namespace Melaphyre {
 		}
 		stop.AnchorRef = luaL_ref(M, LUA_REGISTRYINDEX);
 		CollectThreads(stop);
+		// The listed coroutines too: an evaluation may stop them (StopAllCoroutines), and their stacks are
+		// read until the game continues.
+		lua_rawgeti(M, LUA_REGISTRYINDEX, stop.AnchorRef);
+		for (const ThreadEntry& thread : stop.Threads)
+		{
+			if (thread.Thread == M || thread.Thread == L || !lua_checkstack(thread.Thread, 1))
+				continue;
+			lua_pushthread(thread.Thread);
+			lua_xmove(thread.Thread, M, 1);
+			lua_rawseti(M, -2, ++stop.AnchorCount);
+		}
+		lua_pop(M, 1);
 		stop.Info.ThreadId = ThreadIdOf(context, L);
 
 		// Where: the innermost Lua frame, and the behaviour it belongs to.
@@ -818,6 +845,7 @@ namespace Melaphyre {
 			m_Breakpoints.erase(*normalized);
 		else
 			m_Breakpoints[*normalized] = std::move(states);
+		RebuildBreakpointChunks();
 		UpdateMasks();
 		return result;
 	}
@@ -836,7 +864,15 @@ namespace Melaphyre {
 	void LuaDebugger::ClearBreakpoints()
 	{
 		m_Breakpoints.clear();
+		RebuildBreakpointChunks();
 		UpdateMasks();
+	}
+
+	void LuaDebugger::RebuildBreakpointChunks()
+	{
+		m_BreakpointChunks.clear();
+		for (auto& [path, states] : m_Breakpoints)
+			m_BreakpointChunks.push_back(WatchedChunk{ "@" + path, path, &states });
 	}
 
 	Result<std::vector<int>> LuaDebugger::GetCodeLines(std::string_view path)

@@ -63,6 +63,27 @@ namespace Melaphyre {
 		}
 	}
 
+	std::string_view LuaInternals::GetSource(const lua_Debug* debug)
+	{
+		const CallInfo* call = debug ? debug->i_ci : nullptr;
+		if (!call || !isLua(call))
+			return {};
+		const TString* source = ci_func(call)->p->source;
+		if (!source)
+			return {};
+		return std::string_view(getstr(source), tsslen(source));
+	}
+
+	bool LuaInternals::AreHooksAllowed(const lua_State* L)
+	{
+		return L->allowhook != 0;
+	}
+
+	void LuaInternals::SetHooksAllowed(lua_State* L, bool allowed)
+	{
+		L->allowhook = static_cast<lu_byte>(allowed ? 1 : 0);
+	}
+
 	Result<std::vector<int>> LuaInternals::CollectCodeLines(std::string_view source, std::string_view chunkName)
 	{
 		std::unique_ptr<lua_State, ScratchStateCloser> state(luaL_newstate());

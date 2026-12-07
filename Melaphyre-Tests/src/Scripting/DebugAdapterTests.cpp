@@ -88,6 +88,29 @@ return Counter
 		int Requests = 0;
 	};
 
+	// Ends the debuggee the way the game player's stop loop can: by pumping the server again from inside
+	// the adapter's handling of the request.
+	class NestedPumpHost final : public IDebugAdapterHost
+	{
+	public:
+		explicit NestedPumpHost(DebugAdapterServer& server)
+			: m_Server(server)
+		{
+		}
+
+		void TerminateDebuggee() override
+		{
+			Requests++;
+			m_Server.Pump();
+			ClientDuringNestedPump = m_Server.HasClient();
+		}
+
+		int Requests = 0;
+		bool ClientDuringNestedPump = false;
+	private:
+		DebugAdapterServer& m_Server;
+	};
+
 }
 
 TEST_CASE("DebugAdapter: framing splits, joins and rejects messages")
@@ -266,6 +289,8 @@ TEST_CASE("DebugAdapter: a session over loopback TCP")
 {
 	ScriptingFixture fixture;
 	DebugAdapterServer server;
+	NestedPumpHost host(server);
+	server.SetHost(&host);
 	DebugAdapterServerSpecification specification;
 	REQUIRE(server.Start(specification).IsOk());
 	REQUIRE(server.GetPort() != 0);
@@ -314,10 +339,14 @@ TEST_CASE("DebugAdapter: a session over loopback TCP")
 		CHECK(closed);
 	}
 
-	REQUIRE(client.Send(DebugAdapterFraming::Frame(R"({"seq":2,"type":"request","command":"disconnect","arguments":{}})"), std::chrono::milliseconds(2000)).IsOk());
+	// Ending the debuggee pumps the server again inside the request: the connection closes only once the
+	// outer pump is done with the adapter.
+	REQUIRE(client.Send(DebugAdapterFraming::Frame(R"({"seq":2,"type":"request","command":"disconnect","arguments":{"terminateDebuggee":true}})"), std::chrono::milliseconds(2000)).IsOk());
 	exchange(3);
 	REQUIRE(received.size() >= 3);
 	CHECK(received[2]["command"] == "disconnect");
+	CHECK(host.Requests == 1);
+	CHECK(host.ClientDuringNestedPump);
 	for (int round = 0; round < 500 && server.HasClient(); round++)
 	{
 		server.WaitForWork(std::chrono::milliseconds(10));

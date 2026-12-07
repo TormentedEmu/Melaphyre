@@ -58,6 +58,10 @@ namespace Melaphyre {
 		bool IsConfigured() const { return m_Configured; }
 		// The client disconnected: the transport closes the connection.
 		bool IsDisconnected() const { return m_Disconnected; }
+		// The transport gives up on the client (a malformed message): handled like a disconnect.
+		void Disconnect() { m_Disconnected = true; }
+		// The editor opened another project (or its first): paths map to its files from now on.
+		void SetProjectDirectory(std::filesystem::path directory) { m_Options.ProjectDirectory = std::move(directory); }
 		// The debuggee ends (the game player quits): "terminated", then "exited" with the code.
 		void SendTerminated(std::optional<int> exitCode);
 

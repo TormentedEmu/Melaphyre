@@ -8,6 +8,9 @@ namespace Melaphyre {
 		constexpr std::chrono::milliseconds AcceptPoll{ 200 };
 		constexpr std::chrono::milliseconds ReceivePoll{ 200 };
 		constexpr std::chrono::milliseconds SendTimeout{ 5000 };
+		// A client that stops reading (or a flood of output events) closes the connection past this much
+		// unsent data; likewise for received data the main thread has not taken yet.
+		constexpr size_t MaxQueuedBytes = 64ull * 1024 * 1024;
 
 	}
 
@@ -50,6 +53,13 @@ namespace Melaphyre {
 		}
 	}
 
+	void DebugAdapterServer::SetProjectDirectory(const std::filesystem::path& directory)
+	{
+		m_Specification.Adapter.ProjectDirectory = directory;
+		if (m_Adapter)
+			m_Adapter->SetProjectDirectory(directory);
+	}
+
 	void DebugAdapterServer::AcceptLoop()
 	{
 		while (m_Running)
@@ -85,6 +95,12 @@ namespace Melaphyre {
 			if (!*received || (*received)->empty())
 				continue;
 			std::scoped_lock lock(m_Mutex);
+			if (m_Received.size() + (*received)->size() > MaxQueuedBytes)
+			{
+				connection.Closed = true;
+				m_WorkSignal.notify_all();
+				return;
+			}
 			m_Received += **received;
 			m_WorkSignal.notify_all();
 		}
@@ -102,6 +118,7 @@ namespace Melaphyre {
 					return;
 				message = std::move(connection.Outbound.front());
 				connection.Outbound.pop_front();
+				connection.OutboundBytes -= message.size();
 			}
 			if (connection.Stream.Send(message, SendTimeout).IsError())
 			{
@@ -122,10 +139,22 @@ namespace Melaphyre {
 		m_Framing = DebugAdapterFraming();
 		connection->Reader = std::thread([this, connection] { ReadLoop(*connection); });
 		connection->Writer = std::thread([this, connection] { WriteLoop(*connection); });
-		auto send = [connection](const std::string& json) {
-			std::scoped_lock lock(connection->OutboundMutex);
-			connection->Outbound.push_back(DebugAdapterFraming::Frame(json));
-			connection->OutboundSignal.notify_all();
+		auto send = [this, connection](const std::string& json) {
+			std::string framed = DebugAdapterFraming::Frame(json);
+			{
+				std::scoped_lock lock(connection->OutboundMutex);
+				if (connection->OutboundBytes + framed.size() <= MaxQueuedBytes)
+				{
+					connection->OutboundBytes += framed.size();
+					connection->Outbound.push_back(std::move(framed));
+					connection->OutboundSignal.notify_all();
+					return;
+				}
+				connection->Closed = true;
+				connection->OutboundSignal.notify_all();
+			}
+			std::scoped_lock lock(m_Mutex);
+			m_WorkSignal.notify_all();
 		};
 		m_Adapter = std::make_unique<DebugAdapter>(m_Specification.Adapter, send, m_Host);
 		MP_CORE_INFO("Lua debugger client connected");
@@ -161,13 +190,32 @@ namespace Melaphyre {
 
 	void DebugAdapterServer::Pump()
 	{
-		if (!m_Connection)
+		// Pump may nest (a message's handling stops the game, and the stop loop pumps again): connections
+		// open and close only in the outermost one, so the adapter of a message being handled lives on.
+		struct Depth
+		{
+			uint32_t& Value;
+			explicit Depth(uint32_t& value)
+				: Value(value)
+			{
+				Value++;
+			}
+			~Depth() { Value--; }
+			Depth(const Depth&) = delete;
+			Depth& operator=(const Depth&) = delete;
+		} depth(m_PumpDepth);
+		const bool outermost = m_PumpDepth == 1;
+
+		if (!m_Connection && outermost)
 		{
 			std::optional<TcpStream> pending;
 			{
 				std::scoped_lock lock(m_Mutex);
 				pending = std::move(m_Pending);
 				m_Pending.reset();
+				// Taken under the lock, so the acceptor turns a second client away from now on.
+				if (pending)
+					m_HasClient = true;
 			}
 			if (pending)
 				OpenConnection(std::move(*pending));
@@ -188,8 +236,8 @@ namespace Melaphyre {
 			if (message.IsError())
 			{
 				MP_CORE_WARN("Lua debugger client sent a malformed message ({}); closing the connection", message.GetError());
-				CloseConnection();
-				return;
+				m_Adapter->Disconnect();
+				break;
 			}
 			if (!*message)
 				break;
@@ -197,7 +245,7 @@ namespace Melaphyre {
 			// listener may run the host's loop): the adapter is checked again each time.
 			m_Adapter->HandleMessage(**message);
 		}
-		if (!m_Adapter || m_Adapter->IsDisconnected() || m_Connection->Closed)
+		if (outermost && (!m_Adapter || m_Adapter->IsDisconnected() || m_Connection->Closed))
 			CloseConnection();
 	}
 

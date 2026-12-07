@@ -1,6 +1,7 @@
 #include "mppch.h"
 #include "DebugAdapterFraming.h"
 
+#include <cctype>
 #include <charconv>
 
 namespace Melaphyre {

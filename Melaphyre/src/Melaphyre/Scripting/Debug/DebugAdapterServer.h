@@ -44,6 +44,9 @@ namespace Melaphyre {
 		bool IsRunning() const { return m_Running; }
 		uint16_t GetPort() const { return m_Port; }
 		void SetHost(IDebugAdapterHost* host) { m_Host = host; }
+		// For the client connected now and later ones (DebugAdapterOptions::ProjectDirectory).
+		void SetProjectDirectory(const std::filesystem::path& directory);
+		const std::filesystem::path& GetProjectDirectory() const { return m_Specification.Adapter.ProjectDirectory; }
 
 		// Main thread: takes a new connection, handles what arrived, closes a finished connection.
 		void Pump();
@@ -67,6 +70,7 @@ namespace Melaphyre {
 			std::mutex OutboundMutex;
 			std::condition_variable OutboundSignal;
 			std::deque<std::string> Outbound;
+			size_t OutboundBytes = 0; // guarded by OutboundMutex
 		};
 
 		void AcceptLoop();
@@ -74,7 +78,6 @@ namespace Melaphyre {
 		void WriteLoop(Connection& connection);
 		void OpenConnection(TcpStream stream);
 		void CloseConnection();
-		void Flush();
 	private:
 		DebugAdapterServerSpecification m_Specification;
 		IDebugAdapterHost* m_Host = nullptr;
@@ -93,6 +96,7 @@ namespace Melaphyre {
 		std::unique_ptr<Connection> m_Connection;
 		std::unique_ptr<DebugAdapter> m_Adapter;
 		DebugAdapterFraming m_Framing;
+		uint32_t m_PumpDepth = 0;
 	};
 
 }

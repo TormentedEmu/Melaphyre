@@ -309,7 +309,12 @@ namespace Melaphyre {
 			return;
 		}
 		if (context.m_Debugger)
+		{
 			context.m_Debugger->OnHook(context, L, debug);
+			// Ended while stopped here: not even the rest of this line runs.
+			if (context.m_Gate == LuaExecutionGate::Aborting)
+				RaiseAbort(L);
+		}
 	}
 
 	void LuaContext::SetHookCount(lua_State* thread, int count)

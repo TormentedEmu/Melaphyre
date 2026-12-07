@@ -8,7 +8,10 @@
 #include "Melaphyre/Scripting/Lua/LuaContext.h"
 #include "Melaphyre/Scripting/Lua/LuaCoroutineScheduler.h"
 #include "Melaphyre/Scripting/Lua/LuaInternals.h"
+#include "Melaphyre/Scripting/ScriptUIBridge.h"
+#include "Melaphyre/UI/UIEventSystem.h"
 
+#include <chrono>
 #include <functional>
 
 using namespace Melaphyre;
@@ -444,7 +447,10 @@ TEST_CASE("LuaDebugger: threads and stacks of a stop inside a coroutine")
 function Spawner:OnStart()
 	self:StartCoroutine(function()
 		Coroutine.WaitForFrames(1)
-		local here = true
+		local here = self ~= nil
+	end)
+	self.waiter = self:StartCoroutine(function()
+		Coroutine.WaitForFrames(100)
 	end)
 end
 return Spawner
@@ -454,7 +460,7 @@ return Spawner
 	bool checked = false;
 	host.SetHandler([&](LuaDebugger& debugger, const LuaStopInfo& stop) {
 		const std::vector<LuaThreadInfo> threads = debugger.GetThreads();
-		REQUIRE(threads.size() == 2);
+		REQUIRE(threads.size() == 3);
 		CHECK(threads[0].Id == 1);
 		CHECK(threads[1].Id == stop.ThreadId);
 		CHECK(threads[1].Name.find("Coroutine 1 of Spawner on 'Spawner'") != std::string::npos);
@@ -468,6 +474,12 @@ return Spawner
 		REQUIRE(main.IsOk());
 		CHECK(main->Frames.empty());
 		CHECK(debugger.GetStackTrace(99).IsError());
+		// A listed coroutine stopped by an evaluation and collected stays readable until the game continues.
+		Result<LuaEvaluation> ended = debugger.Evaluate("self:StopCoroutine(self.waiter)");
+		CHECK_MESSAGE(ended.IsOk(), (ended.IsOk() ? std::string() : ended.GetError()));
+		lua_gc(fixture.GetSystem().GetLuaContext()->GetState(), LUA_GCCOLLECT);
+		Result<LuaStackTrace> stopped = debugger.GetStackTrace(threads[2].Id);
+		CHECK(stopped.IsOk());
 		checked = true;
 		static_cast<void>(debugger.Continue());
 	});
@@ -604,9 +616,12 @@ end
 Helper.Twice = Twice
 return Helper
 )lua");
+	fixture.AddScript("Spinner", "local Spinner = {}\nfunction Spinner:OnCreate()\n\twhile true do end\nend\nreturn Spinner\n");
 	fixture.CreateEntityWithScripts("Helper", { fixture.GetAssets().FindScript("Assets/Scripts/Helper.lua").value_or(0) });
 	SetLines("Assets/Scripts/Helper.lua", { 3, 7 });
 	bool checked = false;
+	std::vector<std::vector<std::string>> pages;
+	ScriptLogCapture log;
 	host.SetHandler([&](LuaDebugger& debugger, const LuaStopInfo&) {
 		// Twice has a breakpoint on line 3: the evaluation runs through it.
 		CHECK(Evaluate(debugger, "self.Twice(value)") == "42");
@@ -617,11 +632,36 @@ return Helper
 		Result<LuaEvaluation> wait = debugger.Evaluate("Coroutine.WaitForFrames(1)");
 		REQUIRE(wait.IsError());
 		CHECK(wait.GetError().find("inside a coroutine started with self:StartCoroutine") != std::string::npos);
+		// Script code the engine runs for the evaluation (AddScript runs OnCreate at once, on the stopped
+		// thread's state) has the budget too, although the stopped thread's hooks are off.
+		static_cast<void>(debugger.Evaluate("self.entity:AddScript('Assets/Scripts/Spinner.lua')"));
+		CHECK(log.Contains({ "Spinner:OnCreate", "exceeded its instruction budget" }));
+		// An evaluation's environment kept past an error no longer reaches the frame.
+		CHECK(debugger.Evaluate("self.kept = _ENV; error('stop here')").IsError());
+		Result<LuaEvaluation> kept = debugger.Evaluate("self.kept.value");
+		CHECK_MESSAGE(kept.IsError(), "the kept environment still reached the frame");
+		if (kept.IsError())
+			CHECK(kept.GetError().find("evaluation that has ended") != std::string::npos);
+		// A page of a table: the sorted keys, then the metatable; only the page is described.
+		Result<LuaEvaluation> big = debugger.Evaluate("setmetatable({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, {})");
+		const uint32_t table = big.IsOk() ? big->VariablesReference : 0;
+		auto names = [&](uint32_t start, uint32_t count) {
+			std::vector<std::string> listed;
+			if (Result<std::vector<LuaVariable>> page = debugger.GetVariables(table, LuaVariableFilter::All, start, count))
+			{
+				for (const LuaVariable& variable : *page)
+					listed.push_back(variable.Name);
+			}
+			return listed;
+		};
+		pages = { names(8, 5), names(0, 2), names(40, 5) };
 		checked = true;
 		static_cast<void>(debugger.Continue());
 	});
 	fixture.Step(1);
 	CHECK(checked);
+	const std::vector<std::vector<std::string>> expected = { { "[9]", "[10]", "[metatable]" }, { "[1]", "[2]" }, {} };
+	CHECK(pages == expected);
 	CHECK(host.GetStops().size() == 1);
 }
 
@@ -770,9 +810,11 @@ TEST_CASE("LuaDebugger: stopping play while stopped runs no more script code")
 	TestDebugHost host;
 	fixture.AddScript("Abort", R"lua(local Abort = {}
 function Abort:OnUpdate(dt)
-	Debug.Log("before " .. self.entity.name)
-	Debug.Log("after " .. self.entity.name)
-	pcall(function() Debug.Log("caught " .. self.entity.name) end)
+	local entity = self.entity
+	Debug.Log("before " .. entity.name)
+	entity.name = "renamed"
+	Debug.Log("after " .. entity.name)
+	pcall(function() Debug.Log("caught " .. entity.name) end)
 end
 function Abort:OnDestroy()
 	Debug.Log("destroyed " .. self.entity.name)
@@ -783,15 +825,18 @@ return Abort
 	fixture.CreateEntityWithScripts("First", { script });
 	fixture.CreateEntityWithScripts("Second", { script });
 	fixture.Start();
-	SetLines("Assets/Scripts/Abort.lua", { 4 });
+	// Line 5 is one instruction (a field set on a local, calling the entity's C __newindex): not even it runs.
+	SetLines("Assets/Scripts/Abort.lua", { 5 });
 	host.SetHandler([](LuaDebugger& debugger, const LuaStopInfo&) { debugger.RequestAbort(); });
 	const uint64_t faults = ScriptEngine::GetFaultCount();
 	ScriptLogCapture log;
 	fixture.Step(1);
 	REQUIRE(host.GetStops().size() == 1);
 	CHECK(log.Contains({ "before First" }));
-	CHECK_FALSE(log.Contains({ "after First" }));
-	CHECK_FALSE(log.Contains({ "caught First" }));
+	CHECK(static_cast<bool>(fixture.GetScene().FindEntityByName("First")));
+	CHECK_FALSE(static_cast<bool>(fixture.GetScene().FindEntityByName("renamed")));
+	CHECK_FALSE(log.Contains({ "after" }));
+	CHECK_FALSE(log.Contains({ "caught" }));
 	// The second behaviour's update is refused, not faulted.
 	CHECK_FALSE(log.Contains({ "before Second" }));
 	CHECK(LuaDebugger::Get().IsAborting());
@@ -803,7 +848,7 @@ return Abort
 	CHECK_FALSE(LuaDebugger::Get().IsAborting());
 }
 
-TEST_CASE("LuaDebugger: breakpoints in OnStart, OnDestroy, a contact callback and a message handler")
+TEST_CASE("LuaDebugger: breakpoints in OnStart, OnDestroy, a contact callback, a message handler and a UI event")
 {
 	ScriptingFixture fixture;
 	TestDebugHost host;
@@ -817,6 +862,9 @@ end
 function Events:Ping(value)
 	self.pinged = value
 end
+function Events:OnClick()
+	self.clicked = true
+end
 function Events:OnDestroy()
 	Events.destroyed = true
 end
@@ -824,7 +872,7 @@ return Events
 )lua");
 	Entity entity = fixture.CreateEntityWithScripts("Target", { fixture.GetAssets().FindScript("Assets/Scripts/Events.lua").value_or(0) });
 	Entity other = fixture.GetScene().CreateEntity("Other");
-	SetLines("Assets/Scripts/Events.lua", { 3, 6, 9, 12 });
+	SetLines("Assets/Scripts/Events.lua", { 3, 6, 9, 12, 15 });
 	std::vector<std::string> evaluated;
 	host.SetHandler([&](LuaDebugger& debugger, const LuaStopInfo& stop) {
 		if (stop.Line == 6)
@@ -840,8 +888,16 @@ return Events
 	fixture.GetSystem().DispatchCollision(collision);
 	// A Lua call made by native code in the middle of a script (SendMessage).
 	fixture.Run("Scene.FindEntityByName('Target'):SendMessage('Ping', 7)");
+	// A UI event, delivered by the UI system's dispatch.
+	ScriptUIBridge* ui = fixture.GetSystem().GetUIBridge();
+	REQUIRE(ui);
+	UIEvent click;
+	click.Type = UIEventType::Click;
+	click.Entity = entity.GetHandle();
+	click.EntityID = entity.GetUUID();
+	ui->OnUIEvent(click);
 	fixture.GetScene().OnRuntimeStop();
-	CHECK(host.GetStopLines() == std::vector<int>{ 3, 6, 9, 12 });
+	CHECK(host.GetStopLines() == std::vector<int>{ 3, 6, 9, 12, 15 });
 	CHECK(evaluated == std::vector<std::string>{ "\"Other\"", "7" });
 }
 
@@ -952,4 +1008,42 @@ TEST_CASE("LuaDebugger: code lines of a script")
 	REQUIRE(gaps.IsOk());
 	CHECK(*gaps == std::vector<int>{ 1, 4 });
 	CHECK(LuaInternals::CollectCodeLines("local = 1", "Bad.lua").IsError());
+}
+
+// Not part of the test run (it measures time and checks nothing): Melaphyre-Tests --no-skip
+// --test-case="LuaDebugger: cost*" prints milliseconds per frame (Docs/Design/LuaDebugger.md §11).
+TEST_CASE("LuaDebugger: cost of the debugger on a script-heavy scene" * doctest::skip())
+{
+	constexpr int Entities = 200;
+	constexpr int Frames = 300;
+	auto measure = [&](const char* label, const std::function<void(ScriptingFixture&)>& prepare) {
+		ScriptingFixture fixture;
+		const AssetHandle script = fixture.AddScript("Busy", R"lua(local Busy = {}
+function Busy:OnUpdate(dt)
+	local sum = 0
+	for i = 1, 50 do
+		sum = sum + math.sin(i * dt) * i
+	end
+	self.sum = sum
+end
+return Busy
+)lua");
+		fixture.AddScript("Other", "local Other = {}\nfunction Other:OnUpdate(dt)\n\tself.x = dt\nend\nreturn Other\n");
+		for (int i = 0; i < Entities; i++)
+			fixture.CreateEntityWithScripts(fmt::format("Busy {}", i), { script });
+		fixture.Step(10);
+		prepare(fixture);
+		const auto start = std::chrono::steady_clock::now();
+		fixture.Step(Frames);
+		const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		const std::string text = fmt::format("{}: {:.3f} ms per frame ({} behaviours, a 50-iteration loop each)", label, milliseconds / Frames, Entities);
+		MESSAGE(text);
+	};
+	measure("no debugger session", [](ScriptingFixture&) {});
+	{
+		TestDebugHost host;
+		measure("session, no breakpoints", [](ScriptingFixture&) {});
+		measure("breakpoint in another script", [](ScriptingFixture&) { SetLines("Assets/Scripts/Other.lua", { 3 }); });
+		measure("breakpoint in the same script, on a line no frame runs", [](ScriptingFixture&) { SetLines("Assets/Scripts/Busy.lua", { 9 }); });
+	}
 }

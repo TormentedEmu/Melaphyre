@@ -73,7 +73,8 @@ then `prefab.instantiate {"prefab": "Assets/Models/ship.glb"}`. Skies: `hdri.sea
 and `hdri.apply {"id": ...}`.
 
 Animated characters (glTF/GLB with skins and clips): the instantiated model's root has an `Animator`.
-Build its controller with `animation.createController` (states from `Model.glb#Animation:<clip>`),
+Build its controller with `animation.createController` (`"fromModel": "Assets/Models/Model.glb"` gives a
+state per clip; or states from `Model.glb#Animation:<clip>`),
 set `Animator` `{"Controller": ..., "RootMotion": "Manual"}`, add a `CharacterController`, check poses
 with `animation.preview` and drive it from a script (`animator:SetFloat`, `SetTrigger`, root motion in
 `OnLateUpdate`). Props attached to bones must lose the colliders their presets bring. Recipes: the

@@ -285,6 +285,24 @@ namespace Melaphyre {
 		return any;
 	}
 
+	void ComponentPresenceCache::Begin(const Key& key, double now)
+	{
+		if (m_Started && key == m_Key && now - m_Start < RefreshSeconds)
+			return;
+		m_Everywhere.clear();
+		m_Key = key;
+		m_Start = now;
+		m_Started = true;
+	}
+
+	bool ComponentPresenceCache::HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		const auto [it, added] = m_Everywhere.try_emplace(&info, false);
+		if (added)
+			it->second = InspectorModel::HasEverywhere(info, entities);
+		return it->second;
+	}
+
 	ComponentPresence InspectorModel::GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities)
 	{
 		ComponentPresence presence;

@@ -184,6 +184,11 @@ TEST_SUITE("Editor")
 		CHECK(Names(values["States"]) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
 		CHECK(values["DefaultState"] == "Bend");
 		CHECK(values["States"][2]["Clip"]["path"] == "Assets/Models/skinned.gltf#Animation2");
+		// One undo entry; redo writes the same controller again.
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
+		fixture.Call("editor.redo");
+		CHECK(Values(fixture) == values);
 		// Sections in values are added or replace the model's (replaced states start at their first).
 		values = fixture.Call("animation.createController", Json::parse(R"({"path":"Assets/Animation/Speedy","fromModel":"Assets/Models/skinned.gltf","values":{"Parameters":[{"Name":"Speed","Type":"Float"}]}})"))["values"];
 		CHECK(Names(values["States"]).size() == 3);

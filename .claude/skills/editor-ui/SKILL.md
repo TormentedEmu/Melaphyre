@@ -111,9 +111,10 @@ them reads as a reference; the Animator's Create Controller does this) or one me
   share a dock node with another panel may be hidden: `Focus()` them first.
 - Main menu items: `EditorUI::GetMenuItem("Component/Animation/Animator")` gives the rectangle, whether
   it was enabled and checked, and its tooltip (the Assets and Component menus only, items of open menus
-  drawn in the last frame; record more with `RecordMenuItem` when a test needs them); click "Component",
-  then the submenu, then the item (`EditorMenuUiTests.cpp`). An active text field takes the first Escape,
-  so closing a popup from its search field takes two presses.
+  drawn in the last frame; record more with `RecordMenuItem` when a test needs them). A Component item's
+  tooltip is worked out only once the mouse rested on it: move there and wait about 30 frames
+  (`HoveredTooltip`). Click "Component", then the submenu, then the item (`EditorMenuUiTests.cpp`). An
+  active text field takes the first Escape, so closing a popup from its search field takes two presses.
 - Commands the UI uses: through the registry (`EditorFixture`), with undo/redo.
 - GPU: `ViewportCommandTests.cpp` (`TEST_SUITE("GPU")`, `--test-suite=GPU`) renders through
   `EditorViewportService`.

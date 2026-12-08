@@ -187,7 +187,7 @@ Example — Jump from anywhere:
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
-| `fromModel` | AssetRef |  |  | A model (.glb, .gltf, .fbx): one state per animation clip, in the model's order, and Idle (any case), else a clip with "idle" as a word of its name, else the first as the default state. Sections in `values` replace these. A model whose clips cannot be loaded fails (ImportFailed) instead of making an empty controller. |
+| `fromModel` | AssetRef |  |  | A model (.glb, .gltf, .fbx): one state per animation clip (at most 1024), in the model's order, and Idle (any case), else a clip with "idle" as a word of its name, else the first as the default state. Sections in `values` replace these (a `States` section without `DefaultState` starts at its first state). A model whose clips cannot be loaded fails (ImportFailed) instead of making an empty controller. |
 | `values` | object |  |  | Controller sections (each optional, replaced whole): Parameters [{Name, Type: Float\|Int\|Bool\|Trigger, Default}], States [{Name, Clip: AssetRef, Speed, Loop, SpeedParameter}], DefaultState, Transitions [{From \| AnyState: true, To, Duration, HasExitTime, ExitTime, Offset, Conditions [{Parameter, Mode: If\|IfNot\|Greater\|Less\|Equals\|NotEqual, Threshold}]}]. |
 | `overwrite` | boolean |  | `false` |  |
 
@@ -212,7 +212,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `InvalidValue`, `AssetNotFound`, `TypeMismatch`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `ImportFailed` (and `InvalidParams`).
+Errors: `AlreadyExists`, `InvalidValue`, `AssetNotFound`, `TypeMismatch`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `ReadOnly`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 Example — A state per clip of a model:
 
@@ -728,7 +728,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile`, `AssetNotFound`, `TypeMismatch`, `ImportFailed` (and `InvalidParams`).
+Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile`, `AssetNotFound`, `TypeMismatch`, `ImportFailed`, `NotAllowed`, `ReadOnly` (and `InvalidParams`).
 
 Example — An unlit material:
 

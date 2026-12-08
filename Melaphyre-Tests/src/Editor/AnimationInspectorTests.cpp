@@ -3,9 +3,9 @@
 #include "Asset/AssetTestUtils.h"
 #include "Editor/EditorTestUtils.h"
 #include "Editor/EditorUiHarness.h"
-#include "Editor/NotificationCenter.h"
 
 #include "Commands/ControllerFromModel.h"
+#include "Editor/NotificationCenter.h"
 #include "Panels/InspectorPanel.h"
 #include "Panels/Models/AnimatorModel.h"
 #include "Panels/ProjectBrowserPanel.h"
@@ -24,9 +24,9 @@
 #include <deque>
 #include <filesystem>
 #include <optional>
-#include <system_error>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -326,7 +326,7 @@ TEST_SUITE("Editor")
 		CHECK(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(robot)) == model);
 
 		// The controller's states: one per clip, in the model's order.
-		const Result<AnimatorControllerData> made = ControllerFromModel::Make(AssetManager::GetActive(), model);
+		const Expected<AnimatorControllerData> made = ControllerFromModel::Make(AssetManager::GetActive(), model);
 		REQUIRE(made.IsOk());
 		CHECK(StateNames(*made) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
 		CHECK(made->DefaultState == "Bend");
@@ -366,7 +366,7 @@ TEST_SUITE("Editor")
 		fixture.WriteAsset("Assets/Models/Dancer.gltf", JsonUtils::Dump(gltf));
 		const AssetRecord* dancer = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Models/Dancer.gltf");
 		REQUIRE(dancer);
-		const Result<AnimatorControllerData> dances = ControllerFromModel::Make(AssetManager::GetActive(), dancer->Handle);
+		const Expected<AnimatorControllerData> dances = ControllerFromModel::Make(AssetManager::GetActive(), dancer->Handle);
 		REQUIRE(dances.IsOk());
 		CHECK(StateNames(*dances) == expected);
 		CHECK(dances->DefaultState == "Idle");
@@ -388,7 +388,7 @@ TEST_SUITE("Editor")
 		const AnimatorControllerTarget prop = target(plain, "Assets/Animation");
 		CHECK(prop.Path == "Assets/Props/hierarchy.controller");
 		CHECK(prop.ClipCount == 0);
-		const Result<AnimatorControllerData> none = ControllerFromModel::Make(AssetManager::GetActive(), prop.Model);
+		const Expected<AnimatorControllerData> none = ControllerFromModel::Make(AssetManager::GetActive(), prop.Model);
 		REQUIRE(none.IsOk());
 		CHECK(none->States.empty());
 
@@ -396,9 +396,27 @@ TEST_SUITE("Editor")
 		AddUnloadableModel(fixture, "Assets/Gone/Walker.gltf");
 		const AssetRecord* gone = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Gone/Walker.gltf");
 		REQUIRE(gone);
-		const Result<AnimatorControllerData> unloadable = ControllerFromModel::Make(AssetManager::GetActive(), gone->Handle);
+		const Expected<AnimatorControllerData> unloadable = ControllerFromModel::Make(AssetManager::GetActive(), gone->Handle);
 		REQUIRE(unloadable.IsError());
-		CHECK(unloadable.GetError().find("has 3 animation clips but could not be loaded") != std::string::npos);
+		CHECK(unloadable.GetError().Code == ErrorCode::ImportFailed);
+		CHECK(unloadable.GetError().Message.find("has 3 animation clips but could not be loaded") != std::string::npos);
+		CHECK(ControllerFromModel::Make(AssetManager::GetActive(), BuiltinAssets::Cube).GetError().Code == ErrorCode::TypeMismatch);
+
+		// A model whose file no longer has the clips its asset database entry lists (changed without a
+		// reimport) loads none of them: an error too, not an empty controller.
+		const Result<std::string> text2 = FileSystem::ReadText(Tests::GetSyntheticGltf("skinned.gltf"));
+		REQUIRE(text2.IsOk());
+		fixture.WriteAsset("Assets/Stale/Walker.gltf", *text2);
+		const Result<std::string> still = FileSystem::ReadText(Tests::GetSyntheticGltf("hierarchy.gltf"));
+		REQUIRE(still.IsOk());
+		REQUIRE(FileSystem::WriteText(fixture.GetProjectDirectory() / "Assets" / "Stale" / "Walker.gltf", *still).IsOk());
+		const AssetRecord* stale = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Stale/Walker.gltf");
+		REQUIRE(stale);
+		REQUIRE(ControllerFromModel::GetClipCount(AssetManager::GetActive(), stale->Handle) == 3);
+		const Expected<AnimatorControllerData> loadedNone = ControllerFromModel::Make(AssetManager::GetActive(), stale->Handle);
+		REQUIRE(loadedNone.IsError());
+		CHECK(loadedNone.GetError().Code == ErrorCode::ImportFailed);
+		CHECK(loadedNone.GetError().Message.find("lists 3 animation clips in the asset database but loaded none") != std::string::npos);
 	}
 
 	TEST_CASE("Editor: the Animator model prefers the skinned model to a nearer prop, takes idle only as a word and describes the controller it makes")
@@ -525,6 +543,10 @@ TEST_SUITE("Editor")
 		const std::string robot = fixture.CreateEntity(Json{ { "name", "Robot" }, { "components", Json{ { "Animator", Json::object() } } } });
 		EditorUiHarness harness(fixture);
 		harness.Frame(3);
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ robot }) } });
+		harness.Frame(30);
+		// Armed just before the click: the next queued command is the button's batch.
 		bool removed = false;
 		harness.SetExtraDraw([&]() {
 			if (!removed && harness.GetUI().GetQueue().GetPendingCount() > 0)
@@ -533,9 +555,6 @@ TEST_SUITE("Editor")
 				fixture.Call("component.remove", Json{ { "entities", Json::array({ robot }) }, { "component", "Animator" } });
 			}
 		});
-		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
-		fixture.Call("editor.select", Json{ { "entities", Json::array({ robot }) } });
-		harness.Frame(30);
 		harness.Click(Center(Row(harness, "Animator/CreateController")));
 		harness.Frame(2);
 		harness.SetExtraDraw({});
@@ -558,8 +577,13 @@ TEST_SUITE("Editor")
 		harness.MoveMouse(Center(Row(harness, "Animator/CreateController")));
 		harness.Frame(30);
 		CHECK(PanelOf(harness).GetShownCreateControllerTooltip().value_or(std::string("(none)")) == "Stop play mode to create a controller.");
+		// Disabled: a click queues nothing (the command would fail in play mode, with a notification).
+		const uint64_t executed = harness.GetUI().GetQueue().GetExecutedCount();
+		const size_t notices = fixture.GetEditor().GetNotifications().GetActive().size();
 		harness.Click(Center(Row(harness, "Animator/CreateController")));
 		harness.Frame(2);
+		CHECK(harness.GetUI().GetQueue().GetExecutedCount() == executed);
+		CHECK(fixture.GetEditor().GetNotifications().GetActive().size() == notices);
 		CHECK(ControllerOf(fixture, robot).empty());
 		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Robot.controller"));
 		fixture.Call("play.stop");

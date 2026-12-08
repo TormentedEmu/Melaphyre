@@ -222,7 +222,7 @@ namespace Melaphyre {
 			else
 			{
 				// It walks the entity's subtree and probes the file system: worked out once per hover, again at once
-				// when the scene (structure, undoable edits), the loaded assets or the browser's folder change, and
+				// when the scene (structure, undoable edits), the loaded assets or the Create menus' folder change, and
 				// every half second for what nothing reports (files added without a command, like the Project
 				// browser's refresh).
 				constexpr double RefreshSeconds = 0.5;

@@ -1458,6 +1458,7 @@ namespace Melaphyre {
 				}
 			}
 			const bool hasEntities = !targets.empty();
+			m_ComponentMenuPresence.Begin({ InspectorModel::GetTargetKey(selection.Entities), m_Editor.GetStateVersion(), m_Editor.GetUndo().GetVersion() }, m_Time);
 			if (ImGui::MenuItem("Add...", label("Component/Add").c_str(), false, hasEntities))
 				m_Shortcuts.Find("Component/Add")->Invoke();
 			ImGui::Separator();
@@ -1480,7 +1481,7 @@ namespace Melaphyre {
 				// A component every selected entity has is shown added (checked, disabled, the tooltip says why);
 				// otherwise it is added to the entities without one. A click never silently does nothing. Every
 				// frame asks only whether all have it (that stops at the first without it); the hovered item counts.
-				const bool everywhere = InspectorModel::HasEverywhere(*info, targets);
+				const bool everywhere = m_ComponentMenuPresence.HasEverywhere(*info, targets);
 				const std::string& text = info->DisplayName.empty() ? info->Name : info->DisplayName;
 				const bool chosen = ImGui::MenuItem(text.c_str(), nullptr, everywhere, !everywhere);
 				std::string tooltip;
@@ -1491,8 +1492,9 @@ namespace Melaphyre {
 						ImGui::SetTooltip("%s", tooltip.c_str());
 				}
 				RecordMenuItem(fmt::format("Component/{}/{}", *category, text), !everywhere, everywhere, std::move(tooltip));
-				// The entities without it now; ifMissing skips one that gets it before the queue runs (a remote
-				// command), so the others still get theirs.
+				// The entities without it now; ifMissing skips one that gets it before this command runs (an earlier
+				// command of the same flush, or one run while the game is stopped in the Lua debugger), so the others
+				// still get theirs.
 				if (chosen && !everywhere)
 					Enqueue("component.add", Json{ { "entities", IdArray(InspectorModel::GetEntitiesWithout(*info, targets)) }, { "component", info->Name }, { "ifMissing", true } });
 			}

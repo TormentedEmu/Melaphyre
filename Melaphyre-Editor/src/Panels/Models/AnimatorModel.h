@@ -34,7 +34,7 @@ namespace Melaphyre {
 		// comes from a model.
 		static AssetHandle FindSourceModel(const AssetManagerBase& assets, const Entity& entity);
 		// "<model or entity name>.controller" under a free name: next to the source model, else in
-		// `fallbackFolder` when it is an existing folder under Assets (the Project browser's), else in Assets.
+		// `fallbackFolder` when it is an existing folder under Assets (the Create menus' folder), else in Assets.
 		static AnimatorControllerTarget GetControllerTarget(const AssetManagerBase& assets, const std::filesystem::path& projectDirectory, const Entity& entity, std::string_view fallbackFolder);
 		// Create Controller's tooltip for a target: the file it makes and the model's clips it takes.
 		static std::string DescribeTarget(const AnimatorControllerTarget& target);

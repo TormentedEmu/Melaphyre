@@ -348,6 +348,31 @@ TEST_SUITE("Editor")
 		CHECK(InspectorModel::GetEntitiesWithout(*light, std::vector<Entity>{ crate }) == std::vector<UUID>{ crate.GetUUID() });
 	}
 
+	TEST_CASE("Editor UI: the add menus' presence cache keeps its answers until the targets, versions or time change")
+	{
+		const ComponentInfo* light = ComponentRegistry::Find("Light");
+		REQUIRE(light);
+		Scene scene("Cache");
+		Entity lamp = scene.CreateEntity("Lamp");
+		const std::vector<Entity> targets = { lamp };
+		ComponentPresenceCache cache;
+		const ComponentPresenceCache::Key key{ InspectorModel::GetTargetKey(std::vector<UUID>{ lamp.GetUUID() }), 1, 1 };
+		cache.Begin(key, 0.0);
+		CHECK_FALSE(cache.HasEverywhere(*light, targets));
+		// A change nothing reports (a script in play mode) shows only after the refresh time.
+		lamp.AddComponent<LightComponent>();
+		cache.Begin(key, 0.1);
+		CHECK_FALSE(cache.HasEverywhere(*light, targets));
+		cache.Begin(key, ComponentPresenceCache::RefreshSeconds + 0.01);
+		CHECK(cache.HasEverywhere(*light, targets));
+		// A new key (an undo, other targets) asks again at once.
+		lamp.RemoveComponent<LightComponent>();
+		cache.Begin(key, ComponentPresenceCache::RefreshSeconds + 0.02);
+		CHECK(cache.HasEverywhere(*light, targets));
+		cache.Begin({ key.Targets, 1, 2 }, ComponentPresenceCache::RefreshSeconds + 0.03);
+		CHECK_FALSE(cache.HasEverywhere(*light, targets));
+	}
+
 	TEST_CASE("Editor UI: the project browser model sorts naturally, parses queries and lists folders")
 	{
 		CHECK(ProjectBrowserModel::NaturalCompare("Item2", "Item10") < 0);

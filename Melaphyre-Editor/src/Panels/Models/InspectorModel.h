@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace Melaphyre {
@@ -62,6 +63,35 @@ namespace Melaphyre {
 		std::string OnlyName; // the name of the single target ("" for several)
 
 		bool IsEverywhere() const { return Targets > 0 && Present == Targets; }
+	};
+
+	// What the add menus (the Component menu, Add Component) remember of which components every target has,
+	// from one frame to the next: worked out again when the targets, the scene's structure or the undo history
+	// change, or RefreshSeconds after the last time (play-mode scripts add components without either). A large
+	// selection that shares components then costs one walk per refresh, not one per frame.
+	class ComponentPresenceCache
+	{
+	public:
+		static constexpr double RefreshSeconds = 0.5;
+
+		struct Key
+		{
+			uint64_t Targets = 0; // InspectorModel::GetTargetKey of the targets
+			uint64_t StateVersion = 0;
+			uint64_t UndoVersion = 0;
+
+			bool operator==(const Key&) const = default;
+		};
+
+		// Once per frame, before HasEverywhere: forgets what it found when `key` changed or the time is up.
+		void Begin(const Key& key, double now);
+		// InspectorModel::HasEverywhere, remembered until the next refresh.
+		bool HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities);
+	private:
+		std::unordered_map<const ComponentInfo*, bool> m_Everywhere;
+		Key m_Key;
+		double m_Start = 0.0;
+		bool m_Started = false;
 	};
 
 	// The Inspector's logic without ImGui (Docs/Design/Editor.md §13.2): fuzzy matching for Add Component,

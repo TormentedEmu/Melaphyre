@@ -271,6 +271,7 @@ namespace Melaphyre {
 			m_Locked = !m_Locked && selection.Kind == SelectionKind::Entities;
 			m_LockedEntities = m_Locked ? selection.Entities : std::vector<UUID>();
 		}
+		RecordItemRect(PathKey({ "Lock" }));
 		ImGui::SameLine();
 		if (Widgets::IconButton("menu", Icons::More, false, "Inspector options"))
 			ImGui::OpenPopup("InspectorMenu");
@@ -854,6 +855,13 @@ namespace Melaphyre {
 		return m_Animator.GetShownCreateTooltip();
 	}
 
+	std::optional<std::string> InspectorPanel::GetShownAddComponentTooltip() const
+	{
+		if (m_ShownAddComponentTooltipFrame != ImGui::GetFrameCount())
+			return std::nullopt;
+		return m_ShownAddComponentTooltip;
+	}
+
 	void InspectorPanel::DrawAddComponent(std::span<const Entity> entities)
 	{
 		const float width = std::min(ImGui::GetContentRegionAvail().x, 260.0f * ImGui::GetStyle().FontScaleDpi);
@@ -890,12 +898,18 @@ namespace Melaphyre {
 			bool Added; // every inspected entity has it
 		};
 		// In the Component menu's order (one heading per category); a search ranks them, ties in that order.
+		std::vector<UUID> targets;
+		targets.reserve(entities.size());
+		for (const Entity& entity : entities)
+			targets.push_back(entity.GetUUID());
+		EditorContext& editor = GetUI().GetEditor();
+		m_AddComponentPresence.Begin({ InspectorModel::GetTargetKey(targets), editor.GetStateVersion(), editor.GetUndo().GetVersion() }, GetUI().GetTime());
 		std::vector<Candidate> candidates;
 		for (const ComponentInfo* info : InspectorModel::GetComponentsToAdd())
 		{
 			const int score = InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, m_AddComponentSearch);
 			if (score >= 0)
-				candidates.push_back({ info, score, InspectorModel::HasEverywhere(*info, entities) });
+				candidates.push_back({ info, score, m_AddComponentPresence.HasEverywhere(*info, entities) });
 		}
 		if (!m_AddComponentSearch.empty())
 			std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Score > b.Score; });
@@ -921,7 +935,8 @@ namespace Melaphyre {
 			Json ids = Json::array();
 			for (UUID id : InspectorModel::GetEntitiesWithout(info, entities))
 				ids.push_back(std::to_string(static_cast<uint64_t>(id)));
-			// ifMissing: an entity that gets it before the queue runs (a remote command) must not stop the others.
+			// ifMissing: an entity that gets it before this command runs (an earlier command of the same flush, or
+			// one run while the game is stopped in the Lua debugger) must not stop the others.
 			GetUI().Enqueue("component.add", Json{ { "entities", std::move(ids) }, { "component", info.Name }, { "ifMissing", true } });
 			ImGui::CloseCurrentPopup();
 		};
@@ -964,10 +979,10 @@ namespace Melaphyre {
 			{
 				// Counted only for the hovered row; "inspected" while the Inspector is locked to other entities.
 				const std::string presence = InspectorModel::GetPresenceTooltip(InspectorModel::GetComponentPresence(info, entities), m_Locked ? "inspected" : "selected");
-				if (!presence.empty() && !info.Description.empty())
-					ImGui::SetTooltip("%s\n%s", presence.c_str(), info.Description.c_str());
-				else if (!presence.empty() || !info.Description.empty())
-					ImGui::SetTooltip("%s", presence.empty() ? info.Description.c_str() : presence.c_str());
+				m_ShownAddComponentTooltip = presence.empty() || info.Description.empty() ? presence + info.Description : fmt::format("{}\n{}", presence, info.Description);
+				m_ShownAddComponentTooltipFrame = ImGui::GetFrameCount();
+				if (!m_ShownAddComponentTooltip.empty())
+					ImGui::SetTooltip("%s", m_ShownAddComponentTooltip.c_str());
 			}
 		}
 		if (candidates.empty())

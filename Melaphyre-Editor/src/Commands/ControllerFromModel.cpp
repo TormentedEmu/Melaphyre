@@ -1,6 +1,7 @@
 #include "ControllerFromModel.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/AssetRegistry.h"
 #include "Melaphyre/Asset/Model.h"
 #include "Melaphyre/Core/StringUtils.h"
 
@@ -64,11 +65,11 @@ namespace Melaphyre {
 		return static_cast<size_t>(std::count_if(record->SubAssets.begin(), record->SubAssets.end(), [](const SubAssetEntry& entry) { return entry.Type == AssetType::AnimationClip; }));
 	}
 
-	Result<AnimatorControllerData> ControllerFromModel::Make(AssetManagerBase& assets, AssetHandle model)
+	Expected<AnimatorControllerData> ControllerFromModel::Make(AssetManagerBase& assets, AssetHandle model)
 	{
 		const AssetRecord* found = static_cast<uint64_t>(model) != 0 ? assets.GetRegistry().FindRecord(model) : nullptr;
 		if (!found || found->Type != AssetType::Model)
-			return Error("asset {} is not a model file", model);
+			return CommandError::Make(ErrorCode::TypeMismatch, fmt::format("asset {} is not a model file of the project", model));
 		// Copies: loading may register files on demand, which changes the registry.
 		const std::string path = found->Path;
 		const size_t clips = GetClipCount(assets, model);
@@ -77,8 +78,9 @@ namespace Melaphyre {
 			return data;
 		const Ref<Model> asset = assets.GetAsset<Model>(model);
 		const AssetRecord* record = asset ? assets.GetRegistry().FindRecord(model) : nullptr;
+		const std::string_view plural = clips == 1 ? "" : "s";
 		if (!record)
-			return Error("the model '{}' has {} animation clip{} but could not be loaded (see the log)", path, clips, clips == 1 ? "" : "s");
+			return CommandError::Make(ErrorCode::ImportFailed, fmt::format("the model '{}' has {} animation clip{} but could not be loaded (see the log)", path, clips, plural), "Reimport the model (asset.reimport) and read the log for why it fails to load.").WithData("path", path);
 		std::vector<std::string> names;
 		std::unordered_set<std::string> taken;
 		for (AssetHandle clip : asset->GetDescription().Animations)
@@ -100,6 +102,8 @@ namespace Melaphyre {
 			state.Clip = clip;
 			data.States.push_back(std::move(state));
 		}
+		if (data.States.empty())
+			return CommandError::Make(ErrorCode::ImportFailed, fmt::format("the model '{}' lists {} animation clip{} in the asset database but loaded none", path, clips, plural), "Reimport the model (asset.reimport) so its entry matches the file.").WithData("path", path);
 		data.DefaultState = ChooseDefaultState(names);
 		return data;
 	}

@@ -346,9 +346,12 @@ namespace Melaphyre::BuiltinCommands {
 
 		Schema FromModelParam()
 		{
-			return Schema::Ref("AssetRef").Description("A model (.glb, .gltf, .fbx): one state per animation clip, in the model's order, and Idle (any case), else a clip "
-													   "with \"idle\" as a word of its name, else the first as the default state. Sections in `values` replace these. "
-													   "A model whose clips cannot be loaded fails (ImportFailed) instead of making an empty controller.");
+			constexpr std::string_view Text =
+				"A model (.glb, .gltf, .fbx): one state per animation clip (at most 1024), in the model's order, and Idle (any case), "
+				"else a clip with \"idle\" as a word of its name, else the first as the default state. Sections in `values` replace "
+				"these (a `States` section without `DefaultState` starts at its first state). A model whose clips cannot be loaded "
+				"fails (ImportFailed) instead of making an empty controller.";
+			return Schema::Ref("AssetRef").Description(std::string(Text));
 		}
 
 		// The states of a controller made from a model's clips (fromModel).
@@ -357,10 +360,13 @@ namespace Melaphyre::BuiltinCommands {
 			Expected<AssetHandle> model = context.ResolveAsset(reference, AssetType::Model);
 			if (!model)
 				return model.GetError();
-			Result<AnimatorControllerData> made = ControllerFromModel::Make(AssetManager::GetActive(), *model);
-			if (made.IsError())
-				return CommandError::Make(ErrorCode::ImportFailed, fmt::format("fromModel: {}", made.GetError()), "Reimport the model (asset.reimport) and read the log for why it fails to load.")
-					.WithData("model", context.AssetInfo(*model));
+			Expected<AnimatorControllerData> made = ControllerFromModel::Make(AssetManager::GetActive(), *model);
+			if (!made)
+			{
+				CommandError error = made.GetError();
+				error.Message = fmt::format("fromModel: {}", error.Message);
+				return error.WithData("model", context.AssetInfo(*model));
+			}
 			return std::move(*made);
 		}
 
@@ -426,7 +432,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AlreadyExists, ErrorCode::InvalidValue, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::ImportFailed })
+			.Errors({ ErrorCode::AlreadyExists, ErrorCode::InvalidValue, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::ReadOnly, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Example("A state per clip of a model", Json{ { "path", "Assets/Models/Hero.controller" }, { "fromModel", "Assets/Models/Hero.glb" } })
 			.Example("Idle and walk", Json::parse(R"({"path":"Assets/Animation/Hero.controller","values":{"Parameters":[{"Name":"Speed","Type":"Float"}],"States":[{"Name":"Idle","Clip":"Assets/Models/Hero.glb#Animation:Idle"},{"Name":"Walk","Clip":"Assets/Models/Hero.glb#Animation:Walk"}],"Transitions":[{"From":"Idle","To":"Walk","Duration":0.2,"Conditions":[{"Parameter":"Speed","Mode":"Greater","Threshold":0.1}]},{"From":"Walk","To":"Idle","Duration":0.2,"Conditions":[{"Parameter":"Speed","Mode":"Less","Threshold":0.1}]}]}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {

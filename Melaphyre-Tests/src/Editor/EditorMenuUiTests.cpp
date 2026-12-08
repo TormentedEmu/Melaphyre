@@ -298,6 +298,7 @@ TEST_SUITE("Editor")
 		fixture.Call("editor.select", Json{ { "entities", Json::array({ box, crate }) } });
 		EditorUiHarness harness(fixture);
 		harness.Frame(3);
+		// Armed just before the click or key that queues the add: the next queued command is the menu's.
 		std::string raced;
 		harness.SetExtraDraw([&]() {
 			if (!raced.empty() && harness.GetUI().GetQueue().GetPendingCount() > 0)
@@ -308,9 +309,10 @@ TEST_SUITE("Editor")
 		});
 
 		// The main menu's Component menu.
-		raced = "Animator";
 		harness.Click(MenuItemCentre(harness, "Component"));
 		harness.Click(MenuItemCentre(harness, "Component/Animation"));
+		REQUIRE_FALSE(HasComponent(fixture, box, "Animator"));
+		raced = "Animator";
 		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
 		harness.Frame(2);
 		CHECK(raced.empty());
@@ -318,17 +320,51 @@ TEST_SUITE("Editor")
 		CHECK(HasComponent(fixture, crate, "Animator"));
 
 		// The Inspector's Add Component.
-		raced = "Rigidbody";
 		harness.Frame(30);
 		harness.Click(Center(InspectorRow(harness, "AddComponent")));
 		harness.Frame(2);
 		harness.TypeText("rigid");
+		harness.Frame(2);
+		REQUIRE_FALSE(HasComponent(fixture, box, "Rigidbody"));
+		raced = "Rigidbody";
 		harness.PressKey(ImGuiKey_Enter);
 		harness.Frame(2);
 		CHECK(raced.empty());
 		CHECK(HasComponent(fixture, box, "Rigidbody"));
 		CHECK(HasComponent(fixture, crate, "Rigidbody"));
 		harness.SetExtraDraw({});
+	}
+
+	TEST_CASE("Editor UI harness: Add Component's tooltip counts the inspected entities while the Inspector is locked")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string heavy = fixture.CreateEntity(Json{ { "name", "Heavy" }, { "components", Json{ { "Rigidbody", Json::object() } } } });
+		const std::string light = fixture.CreateEntity(Json{ { "name", "Light" } });
+		const std::string other = fixture.CreateEntity(Json{ { "name", "Other" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ heavy, light }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		auto tooltipOfRigidbody = [&harness]() {
+			harness.Frame(30);
+			harness.Click(Center(InspectorRow(harness, "AddComponent")));
+			harness.Frame(2);
+			harness.TypeText("rigid");
+			harness.Frame(2);
+			harness.MoveMouse(Center(InspectorRow(harness, "AddComponent/Rigidbody")));
+			harness.Frame(30);
+			const std::optional<std::string> shown = PanelOf<InspectorPanel>(harness, "Inspector").GetShownAddComponentTooltip();
+			harness.PressKey(ImGuiKey_Escape);
+			harness.PressKey(ImGuiKey_Escape);
+			return shown.value_or(std::string("(none)"));
+		};
+		CHECK(tooltipOfRigidbody().starts_with("1 of the 2 selected entities already has it"));
+
+		// Locked on Heavy and Light while Other is selected: the popup works on the inspected entities.
+		harness.Frame(30);
+		harness.Click(Center(InspectorRow(harness, "Lock")));
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ other }) } });
+		harness.Frame(2);
+		CHECK(tooltipOfRigidbody().starts_with("1 of the 2 inspected entities already has it"));
 	}
 
 	TEST_CASE("Editor UI harness: Add Component lists a component the entity has as added and does not add it again")

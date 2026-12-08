@@ -4,6 +4,7 @@
 #include "Editor/EditorPreferences.h"
 #include "Editor/EditorState.h"
 #include "Editor/EditorUiService.h"
+#include "Panels/Models/InspectorModel.h"
 #include "UI/ShortcutRegistry.h"
 
 #include "Melaphyre/Core/Base.h"
@@ -232,7 +233,9 @@ namespace Melaphyre {
 		// The toolbar's play controls ("play", "pause", "step").
 		std::optional<std::pair<ImVec2, ImVec2>> GetToolbarButtonRect(std::string_view id) const;
 		// An item of the main menu's Assets and Component menus drawn in the last frame (tests click them and
-		// read their state; the other menus are not recorded). Paths are the menus' and items' texts:
+		// read their state; the other menus are not recorded). A Component item's tooltip is recorded only while
+		// it shows (the mouse rested on the item; EditorMenuUiTests' HoveredTooltip). Paths are the menus' and
+		// items' texts:
 		// "Assets", "Assets/Create", "Assets/Create/Material", "Component", "Component/Animation",
 		// "Component/Animation/Animator".
 		struct MenuItemRecord
@@ -382,6 +385,7 @@ namespace Melaphyre {
 		};
 		std::map<std::string, RecordedMenuItem, std::less<>> m_MenuItems;
 		int m_MenuFrame = -1; // the ImGui frame of the last main menu
+		ComponentPresenceCache m_ComponentMenuPresence;
 
 		RemoteActivity m_Remote;
 		double m_RemoteCommandTime = -1000.0; // m_Time of the last remote command seen

@@ -1970,8 +1970,12 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
   have is added to the others (one undo entry); Add Component finds a present component, shown added;
 - Animator: Create Controller on an instantiated model makes `<model>.controller` next to it with a state
   per clip (Idle, else a clip with "idle" as a word of its name, else the first, is the default) and
-  assigns it, one undo entry; on an entity without a model an empty `<entity>.controller` in the
-  browser's folder;
+  assigns it, one undo entry; on an entity without a model an empty `<entity>.controller` in the Create
+  menus' folder (Assets while the browser searches); for a model whose clips cannot be loaded nothing
+  is made and a notification says why; when the assignment fails the batch leaves no file; in play
+  mode the button is disabled and its tooltip says why;
+- add menus: a component one target gets before the menu's command runs does not stop the others
+  (`ifMissing`); Add Component's tooltip says "inspected" entities while the Inspector is locked;
 - number fields: a click types (Enter, Tab or a click elsewhere applies in one undo step, Escape cancels) in
   the Inspector, Project Settings, Preferences, the Animator inspector and slider fields; a Hierarchy click
   that selects another entity still applies the typed number to its own entity; a mixed value confirmed

@@ -651,7 +651,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(AssetInfoWith({ { "shader", Schema::Object().AnyProperties().Nullable() } }))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::InvalidValue, ErrorCode::InvalidFile, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ImportFailed })
+			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::InvalidValue, ErrorCode::InvalidFile, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ImportFailed, ErrorCode::NotAllowed, ErrorCode::ReadOnly })
 			.Example("An unlit material", Json::parse(R"({"type":"Material","path":"Assets/Materials/Glow.mat","values":{"ShadingModel":"Unlit","BaseColor":"#40C0FF"}})"))
 			.Example("A surface shader", Json{ { "type", "SurfaceShader" }, { "path", "Assets/Shaders/Glow.hlsl" } })
 			.Example("A behaviour script", Json{ { "type", "LuaScript" }, { "path", "Assets/Scripts/Player.lua" } })

@@ -84,7 +84,7 @@ namespace Melaphyre {
 			uint64_t StateVersion = 0;
 			uint64_t UndoVersion = 0;
 			uint64_t AssetGeneration = 0;
-			std::string Folder; // the Project browser's folder it was worked out for
+			std::string Folder; // the Create menus' folder it was worked out for
 			std::string Text;
 		};
 		CreateTooltip m_CreateTooltip; // edit mode's, cached

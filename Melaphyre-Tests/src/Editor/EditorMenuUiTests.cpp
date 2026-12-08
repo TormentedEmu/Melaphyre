@@ -319,26 +319,38 @@ TEST_SUITE("Editor")
 		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
 		harness.Frame(2);
 		CHECK(quiet(executed, notices));
-		CloseMenus(harness);
-		// The menu then shows it added.
-		harness.Frame(30);
+		// The click closed the menu; opened again at once (well within the half second), it shows the
+		// component added: the click refreshed what the menu remembered.
+		REQUIRE(OpenPopupCount() == 0);
 		harness.Click(MenuItemCentre(harness, "Component"));
 		harness.Click(MenuItemCentre(harness, "Component/Animation"));
 		CHECK(MenuItem(harness, "Component/Animation/Animator").Checked);
 		CloseMenus(harness);
 
-		// The Inspector's Add Component.
+		// The Inspector's Add Component: the colliders in their list order; the first gets added unnoticed.
 		harness.Frame(30);
 		harness.Click(Center(InspectorRow(harness, "AddComponent")));
 		harness.Frame(2);
-		harness.TypeText("rigid");
+		harness.TypeText("Collider");
 		harness.Frame(2);
-		entity.AddComponent<RigidbodyComponent>();
+		std::vector<std::pair<float, std::string>> rows;
+		for (const char* name : { "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider" })
+			rows.emplace_back(InspectorRow(harness, std::string("AddComponent/") + name).first.y, name);
+		std::sort(rows.begin(), rows.end());
+		const ComponentInfo* first = ComponentRegistry::Find(rows[0].second);
+		REQUIRE(first);
+		first->Add(fixture.GetEditor().GetEditScene().GetRegistry(), entity.GetHandle());
 		executed = harness.GetUI().GetQueue().GetExecutedCount();
 		notices = fixture.GetEditor().GetNotifications().GetActive().size();
 		harness.PressKey(ImGuiKey_Enter);
 		harness.Frame(2);
 		CHECK(quiet(executed, notices));
+		CHECK(OpenPopupCount() == 1);
+		// The popup at once skips the added row: Enter adds the next collider.
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(HasComponent(fixture, box, rows[1].second.c_str()));
+		CHECK_FALSE(HasComponent(fixture, box, rows[2].second.c_str()));
 	}
 
 	TEST_CASE("Editor UI harness: a component one target gets before the add menus' command runs does not stop the others getting it")

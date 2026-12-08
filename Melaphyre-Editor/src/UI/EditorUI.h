@@ -387,7 +387,6 @@ namespace Melaphyre {
 		int m_MenuFrame = -1; // the ImGui frame of the last main menu
 		Scope<ComponentPresenceCache> m_ComponentMenuPresence; // the Component menu's
 
-
 		RemoteActivity m_Remote;
 		double m_RemoteCommandTime = -1000.0; // m_Time of the last remote command seen
 		bool m_RemotePaused = false;

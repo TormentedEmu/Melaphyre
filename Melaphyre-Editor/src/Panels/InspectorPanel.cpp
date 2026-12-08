@@ -315,7 +315,8 @@ namespace Melaphyre {
 		// Widget state belongs to the inspected entities: when the selection changes, text typed for the
 		// old ones is not applied to the new ones (ImGui applies a deactivated field's text to the next
 		// item with its ID) and a drag never joins another entity's merge session.
-		ImGui::PushID(ToImGuiId(InspectorModel::GetTargetKey(ids)));
+		const uint64_t targetKey = InspectorModel::GetTargetKey(ids);
+		ImGui::PushID(ToImGuiId(targetKey));
 		DrawHeader(entities);
 
 		const entt::registry& registry = scene.GetRegistry();
@@ -346,7 +347,7 @@ namespace Melaphyre {
 		}
 
 		ImGui::Spacing();
-		DrawAddComponent(entities, InspectorModel::GetTargetKey(ids));
+		DrawAddComponent(entities, targetKey);
 
 		// Dropping a script on the empty area attaches it.
 		const ImVec2 rest = ImGui::GetContentRegionAvail();
@@ -927,6 +928,7 @@ namespace Melaphyre {
 		const size_t highlightedIndex = addable.empty() ? candidates.size() : addable[static_cast<size_t>(m_AddComponentCursor)];
 		const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
 
+		// Returns whether it queued the add.
 		auto add = [&](const ComponentInfo& info) {
 			// The cached answer may be older than the scene (a script added it): then there is nothing to add, and
 			// the row shows the component added from the next frame on.
@@ -934,7 +936,7 @@ namespace Melaphyre {
 			if (missing.empty())
 			{
 				m_AddComponentPresence.Invalidate();
-				return;
+				return false;
 			}
 			Json ids = Json::array();
 			for (UUID id : missing)
@@ -943,6 +945,7 @@ namespace Melaphyre {
 			// one run while the game is stopped in the Lua debugger) must not stop the others.
 			GetUI().Enqueue("component.add", Json{ { "entities", std::move(ids) }, { "component", info.Name }, { "ifMissing", true } });
 			ImGui::CloseCurrentPopup();
+			return true;
 		};
 		ImGui::BeginChild("list", ImVec2(0.0f, 300.0f * ImGui::GetStyle().FontScaleDpi));
 		bool addedNow = false;
@@ -971,11 +974,8 @@ namespace Melaphyre {
 				const ImVec2 position(max.x - ImGui::CalcTextSize(Icons::Check).x - ImGui::GetStyle().FramePadding.x, min.y + (max.y - min.y - ImGui::GetTextLineHeight()) * 0.5f);
 				ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_TextDisabled), Icons::Check);
 			}
-			if (!added && (chosen || (enter && highlighted)))
-			{
-				add(info);
+			if (!added && (chosen || (enter && highlighted)) && add(info))
 				addedNow = true;
-			}
 			if (highlighted && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
 				ImGui::SetScrollHereY();
 			// Also while the search has the keyboard (its activation puts the navigation cursor there).

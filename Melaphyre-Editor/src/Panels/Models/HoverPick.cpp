@@ -1,8 +1,26 @@
 #include "HoverPick.h"
 
+#include "Melaphyre/Core/Hash.h"
+
+#include <bit>
 #include <memory>
+#include <span>
 
 namespace Melaphyre {
+
+	uint64_t HoverPick::MakeVersion(const VersionInputs& inputs)
+	{
+		auto mix = [](uint64_t version, uint64_t value) { return (version ^ value) * Hash::FNV1a64Prime; };
+		uint64_t version = Hash::FNV1a64(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&inputs.ViewProjection), sizeof(inputs.ViewProjection)));
+		version = mix(version, static_cast<uint64_t>(inputs.ViewSize.x) << 32 | inputs.ViewSize.y);
+		version = mix(version, inputs.Icons ? std::bit_cast<uint32_t>(inputs.ContentScale) : 0u);
+		version = mix(version, inputs.UndoVersion);
+		version = mix(version, inputs.StateVersion);
+		// The optional terms also count when they start or stop.
+		version = mix(version, inputs.PlayFrame ? *inputs.PlayFrame + 1 : 0);
+		version = mix(version, inputs.AnimationTime ? static_cast<uint64_t>(std::bit_cast<uint32_t>(*inputs.AnimationTime)) + 1 : 0);
+		return version * 2 + (inputs.Alt ? 1 : 0);
+	}
 
 	void HoverPick::Begin()
 	{

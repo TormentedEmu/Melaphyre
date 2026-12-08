@@ -65,7 +65,8 @@ namespace Melaphyre {
 		void RequestDropPick(const glm::vec2& pixel);
 		uint64_t GetDropPickVersion();
 		void DeliverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel);
-		AssetDropPlan PlanAssetDrop(std::span<const UUID> assets, const std::optional<ViewportPick>& under, const glm::vec2& pixel);
+		// `delivery`: the drop itself, planned against the disk as it is (hovering uses the drag's lookups).
+		AssetDropPlan PlanAssetDrop(std::span<const UUID> assets, const std::optional<ViewportPick>& under, const glm::vec2& pixel, bool delivery = false);
 		// Shows a material drop's preview in the view (render-only), or ends the one shown.
 		void ShowDropPreview(const std::optional<AssetDropPreview>& preview);
 		// Ends a hover: its preview and the pick in flight (the drag left, ended or dropped; the view hid).

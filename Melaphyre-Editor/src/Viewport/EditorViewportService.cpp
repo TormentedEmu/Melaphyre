@@ -295,6 +295,9 @@ namespace Melaphyre {
 		// view.getStats render the scene as it is).
 		if (preview && m_MaterialPreview && !m_Editor.IsPlaying())
 			options.MaterialOverrides = std::span<const MaterialOverride>(&*m_MaterialPreview, 1);
+		// Only the Scene view's own frames answer the picks it asked for: a render for a command shows the scene
+		// without the preview the hover's picks are about.
+		options.ServePicks = preview;
 		m_RenderCount++;
 		renderer.Render(scene, m_Camera.GetRenderCamera(), options);
 		return renderer.GetOutputTexture() != nullptr;

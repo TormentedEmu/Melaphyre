@@ -130,7 +130,7 @@ namespace Melaphyre {
 	}
 
 	EditorUI::EditorUI(EditorContext& editor, CommandRegistry& commands, EditorViewportService* viewports, IEditorUiHost& host, EditorFonts fonts, std::filesystem::path preferencesFile)
-		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile)), m_ComponentMenuPresence(CreateScope<ComponentPresenceCache>())
+		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile)), m_ComponentMenuPresence(CreateScope<ComponentPresenceCache>()), m_DropLookups(CreateScope<AssetDropLookups>())
 	{
 		ConfigureImGui(ImGui::GetIO());
 		m_Preferences = EditorPreferences::Load(m_PreferencesFile);
@@ -1239,6 +1239,13 @@ namespace Melaphyre {
 		ClaimCapturedMouse();
 		PassClickThroughPopup();
 		TrackSceneGeneration();
+		// Drop plans ask the disk once per drag (AssetDropContext::Lookups) until the scene changes.
+		const uint64_t lookupsVersion = m_Editor.GetUndo().GetVersion() * 1099511628211ull ^ m_Editor.GetStateVersion();
+		if (!ImGui::GetDragDropPayload() || lookupsVersion != m_DropLookupsVersion)
+		{
+			*m_DropLookups = AssetDropLookups();
+			m_DropLookupsVersion = lookupsVersion;
+		}
 		if (!m_Editor.HasProject())
 		{
 			m_Launcher->Draw();

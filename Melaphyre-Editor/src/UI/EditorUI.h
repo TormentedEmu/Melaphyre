@@ -40,6 +40,7 @@ namespace Melaphyre {
 	class LayoutManager;
 	class ProjectBrowserPanel;
 	class ProjectLauncherPanel;
+	struct AssetDropLookups;
 	struct AssetDropPlan;
 	class ThumbnailCache;
 
@@ -182,6 +183,9 @@ namespace Melaphyre {
 		void DrawDropFeedback() const;
 		// An asset drop's label (its actions and refusals) as the feedback.
 		void SetDropFeedback(const AssetDropPlan& plan);
+		// What drop plans looked up on disk during this drag (AssetDropContext::Lookups): emptied when no drag runs or
+		// the scene changes.
+		AssetDropLookups* GetDropLookups() { return m_DropLookups.get(); }
 		// Queues what an asset drop does: one command, or one atomic batch (one undo entry); nothing when it
 		// cannot drop. Failures are notified like every queued command's.
 		void EnqueueDrop(const AssetDropPlan& plan);
@@ -390,6 +394,8 @@ namespace Melaphyre {
 		float m_StateSaveTimer = 0.0f;
 
 		DropFeedback m_DropFeedback;
+		Scope<AssetDropLookups> m_DropLookups;
+		uint64_t m_DropLookupsVersion = 0; // the undo and state versions they were made at
 		int m_DropFeedbackFrame = -1; // the ImGui frame that set it
 		UUID m_PingEntity = 0;
 		UUID m_PingAsset = 0;

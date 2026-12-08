@@ -12,7 +12,6 @@
 #include "Viewport/EditorViewportService.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
-#include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Renderer/RenderCamera.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
@@ -27,7 +26,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <functional>
 #include <span>
@@ -828,27 +826,23 @@ namespace Melaphyre {
 
 	uint64_t SceneViewPanel::GetDropPickVersion()
 	{
-		// What a hover pick depends on besides the pixel: the scene (undoable edits, state changes), the camera, the
-		// view's size, the icons (they take picks; the DPI scale sizes them), the game's frame (play mode shows no
-		// preview, so its picks follow the game), an animation preview's time while it stands, and Alt, which changes
-		// the preview's slots and so the pick's frames. A playing animation preview does not count: the hover would
-		// pick again every frame for as long as it plays (its label may lag behind the pose).
+		// What a hover pick depends on besides the pixel (HoverPick::MakeVersion). A playing animation preview does not
+		// count: the hover would pick again every frame for as long as it plays (its label may lag behind the pose).
 		EditorContext& editor = GetUI().GetEditor();
 		EditorViewportService* viewports = GetUI().GetViewports();
-		const glm::mat4 viewProjection = viewports->GetCamera().GetRenderCamera().GetViewProjection();
-		uint64_t version = Hash::FNV1a64(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&viewProjection), sizeof(viewProjection)));
-		const glm::uvec2 size = viewports->GetViewSize(ViewportKind::Scene);
-		const SceneViewOptions& options = viewports->GetSceneViewOptions();
-		version = (version ^ (static_cast<uint64_t>(size.x) << 32 | size.y)) * Hash::FNV1a64Prime;
-		version = (version ^ (options.Icons ? std::bit_cast<uint32_t>(ImGui::GetStyle().FontScaleDpi) : 0u)) * Hash::FNV1a64Prime;
-		version = (version ^ editor.GetUndo().GetVersion()) * Hash::FNV1a64Prime;
-		version = (version ^ editor.GetStateVersion()) * Hash::FNV1a64Prime;
+		HoverPick::VersionInputs inputs;
+		inputs.ViewProjection = viewports->GetCamera().GetRenderCamera().GetViewProjection();
+		inputs.ViewSize = viewports->GetViewSize(ViewportKind::Scene);
+		inputs.Icons = viewports->GetSceneViewOptions().Icons;
+		inputs.ContentScale = ImGui::GetStyle().FontScaleDpi;
+		inputs.UndoVersion = editor.GetUndo().GetVersion();
+		inputs.StateVersion = editor.GetStateVersion();
 		if (editor.IsPlaying())
-			version = (version ^ editor.GetPlayFrame()) * Hash::FNV1a64Prime;
-		const std::optional<AnimationPreviewState>& animation = editor.GetAnimationPreview();
-		if (animation && !animation->Playing)
-			version = (version ^ std::bit_cast<uint32_t>(animation->Time)) * Hash::FNV1a64Prime;
-		return version * 2 + (ImGui::GetIO().KeyAlt ? 1 : 0);
+			inputs.PlayFrame = editor.GetPlayFrame();
+		if (const std::optional<AnimationPreviewState>& animation = editor.GetAnimationPreview(); animation && !animation->Playing)
+			inputs.AnimationTime = animation->Time;
+		inputs.Alt = ImGui::GetIO().KeyAlt;
+		return HoverPick::MakeVersion(inputs);
 	}
 
 	void SceneViewPanel::RequestDropPick(const glm::vec2& pixel)
@@ -884,10 +878,10 @@ namespace Melaphyre {
 		}
 		// The real assignment takes over from the preview.
 		EndDropHover();
-		GetUI().EnqueueDrop(PlanAssetDrop(assets, under, pixel));
+		GetUI().EnqueueDrop(PlanAssetDrop(assets, under, pixel, true));
 	}
 
-	AssetDropPlan SceneViewPanel::PlanAssetDrop(std::span<const UUID> assets, const std::optional<ViewportPick>& under, const glm::vec2& pixel)
+	AssetDropPlan SceneViewPanel::PlanAssetDrop(std::span<const UUID> assets, const std::optional<ViewportPick>& under, const glm::vec2& pixel, bool delivery)
 	{
 		EditorContext& editor = GetUI().GetEditor();
 		AssetManagerBase& manager = AssetManager::GetActive();
@@ -914,6 +908,8 @@ namespace Melaphyre {
 		context.Playing = editor.IsPlaying();
 		context.ProjectDirectory = editor.GetProjectDirectory();
 		context.CreateFolder = GetUI().GetAssetCreateFolder();
+		// Hovering asks the disk once per drag; the drop itself acts on the disk as it is.
+		context.Lookups = delivery ? nullptr : GetUI().GetDropLookups();
 		return AssetDropModel::Plan(dropped, target, context);
 	}
 

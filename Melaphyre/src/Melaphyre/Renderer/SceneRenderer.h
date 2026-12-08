@@ -122,6 +122,10 @@ namespace Melaphyre {
 		// Materials drawn in place of renderers' own in this frame only (the editor's material drag preview);
 		// every pass sees them, the scene is not changed.
 		std::span<const MaterialOverride> MaterialOverrides;
+		// Whether this frame answers the asynchronous picks waiting for it (RequestPick, RequestPickResult). The
+		// editor's other renders of a view (view.pick, view.getStats, captures) leave them to the view's own frames,
+		// which draw what the picks were asked about.
+		bool ServePicks = true;
 		float ContentScale = 1.0f;      // DPI scale of overlays and screen-space text
 		RenderDebugView DebugView = RenderDebugView::None;
 		// Time for shaders and auto-exposure adaptation.

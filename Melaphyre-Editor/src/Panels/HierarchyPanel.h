@@ -50,7 +50,8 @@ namespace Melaphyre {
 		void DrawRowDropTarget(const Scene& scene, const HierarchyRow& row);
 		void DrawEmptyAreaDropTarget(const Scene& scene);
 		// What dropping assets there does (AssetDropModel, shared with the Scene view).
-		AssetDropPlan PlanAssetDrop(std::span<const UUID> assets, const AssetDropTarget& target);
+		// `delivery`: the drop itself, planned against the disk as it is (hovering uses the drag's lookups).
+		AssetDropPlan PlanAssetDrop(std::span<const UUID> assets, const AssetDropTarget& target, bool delivery = false);
 		// The create items, then the entity items when `target` exists.
 		void DrawContextMenu(const Scene& scene, UUID target);
 		void MoveEntities(const Scene& scene, const std::vector<UUID>& entities, UUID parent, std::optional<size_t> siblingIndex);

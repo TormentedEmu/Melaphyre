@@ -829,7 +829,8 @@ namespace Melaphyre {
 			PrepassPass();
 			OverridePickPass();
 			IconPickPass(options);
-			PickCopyPass();
+			if (options.ServePicks)
+				PickCopyPass();
 			AmbientOcclusionPass();
 			ForwardPass();
 			SkyboxPass();

@@ -20,6 +20,23 @@ namespace Melaphyre {
 	public:
 		using Answer = std::optional<ViewportPick>;
 
+		// What a pick depends on besides the pixel: the camera, the view's size, the icons (they take picks, the
+		// DPI scale sizes them), the scene's edits and state, the game's frame while it plays (play mode shows no
+		// preview, so its picks follow the game), a standing animation preview's time, and Alt (the preview's slots).
+		struct VersionInputs
+		{
+			glm::mat4 ViewProjection = glm::mat4(1.0f);
+			glm::uvec2 ViewSize = glm::uvec2(0);
+			bool Icons = true;
+			float ContentScale = 1.0f; // counts only with the icons
+			uint64_t UndoVersion = 0;
+			uint64_t StateVersion = 0;
+			std::optional<uint64_t> PlayFrame;  // while the game plays
+			std::optional<float> AnimationTime; // a standing animation preview's
+			bool Alt = false;
+		};
+		static uint64_t MakeVersion(const VersionInputs& inputs);
+
 		// Starts a hover, forgetting the last one and its picks in flight; ends one.
 		void Begin();
 		void End();

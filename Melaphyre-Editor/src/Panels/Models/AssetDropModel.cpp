@@ -78,13 +78,14 @@ namespace Melaphyre {
 			return !projectDirectory.empty() && ProjectBrowserModel::IsAssetFolderPath(folder) && FileSystem::IsDirectory(AssetPath::ToAbsolute(projectDirectory, folder));
 		}
 
-		// New entities go under the target's parent, at its place, at its position.
-		void Place(Json& params, const AssetDropTarget& target)
+		// New entities go under the target's parent, at its place (after the `created` ones this drop placed there
+		// before them, in the label's order), at its position.
+		void Place(Json& params, const AssetDropTarget& target, uint32_t created)
 		{
 			if (static_cast<uint64_t>(target.Parent) != 0)
 				params["parent"] = IdText(target.Parent);
 			if (target.SiblingIndex)
-				params["siblingIndex"] = *target.SiblingIndex;
+				params["siblingIndex"] = *target.SiblingIndex + created;
 			if (target.Position)
 				params["position"] = Vector(*target.Position);
 		}
@@ -162,10 +163,31 @@ namespace Melaphyre {
 
 			const std::optional<DropEntity>& AnimatorTarget() const { return m_Target.AnimatorEntity ? m_Target.AnimatorEntity : m_Target.Entity; }
 
+			// The disk, through the hover's lookups when it has them.
+			bool IsExistingFolder(const std::string& folder) const
+			{
+				if (!m_Context.Lookups)
+					return IsExistingAssetFolder(m_Context.ProjectDirectory, folder);
+				const auto [it, inserted] = m_Context.Lookups->Folders.try_emplace(folder, false);
+				if (inserted)
+					it->second = IsExistingAssetFolder(m_Context.ProjectDirectory, folder);
+				return it->second;
+			}
+
+			std::string FreePath(const std::string& folder, const std::string& stem, std::string_view extension) const
+			{
+				if (!m_Context.Lookups)
+					return ProjectBrowserModel::MakeUniquePath(m_Context.ProjectDirectory, folder, stem, extension);
+				const auto [it, inserted] = m_Context.Lookups->FreePaths.try_emplace(fmt::format("{}/{}{}", folder, stem, extension));
+				if (inserted)
+					it->second = ProjectBrowserModel::MakeUniquePath(m_Context.ProjectDirectory, folder, stem, extension);
+				return it->second;
+			}
+
 			void Instantiate(const DropAsset& asset)
 			{
 				Json params = Json{ { "prefab", IdText(asset.Handle) }, { "select", true } };
-				Place(params, m_Target);
+				Place(params, m_Target, m_Created++);
 				Command("prefab.instantiate", std::move(params));
 				m_Plan.Actions.push_back(fmt::format("Instantiate {}{}", asset.Name, Under(m_Target)));
 			}
@@ -175,7 +197,7 @@ namespace Melaphyre {
 				// Mesh names come from model files: they may be empty or hold '/', which entity names cannot.
 				const std::string name = HierarchyModel::MakeEntityName(asset.Name, "Mesh");
 				Json params = Json{ { "preset", "Empty" }, { "name", name }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", IdText(asset.Handle) } } } } }, { "select", true } };
-				Place(params, m_Target);
+				Place(params, m_Target, m_Created++);
 				Command("entity.create", std::move(params));
 				m_Plan.Actions.push_back(fmt::format("Create {}{}", name, Under(m_Target)));
 			}
@@ -238,7 +260,7 @@ namespace Melaphyre {
 					// Unity: a new object named after the clip, with an Audio Source playing it.
 					const std::string name = HierarchyModel::MakeEntityName(asset.Name, "Audio Source");
 					Json params = Json{ { "preset", "AudioSource" }, { "name", name }, { "components", Json{ { "AudioSource", Json{ { "Clip", IdText(asset.Handle) } } } } }, { "select", true } };
-					Place(params, m_Target);
+					Place(params, m_Target, m_Created++);
 					Command("entity.create", std::move(params));
 					m_Plan.Actions.push_back(fmt::format("Create {} with an Audio Source{}", name, Under(m_Target)));
 					return;
@@ -333,10 +355,10 @@ namespace Melaphyre {
 				// Else a controller named after the entity, next to the clip's model (or in the Create menus'
 				// folder), with the clip as its default state, and an Animator that uses it.
 				std::string folder = asset.Folder;
-				if (!IsExistingAssetFolder(m_Context.ProjectDirectory, folder))
-					folder = IsExistingAssetFolder(m_Context.ProjectDirectory, m_Context.CreateFolder) ? m_Context.CreateFolder : std::string("Assets");
+				if (!IsExistingFolder(folder))
+					folder = IsExistingFolder(m_Context.CreateFolder) ? m_Context.CreateFolder : std::string("Assets");
 				const std::string stem = ProjectBrowserModel::MakeFileStem(target->Name, "New Animator Controller");
-				const std::string path = ProjectBrowserModel::MakeUniquePath(m_Context.ProjectDirectory, folder, stem, AnimatorControllerSerializer::FileExtension);
+				const std::string path = FreePath(folder, stem, AnimatorControllerSerializer::FileExtension);
 				const std::string file = ProjectBrowserModel::GetFileName(path);
 				changes.CreatedController = m_Plan.Commands.size();
 				Command("animation.createController", Json{ { "path", path }, { "values", Json{ { "States", Json::array({ clipState }) }, { "DefaultState", state } } } });
@@ -379,6 +401,7 @@ namespace Melaphyre {
 			const AssetDropContext& m_Context;
 			AssetDropPlan m_Plan;
 			std::unordered_map<UUID, EntityChanges> m_Changes;
+			uint32_t m_Created = 0; // entities placed so far (Place)
 		};
 
 	}

@@ -30,6 +30,11 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <functional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 // The editor UI's pure models (Docs/Design/Editor.md §25.1): theme, shortcuts, drag-and-drop payloads,
 // the Hierarchy, Project browser and Console models, gizmo maths, file dialog rules and the YAML files
@@ -1221,6 +1226,32 @@ TEST_SUITE("Editor")
 		CHECK(plan.Commands[0].Params["name"] == "${0.id}");
 	}
 
+	TEST_CASE("Editor UI: the asset drop model places several new entities between rows in the label's order")
+	{
+		const DropAssets assets;
+		AssetDropContext context;
+		context.Surface = AssetDropSurface::Hierarchy;
+		AssetDropTarget between;
+		between.Parent = UUID(9);
+		between.ParentName = "Level";
+		between.SiblingIndex = 3;
+		const std::vector<DropAsset> dropped = { assets.Prefab, assets.Material, assets.Model, assets.Mesh, assets.Sound };
+		const AssetDropPlan plan = AssetDropModel::Plan(dropped, between, context);
+		// The material needs an entity: refused. The others are made in the label's order, one after the other.
+		CHECK(plan.GetActionsText() == "Instantiate Crate under Level\nInstantiate Hero under Level\nCreate Body under Level\nCreate tone with an Audio Source under Level");
+		REQUIRE(plan.Commands.size() == 4);
+		for (size_t index = 0; index < plan.Commands.size(); index++)
+		{
+			CHECK(plan.Commands[index].Params["parent"] == "9");
+			CHECK(plan.Commands[index].Params["siblingIndex"] == 3 + index);
+		}
+		// Below the rows (no place): each goes to the end in turn.
+		AssetDropTarget below;
+		const AssetDropPlan appended = AssetDropModel::Plan(dropped, below, context);
+		for (const AssetDropCommand& command : appended.Commands)
+			CHECK_FALSE(command.Params.contains("siblingIndex"));
+	}
+
 	TEST_CASE("Editor UI: the asset drop model keeps undo names within editor.batch's limit, refuses skies in play mode and slots past the limit")
 	{
 		Tests::TemporaryDirectory project("MelaphyreDropModel");
@@ -1277,6 +1308,68 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::StaticMesh));
 		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::EnvironmentMap));
 		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::Texture2D));
+	}
+
+	TEST_CASE("Editor UI: a hover pick's version changes with everything a pick depends on")
+	{
+		HoverPick::VersionInputs base;
+		base.ViewProjection = glm::perspective(glm::radians(60.0f), 2.0f, 0.1f, 100.0f);
+		base.ViewSize = glm::uvec2(800, 400);
+		base.UndoVersion = 7;
+		base.StateVersion = 3;
+		const uint64_t version = HoverPick::MakeVersion(base);
+		CHECK(HoverPick::MakeVersion(base) == version);
+		std::vector<std::pair<std::string, HoverPick::VersionInputs>> changes;
+		auto change = [&changes, &base](std::string name, const std::function<void(HoverPick::VersionInputs&)>& edit) {
+			HoverPick::VersionInputs inputs = base;
+			edit(inputs);
+			changes.emplace_back(std::move(name), inputs);
+		};
+		change("camera", [](HoverPick::VersionInputs& inputs) { inputs.ViewProjection[3][0] += 0.5f; });
+		// The same aspect ratio: the same view-projection, other pixels.
+		change("view size", [](HoverPick::VersionInputs& inputs) { inputs.ViewSize = glm::uvec2(1600, 800); });
+		change("icons", [](HoverPick::VersionInputs& inputs) { inputs.Icons = false; });
+		change("DPI scale", [](HoverPick::VersionInputs& inputs) { inputs.ContentScale = 1.5f; });
+		change("undo", [](HoverPick::VersionInputs& inputs) { inputs.UndoVersion++; });
+		change("state", [](HoverPick::VersionInputs& inputs) { inputs.StateVersion++; });
+		change("play starts", [](HoverPick::VersionInputs& inputs) { inputs.PlayFrame = 0; });
+		change("game frame", [](HoverPick::VersionInputs& inputs) { inputs.PlayFrame = 12; });
+		change("animation preview stands", [](HoverPick::VersionInputs& inputs) { inputs.AnimationTime = 0.0f; });
+		change("animation time", [](HoverPick::VersionInputs& inputs) { inputs.AnimationTime = 0.5f; });
+		change("Alt", [](HoverPick::VersionInputs& inputs) { inputs.Alt = true; });
+		std::set<uint64_t> seen = { version };
+		for (const auto& [name, inputs] : changes)
+		{
+			INFO(name);
+			CHECK(seen.insert(HoverPick::MakeVersion(inputs)).second);
+		}
+		// Without icons the DPI scale picks nothing.
+		HoverPick::VersionInputs noIcons = base;
+		noIcons.Icons = false;
+		HoverPick::VersionInputs noIconsScaled = noIcons;
+		noIconsScaled.ContentScale = 2.0f;
+		CHECK(HoverPick::MakeVersion(noIcons) == HoverPick::MakeVersion(noIconsScaled));
+	}
+
+	TEST_CASE("Editor UI: a drop's hover asks the disk for a clip's free controller name once, the drop asks again")
+	{
+		Tests::TemporaryDirectory project("MelaphyreDropLookups");
+		REQUIRE(FileSystem::CreateDirectories(project / "Assets" / "Models").IsOk());
+		const DropAssets assets;
+		AssetDropContext context;
+		context.Surface = AssetDropSurface::Hierarchy;
+		context.ProjectDirectory = project.GetPath();
+		const DropEntity cube = MakeDropEntity(1, "Cube");
+		AssetDropLookups lookups;
+		context.Lookups = &lookups;
+		CHECK(PlanDrop(assets.Clip, OnEntity(cube), context).Commands[0].Params["path"] == "Assets/Models/Cube.controller");
+		// A file appears during the hover: the hover keeps what it looked up, a plan without the lookups sees it.
+		REQUIRE(FileSystem::WriteTextAtomic(project / "Assets" / "Models" / "Cube.controller", "FileVersion: 1\n").IsOk());
+		CHECK(PlanDrop(assets.Clip, OnEntity(cube), context).Commands[0].Params["path"] == "Assets/Models/Cube.controller");
+		context.Lookups = nullptr;
+		CHECK(PlanDrop(assets.Clip, OnEntity(cube), context).Commands[0].Params["path"] == "Assets/Models/Cube 1.controller");
+		CHECK(lookups.Folders.contains("Assets/Models"));
+		CHECK(lookups.FreePaths.size() == 1);
 	}
 
 	TEST_CASE("Editor UI: hover picks ask once at a time, again when the pixel or the scene changes, and drop answers of an ended hover")

@@ -491,7 +491,7 @@ changes nothing.
 | `material.create` | `path: ProjectPath`, `values?: Json` (Architecture §5 keys), `overwrite?: boolean = false` | `AssetInfo` | U \* | AlreadyExists, FieldNotFound, InvalidValue |
 | `material.get` | `material: AssetRef` | `{ material: AssetInfo, values: Json, readOnly }` | R I \* | AssetNotFound, TypeMismatch |
 | `material.set` | `material: AssetRef`, `values: Json` | `{ values: Json }` | U I \* | ReadOnly (built-in, model sub-asset), FieldNotFound, InvalidValue, TypeMismatch |
-| `material.assign` | `entities: EntityRef[1..]`, `material: AssetRef`, `slot?: integer[0..]` (one material slot = submesh; default every slot: one per submesh of the mesh and every listed slot) | `{ updated }` | U I \* | ComponentMissing (neither MeshRenderer nor SkinnedMeshRenderer), InvalidValue (slot) |
+| `material.assign` | `entities: EntityRef[1..]`, `material: AssetRef`, `slot?: integer[0..255]` (one material slot = submesh; default every slot: one per submesh of the mesh and every listed slot) | `{ updated }` | U I \* | ComponentMissing (neither MeshRenderer nor SkinnedMeshRenderer), InvalidParams (a slot past 255) |
 
 ### 5.8 `prefab`
 

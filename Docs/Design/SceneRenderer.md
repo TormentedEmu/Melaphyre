@@ -913,7 +913,9 @@ Per SceneRenderer per frame:
 7. **Pick table** (editor): `PickID = index + 1` into a per-frame-slot `std::vector<UUID>`, with a
    parallel list of submeshes: every draw item (one per submesh) has an entry of its own, so a pick names
    the material slot under the pixel too (`PickResult`, `RequestPickResult`, `PickAt`); icons have
-   entries without a submesh.
+   entries without a submesh. Asynchronous picks wait for the next frame with
+   `SceneRendererOptions::ServePicks` (the default): the editor's renders of a view for a command
+   (`view.pick`, `view.getStats`) leave them to the view's own frames, which draw what they asked about.
 8. **Material overrides** (`SceneRendererOptions::MaterialOverrides`, the editor's material drag preview):
    a renderer whose entity is listed draws the given material in one slot or in every submesh's, for this
    frame only; the depth, shadow, colour and outline passes see the substituted material, the scene is not

@@ -529,7 +529,7 @@ namespace Melaphyre {
 					dropTarget.Entity = AssetDropModel::DescribeEntity(AssetManager::GetActive(), target);
 				else if (zone != DropZone::Inside && target)
 					dropTarget.SiblingIndex = scene.GetSiblingIndex(target) + (zone == DropZone::After ? 1 : 0);
-				const AssetDropPlan plan = PlanAssetDrop(*assets, dropTarget);
+				const AssetDropPlan plan = PlanAssetDrop(*assets, dropTarget, payload->IsDelivery());
 				DrawDropMarker(zone, min, max, indent, plan.CanDrop());
 				GetUI().SetDropFeedback(plan);
 				if (payload->IsDelivery())
@@ -568,7 +568,7 @@ namespace Melaphyre {
 			if (std::optional<std::vector<UUID>> assets = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize)))
 			{
 				// New roots: prefabs keep their own position, new entities start at the origin (Unity).
-				const AssetDropPlan plan = PlanAssetDrop(*assets, AssetDropTarget());
+				const AssetDropPlan plan = PlanAssetDrop(*assets, AssetDropTarget(), payload->IsDelivery());
 				DrawDropMarker(DropZone::Inside, min, max, 0.0f, plan.CanDrop());
 				GetUI().SetDropFeedback(plan);
 				if (payload->IsDelivery())
@@ -577,7 +577,7 @@ namespace Melaphyre {
 		}
 	}
 
-	AssetDropPlan HierarchyPanel::PlanAssetDrop(std::span<const UUID> assets, const AssetDropTarget& target)
+	AssetDropPlan HierarchyPanel::PlanAssetDrop(std::span<const UUID> assets, const AssetDropTarget& target, bool delivery)
 	{
 		AssetManagerBase& manager = AssetManager::GetActive();
 		std::vector<DropAsset> dropped;
@@ -591,6 +591,8 @@ namespace Melaphyre {
 		context.Playing = editor.IsPlaying();
 		context.ProjectDirectory = editor.GetProjectDirectory();
 		context.CreateFolder = GetUI().GetAssetCreateFolder();
+		// Hovering asks the disk once per drag; the drop itself acts on the disk as it is.
+		context.Lookups = delivery ? nullptr : GetUI().GetDropLookups();
 		return AssetDropModel::Plan(dropped, target, context);
 	}
 

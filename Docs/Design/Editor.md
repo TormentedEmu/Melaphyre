@@ -1388,10 +1388,13 @@ entity, the material slot under the cursor, the parent, place and position of ne
 modifiers (`AssetDropContext`); `AssetDropModel::Plan` returns the commands, one label line per asset
 that drops (Actions), why the others do not (Refusals) and the material preview. Several assets in one
 drop build on each other (a second audio clip sets the Audio Source the first added, a second animation
-clip becomes another state of the controller the first created) and run as one atomic `editor.batch`
+clip becomes another state of the controller the first created; new entities between rows follow one
+another in the label's order) and run as one atomic `editor.batch`
 (one undo entry, nothing left behind when a step fails; names escaped with
 `JsonUtils::EscapeBatchReferences`); a single command runs as itself. Failures are notified like every
-queued command's.
+queued command's. Plans are made every frame while assets hover; what they look up on disk (existing
+folders, a free controller name) is asked once per drag (`AssetDropLookups`, `EditorUI::GetDropLookups`,
+emptied when the drag ends or the scene changes), and the drop itself plans against the disk as it is.
 
 | Asset | On an entity (Hierarchy row, Scene view pick) | Between rows / below the rows | Scene view, nothing under the cursor |
 |-------|-----------------------------------------------|-------------------------------|---------------------------------------|
@@ -1639,7 +1642,9 @@ its way, the camera or the scene changed) it picks there at once in the view as 
 (`EditorViewportService::PickAsShown`), so it does what the screen shows, except where a previewed object
 keeps its own faces (below). A playing animation preview
 does not count: the hover would pick again every frame for as long as it plays, so its label can lag behind
-the pose. Picks name the **material slot** too: the render scene gives every draw item (one per submesh) its
+the pose. `view.pick` and `view.getStats` render the Scene view's renderer without the preview and leave the
+hover's waiting pick to the view's own next frame (`SceneRendererOptions::ServePicks`). Picks name the
+**material slot** too: the render scene gives every draw item (one per submesh) its
 own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`; `view.pick` reports it as `slot`).
 
 **Slot rule.** A material dropped on a renderer with several slots goes to the slot under the cursor; with
@@ -2078,14 +2083,18 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
   browser onto a cube → assigned (the press on the tile used to only close the picker); without the GPU, the
   same onto a Hierarchy row, also with the picker's options popup open, a press on another row selects it,
   and a click on the swatch closes the picker. A number typed into R stays when the press that closes the
-  picker lands on a Hierarchy row, the Scene view, the Project browser (a drop on a cube) or the Inspector
-  (`AssetDropUiTests.cpp`).
+  picker lands on a Hierarchy row, the Scene view, the Project browser (a drop on a cube) or the Inspector.
+  Combos, list pickers and menus keep the press that closes them; a tool popup inside another popup is
+  dismiss-only too. Several assets dropped between rows land in the label's order (`AssetDropUiTests.cpp`,
+  `EditorModelTests.cpp`). A `view.pick` during a drag leaves the hover's pick to the view's next frame.
 - The release uses the hover's pick: with Alt, a material over a two-slot panel whose right quad is blended
   goes to every slot from the right quad, which a pick of the scene's own materials sees through; while the
   game runs, a body that fell away from the cursor after the label named it gets nothing (the release picks
   again); an edit in the release's frame makes it pick the view as shown, preview included, so the panel still
   gets every slot; the label settles while an animation preview plays; a camera change with the cursor still
   makes the release pick again; a release over a two-sided card its one-sided preview hides goes to the card.
+  The hover pick's version changes with the camera, the view's size, the icons and their DPI scale, the
+  scene, the game's frame, a standing animation preview's time and Alt (`EditorModelTests.cpp`).
   An overridden renderer is picked where the override's faces or its own show, not where neither does, and a
   mirrored object by its faces toward the camera (`GpuSceneRendererTests.cpp`); `view.pick` and
   `view.getStats` never see the preview (`ViewportCommandTests.cpp`).

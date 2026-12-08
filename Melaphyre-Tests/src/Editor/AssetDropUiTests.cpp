@@ -809,6 +809,154 @@ TEST_SUITE("Editor")
 		CHECK(red() == doctest::Approx(0.125));
 		CHECK(NoWarnings(fixture));
 	}
+
+	TEST_CASE("Editor UI harness: menus, combos and list pickers keep the press that closes them to themselves")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.Call("material.create", Json{ { "path", "Assets/Paint.mat" } });
+		const std::string other = fixture.CreateEntity(Json{ { "name", "Other" }, { "preset", "Empty" } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		const ImVec2 tile = BrowserTile(harness, "Assets/Paint.mat");
+		const ImVec2 otherRow = Center(RowOf(harness, ToUUID(other)));
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		InspectorPanel& inspector = PanelNamed<InspectorPanel>(harness, "Inspector");
+		auto selectMaterial = [&harness, &fixture, tile]() {
+			harness.Click(tile);
+			harness.Frame(3);
+			REQUIRE(fixture.GetEditor().GetSelection().Get().Kind == SelectionKind::Assets);
+		};
+		auto row = [&inspector](std::string_view path) {
+			const std::optional<Rect> rect = inspector.GetRowRect(path);
+			INFO(std::string(path));
+			REQUIRE(rect.has_value());
+			return *rect;
+		};
+		// The press on a Hierarchy row only closes the popup: the selection stays the material.
+		auto pressRow = [&]() {
+			harness.Click(otherRow);
+			harness.Frame(2);
+			CHECK(g.OpenPopupStack.Size == 0);
+			CHECK(fixture.GetEditor().GetSelection().Get().Kind == SelectionKind::Assets);
+		};
+
+		// An enum's combo (Shading Model).
+		selectMaterial();
+		harness.Click(PointIn(row("Material/ShadingModel"), 0.8f, 0.5f));
+		REQUIRE(g.OpenPopupStack.Size == 1);
+		pressRow();
+		// An asset field's list picker (the ◎ next to Shader).
+		selectMaterial();
+		const Rect shader = row("Material/Shader");
+		harness.Click(ImVec2(shader.second.x - 8.0f, Center(shader).y));
+		REQUIRE(g.OpenPopupStack.Size == 1);
+		pressRow();
+		// A main menu.
+		selectMaterial();
+		harness.Click(MenuCentre(harness, "Assets"));
+		REQUIRE(g.OpenPopupStack.Size >= 1);
+		pressRow();
+		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("Editor UI harness: a tool popup lets a press through only at the bottom of the popup stack")
+	{
+		// The colour picker is never drawn inside another popup today: a synthetic tool popup stands in, marked the
+		// way the picker marks itself, once alone and once inside an unmarked popup.
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string first = fixture.CreateEntity(Json{ { "name", "First" }, { "preset", "Empty" } });
+		const std::string other = fixture.CreateEntity(Json{ { "name", "Other" }, { "preset", "Empty" } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		const ImVec2 otherRow = Center(RowOf(harness, ToUUID(other)));
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		// Popups open at the mouse: the middle of the window, away from the Hierarchy.
+		const ImVec2 away(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.4f);
+		bool nested = false;
+		bool open = false;
+		harness.SetExtraDraw([&harness, &nested, &open]() {
+			ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 220.0f, ImGui::GetIO().DisplaySize.y - 160.0f));
+			ImGui::SetNextWindowSize(ImVec2(200.0f, 140.0f));
+			ImGui::Begin("Synthetic popups", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+			auto tool = [&harness, &open]() {
+				const ImGuiID id = ImGui::GetID("Tool");
+				if (open)
+					ImGui::OpenPopup("Tool");
+				if (ImGui::BeginPopup("Tool"))
+				{
+					harness.GetUI().SetClickThroughPopup(id);
+					ImGui::TextUnformatted("tool");
+					ImGui::EndPopup();
+				}
+			};
+			if (nested)
+			{
+				if (open)
+					ImGui::OpenPopup("Outer");
+				if (ImGui::BeginPopup("Outer"))
+				{
+					ImGui::TextUnformatted("outer");
+					tool();
+					ImGui::EndPopup();
+				}
+			}
+			else
+			{
+				tool();
+			}
+			open = false;
+			ImGui::End();
+		});
+		auto openPopups = [&](bool inside) {
+			fixture.Call("editor.select", Json{ { "entities", Json::array({ first }) } });
+			harness.MoveMouse(away);
+			nested = inside;
+			open = true;
+			harness.Frame(3);
+			REQUIRE(g.OpenPopupStack.Size == (inside ? 2 : 1));
+		};
+
+		// Alone: the press closes it and selects the row.
+		openPopups(false);
+		harness.Click(otherRow);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(fixture.GetEditor().GetSelection().Get().Entities == std::vector<UUID>{ ToUUID(other) });
+		// Inside an unmarked popup: the press only closes them.
+		openPopups(true);
+		harness.Click(otherRow);
+		harness.Frame(2);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(fixture.GetEditor().GetSelection().Get().Entities == std::vector<UUID>{ ToUUID(first) });
+		harness.SetExtraDraw({});
+	}
+
+	TEST_CASE("Editor UI harness: several assets dropped between two Hierarchy rows land in the label's order")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string first = fixture.CreateEntity(Json{ { "name", "First" }, { "preset", "Empty" } });
+		const std::string last = fixture.CreateEntity(Json{ { "name", "Last" }, { "preset", "Empty" } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		ProjectBrowserPanel& browser = PanelNamed<ProjectBrowserPanel>(harness, "Project");
+		const ImVec2 rig = BrowserTile(harness, "Assets/Models/skinned.gltf");
+		harness.Click(rig);
+		harness.Click(Center(*browser.GetEntryRect("Assets/Models/two_materials.gltf")), ImGuiMod_Ctrl);
+		harness.Frame(30);
+		REQUIRE(fixture.GetEditor().GetSelection().Get().Assets.size() == 2);
+		{
+			HeldDrag drag(harness, rig);
+			drag.MoveTo(PointIn(RowOf(harness, ToUUID(last)), 0.5f, 0.1f));
+			CHECK(FeedbackActions(harness) == "Instantiate skinned\nInstantiate two_materials");
+			drag.Release();
+		}
+		Scene& scene = fixture.GetEditor().GetEditScene();
+		std::vector<std::string> order;
+		for (const UUID root : scene.GetRootEntities())
+			order.push_back(scene.GetEntityByUUID(root).GetName());
+		CHECK(order == std::vector<std::string>{ "First", "skinned", "two_materials", "Last" });
+		CHECK(NoWarnings(fixture));
+	}
 }
 
 TEST_SUITE("GPU")
@@ -1453,6 +1601,60 @@ TEST_SUITE("GPU")
 		harness.Frame(3);
 		CHECK(fixture.Component(right, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat" }));
 		CHECK(fixture.Component(left, "MeshRenderer")["Materials"].empty());
+		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("GPU editor UI harness: a view.pick during a drag does not answer the hover's pick without the preview")
+	{
+		// The panel's right quad is blended; held with Alt, the preview draws it opaque and the hover's pick finds the
+		// panel there. A view.pick (a remote command) renders the Scene view's renderer without the preview while the
+		// hover's pick of a new pixel waits in it: that render must leave the pick to the next frame of the view.
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		fixture.Call("material.create", Json{ { "path", "Assets/Drops/Glass.mat" }, { "values", Json{ { "AlphaMode", "Blend" }, { "BaseColor", Json::array({ 0.2, 0.4, 1.0, 0.3 }) } } } });
+		const std::string board = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/two_materials.gltf" }, { "name", "Board" } })["id"].get<std::string>();
+		const std::string panel = ChildNamed(fixture, board, "Panel");
+		const Json own = fixture.Component(panel, "MeshRenderer")["Materials"];
+		REQUIRE(own.size() == 2);
+		fixture.Call("component.set", Json{ { "entities", Json::array({ panel }) }, { "component", "MeshRenderer" }, { "values", Json{ { "Materials", Json::array({ own[0], "Assets/Drops/Glass.mat" }) } } } });
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 9 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		harness.Frame(3);
+		auto screen = [&scene, &viewport](const glm::vec3& point) {
+			const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(point);
+			REQUIRE(pixel.has_value());
+			return ImVec2(scene.GetViewRect().first.x + pixel->x, scene.GetViewRect().first.y + pixel->y);
+		};
+		auto settle = [&harness, &gpu]() {
+			for (int frame = 0; frame < 6; frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+		};
+
+		harness.MoveMouse(BrowserTile(harness, "Assets/Drops/Red.mat"));
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+		harness.Frame();
+		harness.SetModifiers(ImGuiMod_Alt);
+		harness.MoveMouse(screen(glm::vec3(-0.5f, 0.0f, 0.0f)));
+		settle();
+		REQUIRE(FeedbackActions(harness) == "Assign Red to every slot of Panel");
+		// One frame over the right quad (its pick waits in the renderer), then the remote command.
+		harness.MoveMouse(screen(glm::vec3(0.5f, 0.0f, 0.0f)));
+		const glm::uvec2 size = viewport.Get().GetViewSize(ViewportKind::Scene);
+		fixture.Call("view.pick", Json{ { "x", size.x / 2 }, { "y", size.y / 2 } });
+		settle();
+		CHECK(FeedbackActions(harness) == "Assign Red to every slot of Panel");
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+		harness.Frame();
+		harness.SetModifiers(0);
+		harness.Frame(2);
+		CHECK(fixture.Component(panel, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat", "Assets/Drops/Red.mat" }));
 		CHECK(NoWarnings(fixture));
 	}
 

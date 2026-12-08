@@ -165,6 +165,13 @@ TEST_SUITE("Editor")
 		harness.Click(elsewhere);
 		harness.Frame(2);
 		CHECK(settings.Rendering.LODBias == doctest::Approx(2.5f));
+		// A typed number with more digits than the field shows ("2.500") still applies.
+		harness.Frame(30);
+		harness.Click(Center(ItemRect(panel, "lodBias")));
+		harness.TypeText("2.5004");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(settings.Rendering.LODBias == doctest::Approx(2.5004f).epsilon(1e-6));
 
 		// The Audio page's bus volume (a drag that sends one patch when the edit ends): Tab applies it.
 		REQUIRE(panel.SetCategory("Audio"));

@@ -7,7 +7,6 @@
 #include <imgui_stdlib.h>
 
 #include <algorithm>
-#include <cstring>
 
 namespace Melaphyre::Widgets {
 
@@ -93,11 +92,13 @@ namespace Melaphyre::Widgets {
 		const float stored = *value;
 		if (!ImGui::InputFloat(id, value, 0.0f, 0.0f, format))
 			return false;
+		// Left without typing, ImGui wrote back what the shown text reads as; anything else was typed (also a
+		// number with more digits than the field shows).
 		char shown[64];
-		char typed[64];
 		ImGui::DataTypeFormatString(shown, static_cast<int>(sizeof(shown)), ImGuiDataType_Float, &stored, format);
-		ImGui::DataTypeFormatString(typed, static_cast<int>(sizeof(typed)), ImGuiDataType_Float, value, format);
-		if (std::strcmp(shown, typed) != 0)
+		float shownValue = stored;
+		ImGui::DataTypeApplyFromText(shown, ImGuiDataType_Float, &shownValue, format);
+		if (*value != shownValue)
 			return true;
 		*value = stored;
 		return false;

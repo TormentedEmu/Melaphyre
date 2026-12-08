@@ -49,6 +49,16 @@ namespace Melaphyre {
 
 	namespace {
 
+		// Whether a text field of `window` (or of a popup it opened) has the keyboard this frame: the active text
+		// field (a number's text input too) asks for text input when it draws.
+		bool IsTypingIn(ImGuiWindow* window)
+		{
+			const ImGuiContext& g = *ImGui::GetCurrentContext();
+			if (!g.PlatformImeData.WantTextInput || g.ActiveIdWindow == nullptr)
+				return false;
+			return g.ActiveIdWindow->RootWindow == window->RootWindow || ImGui::IsWindowChildOf(g.ActiveIdWindow, window, true, false);
+		}
+
 		// Clipboard text longer than this is not parsed as component values.
 		constexpr size_t MaxClipboardBytes = 4 * 1024 * 1024;
 
@@ -220,7 +230,12 @@ namespace Melaphyre {
 	{
 		m_RectFrame = ImGui::GetFrameCount();
 		m_MaterialDrawn = 0;
-		DrawContents();
+		const SelectionState& shown = m_TypingTarget ? *m_TypingTarget : GetUI().GetEditor().GetSelection().Get();
+		DrawContents(shown);
+		if (!IsTypingIn(ImGui::GetCurrentWindow()))
+			m_TypingTarget.reset();
+		else if (!m_TypingTarget)
+			m_TypingTarget = shown;
 		// Drags whose widget went away (the selection changed) end here; held-back material edits of
 		// finished gestures are sent.
 		m_Fields.EndFrame();
@@ -230,15 +245,15 @@ namespace Melaphyre {
 
 	void InspectorPanel::OnNotDrawn()
 	{
+		m_TypingTarget.reset();
 		FlushMaterialEdit(true);
 		m_Fields.EndFrame();
 		m_Animator.EndFrame();
 	}
 
-	void InspectorPanel::DrawContents()
+	void InspectorPanel::DrawContents(const SelectionState& selection)
 	{
 		EditorContext& editor = GetUI().GetEditor();
-		const SelectionState& selection = editor.GetSelection().Get();
 		// The lock keeps the inspected entities while the selection changes.
 		if (m_Locked)
 		{

@@ -8,8 +8,10 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -32,6 +34,9 @@ namespace Melaphyre {
 
 		// The view's screen rectangle in the last drawn frame.
 		std::pair<ImVec2, ImVec2> GetViewRect() const { return { m_ViewMin, m_ViewMax }; }
+		// Screen rectangles of overlay controls as last drawn (UI tests): "cameraSettings" (the strip's button),
+		// "fieldOfView" and "flySpeed" (the camera settings popup's fields, with their labels).
+		std::optional<std::pair<ImVec2, ImVec2>> GetControlRect(std::string_view control) const;
 		// Where an asset dropped at a view pixel (framebuffer pixels) lands: on the y = 0 plane under the
 		// cursor when that is within reach, else under the cursor at the pivot's depth (§15.6).
 		static glm::vec3 ComputePlacementPoint(const EditorCamera& camera, const glm::vec2& pixel);
@@ -49,6 +54,7 @@ namespace Melaphyre {
 		void DrawOrientationGizmo(const ImVec2& origin, const ImVec2& size);
 		void DrawCameraPreview(const ImVec2& origin, const ImVec2& size);
 		void HandleAssetDrop(const ImVec2& origin);
+		void RecordControl(std::string key);
 		// Ends what only lasts while the view is drawn: the camera drag and its cursor capture, a pending
 		// click or marquee, and a gizmo drag.
 		void ReleaseInteractions();
@@ -70,6 +76,7 @@ namespace Melaphyre {
 		bool m_CameraCaptured = false;
 		bool m_CursorCaptured = false;
 		float m_FlySpeedToast = 0.0f;
+		std::map<std::string, std::pair<ImVec2, ImVec2>, std::less<>> m_ControlRects;
 		// The gizmo drag in progress.
 		bool m_GizmoDragging = false;
 		GizmoChange m_GizmoChange = GizmoChange::Rigid;

@@ -118,9 +118,11 @@ namespace Melaphyre {
 
 	void ProjectBrowserPanel::OnNotDrawn()
 	{
+		if (!GetUI().GetEditor().HasProject())
+			return;
+		FinishUndrawnRename();
 		// No entry loop runs now, so the entries may be replaced.
-		if (GetUI().GetEditor().HasProject())
-			ApplyFolderRequest();
+		ApplyFolderRequest();
 	}
 
 	void ProjectBrowserPanel::ApplyFolderRequest()
@@ -209,12 +211,16 @@ namespace Melaphyre {
 		const std::string name = ProjectBrowserModel::GetFileName(path);
 		m_RenamePath = path;
 		m_RenameBuffer = isFolder ? name : Stem(name);
+		m_RenameIsFolder = isFolder;
 		m_RenameFocus = true;
 		m_RenameInTree = inTree;
+		m_RenameFieldShown = false;
 	}
 
-	void ProjectBrowserPanel::DrawRenameField(const std::string& path, const std::string& name, bool isFolder, float width)
+	void ProjectBrowserPanel::DrawRenameField(float width)
 	{
+		m_RenameFieldDrawn = true;
+		m_RenameFieldShown = true;
 		ImGui::SetNextItemWidth(width);
 		if (m_RenameFocus)
 		{
@@ -229,13 +235,33 @@ namespace Melaphyre {
 			m_RenamePath.clear();
 			return;
 		}
-		if (!committed && !ImGui::IsItemDeactivated())
-			return;
-		const std::string extension = isFolder ? std::string() : name.substr(Stem(name).size());
+		if (committed || ImGui::IsItemDeactivated())
+			CommitRename();
+	}
+
+	void ProjectBrowserPanel::CommitRename()
+	{
+		const std::string name = ProjectBrowserModel::GetFileName(m_RenamePath);
+		const std::string extension = m_RenameIsFolder ? std::string() : name.substr(Stem(name).size());
 		const std::string newName = m_RenameBuffer + extension;
 		if (!m_RenameBuffer.empty() && newName != name)
-			RenameAsset(path, newName);
+			RenameAsset(m_RenamePath, newName);
 		m_RenamePath.clear();
+	}
+
+	void ProjectBrowserPanel::FinishUndrawnRename()
+	{
+		// A field drawn before but not this frame (its folder folded away, the content changed folder, the
+		// panel was hidden) never sees its edit end: what was typed applies, like a click elsewhere, unless the
+		// asset went away meanwhile.
+		if (!m_RenamePath.empty() && m_RenameFieldShown && !m_RenameFieldDrawn)
+		{
+			if (FileSystem::Exists(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), m_RenamePath)))
+				CommitRename();
+			else
+				m_RenamePath.clear();
+		}
+		m_RenameFieldDrawn = false;
 	}
 
 	void ProjectBrowserPanel::RenameAsset(const std::string& path, const std::string& newName)
@@ -372,6 +398,7 @@ namespace Melaphyre {
 		ImGui::EndGroup();
 
 		DrawDeletePrompt();
+		FinishUndrawnRename();
 		GetUI().GetShortcuts().ProcessScope(ShortcutScope::Project);
 		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput)
 		{
@@ -452,7 +479,7 @@ namespace Melaphyre {
 			const float fieldX = labelX + ImGui::CalcTextSize(icon).x + ImGui::CalcTextSize("  ").x;
 			ImGui::SetCursorScreenPos(ImVec2(fieldX, nodeMin.y));
 			ImGui::PushID(folder.c_str());
-			DrawRenameField(folder, name, true, std::max(nodeMax.x - fieldX, 1.0f));
+			DrawRenameField(std::max(nodeMax.x - fieldX, 1.0f));
 			ImGui::PopID();
 			// The layout goes on below the node from an item on the node's line: a bare cursor move would end
 			// the tree past its last item when this node is the last one (an ImGui error).
@@ -745,7 +772,7 @@ namespace Melaphyre {
 		{
 			const float width = grid ? itemMax.x - itemMin.x : itemMax.x - itemMin.x - ImGui::GetFontSize() * 1.6f;
 			ImGui::SetCursorScreenPos(grid ? ImVec2(itemMin.x, itemMin.y + tileSize) : ImVec2(itemMin.x + ImGui::GetFontSize() * 1.6f, itemMin.y));
-			DrawRenameField(entry.Path, entry.Name, entry.IsFolder, width);
+			DrawRenameField(width);
 			// The field overlaps the tile: put the layout back on the tile's line, so the next tiles keep
 			// their places.
 			ImGui::SetCursorScreenPos(itemMin);
@@ -905,8 +932,9 @@ namespace Melaphyre {
 		if (!entry)
 		{
 			ImGui::Separator();
+			// The folder Create targets (Assets while searching).
 			if (ContextMenuItem("Show in Explorer"))
-				static_cast<void>(Platform::RevealInFileBrowser(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), m_Folder)));
+				static_cast<void>(Platform::RevealInFileBrowser(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), GetTargetFolder())));
 			if (ContextMenuItem("Refresh", "Ctrl+R"))
 				GetUI().Enqueue("project.refresh", Json::object());
 			return;

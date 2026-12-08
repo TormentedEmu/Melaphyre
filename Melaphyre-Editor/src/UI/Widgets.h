@@ -22,17 +22,23 @@ namespace Melaphyre {
 		// moving to type one: Enter, Tab or a click elsewhere applies it, Escape cancels. One group, so
 		// IsItemActive() and IsItemDeactivated() after it cover both (GetItemID() is the active part's).
 		// Returns true when `value` changed. The slider rounds to `format` like ImGui's sliders but shows no
-		// text and takes none (the number is the only text field, and Tab skips the slider); `flags` apply to
-		// both, and typed numbers are clamped to the range. Text before "##" in `id` is shown after the
-		// number, like ImGui's labels.
+		// text and takes none (the number is the only text field, and Tab skips the slider). `flags` apply to
+		// both: with ImGuiSliderFlags_AlwaysClamp typed numbers are clamped to the range, without it they are
+		// not (for callers that accept more than the slider shows and clamp themselves). Text before "##" in
+		// `id` is shown after the number, like ImGui's labels.
 		bool SliderField(const char* id, float* value, float minimum, float maximum, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
 		bool SliderField(const char* id, int* value, int minimum, int maximum, const char* format = "%d", ImGuiSliderFlags flags = 0);
 		bool SliderField(const char* id, int64_t* value, int64_t minimum, int64_t maximum, const char* format = "%lld", ImGuiSliderFlags flags = 0);
 		// A number typed into a text field (InputFloat without step buttons), applied once when the edit ends:
-		// Enter, Tab or a click elsewhere; Escape cancels. Returns true only when a number was typed: ImGui
+		// Enter, Tab or a click elsewhere; Escape cancels. Returns true only when something was typed: ImGui
 		// reads the shown text back whenever the field is left, which would round a stored value with more
 		// digits than `format` shows (1/60 as "0.01667") without anything typed.
 		bool InputNumber(const char* id, float* value, const char* format = "%.3f");
+		// Call right after a widget with text input, every frame it is drawn: whether text was typed into it
+		// since it was last activated (kept in the window's state storage). ImGui reports some ends of a text
+		// input as edits although nothing was typed: Enter in a mixed field, and a field left that reads its
+		// shown text back.
+		bool TrackTyping();
 		// A search field with a magnifier hint; returns true when the text changed. `submitted`, when given,
 		// is set when Enter was pressed in the field this frame.
 		bool SearchField(const char* id, std::string& text, const char* hint = "Search", float width = -1.0f, bool* submitted = nullptr);

@@ -308,8 +308,9 @@ Notes for ImGui 1.93.1:
 - A drag cancelled with right-click or Escape writes the initial value back and reports an edit
   **[V]** (1.93.0). The enqueued `component.set` restores the original value inside the same merge
   session; on close the entry has before == after and is dropped (§6.4). No special casing.
-- `LiveEditOnInputScalar` is off by default **[V]**: Ctrl+click typing applies the value on Enter,
-  Tab or focus loss, so typed numbers create exactly one entry.
+- `LiveEditOnInputScalar` is off by default **[V]**: a number typed into a drag field (a click without
+  moving the mouse starts it, see "Number fields type on a click" in §13.2) applies on Enter, Tab or focus
+  loss, so typed numbers create exactly one entry.
 - Text fields push `ImGuiItemFlags_LiveEditOnInputText = false` so renames and string fields apply
   once on validation. This is also what `ImGuiItemFlags_MixedValue` requires for reliable
   multi-object editing (imgui.h comment on MixedValue) **[V]**.
@@ -1064,10 +1065,14 @@ transform).
 components, colour picker channels, every panel's numbers) into text input with its value selected; Enter,
 Tab or a click elsewhere applies the typed number as one command (one undo step), Escape cancels, and
 dragging still scrubs. Value sliders are `Widgets::SliderField` (a slider plus such a number field; the
-slider rounds to the number's format and takes no text), and float text fields are `Widgets::InputNumber`:
-applied once on Enter, Tab or focus loss (no `EnterReturnsTrue`, which reports Enter only), and only when the
-number shown changed, because ImGui reads the shown text back whenever the field is left and would round a
-stored 1/60 to 0.01667.
+slider rounds to the number's format and takes no text; it clamps typed numbers only with
+`ImGuiSliderFlags_AlwaysClamp`, for values whose real range is wider than the slider), and float text fields
+are `Widgets::InputNumber`: applied once on Enter, Tab or focus loss (no `EnterReturnsTrue`, which reports
+Enter only), and only when something was typed, because ImGui reads the shown text back whenever the field is
+left and would round a stored 1/60 to 0.01667. A mixed value (several targets that differ) confirmed with Enter
+without typing changes nothing (ImGui reports that Enter as an edit). The Inspector keeps showing the target
+whose field takes typed text until the typing ends, so a click that selects something else (Hierarchy, Project
+browser, Scene view) still applies the typed number to the target it was typed for.
 
 `Category` metadata groups fields under `SeparatorText`. `ReadOnly` fields use `BeginDisabled`.
 `Runtime` fields are shown only in play mode, read-only. Tooltips from `FieldInfo::Tooltip`
@@ -1949,7 +1954,9 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - Project browser: rename, create material, drag asset onto folder; the folder tree's menus (Create in a
   node's folder, inline rename, delete, the empty area's Create);
 - number fields: a click types (Enter, Tab or a click elsewhere applies in one undo step, Escape cancels) in
-  the Inspector, Project Settings, Preferences, the Animator inspector and slider fields;
+  the Inspector, Project Settings, Preferences, the Animator inspector and slider fields; a Hierarchy click
+  that selects another entity still applies the typed number to its own entity; a mixed value confirmed
+  without typing stays; a rename whose field goes away (another folder shown, its node folded) still applies;
 - Scene view gizmo: scale handles (centre, one axis, the universal tool's, several roots) change the scale in
   one undo entry, move handles never do;
 - shortcut routing: `W` in the Scene view switches tools, `W` typed in a text field does not;
@@ -1978,8 +1985,9 @@ browser):
   Scale changes (X, Y, Z alone for the axis handles); also with the Transform tool (T) and with two cubes
   selected; one Ctrl+Z undoes each drag.
 - Inspector: click a Scale number once without moving the mouse: its value is selected, typing replaces
-  it, Enter or Tab applies it (one Ctrl+Z undoes it), Escape restores it; dragging still scrubs. The same
-  in Project Settings, Preferences, the Animator inspector and a colour picker's channels.
+  it, Enter or Tab applies it (one Ctrl+Z undoes it), Escape restores it; dragging still scrubs. Type a
+  number and click another entity in the Hierarchy: the first entity gets the number. The same in Project
+  Settings, Preferences, the Animator inspector and a colour picker's channels.
 - Project browser: right-click a folder in the tree: the menu creates a folder, script, material or scene
   inside that folder, renames it in the tree, deletes it after asking; right-clicking below the tree's
   folders creates in the shown folder.

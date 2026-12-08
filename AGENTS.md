@@ -834,9 +834,15 @@ changes.
   never a bare `SliderFloat`, which cannot be typed into without Ctrl.
 - **`ImGuiInputTextFlags_EnterReturnsTrue` drops numbers confirmed with Tab or a click elsewhere**:
   `InputFloat` applies the typed text when the edit ends, but returns true only for Enter, so Project Settings
-  lost those edits. Without the flag it returns true whenever the field is left, typed into or not: ImGui reads
-  the shown text back, so a stored 1/60 shown as "0.01667" was rewritten (an undo entry, a file write) by a
-  click and an Escape. Float text fields use `Widgets::InputNumber`, which reports only a changed shown number.
+  lost those edits. Without the flag it returns true whenever the field is left and reading its shown text
+  back changes the value, typed into or not: a stored 1/60 shown as "0.01667" was rewritten (an undo entry, a
+  file write) by a click and an Escape. Float text fields use `Widgets::InputNumber`, which reports a change only
+  when something was typed (`Widgets::TrackTyping`); the same tracking keeps a mixed field's Enter without
+  typing from giving every target the first one's value.
+- **A field's typed text is lost when its target changes in the frame the typing ends**: ImGui applies it only
+  when that field is drawn again, and a Hierarchy click selects (and the Inspector draws the new target) in that
+  very frame. The Inspector keeps the target whose field takes text for that frame (`m_TypingTarget`); the
+  Project browser commits a rename whose field stopped being drawn (`FinishUndrawnRename`).
 - **A slider's empty format turns off its rounding**: `SliderScalar(..., "")` hides the text but stores
   unrounded values (`RoundScalarWithFormat` needs a `%`). `Widgets::SliderField` hides the slider's text with a
   transparent text colour and keeps the format.

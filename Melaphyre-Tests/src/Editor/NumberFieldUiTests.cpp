@@ -172,6 +172,14 @@ TEST_SUITE("Editor")
 		harness.PressKey(ImGuiKey_Enter);
 		harness.Frame(2);
 		CHECK(settings.Rendering.LODBias == doctest::Approx(2.5004f).epsilon(1e-6));
+		// Typing the number the field shows sets it too: 1.00049 shows as "1.000", typing 1 stores 1.
+		fixture.Call("project.setSettings", Json{ { "settings", Json{ { "Rendering", Json{ { "LODBias", 1.00049 } } } } } });
+		harness.Frame(30);
+		harness.Click(Center(ItemRect(panel, "lodBias")));
+		harness.TypeText("1");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(settings.Rendering.LODBias == 1.0f);
 
 		// The Audio page's bus volume (a drag that sends one patch when the edit ends): Tab applies it.
 		REQUIRE(panel.SetCategory("Audio"));
@@ -285,6 +293,18 @@ TEST_SUITE("Editor")
 		const float dragged = harness.GetUI().GetPreferences().UiScale * 100.0f;
 		CHECK(dragged != doctest::Approx(150.0f));
 		CHECK(std::abs(dragged - std::round(dragged)) < 1e-3f);
+
+		// The fly speed field takes what the camera allows (up to EditorCamera::MaxFlySpeed, as the wheel
+		// reaches), not only the slider's old 20.
+		REQUIRE(panel->SetSection("Scene View"));
+		harness.Frame(30);
+		const Rect fly = ItemRect(*panel, "flySpeed");
+		harness.Click(ImVec2(fly.second.x - 8.0f, (fly.first.y + fly.second.y) * 0.5f));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("50");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(harness.GetUI().GetPreferences().FlySpeed == doctest::Approx(50.0f));
 		harness.SetExtraDraw({});
 	}
 }

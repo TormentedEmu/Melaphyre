@@ -74,7 +74,11 @@ namespace Melaphyre {
 		void BeginRename(const std::string& path, bool isFolder, bool inTree = false);
 		// The inline rename field at the cursor: Enter or leaving the field renames (a file keeps its
 		// extension), Escape cancels.
-		void DrawRenameField(const std::string& path, const std::string& name, bool isFolder, float width);
+		void DrawRenameField(float width);
+		// Renames the asset being renamed to the typed name (when it changed) and ends the rename.
+		void CommitRename();
+		// Ends a rename whose field stopped being drawn (see the definition), once a frame.
+		void FinishUndrawnRename();
 		// asset.rename; a renamed folder that is shown, or holds the shown one, stays shown.
 		void RenameAsset(const std::string& path, const std::string& newName);
 		void CreateAssetIn(std::string_view type, const std::string& folder);
@@ -101,8 +105,12 @@ namespace Melaphyre {
 		std::string m_RenamePath;
 		std::string m_RenameBuffer;
 		bool m_RenameFocus = false;
+		bool m_RenameIsFolder = false;
 		// The rename field is the folder tree's, not the content's.
 		bool m_RenameInTree = false;
+		// The rename field was drawn this frame / since the rename began.
+		bool m_RenameFieldDrawn = false;
+		bool m_RenameFieldShown = false;
 		std::string m_RenameAfterCreate;
 		bool m_DeletePromptRequested = false;
 		std::vector<std::string> m_DeleteTargets;

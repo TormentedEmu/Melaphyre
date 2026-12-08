@@ -24,6 +24,8 @@ namespace Melaphyre {
 		ImVec2 GetDefaultFloatingSize() const override { return ImVec2(680.0f, 520.0f); }
 		ImVec2 GetMinimumFloatingSize() const override { return ImVec2(520.0f, 300.0f); }
 
+		// Shows a section by name ("Scene View"); false for unknown names.
+		bool SetSection(std::string_view name);
 		// Screen rectangles of the shown section's slider fields as last drawn (UI tests): "uiScale"
 		// (General), "flySpeed" and "gizmoSize" (Scene View).
 		std::optional<std::pair<ImVec2, ImVec2>> GetItemRect(std::string_view control) const;

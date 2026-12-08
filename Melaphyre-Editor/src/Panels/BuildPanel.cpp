@@ -2,6 +2,7 @@
 
 #include "Commands/CommandRegistry.h"
 #include "Editor/EditorContext.h"
+#include "Export/GameExporter.h"
 #include "UI/EditorUI.h"
 #include "UI/FileDialog.h"
 #include "UI/Icons.h"
@@ -128,7 +129,8 @@ namespace Melaphyre {
 			ImGui::Checkbox("##verify", &m_Verify);
 			Widgets::PropertyLabel("Verification Frames");
 			ImGui::BeginDisabled(!m_Verify);
-			Widgets::SliderField("##frames", &m_VerifyFrames, 1, 1000);
+			// Every count the export accepts; a long run is a few clicks away on a logarithmic slider.
+			Widgets::SliderField("##frames", &m_VerifyFrames, 1, static_cast<int>(GameExporter::MaxVerifyFrames), "%d", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 			ImGui::EndDisabled();
 			Widgets::EndProperties();
 		}

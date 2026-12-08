@@ -163,6 +163,19 @@ namespace Melaphyre {
 		CancelImGuizmoDrag();
 	}
 
+	std::optional<std::pair<ImVec2, ImVec2>> SceneViewPanel::GetControlRect(std::string_view control) const
+	{
+		const auto it = m_ControlRects.find(control);
+		if (it == m_ControlRects.end())
+			return std::nullopt;
+		return it->second;
+	}
+
+	void SceneViewPanel::RecordControl(std::string key)
+	{
+		m_ControlRects[std::move(key)] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
+	}
+
 	bool SceneViewPanel::IsUnsaved() const
 	{
 		// The tab's unsaved marker, like the menu bar's title (the play-mode copy is never saved).
@@ -210,6 +223,7 @@ namespace Melaphyre {
 
 	void SceneViewPanel::OnDraw()
 	{
+		m_ControlRects.clear(); // only this frame's controls
 		EditorViewportService* viewports = GetUI().GetViewports();
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
 		const ImVec2 size = ImGui::GetContentRegionAvail();
@@ -332,17 +346,24 @@ namespace Melaphyre {
 		ImGui::SameLine();
 		StripToggle("mode2D", Icons::Sprite, options.Mode2D, "2D: look down -Z orthographically; dragging pans");
 		ImGui::SameLine();
-		if (Widgets::IconButton("camera", Icons::Sliders, false, "Scene camera settings"))
+		const bool cameraSettings = Widgets::IconButton("camera", Icons::Sliders, false, "Scene camera settings");
+		RecordControl("cameraSettings");
+		if (cameraSettings)
 			ImGui::OpenPopup("SceneCameraSettings");
 		if (ImGui::BeginPopup("SceneCameraSettings"))
 		{
 			EditorCamera& camera = viewports->GetCamera();
 			ImGui::SeparatorText("Scene Camera");
 			float fov = camera.GetFieldOfView();
-			if (Widgets::SliderField("Field of View", &fov, 4.0f, 120.0f, "%.0f"))
+			// The slider spans Unity's 4 to 120 degrees; a typed angle goes to the camera, which takes 1 to 179.
+			const bool fovChanged = Widgets::SliderField("Field of View", &fov, 4.0f, 120.0f, "%.0f");
+			RecordControl("fieldOfView");
+			if (fovChanged)
 				camera.SetFieldOfView(fov);
 			float speed = camera.GetFlySpeed();
-			if (Widgets::SliderField("Fly Speed", &speed, EditorCamera::MinFlySpeed, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic))
+			const bool speedChanged = Widgets::SliderField("Fly Speed", &speed, EditorCamera::MinFlySpeed, EditorCamera::MaxFlySpeed, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+			RecordControl("flySpeed");
+			if (speedChanged)
 				camera.SetFlySpeed(speed);
 			bool orthographic = camera.IsOrthographic();
 			if (ImGui::Checkbox("Orthographic", &orthographic))

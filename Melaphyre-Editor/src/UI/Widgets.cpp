@@ -59,7 +59,7 @@ namespace Melaphyre::Widgets {
 				ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
 			}
 			ImGui::SetNextItemWidth(showSlider ? numberWidth : std::max(width, 1.0f));
-			changed |= ImGui::DragScalar("##number", type, value, speed, minimum, maximum, format, flags | ImGuiSliderFlags_AlwaysClamp);
+			changed |= ImGui::DragScalar("##number", type, value, speed, minimum, maximum, format, flags);
 			if (const char* labelEnd = ImGui::FindRenderedTextEnd(id); labelEnd != id)
 			{
 				ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
@@ -87,18 +87,33 @@ namespace Melaphyre::Widgets {
 		return SliderFieldOf(id, ImGuiDataType_S64, value, &minimum, &maximum, format, flags, RangeDragSpeed(static_cast<double>(minimum), static_cast<double>(maximum), 0.05f));
 	}
 
+	bool TrackTyping()
+	{
+		const ImGuiID id = ImGui::GetItemID();
+		if (id == 0)
+			return false;
+		// Per item in the window's state storage: no state of our own to keep in step with widgets that come
+		// and go.
+		ImGuiStorage* storage = ImGui::GetStateStorage();
+		const ImGuiID key = ImHashStr("Typed", 0, id);
+		if (ImGui::IsItemActivated())
+			storage->SetBool(key, false);
+		// The text input's state is the active one's (it outlives the activation until another text input
+		// starts): edited since its activation, or this frame (text typed in the frame that confirms it).
+		if (const ImGuiInputTextState* state = ImGui::GetInputTextState(id); state && (state->EditedBefore || state->EditedThisFrame))
+			storage->SetBool(key, true);
+		return storage->GetBool(key, false);
+	}
+
 	bool InputNumber(const char* id, float* value, const char* format)
 	{
 		const float stored = *value;
-		if (!ImGui::InputFloat(id, value, 0.0f, 0.0f, format))
+		const bool changed = ImGui::InputFloat(id, value, 0.0f, 0.0f, format);
+		const bool typed = TrackTyping();
+		if (!changed)
 			return false;
-		// Left without typing, ImGui wrote back what the shown text reads as; anything else was typed (also a
-		// number with more digits than the field shows).
-		char shown[64];
-		ImGui::DataTypeFormatString(shown, static_cast<int>(sizeof(shown)), ImGuiDataType_Float, &stored, format);
-		float shownValue = stored;
-		ImGui::DataTypeApplyFromText(shown, ImGuiDataType_Float, &shownValue, format);
-		if (*value != shownValue)
+		// Left without typing, ImGui still wrote back what the shown text reads as (a rounded value).
+		if (typed)
 			return true;
 		*value = stored;
 		return false;

@@ -505,6 +505,7 @@ TEST_SUITE("Editor")
 		CHECK(Near(positionOf(a), glm::vec3(0.0f)));
 		REQUIRE(historySize() == entries + 1);
 		fixture.Call("editor.undo");
+		CHECK(scaleOf(a) == one);
 
 		// A move drag carries the scale over exactly.
 		harness.Frame(30);
@@ -515,6 +516,46 @@ TEST_SUITE("Editor")
 		CHECK(glm::length(positionOf(a)) > 0.1f);
 		CHECK(scaleOf(a) == one);
 		CHECK(historySize() == entries + 1);
+	}
+
+	TEST_CASE("Editor UI harness: the Scene camera settings take typed numbers the camera allows beyond their sliders")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		ScopedViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelOf<SceneViewPanel>(harness, "Scene");
+		ShowPanel(harness, "Scene");
+		const EditorCamera& camera = viewport.Get().GetCamera();
+		// The number of a labelled slider field: just left of its label.
+		auto numberOf = [&scene](std::string_view control, const char* label) {
+			const std::optional<std::pair<ImVec2, ImVec2>> rect = scene.GetControlRect(control);
+			INFO(std::string(control));
+			REQUIRE(rect);
+			const float right = rect->second.x - ImGui::CalcTextSize(label).x - ImGui::GetStyle().ItemInnerSpacing.x;
+			return ImVec2(right - 8.0f, (rect->first.y + rect->second.y) * 0.5f);
+		};
+		const std::optional<std::pair<ImVec2, ImVec2>> button = scene.GetControlRect("cameraSettings");
+		REQUIRE(button);
+		harness.Click(Center(*button));
+		harness.Frame(2);
+
+		// The wheel takes the fly speed up to EditorCamera::MaxFlySpeed; typing reaches it too (it stopped at
+		// the slider's 20).
+		harness.Click(numberOf("flySpeed", "Fly Speed"));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("50");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(camera.GetFlySpeed() == doctest::Approx(50.0f));
+
+		// The field of view takes what the camera accepts (1 to 179 degrees), beyond the slider's 4 to 120.
+		harness.Click(numberOf("fieldOfView", "Field of View"));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("150");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(camera.GetFieldOfView() == doctest::Approx(150.0f));
 	}
 
 	TEST_CASE("Editor UI harness: dropping a mesh on the Scene view places it on the ground, also in orthographic views")

@@ -910,7 +910,13 @@ Per SceneRenderer per frame:
    `CastShadows` (ties: entity order). Spot: top 16 by score get atlas tiles. Point: top 4 get cubes.
 6. **Shadow casters**: per cascade (light-space box), per spot frustum, per point sphere + face
    frustum; only `CastShadows` renderers.
-7. **Pick table** (editor): `PickID = index + 1` into a per-frame-slot `std::vector<UUID>`.
+7. **Pick table** (editor): `PickID = index + 1` into a per-frame-slot `std::vector<UUID>`, with a
+   parallel list of submeshes: every draw item (one per submesh) has an entry of its own, so a pick names
+   the material slot under the pixel too (`PickResult`, `RequestPickResult`, `PickAt`); icons have
+   entries without a submesh.
+8. **Material overrides** (`SceneRendererOptions::MaterialOverrides`, the editor's material drag preview):
+   a renderer whose entity is listed draws the given material in one slot or in every submesh's, for this
+   frame only; every pass sees the substituted material, the scene is not changed.
 
 Containers are members reused every frame (`clear()` keeps capacity).
 

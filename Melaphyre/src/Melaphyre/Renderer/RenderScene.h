@@ -52,6 +52,19 @@ namespace Melaphyre {
 		uint32_t JointCount = 0;
 	};
 
+	// A material drawn in place of a renderer's own in one view (the editor's preview while a material is
+	// dragged over an object): in one slot, or in every submesh's. Render-only: the scene and its components
+	// are not touched. The slots it replaces are the ones material.assign would set (every submesh's for
+	// AllSlots).
+	struct MaterialOverride
+	{
+		static constexpr uint32_t AllSlots = 0xFFFFFFFFu;
+
+		UUID Entity = 0; // the MeshRenderer's or SkinnedMeshRenderer's entity
+		AssetHandle Material = 0;
+		uint32_t Slot = AllSlots;
+	};
+
 	struct RenderSceneSettings
 	{
 		uint32_t MaxLights = 256;
@@ -66,6 +79,8 @@ namespace Melaphyre {
 		// detailed level drawn.
 		float LODBias = 1.0f;
 		uint32_t MaximumLODLevel = 0;
+		// Materials drawn in place of renderers' own this frame (at most a few: each renderer looks them up).
+		std::span<const MaterialOverride> MaterialOverrides;
 	};
 
 	// One submesh of one MeshRenderer.
@@ -77,7 +92,7 @@ namespace Melaphyre {
 		glm::mat4 World = glm::mat4(1.0f);
 		AABB WorldBounds;
 		float ViewDepth = 0.0f;  // of the bounds centre along the camera's forward
-		uint32_t PickID = 0;     // index + 1 into the pick table
+		uint32_t PickID = 0;     // index + 1 into the pick table (one entry per draw item: entity and submesh)
 		uint32_t EntityOrder = 0; // hierarchy order
 		uint32_t LODLevel = 0;   // the LOD level + 1 its LOD group shows (0: not in a LOD group)
 		entt::entity Entity = entt::null;
@@ -207,6 +222,9 @@ namespace Melaphyre {
 		std::span<const CameraItem> GetCameraItems() const { return m_CameraItems; }
 		// UUID of PickID i + 1.
 		std::span<const UUID> GetPickTable() const { return m_PickTable; }
+		// The submesh (material slot) of PickID i + 1; NoPickSubmesh for icons.
+		std::span<const uint32_t> GetPickSubmeshes() const { return m_PickSubmeshes; }
+		static constexpr uint32_t NoPickSubmesh = 0xFFFFFFFFu;
 		// The first active sky light and post-process settings in hierarchy order (null: none).
 		const SkyLightComponent* GetSkyLight() const { return m_HasSkyLight ? &m_SkyLight : nullptr; }
 		const PostProcessComponent* GetPostProcess() const { return m_HasPostProcess ? &m_PostProcess : nullptr; }
@@ -226,17 +244,18 @@ namespace Melaphyre {
 			float OuterCone = 0.0f;
 		};
 
-		uint32_t AddPickEntry(UUID uuid);
+		uint32_t AddPickEntry(UUID uuid, uint32_t submesh);
 		// The provider's mesh and material, remembered for the next renderer: repeated objects use the same
 		// ones, and the lookups are hash-map searches (pointers stay valid for the frame).
 		const GpuMesh* LookUpMesh(AssetHandle handle, IRenderResourceProvider& resources);
 		const GpuMaterial* LookUpMaterial(AssetHandle handle, IRenderResourceProvider& resources);
-		void AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources);
-		void AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning);
+		// The renderers' submeshes, with `materialOverride` (or null) in place of their materials.
+		void AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, const MaterialOverride* materialOverride);
+		void AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning, const MaterialOverride* materialOverride);
 		// One draw item per submesh; `worldBounds` (posed skinned meshes) replaces the submeshes' bounds.
 		// `skinMirrored`: the vertices were mirrored before `world` applies (pre-skinned by bones whose
 		// skin matrices mirror), which flips the winding but not the normals' transform.
-		void AddSubmeshes(entt::entity entity, const GpuMesh& mesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds = nullptr, bool skinMirrored = false);
+		void AddSubmeshes(entt::entity entity, const GpuMesh& mesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const MaterialOverride* materialOverride, const AABB* worldBounds = nullptr, bool skinMirrored = false);
 		void SelectLights(const RenderSceneSettings& settings);
 		// Chooses the level of every active LOD group for the camera (nested groups culled while an enclosing
 		// group hides them) and marks the renderers each group hides and the level of those it shows
@@ -278,6 +297,7 @@ namespace Melaphyre {
 		std::vector<IconItem> m_IconItems;
 		std::vector<CameraItem> m_CameraItems;
 		std::vector<UUID> m_PickTable;
+		std::vector<uint32_t> m_PickSubmeshes;
 		std::vector<Interop::SkinMatrix> m_SkinMatrices;
 		std::vector<SkinningJob> m_SkinningJobs;
 		SkyLightComponent m_SkyLight;

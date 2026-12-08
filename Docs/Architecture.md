@@ -589,10 +589,11 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
     `Render(scene, RenderCamera, options)` (the editor camera), `GetOutputTexture()` (RGBA8 UNORM with
     display-encoded colour, for ImGui), `BlitOutput(commandList, framebuffer)` (runtime present),
     `ReadPixels()`, `SaveScreenshot(path)` (PNG, atomic, works headless), `RequestPick(x, y, callback)`
-    with `PollPicks()` (non-stalling readback through event queries) and the blocking `PickEntity(x, y)`,
+    with `PollPicks()` (non-stalling readback through event queries) and the blocking `PickEntity(x, y)`
+    (`RequestPickResult`/`PickAt` also name the submesh, the material slot, under the pixel),
     `GetDebugDrawList()`, `GetStats()`. `SceneRendererOptions` selects overlays (grid, icons, colliders,
     camera frustums, light gizmos, wireframe, selection outline, screen text, debug lines), the debug
-    view, the content scale and time. Each `Render()` records and submits its own command list, so
+    view, the content scale and time, and per-frame material overrides (the editor's drag preview). Each `Render()` records and submits its own command list, so
     several viewports render in one frame.
   - Scene data: `RenderScene` extracts in hierarchy order (inactive subtrees skipped) from the cached
     world transforms; the first active `SkyLight` and `PostProcess` apply. Colours are sRGB in

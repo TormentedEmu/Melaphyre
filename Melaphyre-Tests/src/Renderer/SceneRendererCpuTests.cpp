@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <random>
 #include <regex>
 #include <sstream>
@@ -56,6 +57,33 @@ namespace {
 		GpuMesh m_Mesh;
 		GpuMaterial m_Opaque;
 		GpuMaterial m_Blend;
+	};
+
+	// A mesh of three submeshes and one material per handle, without a GPU.
+	class SlotResources final : public IRenderResourceProvider
+	{
+	public:
+		SlotResources()
+		{
+			m_Mesh.Bounds = AABB(glm::vec3(-0.5f), glm::vec3(0.5f));
+			for (int i = 0; i < 3; i++)
+			{
+				GpuSubmesh& submesh = m_Mesh.Submeshes.emplace_back();
+				submesh.IndexCount = 6;
+				submesh.Bounds = m_Mesh.Bounds;
+			}
+		}
+
+		const GpuMesh* GetMesh(AssetHandle) override { return &m_Mesh; }
+		const GpuMaterial* GetMaterial(AssetHandle handle) override
+		{
+			GpuMaterial& material = m_Materials[static_cast<uint64_t>(handle)];
+			material.Handle = handle;
+			return &material;
+		}
+	private:
+		GpuMesh m_Mesh;
+		std::map<uint64_t, GpuMaterial> m_Materials;
 	};
 
 	RenderCamera MakeCamera(const glm::vec3& position, const glm::vec3& target)
@@ -206,6 +234,78 @@ TEST_SUITE("Renderer")
 		CHECK(renderScene.GetPickTable().size() == 5);
 		for (const DrawItem& item : items)
 			CHECK(scene.GetEntityByUUID(renderScene.GetPickTable()[item.PickID - 1]));
+	}
+
+	TEST_CASE("Scene renderer: material overrides replace one slot or every submesh's without touching the scene, and picks name the submesh")
+	{
+		Scene scene("Overrides");
+		SlotResources resources;
+		// One listed material for three submeshes, three listed, and a skinned renderer (drawn like a mesh renderer
+		// here: the fake mesh has no joints).
+		Entity few = scene.CreateEntity("Few");
+		few.AddComponent<MeshRendererComponent>(MeshRendererComponent{ BuiltinAssets::Cube, { AssetHandle(11) } });
+		Entity all = scene.CreateEntity("All");
+		all.GetTransform().Translation = glm::vec3(2.0f, 0.0f, 0.0f);
+		all.AddComponent<MeshRendererComponent>(MeshRendererComponent{ BuiltinAssets::Cube, { AssetHandle(11), AssetHandle(12), AssetHandle(13) } });
+		Entity skinned = scene.CreateEntity("Skinned");
+		skinned.GetTransform().Translation = glm::vec3(-2.0f, 0.0f, 0.0f);
+		SkinnedMeshRendererComponent& skin = skinned.AddComponent<SkinnedMeshRendererComponent>();
+		skin.Mesh = BuiltinAssets::Cube;
+		skin.Materials = { AssetHandle(21), AssetHandle(22) };
+		scene.UpdateWorldTransforms();
+		const std::vector<AssetHandle> fewBefore = few.GetComponent<MeshRendererComponent>().Materials;
+		const std::vector<AssetHandle> allBefore = all.GetComponent<MeshRendererComponent>().Materials;
+		const std::vector<AssetHandle> skinBefore = skin.Materials;
+
+		// The materials each entity's submeshes draw with, in submesh order.
+		auto drawn = [](const RenderScene& renderScene, const Entity& entity) {
+			std::vector<uint64_t> materials(3, 0);
+			for (const DrawItem& item : renderScene.GetDrawItems())
+			{
+				if (item.Entity == entity.GetHandle() && item.Submesh < materials.size())
+					materials[item.Submesh] = static_cast<uint64_t>(item.Material->Handle);
+			}
+			return materials;
+		};
+
+		RenderScene renderScene;
+		const RenderCamera camera = MakeCamera(glm::vec3(0.0f, 0.0f, 8.0f), glm::vec3(0.0f));
+		renderScene.Extract(scene, camera, resources, {});
+		// Without overrides: the listed materials, the default (0) for slots not listed.
+		CHECK(drawn(renderScene, few) == std::vector<uint64_t>{ 11, 0, 0 });
+		CHECK(drawn(renderScene, all) == std::vector<uint64_t>{ 11, 12, 13 });
+		CHECK(drawn(renderScene, skinned) == std::vector<uint64_t>{ 21, 22, 0 });
+
+		// Every slot: every submesh, also the ones the renderer does not list; one slot: that one only, also
+		// past the listed ones.
+		const std::vector<MaterialOverride> overrides = { { few.GetUUID(), AssetHandle(99), MaterialOverride::AllSlots }, { all.GetUUID(), AssetHandle(99), 1 }, { skinned.GetUUID(), AssetHandle(98), 2 } };
+		RenderSceneSettings settings;
+		settings.MaterialOverrides = overrides;
+		renderScene.Extract(scene, camera, resources, settings);
+		CHECK(drawn(renderScene, few) == std::vector<uint64_t>{ 99, 99, 99 });
+		CHECK(drawn(renderScene, all) == std::vector<uint64_t>{ 11, 99, 13 });
+		CHECK(drawn(renderScene, skinned) == std::vector<uint64_t>{ 21, 22, 98 });
+		CHECK(few.GetComponent<MeshRendererComponent>().Materials == fewBefore);
+		CHECK(all.GetComponent<MeshRendererComponent>().Materials == allBefore);
+		CHECK(skin.Materials == skinBefore);
+
+		// Every draw item has a pick entry of its own: its entity and its submesh (the material slot).
+		const std::span<const UUID> table = renderScene.GetPickTable();
+		const std::span<const uint32_t> submeshes = renderScene.GetPickSubmeshes();
+		REQUIRE(table.size() == renderScene.GetDrawItems().size());
+		REQUIRE(submeshes.size() == table.size());
+		for (const DrawItem& item : renderScene.GetDrawItems())
+		{
+			REQUIRE(item.PickID >= 1);
+			REQUIRE(item.PickID <= table.size());
+			CHECK(scene.GetEntityByUUID(table[item.PickID - 1]).GetHandle() == item.Entity);
+			CHECK(submeshes[item.PickID - 1] == item.Submesh);
+		}
+
+		// The overrides last one frame: the next extraction without them draws the renderers' own again.
+		renderScene.Extract(scene, camera, resources, {});
+		CHECK(drawn(renderScene, few) == std::vector<uint64_t>{ 11, 0, 0 });
+		CHECK(drawn(renderScene, all) == std::vector<uint64_t>{ 11, 12, 13 });
 	}
 
 	TEST_CASE("Scene renderer: transparent ties keep the hierarchy order")

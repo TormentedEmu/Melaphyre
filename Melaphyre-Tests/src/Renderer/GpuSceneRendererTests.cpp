@@ -2,6 +2,8 @@
 
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/Mesh/MeshData.h"
+#include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Renderer/DemoScene.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/RenderResourceCache.h"
@@ -34,6 +36,33 @@ namespace {
 		properties.AlphaMode = mode;
 		properties.DoubleSided = true;
 		return CreateMaterial(properties);
+	}
+
+	// Two quads facing +Z side by side, one submesh each: the left one (x from -1 to -0.05) is slot 0, the
+	// right one (x from 0.05 to 1) slot 1; y from -0.5 to 0.5.
+	MeshData MakeTwoSlotPanel()
+	{
+		MeshData mesh;
+		for (const float x : { -1.0f, 0.05f })
+		{
+			const uint32_t base = mesh.GetVertexCount();
+			for (const glm::vec3& corner : { glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(0.95f, -0.5f, 0.0f), glm::vec3(0.95f, 0.5f, 0.0f), glm::vec3(0.0f, 0.5f, 0.0f) })
+			{
+				mesh.Positions.push_back(glm::vec3(x, 0.0f, 0.0f) + corner);
+				mesh.Normals.push_back(glm::vec3(0.0f, 0.0f, 1.0f));
+			}
+			Submesh submesh;
+			submesh.IndexOffset = mesh.GetIndexCount();
+			submesh.IndexCount = 6;
+			submesh.BaseVertex = base;
+			submesh.VertexCount = 4;
+			submesh.Name = x < 0.0f ? "Left" : "Right";
+			mesh.Submeshes.push_back(submesh);
+			mesh.Indices.insert(mesh.Indices.end(), { 0u, 1u, 2u, 0u, 2u, 3u });
+		}
+		mesh.FillMissingAttributes();
+		mesh.ComputeBounds();
+		return mesh;
 	}
 
 	glm::uvec2 Pixel(const SceneRenderer& renderer, const glm::vec3& point)
@@ -505,6 +534,95 @@ TEST_SUITE("GPU")
 		CHECK(renderer.PickEntity(centerPixel.x, centerPixel.y) == std::optional<UUID>(center.GetUUID()));
 		CHECK_FALSE(renderer.PickEntity(1, 1));
 		CHECK_FALSE(renderer.PickEntity(10000, 1));
+	}
+
+	TEST_CASE("GPU scene renderer: picks name the submesh under a pixel, and a material override draws in its slot for one frame")
+	{
+		GpuTestScope gpu;
+		Scene scene("Slots");
+		AddCamera(scene, glm::vec3(0.0f, 0.0f, 3.0f), glm::vec3(0.0f));
+		AddNeutralPostProcess(scene);
+		const AssetHandle mesh = AssetManager::AddMemoryAsset(CreateRef<StaticMesh>(MakeTwoSlotPanel(), "Panel"));
+		const AssetHandle red = CreateEmissiveMaterial(glm::vec3(1.0f, 0.0f, 0.0f));
+		const AssetHandle green = CreateEmissiveMaterial(glm::vec3(0.0f, 1.0f, 0.0f));
+		const AssetHandle blue = CreateEmissiveMaterial(glm::vec3(0.0f, 0.0f, 1.0f));
+		Entity panel = AddMesh(scene, "Panel", mesh, red, glm::vec3(0.0f));
+		panel.GetComponent<MeshRendererComponent>().Materials = { red, green };
+		scene.UpdateWorldTransforms();
+
+		SceneRenderer renderer({ .Width = 160, .Height = 96, .EditorView = true });
+		std::optional<Image> image = RenderImage(renderer, scene);
+		REQUIRE(image);
+		const glm::uvec2 left = Pixel(renderer, glm::vec3(-0.5f, 0.0f, 0.0f));
+		const glm::uvec2 right = Pixel(renderer, glm::vec3(0.5f, 0.0f, 0.0f));
+		auto colorAt = [&image](const glm::uvec2& pixel) { return glm::vec3(image->GetPixel(pixel.x, pixel.y)); };
+		CHECK(colorAt(left).r > 0.8f);
+		CHECK(colorAt(right).g > 0.8f);
+
+		// The blocking pick and the asynchronous one both name the submesh: its material slot.
+		const std::optional<PickResult> leftPick = renderer.PickAt(left.x, left.y);
+		REQUIRE(leftPick);
+		CHECK(leftPick->Entity == panel.GetUUID());
+		CHECK(leftPick->Submesh == std::optional<uint32_t>(0));
+		const std::optional<PickResult> rightPick = renderer.PickAt(right.x, right.y);
+		REQUIRE(rightPick);
+		CHECK(rightPick->Entity == panel.GetUUID());
+		CHECK(rightPick->Submesh == std::optional<uint32_t>(1));
+		CHECK_FALSE(renderer.PickAt(1, 1).has_value());
+		std::optional<PickResult> delivered;
+		bool called = false;
+		auto onPicked = [&delivered, &called](std::optional<PickResult> result) {
+			delivered = result;
+			called = true;
+		};
+		renderer.RequestPickResult(right.x, right.y, onPicked);
+		REQUIRE(RenderImage(renderer, scene));
+		gpu.GetDevice().WaitIdle();
+		renderer.PollPicks();
+		REQUIRE(called);
+		REQUIRE(delivered);
+		CHECK(delivered->Submesh == std::optional<uint32_t>(1));
+
+		// An override of slot 1 draws there only; every slot draws everywhere; the renderer keeps its materials and
+		// the next frame without the override draws them again.
+		std::vector<MaterialOverride> overrides = { { panel.GetUUID(), blue, 1 } };
+		SceneRendererOptions options;
+		options.MaterialOverrides = overrides;
+		image = RenderImage(renderer, scene, options);
+		REQUIRE(image);
+		CHECK(colorAt(left).r > 0.8f);
+		CHECK(colorAt(right).b > 0.8f);
+		CHECK(colorAt(right).g < 0.2f);
+		overrides = { { panel.GetUUID(), blue, MaterialOverride::AllSlots } };
+		options.MaterialOverrides = overrides;
+		image = RenderImage(renderer, scene, options);
+		REQUIRE(image);
+		CHECK(colorAt(left).b > 0.8f);
+		CHECK(colorAt(right).b > 0.8f);
+		CHECK(panel.GetComponent<MeshRendererComponent>().Materials == std::vector<AssetHandle>{ red, green });
+		image = RenderImage(renderer, scene);
+		REQUIRE(image);
+		CHECK(colorAt(left).r > 0.8f);
+		CHECK(colorAt(right).g > 0.8f);
+		AssetManager::RemoveMemoryAsset(mesh);
+	}
+
+	TEST_CASE("GPU scene renderer: a resize right after frames without a camera destroys no image the GPU still uses")
+	{
+		// Such frames only clear their targets, and NVRHI's clears keep no reference: the editor's Game view of a
+		// scene without a camera, resized when its tab came to the front, destroyed images in use
+		// (VUID-vkDestroyImage-image-01000).
+		GpuTestScope gpu;
+		Scene scene("No Camera");
+		AddMesh(scene, "Cube", BuiltinAssets::Cube, 0, glm::vec3(0.0f));
+		scene.UpdateWorldTransforms();
+		SceneRenderer renderer({ .Width = 64, .Height = 48, .EditorView = true });
+		for (uint32_t frame = 0; frame < 8; frame++)
+		{
+			renderer.SetViewportSize(64 + frame * 8, 48 + frame * 4);
+			CHECK_FALSE(renderer.Render(scene));
+		}
+		gpu.GetDevice().WaitIdle();
 	}
 
 	TEST_CASE("GPU scene renderer: screenshots are PNG files of the output")

@@ -138,6 +138,7 @@ namespace Melaphyre {
 		m_IconItems.clear();
 		m_CameraItems.clear();
 		m_PickTable.clear();
+		m_PickSubmeshes.clear();
 		m_SkinMatrices.clear();
 		m_SkinningJobs.clear();
 		m_HasSkyLight = false;
@@ -161,9 +162,10 @@ namespace Melaphyre {
 		return m_LastMaterial.Material;
 	}
 
-	uint32_t RenderScene::AddPickEntry(UUID uuid)
+	uint32_t RenderScene::AddPickEntry(UUID uuid, uint32_t submesh)
 	{
 		m_PickTable.push_back(uuid);
+		m_PickSubmeshes.push_back(submesh);
 		return static_cast<uint32_t>(m_PickTable.size());
 	}
 
@@ -314,7 +316,6 @@ namespace Melaphyre {
 				continue;
 			}
 
-			uint32_t pickID = 0;
 			const size_t before = m_DrawItems.size();
 			// A LOD group may hide this entity's renderers (when it has more to extract; SelectLODs counted them)
 			// or tell the level they show.
@@ -325,19 +326,23 @@ namespace Melaphyre {
 			}
 			else
 			{
-				if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
-					AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources);
-				if (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0)
-					AddSkinnedMeshRenderer(scene, handle, uuid, *skinnedRenderer, world, entityOrder, resources, skinning);
-			}
-			if (m_DrawItems.size() > before)
-			{
-				pickID = AddPickEntry(uuid);
-				for (size_t i = before; i < m_DrawItems.size(); i++)
+				// A material drawn in place of the renderer's own this frame (the editor's drag preview).
+				const MaterialOverride* materialOverride = nullptr;
+				for (const MaterialOverride& candidate : settings.MaterialOverrides)
 				{
-					m_DrawItems[i].PickID = pickID;
-					m_DrawItems[i].LODLevel = lod;
+					if (candidate.Entity == uuid)
+						materialOverride = &candidate;
 				}
+				if (meshRenderer && static_cast<uint64_t>(meshRenderer->Mesh) != 0)
+					AddMeshRenderer(handle, *meshRenderer, world, entityOrder, resources, materialOverride);
+				if (skinnedRenderer && static_cast<uint64_t>(skinnedRenderer->Mesh) != 0)
+					AddSkinnedMeshRenderer(scene, handle, uuid, *skinnedRenderer, world, entityOrder, resources, skinning, materialOverride);
+			}
+			// Every submesh is picked on its own: the pick names the material slot under the cursor too.
+			for (size_t i = before; i < m_DrawItems.size(); i++)
+			{
+				m_DrawItems[i].PickID = AddPickEntry(uuid, m_DrawItems[i].Submesh);
+				m_DrawItems[i].LODLevel = lod;
 			}
 
 			if (light)
@@ -373,8 +378,7 @@ namespace Melaphyre {
 
 			if (hasIcon)
 			{
-				if (pickID == 0)
-					pickID = AddPickEntry(uuid);
+				const uint32_t pickID = AddPickEntry(uuid, NoPickSubmesh);
 				IconItem icon;
 				icon.Position = glm::vec3(world[3]);
 				icon.PickID = pickID;
@@ -860,7 +864,7 @@ namespace Melaphyre {
 		}
 	}
 
-	void RenderScene::AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources)
+	void RenderScene::AddMeshRenderer(entt::entity entity, const MeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, const MaterialOverride* materialOverride)
 	{
 		const GpuMesh* mesh = LookUpMesh(renderer.Mesh, resources);
 		if (!mesh)
@@ -868,10 +872,10 @@ namespace Melaphyre {
 			m_Stats.SkippedRenderers++;
 			return;
 		}
-		AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources);
+		AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources, materialOverride);
 	}
 
-	void RenderScene::AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning)
+	void RenderScene::AddSkinnedMeshRenderer(Scene& scene, entt::entity entity, UUID uuid, const SkinnedMeshRendererComponent& renderer, const glm::mat4& world, uint32_t order, IRenderResourceProvider& resources, ISkinnedMeshProvider* skinning, const MaterialOverride* materialOverride)
 	{
 		const GpuMesh* mesh = LookUpMesh(renderer.Mesh, resources);
 		if (!mesh)
@@ -883,7 +887,7 @@ namespace Melaphyre {
 		const float determinant = glm::determinant(glm::mat3(world));
 		if (!mesh->IsSkinned() || !(std::abs(determinant) > 1e-18f))
 		{
-			AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources);
+			AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources, materialOverride);
 			return;
 		}
 
@@ -942,15 +946,15 @@ namespace Melaphyre {
 		{
 			// Without GPU skinning the bind pose is drawn: its matrices are not needed.
 			m_SkinMatrices.resize(jointOffset);
-			AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources);
+			AddSubmeshes(entity, *mesh, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources, materialOverride);
 			return;
 		}
 		m_SkinningJobs.push_back({ uuid, mesh, instance, jointOffset, jointCount });
 		const AABB bounds = posedBounds.IsValid() ? posedBounds : mesh->Bounds.Transformed(world);
-		AddSubmeshes(entity, *instance, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources, &bounds, skinMirrored.value_or(false));
+		AddSubmeshes(entity, *instance, renderer.Materials, world, order, renderer.CastShadows, renderer.ReceiveShadows, resources, materialOverride, &bounds, skinMirrored.value_or(false));
 	}
 
-	void RenderScene::AddSubmeshes(entt::entity entity, const GpuMesh& gpuMesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const AABB* worldBounds, bool skinMirrored)
+	void RenderScene::AddSubmeshes(entt::entity entity, const GpuMesh& gpuMesh, std::span<const AssetHandle> materials, const glm::mat4& world, uint32_t order, bool castShadows, bool receiveShadows, IRenderResourceProvider& resources, const MaterialOverride* materialOverride, const AABB* worldBounds, bool skinMirrored)
 	{
 		const GpuMesh* mesh = &gpuMesh;
 		const bool mirrored = glm::determinant(glm::mat3(world)) < 0.0f;
@@ -960,7 +964,9 @@ namespace Melaphyre {
 			const GpuSubmesh& submesh = mesh->Submeshes[index];
 			if (submesh.IndexCount == 0)
 				continue;
-			const AssetHandle materialHandle = index < materials.size() ? materials[index] : AssetHandle(0);
+			AssetHandle materialHandle = index < materials.size() ? materials[index] : AssetHandle(0);
+			if (materialOverride && (materialOverride->Slot == MaterialOverride::AllSlots || materialOverride->Slot == index))
+				materialHandle = materialOverride->Material;
 			const GpuMaterial* material = LookUpMaterial(materialHandle, resources);
 			if (!material)
 				continue;

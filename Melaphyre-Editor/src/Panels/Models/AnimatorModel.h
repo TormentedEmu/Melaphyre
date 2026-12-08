@@ -20,6 +20,7 @@ namespace Melaphyre {
 	{
 		std::string Path;      // project-relative, a free name ("Assets/Models/Hero.controller")
 		AssetHandle Model = 0; // the model the entity was instantiated from; 0 when none was found
+		std::string ModelName; // its file name ("Hero.glb")
 		size_t ClipCount = 0;  // the model's animation clips: the new controller's states
 	};
 
@@ -43,8 +44,8 @@ namespace Melaphyre {
 		// after the clips, made unique), and the default state ChooseDefaultState picks. Empty without a
 		// model or clips.
 		static Json MakeControllerValues(AssetManagerBase& assets, AssetHandle model);
-		// Create Controller's tooltip for a target: the file it makes and the clips of `modelName` it takes.
-		static std::string DescribeTarget(const AnimatorControllerTarget& target, std::string_view modelName);
+		// Create Controller's tooltip for a target: the file it makes and the model's clips it takes.
+		static std::string DescribeTarget(const AnimatorControllerTarget& target);
 		// The state an Animator should start in: one named "Idle" (any case), else the first with "idle" as a
 		// word of its name ("Sword_Idle", "SwordIdle", "NPCIdle"; not "Sidle"), else the first; "" without
 		// states.

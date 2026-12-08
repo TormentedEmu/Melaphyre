@@ -68,7 +68,7 @@ namespace Melaphyre {
 		{
 			if (index == 0 || !IsLetter(name[index - 1]))
 				return true;
-			if (!IsLetter(name[index]) || !IsUpper(name[index]))
+			if (!IsUpper(name[index]))
 				return false;
 			const bool afterLower = !IsUpper(name[index - 1]);
 			const bool beforeLower = index + 1 < name.size() && IsLetter(name[index + 1]) && !IsUpper(name[index + 1]);
@@ -156,6 +156,7 @@ namespace Melaphyre {
 		{
 			folder = ProjectBrowserModel::GetParentFolder(record->Path);
 			name = AssetPath::GetStem(record->Path);
+			target.ModelName = AssetPath::GetFileName(record->Path);
 			target.ClipCount = GetClipCount(assets, target.Model);
 		}
 		if (!IsExistingAssetFolder(projectDirectory, folder))
@@ -201,15 +202,15 @@ namespace Melaphyre {
 		return values;
 	}
 
-	std::string AnimatorModel::DescribeTarget(const AnimatorControllerTarget& target, std::string_view modelName)
+	std::string AnimatorModel::DescribeTarget(const AnimatorControllerTarget& target)
 	{
 		if (static_cast<uint64_t>(target.Model) == 0)
 			return fmt::format("Creates an empty {} and assigns it (the entity comes from no model).", target.Path);
 		if (target.ClipCount == 0)
-			return fmt::format("Creates an empty {} and assigns it ({} has no animation clips).", target.Path, modelName);
+			return fmt::format("Creates an empty {} and assigns it ({} has no animation clips).", target.Path, target.ModelName);
 		if (target.ClipCount == 1)
-			return fmt::format("Creates {} with a state for the clip of {}, and assigns it.", target.Path, modelName);
-		return fmt::format("Creates {} with a state for each of the {} clips of {}, and assigns it.", target.Path, target.ClipCount, modelName);
+			return fmt::format("Creates {} with a state for the clip of {}, and assigns it.", target.Path, target.ModelName);
+		return fmt::format("Creates {} with a state for each of the {} clips of {}, and assigns it.", target.Path, target.ClipCount, target.ModelName);
 	}
 
 	std::string AnimatorModel::ChooseDefaultState(std::span<const std::string> names)

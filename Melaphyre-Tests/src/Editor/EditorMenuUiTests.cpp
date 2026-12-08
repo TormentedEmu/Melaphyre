@@ -13,6 +13,8 @@
 #include "Melaphyre/Reflection/Reflection.h"
 
 #include <imgui_internal.h>
+#include <spdlog/fmt/fmt.h>
+#include <spdlog/fmt/ranges.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -297,6 +299,25 @@ TEST_SUITE("Editor")
 		// The search keeps the keyboard, so typing goes on searching.
 		CHECK(ImGui::GetIO().WantTextInput);
 		harness.SweepMouse();
+		// So does a click on a heading of the list (without a search).
+		harness.PressKey(ImGuiKey_A, ImGuiMod_Ctrl);
+		harness.PressKey(ImGuiKey_Backspace);
+		harness.Frame(2);
+		// The list's first heading (the others may be scrolled out of the list).
+		std::optional<Rect> heading;
+		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		{
+			const std::string category = info->Category.empty() ? std::string("General") : info->Category;
+			const std::optional<Rect> rect = PanelOf<InspectorPanel>(harness, "Inspector").GetRowRect("AddComponent/Heading/" + category);
+			if (InspectorModel::IsOfferedToAdd(*info) && rect && (!heading || rect->first.y < heading->first.y))
+				heading = rect;
+		}
+		REQUIRE(heading);
+		harness.Click(Center(*heading));
+		harness.Frame(2);
+		CHECK(OpenPopupCount() == 1);
+		CHECK(ImGui::GetIO().WantTextInput);
+		CHECK(AppliedEntries(fixture) == entries);
 		// The search field takes the first Escape, the popup closes on the second.
 		harness.PressKey(ImGuiKey_Escape);
 		harness.PressKey(ImGuiKey_Escape);
@@ -323,14 +344,15 @@ TEST_SUITE("Editor")
 		std::vector<std::string> matches;
 		for (const ComponentInfo* info : ComponentRegistry::GetAll())
 		{
-			const bool listed = !info->HasFlag(ComponentFlags::Hidden) && !info->HasFlag(ComponentFlags::Required) && !info->HasFlag(ComponentFlags::RuntimeOnly) && info->Name != "Script";
-			if (listed && InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, "Collider") >= 0)
+			if (InspectorModel::IsOfferedToAdd(*info) && InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, "Collider") >= 0)
 				matches.push_back(info->Name);
 		}
 		std::sort(matches.begin(), matches.end());
 		std::vector<std::string> sortedColliders = colliders;
 		std::sort(sortedColliders.begin(), sortedColliders.end());
-		REQUIRE(matches == sortedColliders);
+		const bool onlyColliders = matches == sortedColliders;
+		INFO(fmt::format("components matching \"Collider\": {}", fmt::join(matches, ", ")));
+		REQUIRE(onlyColliders);
 		auto searchColliders = [&harness]() {
 			harness.Frame(30);
 			harness.Click(Center(InspectorRow(harness, "AddComponent")));

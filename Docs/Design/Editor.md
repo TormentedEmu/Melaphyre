@@ -1090,18 +1090,19 @@ editor; a missing script shows a warning box with the stored property values pre
 **Add Component** button at the bottom opens a popup as wide as the inspector:
 
 - The search field is focused on open (`SetKeyboardFocusHere`).
-- Empty search: a category tree from `ComponentInfo::Category` paths ("Physics/Rigidbody").
+- Empty search: every component in registration order under a heading per `ComponentInfo::Category`.
   Non-empty: a flat list ranked by fuzzy score (case-insensitive subsequence; bonus for word
   starts and prefix; ties by display order).
-- Keys: Up/Down move, Enter adds, Backspace on an empty search goes up one category, Escape
-  closes (the first press leaves the search field, the second closes). Mouse: click adds; a click in
-  the list that adds nothing leaves the keyboard in the search.
-- Excludes `Hidden`/`Internal` components. A component every selected entity already has is listed
-  as added (disabled, a check mark, the tooltip says so; the keyboard skips it), so searching for it
-  finds it, like the main menu's Component menu (`InspectorModel::GetComponentPresence`). With several
-  entities selected it adds to those lacking it (`component.add` of those entities).
-- Bottom entry "New Lua Script…" prompts for a name, runs `asset.create { type: LuaScript,
-  template: Behaviour }` and `lua.attach` in one `editor.batch` (one undo entry).
+- Keys: Up/Down move, Enter adds, Escape closes (ImGui's text field takes the first press, which also
+  undoes what was typed since the field last took the keyboard; the second closes). Mouse: click adds;
+  a click in the list that adds nothing (a heading, the scrollbar, an added component) leaves the
+  keyboard in the search.
+- Offers what the main menu's Component menu offers (`InspectorModel::IsOfferedToAdd`: no hidden,
+  required or run-time only components, and no Script: scripts are assets, dropped on the Inspector or
+  attached with `lua.attach`). A component every selected entity already has is listed as added
+  (disabled, a check mark, the tooltip says so; the keyboard skips it), so searching for it finds it,
+  like the Component menu (`InspectorModel::GetComponentPresence`). With several entities selected it
+  adds to those lacking it (`component.add` of those entities).
 
 #### 13.2.1 Euler hints
 
@@ -1964,8 +1965,9 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - Component menu: a component every selected entity has is checked and disabled with a tooltip, one some
   have is added to the others (one undo entry); Add Component finds a present component, shown added;
 - Animator: Create Controller on an instantiated model makes `<model>.controller` next to it with a state
-  per clip (Idle, else the first, is the default) and assigns it, one undo entry; on an entity without a
-  model an empty `<entity>.controller` in the browser's folder;
+  per clip (Idle, else a clip with "idle" as a word of its name, else the first, is the default) and
+  assigns it, one undo entry; on an entity without a model an empty `<entity>.controller` in the
+  browser's folder;
 - number fields: a click types (Enter, Tab or a click elsewhere applies in one undo step, Escape cancels) in
   the Inspector, Project Settings, Preferences, the Animator inspector and slider fields; a Hierarchy click
   that selects another entity still applies the typed number to its own entity; a mixed value confirmed

@@ -46,6 +46,8 @@ namespace Melaphyre {
 		// "AddComponent", "Transform/Translation", "Scripts/0/speed", "Material/Roughness",
 		// "Import/MaxSize", "Import/Apply", "Import/Revert"; nullopt when it was not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetRowRect(std::string_view path) const;
+		// The Animator card's Create Controller tooltip shown in the last frame (tests).
+		std::optional<std::string> GetShownCreateControllerTooltip() const;
 		// The RectTransform card's drawer (tests: its rows and preset grid).
 		const RectTransformDrawer& GetRectTransformDrawer() const { return m_RectTransform; }
 	protected:

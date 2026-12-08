@@ -152,6 +152,13 @@ namespace Melaphyre {
 			FlushHeldEdit();
 	}
 
+	std::optional<std::string> AnimatorInspector::GetShownCreateTooltip() const
+	{
+		if (m_CreateTooltip.Frame != ImGui::GetFrameCount())
+			return std::nullopt;
+		return m_CreateTooltip.Text;
+	}
+
 	void AnimatorInspector::EndFrame()
 	{
 		// A drag whose widget went away (the selection changed) is sent as it was.
@@ -214,18 +221,24 @@ namespace Melaphyre {
 			}
 			else
 			{
-				// Worked out once per hover, and again when the scene, the files or the browser's folder change: it
-				// walks the entity's subtree and probes the file system.
+				// It walks the entity's subtree and probes the file system: worked out once per hover, again at once
+				// when the scene (structure, undoable edits), the loaded assets or the browser's folder change, and
+				// every half second for what nothing reports (files added without a command, like the Project
+				// browser's refresh).
+				constexpr int RefreshFrames = 30;
 				EditorContext& editor = m_UI.GetEditor();
+				const uint64_t assets = AssetManager::GetActive().GetGeneration();
 				const int frame = ImGui::GetFrameCount();
-				const bool sameHover = m_CreateTooltip.Target == entity.GetUUID() && frame - m_CreateTooltip.Frame <= 1;
-				const bool sameState = m_CreateTooltip.StateVersion == editor.GetStateVersion() && m_CreateTooltip.UndoVersion == editor.GetUndo().GetVersion();
+				const bool sameHover = m_CreateTooltip.Target == entity.GetUUID() && frame - m_CreateTooltip.Frame <= 1 && frame - m_CreateTooltip.ComputedFrame < RefreshFrames;
+				const bool sameState = m_CreateTooltip.StateVersion == editor.GetStateVersion() && m_CreateTooltip.UndoVersion == editor.GetUndo().GetVersion() && m_CreateTooltip.AssetGeneration == assets;
 				if (!sameHover || !sameState || m_CreateTooltip.Folder != m_UI.GetState().BrowserFolder)
 				{
+					m_CreateTooltip.ComputedFrame = frame;
 					m_CreateTooltip.Text = DescribeCreateController(entity);
 					m_CreateTooltip.Target = entity.GetUUID();
 					m_CreateTooltip.StateVersion = editor.GetStateVersion();
 					m_CreateTooltip.UndoVersion = editor.GetUndo().GetVersion();
+					m_CreateTooltip.AssetGeneration = assets;
 					m_CreateTooltip.Folder = m_UI.GetState().BrowserFolder;
 				}
 				m_CreateTooltip.Frame = frame;
@@ -239,10 +252,8 @@ namespace Melaphyre {
 
 	std::string AnimatorInspector::DescribeCreateController(const Entity& entity) const
 	{
-		AssetManagerBase& assets = AssetManager::GetActive();
-		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(assets, m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetState().BrowserFolder);
-		const std::optional<AssetMetadata> model = static_cast<uint64_t>(target.Model) != 0 ? assets.GetMetadata(target.Model) : std::nullopt;
-		return AnimatorModel::DescribeTarget(target, model ? std::string_view(model->Name) : std::string_view());
+		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(AssetManager::GetActive(), m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetState().BrowserFolder);
+		return AnimatorModel::DescribeTarget(target);
 	}
 
 	void AnimatorInspector::CreateController(const Entity& entity)

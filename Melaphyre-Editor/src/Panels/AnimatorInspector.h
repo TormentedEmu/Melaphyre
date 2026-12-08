@@ -36,6 +36,8 @@ namespace Melaphyre {
 		// After drawing (or when the Inspector is hidden): a drag whose widget was not drawn this frame
 		// ends its merge session.
 		void EndFrame();
+		// The tooltip of Create Controller shown in the last frame (tests); nullopt when none was.
+		std::optional<std::string> GetShownCreateTooltip() const;
 	private:
 		// An Animator without a controller: a hint and Create Controller, which makes one for the entity
 		// (AnimatorModel: next to its model, a state per clip) and assigns it, as one undo entry.
@@ -77,9 +79,11 @@ namespace Melaphyre {
 		struct CreateTooltip
 		{
 			UUID Target = 0;
-			int Frame = -2; // the frame it was last shown
+			int Frame = -2;         // the frame it was last shown
+			int ComputedFrame = -2; // the frame its text was worked out
 			uint64_t StateVersion = 0;
 			uint64_t UndoVersion = 0;
+			uint64_t AssetGeneration = 0;
 			std::string Folder; // the Project browser's folder it was worked out for
 			std::string Text;
 		};

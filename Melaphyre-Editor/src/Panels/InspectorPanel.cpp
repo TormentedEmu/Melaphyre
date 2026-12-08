@@ -849,6 +849,11 @@ namespace Melaphyre {
 		}
 	}
 
+	std::optional<std::string> InspectorPanel::GetShownCreateControllerTooltip() const
+	{
+		return m_Animator.GetShownCreateTooltip();
+	}
+
 	void InspectorPanel::DrawAddComponent(std::span<const Entity> entities)
 	{
 		const float width = std::min(ImGui::GetContentRegionAvail().x, 260.0f * ImGui::GetStyle().FontScaleDpi);
@@ -867,7 +872,7 @@ namespace Melaphyre {
 		if (!ImGui::BeginPopup("AddComponent"))
 			return;
 
-		// The search keeps the keyboard, also after a click on a component that is already added.
+		// The search keeps the keyboard, also after a click in the list that adds nothing.
 		if (ImGui::IsWindowAppearing() || m_AddComponentRefocus)
 			ImGui::SetKeyboardFocusHere();
 		m_AddComponentRefocus = false;
@@ -887,7 +892,7 @@ namespace Melaphyre {
 		std::vector<Candidate> candidates;
 		for (const ComponentInfo* info : ComponentRegistry::GetAll())
 		{
-			if (info->HasFlag(ComponentFlags::Hidden) || info->HasFlag(ComponentFlags::Required) || info->HasFlag(ComponentFlags::RuntimeOnly) || info->Name == "Script")
+			if (!InspectorModel::IsOfferedToAdd(*info))
 				continue;
 			const int score = InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, m_AddComponentSearch);
 			if (score >= 0)
@@ -921,6 +926,7 @@ namespace Melaphyre {
 			ImGui::CloseCurrentPopup();
 		};
 		ImGui::BeginChild("list", ImVec2(0.0f, 300.0f * ImGui::GetStyle().FontScaleDpi));
+		bool addedNow = false;
 		std::string category;
 		for (size_t i = 0; i < candidates.size(); i++)
 		{
@@ -930,6 +936,7 @@ namespace Melaphyre {
 			{
 				category = info.Category;
 				ImGui::SeparatorText(category.empty() ? "General" : category.c_str());
+				RecordItemRect(PathKey({ "AddComponent", "Heading", category.empty() ? std::string_view("General") : std::string_view(category) }));
 			}
 			const bool added = candidate.Presence.IsEverywhere();
 			const bool highlighted = i == highlightedIndex;
@@ -946,10 +953,14 @@ namespace Melaphyre {
 				ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_TextDisabled), Icons::Check);
 			}
 			if (!added && (chosen || (enter && highlighted)))
+			{
 				add(info);
+				addedNow = true;
+			}
 			if (highlighted && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
 				ImGui::SetScrollHereY();
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+			// Also while the search has the keyboard (its activation puts the navigation cursor there).
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_NoNavOverride))
 			{
 				const std::string presence = InspectorModel::GetPresenceTooltip(candidate.Presence);
 				if (!presence.empty() && !info.Description.empty())
@@ -962,7 +973,7 @@ namespace Melaphyre {
 			ImGui::TextDisabled("No matching component");
 		// A click in the list that added nothing (an added component, a heading, the scrollbar) gives the
 		// keyboard back to the search.
-		if (ImGui::IsWindowHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+		if (!addedNow && ImGui::IsWindowHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
 			m_AddComponentRefocus = true;
 		ImGui::EndChild();
 		ImGui::EndPopup();

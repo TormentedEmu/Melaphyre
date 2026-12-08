@@ -1460,7 +1460,7 @@ namespace Melaphyre {
 			bool open = false;
 			for (const ComponentInfo* info : ComponentRegistry::GetAll())
 			{
-				if (info->HasFlag(ComponentFlags::Hidden) || info->HasFlag(ComponentFlags::Required) || info->HasFlag(ComponentFlags::RuntimeOnly) || info->Name == "Script")
+				if (!InspectorModel::IsOfferedToAdd(*info))
 					continue;
 				const std::string group = info->Category.empty() ? std::string("General") : info->Category;
 				if (group != category)

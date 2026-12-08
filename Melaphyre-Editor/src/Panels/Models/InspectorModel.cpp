@@ -244,6 +244,11 @@ namespace Melaphyre {
 		return sections;
 	}
 
+	bool InspectorModel::IsOfferedToAdd(const ComponentInfo& info)
+	{
+		return !info.HasFlag(ComponentFlags::Hidden) && !info.HasFlag(ComponentFlags::Required) && !info.HasFlag(ComponentFlags::RuntimeOnly) && info.Name != "Script";
+	}
+
 	ComponentPresence InspectorModel::GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities)
 	{
 		ComponentPresence presence;

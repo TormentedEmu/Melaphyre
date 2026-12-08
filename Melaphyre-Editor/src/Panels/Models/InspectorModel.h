@@ -108,6 +108,9 @@ namespace Melaphyre {
 		// runtime-only fields unless `playing`.
 		static std::vector<InspectorFieldSection> GetFieldSections(const ComponentInfo& info, bool playing);
 
+		// Whether the menus that add components (the main menu's Component menu, Add Component) offer it: not
+		// hidden, required or run-time only components, and not Script (scripts are attached as assets).
+		static bool IsOfferedToAdd(const ComponentInfo& info);
 		// How many of `entities` have the component (entities that are not valid count as neither).
 		static ComponentPresence GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities);
 		// The ids of the valid entities without the component: the targets of a component.add for them.

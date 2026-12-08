@@ -3,6 +3,7 @@
 #include "Editor/EditorContext.h"
 #include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/HierarchyModel.h"
+#include "Panels/Models/HoverPick.h"
 #include "UI/DragDropPayloads.h"
 #include "UI/EditorUI.h"
 #include "UI/Icons.h"
@@ -25,7 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <memory>
+#include <functional>
 
 namespace Melaphyre {
 
@@ -803,16 +804,16 @@ namespace Melaphyre {
 
 	void SceneViewPanel::HoverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel)
 	{
-		if (!m_DropPick)
-			m_DropPick = CreateRef<DropPick>();
+		if (!m_HoverPick.IsActive())
+			m_HoverPick.Begin();
 		std::optional<ViewportPick> under;
 		if (NeedsEntity(assets))
 		{
 			RequestDropPick(pixel);
 			// Until the first pick of this hover answers (a frame or two), nothing is claimed.
-			if (!m_DropPick->Answered)
+			if (!m_HoverPick.IsAnswered())
 				return;
-			under = m_DropPick->Under;
+			under = m_HoverPick.GetUnder();
 		}
 		const AssetDropPlan plan = PlanAssetDrop(assets, under, pixel);
 		GetUI().SetDropFeedback(plan);
@@ -821,43 +822,46 @@ namespace Melaphyre {
 		ShowDropPreview(plan.Preview);
 	}
 
-	void SceneViewPanel::RequestDropPick(const glm::vec2& pixel)
+	uint64_t SceneViewPanel::GetDropPickVersion()
 	{
+		// What a hover pick depends on besides the pixel: the scene (undoable edits, state changes) and Alt, which
+		// changes the preview's slots and so the pick's frames.
 		EditorContext& editor = GetUI().GetEditor();
 		const uint64_t version = editor.GetUndo().GetVersion() * 1099511628211ull ^ editor.GetStateVersion();
-		DropPick& pick = *m_DropPick;
-		// One pick in flight, again when the cursor moved or the scene changed.
-		if (pick.Pending || (pick.Pixel == pixel && pick.Version == version))
-			return;
+		return version * 2 + (ImGui::GetIO().KeyAlt ? 1 : 0);
+	}
+
+	void SceneViewPanel::RequestDropPick(const glm::vec2& pixel)
+	{
+		const uint64_t version = GetDropPickVersion();
 		SceneRenderer* renderer = GetUI().GetViewports()->GetSceneViewRenderer();
-		if (!renderer || pixel.x < 0.0f || pixel.y < 0.0f)
+		if (!renderer || pixel.x < 0.0f || pixel.y < 0.0f || !m_HoverPick.ShouldRequest(pixel, version))
 			return;
-		pick.Pending = true;
-		pick.Pixel = pixel;
-		pick.Version = version;
-		// The answer comes with a later frame's render; a hover that ended since drops it (its state is gone).
-		std::weak_ptr<DropPick> hover = m_DropPick;
+		// The answer comes with a later frame's render; a hover that ended since drops it (HoverPick).
+		std::function<void(HoverPick::Answer)> answer = m_HoverPick.Request(pixel, version);
 		EditorUI* ui = &GetUI();
 		const uint64_t generation = ui->GetSceneGeneration();
-		auto onPicked = [hover, ui, generation](std::optional<PickResult> result) {
-			const Ref<DropPick> state = hover.lock();
-			if (!state)
-				return;
-			state->Pending = false;
-			state->Answered = true;
-			state->Under.reset();
+		auto onPicked = [answer = std::move(answer), ui, generation](std::optional<PickResult> result) {
+			HoverPick::Answer under;
 			if (result && ui->GetSceneGeneration() == generation && ui->GetEditor().GetActiveScene().GetEntityByUUID(result->Entity))
-				state->Under = ViewportPick{ result->Entity, result->Submesh };
+				under = ViewportPick{ result->Entity, result->Submesh };
+			answer(under);
 		};
 		renderer->RequestPickResult(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y), onPicked);
 	}
 
 	void SceneViewPanel::DeliverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel)
 	{
-		// The real assignment takes over from the preview; the pick sees the scene's own materials.
-		EndDropHover();
+		// What the label and the preview named, when the hover's pick is of this pixel and this scene; else a
+		// fresh pick (which renders the scene's own materials).
 		std::optional<ViewportPick> under;
-		if (NeedsEntity(assets))
+		const bool needsEntity = NeedsEntity(assets);
+		const bool current = needsEntity && m_HoverPick.IsCurrent(pixel, GetDropPickVersion());
+		if (current)
+			under = m_HoverPick.GetUnder();
+		// The real assignment takes over from the preview.
+		EndDropHover();
+		if (needsEntity && !current)
 		{
 			if (Result<std::optional<ViewportPick>> picked = GetUI().GetViewports()->Pick(ViewportKind::Scene, pixel); picked.IsOk())
 				under = *picked;
@@ -915,7 +919,7 @@ namespace Melaphyre {
 	void SceneViewPanel::EndDropHover()
 	{
 		ShowDropPreview(std::nullopt);
-		m_DropPick.reset();
+		m_HoverPick.End();
 	}
 
 }

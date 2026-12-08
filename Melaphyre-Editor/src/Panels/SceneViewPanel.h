@@ -3,9 +3,9 @@
 #include "Editor/ViewportService.h"
 #include "Panels/EditorPanel.h"
 #include "Panels/Models/AssetDropModel.h"
+#include "Panels/Models/HoverPick.h"
 #include "Viewport/GizmoMath.h"
 
-#include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/UUID.h"
 
 #include <glm/glm.hpp>
@@ -63,6 +63,7 @@ namespace Melaphyre {
 		void HandleAssetDrop(const ImVec2& origin);
 		void HoverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel);
 		void RequestDropPick(const glm::vec2& pixel);
+		uint64_t GetDropPickVersion();
 		void DeliverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel);
 		AssetDropPlan PlanAssetDrop(std::span<const UUID> assets, const std::optional<ViewportPick>& under, const glm::vec2& pixel);
 		// Shows a material drop's preview in the view (render-only), or ends the one shown.
@@ -101,17 +102,8 @@ namespace Melaphyre {
 		std::vector<UUID> m_GizmoRoots;
 		std::vector<GizmoTarget> m_GizmoTargets;
 		std::string m_GizmoSession;
-		// The entity under assets dragged over the view, from asynchronous picks (a frame or two late). Shared
-		// with the pick callbacks: a callback of a hover that ended finds its state gone.
-		struct DropPick
-		{
-			std::optional<ViewportPick> Under;
-			bool Answered = false; // a pick of this hover answered
-			bool Pending = false;
-			glm::vec2 Pixel = glm::vec2(-1.0f); // of the last request
-			uint64_t Version = 0;               // the editor's undo and state versions then
-		};
-		Ref<DropPick> m_DropPick; // while assets hover the view
+		// The entity under assets dragged over the view (asynchronous picks; active while assets hover it).
+		HoverPick m_HoverPick;
 		bool m_DropPreviewShown = false;
 	};
 

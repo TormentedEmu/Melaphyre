@@ -285,6 +285,21 @@ TEST_SUITE("Renderer")
 		CHECK(drawn(renderScene, few) == std::vector<uint64_t>{ 99, 99, 99 });
 		CHECK(drawn(renderScene, all) == std::vector<uint64_t>{ 11, 99, 13 });
 		CHECK(drawn(renderScene, skinned) == std::vector<uint64_t>{ 21, 22, 98 });
+		// The overridden draw items, which the editor's picking draws with their geometry.
+		auto overridden = [&renderScene](const Entity& entity) {
+			std::vector<uint32_t> submeshes;
+			for (uint32_t index : renderScene.GetOverriddenItems())
+			{
+				const DrawItem& item = renderScene.GetDrawItems()[index];
+				if (item.Entity == entity.GetHandle())
+					submeshes.push_back(item.Submesh);
+			}
+			return submeshes;
+		};
+		CHECK(renderScene.GetOverriddenItems().size() == 5);
+		CHECK(overridden(few) == std::vector<uint32_t>{ 0, 1, 2 });
+		CHECK(overridden(all) == std::vector<uint32_t>{ 1 });
+		CHECK(overridden(skinned) == std::vector<uint32_t>{ 2 });
 		CHECK(few.GetComponent<MeshRendererComponent>().Materials == fewBefore);
 		CHECK(all.GetComponent<MeshRendererComponent>().Materials == allBefore);
 		CHECK(skin.Materials == skinBefore);
@@ -304,6 +319,7 @@ TEST_SUITE("Renderer")
 
 		// The overrides last one frame: the next extraction without them draws the renderers' own again.
 		renderScene.Extract(scene, camera, resources, {});
+		CHECK(renderScene.GetOverriddenItems().empty());
 		CHECK(drawn(renderScene, few) == std::vector<uint64_t>{ 11, 0, 0 });
 		CHECK(drawn(renderScene, all) == std::vector<uint64_t>{ 11, 12, 13 });
 	}

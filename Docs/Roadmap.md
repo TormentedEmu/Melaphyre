@@ -420,8 +420,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 ## Known gaps
 
 - Picking (editor views): blended (`Blend`) objects write no pick ID (only the depth prepass does), so clicks and
-  drops that need the entity under the cursor go through them; a renderer drawn with a material override (the
-  drag preview) is picked by its whole geometry, also where its own masked material cuts holes.
+  drops that need the entity under the cursor go through them. A renderer drawn with a material override (the
+  Scene view's drag preview) is picked by its geometry, also where its own masked material cuts holes: a
+  material dropped over such a hole goes to that renderer, as the label and the preview said, not to what shows
+  through the hole.
 - Instancing (`Docs/Design/Instancing.md` §9): culling and batching run on the CPU per instance (no GPU
   culling or indirect draws); one instance record per submesh of a renderer; skinned renderers are never
   batched (each has its own skinned vertex buffers); blended objects batch only with their neighbours in

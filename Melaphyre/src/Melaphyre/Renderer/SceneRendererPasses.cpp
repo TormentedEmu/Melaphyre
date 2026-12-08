@@ -482,25 +482,27 @@ namespace Melaphyre {
 		static const RenderPassId s_Pass("Override Picking", ProfileCategory::Editor);
 		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
 		const Pipelines& p = *m_Pipelines;
-		PipelineKey key;
-		key.VertexShader = p.OverlayPickVS;
-		key.PixelShader = p.OverlayPickPS;
-		key.InputLayout = m_Context->GetInputLayout(VertexLayout::PositionOnly);
-		key.BindingLayouts[0] = p.OverlayMeshLayout;
-		key.Cull = nvrhi::RasterCullMode::None;
-		// Against the prepass depth, without writing it: what is in front keeps its pixels, and the transform
-		// matches the prepass bit for bit, so an opaque override's own surface passes.
-		key.Depth = DepthMode::TestOnly;
-		key.ColorFormats[0] = EntityIDFormat;
-		key.DepthFormat = DepthFormat;
-		nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
-		if (!pipeline)
-			return;
 		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
 		const nvrhi::Viewport viewport = GetFramebufferViewport(t.EntityIDDepthFramebuffer);
 		for (const DrawBatch& batch : batches)
 		{
 			const DrawItem& item = items[batch.Item];
+			PipelineKey key;
+			key.VertexShader = p.OverlayPickVS;
+			key.PixelShader = p.OverlayPickPS;
+			key.InputLayout = m_Context->GetInputLayout(VertexLayout::PositionOnly);
+			key.BindingLayouts[0] = p.OverlayMeshLayout;
+			// Culled like the override is drawn (its faces, not the ones it does not show).
+			key.Cull = CullModeFor(*item.Material);
+			key.FrontCounterClockwise = !item.FrontFaceMirrored;
+			// Against the prepass depth, without writing it: what is in front keeps its pixels, and the transform
+			// matches the prepass bit for bit, so an opaque override's own surface passes.
+			key.Depth = DepthMode::TestOnly;
+			key.ColorFormats[0] = EntityIDFormat;
+			key.DepthFormat = DepthFormat;
+			nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
+			if (!pipeline)
+				continue;
 			nvrhi::GraphicsState state;
 			state.setPipeline(pipeline).setFramebuffer(t.EntityIDDepthFramebuffer).addBindingSet(m_OverlayViewSet);
 			state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Positions).setSlot(0));

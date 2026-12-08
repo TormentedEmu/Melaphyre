@@ -291,6 +291,31 @@ TEST_SUITE("GPU")
 		fixture.Call("play.stop");
 	}
 
+	TEST_CASE("GPU editor viewport: view.pick and view.getStats render the scene without the Scene view's material preview")
+	{
+		Tests::GpuTestScope scope;
+		Tests::EditorFixture fixture(true, "3DStarter");
+		ScopedViewport viewport(fixture);
+		const std::string cube = AddRedCube(fixture);
+		fixture.Call("material.create", Json{ { "path", "Assets/Materials/Glass.mat" }, { "values", Json{ { "AlphaMode", "Blend" }, { "BaseColor", Json::array({ 0.2, 0.4, 1.0, 0.3 }) } } } });
+		const Json glass = fixture.Call("asset.info", Json{ { "asset", "Assets/Materials/Glass.mat" } });
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 1, 8 }) }, { "lookAt", Json::array({ 0, 1, 0 }) } });
+		const Json params = Json{ { "view", "scene" } };
+		const Json before = fixture.Call("view.getStats", params);
+
+		// A blended preview would take the cube out of the opaque passes: the statistics would change.
+		viewport.Get().SetMaterialPreview(MaterialOverride{ UUID(std::stoull(cube)), UUID(std::stoull(glass["handle"].get<std::string>())), MaterialOverride::AllSlots });
+		const Json during = fixture.Call("view.getStats", params);
+		CHECK(during["drawCalls"] == before["drawCalls"]);
+		CHECK(during["batches"] == before["batches"]);
+		CHECK(during["instances"] == before["instances"]);
+		const glm::uvec2 size = viewport.Get().GetViewSize(ViewportKind::Scene);
+		const Json picked = fixture.Call("view.pick", Json{ { "x", size.x / 2 }, { "y", size.y / 2 } });
+		REQUIRE(picked["entity"].is_object());
+		CHECK(picked["entity"]["id"] == cube);
+		viewport.Get().SetMaterialPreview(std::nullopt);
+	}
+
 	TEST_CASE("GPU editor viewport: view.pick finds the entity under a pixel and selection draws an outline")
 	{
 		Tests::GpuTestScope scope;

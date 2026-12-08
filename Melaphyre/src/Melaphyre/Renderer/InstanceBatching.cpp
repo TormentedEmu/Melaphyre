@@ -241,9 +241,12 @@ namespace Melaphyre {
 
 	void InstanceBatcher::BuildOverridePick(std::span<const DrawItem> items, std::span<const uint32_t> overridden)
 	{
-		// Each instance writes its own pick ID: what the outline shares (mesh and submesh) may share a draw.
-		Sort(items, overridden, BatchPass::Outline, m_Sorted);
-		EmitSorted(items, m_Sorted, BatchPass::Outline, m_OverridePick);
+		MP_PROFILE_FUNCTION();
+
+		// Each instance writes its own pick ID, culled like the depth prepass draws it: what the prepass shares may
+		// share a draw.
+		Sort(items, overridden, BatchPass::Depth, m_Sorted);
+		EmitSorted(items, m_Sorted, BatchPass::Depth, m_OverridePick);
 	}
 
 }

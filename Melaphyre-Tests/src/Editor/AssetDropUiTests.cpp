@@ -566,6 +566,29 @@ TEST_SUITE("Editor")
 		browser.SetFolder("Assets/Drops");
 		harness.Frame(3);
 		CHECK(selected() == sorted({ assets.Tone, assets.Controller }));
+		// A release the entry never sees because the browser is hidden (the Console's tab in front): the pending
+		// click is forgotten, so a later Ctrl+click on that entry toggles it instead of selecting it alone on its
+		// release. (A folder change instead also drops the browser's own selection of the folder it left, so the
+		// two are selected again first.)
+		harness.Frame(30);
+		harness.Click(tone);
+		harness.Frame(30);
+		harness.Click(controller, ImGuiMod_Ctrl);
+		harness.Frame(30);
+		REQUIRE(selected() == sorted({ assets.Tone, assets.Controller }));
+		harness.MoveMouse(tone);
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+		harness.Frame();
+		PanelNamed<EditorPanel>(harness, "Console").Focus();
+		harness.Frame(2);
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+		harness.Frame(2);
+		browser.Focus();
+		harness.Frame(3);
+		CHECK(selected() == sorted({ assets.Tone, assets.Controller }));
+		harness.Frame(30);
+		harness.Click(tone, ImGuiMod_Ctrl);
+		CHECK(selected() == std::vector<AssetHandle>{ assets.Controller });
 	}
 }
 

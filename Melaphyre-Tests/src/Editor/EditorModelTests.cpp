@@ -2,12 +2,13 @@
 
 #include "Editor/EditorTestUtils.h"
 
+#include "Commands/MaterialJson.h"
 #include "Editor/EditorPreferences.h"
 #include "Editor/EditorState.h"
-#include "Commands/MaterialJson.h"
 #include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/ConsoleModel.h"
 #include "Panels/Models/HierarchyModel.h"
+#include "Panels/Models/HoverPick.h"
 #include "Panels/Models/InspectorModel.h"
 #include "Panels/Models/ProjectBrowserModel.h"
 #include "UI/DragDropPayloads.h"
@@ -1276,6 +1277,48 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::StaticMesh));
 		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::EnvironmentMap));
 		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::Texture2D));
+	}
+
+	TEST_CASE("Editor UI: hover picks ask once at a time, again when the pixel or the scene changes, and drop answers of an ended hover")
+	{
+		const glm::vec2 here(10.0f, 20.0f);
+		const glm::vec2 there(11.0f, 20.0f);
+		const HoverPick::Answer cube = ViewportPick{ UUID(7), 1 };
+		HoverPick pick;
+		CHECK_FALSE(pick.IsActive());
+		CHECK_FALSE(pick.ShouldRequest(here, 1)); // no hover
+
+		pick.Begin();
+		REQUIRE(pick.ShouldRequest(here, 1));
+		std::function<void(HoverPick::Answer)> answer = pick.Request(here, 1);
+		CHECK_FALSE(pick.ShouldRequest(there, 1)); // one in flight
+		CHECK_FALSE(pick.IsAnswered());
+		answer(cube);
+		REQUIRE(pick.IsAnswered());
+		REQUIRE(pick.GetUnder().has_value());
+		CHECK(pick.GetUnder()->Entity == UUID(7));
+		CHECK(pick.GetUnder()->Slot == std::optional<uint32_t>(1));
+		CHECK(pick.IsCurrent(here, 1));
+		CHECK_FALSE(pick.IsCurrent(there, 1));
+		CHECK_FALSE(pick.IsCurrent(here, 2));
+		CHECK_FALSE(pick.ShouldRequest(here, 1)); // nothing changed
+		CHECK(pick.ShouldRequest(here, 2));       // the scene (or Alt) changed
+		CHECK(pick.ShouldRequest(there, 1));      // the cursor moved
+
+		// A request in flight when its hover ends: its answer, arriving during the next hover, is dropped.
+		std::function<void(HoverPick::Answer)> stale = pick.Request(there, 1);
+		CHECK_FALSE(pick.IsCurrent(here, 1)); // a newer request is in flight
+		pick.End();
+		CHECK_FALSE(pick.IsAnswered());
+		CHECK_FALSE(pick.GetUnder().has_value());
+		pick.Begin();
+		stale(cube);
+		CHECK_FALSE(pick.IsAnswered());
+		CHECK_FALSE(pick.GetUnder().has_value());
+		CHECK(pick.ShouldRequest(there, 1));
+		pick.End();
+		stale(cube); // no hover at all: nothing to write
+		CHECK_FALSE(pick.IsAnswered());
 	}
 
 	TEST_CASE("Editor UI: the asset drop model describes entities, their Animator and material slots without loading anything")

@@ -95,8 +95,10 @@ Inspector width.
 - A press on one of several selected items is decided on release (the Hierarchy, the Project browser), or the
   press collapses the selection before a drag can carry it.
 - Scene view drops find the entity under the cursor with asynchronous picks (`RequestPickResult`, a frame or
-  two late) and pick again (blocking) on release; the material preview is render-only state in the viewport
-  service (`SetMaterialPreview`), ended in `OnNotDrawn` and whenever no payload hovers the view.
+  two late, through `Panels/Models/HoverPick`); on release they use that answer when it is of the release
+  point and the current scene (what the label and the preview showed), else pick there (blocking). The
+  material preview is render-only state in the viewport service (`SetMaterialPreview`), ended in
+  `OnNotDrawn` and whenever no payload hovers the view.
 - Tests drive real drags: press on a Project browser tile (`GetEntryRect`) or an Inspector row, move in steps,
   read `GetDropFeedback()` while holding, release (with modifiers) or press Escape (`AssetDropUiTests.cpp`'s
   `HeldDrag`). GPU tests wait for picks with `gpu.GetDevice().WaitIdle()` between frames, in bounded loops.

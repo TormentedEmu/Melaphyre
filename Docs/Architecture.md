@@ -593,8 +593,8 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
     (`RequestPickResult`/`PickAt` also name the submesh, the material slot, under the pixel),
     `GetDebugDrawList()`, `GetStats()`. `SceneRendererOptions` selects overlays (grid, icons, colliders,
     camera frustums, light gizmos, wireframe, selection outline, screen text, debug lines), the debug
-    view, the content scale and time, and per-frame material overrides (the editor's drag preview). Each `Render()` records and submits its own command list, so
-    several viewports render in one frame.
+    view, the content scale and time, and per-frame material overrides (the editor's drag preview). Each
+    `Render()` records and submits its own command list, so several viewports render in one frame.
   - Scene data: `RenderScene` extracts in hierarchy order (inactive subtrees skipped) from the cached
     world transforms; the first active `SkyLight` and `PostProcess` apply. Colours are sRGB in
     components and converted on the CPU; a light's GPU colour is `pi * linear(Color) * Intensity`. Spot

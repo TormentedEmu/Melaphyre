@@ -295,7 +295,7 @@ Messages name the failing thing; hints say what to do next (agents use them to s
 | 1007 | Unsupported | not available in this build, mode or platform | `reason` |
 | 1101 | EntityNotFound | entity reference resolves to nothing | `ref`, `suggestions` |
 | 1102 | ComponentTypeNotFound | unknown component type name | `component`, `suggestions` |
-| 1103 | ComponentMissing | entity lacks the component | `entity`, `component` |
+| 1103 | ComponentMissing | entity lacks the component | `entity`, `component`; `components` when any of several would do (material.assign: MeshRenderer, SkinnedMeshRenderer) |
 | 1104 | FieldNotFound | unknown field, script property, setting or import key | `field`, `suggestions` |
 | 1105 | AssetNotFound | asset reference resolves to nothing | `ref`, `suggestions` |
 | 1106 | NotFound | other names: task, layout, window, method, tag, layer, HDRI id, file | `kind`, `name`, `suggestions` |

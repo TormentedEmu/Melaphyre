@@ -1,6 +1,6 @@
 // Mesh overlays of the editor (Docs/Design/SceneRenderer.md §16.4, §16.6): MaskPS writes the selection
 // mask value (Color.x, blended with Max), WireframePS a constant colour, PickVS/PickPS the instance's pick ID
-// (renderers drawn with a material override keep the pick of their own coverage). Draws are instanced like the
+// (renderers drawn with a material override are picked by their geometry, whatever the override's coverage). Draws are instanced like the
 // scene passes (Docs/Design/Instancing.md §3), and the vertex transform matches the prepass bit for bit
 // (`precise`), so depth tests against the scene depth are exact.
 

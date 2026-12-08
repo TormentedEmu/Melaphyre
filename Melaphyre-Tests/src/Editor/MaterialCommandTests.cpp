@@ -2,6 +2,7 @@
 
 #include "TestUtils.h"
 #include "Asset/AssetTestUtils.h"
+#include "Commands/MaterialJson.h"
 #include "Editor/EditorTestUtils.h"
 #include "Renderer/GpuTestEnvironment.h"
 #include "Thumbnails/ThumbnailCache.h"
@@ -148,10 +149,17 @@ TEST_SUITE("Editor")
 		fixture.Call("material.assign", Json{ { "entities", Json::array({ "Panel" }) }, { "material", "Assets/Materials/Red.mat" } });
 		CHECK(fixture.Component("Panel", "MeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Red.mat", "Assets/Materials/Red.mat" }));
 
+		// Slots go up to MaxMaterialSlots - 1: a mistyped slot cannot grow the list without bound.
+		fixture.Call("material.assign", Json{ { "entities", Json::array({ "Bar" }) }, { "material", "Assets/Materials/Red.mat" }, { "slot", MaxMaterialSlots - 1 } });
+		CHECK(fixture.Component("Bar", "SkinnedMeshRenderer")["Materials"].size() == MaxMaterialSlots);
+		fixture.Fail("material.assign", Json{ { "entities", Json::array({ "Bar" }) }, { "material", "Assets/Materials/Red.mat" }, { "slot", MaxMaterialSlots } }, ErrorCode::InvalidParams);
+		fixture.Call("editor.undo");
+
 		// An entity with neither renderer is refused, naming both; nothing changes.
 		fixture.CreateEntity(Json{ { "name", "Empty" } });
 		const CommandError error = fixture.Fail("material.assign", Json{ { "entities", Json::array({ "Panel", "Empty" }) }, { "material", "Builtin/DefaultMaterial" } }, ErrorCode::ComponentMissing);
 		CHECK(error.Message.find("SkinnedMeshRenderer") != std::string::npos);
+		CHECK(error.Data["components"] == Json::array({ "MeshRenderer", "SkinnedMeshRenderer" }));
 		CHECK(fixture.Component("Panel", "MeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Red.mat", "Assets/Materials/Red.mat" }));
 	}
 }

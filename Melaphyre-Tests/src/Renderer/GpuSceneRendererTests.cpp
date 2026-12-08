@@ -630,7 +630,8 @@ TEST_SUITE("GPU")
 		SceneRenderer renderer({ .Width = 160, .Height = 96, .EditorView = true });
 		REQUIRE(RenderImage(renderer, scene));
 		const glm::uvec2 center = Pixel(renderer, glm::vec3(-0.25f, 0.0f, 0.5f));
-		const glm::uvec2 covered = Pixel(renderer, glm::vec3(0.45f, 0.0f, 1.2f));
+		// On the occluder's face, inside the front cube's silhouette.
+		const glm::uvec2 covered = Pixel(renderer, glm::vec3(0.3f, 0.0f, 1.2f));
 		REQUIRE(renderer.PickEntity(center.x, center.y) == std::optional<UUID>(front.GetUUID()));
 		REQUIRE(renderer.PickEntity(covered.x, covered.y) == std::optional<UUID>(occluder.GetUUID()));
 		for (const AssetHandle material : { glass, holes })

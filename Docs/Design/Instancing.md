@@ -158,6 +158,7 @@ batches are known and before the uploads.
 | Forward (opaque, transparent) | same mesh, submesh, material and winding |
 | Shadows | same mesh, submesh, winding, cull mode; masked and blended items (alpha-tested shadows): the same material |
 | Selection outline | same mesh and submesh (no culling, no material), and the same mask value (selected or child) |
+| Override pick (editor) | as the depth prepass (each instance writes its own pick ID) |
 
 "Same material" means the same `GpuMaterial`: two renderers with one `.mat` share it; a renderer's
 material instance (a script changed a parameter) or a material with a surface shader is its own
@@ -182,6 +183,7 @@ split a batch, never merge two.
   point light) walks that order, culls each caster against the view (and the light's sphere) and appends
   runs of survivors.
 - **Selection outline**: the selected entities' items, then their descendants' items, each sorted by key.
+- **Override pick** (editor): the visible items drawn with a material override, sorted by the depth key.
 - **Wireframe** (editor): the forward and transparent batches.
 
 ### 4.3 Sorting

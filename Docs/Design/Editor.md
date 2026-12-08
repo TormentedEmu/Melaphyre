@@ -1628,12 +1628,14 @@ land at `ComputePlacementPoint`: on the y = 0 plane under the cursor within reac
 at the pivot's depth, else 10 m in front of the camera.
 
 **The entity under the cursor.** While assets that need an entity hover the view, the panel asks the Scene
-view's renderer for an asynchronous pick under the cursor (`SceneRenderer::RequestPickResult`; one in
-flight, again when the cursor moves or the scene changes). The answer comes a frame or two later; until
-the first one nothing is claimed. On release a blocking pick at the release point (`Pick`, which renders
-again without the preview) decides. Picks name the **material slot** too: the render scene gives every
-draw item (one per submesh) its own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`;
-`view.pick` reports it as `slot`).
+view's renderer for an asynchronous pick under the cursor (`SceneRenderer::RequestPickResult`; `HoverPick`
+keeps one in flight, asks again when the cursor moves, the scene changes or Alt is pressed or released, and
+drops answers of a hover that ended). The answer comes a frame or two later; until the first one nothing is
+claimed. On release the drop uses that answer when it is of the release point and the current scene, so it
+does what the label and the preview said; otherwise a blocking pick there (`Pick`, which renders the scene's
+own materials) decides. Picks name the **material slot** too: the render scene gives every draw item (one per
+submesh) its own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`; `view.pick` reports it as
+`slot`).
 
 **Slot rule.** A material dropped on a renderer with several slots goes to the slot under the cursor; with
 Alt held at the release, to every slot (Unity). One slot needs no choice. The Hierarchy knows no slot: every
@@ -1644,13 +1646,12 @@ slot. "Every slot" is one per submesh of the mesh and every slot the renderer li
 dragged material in the slot or slots the drop would use (`EditorViewportService::SetMaterialPreview`, a
 `MaterialOverride` the Scene view's own frames pass to `SceneRendererOptions::MaterialOverrides`; the render
 scene substitutes it while extracting draw items, the scene does not change). The picks under the cursor come
-from those frames, so overridden renderers write their pick IDs with their own geometry
-(`OverridePickPass`): a blended or cut-out preview keeps its object as the target.
-Render-only: no command, no component change, no undo entry, no dirty flag, never in a save; the Game view,
-camera previews, captures (`view.screenshot`), `view.pick`, `view.getStats` and play mode never see it (the
-panel shows none while playing). It ends when the cursor leaves the object or the view, the drag is cancelled (Escape) or released
-elsewhere, the view stops being drawn (`OnNotDrawn`, the panel's destructor), and at the drop, where the
-real assignment takes over.
+from those frames, so overridden renderers write their pick IDs with their geometry (`OverridePickPass`): a
+blended or cut-out preview keeps its object as the target. Render-only: no command, no component change, no
+undo entry, no dirty flag, never in a save; the Game view, camera previews, captures (`view.screenshot`),
+`view.pick`, `view.getStats` and play mode never see it (the panel shows none while playing). It ends when the
+cursor leaves the object or the view, the drag is cancelled (Escape) or released elsewhere, the view stops
+being drawn (`OnNotDrawn`, the panel's destructor), and at the drop, where the real assignment takes over.
 
 ### 15.7 Overlays
 

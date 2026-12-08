@@ -71,7 +71,8 @@ namespace Melaphyre {
 		uint32_t BuildShadowView(std::span<const DrawItem> items, const Frustum& frustum, const glm::vec3* sphereCenter, float sphereRadius);
 		// Selection outline: selected items and their descendants' items (two mask values: separate batches).
 		void BuildOutline(std::span<const DrawItem> items, std::span<const uint32_t> selected, std::span<const uint32_t> children);
-		// The editor's picking of items drawn with a material override (their own geometry writes their pick IDs).
+		// The editor's picking of items drawn with a material override (their geometry writes their pick IDs, culled
+		// like the prepass's draws).
 		void BuildOverridePick(std::span<const DrawItem> items, std::span<const uint32_t> overridden);
 
 		bool IsInstancing() const { return m_MaxInstances > 1; }

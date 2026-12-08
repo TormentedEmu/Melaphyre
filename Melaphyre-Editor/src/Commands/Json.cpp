@@ -284,6 +284,29 @@ namespace Melaphyre {
 		return escaped;
 	}
 
+	Json JsonUtils::EscapeBatchReferences(const Json& value)
+	{
+		if (value.is_array() || value.is_object())
+		{
+			Json copy = value;
+			for (Json& element : copy)
+				element = EscapeBatchReferences(element);
+			return copy;
+		}
+		if (!value.is_string())
+			return value;
+		const std::string& text = value.get_ref<const std::string&>();
+		std::string escaped;
+		escaped.reserve(text.size());
+		for (size_t i = 0; i < text.size(); i++)
+		{
+			if (text.compare(i, 2, "${") == 0)
+				escaped += '$';
+			escaped.push_back(text[i]);
+		}
+		return escaped;
+	}
+
 	size_t Suggestions::Distance(std::string_view left, std::string_view right)
 	{
 		// Optimal string alignment distance (Damerau-Levenshtein with adjacent transpositions),

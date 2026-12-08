@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <unordered_set>
 
 namespace Melaphyre {
 
@@ -788,6 +789,8 @@ namespace Melaphyre {
 				// One drop is one undo entry, however many assets it carries.
 				const std::string session = GetUI().BeginMergeSession();
 				auto enqueue = [this, &session](std::string command, Json params) { GetUI().Enqueue(std::move(command), std::move(params), session); };
+				// Entities this drop gives an Audio Source (the commands run after the frame).
+				std::unordered_set<UUID> withAudioSource;
 				for (UUID asset : *assets)
 				{
 					const std::string reference = IdText(asset);
@@ -817,9 +820,21 @@ namespace Melaphyre {
 							break;
 						case AssetType::AudioClip:
 							if (std::optional<UUID> target = entityUnderCursor())
-								enqueue("component.add", Json{ { "entities", Json::array({ IdText(*target) }) }, { "component", "AudioSource" }, { "values", Json{ { "Clip", reference } } }, { "ifMissing", true } });
+							{
+								// An entity with an Audio Source (or one this drop gives it) plays the clip with it.
+								const Entity entity = GetUI().GetEditor().GetActiveScene().GetEntityByUUID(*target);
+								const bool hasSource = withAudioSource.contains(*target) || (entity && entity.HasComponent<AudioSourceComponent>());
+								const Json entities = Json::array({ IdText(*target) });
+								if (hasSource)
+									enqueue("component.set", Json{ { "entities", entities }, { "component", "AudioSource" }, { "values", Json{ { "Clip", reference } } } });
+								else
+									enqueue("component.add", Json{ { "entities", entities }, { "component", "AudioSource" }, { "values", Json{ { "Clip", reference } } } });
+								withAudioSource.insert(*target);
+							}
 							else
+							{
 								enqueue("entity.create", Json{ { "preset", "AudioSource" }, { "position", Vector(point) }, { "components", Json{ { "AudioSource", Json{ { "Clip", reference } } } } }, { "select", true } });
+							}
 							break;
 						case AssetType::EnvironmentMap:
 							// The scene's Sky Light gets the environment (hdri.apply creates one when missing).

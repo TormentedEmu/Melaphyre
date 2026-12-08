@@ -13,7 +13,9 @@
 
 #include <glm/gtc/epsilon.hpp>
 
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 // animation.*: animator controllers edited through commands (undoable .controller writes), play-mode
@@ -139,6 +141,82 @@ TEST_SUITE("Editor")
 		CHECK(Names(Values(fixture)["Parameters"]) == std::vector<std::string>{ "Speed", "Jump" });
 		fixture.Call("editor.undo", Json{ { "steps", 2 } });
 		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
+	}
+
+	TEST_CASE("Editor: asset.create makes animator controllers through animation.createController, as one undo entry")
+	{
+		Tests::EditorFixture fixture;
+		AddCharacter(fixture);
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		// The extension is added; the result is asset.create's (an AssetInfo with no shader).
+		const Json empty = fixture.Call("asset.create", Json{ { "type", "AnimatorController" }, { "path", "Assets/Animation/Empty" } });
+		REQUIRE(empty.value("type", std::string()) == "AnimatorController");
+		CHECK(empty["path"] == "Assets/Animation/Empty.controller");
+		CHECK(empty["shader"].is_null());
+		CHECK(fixture.Call("animation.getController", Json{ { "controller", "Assets/Animation/Empty.controller" } })["values"]["States"].empty());
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+
+		// Values are animation.createController's sections, checked the same way.
+		fixture.Call("asset.create", Json::parse(R"({"type":"AnimatorController","path":"Assets/Animation/Rig.controller","values":{
+			"Parameters":[{"Name":"Speed","Type":"Float"}],"States":[{"Name":"Idle","Clip":"Assets/Models/skinned.gltf#Animation:Late"}]}})"));
+		CHECK(Names(Values(fixture)["States"]) == std::vector<std::string>{ "Idle" });
+		CHECK(Names(Values(fixture)["Parameters"]) == std::vector<std::string>{ "Speed" });
+		fixture.Fail("asset.create", Json{ { "type", "AnimatorController" }, { "path", ControllerPath } }, ErrorCode::AlreadyExists);
+		fixture.Fail("asset.create", Json::parse(R"({"type":"AnimatorController","path":"Assets/Animation/Broken","values":{"States":[{"Name":"A"}],"DefaultState":"B"}})"), ErrorCode::InvalidValue);
+		fixture.Fail("asset.create", Json::parse(R"({"type":"AnimatorController","path":"Assets/Animation/Lost","values":{"States":[{"Name":"A","Clip":"Assets/Models/gone.gltf#Animation:Walk"}]}})"), ErrorCode::AssetNotFound);
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Broken.controller"));
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 2);
+
+		// Each creation is one step.
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
+		CHECK(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Empty.controller"));
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Empty.controller"));
+	}
+
+	TEST_CASE("Editor: animation.createController fromModel makes a state per clip and fails for a model it cannot load")
+	{
+		Tests::EditorFixture fixture;
+		AddCharacter(fixture);
+		// A state per clip, in the model's order; the first is the default without an Idle clip.
+		Json values = fixture.Call("animation.createController", Json{ { "path", "Assets/Animation/Rig" }, { "fromModel", "Assets/Models/skinned.gltf" } })["values"];
+		CHECK(Names(values["States"]) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
+		CHECK(values["DefaultState"] == "Bend");
+		CHECK(values["States"][2]["Clip"]["path"] == "Assets/Models/skinned.gltf#Animation2");
+		// One undo entry; redo writes the same controller again.
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
+		fixture.Call("editor.redo");
+		CHECK(Values(fixture) == values);
+		// Sections in values are added or replace the model's (replaced states start at their first).
+		values = fixture.Call("animation.createController", Json::parse(R"({"path":"Assets/Animation/Speedy","fromModel":"Assets/Models/skinned.gltf","values":{"Parameters":[{"Name":"Speed","Type":"Float"}]}})"))["values"];
+		CHECK(Names(values["States"]).size() == 3);
+		CHECK(Names(values["Parameters"]) == std::vector<std::string>{ "Speed" });
+		values = fixture.Call("animation.createController", Json::parse(R"({"path":"Assets/Animation/Own","fromModel":"Assets/Models/skinned.gltf","values":{"States":[{"Name":"Wave"},{"Name":"Rest"}]}})"))["values"];
+		CHECK(Names(values["States"]) == std::vector<std::string>{ "Wave", "Rest" });
+		CHECK(values["DefaultState"] == "Wave");
+		// asset.create takes it too.
+		fixture.Call("asset.create", Json{ { "type", "AnimatorController" }, { "path", "Assets/Animation/Created" }, { "fromModel", "Assets/Models/skinned.gltf" } });
+		CHECK(Names(fixture.Call("animation.getController", Json{ { "controller", "Assets/Animation/Created.controller" } })["values"]["States"]).size() == 3);
+
+		// Not a model, or no such asset.
+		fixture.Fail("animation.createController", Json{ { "path", "Assets/Animation/Cube" }, { "fromModel", "Builtin/Cube" } }, ErrorCode::TypeMismatch);
+		fixture.Fail("animation.createController", Json{ { "path", "Assets/Animation/None" }, { "fromModel", "Assets/Models/none.gltf" } }, ErrorCode::AssetNotFound);
+
+		// A model with clips that cannot be loaded (its file is gone) fails, naming it, and writes nothing.
+		const Result<std::string> text = FileSystem::ReadText(Tests::GetSyntheticGltf("skinned.gltf"));
+		REQUIRE(text.IsOk());
+		fixture.WriteAsset("Assets/Gone/Walker.gltf", *text);
+		std::error_code error;
+		REQUIRE(std::filesystem::remove(fixture.GetProjectDirectory() / "Assets" / "Gone" / "Walker.gltf", error));
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		const CommandError failed = fixture.Fail("animation.createController", Json{ { "path", "Assets/Animation/Walker" }, { "fromModel", "Assets/Gone/Walker.gltf" } }, ErrorCode::ImportFailed);
+		CHECK(failed.Message.find("Assets/Gone/Walker.gltf") != std::string::npos);
+		CHECK(failed.Message.find("3 animation clips") != std::string::npos);
+		fixture.Fail("asset.create", Json{ { "type", "AnimatorController" }, { "path", "Assets/Animation/Walker" }, { "fromModel", "Assets/Gone/Walker.gltf" } }, ErrorCode::ImportFailed);
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Walker.controller"));
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries);
 	}
 
 	TEST_CASE("Editor: controller edits refuse flags that are not booleans and numbers beyond a float")

@@ -6,6 +6,7 @@
 #include "Editor/EditorState.h"
 #include "Panels/Models/ConsoleModel.h"
 #include "Panels/Models/HierarchyModel.h"
+#include "Panels/Models/InspectorModel.h"
 #include "Panels/Models/ProjectBrowserModel.h"
 #include "UI/DragDropPayloads.h"
 #include "UI/FileDialog.h"
@@ -16,6 +17,8 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Math/Math.h"
+#include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 
@@ -289,6 +292,85 @@ TEST_SUITE("Editor")
 		CHECK(HierarchyModel::GetSelectionRoots(scene, both).size() <= 2);
 		CHECK_FALSE(HierarchyModel::GetPath(scene, x.GetUUID()).empty());
 		CHECK_FALSE(HierarchyModel::CanParent(scene, std::vector<UUID>{ x.GetUUID() }, y.GetUUID()));
+	}
+
+	TEST_CASE("Editor UI: the inspector model tells which targets have a component and words the add menus' tooltips")
+	{
+		const ComponentInfo* light = ComponentRegistry::Find("Light");
+		REQUIRE(light);
+		Scene scene("Presence");
+		Entity lamp = scene.CreateEntity("Lamp");
+		lamp.AddComponent<LightComponent>();
+		Entity torch = scene.CreateEntity("Torch");
+		torch.AddComponent<LightComponent>();
+		Entity crate = scene.CreateEntity("Crate");
+		const Entity none;
+
+		// No targets, or only invalid ones: nobody has it, and nothing would be added.
+		CHECK_FALSE(InspectorModel::HasEverywhere(*light, std::vector<Entity>{}));
+		CHECK_FALSE(InspectorModel::HasEverywhere(*light, std::vector<Entity>{ none }));
+		ComponentPresence presence = InspectorModel::GetComponentPresence(*light, std::vector<Entity>{ none });
+		CHECK(presence.Targets == 0);
+		CHECK(presence.Present == 0);
+		CHECK_FALSE(presence.IsEverywhere());
+		CHECK(InspectorModel::GetEntitiesWithout(*light, std::vector<Entity>{ none }).empty());
+		CHECK(InspectorModel::GetPresenceTooltip(presence, "selected").empty());
+
+		// One target that has it (invalid entities are skipped): named.
+		CHECK(InspectorModel::HasEverywhere(*light, std::vector<Entity>{ lamp, none }));
+		presence = InspectorModel::GetComponentPresence(*light, std::vector<Entity>{ lamp, none });
+		CHECK(presence.Targets == 1);
+		CHECK(presence.OnlyName == "Lamp");
+		CHECK(InspectorModel::GetPresenceTooltip(presence, "selected") == "Lamp already has this component.");
+
+		// Several that all have it.
+		const std::vector<Entity> lights = { lamp, torch };
+		CHECK(InspectorModel::HasEverywhere(*light, lights));
+		presence = InspectorModel::GetComponentPresence(*light, lights);
+		CHECK(presence.OnlyName.empty());
+		CHECK(InspectorModel::GetPresenceTooltip(presence, "selected") == "Every selected entity already has this component.");
+		CHECK(InspectorModel::GetPresenceTooltip(presence, "inspected") == "Every inspected entity already has this component.");
+		CHECK(InspectorModel::GetEntitiesWithout(*light, lights).empty());
+
+		// Some have it: the others are the targets, and the count is worded by number.
+		const std::vector<Entity> mixed = { lamp, crate, torch };
+		CHECK_FALSE(InspectorModel::HasEverywhere(*light, mixed));
+		presence = InspectorModel::GetComponentPresence(*light, mixed);
+		CHECK(presence.Present == 2);
+		CHECK(presence.Targets == 3);
+		CHECK(InspectorModel::GetPresenceTooltip(presence, "inspected") == "2 of the 3 inspected entities already have it; it is added to the others.");
+		CHECK(InspectorModel::GetEntitiesWithout(*light, mixed) == std::vector<UUID>{ crate.GetUUID() });
+		presence = InspectorModel::GetComponentPresence(*light, std::vector<Entity>{ lamp, crate });
+		CHECK(InspectorModel::GetPresenceTooltip(presence, "selected") == "1 of the 2 selected entities already has it; it is added to the others.");
+		// Nobody has it: an ordinary item.
+		presence = InspectorModel::GetComponentPresence(*light, std::vector<Entity>{ crate });
+		CHECK(InspectorModel::GetPresenceTooltip(presence, "selected").empty());
+		CHECK(InspectorModel::GetEntitiesWithout(*light, std::vector<Entity>{ crate }) == std::vector<UUID>{ crate.GetUUID() });
+	}
+
+	TEST_CASE("Editor UI: the add menus' presence cache keeps its answers until the targets, versions or time change")
+	{
+		const ComponentInfo* light = ComponentRegistry::Find("Light");
+		REQUIRE(light);
+		Scene scene("Cache");
+		Entity lamp = scene.CreateEntity("Lamp");
+		const std::vector<Entity> targets = { lamp };
+		ComponentPresenceCache cache;
+		const ComponentPresenceCache::Key key{ InspectorModel::GetTargetKey(std::vector<UUID>{ lamp.GetUUID() }), 1, 1 };
+		cache.Begin(key, 0.0);
+		CHECK_FALSE(cache.HasEverywhere(*light, targets));
+		// A change nothing reports (a script in play mode) shows only after the refresh time.
+		lamp.AddComponent<LightComponent>();
+		cache.Begin(key, 0.1);
+		CHECK_FALSE(cache.HasEverywhere(*light, targets));
+		cache.Begin(key, ComponentPresenceCache::RefreshSeconds + 0.01);
+		CHECK(cache.HasEverywhere(*light, targets));
+		// A new key (an undo, other targets) asks again at once.
+		lamp.RemoveComponent<LightComponent>();
+		cache.Begin(key, ComponentPresenceCache::RefreshSeconds + 0.02);
+		CHECK(cache.HasEverywhere(*light, targets));
+		cache.Begin({ key.Targets, 1, 2 }, ComponentPresenceCache::RefreshSeconds + 0.03);
+		CHECK_FALSE(cache.HasEverywhere(*light, targets));
 	}
 
 	TEST_CASE("Editor UI: the project browser model sorts naturally, parses queries and lists folders")

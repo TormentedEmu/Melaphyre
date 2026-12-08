@@ -309,4 +309,25 @@ namespace Melaphyre {
 		return Join(folder, fmt::format("{} {}{}", stem, UUID(), extension));
 	}
 
+	std::span<const AssetCreateKind> ProjectBrowserModel::GetCreateKinds()
+	{
+		static constexpr AssetCreateKind Kinds[] = {
+			{ "Folder", "Folder", "Folder", "New Folder", "", "", "" },
+			{ "Scene", "Scene", "Scene", "New Scene", ".scene", "Basic", "" },
+			{ "Material", "Material", "Material", "New Material", ".mat", "", "" },
+			{ "UnlitMaterial", "Unlit Material", "Material", "New Unlit Material", ".mat", "", "Unlit" },
+			{ "SurfaceShader", "Surface Shader", "SurfaceShader", "NewSurfaceShader", ".hlsl", "Surface", "" },
+			{ "LuaScript", "Lua Script", "LuaScript", "NewBehaviour", ".lua", "Behaviour", "" },
+			{ "AnimatorController", "Animator Controller", "AnimatorController", "New Animator Controller", ".controller", "", "" },
+		};
+		return Kinds;
+	}
+
+	const AssetCreateKind* ProjectBrowserModel::FindCreateKind(std::string_view id)
+	{
+		const std::span<const AssetCreateKind> kinds = GetCreateKinds();
+		const auto it = std::find_if(kinds.begin(), kinds.end(), [id](const AssetCreateKind& kind) { return kind.Id == id; });
+		return it == kinds.end() ? nullptr : &*it;
+	}
+
 }

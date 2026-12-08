@@ -1,5 +1,7 @@
 #include "Commands/Builtin/BuiltinCommands.h"
 
+#include "Commands/ControllerFromModel.h"
+
 #include "Melaphyre/Animation/AnimationPreview.h"
 #include "Melaphyre/Animation/AnimationSystem.h"
 #include "Melaphyre/Asset/AnimatorController.h"
@@ -342,6 +344,32 @@ namespace Melaphyre::BuiltinCommands {
 				"Transitions [{From | AnyState: true, To, Duration, HasExitTime, ExitTime, Offset, Conditions [{Parameter, Mode: If|IfNot|Greater|Less|Equals|NotEqual, Threshold}]}].");
 		}
 
+		Schema FromModelParam()
+		{
+			constexpr std::string_view Text =
+				"A model (.glb, .gltf, .fbx): one state per animation clip (at most 1024), in the model's order, and Idle (any case), "
+				"else a clip with \"idle\" as a word of its name, else the first as the default state. Sections in `values` replace "
+				"these (a `States` section without `DefaultState` starts at its first state). A model whose clips cannot be loaded "
+				"fails (ImportFailed) instead of making an empty controller.";
+			return Schema::Ref("AssetRef").Description(std::string(Text));
+		}
+
+		// The states of a controller made from a model's clips (fromModel).
+		Expected<AnimatorControllerData> MakeFromModel(CommandContext& context, const Json& reference)
+		{
+			Expected<AssetHandle> model = context.ResolveAsset(reference, AssetType::Model);
+			if (!model)
+				return model.GetError();
+			Expected<AnimatorControllerData> made = ControllerFromModel::Make(AssetManager::GetActive(), *model);
+			if (!made)
+			{
+				CommandError error = made.GetError();
+				error.Message = fmt::format("fromModel: {}", error.Message);
+				return error.WithData("model", context.AssetInfo(*model));
+			}
+			return std::move(*made);
+		}
+
 		// Edits a controller: loads it, lets `edit` change the data, validates and saves. Returns the new values.
 		template<typename Edit>
 		CommandResult EditController(CommandContext& context, const Json& reference, Edit&& edit)
@@ -395,15 +423,17 @@ namespace Melaphyre::BuiltinCommands {
 	void RegisterAnimationCommands(CommandRegistry& registry)
 	{
 		CommandBuilder(registry, "animation.createController", "Create an animator controller")
-			.Summary("Creates a .controller file (states, parameters and transitions of Animators), optionally with contents.")
+			.Summary("Creates a .controller file (states, parameters and transitions of Animators), optionally with contents or with a state per clip of a model.")
 			.Params(Schema::Object()
 					.Required("path", Schema::Ref("ProjectPath"))
+					.Property("fromModel", FromModelParam())
 					.Property("values", ControllerValuesParam())
 					.Property("overwrite", Schema::Boolean().Default(false)))
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AlreadyExists, ErrorCode::InvalidValue, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError })
+			.Errors({ ErrorCode::AlreadyExists, ErrorCode::InvalidValue, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::ReadOnly, ErrorCode::IoError, ErrorCode::ImportFailed })
+			.Example("A state per clip of a model", Json{ { "path", "Assets/Models/Hero.controller" }, { "fromModel", "Assets/Models/Hero.glb" } })
 			.Example("Idle and walk", Json::parse(R"({"path":"Assets/Animation/Hero.controller","values":{"Parameters":[{"Name":"Speed","Type":"Float"}],"States":[{"Name":"Idle","Clip":"Assets/Models/Hero.glb#Animation:Idle"},{"Name":"Walk","Clip":"Assets/Models/Hero.glb#Animation:Walk"}],"Transitions":[{"From":"Idle","To":"Walk","Duration":0.2,"Conditions":[{"Parameter":"Speed","Mode":"Greater","Threshold":0.1}]},{"From":"Walk","To":"Idle","Duration":0.2,"Conditions":[{"Parameter":"Speed","Mode":"Less","Threshold":0.1}]}]}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Expected<std::string> resolved = context.ResolveProjectPath(context.GetString("path"));
@@ -415,9 +445,20 @@ namespace Melaphyre::BuiltinCommands {
 			if (FileSystem::Exists(Absolute(context, path)) && !context.GetBool("overwrite"))
 				return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("'{}' already exists", path), "Pass \"overwrite\": true to replace it.").WithData("path", path);
 			AnimatorControllerData data;
+			if (params.contains("fromModel"))
+			{
+				Expected<AnimatorControllerData> made = MakeFromModel(context, params["fromModel"]);
+				if (!made)
+					return made.GetError();
+				data = std::move(*made);
+			}
 			if (params.contains("values"))
 			{
-				if (std::optional<CommandError> applied = ApplySections(context, data, params["values"]))
+				const Json& values = params["values"];
+				// The model's default state is one of its states: replaced states start at their first.
+				if (values.contains("States") && !values.contains("DefaultState"))
+					data.DefaultState.clear();
+				if (std::optional<CommandError> applied = ApplySections(context, data, values))
 					return *applied;
 			}
 			if (std::optional<CommandError> invalid = Validate(data))
@@ -450,7 +491,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::IoError })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Example("Make walking faster", Json::parse(R"({"controller":"Assets/Animation/Hero.controller","values":{"States":[{"Name":"Idle","Clip":"Assets/Models/Hero.glb#Animation:Idle"},{"Name":"Walk","Clip":"Assets/Models/Hero.glb#Animation:Walk","Speed":1.4}]}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			const Json& values = params["values"];
@@ -470,7 +511,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::AlreadyExists, ErrorCode::IoError })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::AlreadyExists, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			return EditController(context, params["controller"], [&](AnimatorControllerData& data, Json&) -> std::optional<CommandError> {
 				const std::string name = context.GetString("name");
@@ -501,7 +542,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()).Required("removedTransitions", Schema::Integer()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::NotFound, ErrorCode::IoError })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::NotFound, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			return EditController(context, params["controller"], [&](AnimatorControllerData& data, Json& extra) -> std::optional<CommandError> {
 				const std::string name = context.GetString("name");
@@ -526,7 +567,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::AlreadyExists, ErrorCode::IoError })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::AlreadyExists, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			return EditController(context, params["controller"], [&](AnimatorControllerData& data, Json&) -> std::optional<CommandError> {
 				const std::string name = context.GetString("name");
@@ -546,7 +587,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()).Required("removedTransitions", Schema::Integer()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::NotFound, ErrorCode::IoError })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::NotFound, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			return EditController(context, params["controller"], [&](AnimatorControllerData& data, Json& extra) -> std::optional<CommandError> {
 				const std::string name = context.GetString("name");
@@ -580,7 +621,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()).Required("index", Schema::Integer()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::IoError })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Example("Jump from anywhere", Json::parse(R"({"controller":"Assets/Animation/Hero.controller","anyState":true,"to":"Jump","duration":0.1,"conditions":[{"Parameter":"Jump","Mode":"If"}]})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			return EditController(context, params["controller"], [&](AnimatorControllerData& data, Json& extra) -> std::optional<CommandError> {
@@ -605,7 +646,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::NotFound, ErrorCode::IoError })
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::NotFound, ErrorCode::IoError, ErrorCode::ImportFailed })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			return EditController(context, params["controller"], [&](AnimatorControllerData& data, Json&) -> std::optional<CommandError> {
 				const size_t index = static_cast<size_t>(context.GetInteger("index"));

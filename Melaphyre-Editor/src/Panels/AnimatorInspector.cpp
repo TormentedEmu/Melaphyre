@@ -1,6 +1,8 @@
 #include "AnimatorInspector.h"
 
 #include "Editor/EditorContext.h"
+#include "Editor/UndoSystem.h"
+#include "Panels/Models/AnimatorModel.h"
 #include "UI/EditorUI.h"
 #include "UI/Icons.h"
 #include "UI/Theme.h"
@@ -150,6 +152,13 @@ namespace Melaphyre {
 			FlushHeldEdit();
 	}
 
+	std::optional<std::string> AnimatorInspector::GetShownCreateTooltip() const
+	{
+		if (m_ShownTooltipFrame != ImGui::GetFrameCount())
+			return std::nullopt;
+		return m_ShownTooltip;
+	}
+
 	void AnimatorInspector::EndFrame()
 	{
 		// A drag whose widget went away (the selection changed) is sent as it was.
@@ -182,7 +191,7 @@ namespace Melaphyre {
 		const AssetHandle controller = entity.GetComponent<AnimatorComponent>().Controller;
 		if (static_cast<uint64_t>(controller) == 0)
 		{
-			ImGui::TextDisabled("%s Assign an animator controller (.controller) to play states.", Icons::Info);
+			DrawCreateController(entity);
 			return;
 		}
 		ImGui::PushID("AnimatorDetails");
@@ -191,6 +200,94 @@ namespace Melaphyre {
 		else
 			DrawPreview(entity, controller);
 		ImGui::PopID();
+	}
+
+	void AnimatorInspector::DrawCreateController(const Entity& entity)
+	{
+		ImGui::PushID("CreateController");
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		ImGui::TextWrapped("%s Assign an animator controller (.controller) to play states, or create one.", Icons::Info);
+		ImGui::PopStyleColor();
+		const bool playing = m_UI.GetEditor().IsPlaying();
+		ImGui::BeginDisabled(playing);
+		const bool create = ImGui::Button(fmt::format("{}  Create Controller", Icons::Add).c_str());
+		ImGui::EndDisabled();
+		RecordItem("Animator/CreateController");
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+		{
+			if (playing)
+			{
+				m_ShownTooltip = "Stop play mode to create a controller.";
+			}
+			else
+			{
+				// It walks the entity's subtree and probes the file system: worked out once per hover, again at once
+				// when the scene (structure, undoable edits), the loaded assets or the Create menus' folder change, and
+				// every half second for what nothing reports (files added without a command, like the Project
+				// browser's refresh).
+				constexpr double RefreshSeconds = 0.5;
+				EditorContext& editor = m_UI.GetEditor();
+				const uint64_t assets = AssetManager::GetActive().GetGeneration();
+				const int frame = ImGui::GetFrameCount();
+				const bool sameHover = m_CreateTooltip.Target == entity.GetUUID() && frame - m_CreateTooltip.Frame <= 1 && m_UI.GetTime() - m_CreateTooltip.ComputedTime < RefreshSeconds;
+				const bool sameState = m_CreateTooltip.StateVersion == editor.GetStateVersion() && m_CreateTooltip.UndoVersion == editor.GetUndo().GetVersion() && m_CreateTooltip.AssetGeneration == assets;
+				const std::string folder = m_UI.GetAssetCreateFolder();
+				if (!sameHover || !sameState || m_CreateTooltip.Folder != folder)
+				{
+					m_CreateTooltip.ComputedTime = m_UI.GetTime();
+					m_CreateTooltip.Text = DescribeCreateController(entity);
+					m_CreateTooltip.Target = entity.GetUUID();
+					m_CreateTooltip.StateVersion = editor.GetStateVersion();
+					m_CreateTooltip.UndoVersion = editor.GetUndo().GetVersion();
+					m_CreateTooltip.AssetGeneration = assets;
+					m_CreateTooltip.Folder = folder;
+				}
+				m_CreateTooltip.Frame = frame;
+				m_ShownTooltip = m_CreateTooltip.Text;
+			}
+			m_ShownTooltipFrame = ImGui::GetFrameCount();
+			ImGui::SetTooltip("%s", m_ShownTooltip.c_str());
+		}
+		if (create && !playing)
+			CreateController(entity);
+		ImGui::PopID();
+	}
+
+	std::string AnimatorInspector::DescribeCreateController(const Entity& entity) const
+	{
+		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(AssetManager::GetActive(), m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetAssetCreateFolder());
+		return AnimatorModel::DescribeTarget(target);
+	}
+
+	void AnimatorInspector::CreateController(const Entity& entity)
+	{
+		// Without a model: next to the Create menus' new assets (the Project browser's folder, Assets while it
+		// searches).
+		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(AssetManager::GetActive(), m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetAssetCreateFolder());
+		// The states come from the command (fromModel), which loads the model between frames and fails, naming
+		// it, when its clips cannot be loaded: the batch then rolls back and the failure is notified.
+		Json created = Json{ { "path", target.Path } };
+		if (static_cast<uint64_t>(target.Model) != 0)
+			created["fromModel"] = HandleText(target.Model);
+		const Json assigned = Json{ { "entities", Json::array({ EntityId(entity) }) }, { "component", "Animator" }, { "values", Json{ { "Controller", target.Path } } } };
+		// One atomic batch: one undo entry, and no controller left behind when the assignment fails. Names come
+		// from files and entities, so the batch must not read "${" in them as references.
+		Json steps = Json::array();
+		steps.push_back(Json{ { "method", "animation.createController" }, { "params", JsonUtils::EscapeBatchReferences(created) } });
+		steps.push_back(Json{ { "method", "component.set" }, { "params", JsonUtils::EscapeBatchReferences(assigned) } });
+		// The Project browser shows where the new file went.
+		auto ping = [this](const CommandResult& result) {
+			if (!result.IsOk())
+				return;
+			const Json* results = JsonUtils::Find(result.GetValue(), "results");
+			const Json* step = results && results->is_array() && !results->empty() ? JsonUtils::Find(results->front(), "result") : nullptr;
+			const Json* controller = step ? JsonUtils::Find(*step, "controller") : nullptr;
+			const std::optional<std::string> handle = controller ? JsonUtils::GetString(*controller, "handle") : std::nullopt;
+			uint64_t value = 0;
+			if (handle && std::from_chars(handle->data(), handle->data() + handle->size(), value).ec == std::errc() && value != 0)
+				m_UI.PingAsset(UUID(value));
+		};
+		m_UI.Enqueue("editor.batch", Json{ { "steps", std::move(steps) }, { "undoName", "Create Animator Controller" } }, {}, ping);
 	}
 
 	void AnimatorInspector::DrawPlayState(const Entity& entity)

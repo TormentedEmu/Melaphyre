@@ -9,10 +9,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace Melaphyre {
 
+	class Entity;
 	struct ComponentInfo;
 	struct FieldInfo;
 
@@ -51,10 +53,54 @@ namespace Melaphyre {
 		float FieldWidth = 0.0f; // one number field, without its axis label
 	};
 
+	// Which entities an item that adds a component would change: the main menu's Component menu and the
+	// Inspector's Add Component show a component every target has as added (checked, disabled) and add one
+	// only to the targets without it.
+	struct ComponentPresence
+	{
+		size_t Targets = 0;   // valid targets
+		size_t Present = 0;   // targets that have the component
+		std::string OnlyName; // the name of the single target ("" for several)
+
+		bool IsEverywhere() const { return Targets > 0 && Present == Targets; }
+	};
+
+	// What the add menus (the Component menu, Add Component) remember of which components every target has,
+	// from one frame to the next: worked out again when the targets, the scene's structure or the undo history
+	// change, or RefreshSeconds after the last time (play-mode scripts add components without either). A large
+	// selection that shares components then costs one walk per refresh, not one per frame.
+	class ComponentPresenceCache
+	{
+	public:
+		static constexpr double RefreshSeconds = 0.5;
+
+		struct Key
+		{
+			uint64_t Targets = 0; // InspectorModel::GetTargetKey of the targets
+			uint64_t StateVersion = 0;
+			uint64_t UndoVersion = 0;
+
+			bool operator==(const Key&) const = default;
+		};
+
+		// Once per frame, before HasEverywhere: forgets what it found when `key` changed or the time is up.
+		void Begin(const Key& key, double now);
+		// Forgets what it found at the next Begin (a click found the answer out of date).
+		void Invalidate() { m_Started = false; }
+		// InspectorModel::HasEverywhere, remembered until the next refresh.
+		bool HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities);
+	private:
+		std::unordered_map<const ComponentInfo*, bool> m_Everywhere;
+		Key m_Key;
+		double m_Start = 0.0;
+		bool m_Started = false;
+	};
+
 	// The Inspector's logic without ImGui (Docs/Design/Editor.md §13.2): fuzzy matching for Add Component,
-	// field ranges from untrusted metadata, whole values from element edits, import settings on a pending
-	// copy, vector field layout and the key that scopes widget state to the inspected target. Pure:
-	// tested without a window.
+	// which targets already have a component (Add Component and the main menu's Component menu), field
+	// ranges from untrusted metadata, whole values from element edits, import settings on a pending copy,
+	// vector field layout and the key that scopes widget state to the inspected target. Pure: tested
+	// without a window.
 	class InspectorModel
 	{
 	public:
@@ -93,6 +139,29 @@ namespace Melaphyre {
 		// ungrouped fields (also after a group) form header-less ones. Hidden fields are left out, and
 		// runtime-only fields unless `playing`.
 		static std::vector<InspectorFieldSection> GetFieldSections(const ComponentInfo& info, bool playing);
+
+		// Whether the menus that add components (the main menu's Component menu, Add Component) offer it: not
+		// hidden, required or run-time only components, and not Script (scripts are attached as assets).
+		static bool IsOfferedToAdd(const ComponentInfo& info);
+		// The components those menus offer, grouped by category: the categories in the order of their first
+		// component's registration, each one's components in registration order (registration interleaves
+		// categories, and each menu shows a category once).
+		static std::vector<const ComponentInfo*> GetComponentsToAdd();
+		// A component's category as the menus show it: "General" for none.
+		static std::string_view GetCategoryLabel(const ComponentInfo& info);
+		// Whether there are valid entities and every one has the component. Stops at the first without it; the
+		// menus ask it through ComponentPresenceCache and count (GetComponentPresence) only for the hovered
+		// item's tooltip.
+		static bool HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities);
+		// How many of `entities` have the component (entities that are not valid count as neither).
+		static ComponentPresence GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities);
+		// The ids of the valid entities without the component: the targets of a component.add for them.
+		static std::vector<UUID> GetEntitiesWithout(const ComponentInfo& info, std::span<const Entity> entities);
+		// What an item that adds the component says about the targets that have it: why it is disabled
+		// ("Hero already has this component"), or that only the others get it; "" when no target has it.
+		// `targets` says which entities they are: "selected" (the Component menu) or "inspected" (Add Component
+		// with the Inspector locked to other entities).
+		static std::string GetPresenceTooltip(const ComponentPresence& presence, std::string_view targets);
 	};
 
 }

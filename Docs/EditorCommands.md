@@ -49,7 +49,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | `animation.addParameter` | Adds a Float, Int, Bool or Trigger parameter that transitions test and scripts set. | undoable, requiresProject | editOnly |
 | `animation.addState` | Adds a state that plays a clip. | undoable, requiresProject | editOnly |
 | `animation.addTransition` | Adds a transition from a state (or any state) to another, with conditions, exit time and crossfade duration. | undoable, requiresProject | editOnly |
-| `animation.createController` | Creates a .controller file (states, parameters and transitions of Animators), optionally with contents. | undoable, requiresProject | editOnly |
+| `animation.createController` | Creates a .controller file (states, parameters and transitions of Animators), optionally with contents or with a state per clip of a model. | undoable, requiresProject | editOnly |
 | `animation.getController` | Returns a controller's parameters, states, default state and transitions. | readOnly, idempotent, requiresProject | any |
 | `animation.getState` | Returns a playing Animator's current and next state, normalized time and parameter values. | readOnly | playOnly |
 | `animation.play` | Switches a playing Animator to a state, at once or with a crossfade. |  | playOnly |
@@ -92,7 +92,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.addState
 
@@ -129,7 +129,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.addTransition
 
@@ -172,7 +172,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 Example — Jump from anywhere:
 
@@ -182,11 +182,12 @@ Example — Jump from anywhere:
 
 ### animation.createController
 
-**Create an animator controller.** Creates a .controller file (states, parameters and transitions of Animators), optionally with contents.
+**Create an animator controller.** Creates a .controller file (states, parameters and transitions of Animators), optionally with contents or with a state per clip of a model.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `fromModel` | AssetRef |  |  | A model (.glb, .gltf, .fbx): one state per animation clip (at most 1024), in the model's order, and Idle (any case), else a clip with "idle" as a word of its name, else the first as the default state. Sections in `values` replace these (a `States` section without `DefaultState` starts at its first state). A model whose clips cannot be loaded fails (ImportFailed) instead of making an empty controller. |
 | `values` | object |  |  | Controller sections (each optional, replaced whole): Parameters [{Name, Type: Float\|Int\|Bool\|Trigger, Default}], States [{Name, Clip: AssetRef, Speed, Loop, SpeedParameter}], DefaultState, Transitions [{From \| AnyState: true, To, Duration, HasExitTime, ExitTime, Offset, Conditions [{Parameter, Mode: If\|IfNot\|Greater\|Less\|Equals\|NotEqual, Threshold}]}]. |
 | `overwrite` | boolean |  | `false` |  |
 
@@ -211,7 +212,13 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `InvalidValue`, `AssetNotFound`, `TypeMismatch`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError` (and `InvalidParams`).
+Errors: `AlreadyExists`, `InvalidValue`, `AssetNotFound`, `TypeMismatch`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `ReadOnly`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+Example — A state per clip of a model:
+
+```json
+{"path":"Assets/Models/Hero.controller","fromModel":"Assets/Models/Hero.glb"}
+```
 
 Example — Idle and walk:
 
@@ -415,7 +422,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.removeState
 
@@ -451,7 +458,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.removeTransition
 
@@ -483,7 +490,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.setController
 
@@ -515,7 +522,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 Example — Make walking faster:
 
@@ -562,7 +569,7 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 |---|---|---|---|
 | `asset.cache` | Reports the project's import cache (Library/ImportCache): artifacts, size, limit and this session's hits, misses and rejected artifacts. | readOnly, idempotent, requiresProject | any |
 | `asset.clearCache` | Deletes every artifact of the import cache; assets import from their files on their next load. Loaded assets stay loaded. | idempotent, requiresProject, nonTransactional | any |
-| `asset.create` | Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents. | undoable, requiresProject | editOnly |
+| `asset.create` | Creates a folder, scene, material, Lua script, surface shader, prefab or animator controller, optionally with contents. | undoable, requiresProject | editOnly |
 | `asset.delete` | Deletes files or folders (with their .meta files); undo brings them back with the same handles. | undoable, destructive, requiresProject | editOnly |
 | `asset.dependencies` | Lists what uses an asset: assets whose files read it and entities of the open scene that reference it. | readOnly, idempotent | any |
 | `asset.duplicate` | Copies an asset file next to the original ("Name 1.ext"); the copy gets new handles and the same import settings. | undoable, requiresProject | editOnly |
@@ -669,17 +676,18 @@ Errors: `Unsupported`, `IoError` (and `InvalidParams`).
 
 ### asset.create
 
-**Create an asset.** Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents.
+**Create an asset.** Creates a folder, scene, material, Lua script, surface shader, prefab or animator controller, optionally with contents.
 
-Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .prefab). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab.
+Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .hlsl, .prefab, .controller). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab. AnimatorController: `values` as animation.createController (Parameters, States, DefaultState, Transitions) and `fromModel` (a state per clip of a model); default: an empty controller.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `type` | "Folder" \| "Scene" \| "Material" \| "LuaScript" \| "SurfaceShader" \| "Prefab" | yes |  |  |
+| `type` | "Folder" \| "Scene" \| "Material" \| "LuaScript" \| "SurfaceShader" \| "Prefab" \| "AnimatorController" | yes |  |  |
 | `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
 | `template` | "Basic" \| "Empty" \| "Behaviour" \| "Surface" |  |  |  |
 | `content` | string [..8388608] |  |  |  |
-| `values` | object |  |  | Material properties. |
+| `values` | object |  |  | Material properties, or an animator controller's sections. |
+| `fromModel` | AssetRef |  |  | AnimatorController: a model whose animation clips become the states (animation.createController's fromModel). |
 | `overwrite` | boolean |  | `false` |  |
 
 Result:
@@ -720,7 +728,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile` (and `InvalidParams`).
+Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile`, `AssetNotFound`, `TypeMismatch`, `ImportFailed`, `NotAllowed`, `ReadOnly` (and `InvalidParams`).
 
 Example — An unlit material:
 
@@ -744,6 +752,12 @@ Example — A red material:
 
 ```json
 {"type":"Material","path":"Assets/Materials/Red.mat","values":{"BaseColor":"#FF2020","Roughness":0.4}}
+```
+
+Example — An empty animator controller:
+
+```json
+{"type":"AnimatorController","path":"Assets/Animation/Hero.controller"}
 ```
 
 ### asset.delete

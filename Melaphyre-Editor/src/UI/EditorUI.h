@@ -28,6 +28,7 @@ namespace Melaphyre {
 
 	class BuildPanel;
 	class CommandRegistry;
+	class ComponentPresenceCache;
 	class ConsolePanel;
 	class DebuggerPanel;
 	class EditorContext;
@@ -159,6 +160,8 @@ namespace Melaphyre {
 		// it can hold UI.
 		Json MakeCreateUIParams(std::string_view kind, UUID parent) const;
 		void SelectAssets(const std::vector<UUID>& assets);
+		// Where the Create menus put new assets: the Project browser's folder, Assets while it searches.
+		std::string GetAssetCreateFolder() const;
 
 		// Changes when the active scene object changes (Play/Stop, scene open): drag payloads from another
 		// scene are refused.
@@ -229,6 +232,21 @@ namespace Melaphyre {
 		std::optional<std::pair<ImVec2, ImVec2>> GetNotificationActionRect(uint64_t notification, size_t action) const;
 		// The toolbar's play controls ("play", "pause", "step").
 		std::optional<std::pair<ImVec2, ImVec2>> GetToolbarButtonRect(std::string_view id) const;
+		// An item of the main menu's Assets and Component menus drawn in the last frame (tests click them and
+		// read their state; the other menus are not recorded). A Component item's tooltip is recorded only while
+		// it shows (the mouse rested on the item; EditorMenuUiTests' HoveredTooltip). Paths are the menus' and
+		// items' texts:
+		// "Assets", "Assets/Create", "Assets/Create/Material", "Component", "Component/Animation",
+		// "Component/Animation/Animator".
+		struct MenuItemRecord
+		{
+			ImVec2 Min;
+			ImVec2 Max;
+			bool Enabled = true;
+			bool Checked = false;
+			std::string Tooltip;
+		};
+		std::optional<MenuItemRecord> GetMenuItem(std::string_view path) const;
 
 		// --- Cursor capture ---------------------------------------------------------------------------
 		// What hides and captures the cursor: the Scene view's right-button look and the game's cursor lock.
@@ -258,6 +276,8 @@ namespace Melaphyre {
 		static void ConfigureImGui(ImGuiIO& io);
 		void RegisterShortcuts();
 		void DrawMainMenu();
+		// Records the last item for GetMenuItem.
+		void RecordMenuItem(std::string_view path, bool enabled, bool checked = false, std::string tooltip = {});
 		void DrawToolbar();
 		void DrawStatusBar();
 		// Background imports (Docs/Design/AssetPipeline.md §3.4): files left and a progress bar.
@@ -358,6 +378,14 @@ namespace Melaphyre {
 		std::map<std::string, ButtonRect, std::less<>> m_PromptButtons;
 		std::map<std::pair<uint64_t, size_t>, ButtonRect> m_NotificationButtons;
 		std::map<std::string, ButtonRect, std::less<>> m_ToolbarButtons;
+		struct RecordedMenuItem
+		{
+			MenuItemRecord Item;
+			int Frame = -1; // the ImGui frame that drew it
+		};
+		std::map<std::string, RecordedMenuItem, std::less<>> m_MenuItems;
+		int m_MenuFrame = -1; // the ImGui frame of the last main menu
+		Scope<ComponentPresenceCache> m_ComponentMenuPresence; // the Component menu's
 
 		RemoteActivity m_Remote;
 		double m_RemoteCommandTime = -1000.0; // m_Time of the last remote command seen

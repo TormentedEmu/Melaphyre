@@ -2,6 +2,10 @@
 
 #include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
+
+#include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
 #include <cctype>
@@ -238,6 +242,103 @@ namespace Melaphyre {
 				section.Fields.push_back(&field);
 		}
 		return sections;
+	}
+
+	bool InspectorModel::IsOfferedToAdd(const ComponentInfo& info)
+	{
+		return !info.HasFlag(ComponentFlags::Hidden) && !info.HasFlag(ComponentFlags::Required) && !info.HasFlag(ComponentFlags::RuntimeOnly) && info.Name != "Script";
+	}
+
+	std::vector<const ComponentInfo*> InspectorModel::GetComponentsToAdd()
+	{
+		std::vector<const ComponentInfo*> components;
+		std::vector<std::string_view> categories;
+		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		{
+			if (!IsOfferedToAdd(*info))
+				continue;
+			components.push_back(info);
+			if (std::find(categories.begin(), categories.end(), GetCategoryLabel(*info)) == categories.end())
+				categories.push_back(GetCategoryLabel(*info));
+		}
+		auto rank = [&categories](const ComponentInfo* info) { return std::find(categories.begin(), categories.end(), GetCategoryLabel(*info)) - categories.begin(); };
+		std::stable_sort(components.begin(), components.end(), [&rank](const ComponentInfo* a, const ComponentInfo* b) { return rank(a) < rank(b); });
+		return components;
+	}
+
+	std::string_view InspectorModel::GetCategoryLabel(const ComponentInfo& info)
+	{
+		return info.Category.empty() ? std::string_view("General") : std::string_view(info.Category);
+	}
+
+	bool InspectorModel::HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		bool any = false;
+		for (const Entity& entity : entities)
+		{
+			if (!entity)
+				continue;
+			if (!info.Has(entity.GetScene()->GetRegistry(), entity.GetHandle()))
+				return false;
+			any = true;
+		}
+		return any;
+	}
+
+	void ComponentPresenceCache::Begin(const Key& key, double now)
+	{
+		if (m_Started && key == m_Key && now - m_Start < RefreshSeconds)
+			return;
+		m_Everywhere.clear();
+		m_Key = key;
+		m_Start = now;
+		m_Started = true;
+	}
+
+	bool ComponentPresenceCache::HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		const auto [it, added] = m_Everywhere.try_emplace(&info, false);
+		if (added)
+			it->second = InspectorModel::HasEverywhere(info, entities);
+		return it->second;
+	}
+
+	ComponentPresence InspectorModel::GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		ComponentPresence presence;
+		const Entity* only = nullptr;
+		for (const Entity& entity : entities)
+		{
+			if (!entity)
+				continue;
+			presence.Targets++;
+			only = &entity;
+			if (info.Has(entity.GetScene()->GetRegistry(), entity.GetHandle()))
+				presence.Present++;
+		}
+		if (presence.Targets == 1)
+			presence.OnlyName = only->GetName();
+		return presence;
+	}
+
+	std::vector<UUID> InspectorModel::GetEntitiesWithout(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		std::vector<UUID> missing;
+		for (const Entity& entity : entities)
+		{
+			if (entity && !info.Has(entity.GetScene()->GetRegistry(), entity.GetHandle()))
+				missing.push_back(entity.GetUUID());
+		}
+		return missing;
+	}
+
+	std::string InspectorModel::GetPresenceTooltip(const ComponentPresence& presence, std::string_view targets)
+	{
+		if (presence.Present == 0)
+			return {};
+		if (presence.IsEverywhere())
+			return presence.OnlyName.empty() ? fmt::format("Every {} entity already has this component.", targets) : fmt::format("{} already has this component.", presence.OnlyName);
+		return fmt::format("{} of the {} {} entities already {} it; it is added to the others.", presence.Present, presence.Targets, targets, presence.Present == 1 ? "has" : "have");
 	}
 
 }

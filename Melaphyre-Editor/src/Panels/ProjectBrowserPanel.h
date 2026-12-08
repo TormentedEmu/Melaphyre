@@ -29,9 +29,14 @@ namespace Melaphyre {
 		// view iterates). Missing or invalid folders show Assets.
 		void SetFolder(const std::string& folder);
 		const std::string& GetFolder() const { return m_Folder; }
-		// Creates "Folder", "Scene", "Material" or "LuaScript" in the shown folder (Assets while
-		// searching) under a free name, and renames it inline once it appears.
+		// Creates a kind of ProjectBrowserModel::GetCreateKinds() (its Id: "Folder", "Material",
+		// "AnimatorController", ...) in the shown folder (Assets while searching) under a free name, and
+		// renames it inline once it appears.
 		void CreateAsset(std::string_view type);
+		// A Create menu item's text: the kind's icon and label (every Create menu shows the same items).
+		static std::string GetCreateItemLabel(const AssetCreateKind& kind);
+		// Where new assets and prefabs go: the shown folder, Assets while searching.
+		std::string GetTargetFolder() const;
 		// The screen rectangle of an entry (by path) or of the empty area below the entries, drawn in the
 		// last frame (tests); nullopt when not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetEntryRect(std::string_view path) const;
@@ -50,8 +55,6 @@ namespace Melaphyre {
 		// Shows `folder` (Assets when it is invalid or missing) and keeps the view state in step.
 		void ShowFolder(std::string folder);
 		void Refresh(bool force);
-		// Where new assets and prefabs go: the shown folder, Assets while searching.
-		std::string GetTargetFolder() const;
 		const std::vector<std::string>& GetSubfolders(const std::string& folder);
 		void DrawFolderTree(const std::string& folder, int depth);
 		// A folder chosen in the tree (a click or a right-click): shown from the next draw on, ending a search.
@@ -61,7 +64,7 @@ namespace Melaphyre {
 		void DrawEntry(size_t index, float tileSize, bool grid);
 		// A context menu item that records its rectangle ("menu:<label>").
 		bool ContextMenuItem(const char* label, const char* shortcut = nullptr, bool enabled = true);
-		// The Create submenu; its items create in `folder`.
+		// The Create submenu (ProjectBrowserModel::GetCreateKinds()); its items create in `folder`.
 		void DrawCreateMenu(const std::string& folder);
 		// A folder tree node's menu: Create in it, rename (inline in the tree), delete, copy its path, show
 		// it in the file browser.

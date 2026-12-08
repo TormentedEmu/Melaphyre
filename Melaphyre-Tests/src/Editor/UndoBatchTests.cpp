@@ -13,6 +13,8 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <map>
+#include <string>
+#include <vector>
 
 // Undo merging, editor.batch (atomic and not), selection, the view service seam and the Poly Haven
 // commands with a fake HTTP client.
@@ -174,6 +176,25 @@ TEST_SUITE("Editor")
 		// Saving inside an atomic batch leaves a clean scene.
 		fixture.Call("editor.batch", Json::parse(R"({"steps":[{"method":"entity.create","params":{"name":"Saved"}},{"method":"scene.save"}]})"));
 		CHECK(fixture.Call("scene.info")["dirty"] == false);
+	}
+
+	TEST_CASE("Editor: escaped batch parameters reach their command as they were")
+	{
+		// The UI builds batches from names it does not control (files, entities): EscapeBatchReferences keeps
+		// "${" and "$${" in them from being read as references.
+		Tests::EditorFixture fixture;
+		const std::vector<std::string> names = { "Plain", "Hero of ${floor.name}", "$${literal}", "$$${x}", "ends with $", "${", "$" };
+		Json steps = Json::array();
+		for (const std::string& name : names)
+			steps.push_back(Json{ { "method", "entity.create" }, { "params", JsonUtils::EscapeBatchReferences(Json{ { "name", name } }) } });
+		// Strings in arrays and objects at any depth; other values stay.
+		const Json nested = Json{ { "list", Json::array({ "${a}", Json{ { "inner", "x${b}" } } }) }, { "count", 3 }, { "none", nullptr } };
+		const Json escaped = Json{ { "list", Json::array({ "$${a}", Json{ { "inner", "x$${b}" } } }) }, { "count", 3 }, { "none", nullptr } };
+		CHECK(JsonUtils::EscapeBatchReferences(nested) == escaped);
+		const Json result = fixture.Call("editor.batch", Json{ { "steps", steps } });
+		REQUIRE(result["results"].size() == names.size());
+		for (size_t i = 0; i < names.size(); i++)
+			CHECK(result["results"][i]["result"]["name"] == names[i]);
 	}
 
 	TEST_CASE("Editor: non-atomic batches run steps separately and can switch state")

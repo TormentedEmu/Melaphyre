@@ -13,6 +13,8 @@
 #include "Panels/InspectorPanel.h"
 #include "Panels/LightingPanel.h"
 #include "Panels/Models/HierarchyModel.h"
+#include "Panels/Models/InspectorModel.h"
+#include "Panels/Models/ProjectBrowserModel.h"
 #include "Panels/PolyHavenPanel.h"
 #include "Panels/PreferencesPanel.h"
 #include "Panels/ProfilerPanel.h"
@@ -127,7 +129,7 @@ namespace Melaphyre {
 	}
 
 	EditorUI::EditorUI(EditorContext& editor, CommandRegistry& commands, EditorViewportService* viewports, IEditorUiHost& host, EditorFonts fonts, std::filesystem::path preferencesFile)
-		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile))
+		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile)), m_ComponentMenuPresence(CreateScope<ComponentPresenceCache>())
 	{
 		ConfigureImGui(ImGui::GetIO());
 		m_Preferences = EditorPreferences::Load(m_PreferencesFile);
@@ -309,6 +311,29 @@ namespace Melaphyre {
 		if (it == m_ToolbarButtons.end())
 			return std::nullopt;
 		return it->second;
+	}
+
+	std::string EditorUI::GetAssetCreateFolder() const
+	{
+		return m_Browser ? m_Browser->GetTargetFolder() : m_State.BrowserFolder;
+	}
+
+	std::optional<EditorUI::MenuItemRecord> EditorUI::GetMenuItem(std::string_view path) const
+	{
+		const auto it = m_MenuItems.find(path);
+		if (it == m_MenuItems.end() || it->second.Frame != m_MenuFrame)
+			return std::nullopt;
+		return it->second.Item;
+	}
+
+	void EditorUI::RecordMenuItem(std::string_view path, bool enabled, bool checked, std::string tooltip)
+	{
+		// Updated in place: the closed menus' items record every frame without allocating.
+		auto it = m_MenuItems.find(path);
+		if (it == m_MenuItems.end())
+			it = m_MenuItems.emplace(std::string(path), RecordedMenuItem()).first;
+		it->second.Item = MenuItemRecord{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), enabled, checked, std::move(tooltip) };
+		it->second.Frame = m_MenuFrame;
 	}
 
 	std::optional<std::pair<ImVec2, ImVec2>> EditorUI::GetPromptButtonRect(std::string_view decision) const
@@ -1272,6 +1297,7 @@ namespace Melaphyre {
 
 	void EditorUI::DrawMainMenu()
 	{
+		m_MenuFrame = ImGui::GetFrameCount();
 		if (!ImGui::BeginMainMenuBar())
 			return;
 		const bool playing = m_Editor.IsPlaying();
@@ -1362,16 +1388,24 @@ namespace Melaphyre {
 				ShowWindow("Preferences");
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("Assets"))
+		const bool assetsOpen = ImGui::BeginMenu("Assets");
+		RecordMenuItem("Assets", true);
+		if (assetsOpen)
 		{
-			if (ImGui::BeginMenu("Create", !playing && m_Browser))
+			const bool createOpen = ImGui::BeginMenu("Create", !playing && m_Browser);
+			if (playing)
+				ImGui::SetItemTooltip("%s", playOnly);
+			RecordMenuItem("Assets/Create", !playing && m_Browser, false, playing ? playOnly : "");
+			if (createOpen)
 			{
-				// Like the Project browser's own menu: in the shown folder, renamed inline once it appears.
-				for (const auto& [text, type] : { std::pair{ "Folder", "Folder" }, std::pair{ "Scene", "Scene" }, std::pair{ "Material", "Material" }, std::pair{ "Lua Script", "LuaScript" } })
+				// The Project browser's own items: in the shown folder, renamed inline once it appears.
+				for (const AssetCreateKind& kind : ProjectBrowserModel::GetCreateKinds())
 				{
-					if (ImGui::MenuItem(text))
+					const bool chosen = ImGui::MenuItem(ProjectBrowserPanel::GetCreateItemLabel(kind).c_str());
+					RecordMenuItem(fmt::format("Assets/Create/{}", kind.Label), true);
+					if (chosen)
 					{
-						m_Browser->CreateAsset(type);
+						m_Browser->CreateAsset(kind.Id);
 						m_Browser->Focus();
 					}
 				}
@@ -1409,29 +1443,69 @@ namespace Melaphyre {
 				ToggleActiveState();
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("Component"))
+		const bool componentOpen = ImGui::BeginMenu("Component");
+		RecordMenuItem("Component", true);
+		if (componentOpen)
 		{
 			const SelectionState& selection = m_Editor.GetSelection().Get();
-			const bool hasEntities = selection.Kind == SelectionKind::Entities && !selection.Entities.empty();
+			std::vector<Entity> targets;
+			if (selection.Kind == SelectionKind::Entities)
+			{
+				for (UUID id : selection.Entities)
+				{
+					if (Entity entity = m_Editor.GetActiveScene().GetEntityByUUID(id))
+						targets.push_back(entity);
+				}
+			}
+			const bool hasEntities = !targets.empty();
+			m_ComponentMenuPresence->Begin({ InspectorModel::GetTargetKey(selection.Entities), m_Editor.GetStateVersion(), m_Editor.GetUndo().GetVersion() }, m_Time);
 			if (ImGui::MenuItem("Add...", label("Component/Add").c_str(), false, hasEntities))
 				m_Shortcuts.Find("Component/Add")->Invoke();
 			ImGui::Separator();
-			std::string category;
+			// One submenu per category (grouped: registration interleaves categories, and a menu begun twice
+			// would not be recorded right).
+			std::optional<std::string_view> category;
 			bool open = false;
-			for (const ComponentInfo* info : ComponentRegistry::GetAll())
+			for (const ComponentInfo* info : InspectorModel::GetComponentsToAdd())
 			{
-				if (info->HasFlag(ComponentFlags::Hidden) || info->HasFlag(ComponentFlags::Required) || info->HasFlag(ComponentFlags::RuntimeOnly) || info->Name == "Script")
-					continue;
-				const std::string group = info->Category.empty() ? std::string("General") : info->Category;
-				if (group != category)
+				if (category != InspectorModel::GetCategoryLabel(*info))
 				{
 					if (open)
 						ImGui::EndMenu();
-					category = group;
-					open = ImGui::BeginMenu(category.c_str(), hasEntities);
+					category = InspectorModel::GetCategoryLabel(*info);
+					open = ImGui::BeginMenu(std::string(*category).c_str(), hasEntities);
+					RecordMenuItem(fmt::format("Component/{}", *category), hasEntities);
 				}
-				if (open && ImGui::MenuItem(info->DisplayName.empty() ? info->Name.c_str() : info->DisplayName.c_str()))
-					Enqueue("component.add", Json{ { "entities", IdArray(selection.Entities) }, { "component", info->Name }, { "ifMissing", true } });
+				if (!open)
+					continue;
+				// A component every selected entity has is shown added (checked, disabled, the tooltip says why);
+				// otherwise it is added to the entities without one. A click never silently does nothing. Whether all
+				// have it comes from the cache (refreshed by the targets, the scene, undo, or after half a second);
+				// only the hovered item counts them.
+				const bool everywhere = m_ComponentMenuPresence->HasEverywhere(*info, targets);
+				const std::string& text = info->DisplayName.empty() ? info->Name : info->DisplayName;
+				const bool chosen = ImGui::MenuItem(text.c_str(), nullptr, everywhere, !everywhere);
+				std::string tooltip;
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+				{
+					tooltip = InspectorModel::GetPresenceTooltip(InspectorModel::GetComponentPresence(*info, targets), "selected");
+					if (!tooltip.empty())
+						ImGui::SetTooltip("%s", tooltip.c_str());
+				}
+				RecordMenuItem(fmt::format("Component/{}/{}", *category, text), !everywhere, everywhere, std::move(tooltip));
+				// The entities without it now; ifMissing skips one that gets it before this command runs (an earlier
+				// command of the same flush, or one run while the game is stopped in the Lua debugger), so the others
+				// still get theirs.
+				if (chosen && !everywhere)
+				{
+					// The cached answer may be older than the scene (a script added it): then there is nothing to add,
+					// and the menu shows the component added from the next frame on.
+					const std::vector<UUID> missing = InspectorModel::GetEntitiesWithout(*info, targets);
+					if (missing.empty())
+						m_ComponentMenuPresence->Invalidate();
+					else
+						Enqueue("component.add", Json{ { "entities", IdArray(missing) }, { "component", info->Name }, { "ifMissing", true } });
+				}
 			}
 			if (open)
 				ImGui::EndMenu();

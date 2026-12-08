@@ -271,6 +271,7 @@ namespace Melaphyre {
 			m_Locked = !m_Locked && selection.Kind == SelectionKind::Entities;
 			m_LockedEntities = m_Locked ? selection.Entities : std::vector<UUID>();
 		}
+		RecordItemRect(PathKey({ "Lock" }));
 		ImGui::SameLine();
 		if (Widgets::IconButton("menu", Icons::More, false, "Inspector options"))
 			ImGui::OpenPopup("InspectorMenu");
@@ -314,7 +315,8 @@ namespace Melaphyre {
 		// Widget state belongs to the inspected entities: when the selection changes, text typed for the
 		// old ones is not applied to the new ones (ImGui applies a deactivated field's text to the next
 		// item with its ID) and a drag never joins another entity's merge session.
-		ImGui::PushID(ToImGuiId(InspectorModel::GetTargetKey(ids)));
+		const uint64_t targetKey = InspectorModel::GetTargetKey(ids);
+		ImGui::PushID(ToImGuiId(targetKey));
 		DrawHeader(entities);
 
 		const entt::registry& registry = scene.GetRegistry();
@@ -345,7 +347,7 @@ namespace Melaphyre {
 		}
 
 		ImGui::Spacing();
-		DrawAddComponent(entities);
+		DrawAddComponent(entities, targetKey);
 
 		// Dropping a script on the empty area attaches it.
 		const ImVec2 rest = ImGui::GetContentRegionAvail();
@@ -849,7 +851,19 @@ namespace Melaphyre {
 		}
 	}
 
-	void InspectorPanel::DrawAddComponent(std::span<const Entity> entities)
+	std::optional<std::string> InspectorPanel::GetShownCreateControllerTooltip() const
+	{
+		return m_Animator.GetShownCreateTooltip();
+	}
+
+	std::optional<std::string> InspectorPanel::GetShownAddComponentTooltip() const
+	{
+		if (m_ShownAddComponentTooltipFrame != ImGui::GetFrameCount())
+			return std::nullopt;
+		return m_ShownAddComponentTooltip;
+	}
+
+	void InspectorPanel::DrawAddComponent(std::span<const Entity> entities, uint64_t targetKey)
 	{
 		const float width = std::min(ImGui::GetContentRegionAvail().x, 260.0f * ImGui::GetStyle().FontScaleDpi);
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - width) * 0.5f);
@@ -867,68 +881,120 @@ namespace Melaphyre {
 		if (!ImGui::BeginPopup("AddComponent"))
 			return;
 
-		if (ImGui::IsWindowAppearing())
+		// The search keeps the keyboard, also after a click in the list that adds nothing.
+		if (ImGui::IsWindowAppearing() || m_AddComponentRefocus)
 			ImGui::SetKeyboardFocusHere();
+		m_AddComponentRefocus = false;
 		if (Widgets::SearchField("search", m_AddComponentSearch, "Search components"))
 			m_AddComponentCursor = 0;
 
-		// Candidates: user-facing components some selected entity lacks. Scripts are assets (dropped on
-		// the Inspector or attached with lua.attach), not a component to add here.
-		const entt::registry& registry = GetUI().GetEditor().GetActiveScene().GetRegistry();
+		// Candidates: user-facing components. One every inspected entity has is listed as added (checked and
+		// disabled, like the main menu's Component menu), so a search for it finds it; the others are added to
+		// the entities without one. Scripts are assets (dropped on the Inspector or attached with lua.attach),
+		// not a component to add here.
 		struct Candidate
 		{
 			const ComponentInfo* Info;
 			int Score;
+			bool Added; // every inspected entity has it
 		};
+		// In the Component menu's order (one heading per category); a search ranks them, ties in that order.
+		EditorContext& editor = GetUI().GetEditor();
+		m_AddComponentPresence.Begin({ targetKey, editor.GetStateVersion(), editor.GetUndo().GetVersion() }, GetUI().GetTime());
 		std::vector<Candidate> candidates;
-		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		for (const ComponentInfo* info : InspectorModel::GetComponentsToAdd())
 		{
-			if (info->HasFlag(ComponentFlags::Hidden) || info->HasFlag(ComponentFlags::Required) || info->HasFlag(ComponentFlags::RuntimeOnly) || info->Name == "Script")
-				continue;
-			const bool someLack = std::any_of(entities.begin(), entities.end(), [&](const Entity& entity) { return !info->Has(registry, entity.GetHandle()); });
-			if (!someLack)
-				continue;
 			const int score = InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, m_AddComponentSearch);
 			if (score >= 0)
-				candidates.push_back({ info, score });
+				candidates.push_back({ info, score, m_AddComponentPresence.HasEverywhere(*info, entities) });
 		}
 		if (!m_AddComponentSearch.empty())
 			std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Score > b.Score; });
 
-		const int last = static_cast<int>(candidates.size()) - 1;
+		// The keyboard cursor moves over the components that can be added.
+		std::vector<size_t> addable;
+		for (size_t i = 0; i < candidates.size(); i++)
+		{
+			if (!candidates[i].Added)
+				addable.push_back(i);
+		}
+		const int last = static_cast<int>(addable.size()) - 1;
 		if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
 			m_AddComponentCursor++;
 		if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
 			m_AddComponentCursor--;
 		// The list shrinks while typing: keep the cursor on a candidate.
 		m_AddComponentCursor = std::max(std::min(m_AddComponentCursor, last), 0);
+		const size_t highlightedIndex = addable.empty() ? candidates.size() : addable[static_cast<size_t>(m_AddComponentCursor)];
 		const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
 
-		const Json ids = EntityIds(entities);
+		// Returns whether it queued the add.
 		auto add = [&](const ComponentInfo& info) {
-			GetUI().Enqueue("component.add", Json{ { "entities", ids }, { "component", info.Name }, { "ifMissing", true } });
+			// The cached answer may be older than the scene (a script added it): then there is nothing to add, and
+			// the row shows the component added from the next frame on.
+			const std::vector<UUID> missing = InspectorModel::GetEntitiesWithout(info, entities);
+			if (missing.empty())
+			{
+				m_AddComponentPresence.Invalidate();
+				return false;
+			}
+			Json ids = Json::array();
+			for (UUID id : missing)
+				ids.push_back(std::to_string(static_cast<uint64_t>(id)));
+			// ifMissing: an entity that gets it before this command runs (an earlier command of the same flush, or
+			// one run while the game is stopped in the Lua debugger) must not stop the others.
+			GetUI().Enqueue("component.add", Json{ { "entities", std::move(ids) }, { "component", info.Name }, { "ifMissing", true } });
 			ImGui::CloseCurrentPopup();
+			return true;
 		};
 		ImGui::BeginChild("list", ImVec2(0.0f, 300.0f * ImGui::GetStyle().FontScaleDpi));
-		std::string category;
-		for (int i = 0; i < static_cast<int>(candidates.size()); i++)
+		bool addedNow = false;
+		std::optional<std::string_view> category;
+		for (size_t i = 0; i < candidates.size(); i++)
 		{
-			const ComponentInfo& info = *candidates[static_cast<size_t>(i)].Info;
-			if (m_AddComponentSearch.empty() && info.Category != category)
+			const Candidate& candidate = candidates[i];
+			const ComponentInfo& info = *candidate.Info;
+			if (m_AddComponentSearch.empty() && category != InspectorModel::GetCategoryLabel(info))
 			{
-				category = info.Category;
-				ImGui::SeparatorText(category.empty() ? "General" : category.c_str());
+				category = InspectorModel::GetCategoryLabel(info);
+				ImGui::SeparatorText(std::string(*category).c_str());
+				RecordItemRect(PathKey({ "AddComponent", "Heading", *category }));
 			}
-			const bool highlighted = i == m_AddComponentCursor;
-			if (ImGui::Selectable(fmt::format("{}  {}", ComponentIcon(info.Name), info.DisplayName.empty() ? info.Name : info.DisplayName).c_str(), highlighted) || (enter && highlighted))
-				add(info);
+			const bool added = candidate.Added;
+			const bool highlighted = i == highlightedIndex;
+			ImGui::BeginDisabled(added);
+			const bool chosen = ImGui::Selectable(fmt::format("{}  {}", ComponentIcon(info.Name), info.DisplayName.empty() ? info.Name : info.DisplayName).c_str(), highlighted);
+			ImGui::EndDisabled();
+			RecordItemRect(PathKey({ "AddComponent", info.Name }));
+			if (added)
+			{
+				// The check mark at the row's right end, like a checked menu item.
+				const ImVec2 min = ImGui::GetItemRectMin();
+				const ImVec2 max = ImGui::GetItemRectMax();
+				const ImVec2 position(max.x - ImGui::CalcTextSize(Icons::Check).x - ImGui::GetStyle().FramePadding.x, min.y + (max.y - min.y - ImGui::GetTextLineHeight()) * 0.5f);
+				ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_TextDisabled), Icons::Check);
+			}
+			if (!added && (chosen || (enter && highlighted)) && add(info))
+				addedNow = true;
 			if (highlighted && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
 				ImGui::SetScrollHereY();
-			if (!info.Description.empty())
-				ImGui::SetItemTooltip("%s", info.Description.c_str());
+			// Also while the search has the keyboard (its activation puts the navigation cursor there).
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_NoNavOverride))
+			{
+				// Counted only for the hovered row; "inspected" while the Inspector is locked to other entities.
+				const std::string presence = InspectorModel::GetPresenceTooltip(InspectorModel::GetComponentPresence(info, entities), m_Locked ? "inspected" : "selected");
+				m_ShownAddComponentTooltip = presence.empty() || info.Description.empty() ? presence + info.Description : fmt::format("{}\n{}", presence, info.Description);
+				m_ShownAddComponentTooltipFrame = ImGui::GetFrameCount();
+				if (!m_ShownAddComponentTooltip.empty())
+					ImGui::SetTooltip("%s", m_ShownAddComponentTooltip.c_str());
+			}
 		}
 		if (candidates.empty())
 			ImGui::TextDisabled("No matching component");
+		// A click in the list that added nothing (an added component, a heading, the scrollbar) gives the
+		// keyboard back to the search.
+		if (!addedNow && ImGui::IsWindowHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			m_AddComponentRefocus = true;
 		ImGui::EndChild();
 		ImGui::EndPopup();
 	}

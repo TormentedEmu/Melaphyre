@@ -5,6 +5,7 @@
 #include "Inspector/RectTransformDrawer.h"
 #include "Panels/AnimatorInspector.h"
 #include "Panels/EditorPanel.h"
+#include "Panels/Models/InspectorModel.h"
 
 #include "Commands/Json.h"
 
@@ -42,10 +43,15 @@ namespace Melaphyre {
 
 		explicit InspectorPanel(EditorUI& ui);
 
-		// The screen rectangle of a row or button drawn in the last frame (tests): "Name",
+		// The screen rectangle of a row or button drawn in the last frame (tests): "Name", "Lock",
 		// "AddComponent", "Transform/Translation", "Scripts/0/speed", "Material/Roughness",
-		// "Import/MaxSize", "Import/Apply", "Import/Revert"; nullopt when it was not drawn.
+		// "Import/MaxSize", "Import/Apply", "Import/Revert", the open Add Component popup's
+		// "AddComponent/<component>" and "AddComponent/Heading/<category>"; nullopt when it was not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetRowRect(std::string_view path) const;
+		// The Animator card's Create Controller tooltip shown in the last frame (tests).
+		std::optional<std::string> GetShownCreateControllerTooltip() const;
+		// The tooltip of the Add Component row the mouse rested on in the last frame (tests).
+		std::optional<std::string> GetShownAddComponentTooltip() const;
 		// The RectTransform card's drawer (tests: its rows and preset grid).
 		const RectTransformDrawer& GetRectTransformDrawer() const { return m_RectTransform; }
 	protected:
@@ -68,7 +74,8 @@ namespace Melaphyre {
 		// Bake button and the baked navmesh's size under a NavMeshSurface (navigation.bake).
 		void DrawNavMeshControls(const Entity& entity);
 		void DrawScripts(const Entity& entity);
-		void DrawAddComponent(std::span<const Entity> entities);
+		// `targetKey`: InspectorModel::GetTargetKey of the inspected entities.
+		void DrawAddComponent(std::span<const Entity> entities, uint64_t targetKey);
 		void DrawAsset(AssetHandle handle);
 		void DrawMaterial(AssetHandle handle);
 		void DrawMaterialParameters(AssetHandle handle, const MaterialProperties& properties, bool readOnly);
@@ -116,6 +123,10 @@ namespace Melaphyre {
 		bool m_DebugMode = false;
 		std::string m_AddComponentSearch;
 		int m_AddComponentCursor = 0;
+		bool m_AddComponentRefocus = false; // the search field takes the keyboard back next frame
+		ComponentPresenceCache m_AddComponentPresence;
+		std::string m_ShownAddComponentTooltip;
+		int m_ShownAddComponentTooltipFrame = -1;
 		std::string m_NameBuffer;
 		// The clipboard's component values ({"component": ..., "values": ...}), read when a component
 		// menu opens.

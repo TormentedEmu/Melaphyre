@@ -75,7 +75,9 @@ harness (see the float drag case). Prefer reflection metadata over per-component
 A widget that opens a popup people leave open while they work elsewhere (the colour picker) calls
 `EditorUI::SetClickThroughPopup(id)` in every frame it is open: ImGui spends a press outside a popup on
 closing it, so the first drag or click after it did nothing. Push `ImGuiItemFlags_LiveEditOnInputScalar` for
-its fields: the popup closes before it draws again, so a typed number must apply as it is typed.
+its fields: the popup closes before it draws again, so a typed number must apply as it is typed. Then
+Escape re-applies the text from before the typing, rounded: restore the exact value yourself, per field, as
+`FieldDrawer::DrawColor` does.
 A widget too wide for the value column can take a row of its own across both columns
 (`Widgets::BeginFullRow` / `EndFullRow`, only for the row's own value: vectors do it when their numbers
 would be cut, `InspectorModel::GetVectorFieldLayout`); check values like -1234.567 at the default

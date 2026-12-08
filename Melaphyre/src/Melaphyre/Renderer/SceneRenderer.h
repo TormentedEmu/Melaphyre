@@ -229,8 +229,8 @@ namespace Melaphyre {
 
 		// --- Picking (EditorView) ---
 		// Requests the entity at a pixel of the next Render() that serves picks (SceneRendererOptions::ServePicks);
-		// the callback runs once the GPU finished
-		// (a later Render() or PollPicks()), without stalling. Background or an invalid pixel: nullopt.
+		// the callback runs once the GPU finished (a later Render() or PollPicks()), without stalling. Background or
+		// an invalid pixel: nullopt.
 		// The UUID may name an entity destroyed since: check it against the scene.
 		void RequestPick(uint32_t x, uint32_t y, PickCallback callback);
 		// RequestPick with the submesh (material slot) drawn at the pixel.

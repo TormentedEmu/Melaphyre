@@ -596,21 +596,34 @@ namespace Melaphyre {
 			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputScalar, true);
 			changed = alpha ? ImGui::ColorPicker4("##edit", &color.x, flags | ImGuiColorEditFlags_AlphaBar) : ImGui::ColorPicker3("##edit", &color.x, flags);
 			ImGui::PopItemFlag();
-			// Escape puts the channel's text from before the typing back, three decimals, which would round the
-			// value: the colour from before the typing comes back instead (and the picker's session, ending where
-			// it began, leaves no undo entry).
+			// Escape puts the channel's text from before its typing back, three decimals, which would round the
+			// value: that channel's exact value comes back instead (for one target the picker's session, ending where
+			// it began, then leaves no undo entry). Each channel's typing is its own (Tab moves to the next one,
+			// which keeps what was typed before); other channels are left as they are.
 			const ImGuiContext& g = *ImGui::GetCurrentContext();
-			const bool typing = g.TempInputId != 0 && g.TempInputId == g.ActiveId;
-			if (typing && !(m_PickerTyping && m_PickerTyping->Picker == pickerId))
+			const int frame = ImGui::GetFrameCount();
+			const bool typing = g.TempInputId != 0 && g.TempInputId == g.ActiveId && g.ActiveIdWindow == ImGui::GetCurrentWindow();
+			if (typing)
 			{
-				m_PickerTyping = PickerTyping{ pickerId, shown };
+				if (!m_PickerTyping || m_PickerTyping->Picker != pickerId || m_PickerTyping->Field != g.ActiveId)
+					m_PickerTyping = PickerTyping{ pickerId, g.ActiveId, shown, frame };
+				m_PickerTyping->LastFrame = frame;
 			}
-			else if (!typing && m_PickerTyping && m_PickerTyping->Picker == pickerId)
+			else if (m_PickerTyping && m_PickerTyping->Picker == pickerId)
 			{
-				if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && color != m_PickerTyping->Original)
+				// Escape ended the typing in this frame (it clears the active item; a click would take it).
+				if (m_PickerTyping->LastFrame == frame - 1 && g.ActiveId == 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 				{
-					color = m_PickerTyping->Original;
-					changed = true;
+					// The reverted channel shows the original rounded to the channel's three decimals.
+					for (int channel = 0; channel < (alpha ? 4 : 3); channel++)
+					{
+						const float original = m_PickerTyping->Original[channel];
+						if (color[channel] != original && std::abs(color[channel] - original) <= 0.0005f + 1e-6f * std::abs(original))
+						{
+							color[channel] = original;
+							changed = true;
+						}
+					}
 				}
 				m_PickerTyping.reset();
 			}

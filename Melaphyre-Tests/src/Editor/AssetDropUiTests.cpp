@@ -762,10 +762,7 @@ TEST_SUITE("Editor")
 			if (oneAFrame)
 			{
 				for (const char character : text)
-				{
-					harness.TypeText(std::string(1, character));
-					harness.Frame();
-				}
+					harness.TypeText(std::string(1, character)); // a frame each
 			}
 			else
 			{
@@ -822,6 +819,7 @@ TEST_SUITE("Editor")
 		// One character a frame: the last is held back (material edits go out at most every 0.1 s) when the press
 		// closes the picker, and goes out as the picker's session ends.
 		typeRed("0.7", true);
+		REQUIRE(red() == doctest::Approx(0.0)); // "0" went out, "0.7" is held back
 		harness.Click(otherRow);
 		CHECK(g.OpenPopupStack.Size == 0);
 		CHECK(red() == doctest::Approx(0.7));
@@ -844,6 +842,18 @@ TEST_SUITE("Editor")
 		CHECK(g.OpenPopupStack.Size == 0);
 		CHECK(red() == exact);
 		CHECK(UndoPosition(fixture) == position);
+
+		// Tab takes the typed number to the next channel: Escape there leaves it (and only restores that channel).
+		typeRed("0.25");
+		harness.PressKey(ImGuiKey_Tab);
+		REQUIRE(g.TempInputId != 0);
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(10);
+		CHECK(red() == doctest::Approx(0.25));
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(3);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(red() == doctest::Approx(0.25));
 		CHECK(NoWarnings(fixture));
 	}
 

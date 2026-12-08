@@ -876,4 +876,6 @@ changes.
   selects or clears the selection where it lands. Menus and list pickers keep ImGui's dismiss-only press, and
   so does a marked popup opened inside another popup. Such a popup's fields must apply what is typed as it is
   typed (`ImGuiItemFlags_LiveEditOnInputScalar`, off by default in ImGui 1.93): the popup never draws again to
-  see its field deactivate, so a number typed into the colour picker's R was lost.
+  see its field deactivate, so a number typed into the colour picker's R was lost. With live edit, Escape
+  re-applies the field's text from before the typing, rounded to its format: keep each field's exact value
+  from when its typing starts and put that back (`FieldDrawer::DrawColor`).

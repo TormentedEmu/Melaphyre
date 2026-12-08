@@ -5,13 +5,16 @@
 #include "Editor/EditorUiHarness.h"
 
 #include "Panels/InspectorPanel.h"
+#include "Panels/Models/InspectorModel.h"
 #include "Panels/ProjectBrowserPanel.h"
 #include "UI/EditorUI.h"
 
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Reflection/Reflection.h"
 
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -174,6 +177,16 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(FileSystem::Exists(art / "New Animator Controller 1.controller"));
 		CHECK(FileSystem::Exists(art / "New Animator Controller.controller"));
 		harness.SweepMouse();
+
+		// In play mode Assets > Create is disabled and says why.
+		fixture.Call("play.start", Json{ { "paused", true } });
+		harness.Frame(30);
+		harness.Click(MenuItemCentre(harness, "Assets"));
+		const EditorUI::MenuItemRecord create = MenuItem(harness, "Assets/Create");
+		CHECK_FALSE(create.Enabled);
+		CHECK(create.Tooltip == "Not available in play mode");
+		CloseMenus(harness);
+		fixture.Call("play.stop");
 	}
 
 	TEST_CASE("Editor UI harness: the Component menu shows a component every selected entity has as checked and disabled, and adds it to the others")
@@ -204,6 +217,9 @@ TEST_SUITE("Editor")
 		CHECK(OpenPopupCount() > 0);
 		CloseMenus(harness);
 		CHECK(OpenPopupCount() == 0);
+		// The records hold only what the last frame drew: the menu bar, not the closed menus' items.
+		CHECK(harness.GetUI().GetMenuItem("Component").has_value());
+		CHECK_FALSE(harness.GetUI().GetMenuItem("Component/Animation/Animator").has_value());
 
 		// Some of the selected entities have it: the item adds it to the others, as one undo entry.
 		harness.Frame(30);
@@ -303,6 +319,18 @@ TEST_SUITE("Editor")
 		fixture.Call("editor.select", Json{ { "entities", Json::array({ crate }) } });
 		harness.Frame(2);
 		const std::vector<std::string> colliders = { "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider" };
+		// The search finds exactly these (a new collider would sit among them and change the order).
+		std::vector<std::string> matches;
+		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		{
+			const bool listed = !info->HasFlag(ComponentFlags::Hidden) && !info->HasFlag(ComponentFlags::Required) && !info->HasFlag(ComponentFlags::RuntimeOnly) && info->Name != "Script";
+			if (listed && InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, "Collider") >= 0)
+				matches.push_back(info->Name);
+		}
+		std::sort(matches.begin(), matches.end());
+		std::vector<std::string> sortedColliders = colliders;
+		std::sort(sortedColliders.begin(), sortedColliders.end());
+		REQUIRE(matches == sortedColliders);
 		auto searchColliders = [&harness]() {
 			harness.Frame(30);
 			harness.Click(Center(InspectorRow(harness, "AddComponent")));

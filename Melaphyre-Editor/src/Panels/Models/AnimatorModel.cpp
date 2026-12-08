@@ -62,8 +62,21 @@ namespace Melaphyre {
 			return character >= 'A' && character <= 'Z';
 		}
 
-		// "idle" as a word of `name` (any case): "Idle", "Sword_Idle", "SwordIdle", "IDLE_02", "IdleLong"; not
-		// the "idle" of "Sidle" or "Bridle". A word starts after a non-letter or where lower case turns upper.
+		// Whether a word of a name begins at `index`: at the start, after a non-letter, where lower case turns
+		// upper ("SwordIdle") or at the last capital before lower case ("NPCIdle": "NPC", "Idle").
+		bool IsWordStart(std::string_view name, size_t index)
+		{
+			if (index == 0 || !IsLetter(name[index - 1]))
+				return true;
+			if (!IsLetter(name[index]) || !IsUpper(name[index]))
+				return false;
+			const bool afterLower = !IsUpper(name[index - 1]);
+			const bool beforeLower = index + 1 < name.size() && IsLetter(name[index + 1]) && !IsUpper(name[index + 1]);
+			return afterLower || beforeLower;
+		}
+
+		// "idle" as a word of `name` (any case): "Idle", "Sword_Idle", "SwordIdle", "NPCIdle", "IDLE_02",
+		// "IdleLong", "IDLEWalk"; not the "idle" of "Sidle", "SIDLE", "Bridle" or "Idler".
 		bool HasIdleWord(std::string_view name)
 		{
 			constexpr std::string_view Word = "idle";
@@ -72,9 +85,7 @@ namespace Melaphyre {
 				if (!StringUtils::EqualsIgnoreCase(name.substr(start, Word.size()), Word))
 					continue;
 				const size_t end = start + Word.size();
-				const bool startsWord = start == 0 || !IsLetter(name[start - 1]) || (!IsUpper(name[start - 1]) && IsUpper(name[start]));
-				const bool endsWord = end == name.size() || !IsLetter(name[end]) || (IsUpper(name[end]) && !IsUpper(name[end - 1]));
-				if (startsWord && endsWord)
+				if (IsWordStart(name, start) && (end == name.size() || !IsLetter(name[end]) || IsWordStart(name, end)))
 					return true;
 			}
 			return false;
@@ -95,6 +106,7 @@ namespace Melaphyre {
 		// nearest model with clips, else the nearest model.
 		AssetHandle withClips = 0;
 		AssetHandle any = 0;
+		AssetHandle lastCounted = 0; // renderers of one model come in runs: count its clips once
 		std::deque<Entity> pending = { entity };
 		size_t visited = 0;
 		while (!pending.empty() && visited < MaxSearchedEntities)
@@ -107,8 +119,12 @@ namespace Melaphyre {
 			{
 				if (skinned)
 					return model;
-				if (static_cast<uint64_t>(withClips) == 0 && GetClipCount(assets, model) > 0)
-					withClips = model;
+				if (static_cast<uint64_t>(withClips) == 0 && model != lastCounted)
+				{
+					lastCounted = model;
+					if (GetClipCount(assets, model) > 0)
+						withClips = model;
+				}
 				if (static_cast<uint64_t>(any) == 0)
 					any = model;
 			}
@@ -183,6 +199,17 @@ namespace Melaphyre {
 		values["States"] = std::move(states);
 		values["DefaultState"] = ChooseDefaultState(names);
 		return values;
+	}
+
+	std::string AnimatorModel::DescribeTarget(const AnimatorControllerTarget& target, std::string_view modelName)
+	{
+		if (static_cast<uint64_t>(target.Model) == 0)
+			return fmt::format("Creates an empty {} and assigns it (the entity comes from no model).", target.Path);
+		if (target.ClipCount == 0)
+			return fmt::format("Creates an empty {} and assigns it ({} has no animation clips).", target.Path, modelName);
+		if (target.ClipCount == 1)
+			return fmt::format("Creates {} with a state for the clip of {}, and assigns it.", target.Path, modelName);
+		return fmt::format("Creates {} with a state for each of the {} clips of {}, and assigns it.", target.Path, target.ClipCount, modelName);
 	}
 
 	std::string AnimatorModel::ChooseDefaultState(std::span<const std::string> names)

@@ -76,8 +76,11 @@ namespace Melaphyre {
 		int m_DragFrame = -1; // the frame a dragged widget was last active
 		struct CreateTooltip
 		{
-			UUID Entity = 0;
+			UUID Target = 0;
 			int Frame = -2; // the frame it was last shown
+			uint64_t StateVersion = 0;
+			uint64_t UndoVersion = 0;
+			std::string Folder; // the Project browser's folder it was worked out for
 			std::string Text;
 		};
 		CreateTooltip m_CreateTooltip;

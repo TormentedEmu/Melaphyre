@@ -1390,7 +1390,7 @@ namespace Melaphyre {
 			const bool createOpen = ImGui::BeginMenu("Create", !playing && m_Browser);
 			if (playing)
 				ImGui::SetItemTooltip("%s", playOnly);
-			RecordMenuItem("Assets/Create", !playing && m_Browser);
+			RecordMenuItem("Assets/Create", !playing && m_Browser, false, playing ? playOnly : "");
 			if (createOpen)
 			{
 				// The Project browser's own items: in the shown folder, renamed inline once it appears.

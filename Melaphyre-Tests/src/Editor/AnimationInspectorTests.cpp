@@ -163,7 +163,9 @@ TEST_SUITE("Editor")
 		CHECK(Values(fixture) == initial);
 
 		// A drag writes the file once, when it ends (one undo entry): the asset version moves by one.
-		const AssetHandle controller = AssetManager::GetActive().GetRegistry().FindByExactPath(std::string(ControllerPath))->Handle;
+		const AssetRecord* controllerRecord = AssetManager::GetActive().GetRegistry().FindByExactPath(std::string(ControllerPath));
+		REQUIRE(controllerRecord);
+		const AssetHandle controller = controllerRecord->Handle;
 		const uint64_t version = AssetManager::GetActive().GetAssetVersion(controller);
 		const std::pair<ImVec2, ImVec2> speed = Row(harness, "Controller/States/Idle/Speed");
 		harness.Drag(Center(speed), ImVec2(Center(speed).x + 60.0f, Center(speed).y));
@@ -301,10 +303,16 @@ TEST_SUITE("Editor")
 		CHECK(AnimatorModel::GetClipCount(AssetManager::GetActive(), model) == 3);
 		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), AssetHandle(0)).empty());
 		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), BuiltinAssets::Cube).empty());
-		// A sub-asset is not a model (it used to be loaded as one, which logged an error).
-		const SubAssetEntry* bar = record->FindSubAsset(std::string_view("Mesh0"));
-		REQUIRE(bar);
-		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), bar->Handle).empty());
+		// Another kind of asset is not a model: it used to be loaded as one, which logged an error.
+		fixture.Call("animation.createController", Json{ { "path", "Assets/Other.controller" } });
+		const AssetRecord* other = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Other.controller");
+		REQUIRE(other);
+		{
+			Tests::LogCapture log;
+			CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), other->Handle).empty());
+			INFO(log.Describe(LogLevel::Error));
+			CHECK(log.Count(LogLevel::Error) == 0);
+		}
 
 		// Twelve clips: the model's order, not the sub-assets' (sorted by key, Animation10 before Animation2) or
 		// the names'. The last is the Idle clip.
@@ -355,6 +363,11 @@ TEST_SUITE("Editor")
 		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "SwordIdle" }) == "SwordIdle");
 		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IDLE_02" }) == "IDLE_02");
 		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IdleLong" }) == "IdleLong");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "NPCIdle" }) == "NPCIdle");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "FPSIdle" }) == "FPSIdle");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IDLEWalk" }) == "IDLEWalk");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "walk_idle" }) == "walk_idle");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "SIDLE", "IDLES", "Idler" }) == "Run");
 
 		// Robot (Animator) > Hat (a static model's mesh) and Robot > Body > the skinned model (no Animator of its
 		// own): the skinned model is the source, though the hat is nearer.
@@ -374,6 +387,34 @@ TEST_SUITE("Editor")
 		CHECK(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(robot)) == model);
 		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(AssetManager::GetActive(), fixture.GetProjectDirectory(), entityOf(robot), "Assets");
 		CHECK(target.Path == "Assets/Models/skinned.controller");
+
+		// Each rule on its own. A skinned renderer wins over a nearer mesh of a model that has clips too...
+		const Result<std::string> text = FileSystem::ReadText(Tests::GetSyntheticGltf("skinned.gltf"));
+		REQUIRE(text.IsOk());
+		fixture.WriteAsset("Assets/Characters/Walker.gltf", *text);
+		const std::string mech = fixture.CreateEntity(Json{ { "name", "Mech" }, { "components", Json{ { "Animator", Json::object() } } } });
+		fixture.CreateEntity(Json{ { "name", "Shield" }, { "parent", mech }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", "Assets/Characters/Walker.gltf#Mesh:Bar" } } } } } });
+		const std::string frame = fixture.CreateEntity(Json{ { "name", "Frame" }, { "parent", mech } });
+		const std::string legs = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "parent", frame } })["id"].get<std::string>();
+		fixture.Call("component.remove", Json{ { "entities", Json::array({ legs }) }, { "component", "Animator" } });
+		CHECK(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(mech)) == model);
+		// ...and without skinned renderers a model with clips wins over a nearer one without.
+		const std::string statue = fixture.CreateEntity(Json{ { "name", "Statue" }, { "components", Json{ { "Animator", Json::object() } } } });
+		fixture.CreateEntity(Json{ { "name", "Base" }, { "parent", statue }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", "Assets/Props/hierarchy.gltf#Mesh:Quad" } } } } } });
+		const std::string pose = fixture.CreateEntity(Json{ { "name", "Pose" }, { "parent", statue } });
+		fixture.CreateEntity(Json{ { "name", "Figure" }, { "parent", pose }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", "Assets/Models/skinned.gltf#Mesh:Bar" } } } } } });
+		CHECK(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(statue)) == model);
+
+		// Create Controller's tooltip.
+		AnimatorControllerTarget described;
+		described.Path = "Assets/Hero.controller";
+		CHECK(AnimatorModel::DescribeTarget(described, "") == "Creates an empty Assets/Hero.controller and assigns it (the entity comes from no model).");
+		described.Model = model;
+		CHECK(AnimatorModel::DescribeTarget(described, "Hero.glb") == "Creates an empty Assets/Hero.controller and assigns it (Hero.glb has no animation clips).");
+		described.ClipCount = 1;
+		CHECK(AnimatorModel::DescribeTarget(described, "Hero.glb") == "Creates Assets/Hero.controller with a state for the clip of Hero.glb, and assigns it.");
+		described.ClipCount = 3;
+		CHECK(AnimatorModel::DescribeTarget(described, "Hero.glb") == "Creates Assets/Hero.controller with a state for each of the 3 clips of Hero.glb, and assigns it.");
 	}
 
 	TEST_CASE("Editor UI harness: the Animator's Create Controller on an entity without a model makes an empty controller in the browser's folder")

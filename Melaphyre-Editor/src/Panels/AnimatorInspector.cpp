@@ -1,6 +1,7 @@
 #include "AnimatorInspector.h"
 
 #include "Editor/EditorContext.h"
+#include "Editor/UndoSystem.h"
 #include "Panels/Models/AnimatorModel.h"
 #include "UI/EditorUI.h"
 #include "UI/Icons.h"
@@ -213,11 +214,20 @@ namespace Melaphyre {
 			}
 			else
 			{
-				// Worked out once per hover: it walks the entity's subtree and probes the file system.
+				// Worked out once per hover, and again when the scene, the files or the browser's folder change: it
+				// walks the entity's subtree and probes the file system.
+				EditorContext& editor = m_UI.GetEditor();
 				const int frame = ImGui::GetFrameCount();
-				if (m_CreateTooltip.Entity != entity.GetUUID() || frame - m_CreateTooltip.Frame > 1)
+				const bool sameHover = m_CreateTooltip.Target == entity.GetUUID() && frame - m_CreateTooltip.Frame <= 1;
+				const bool sameState = m_CreateTooltip.StateVersion == editor.GetStateVersion() && m_CreateTooltip.UndoVersion == editor.GetUndo().GetVersion();
+				if (!sameHover || !sameState || m_CreateTooltip.Folder != m_UI.GetState().BrowserFolder)
+				{
 					m_CreateTooltip.Text = DescribeCreateController(entity);
-				m_CreateTooltip.Entity = entity.GetUUID();
+					m_CreateTooltip.Target = entity.GetUUID();
+					m_CreateTooltip.StateVersion = editor.GetStateVersion();
+					m_CreateTooltip.UndoVersion = editor.GetUndo().GetVersion();
+					m_CreateTooltip.Folder = m_UI.GetState().BrowserFolder;
+				}
 				m_CreateTooltip.Frame = frame;
 				ImGui::SetTooltip("%s", m_CreateTooltip.Text.c_str());
 			}
@@ -232,11 +242,7 @@ namespace Melaphyre {
 		AssetManagerBase& assets = AssetManager::GetActive();
 		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(assets, m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetState().BrowserFolder);
 		const std::optional<AssetMetadata> model = static_cast<uint64_t>(target.Model) != 0 ? assets.GetMetadata(target.Model) : std::nullopt;
-		if (!model)
-			return fmt::format("Creates an empty {} and assigns it (the entity comes from no model).", target.Path);
-		if (target.ClipCount == 0)
-			return fmt::format("Creates an empty {} and assigns it ({} has no animation clips).", target.Path, model->Name);
-		return fmt::format("Creates {} with a state for each of the {} clip{} of {}, and assigns it.", target.Path, target.ClipCount, target.ClipCount == 1 ? "" : "s", model->Name);
+		return AnimatorModel::DescribeTarget(target, model ? std::string_view(model->Name) : std::string_view());
 	}
 
 	void AnimatorInspector::CreateController(const Entity& entity)

@@ -944,8 +944,6 @@ namespace Melaphyre {
 				const ImVec2 max = ImGui::GetItemRectMax();
 				const ImVec2 position(max.x - ImGui::CalcTextSize(Icons::Check).x - ImGui::GetStyle().FramePadding.x, min.y + (max.y - min.y - ImGui::GetTextLineHeight()) * 0.5f);
 				ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_TextDisabled), Icons::Check);
-				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-					m_AddComponentRefocus = true;
 			}
 			if (!added && (chosen || (enter && highlighted)))
 				add(info);
@@ -962,6 +960,10 @@ namespace Melaphyre {
 		}
 		if (candidates.empty())
 			ImGui::TextDisabled("No matching component");
+		// A click in the list that added nothing (an added component, a heading, the scrollbar) gives the
+		// keyboard back to the search.
+		if (ImGui::IsWindowHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			m_AddComponentRefocus = true;
 		ImGui::EndChild();
 		ImGui::EndPopup();
 	}

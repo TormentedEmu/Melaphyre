@@ -1094,10 +1094,10 @@ editor; a missing script shows a warning box with the stored property values pre
   Non-empty: a flat list ranked by fuzzy score (case-insensitive subsequence; bonus for word
   starts and prefix; ties by display order).
 - Keys: Up/Down move, Enter adds, Backspace on an empty search goes up one category, Escape
-  closes. Mouse: click adds.
+  closes (the first press leaves the search field, the second closes). Mouse: click adds; a click in
+  the list that adds nothing leaves the keyboard in the search.
 - Excludes `Hidden`/`Internal` components. A component every selected entity already has is listed
-  as added (disabled, a check mark, the tooltip says so; the keyboard skips it and a click on it leaves
-  the keyboard in the search), so searching for it
+  as added (disabled, a check mark, the tooltip says so; the keyboard skips it), so searching for it
   finds it, like the main menu's Component menu (`InspectorModel::GetComponentPresence`). With several
   entities selected it adds to those lacking it (`component.add` of those entities).
 - Bottom entry "New Lua Script…" prompts for a name, runs `asset.create { type: LuaScript,

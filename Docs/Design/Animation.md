@@ -370,7 +370,7 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   (`AnimatorModel`: the model file of the nearest skinned renderer below the Animator, else of the
   nearest mesh renderer whose model has clips, else of the nearest mesh renderer, skipping other
   Animators' subtrees) with one state per clip in the model's order and the default state `Idle` (any
-  case), else a clip with "idle" as a word of its name (`Sword_Idle`, `SwordIdle`, not `Sidle`), else
+  case), else a clip with "idle" as a word of its name (`Sword_Idle`, `NPCIdle`, not `Sidle`), else
   the first; without a model, an empty `<entity>.controller` in the Project browser's folder (else
   Assets). Names are free names (`Hero 1.controller`). The file is created and assigned by one atomic
   `editor.batch` (`animation.createController`, then `component.set`): one undo entry ("Create
@@ -378,8 +378,8 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   Project browser. Every Create menu (the Project browser's, the main menu's Assets ▸ Create) offers
   Animator Controller: `asset.create { type: AnimatorController }`, which runs
   `animation.createController` (one implementation, one undo entry). Selecting a `.controller` asset
-  shows its parameters (defaults, add, remove), states
-  (default state, clip picker over every clip of the project, speed, loop, add, remove) and transitions
+  shows its parameters (defaults, add, remove), states (default state, clip picker over every clip of
+  the project, speed, loop, add, remove) and transitions
   (crossfade, exit time, conditions whose modes follow the parameter's type, add, remove); every
   change is one of the commands below (a drag is held while it lasts and sent once when it ends: one
   write, one undo entry), and the view reads the file again when its asset version changes (undo,

@@ -1081,15 +1081,15 @@ namespace Melaphyre {
 		// click-to-focus asks.
 		if (g.OpenPopupStack.empty() || m_CursorClients != 0 || !ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner))
 			return;
-		// A marked popup with only popups it opened above it (the colour picker's options): the press closes them all.
-		int marked = 0;
-		while (marked < g.OpenPopupStack.Size && std::find(m_ClickThroughPopups.begin(), m_ClickThroughPopups.end(), g.OpenPopupStack[marked].PopupId) == m_ClickThroughPopups.end())
-			marked++;
-		if (marked == g.OpenPopupStack.Size)
+		// A marked popup at the bottom of the stack with only popups it opened above it (the colour picker's
+		// options): the press closes them all. A marked popup inside another popup (a menu) leaves that one's
+		// dismiss-only press alone.
+		const ImGuiID bottom = g.OpenPopupStack[0].PopupId;
+		if (std::find(m_ClickThroughPopups.begin(), m_ClickThroughPopups.end(), bottom) == m_ClickThroughPopups.end())
 			return;
-		for (int level = marked + 1; level < g.OpenPopupStack.Size; level++)
+		for (int level = 1; level < g.OpenPopupStack.Size; level++)
 		{
-			ImGuiWindow* opener = g.OpenPopupStack[marked].Window;
+			ImGuiWindow* opener = g.OpenPopupStack[0].Window;
 			ImGuiWindow* window = g.OpenPopupStack[level].Window;
 			if (!opener || !window || !ImGui::IsWindowWithinBeginStackOf(window, opener))
 				return;

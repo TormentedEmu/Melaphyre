@@ -1142,7 +1142,7 @@ TEST_SUITE("GPU")
 		CHECK(NoWarnings(fixture));
 	}
 
-	TEST_CASE("GPU editor UI harness: while the game runs a Scene view drop picks again at the release")
+	TEST_CASE("GPU editor UI harness: while the game runs a drop on a body that fell away after the label named it assigns nothing")
 	{
 		// The hover's pick is of an earlier frame: a body that fell meanwhile is no longer under the cursor.
 		Tests::GpuTestScope gpu;
@@ -1188,6 +1188,111 @@ TEST_SUITE("GPU")
 		CHECK(runtime.GetComponent<MeshRendererComponent>().Materials.empty());
 		CHECK(NoWarnings(fixture));
 		fixture.Call("play.stop");
+	}
+
+	TEST_CASE("GPU editor UI harness: a release the hover has no pick for picks the view as it shows the preview")
+	{
+		// The panel's right quad has a blended material of its own. Held with Alt over the left quad, the preview
+		// draws both quads with the dragged opaque material. An edit just before the release leaves the hover
+		// without a pick of the current scene: the release picks again, in the view as shown (with the preview),
+		// so the panel takes the material from its right quad, as the label said.
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		fixture.Call("material.create", Json{ { "path", "Assets/Drops/Glass.mat" }, { "values", Json{ { "AlphaMode", "Blend" }, { "BaseColor", Json::array({ 0.2, 0.4, 1.0, 0.3 }) } } } });
+		const std::string board = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/two_materials.gltf" }, { "name", "Board" } })["id"].get<std::string>();
+		const std::string panel = ChildNamed(fixture, board, "Panel");
+		const Json own = fixture.Component(panel, "MeshRenderer")["Materials"];
+		REQUIRE(own.size() == 2);
+		fixture.Call("component.set", Json{ { "entities", Json::array({ panel }) }, { "component", "MeshRenderer" }, { "values", Json{ { "Materials", Json::array({ own[0], "Assets/Drops/Glass.mat" }) } } } });
+		const std::string bystander = fixture.CreateEntity(Json{ { "name", "Bystander" }, { "preset", "Empty" } });
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 9 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		harness.Frame(3);
+		auto screen = [&scene, &viewport](const glm::vec3& point) {
+			const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(point);
+			REQUIRE(pixel.has_value());
+			return ImVec2(scene.GetViewRect().first.x + pixel->x, scene.GetViewRect().first.y + pixel->y);
+		};
+		auto settle = [&harness, &gpu]() {
+			for (int frame = 0; frame < 6; frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+		};
+
+		const size_t entries = UndoPosition(fixture);
+		harness.MoveMouse(BrowserTile(harness, "Assets/Drops/Red.mat"));
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+		harness.Frame();
+		harness.SetModifiers(ImGuiMod_Alt);
+		for (const ImVec2 point : { screen(glm::vec3(-0.5f, 0.0f, 0.0f)), screen(glm::vec3(0.5f, 0.0f, 0.0f)) })
+		{
+			harness.MoveMouse(point);
+			settle();
+			CHECK(FeedbackActions(harness) == "Assign Red to every slot of Panel");
+		}
+		// The edit and the release in one frame: no pick of the new scene can have answered.
+		fixture.Call("entity.rename", Json{ { "entity", bystander }, { "name", "Renamed" } });
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+		harness.Frame();
+		harness.SetModifiers(0);
+		harness.Frame(2);
+		CHECK(fixture.Component(panel, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat", "Assets/Drops/Red.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 2);
+		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("GPU editor UI harness: the drop label settles while an animation preview plays")
+	{
+		// A one-sided material held over a two-sided card seen from behind hides the card in the preview, which
+		// shows the cube behind it instead. An animation preview playing elsewhere must not make the hover pick
+		// again and again: the label and the preview would swap between the two for as long as it plays.
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		fixture.Call("material.create", Json{ { "path", "Assets/Drops/TwoSided.mat" }, { "values", Json{ { "DoubleSided", true } } } });
+		fixture.Call("material.create", Json{ { "path", "Assets/Drops/Blue.mat" }, { "values", Json{ { "ShadingModel", "Unlit" }, { "BaseColor", "#2040FF" } } } });
+		const std::string card = fixture.CreateEntity(Json{ { "name", "Card" }, { "preset", "Quad" }, { "rotation", Json::array({ 0, 180, 0 }) }, { "scale", Json::array({ 2, 2, 2 }) } });
+		fixture.Call("material.assign", Json{ { "entities", Json::array({ card }) }, { "material", "Assets/Drops/TwoSided.mat" } });
+		fixture.CreateEntity(Json{ { "name", "Back" }, { "preset", "Cube" }, { "position", Json::array({ 0, 0, -3 }) }, { "scale", Json::array({ 4, 4, 1 }) } });
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" }, { "position", Json::array({ -4, -1, 0 }) } })["id"].get<std::string>();
+		fixture.Call("animation.createController", Json{ { "path", "Assets/Drops/Character.controller" }, { "fromModel", "Assets/Models/skinned.gltf" } });
+		fixture.Call("component.set", Json{ { "entities", Json::array({ character }) }, { "component", "Animator" }, { "values", Json{ { "Controller", "Assets/Drops/Character.controller" } } } });
+		REQUIRE(fixture.Call("animation.preview", Json{ { "entity", character }, { "playing", true } })["playing"] == true);
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 9 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		harness.Frame(3);
+		const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(glm::vec3(0.0f));
+		REQUIRE(pixel.has_value());
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Blue.mat"));
+			drag.MoveTo(ImVec2(scene.GetViewRect().first.x + pixel->x, scene.GetViewRect().first.y + pixel->y));
+			for (int frame = 0; frame < 6; frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+			const std::string settled = FeedbackActions(harness);
+			CHECK(settled.starts_with("Assign Blue to "));
+			for (int frame = 0; frame < 20; frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+				INFO("frame " << frame);
+				CHECK(FeedbackActions(harness) == settled);
+			}
+			drag.Cancel();
+		}
+		fixture.Call("animation.preview", Json{ { "stop", true } });
+		CHECK(NoWarnings(fixture));
 	}
 
 	TEST_CASE("GPU editor UI harness: a material dragged onto a cube in the Scene view while the Inspector's colour picker is still open is assigned")

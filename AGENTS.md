@@ -873,4 +873,5 @@ changes.
   material dragged onto a cube right after a colour change did nothing at all, without a message). A popup
   that stands for a tool window marks itself with `EditorUI::SetClickThroughPopup` every frame it is open:
   the press then closes it (and popups it opened) before anything draws and reaches its target, so it also
-  selects or clears the selection where it lands. Menus and list pickers keep ImGui's dismiss-only press.
+  selects or clears the selection where it lands. Menus and list pickers keep ImGui's dismiss-only press, and
+  so does a marked popup opened inside another popup.

@@ -12,7 +12,9 @@
 #include "Viewport/EditorViewportService.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Math/Math.h"
+#include "Melaphyre/Renderer/RenderCamera.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -25,8 +27,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <functional>
+#include <span>
 
 namespace Melaphyre {
 
@@ -824,16 +828,21 @@ namespace Melaphyre {
 
 	uint64_t SceneViewPanel::GetDropPickVersion()
 	{
-		// What a hover pick depends on besides the pixel: the scene (undoable edits, state changes) and Alt, which
-		// changes the preview's slots and so the pick's frames. While the view changes by itself (the game runs, the
-		// camera glides to a framed object, an animation preview plays) every frame is another picture: the frame
-		// counts too, so hover picks keep coming and a release picks again.
+		// What a hover pick depends on besides the pixel: the scene (undoable edits, state changes), the camera, the
+		// game's frame (play mode shows no preview, so its picks follow the game), an animation preview's time while
+		// it stands, and Alt, which changes the preview's slots and so the pick's frames. A playing animation preview
+		// does not count: the hover would pick again every frame and, where the preview changes what is under the
+		// cursor, swap targets for as long as it plays.
 		EditorContext& editor = GetUI().GetEditor();
-		uint64_t version = editor.GetUndo().GetVersion() * 1099511628211ull ^ editor.GetStateVersion();
+		const glm::mat4 viewProjection = GetUI().GetViewports()->GetCamera().GetRenderCamera().GetViewProjection();
+		uint64_t version = Hash::FNV1a64(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&viewProjection), sizeof(viewProjection)));
+		version = (version ^ editor.GetUndo().GetVersion()) * Hash::FNV1a64Prime;
+		version = (version ^ editor.GetStateVersion()) * Hash::FNV1a64Prime;
+		if (editor.IsPlaying())
+			version = (version ^ editor.GetPlayFrame()) * Hash::FNV1a64Prime;
 		const std::optional<AnimationPreviewState>& animation = editor.GetAnimationPreview();
-		const bool moving = (editor.IsPlaying() && !editor.IsPaused()) || GetUI().GetViewports()->GetCamera().IsTransitioning() || (animation && animation->Playing);
-		if (moving)
-			version = version * 1099511628211ull ^ static_cast<uint64_t>(ImGui::GetFrameCount());
+		if (animation && !animation->Playing)
+			version = (version ^ std::bit_cast<uint32_t>(animation->Time)) * Hash::FNV1a64Prime;
 		return version * 2 + (ImGui::GetIO().KeyAlt ? 1 : 0);
 	}
 
@@ -859,19 +868,17 @@ namespace Melaphyre {
 	void SceneViewPanel::DeliverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel)
 	{
 		// What the label and the preview named, when the hover's pick is of this pixel and this scene; else a
-		// fresh pick (which renders the scene's own materials).
+		// fresh pick of the view as it shows now, the preview included.
 		std::optional<ViewportPick> under;
-		const bool needsEntity = NeedsEntity(assets);
-		const bool current = needsEntity && m_HoverPick.IsCurrent(pixel, GetDropPickVersion());
-		if (current)
-			under = m_HoverPick.GetUnder();
-		// The real assignment takes over from the preview.
-		EndDropHover();
-		if (needsEntity && !current)
+		if (NeedsEntity(assets))
 		{
-			if (Result<std::optional<ViewportPick>> picked = GetUI().GetViewports()->Pick(ViewportKind::Scene, pixel); picked.IsOk())
+			if (m_HoverPick.IsCurrent(pixel, GetDropPickVersion()))
+				under = m_HoverPick.GetUnder();
+			else if (Result<std::optional<ViewportPick>> picked = GetUI().GetViewports()->PickAsShown(pixel); picked.IsOk())
 				under = *picked;
 		}
+		// The real assignment takes over from the preview.
+		EndDropHover();
 		GetUI().EnqueueDrop(PlanAssetDrop(assets, under, pixel));
 	}
 

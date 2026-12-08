@@ -91,6 +91,9 @@ namespace Melaphyre {
 		const GameViewResolution& GetGameResolution() const override { return m_GameResolution; }
 		void SetGameResolution(const GameViewResolution& resolution) override;
 		Result<std::optional<ViewportPick>> Pick(ViewportKind view, const glm::vec2& pixel) override;
+		// The Scene view as it shows now, the material preview included (what a drop's release sees; Pick and
+		// view.pick render the scene as it is).
+		Result<std::optional<ViewportPick>> PickAsShown(const glm::vec2& pixel);
 		Result<SceneRendererStats> RenderStats(ViewportKind view) override;
 		glm::uvec2 GetViewSize(ViewportKind view) const override;
 	private:
@@ -104,6 +107,7 @@ namespace Melaphyre {
 		void AddUIGizmos(Scene& scene, SceneRenderer& renderer) const;
 		// `preview`: with the material drag preview (the interactive Scene view's frames only).
 		bool RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame, bool preview = false);
+		Result<std::optional<ViewportPick>> PickView(ViewportKind view, const glm::vec2& pixel, bool preview);
 		bool RenderGame(SceneRenderer& renderer, glm::uvec2 size, const ViewportFrame& frame);
 		SceneRenderer* EnsureRenderer(Scope<SceneRenderer>& renderer, const char* name);
 	private:

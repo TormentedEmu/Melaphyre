@@ -1632,10 +1632,12 @@ view's renderer for an asynchronous pick under the cursor (`SceneRenderer::Reque
 keeps one in flight, asks again when the cursor moves, the scene changes or Alt is pressed or released, and
 drops answers of a hover that ended). The answer comes a frame or two later; until the first one nothing is
 claimed. On release the drop uses that answer when it is of the release point and the current scene, so it
-does what the label and the preview said; otherwise a blocking pick there (`Pick`, which renders the scene's
-own materials) decides. While the view changes by itself (the game runs, the camera glides to a framed
-object, an animation preview plays) the frame is part of what a pick depends on: hover picks keep coming and
-the release always picks again. Picks name the **material slot** too: the render scene gives every draw item (one per
+does what the label and the preview said; otherwise a blocking pick there decides. A pick depends on the pixel, the scene's edits, the camera, the game's frame while it
+plays (play mode shows no preview), a standing animation preview's time and Alt; when any changed since the
+hover's last answer, the release picks again in the view as it shows (`EditorViewportService::PickAsShown`,
+with the preview), so it still does what the screen shows. A playing animation preview does not count: the
+hover would pick again every frame and, where the preview changes what is under the cursor (a one-sided
+material on a two-sided card seen from behind), swap targets for as long as it plays. Picks name the **material slot** too: the render scene gives every draw item (one per
 submesh) its own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`; `view.pick` reports it as
 `slot`).
 
@@ -2076,7 +2078,8 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - The release uses the hover's pick: with Alt, a material over a two-slot panel whose right quad is blended
   goes to every slot from the right quad, which a pick of the scene's own materials sees through; while the
   game runs, a body that fell away from the cursor after the label named it gets nothing (the release picks
-  again). An overridden renderer is picked by the faces its override shows: not a one-sided override from
+  again); an edit in the release's frame makes it pick the view as shown, preview included, so the panel still
+  gets every slot; the label settles while an animation preview plays. An overridden renderer is picked by the faces its override shows: not a one-sided override from
   behind, the faces of a mirrored object (`GpuSceneRendererTests.cpp`); `view.pick` and `view.getStats`
   never see the preview (`ViewportCommandTests.cpp`).
 - Hover a material over a cube: drawn with it (pixels), cleared when the cursor leaves, on Escape, on a

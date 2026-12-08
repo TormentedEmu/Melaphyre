@@ -518,6 +518,16 @@ namespace Melaphyre {
 
 	Result<std::optional<ViewportPick>> EditorViewportService::Pick(ViewportKind view, const glm::vec2& pixel)
 	{
+		return PickView(view, pixel, false);
+	}
+
+	Result<std::optional<ViewportPick>> EditorViewportService::PickAsShown(const glm::vec2& pixel)
+	{
+		return PickView(ViewportKind::Scene, pixel, true);
+	}
+
+	Result<std::optional<ViewportPick>> EditorViewportService::PickView(ViewportKind view, const glm::vec2& pixel, bool preview)
+	{
 		const glm::uvec2 size = GetViewSize(view);
 		if (!(pixel.x >= 0.0f && pixel.y >= 0.0f && pixel.x < static_cast<float>(size.x) && pixel.y < static_cast<float>(size.y)))
 			return Error("({}, {}) is outside the {} view ({} x {} pixels)", pixel.x, pixel.y, view == ViewportKind::Scene ? "scene" : "game", size.x, size.y);
@@ -525,7 +535,7 @@ namespace Melaphyre {
 		if (!renderer)
 			return Error("the scene renderer is not available (no GPU device)");
 		// Render now, so the pick sees the current state.
-		const bool rendered = view == ViewportKind::Scene ? RenderScene(*renderer, size, true, m_LastFrame) : RenderGame(*renderer, size, m_LastFrame);
+		const bool rendered = view == ViewportKind::Scene ? RenderScene(*renderer, size, true, m_LastFrame, preview) : RenderGame(*renderer, size, m_LastFrame);
 		if (!rendered && view == ViewportKind::Game)
 			return Error("the scene has no active primary camera");
 		const std::optional<PickResult> picked = renderer->PickAt(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y));

@@ -1642,11 +1642,13 @@ slot. "Every slot" is one per submesh of the mesh and every slot the renderer li
 
 **Material preview.** While a material hovers a renderer, the Scene view draws that renderer with the
 dragged material in the slot or slots the drop would use (`EditorViewportService::SetMaterialPreview`, a
-`MaterialOverride` the Scene view's own renderer passes to `SceneRendererOptions::MaterialOverrides`; the
-render scene substitutes it while extracting draw items, so every pass sees it, the scene does not).
+`MaterialOverride` the Scene view's own frames pass to `SceneRendererOptions::MaterialOverrides`; the render
+scene substitutes it while extracting draw items, the scene does not change). The picks under the cursor come
+from those frames, so overridden renderers write their pick IDs with their own geometry
+(`OverridePickPass`): a blended or cut-out preview keeps its object as the target.
 Render-only: no command, no component change, no undo entry, no dirty flag, never in a save; the Game view,
-camera previews, captures (`view.screenshot`) and play mode never see it (the panel shows none while
-playing). It ends when the cursor leaves the object or the view, the drag is cancelled (Escape) or released
+camera previews, captures (`view.screenshot`), `view.pick`, `view.getStats` and play mode never see it (the
+panel shows none while playing). It ends when the cursor leaves the object or the view, the drag is cancelled (Escape) or released
 elsewhere, the view stops being drawn (`OnNotDrawn`, the panel's destructor), and at the drop, where the
 real assignment takes over.
 

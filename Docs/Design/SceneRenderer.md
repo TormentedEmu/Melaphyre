@@ -916,7 +916,10 @@ Per SceneRenderer per frame:
    entries without a submesh.
 8. **Material overrides** (`SceneRendererOptions::MaterialOverrides`, the editor's material drag preview):
    a renderer whose entity is listed draws the given material in one slot or in every submesh's, for this
-   frame only; every pass sees the substituted material, the scene is not changed.
+   frame only; the depth, shadow, colour and outline passes see the substituted material, the scene is not
+   changed. Picking keeps the renderer's own geometry: after the prepass, `OverridePickPass` draws the
+   overridden items' pick IDs (`OverlayPick` shaders, depth-tested against the prepass, no depth write), so a
+   blended or cut-out override (which leaves the prepass or cuts holes into it) never takes the pick away.
 
 Containers are members reused every frame (`clear()` keeps capacity).
 

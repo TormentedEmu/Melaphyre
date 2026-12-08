@@ -6244,7 +6244,7 @@ A renderer has one material slot per submesh of its mesh. Without `slot` the mat
 |---|---|---|---|---|
 | `entities` | EntityRef[] [1..10000] | yes |  |  |
 | `material` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
-| `slot` | integer [0..255] |  |  | Material slot (submesh) index (default: every slot). |
+| `slot` | integer [0..65535] |  |  | Material slot (submesh) index (default: every slot). |
 
 Result:
 

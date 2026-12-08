@@ -317,6 +317,10 @@ namespace Melaphyre {
 		// Draws the batches of one shadow view (InstanceBatcher::BuildShadowView).
 		void DrawShadowCasters(nvrhi::IFramebuffer* framebuffer, const nvrhi::Viewport& viewport, const glm::mat4& viewProjection, bool mirrored, uint32_t view);
 		void PrepassPass();
+		// Renderers drawn with a material override write their pick IDs with their own geometry: a blended or
+		// cut-out override must not take the pick from under the cursor (the editor previews dragged materials
+		// and picks the object under them from the same frames).
+		void OverridePickPass();
 		void IconPickPass(const SceneRendererOptions& options);
 		void PickCopyPass();
 		void AmbientOcclusionPass();
@@ -407,6 +411,7 @@ namespace Melaphyre {
 		std::vector<float> m_ParticleDepths;
 		std::vector<uint32_t> m_OutlineSelected;
 		std::vector<uint32_t> m_OutlineChildren;
+		std::vector<uint32_t> m_OverridePickItems; // visible overridden items (editor views)
 		RenderCamera m_Camera;
 		Interop::ViewConstants m_ViewConstants = {};
 		ShadowMath::CascadeSet m_Cascades;

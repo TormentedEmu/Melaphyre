@@ -278,7 +278,7 @@ namespace Melaphyre {
 		}
 	}
 
-	bool EditorViewportService::RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame)
+	bool EditorViewportService::RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame, bool preview)
 	{
 		if (!IsValidSize(size))
 			return false;
@@ -291,8 +291,9 @@ namespace Melaphyre {
 			AddUIGizmos(scene, renderer);
 		}
 		SceneRendererOptions options = MakeSceneOptions(overlays, frame);
-		// The material drag preview: the interactive Scene view only, never while the game plays.
-		if (m_MaterialPreview && &renderer == m_SceneView.get() && !m_Editor.IsPlaying())
+		// The material drag preview: the frames the Scene view shows, never while the game plays (view.pick and
+		// view.getStats render the scene as it is).
+		if (preview && m_MaterialPreview && !m_Editor.IsPlaying())
 			options.MaterialOverrides = std::span<const MaterialOverride>(&*m_MaterialPreview, 1);
 		m_RenderCount++;
 		renderer.Render(scene, m_Camera.GetRenderCamera(), options);
@@ -316,7 +317,7 @@ namespace Melaphyre {
 		if (!renderer || !IsValidSize(size))
 			return nullptr;
 		m_SceneViewSize = size;
-		RenderScene(*renderer, size, true, frame);
+		RenderScene(*renderer, size, true, frame, true);
 		return renderer->GetOutputTexture();
 	}
 

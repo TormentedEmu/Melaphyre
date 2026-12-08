@@ -173,7 +173,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Params(Schema::Object()
 					.Required("entities", Schema::Array(Schema::Ref("EntityRef")).MinItems(1).MaxItems(10000))
 					.Required("material", Schema::Ref("AssetRef"))
-					.Property("slot", Schema::Integer().Range(0, 255).Description("Material slot (submesh) index (default: every slot).")))
+					.Property("slot", Schema::Integer().Range(0, MaxMaterialSlots - 1).Description("Material slot (submesh) index (default: every slot).")))
 			.Result(Schema::Object().Required("updated", Schema::Integer()).Property("transient", Schema::Boolean()))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent)
 			.Errors({ ErrorCode::EntityNotFound, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ComponentMissing })
@@ -191,7 +191,8 @@ namespace Melaphyre::BuiltinCommands {
 				if (!entity.HasComponent<MeshRendererComponent>() && !entity.HasComponent<SkinnedMeshRendererComponent>())
 					return CommandError::Make(ErrorCode::ComponentMissing, fmt::format("Entity '{}' has no MeshRenderer or SkinnedMeshRenderer", entity.GetName()), "Create renderable entities with entity.create {\"preset\": \"Cube\"} or add a MeshRenderer.")
 						.WithData("entity", CommandContext::EntityInfo(entity))
-						.WithData("component", "MeshRenderer");
+						.WithData("component", "MeshRenderer")
+						.WithData("components", Json::array({ "MeshRenderer", "SkinnedMeshRenderer" }));
 			}
 			const std::optional<size_t> slot = context.Has("slot") ? std::optional<size_t>(static_cast<size_t>(context.GetInteger("slot"))) : std::nullopt;
 			for (Entity entity : *entities)

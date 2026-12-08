@@ -225,6 +225,8 @@ namespace Melaphyre {
 		// The submesh (material slot) of PickID i + 1; NoPickSubmesh for icons.
 		std::span<const uint32_t> GetPickSubmeshes() const { return m_PickSubmeshes; }
 		static constexpr uint32_t NoPickSubmesh = 0xFFFFFFFFu;
+		// The draw items drawn with a material override this frame.
+		std::span<const uint32_t> GetOverriddenItems() const { return m_OverriddenItems; }
 		// The first active sky light and post-process settings in hierarchy order (null: none).
 		const SkyLightComponent* GetSkyLight() const { return m_HasSkyLight ? &m_SkyLight : nullptr; }
 		const PostProcessComponent* GetPostProcess() const { return m_HasPostProcess ? &m_PostProcess : nullptr; }
@@ -298,6 +300,7 @@ namespace Melaphyre {
 		std::vector<CameraItem> m_CameraItems;
 		std::vector<UUID> m_PickTable;
 		std::vector<uint32_t> m_PickSubmeshes;
+		std::vector<uint32_t> m_OverriddenItems;
 		std::vector<Interop::SkinMatrix> m_SkinMatrices;
 		std::vector<SkinningJob> m_SkinningJobs;
 		SkyLightComponent m_SkyLight;

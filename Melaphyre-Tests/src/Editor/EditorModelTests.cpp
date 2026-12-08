@@ -4,6 +4,7 @@
 
 #include "Editor/EditorPreferences.h"
 #include "Editor/EditorState.h"
+#include "Commands/MaterialJson.h"
 #include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/ConsoleModel.h"
 #include "Panels/Models/HierarchyModel.h"
@@ -1217,6 +1218,64 @@ TEST_SUITE("Editor")
 		REQUIRE(command.has_value());
 		CHECK(command->Params["steps"][0]["params"]["name"] == "$${0.id}");
 		CHECK(plan.Commands[0].Params["name"] == "${0.id}");
+	}
+
+	TEST_CASE("Editor UI: the asset drop model keeps undo names within editor.batch's limit, refuses skies in play mode and slots past the limit")
+	{
+		Tests::TemporaryDirectory project("MelaphyreDropModel");
+		REQUIRE(FileSystem::CreateDirectories(project / "Assets" / "Models").IsOk());
+		const DropAssets assets;
+		AssetDropContext context;
+		context.ProjectDirectory = project.GetPath();
+
+		// A clip dropped on an entity with a long name: the label may be long, the batch's undo name is cut at
+		// 256 code points (UTF-8 characters are never split).
+		std::string name;
+		for (int i = 0; i < 100; i++)
+		{
+			name += "\xC3\xA9"; // é
+			name += 'x';
+		}
+		const AssetDropPlan plan = PlanDrop(assets.Clip, OnEntity(MakeDropEntity(1, name)), context);
+		REQUIRE(plan.Commands.size() == 2);
+		const std::optional<AssetDropCommand> command = plan.ToCommand();
+		REQUIRE(command.has_value());
+		const std::string undoName = command->Params["undoName"].get<std::string>();
+		size_t codePoints = 0;
+		for (const char character : undoName)
+			codePoints += (static_cast<unsigned char>(character) & 0xC0) != 0x80 ? 1 : 0;
+		CHECK(codePoints <= 256);
+		CHECK((static_cast<unsigned char>(undoName.back()) & 0x80) == 0);
+		CHECK(plan.GetLabel().size() > undoName.size());
+
+		// hdri.apply changes edit-mode scenes only.
+		AssetDropContext playing = context;
+		playing.Playing = true;
+		const AssetDropPlan sky = PlanDrop(assets.Sky, AssetDropTarget(), playing);
+		CHECK_FALSE(sky.CanDrop());
+		CHECK(sky.GetLabel() == "Stop play mode to change the sky");
+
+		// A slot past what material.assign takes falls back to every slot rather than failing.
+		DropEntity panel = MakeDropEntity(1, "Panel");
+		panel.HasMeshRenderer = true;
+		AssetDropTarget far = OnEntity(panel);
+		far.Slot = MaxMaterialSlots;
+		far.SlotCount = MaxMaterialSlots + 1;
+		const AssetDropPlan material = PlanDrop(assets.Material, far, context);
+		REQUIRE(material.Commands.size() == 1);
+		CHECK_FALSE(material.Commands[0].Params.contains("slot"));
+		CHECK(material.GetLabel() == "Assign Red to every slot of Panel");
+
+		// The Scene view picks under the cursor only for the assets that land on an entity.
+		CHECK(AssetDropModel::NeedsEntity(AssetType::Material));
+		CHECK(AssetDropModel::NeedsEntity(AssetType::LuaScript));
+		CHECK(AssetDropModel::NeedsEntity(AssetType::AudioClip));
+		CHECK(AssetDropModel::NeedsEntity(AssetType::AnimatorController));
+		CHECK(AssetDropModel::NeedsEntity(AssetType::AnimationClip));
+		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::Prefab));
+		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::StaticMesh));
+		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::EnvironmentMap));
+		CHECK_FALSE(AssetDropModel::NeedsEntity(AssetType::Texture2D));
 	}
 
 	TEST_CASE("Editor UI: the asset drop model describes entities, their Animator and material slots without loading anything")

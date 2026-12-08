@@ -139,6 +139,7 @@ namespace Melaphyre {
 		m_CameraItems.clear();
 		m_PickTable.clear();
 		m_PickSubmeshes.clear();
+		m_OverriddenItems.clear();
 		m_SkinMatrices.clear();
 		m_SkinningJobs.clear();
 		m_HasSkyLight = false;
@@ -965,7 +966,8 @@ namespace Melaphyre {
 			if (submesh.IndexCount == 0)
 				continue;
 			AssetHandle materialHandle = index < materials.size() ? materials[index] : AssetHandle(0);
-			if (materialOverride && (materialOverride->Slot == MaterialOverride::AllSlots || materialOverride->Slot == index))
+			const bool overridden = materialOverride && (materialOverride->Slot == MaterialOverride::AllSlots || materialOverride->Slot == index);
+			if (overridden)
 				materialHandle = materialOverride->Material;
 			const GpuMaterial* material = LookUpMaterial(materialHandle, resources);
 			if (!material)
@@ -992,6 +994,8 @@ namespace Melaphyre {
 			item.FrontFaceMirrored = frontFaceMirrored;
 			item.CastShadows = castShadows;
 			item.ReceiveShadows = receiveShadows;
+			if (overridden)
+				m_OverriddenItems.push_back(static_cast<uint32_t>(m_DrawItems.size()));
 			m_DrawItems.push_back(item);
 			m_Stats.Renderables++;
 		}

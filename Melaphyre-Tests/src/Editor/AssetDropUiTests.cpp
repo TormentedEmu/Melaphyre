@@ -28,8 +28,10 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <spdlog/fmt/fmt.h>
 #include <stb_image.h>
 
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <functional>
@@ -501,6 +503,72 @@ TEST_SUITE("Editor")
 	}
 }
 
+TEST_SUITE("Editor")
+{
+	TEST_CASE("Editor UI harness: a plain click on one of several selected Project browser entries selects it alone on release, a drag carries them all")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		ProjectBrowserPanel& browser = PanelNamed<ProjectBrowserPanel>(harness, "Project");
+		const ImVec2 tone = BrowserTile(harness, "Assets/Drops/tone.ogg");
+		const ImVec2 red = Center(*browser.GetEntryRect("Assets/Drops/Red.mat"));
+		const ImVec2 controller = Center(*browser.GetEntryRect("Assets/Drops/Hero.controller"));
+		auto selected = [&fixture]() {
+			std::vector<AssetHandle> handles = fixture.GetEditor().GetSelection().Get().Assets;
+			std::sort(handles.begin(), handles.end(), [](AssetHandle a, AssetHandle b) { return static_cast<uint64_t>(a) < static_cast<uint64_t>(b); });
+			return handles;
+		};
+		auto sorted = [](std::vector<AssetHandle> handles) {
+			std::sort(handles.begin(), handles.end(), [](AssetHandle a, AssetHandle b) { return static_cast<uint64_t>(a) < static_cast<uint64_t>(b); });
+			return handles;
+		};
+
+		harness.Click(red);
+		harness.Frame(30);
+		harness.Click(tone, ImGuiMod_Ctrl);
+		harness.Frame(30);
+		harness.Click(controller, ImGuiMod_Ctrl);
+		harness.Frame(30);
+		REQUIRE(selected() == sorted({ assets.Red, assets.Tone, assets.Controller }));
+
+		// The press keeps the selection (a drag would carry it); the release without a drag selects the entry
+		// alone, and the Inspector follows.
+		harness.MoveMouse(tone);
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+		harness.Frame();
+		CHECK(selected() == sorted({ assets.Red, assets.Tone, assets.Controller }));
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+		harness.Frame(2);
+		CHECK(selected() == std::vector<AssetHandle>{ assets.Tone });
+
+		// Ctrl still toggles at once, also on a selected entry.
+		harness.Frame(30);
+		harness.Click(red, ImGuiMod_Ctrl);
+		harness.Frame(30);
+		REQUIRE(selected() == sorted({ assets.Tone, assets.Red }));
+		harness.Click(red, ImGuiMod_Ctrl);
+		CHECK(selected() == std::vector<AssetHandle>{ assets.Tone });
+
+		// A release the entry never sees (another folder shown meanwhile) selects nothing alone.
+		harness.Frame(30);
+		harness.Click(controller, ImGuiMod_Ctrl);
+		harness.Frame(30);
+		REQUIRE(selected() == sorted({ assets.Tone, assets.Controller }));
+		harness.MoveMouse(tone);
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+		harness.Frame();
+		browser.SetFolder("Assets/Models");
+		harness.Frame(2);
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+		harness.Frame(2);
+		browser.SetFolder("Assets/Drops");
+		harness.Frame(3);
+		CHECK(selected() == sorted({ assets.Tone, assets.Controller }));
+	}
+}
+
 TEST_SUITE("GPU")
 {
 	TEST_CASE("GPU editor UI harness: a material dropped in the Scene view goes to the slot under the cursor or every slot with Alt, also on a skinned mesh")
@@ -655,6 +723,26 @@ TEST_SUITE("GPU")
 		CHECK(fixture.SerializeScene() == before);
 		CHECK_FALSE(fixture.GetEditor().IsSceneDirty());
 
+		// A pick still in flight when its hover ends is dropped: a new hover over nothing does not inherit the
+		// cube from it before its own pick answers.
+		harness.Frame(30);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(onCube);
+			drag.Cancel();
+		}
+		gpu.GetDevice().WaitIdle();
+		harness.Frame(2);
+		harness.Frame(30);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(offCube, 1);
+			harness.Frame();
+			CHECK(FeedbackActions(harness) != "Assign Red to Cube");
+			CHECK(cleared());
+			drag.Cancel();
+		}
+
 		// Released elsewhere (over the Hierarchy's empty area, which refuses a material): nothing left behind.
 		harness.Frame(30);
 		{
@@ -696,18 +784,71 @@ TEST_SUITE("GPU")
 		CHECK(UndoPosition(fixture) == entries + 1);
 		CHECK(waitFor(cubeIsRed));
 
-		// Play mode never previews: the Scene view shows the game's scene as it is.
+		// Play mode never previews: the Scene view (brought back to the front: play focuses the Game view) shows
+		// the game's scene as it is, while the drop is still offered.
 		fixture.Call("editor.undo");
 		fixture.Call("play.start");
 		harness.Frame(3);
+		harness.GetUI().FindPanel("Scene")->Focus();
+		harness.Frame(3);
+		REQUIRE(fixture.GetEditor().IsPlaying());
 		{
 			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
 			drag.MoveTo(onCube);
-			waitFor(previewed);
+			CHECK(waitFor([&harness]() { return FeedbackActions(harness) == "Assign Red to Cube"; }));
 			CHECK(cleared());
+			CHECK_FALSE(cubeIsRed());
 			drag.Cancel();
 		}
 		fixture.Call("play.stop");
+	}
+
+	TEST_CASE("GPU editor UI harness: a blended or cut-out material previewed on an object keeps it as the target while the cursor moves over it")
+	{
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		fixture.Call("material.create", Json{ { "path", "Assets/Drops/Glass.mat" }, { "values", Json{ { "AlphaMode", "Blend" }, { "BaseColor", Json::array({ 0.2, 0.4, 1.0, 0.3 }) } } } });
+		fixture.Call("material.create", Json{ { "path", "Assets/Drops/Holes.mat" }, { "values", Json{ { "AlphaMode", "Mask" }, { "AlphaCutoff", 0.5 }, { "BaseColor", Json::array({ 0.2, 0.4, 1.0, 0.0 }) } } } });
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 4 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		harness.Frame(3);
+		auto screen = [&scene, &viewport](const glm::vec3& point) {
+			const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(point);
+			REQUIRE(pixel.has_value());
+			return ImVec2(scene.GetViewRect().first.x + pixel->x, scene.GetViewRect().first.y + pixel->y);
+		};
+		auto settle = [&harness, &gpu]() {
+			for (int frame = 0; frame < 6; frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+		};
+
+		for (const char* material : { "Glass", "Holes" })
+		{
+			INFO(material);
+			const AssetHandle handle = DropProject::Find(fmt::format("Assets/Drops/{}.mat", material));
+			harness.Frame(30);
+			HeldDrag drag(harness, BrowserTile(harness, fmt::format("Assets/Drops/{}.mat", material)));
+			// Every point over the cube, one hop each so that its pick is taken from a frame drawn with the preview:
+			// still the cube.
+			for (const glm::vec3& point : { glm::vec3(0.0f, 0.0f, 0.5f), glm::vec3(0.2f, 0.1f, 0.5f), glm::vec3(-0.2f, -0.2f, 0.5f), glm::vec3(0.1f, 0.25f, 0.5f) })
+			{
+				drag.MoveTo(screen(point), 1);
+				settle();
+				const std::optional<MaterialOverride>& preview = viewport.Get().GetMaterialPreview();
+				CHECK(preview.has_value());
+				CHECK((preview && preview->Entity == ToUUID(cube) && preview->Material == handle));
+				CHECK(FeedbackActions(harness) == fmt::format("Assign {} to Cube", material));
+			}
+			drag.Cancel();
+		}
 	}
 
 	TEST_CASE("GPU editor UI harness: Scene view drops of controllers and animation clips reach the Animator above the picked mesh, audio clips make entities on empty space")

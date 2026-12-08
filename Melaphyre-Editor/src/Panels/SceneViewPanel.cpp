@@ -82,22 +82,9 @@ namespace Melaphyre {
 			return handle >= ImGuizmo::MT_SCALE_X && handle <= ImGuizmo::MT_SCALE_XYZ;
 		}
 
-		// Assets that land on the entity under the cursor (or, an audio clip, create one where nothing is).
 		bool NeedsEntity(std::span<const UUID> assets)
 		{
-			for (UUID asset : assets)
-			{
-				switch (AssetManager::GetAssetType(asset))
-				{
-					case AssetType::Material:
-					case AssetType::LuaScript:
-					case AssetType::AudioClip:
-					case AssetType::AnimatorController:
-					case AssetType::AnimationClip: return true;
-					default: break;
-				}
-			}
-			return false;
+			return std::any_of(assets.begin(), assets.end(), [](UUID asset) { return AssetDropModel::NeedsEntity(AssetManager::GetAssetType(asset)); });
 		}
 
 		// The snap increments ImGuizmo gets. It takes one array for all of the universal tool's handles,

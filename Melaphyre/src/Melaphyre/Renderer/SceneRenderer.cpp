@@ -195,6 +195,8 @@ namespace Melaphyre {
 		p.OverlayMeshVS = LoadShader(shaders, "OverlayMesh", nvrhi::ShaderType::Vertex, {}, complete);
 		p.SelectionMaskPS = LoadShader(shaders, "SelectionMask", nvrhi::ShaderType::Pixel, {}, complete);
 		p.WireframePS = LoadShader(shaders, "Wireframe", nvrhi::ShaderType::Pixel, {}, complete);
+		p.OverlayPickVS = LoadShader(shaders, "OverlayPick", nvrhi::ShaderType::Vertex, {}, complete);
+		p.OverlayPickPS = LoadShader(shaders, "OverlayPick", nvrhi::ShaderType::Pixel, {}, complete);
 		p.OutlinePS = LoadShader(shaders, "Outline", nvrhi::ShaderType::Pixel, {}, complete);
 		p.GridVS = LoadShader(shaders, "Grid", nvrhi::ShaderType::Vertex, {}, complete);
 		p.GridPS = LoadShader(shaders, "Grid", nvrhi::ShaderType::Pixel, {}, complete);
@@ -430,7 +432,10 @@ namespace Melaphyre {
 			if (t.SelectionMask)
 				t.MaskFramebuffer = CreateFramebuffer(nvrhiDevice, t.SelectionMask, t.Depth);
 			if (t.EntityID)
+			{
 				t.EntityIDFramebuffer = CreateFramebuffer(nvrhiDevice, t.EntityID, nullptr);
+				t.EntityIDDepthFramebuffer = CreateFramebuffer(nvrhiDevice, t.EntityID, t.Depth);
+			}
 
 			// Ambient occlusion.
 			const uint32_t aoDepthMips = t.AODepth->getDesc().mipLevels;
@@ -518,7 +523,7 @@ namespace Melaphyre {
 				p.BlitLayout);
 
 			bool framebuffers = t.PrepassFramebuffer && t.ForwardFramebuffer && t.LDRFramebuffer && t.OutputFramebuffer && t.OutputDepthFramebuffer && t.AOTermFramebuffer && t.AOPongFramebuffer && t.AmbientOcclusionFramebuffer;
-			framebuffers = framebuffers && (!t.SelectionMask || (t.MaskFramebuffer && t.OutlineSet)) && (!t.EntityID || t.EntityIDFramebuffer);
+			framebuffers = framebuffers && (!t.SelectionMask || (t.MaskFramebuffer && t.OutlineSet)) && (!t.EntityID || (t.EntityIDFramebuffer && t.EntityIDDepthFramebuffer));
 			for (uint32_t mip = 0; mip < aoDepthMips; mip++)
 				framebuffers = framebuffers && t.AODepthFramebuffers[mip] && t.AODepthSets[mip];
 			for (uint32_t mip = 0; mip < t.BloomMips; mip++)
@@ -822,6 +827,7 @@ namespace Melaphyre {
 				m_Skinning->Record(m_CommandList, m_RenderScene.GetSkinMatrices(), m_RenderScene.GetSkinningJobs());
 			ShadowPass();
 			PrepassPass();
+			OverridePickPass();
 			IconPickPass(options);
 			PickCopyPass();
 			AmbientOcclusionPass();

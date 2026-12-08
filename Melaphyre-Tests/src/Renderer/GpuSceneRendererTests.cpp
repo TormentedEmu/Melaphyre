@@ -607,6 +607,47 @@ TEST_SUITE("GPU")
 		AssetManager::RemoveMemoryAsset(mesh);
 	}
 
+	TEST_CASE("GPU scene renderer: an overridden renderer stays pickable where it is drawn, also with a blended or cut-out override")
+	{
+		// The editor previews a dragged material and picks the object under the cursor from the same frame: a
+		// blended override leaves the depth prepass and a cut-out one leaves holes, and neither may drop the pick.
+		GpuTestScope gpu;
+		Scene scene("Override Picks");
+		AddCamera(scene, glm::vec3(0.0f, 0.0f, 4.0f), glm::vec3(0.0f));
+		AddNeutralPostProcess(scene);
+		Entity back = AddMesh(scene, "Back", BuiltinAssets::Plane, CreateEmissiveMaterial(glm::vec3(0.2f)), glm::vec3(0.0f, 0.0f, -2.0f), glm::vec3(10.0f));
+		back.GetTransform().SetRotationEuler(glm::vec3(90.0f, 0.0f, 0.0f));
+		const Entity front = AddMesh(scene, "Front", BuiltinAssets::Cube, CreateEmissiveMaterial(glm::vec3(1.0f, 0.0f, 0.0f)), glm::vec3(0.0f));
+		const Entity occluder = AddMesh(scene, "Occluder", BuiltinAssets::Cube, CreateEmissiveMaterial(glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(0.45f, 0.0f, 1.0f), glm::vec3(0.4f));
+		scene.UpdateWorldTransforms();
+		const AssetHandle glass = CreateEmissiveMaterial(glm::vec3(0.0f, 0.0f, 1.0f), 1.0f, 0.3f, MaterialAlphaMode::Blend);
+		MaterialProperties cut;
+		cut.BaseColor = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f); // alpha 0 under a 0.5 cutoff: every pixel is cut
+		cut.AlphaMode = MaterialAlphaMode::Mask;
+		cut.AlphaCutoff = 0.5f;
+		const AssetHandle holes = CreateMaterial(cut);
+
+		SceneRenderer renderer({ .Width = 160, .Height = 96, .EditorView = true });
+		REQUIRE(RenderImage(renderer, scene));
+		const glm::uvec2 center = Pixel(renderer, glm::vec3(-0.25f, 0.0f, 0.5f));
+		const glm::uvec2 covered = Pixel(renderer, glm::vec3(0.45f, 0.0f, 1.2f));
+		REQUIRE(renderer.PickEntity(center.x, center.y) == std::optional<UUID>(front.GetUUID()));
+		REQUIRE(renderer.PickEntity(covered.x, covered.y) == std::optional<UUID>(occluder.GetUUID()));
+		for (const AssetHandle material : { glass, holes })
+		{
+			const std::vector<MaterialOverride> overrides = { { front.GetUUID(), material, MaterialOverride::AllSlots } };
+			SceneRendererOptions options;
+			options.MaterialOverrides = overrides;
+			REQUIRE(RenderImage(renderer, scene, options));
+			const std::optional<PickResult> picked = renderer.PickAt(center.x, center.y);
+			REQUIRE(picked.has_value());
+			CHECK(picked->Entity == front.GetUUID());
+			CHECK(picked->Submesh == std::optional<uint32_t>(0));
+			// What is in front of it keeps its pixels.
+			CHECK(renderer.PickEntity(covered.x, covered.y) == std::optional<UUID>(occluder.GetUUID()));
+		}
+	}
+
 	TEST_CASE("GPU scene renderer: a resize right after frames without a camera destroys no image the GPU still uses")
 	{
 		// Such frames only clear their targets, and NVRHI's clears keep no reference: the editor's Game view of a

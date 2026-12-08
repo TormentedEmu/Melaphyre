@@ -302,7 +302,9 @@ parameter buffer and binding set. Materials therefore update in place: no reassi
   slot with Alt. While it hovers an object the Scene view draws the object with it in those slots: a
   per-frame `MaterialOverride` (entity, material, slot or every slot) that only the Scene view's own render
   passes (`SceneRendererOptions::MaterialOverrides`); `RenderScene::Extract` uses it in place of the
-  renderer's material, so every pass (depth, shadows, colour, picking, outline) agrees. Nothing is written:
+  renderer's material, so the depth, shadow, colour and outline passes agree. Picking keeps the renderer's own
+  geometry (`SceneRenderer::OverridePickPass` writes the overridden items' pick IDs, depth-tested, after the
+  prepass), so a blended or cut-out preview never takes the object from under the cursor. Nothing is written:
   no command, undo entry, dirty flag or saved file holds it, and the Game view, captures and play mode
   never see it.
 
@@ -368,9 +370,10 @@ their own cache already keys on the engine sources, dxc's arguments and the code
   SkinnedMeshRenderer and on every submesh's slot), `asset.create` templates compile, the Inspector's
   parameter rows in the UI harness, thumbnails of each model, Scene view material drops (slot, Alt, skinned
   meshes) and the hover preview (pixels, cleared on leave, Escape, release elsewhere and a hidden view, never
-  in a save or in play mode; `AssetDropUiTests.cpp`).
-- Renderer: material overrides replace one slot or every submesh's for one frame and picks name the submesh
-  (`SceneRendererCpuTests.cpp`, `GpuSceneRendererTests.cpp`).
+  in a save or in play mode, a blended or cut-out preview keeping its target; `AssetDropUiTests.cpp`).
+- Renderer: material overrides replace one slot or every submesh's for one frame, picks name the submesh, and
+  an overridden renderer stays pickable under a blended or cut-out override (`SceneRendererCpuTests.cpp`,
+  `GpuSceneRendererTests.cpp`).
 - Scripting: Lua `Material` members and the `MeshRenderer` methods (Lua tests and the API coverage), a C#
   plugin test calling the methods.
 - Export: an exported project contains the compiled shader and its verification run, without a

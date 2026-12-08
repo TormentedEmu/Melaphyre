@@ -68,6 +68,7 @@ namespace Melaphyre {
 		nvrhi::FramebufferHandle OutputDepthFramebuffer;  // Output + depth (tested, not written)
 		nvrhi::FramebufferHandle MaskFramebuffer;         // SelectionMask + depth (tested, not written)
 		nvrhi::FramebufferHandle EntityIDFramebuffer;
+		nvrhi::FramebufferHandle EntityIDDepthFramebuffer; // EntityID + depth (tested, not written)
 		std::array<nvrhi::FramebufferHandle, AODepthMips> AODepthFramebuffers;
 		nvrhi::FramebufferHandle AOTermFramebuffer;
 		nvrhi::FramebufferHandle AOPongFramebuffer;
@@ -114,6 +115,8 @@ namespace Melaphyre {
 		nvrhi::ShaderHandle OverlayMeshVS;
 		nvrhi::ShaderHandle SelectionMaskPS;
 		nvrhi::ShaderHandle WireframePS;
+		nvrhi::ShaderHandle OverlayPickVS;
+		nvrhi::ShaderHandle OverlayPickPS;
 		nvrhi::ShaderHandle OutlinePS;
 		nvrhi::ShaderHandle GridVS;
 		nvrhi::ShaderHandle GridPS;

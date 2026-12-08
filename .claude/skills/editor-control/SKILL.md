@@ -224,7 +224,7 @@ view.setCamera {"position": [6, 4, 6], "lookAt": [0, 1, 0]}       // the Scene v
 view.frame {"entities": ["Player"]}                                // fit entities (default: the selection)
 view.setOptions {"grid": false, "shading": "unlit"}                // Scene view overlays; {} reads them
 view.setGameResolution {"width": 1280, "height": 720}              // or {"aspect": "16:9"}; Screen.width/height
-view.pick {"view": "game", "x": 480, "y": 270}                     // the entity under a pixel
+view.pick {"view": "game", "x": 480, "y": 270}                     // the entity under a pixel and its material slot (material.assign's `slot`)
 view.getStats {"view": "game"}                                     // draw calls, batches, instances, triangles, LOD groups
 lod.setup {"entity": "Tree"}                                       // a LODGroup from children Tree_LOD0, Tree_LOD1, ...
 lod.state {}                                                       // the level each LOD group shows from the main camera

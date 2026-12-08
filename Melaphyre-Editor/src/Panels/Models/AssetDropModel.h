@@ -133,6 +133,10 @@ namespace Melaphyre {
 		// The name of the material a renderer lists in a slot ("" when it lists none there: the default material).
 		static std::string GetSlotName(const AssetManagerBase& assets, const Entity& entity, uint32_t slot);
 
+		// Whether an asset type lands on the entity under the cursor (or, an audio clip, makes one where there is
+		// none): the Scene view picks under the cursor only for these.
+		static bool NeedsEntity(AssetType type);
+
 		static AssetDropPlan Plan(std::span<const DropAsset> assets, const AssetDropTarget& target, const AssetDropContext& context);
 	};
 

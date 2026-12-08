@@ -102,6 +102,7 @@ namespace Melaphyre {
 		m_Shadow.clear();
 		m_ShadowViews.clear();
 		m_Outline.clear();
+		m_OverridePick.clear();
 		m_SelectedBatchCount = 0;
 		m_ShadowCasters.clear();
 	}
@@ -236,6 +237,13 @@ namespace Melaphyre {
 		m_SelectedBatchCount = static_cast<uint32_t>(m_Outline.size());
 		Sort(items, children, BatchPass::Outline, m_Sorted);
 		EmitSorted(items, m_Sorted, BatchPass::Outline, m_Outline);
+	}
+
+	void InstanceBatcher::BuildOverridePick(std::span<const DrawItem> items, std::span<const uint32_t> overridden)
+	{
+		// Each instance writes its own pick ID: what the outline shares (mesh and submesh) may share a draw.
+		Sort(items, overridden, BatchPass::Outline, m_Sorted);
+		EmitSorted(items, m_Sorted, BatchPass::Outline, m_OverridePick);
 	}
 
 }

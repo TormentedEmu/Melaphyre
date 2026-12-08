@@ -1,5 +1,6 @@
 #include "AssetDropModel.h"
 
+#include "Commands/MaterialJson.h"
 #include "Panels/Models/HierarchyModel.h"
 #include "Panels/Models/ProjectBrowserModel.h"
 
@@ -24,6 +25,31 @@ namespace Melaphyre {
 		// The most parents a search for an Animator walks up (hierarchies are far shallower; a corrupted one may
 		// hold a cycle).
 		constexpr size_t MaxAncestors = 100000;
+		// editor.batch's limit for undoName, in code points.
+		constexpr size_t MaxUndoNameLength = 256;
+
+		bool IsContinuationByte(char character)
+		{
+			return (static_cast<unsigned char>(character) & 0xC0) == 0x80;
+		}
+
+		// `text` when it has at most `limit` code points, else its first `limit` - 3 and "..." (UTF-8 characters
+		// stay whole).
+		std::string LimitLength(const std::string& text, size_t limit)
+		{
+			size_t codePoints = 0;
+			size_t cut = 0;
+			for (size_t index = 0; index < text.size(); index++)
+			{
+				if (IsContinuationByte(text[index]))
+					continue;
+				if (codePoints == limit - 3)
+					cut = index;
+				if (++codePoints > limit)
+					return text.substr(0, cut) + "...";
+			}
+			return text;
+		}
 
 		std::string IdText(UUID id)
 		{
@@ -108,7 +134,8 @@ namespace Melaphyre {
 
 			AssetDropPlan Finish()
 			{
-				m_Plan.UndoName = m_Plan.Actions.size() == 1 ? m_Plan.Actions.front() : fmt::format("Drop {} assets", m_Plan.Actions.size());
+				// The label may be long (names from files and entities); editor.batch takes 256 code points.
+				m_Plan.UndoName = LimitLength(m_Plan.Actions.size() == 1 ? m_Plan.Actions.front() : fmt::format("Drop {} assets", m_Plan.Actions.size()), MaxUndoNameLength);
 				return std::move(m_Plan);
 			}
 		private:
@@ -168,10 +195,11 @@ namespace Melaphyre {
 				}
 				// The Scene view knows the slot under the cursor: that one, every slot with Alt (Unity). One slot
 				// needs no choice; the Hierarchy knows none.
+				// A slot past what material.assign takes (a mesh of more submeshes) gets every slot.
 				const bool sceneView = m_Context.Surface == AssetDropSurface::SceneView;
 				const bool severalSlots = m_Target.SlotCount > 1;
 				std::optional<uint32_t> slot;
-				if (sceneView && !m_Context.Alt && severalSlots && m_Target.Slot)
+				if (sceneView && !m_Context.Alt && severalSlots && m_Target.Slot && *m_Target.Slot < MaxMaterialSlots)
 					slot = m_Target.Slot;
 				Json params = Json{ { "entities", Json::array({ IdText(entity.ID) }) }, { "material", IdText(asset.Handle) } };
 				if (slot)
@@ -336,6 +364,12 @@ namespace Melaphyre {
 					m_Plan.Refusals.push_back("Drop an environment map on the Scene view");
 					return;
 				}
+				// hdri.apply changes edit-mode scenes only.
+				if (m_Context.Playing)
+				{
+					m_Plan.Refusals.push_back("Stop play mode to change the sky");
+					return;
+				}
 				// The scene's Sky Light gets the environment (hdri.apply creates one when missing).
 				Command("hdri.apply", Json{ { "asset", IdText(asset.Handle) } });
 				m_Plan.Actions.push_back(fmt::format("Use {} as the sky", asset.Name));
@@ -464,6 +498,19 @@ namespace Melaphyre {
 			return {};
 		const std::optional<AssetMetadata> metadata = assets.GetMetadata((*materials)[slot]);
 		return metadata ? metadata->Name : std::string();
+	}
+
+	bool AssetDropModel::NeedsEntity(AssetType type)
+	{
+		switch (type)
+		{
+			case AssetType::Material:
+			case AssetType::LuaScript:
+			case AssetType::AudioClip:
+			case AssetType::AnimatorController:
+			case AssetType::AnimationClip: return true;
+			default: return false;
+		}
 	}
 
 	AssetDropPlan AssetDropModel::Plan(std::span<const DropAsset> assets, const AssetDropTarget& target, const AssetDropContext& context)

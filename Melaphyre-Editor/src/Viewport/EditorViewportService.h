@@ -74,8 +74,8 @@ namespace Melaphyre {
 
 		// The material a drop would assign, drawn by the Scene view in place of the renderer's own (Unity's
 		// material drag preview). Render-only: the scene, its saves and undo never see it, and neither do the
-		// Game view, camera previews, captures or play mode. The Scene view panel sets it while a material hovers
-		// an object and clears it when the drag leaves, ends or drops.
+		// Game view, camera previews, captures, view.pick, view.getStats or play mode. The Scene view panel sets it
+		// while a material hovers an object and clears it when the drag leaves, ends or drops.
 		void SetMaterialPreview(std::optional<MaterialOverride> preview) { m_MaterialPreview = preview; }
 		const std::optional<MaterialOverride>& GetMaterialPreview() const { return m_MaterialPreview; }
 
@@ -102,7 +102,8 @@ namespace Melaphyre {
 		void AddSelectionGizmos(Scene& scene, SceneRenderer& renderer) const;
 		// The canvases' screens and the selected UI elements' rects where the Scene view draws the canvases.
 		void AddUIGizmos(Scene& scene, SceneRenderer& renderer) const;
-		bool RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame);
+		// `preview`: with the material drag preview (the interactive Scene view's frames only).
+		bool RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame, bool preview = false);
 		bool RenderGame(SceneRenderer& renderer, glm::uvec2 size, const ViewportFrame& frame);
 		SceneRenderer* EnsureRenderer(Scope<SceneRenderer>& renderer, const char* name);
 	private:

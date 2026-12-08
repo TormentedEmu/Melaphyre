@@ -4,7 +4,6 @@
 #include "Editor/EditorPreferences.h"
 #include "Editor/EditorState.h"
 #include "Editor/EditorUiService.h"
-#include "Panels/Models/InspectorModel.h"
 #include "UI/ShortcutRegistry.h"
 
 #include "Melaphyre/Core/Base.h"
@@ -29,6 +28,7 @@ namespace Melaphyre {
 
 	class BuildPanel;
 	class CommandRegistry;
+	class ComponentPresenceCache;
 	class ConsolePanel;
 	class DebuggerPanel;
 	class EditorContext;
@@ -385,7 +385,8 @@ namespace Melaphyre {
 		};
 		std::map<std::string, RecordedMenuItem, std::less<>> m_MenuItems;
 		int m_MenuFrame = -1; // the ImGui frame of the last main menu
-		ComponentPresenceCache m_ComponentMenuPresence;
+		Scope<ComponentPresenceCache> m_ComponentMenuPresence; // the Component menu's
+
 
 		RemoteActivity m_Remote;
 		double m_RemoteCommandTime = -1000.0; // m_Time of the last remote command seen

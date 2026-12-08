@@ -1103,8 +1103,10 @@ editor; a missing script shows a warning box with the stored property values pre
   required or run-time only components, and no Script: scripts are assets, dropped on the Inspector or
   attached with `lua.attach`). A component every selected entity already has is listed as added
   (disabled, a check mark, the tooltip says so; the keyboard skips it), so searching for it finds it,
-  like the Component menu (`InspectorModel::HasEverywhere`, which stops at the first entity without it;
-  the hovered row's tooltip counts them). With several entities selected it adds to those lacking it
+  like the Component menu (`InspectorModel::HasEverywhere`, which stops at the first entity without it,
+  remembered by `ComponentPresenceCache` until the targets, the scene or the undo history change, or for
+  half a second; a click that finds nothing left to add queues nothing; the hovered row's tooltip counts
+  them). With several entities selected it adds to those lacking it
   (`component.add` of those entities, with `ifMissing`); the tooltips say "inspected" entities while
   the Inspector is locked.
 

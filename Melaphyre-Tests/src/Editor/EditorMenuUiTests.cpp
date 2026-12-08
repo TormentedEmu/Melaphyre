@@ -4,6 +4,7 @@
 #include "Editor/EditorTestUtils.h"
 #include "Editor/EditorUiHarness.h"
 
+#include "Editor/NotificationCenter.h"
 #include "Panels/InspectorPanel.h"
 #include "Panels/Models/InspectorModel.h"
 #include "Panels/ProjectBrowserPanel.h"
@@ -11,6 +12,9 @@
 
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
 
 #include <imgui_internal.h>
 #include <spdlog/fmt/fmt.h>
@@ -286,6 +290,55 @@ TEST_SUITE("Editor")
 		harness.Click(MenuItemCentre(harness, "Component/Animation"));
 		CHECK(HoveredTooltip(harness, "Component/Animation/Animator") == "2 of the 3 selected entities already have it; it is added to the others.");
 		CloseMenus(harness);
+	}
+
+	TEST_CASE("Editor UI harness: an add menu item clicked after every target got the component unnoticed queues nothing")
+	{
+		// A script (or anything that is not a command) adds the component while a menu shows the item enabled:
+		// the menus remember their answers for half a second. The click used to queue component.add with no
+		// entities, which failed with a warning.
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string box = fixture.CreateEntity(Json{ { "name", "Box" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ box }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		Entity entity = fixture.GetEditor().GetEditScene().GetEntityByUUID(UUID(std::stoull(box)));
+		REQUIRE(entity);
+		auto quiet = [&fixture, &harness](uint64_t executed, size_t notices) {
+			const bool none = harness.GetUI().GetQueue().GetExecutedCount() == executed && fixture.GetEditor().GetNotifications().GetActive().size() == notices;
+			return none;
+		};
+
+		// The main menu's Component menu.
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Animation"));
+		REQUIRE(MenuItem(harness, "Component/Animation/Animator").Enabled);
+		entity.AddComponent<AnimatorComponent>();
+		uint64_t executed = harness.GetUI().GetQueue().GetExecutedCount();
+		size_t notices = fixture.GetEditor().GetNotifications().GetActive().size();
+		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
+		harness.Frame(2);
+		CHECK(quiet(executed, notices));
+		CloseMenus(harness);
+		// The menu then shows it added.
+		harness.Frame(30);
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Animation"));
+		CHECK(MenuItem(harness, "Component/Animation/Animator").Checked);
+		CloseMenus(harness);
+
+		// The Inspector's Add Component.
+		harness.Frame(30);
+		harness.Click(Center(InspectorRow(harness, "AddComponent")));
+		harness.Frame(2);
+		harness.TypeText("rigid");
+		harness.Frame(2);
+		entity.AddComponent<RigidbodyComponent>();
+		executed = harness.GetUI().GetQueue().GetExecutedCount();
+		notices = fixture.GetEditor().GetNotifications().GetActive().size();
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(quiet(executed, notices));
 	}
 
 	TEST_CASE("Editor UI harness: a component one target gets before the add menus' command runs does not stop the others getting it")

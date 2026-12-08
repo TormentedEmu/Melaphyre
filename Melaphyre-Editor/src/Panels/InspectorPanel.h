@@ -74,7 +74,8 @@ namespace Melaphyre {
 		// Bake button and the baked navmesh's size under a NavMeshSurface (navigation.bake).
 		void DrawNavMeshControls(const Entity& entity);
 		void DrawScripts(const Entity& entity);
-		void DrawAddComponent(std::span<const Entity> entities);
+		// `targetKey`: InspectorModel::GetTargetKey of the inspected entities.
+		void DrawAddComponent(std::span<const Entity> entities, uint64_t targetKey);
 		void DrawAsset(AssetHandle handle);
 		void DrawMaterial(AssetHandle handle);
 		void DrawMaterialParameters(AssetHandle handle, const MaterialProperties& properties, bool readOnly);

@@ -346,7 +346,7 @@ namespace Melaphyre {
 		}
 
 		ImGui::Spacing();
-		DrawAddComponent(entities);
+		DrawAddComponent(entities, InspectorModel::GetTargetKey(ids));
 
 		// Dropping a script on the empty area attaches it.
 		const ImVec2 rest = ImGui::GetContentRegionAvail();
@@ -862,7 +862,7 @@ namespace Melaphyre {
 		return m_ShownAddComponentTooltip;
 	}
 
-	void InspectorPanel::DrawAddComponent(std::span<const Entity> entities)
+	void InspectorPanel::DrawAddComponent(std::span<const Entity> entities, uint64_t targetKey)
 	{
 		const float width = std::min(ImGui::GetContentRegionAvail().x, 260.0f * ImGui::GetStyle().FontScaleDpi);
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - width) * 0.5f);
@@ -898,12 +898,8 @@ namespace Melaphyre {
 			bool Added; // every inspected entity has it
 		};
 		// In the Component menu's order (one heading per category); a search ranks them, ties in that order.
-		std::vector<UUID> targets;
-		targets.reserve(entities.size());
-		for (const Entity& entity : entities)
-			targets.push_back(entity.GetUUID());
 		EditorContext& editor = GetUI().GetEditor();
-		m_AddComponentPresence.Begin({ InspectorModel::GetTargetKey(targets), editor.GetStateVersion(), editor.GetUndo().GetVersion() }, GetUI().GetTime());
+		m_AddComponentPresence.Begin({ targetKey, editor.GetStateVersion(), editor.GetUndo().GetVersion() }, GetUI().GetTime());
 		std::vector<Candidate> candidates;
 		for (const ComponentInfo* info : InspectorModel::GetComponentsToAdd())
 		{
@@ -932,8 +928,16 @@ namespace Melaphyre {
 		const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
 
 		auto add = [&](const ComponentInfo& info) {
+			// The cached answer may be older than the scene (a script added it): then there is nothing to add, and
+			// the row shows the component added from the next frame on.
+			const std::vector<UUID> missing = InspectorModel::GetEntitiesWithout(info, entities);
+			if (missing.empty())
+			{
+				m_AddComponentPresence.Invalidate();
+				return;
+			}
 			Json ids = Json::array();
-			for (UUID id : InspectorModel::GetEntitiesWithout(info, entities))
+			for (UUID id : missing)
 				ids.push_back(std::to_string(static_cast<uint64_t>(id)));
 			// ifMissing: an entity that gets it before this command runs (an earlier command of the same flush, or
 			// one run while the game is stopped in the Lua debugger) must not stop the others.

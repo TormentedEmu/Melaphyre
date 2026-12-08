@@ -129,7 +129,7 @@ namespace Melaphyre {
 	}
 
 	EditorUI::EditorUI(EditorContext& editor, CommandRegistry& commands, EditorViewportService* viewports, IEditorUiHost& host, EditorFonts fonts, std::filesystem::path preferencesFile)
-		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile))
+		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile)), m_ComponentMenuPresence(CreateScope<ComponentPresenceCache>())
 	{
 		ConfigureImGui(ImGui::GetIO());
 		m_Preferences = EditorPreferences::Load(m_PreferencesFile);
@@ -1458,7 +1458,7 @@ namespace Melaphyre {
 				}
 			}
 			const bool hasEntities = !targets.empty();
-			m_ComponentMenuPresence.Begin({ InspectorModel::GetTargetKey(selection.Entities), m_Editor.GetStateVersion(), m_Editor.GetUndo().GetVersion() }, m_Time);
+			m_ComponentMenuPresence->Begin({ InspectorModel::GetTargetKey(selection.Entities), m_Editor.GetStateVersion(), m_Editor.GetUndo().GetVersion() }, m_Time);
 			if (ImGui::MenuItem("Add...", label("Component/Add").c_str(), false, hasEntities))
 				m_Shortcuts.Find("Component/Add")->Invoke();
 			ImGui::Separator();
@@ -1479,9 +1479,10 @@ namespace Melaphyre {
 				if (!open)
 					continue;
 				// A component every selected entity has is shown added (checked, disabled, the tooltip says why);
-				// otherwise it is added to the entities without one. A click never silently does nothing. Every
-				// frame asks only whether all have it (that stops at the first without it); the hovered item counts.
-				const bool everywhere = m_ComponentMenuPresence.HasEverywhere(*info, targets);
+				// otherwise it is added to the entities without one. A click never silently does nothing. Whether all
+				// have it comes from the cache (refreshed by the targets, the scene, undo, or after half a second);
+				// only the hovered item counts them.
+				const bool everywhere = m_ComponentMenuPresence->HasEverywhere(*info, targets);
 				const std::string& text = info->DisplayName.empty() ? info->Name : info->DisplayName;
 				const bool chosen = ImGui::MenuItem(text.c_str(), nullptr, everywhere, !everywhere);
 				std::string tooltip;
@@ -1496,7 +1497,15 @@ namespace Melaphyre {
 				// command of the same flush, or one run while the game is stopped in the Lua debugger), so the others
 				// still get theirs.
 				if (chosen && !everywhere)
-					Enqueue("component.add", Json{ { "entities", IdArray(InspectorModel::GetEntitiesWithout(*info, targets)) }, { "component", info->Name }, { "ifMissing", true } });
+				{
+					// The cached answer may be older than the scene (a script added it): then there is nothing to add,
+					// and the menu shows the component added from the next frame on.
+					const std::vector<UUID> missing = InspectorModel::GetEntitiesWithout(*info, targets);
+					if (missing.empty())
+						m_ComponentMenuPresence->Invalidate();
+					else
+						Enqueue("component.add", Json{ { "entities", IdArray(missing) }, { "component", info->Name }, { "ifMissing", true } });
+				}
 			}
 			if (open)
 				ImGui::EndMenu();

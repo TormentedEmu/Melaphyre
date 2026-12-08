@@ -85,6 +85,8 @@ namespace Melaphyre {
 
 		// Once per frame, before HasEverywhere: forgets what it found when `key` changed or the time is up.
 		void Begin(const Key& key, double now);
+		// Forgets what it found at the next Begin (a click found the answer out of date).
+		void Invalidate() { m_Started = false; }
 		// InspectorModel::HasEverywhere, remembered until the next refresh.
 		bool HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities);
 	private:
@@ -147,8 +149,9 @@ namespace Melaphyre {
 		static std::vector<const ComponentInfo*> GetComponentsToAdd();
 		// A component's category as the menus show it: "General" for none.
 		static std::string_view GetCategoryLabel(const ComponentInfo& info);
-		// Whether there are valid entities and every one has the component. Stops at the first without it, so
-		// a menu asks this of every component every frame (the full count is for the hovered item's tooltip).
+		// Whether there are valid entities and every one has the component. Stops at the first without it; the
+		// menus ask it through ComponentPresenceCache and count (GetComponentPresence) only for the hovered
+		// item's tooltip.
 		static bool HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities);
 		// How many of `entities` have the component (entities that are not valid count as neither).
 		static ComponentPresence GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities);

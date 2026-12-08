@@ -154,9 +154,9 @@ namespace Melaphyre {
 
 	std::optional<std::string> AnimatorInspector::GetShownCreateTooltip() const
 	{
-		if (m_CreateTooltip.Frame != ImGui::GetFrameCount())
+		if (m_ShownTooltipFrame != ImGui::GetFrameCount())
 			return std::nullopt;
-		return m_CreateTooltip.Text;
+		return m_ShownTooltip;
 	}
 
 	void AnimatorInspector::EndFrame()
@@ -217,7 +217,7 @@ namespace Melaphyre {
 		{
 			if (playing)
 			{
-				ImGui::SetTooltip("Stop play mode to create a controller.");
+				m_ShownTooltip = "Stop play mode to create a controller.";
 			}
 			else
 			{
@@ -231,7 +231,8 @@ namespace Melaphyre {
 				const int frame = ImGui::GetFrameCount();
 				const bool sameHover = m_CreateTooltip.Target == entity.GetUUID() && frame - m_CreateTooltip.Frame <= 1 && m_UI.GetTime() - m_CreateTooltip.ComputedTime < RefreshSeconds;
 				const bool sameState = m_CreateTooltip.StateVersion == editor.GetStateVersion() && m_CreateTooltip.UndoVersion == editor.GetUndo().GetVersion() && m_CreateTooltip.AssetGeneration == assets;
-				if (!sameHover || !sameState || m_CreateTooltip.Folder != m_UI.GetState().BrowserFolder)
+				const std::string folder = m_UI.GetAssetCreateFolder();
+				if (!sameHover || !sameState || m_CreateTooltip.Folder != folder)
 				{
 					m_CreateTooltip.ComputedTime = m_UI.GetTime();
 					m_CreateTooltip.Text = DescribeCreateController(entity);
@@ -239,11 +240,13 @@ namespace Melaphyre {
 					m_CreateTooltip.StateVersion = editor.GetStateVersion();
 					m_CreateTooltip.UndoVersion = editor.GetUndo().GetVersion();
 					m_CreateTooltip.AssetGeneration = assets;
-					m_CreateTooltip.Folder = m_UI.GetState().BrowserFolder;
+					m_CreateTooltip.Folder = folder;
 				}
 				m_CreateTooltip.Frame = frame;
-				ImGui::SetTooltip("%s", m_CreateTooltip.Text.c_str());
+				m_ShownTooltip = m_CreateTooltip.Text;
 			}
+			m_ShownTooltipFrame = ImGui::GetFrameCount();
+			ImGui::SetTooltip("%s", m_ShownTooltip.c_str());
 		}
 		if (create && !playing)
 			CreateController(entity);
@@ -252,15 +255,20 @@ namespace Melaphyre {
 
 	std::string AnimatorInspector::DescribeCreateController(const Entity& entity) const
 	{
-		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(AssetManager::GetActive(), m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetState().BrowserFolder);
+		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(AssetManager::GetActive(), m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetAssetCreateFolder());
 		return AnimatorModel::DescribeTarget(target);
 	}
 
 	void AnimatorInspector::CreateController(const Entity& entity)
 	{
-		AssetManagerBase& assets = AssetManager::GetActive();
-		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(assets, m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetState().BrowserFolder);
-		const Json created = Json{ { "path", target.Path }, { "values", AnimatorModel::MakeControllerValues(assets, target.Model) } };
+		// Without a model: next to the Create menus' new assets (the Project browser's folder, Assets while it
+		// searches).
+		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(AssetManager::GetActive(), m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetAssetCreateFolder());
+		// The states come from the command (fromModel), which loads the model between frames and fails, naming
+		// it, when its clips cannot be loaded: the batch then rolls back and the failure is notified.
+		Json created = Json{ { "path", target.Path } };
+		if (static_cast<uint64_t>(target.Model) != 0)
+			created["fromModel"] = HandleText(target.Model);
 		const Json assigned = Json{ { "entities", Json::array({ EntityId(entity) }) }, { "component", "Animator" }, { "values", Json{ { "Controller", target.Path } } } };
 		// One atomic batch: one undo entry, and no controller left behind when the assignment fails. Names come
 		// from files and entities, so the batch must not read "${" in them as references.

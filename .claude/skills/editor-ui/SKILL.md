@@ -88,8 +88,10 @@ not run while a modal popup is open or a chord is being captured.
 
 A menu item must never silently do nothing. An item whose action is already done (a component every
 selected entity has) is shown checked and disabled with a tooltip that says why
-(`InspectorModel::GetComponentPresence`/`GetPresenceTooltip`, used by the Component menu and Add
-Component); commands get only the targets they change (no `ifMissing` from the UI). Every Create menu lists
+(`InspectorModel::HasEverywhere` every frame, which stops at the first target without it; the counts of
+`GetComponentPresence`/`GetPresenceTooltip` only for the hovered item); commands get the targets they change,
+with `ifMissing` so one that changed before the queue ran does not fail the rest. Work that loads assets
+(a model's clips) belongs in the command, which runs between frames, never in a panel's draw. Every Create menu lists
 `ProjectBrowserModel::GetCreateKinds()`: a new kind of asset goes there (and into `asset.create`), never
 into one menu only. One user action that needs several commands is one undo entry: an atomic
 `editor.batch` (pass names from files or entities through `JsonUtils::EscapeBatchReferences`, or a `${` in

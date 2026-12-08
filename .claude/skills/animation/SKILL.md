@@ -39,13 +39,15 @@ complete example: `Projects/AnimationDemo` (third-person character, controllers,
    settings: `ImportSkins`, `ImportAnimations`, `RootMotionNode` (default: the top-most joint of the
    first animated skin). Morph targets are not imported (an info note says so).
 2. `animation.createController` with its sections (`Docs/EditorCommands.md` has an example), or step by
-   step with `addParameter`, `addState`, `addTransition`. Results show what `Normalize` would repair as
+   step with `addParameter`, `addState`, `addTransition`; `"fromModel": "Assets/Models/Hero.glb"` starts it
+   with a state per clip of the model (Idle, or the first, as the default; `ImportFailed` when the model's
+   clips cannot be loaded). Results show what `Normalize` would repair as
    `InvalidValue` errors instead of silently dropping parts.
 3. `prefab.instantiate` the model (the root already has an `Animator`: never `component.add` it again);
    `component.set` the root's `Animator` (`Controller`, `RootMotion`, `Speed`); add a
    `CharacterController` to the root for physics. In the windowed editor the Animator card's **Create
-   Controller** does steps 2 and 3 at once (`AnimatorModel`: `<model>.controller` next to the model, a state
-   per clip, `Idle` or the first clip as the default; one atomic `editor.batch`, one undo entry); every
+   Controller** does steps 2 and 3 at once (`AnimatorModel` finds the model and the place; one atomic
+   `editor.batch` of `animation.createController` with `fromModel` and `component.set`, one undo entry); every
    Create menu has Animator Controller (`asset.create {"type": "AnimatorController"}`, which runs
    `animation.createController`).
 4. Look without playing: `animation.preview {"entity": "Hero", "state": "Walk", "time": 0.5}`, then

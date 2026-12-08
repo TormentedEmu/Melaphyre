@@ -821,7 +821,7 @@ namespace Melaphyre {
 						case AssetType::AudioClip:
 							if (std::optional<UUID> target = entityUnderCursor())
 							{
-								// An entity with an Audio Source plays the clip with it (adding one would be skipped).
+								// An entity with an Audio Source (or one this drop gives it) plays the clip with it.
 								const Entity entity = GetUI().GetEditor().GetActiveScene().GetEntityByUUID(*target);
 								const bool hasSource = withAudioSource.contains(*target) || (entity && entity.HasComponent<AudioSourceComponent>());
 								const Json entities = Json::array({ IdText(*target) });
@@ -832,7 +832,9 @@ namespace Melaphyre {
 								withAudioSource.insert(*target);
 							}
 							else
+							{
 								enqueue("entity.create", Json{ { "preset", "AudioSource" }, { "position", Vector(point) }, { "components", Json{ { "AudioSource", Json{ { "Clip", reference } } } } }, { "select", true } });
+							}
 							break;
 						case AssetType::EnvironmentMap:
 							// The scene's Sky Light gets the environment (hdri.apply creates one when missing).

@@ -49,7 +49,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | `animation.addParameter` | Adds a Float, Int, Bool or Trigger parameter that transitions test and scripts set. | undoable, requiresProject | editOnly |
 | `animation.addState` | Adds a state that plays a clip. | undoable, requiresProject | editOnly |
 | `animation.addTransition` | Adds a transition from a state (or any state) to another, with conditions, exit time and crossfade duration. | undoable, requiresProject | editOnly |
-| `animation.createController` | Creates a .controller file (states, parameters and transitions of Animators), optionally with contents. | undoable, requiresProject | editOnly |
+| `animation.createController` | Creates a .controller file (states, parameters and transitions of Animators), optionally with contents or with a state per clip of a model. | undoable, requiresProject | editOnly |
 | `animation.getController` | Returns a controller's parameters, states, default state and transitions. | readOnly, idempotent, requiresProject | any |
 | `animation.getState` | Returns a playing Animator's current and next state, normalized time and parameter values. | readOnly | playOnly |
 | `animation.play` | Switches a playing Animator to a state, at once or with a crossfade. |  | playOnly |
@@ -182,11 +182,12 @@ Example — Jump from anywhere:
 
 ### animation.createController
 
-**Create an animator controller.** Creates a .controller file (states, parameters and transitions of Animators), optionally with contents.
+**Create an animator controller.** Creates a .controller file (states, parameters and transitions of Animators), optionally with contents or with a state per clip of a model.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
+| `fromModel` | AssetRef |  |  | A model (.glb, .gltf, .fbx): one state per animation clip, in the model's order, and Idle (any case), else a clip with "idle" as a word of its name, else the first as the default state. Sections in `values` replace these. A model whose clips cannot be loaded fails (ImportFailed) instead of making an empty controller. |
 | `values` | object |  |  | Controller sections (each optional, replaced whole): Parameters [{Name, Type: Float\|Int\|Bool\|Trigger, Default}], States [{Name, Clip: AssetRef, Speed, Loop, SpeedParameter}], DefaultState, Transitions [{From \| AnyState: true, To, Duration, HasExitTime, ExitTime, Offset, Conditions [{Parameter, Mode: If\|IfNot\|Greater\|Less\|Equals\|NotEqual, Threshold}]}]. |
 | `overwrite` | boolean |  | `false` |  |
 
@@ -212,6 +213,12 @@ Result:
 ```
 
 Errors: `AlreadyExists`, `InvalidValue`, `AssetNotFound`, `TypeMismatch`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+Example — A state per clip of a model:
+
+```json
+{"path":"Assets/Models/Hero.controller","fromModel":"Assets/Models/Hero.glb"}
+```
 
 Example — Idle and walk:
 
@@ -671,7 +678,7 @@ Errors: `Unsupported`, `IoError` (and `InvalidParams`).
 
 **Create an asset.** Creates a folder, scene, material, Lua script, surface shader, prefab or animator controller, optionally with contents.
 
-Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .hlsl, .prefab, .controller). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab. AnimatorController: `values` as animation.createController (Parameters, States, DefaultState, Transitions); default: an empty controller.
+Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .hlsl, .prefab, .controller). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab. AnimatorController: `values` as animation.createController (Parameters, States, DefaultState, Transitions) and `fromModel` (a state per clip of a model); default: an empty controller.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -680,6 +687,7 @@ Paths are project-relative inside Assets; the extension is added when missing (.
 | `template` | "Basic" \| "Empty" \| "Behaviour" \| "Surface" |  |  |  |
 | `content` | string [..8388608] |  |  |  |
 | `values` | object |  |  | Material properties, or an animator controller's sections. |
+| `fromModel` | AssetRef |  |  | AnimatorController: a model whose animation clips become the states (animation.createController's fromModel). |
 | `overwrite` | boolean |  | `false` |  |
 
 Result:

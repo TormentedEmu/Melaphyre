@@ -639,13 +639,14 @@ namespace Melaphyre::BuiltinCommands {
 				"Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. "
 				"SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. "
 				"Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab. "
-				"AnimatorController: `values` as animation.createController (Parameters, States, DefaultState, Transitions); default: an empty controller.")
+				"AnimatorController: `values` as animation.createController (Parameters, States, DefaultState, Transitions) and `fromModel` (a state per clip of a model); default: an empty controller.")
 			.Params(Schema::Object()
 					.Required("type", Schema::Enum({ "Folder", "Scene", "Material", "LuaScript", "SurfaceShader", "Prefab", "AnimatorController" }))
 					.Required("path", Schema::Ref("ProjectPath"))
 					.Property("template", Schema::Enum({ "Basic", "Empty", "Behaviour", "Surface" }))
 					.Property("content", Schema::String().MaxLength(8 * 1024 * 1024))
 					.Property("values", Schema::Object().AnyProperties().Description("Material properties, or an animator controller's sections."))
+					.Property("fromModel", Schema::Ref("AssetRef").Description("AnimatorController: a model whose animation clips become the states (animation.createController's fromModel)."))
 					.Property("overwrite", Schema::Boolean().Default(false)))
 			.Result(AssetInfoWith({ { "shader", Schema::Object().AnyProperties().Nullable() } }))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
@@ -677,8 +678,11 @@ namespace Melaphyre::BuiltinCommands {
 				// Controllers have one implementation (checking the sections, writing, importing): the
 				// animation command's. Run inside this command, it is part of this command's undo entry.
 				Json arguments = Json{ { "path", WithExtension(path, ".controller") }, { "overwrite", context.GetBool("overwrite") } };
-				if (params.contains("values"))
-					arguments["values"] = params["values"];
+				for (const char* key : { "values", "fromModel" })
+				{
+					if (params.contains(key))
+						arguments[key] = params[key];
+				}
 				CommandResult created = context.GetRegistry().Execute("animation.createController", arguments, context.GetOptions());
 				if (!created.IsOk())
 					return created.GetError();

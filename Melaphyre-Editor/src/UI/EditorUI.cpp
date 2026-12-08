@@ -313,6 +313,11 @@ namespace Melaphyre {
 		return it->second;
 	}
 
+	std::string EditorUI::GetAssetCreateFolder() const
+	{
+		return m_Browser ? m_Browser->GetTargetFolder() : m_State.BrowserFolder;
+	}
+
 	std::optional<EditorUI::MenuItemRecord> EditorUI::GetMenuItem(std::string_view path) const
 	{
 		const auto it = m_MenuItems.find(path);
@@ -1473,17 +1478,23 @@ namespace Melaphyre {
 				if (!open)
 					continue;
 				// A component every selected entity has is shown added (checked, disabled, the tooltip says why);
-				// otherwise it is added to the entities without one. A click never silently does nothing.
-				const ComponentPresence presence = InspectorModel::GetComponentPresence(*info, targets);
-				const bool everywhere = presence.IsEverywhere();
+				// otherwise it is added to the entities without one. A click never silently does nothing. Every
+				// frame asks only whether all have it (that stops at the first without it); the hovered item counts.
+				const bool everywhere = InspectorModel::HasEverywhere(*info, targets);
 				const std::string& text = info->DisplayName.empty() ? info->Name : info->DisplayName;
 				const bool chosen = ImGui::MenuItem(text.c_str(), nullptr, everywhere, !everywhere);
-				std::string tooltip = InspectorModel::GetPresenceTooltip(presence);
-				if (!tooltip.empty())
-					ImGui::SetItemTooltip("%s", tooltip.c_str());
+				std::string tooltip;
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+				{
+					tooltip = InspectorModel::GetPresenceTooltip(InspectorModel::GetComponentPresence(*info, targets), "selected");
+					if (!tooltip.empty())
+						ImGui::SetTooltip("%s", tooltip.c_str());
+				}
 				RecordMenuItem(fmt::format("Component/{}/{}", *category, text), !everywhere, everywhere, std::move(tooltip));
+				// The entities without it now; ifMissing skips one that gets it before the queue runs (a remote
+				// command), so the others still get theirs.
 				if (chosen && !everywhere)
-					Enqueue("component.add", Json{ { "entities", IdArray(InspectorModel::GetEntitiesWithout(*info, targets)) }, { "component", info->Name } });
+					Enqueue("component.add", Json{ { "entities", IdArray(InspectorModel::GetEntitiesWithout(*info, targets)) }, { "component", info->Name }, { "ifMissing", true } });
 			}
 			if (open)
 				ImGui::EndMenu();

@@ -3,9 +3,12 @@
 #include "Asset/AssetTestUtils.h"
 #include "Editor/EditorTestUtils.h"
 #include "Editor/EditorUiHarness.h"
+#include "Editor/NotificationCenter.h"
 
+#include "Commands/ControllerFromModel.h"
 #include "Panels/InspectorPanel.h"
 #include "Panels/Models/AnimatorModel.h"
+#include "Panels/ProjectBrowserPanel.h"
 #include "UI/EditorUI.h"
 
 #include "Melaphyre/Asset/AnimatorController.h"
@@ -18,7 +21,10 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
+#include <deque>
 #include <filesystem>
+#include <optional>
+#include <system_error>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -62,6 +68,27 @@ namespace {
 		for (const Json& state : values["States"])
 			names.push_back(state["Name"].get<std::string>());
 		return names;
+	}
+
+	std::vector<std::string> StateNames(const AnimatorControllerData& data)
+	{
+		std::vector<std::string> names;
+		for (const AnimatorState& state : data.States)
+			names.push_back(state.Name);
+		return names;
+	}
+
+	// A model with clips whose file is gone: registered (its clips listed), never loaded, and now unloadable.
+	void AddUnloadableModel(Tests::EditorFixture& fixture, std::string_view path)
+	{
+		const Result<std::string> text = FileSystem::ReadText(Tests::GetSyntheticGltf("skinned.gltf"));
+		REQUIRE(text.IsOk());
+		fixture.WriteAsset(path, *text);
+		const AssetRecord* record = AssetManager::GetActive().GetRegistry().FindByExactPath(path);
+		REQUIRE(record);
+		REQUIRE(ControllerFromModel::GetClipCount(AssetManager::GetActive(), record->Handle) == 3);
+		std::error_code error;
+		REQUIRE(std::filesystem::remove(fixture.GetProjectDirectory() / path, error));
 	}
 
 	// The handles of a model file's clips, sorted.
@@ -275,10 +302,10 @@ TEST_SUITE("Editor")
 	TEST_CASE("Editor: the Animator model finds where an instance came from and starts its controller in Idle")
 	{
 		// The default state: a clip named Idle in any case, else one whose name holds it, else the first.
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{}).empty());
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Run" }) == "Walk");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Idle_Long", "IDLE" }) == "IDLE");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Sword_Idle", "Run" }) == "Sword_Idle");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{}).empty());
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Run" }) == "Walk");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Idle_Long", "IDLE" }) == "IDLE");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Sword_Idle", "Run" }) == "Sword_Idle");
 
 		Tests::EditorFixture fixture;
 		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
@@ -298,13 +325,14 @@ TEST_SUITE("Editor")
 		fixture.Call("component.add", Json{ { "entities", Json::array({ robot }) }, { "component", "MeshRenderer" }, { "values", Json{ { "Mesh", "Assets/Models/skinned.gltf#Mesh:Bar" } } } });
 		CHECK(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(robot)) == model);
 
-		// The controller's values: a state per clip, in the model's order.
-		const Json values = AnimatorModel::MakeControllerValues(AssetManager::GetActive(), model);
-		CHECK(StateNames(values) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
-		CHECK(values["DefaultState"] == "Bend");
-		CHECK(AnimatorModel::GetClipCount(AssetManager::GetActive(), model) == 3);
-		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), AssetHandle(0)).empty());
-		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), BuiltinAssets::Cube).empty());
+		// The controller's states: one per clip, in the model's order.
+		const Result<AnimatorControllerData> made = ControllerFromModel::Make(AssetManager::GetActive(), model);
+		REQUIRE(made.IsOk());
+		CHECK(StateNames(*made) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
+		CHECK(made->DefaultState == "Bend");
+		CHECK(ControllerFromModel::GetClipCount(AssetManager::GetActive(), model) == 3);
+		CHECK(ControllerFromModel::Make(AssetManager::GetActive(), AssetHandle(0)).IsError());
+		CHECK(ControllerFromModel::Make(AssetManager::GetActive(), BuiltinAssets::Cube).IsError());
 		// Another kind of asset, or a sub-asset, is not a model: another kind used to be loaded as one, which
 		// logged an error.
 		fixture.Call("animation.createController", Json{ { "path", "Assets/Other.controller" } });
@@ -314,8 +342,8 @@ TEST_SUITE("Editor")
 		REQUIRE(bar);
 		{
 			Tests::LogCapture log;
-			CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), other->Handle).empty());
-			CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), bar->Handle).empty());
+			CHECK(ControllerFromModel::Make(AssetManager::GetActive(), other->Handle).IsError());
+			CHECK(ControllerFromModel::Make(AssetManager::GetActive(), bar->Handle).IsError());
 			INFO(log.Describe(LogLevel::Error));
 			CHECK(log.Count(LogLevel::Error) == 0);
 		}
@@ -338,9 +366,10 @@ TEST_SUITE("Editor")
 		fixture.WriteAsset("Assets/Models/Dancer.gltf", JsonUtils::Dump(gltf));
 		const AssetRecord* dancer = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Models/Dancer.gltf");
 		REQUIRE(dancer);
-		const Json dances = AnimatorModel::MakeControllerValues(AssetManager::GetActive(), dancer->Handle);
-		CHECK(StateNames(dances) == expected);
-		CHECK(dances["DefaultState"] == "Idle");
+		const Result<AnimatorControllerData> dances = ControllerFromModel::Make(AssetManager::GetActive(), dancer->Handle);
+		REQUIRE(dances.IsOk());
+		CHECK(StateNames(*dances) == expected);
+		CHECK(dances->DefaultState == "Idle");
 
 		// Where the controller goes: next to the model; without one, in the fallback folder when it exists
 		// under Assets, else in Assets. A static model's mesh names the model, which has no clips.
@@ -359,21 +388,31 @@ TEST_SUITE("Editor")
 		const AnimatorControllerTarget prop = target(plain, "Assets/Animation");
 		CHECK(prop.Path == "Assets/Props/hierarchy.controller");
 		CHECK(prop.ClipCount == 0);
-		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), prop.Model).empty());
+		const Result<AnimatorControllerData> none = ControllerFromModel::Make(AssetManager::GetActive(), prop.Model);
+		REQUIRE(none.IsOk());
+		CHECK(none->States.empty());
+
+		// A model with clips that cannot be loaded is an error, never an empty controller.
+		AddUnloadableModel(fixture, "Assets/Gone/Walker.gltf");
+		const AssetRecord* gone = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Gone/Walker.gltf");
+		REQUIRE(gone);
+		const Result<AnimatorControllerData> unloadable = ControllerFromModel::Make(AssetManager::GetActive(), gone->Handle);
+		REQUIRE(unloadable.IsError());
+		CHECK(unloadable.GetError().find("has 3 animation clips but could not be loaded") != std::string::npos);
 	}
 
 	TEST_CASE("Editor: the Animator model prefers the skinned model to a nearer prop, takes idle only as a word and describes the controller it makes")
 	{
 		// "idle" inside another word is not an idle clip.
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Sidle_Left", "Bridle", "Idler" }) == "Walk");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "SwordIdle" }) == "SwordIdle");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IDLE_02" }) == "IDLE_02");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IdleLong" }) == "IdleLong");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "NPCIdle" }) == "NPCIdle");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "FPSIdle" }) == "FPSIdle");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IDLEWalk" }) == "IDLEWalk");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "walk_idle" }) == "walk_idle");
-		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "SIDLE", "IDLES", "Idler" }) == "Run");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Sidle_Left", "Bridle", "Idler" }) == "Walk");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "SwordIdle" }) == "SwordIdle");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IDLE_02" }) == "IDLE_02");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IdleLong" }) == "IdleLong");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Run", "NPCIdle" }) == "NPCIdle");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Run", "FPSIdle" }) == "FPSIdle");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IDLEWalk" }) == "IDLEWalk");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Run", "walk_idle" }) == "walk_idle");
+		CHECK(ControllerFromModel::ChooseDefaultState(std::vector<std::string>{ "Run", "SIDLE", "IDLES", "Idler" }) == "Run");
 
 		// Robot (Animator) > Hat (a static model's mesh) and Robot > Body > the skinned model (no Animator of its
 		// own): the skinned model is the source, though the hat is nearer.
@@ -456,6 +495,95 @@ TEST_SUITE("Editor")
 		fixture.Call("asset.import", Json{ { "source", elsewhere.generic_string() }, { "folder", "Assets/Models" } });
 		harness.Frame(31); // nothing reports a new file: the text is worked out again every half second
 		CHECK(shown() == "Creates Assets/Models/skinned 1.controller with a state for each of the 3 clips of skinned.gltf, and assigns it.");
+	}
+
+	TEST_CASE("Editor UI harness: Create Controller for a model whose clips cannot be loaded makes nothing and says why")
+	{
+		Tests::EditorFixture fixture;
+		AddUnloadableModel(fixture, "Assets/Gone/Walker.gltf");
+		const std::string ghost = fixture.CreateEntity(Json{ { "name", "Ghost" }, { "components", Json{ { "Animator", Json::object() } } } });
+		fixture.CreateEntity(Json{ { "name", "Body" }, { "parent", ghost }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", "Assets/Gone/Walker.gltf#Mesh:Bar" } } } } } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		const size_t notices = fixture.GetEditor().GetNotifications().GetActive().size();
+		// It used to create and assign an empty controller, with only a load error in the log.
+		CHECK(CreateControllerFromInspector(fixture, harness, ghost).empty());
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Gone" / "Walker.controller"));
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries);
+		const std::deque<Notification>& active = fixture.GetEditor().GetNotifications().GetActive();
+		REQUIRE(active.size() == notices + 1);
+		CHECK(active.back().Specification.Message.find("could not be loaded") != std::string::npos);
+		Row(harness, "Animator/CreateController");
+	}
+
+	TEST_CASE("Editor UI harness: Create Controller leaves no file when the assignment fails")
+	{
+		// The Animator goes away between the click and the queued batch (a remote command): the batch rolls
+		// the new controller back, and the only undo entry is the removal.
+		Tests::EditorFixture fixture;
+		const std::string robot = fixture.CreateEntity(Json{ { "name", "Robot" }, { "components", Json{ { "Animator", Json::object() } } } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		bool removed = false;
+		harness.SetExtraDraw([&]() {
+			if (!removed && harness.GetUI().GetQueue().GetPendingCount() > 0)
+			{
+				removed = true;
+				fixture.Call("component.remove", Json{ { "entities", Json::array({ robot }) }, { "component", "Animator" } });
+			}
+		});
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ robot }) } });
+		harness.Frame(30);
+		harness.Click(Center(Row(harness, "Animator/CreateController")));
+		harness.Frame(2);
+		harness.SetExtraDraw({});
+		CHECK(removed);
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Robot.controller"));
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		CHECK(fixture.GetEditor().GetUndo().GetHistory().back().Name != "Create Animator Controller");
+		CHECK_FALSE(fixture.Call("entity.get", Json{ { "entity", robot } })["components"].contains("Animator"));
+	}
+
+	TEST_CASE("Editor UI harness: Create Controller is disabled in play mode and says why")
+	{
+		Tests::EditorFixture fixture;
+		const std::string robot = fixture.CreateEntity(Json{ { "name", "Robot" }, { "components", Json{ { "Animator", Json::object() } } } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		fixture.Call("play.start", Json{ { "paused", true } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ robot }) } });
+		harness.Frame(3);
+		harness.MoveMouse(Center(Row(harness, "Animator/CreateController")));
+		harness.Frame(30);
+		CHECK(PanelOf(harness).GetShownCreateControllerTooltip().value_or(std::string("(none)")) == "Stop play mode to create a controller.");
+		harness.Click(Center(Row(harness, "Animator/CreateController")));
+		harness.Frame(2);
+		CHECK(ControllerOf(fixture, robot).empty());
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Robot.controller"));
+		fixture.Call("play.stop");
+	}
+
+	TEST_CASE("Editor UI harness: Create Controller without a model uses the Create menus' folder, Assets while the browser searches")
+	{
+		Tests::EditorFixture fixture;
+		fixture.Call("asset.create", Json{ { "type", "Folder" }, { "path", "Assets/Animation" } });
+		const std::string robot = fixture.CreateEntity(Json{ { "name", "Robot" }, { "components", Json{ { "Animator", Json::object() } } } });
+		EditorUiHarness harness(fixture);
+		ProjectBrowserPanel* browser = dynamic_cast<ProjectBrowserPanel*>(harness.GetUI().FindPanel("Project"));
+		REQUIRE(browser);
+		harness.Frame(3);
+		browser->Focus();
+		browser->SetFolder("Assets/Animation");
+		harness.Frame(3);
+		const std::optional<std::pair<ImVec2, ImVec2>> search = browser->GetItemRect("search");
+		REQUIRE(search);
+		harness.Click(Center(*search));
+		harness.TypeText("Robot");
+		harness.Frame(3);
+		// A new asset from a Create menu would go to Assets now; so does the controller.
+		CHECK(CreateControllerFromInspector(fixture, harness, robot) == "Assets/Robot.controller");
 	}
 
 	TEST_CASE("Editor UI harness: the Animator's Create Controller on an entity without a model makes an empty controller in the browser's folder")

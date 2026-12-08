@@ -271,6 +271,20 @@ namespace Melaphyre {
 		return info.Category.empty() ? std::string_view("General") : std::string_view(info.Category);
 	}
 
+	bool InspectorModel::HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		bool any = false;
+		for (const Entity& entity : entities)
+		{
+			if (!entity)
+				continue;
+			if (!info.Has(entity.GetScene()->GetRegistry(), entity.GetHandle()))
+				return false;
+			any = true;
+		}
+		return any;
+	}
+
 	ComponentPresence InspectorModel::GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities)
 	{
 		ComponentPresence presence;
@@ -300,13 +314,13 @@ namespace Melaphyre {
 		return missing;
 	}
 
-	std::string InspectorModel::GetPresenceTooltip(const ComponentPresence& presence)
+	std::string InspectorModel::GetPresenceTooltip(const ComponentPresence& presence, std::string_view targets)
 	{
 		if (presence.Present == 0)
 			return {};
 		if (presence.IsEverywhere())
-			return presence.OnlyName.empty() ? std::string("Every selected entity already has this component.") : fmt::format("{} already has this component.", presence.OnlyName);
-		return fmt::format("{} of the {} selected entities already {} it; it is added to the others.", presence.Present, presence.Targets, presence.Present == 1 ? "has" : "have");
+			return presence.OnlyName.empty() ? fmt::format("Every {} entity already has this component.", targets) : fmt::format("{} already has this component.", presence.OnlyName);
+		return fmt::format("{} of the {} {} entities already {} it; it is added to the others.", presence.Present, presence.Targets, targets, presence.Present == 1 ? "has" : "have");
 	}
 
 }

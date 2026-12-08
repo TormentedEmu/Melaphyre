@@ -895,7 +895,7 @@ Root:
 | Edit | Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z), Undo History, Cut/Copy/Paste (Ctrl+X/C/V), Duplicate (Ctrl+D), Rename (F2), Delete (Delete), Select All (Ctrl+A), Deselect All (Ctrl+Shift+D), Find (Ctrl+F), Frame Selected (F), Lock View to Selected (Shift+F), Play (Ctrl+P), Pause (Ctrl+Shift+P), Step (Ctrl+Alt+P), Project Settings…, Preferences… (Ctrl+,) |
 | Assets | Create ▸ (the Project browser's Create items, §13.3: one list, `ProjectBrowserModel::GetCreateKinds`), Show in Explorer/Finder/File Manager, Open, Rename, Duplicate, Delete, Import New Asset…, Refresh (Ctrl+R), Reimport, Reimport All |
 | Entity | Create Empty (Ctrl+Shift+N), Create Empty Child (Alt+Shift+N), 3D Object ▸, Light ▸, Camera, Audio ▸, 2D Object ▸ Sprite, UI ▸ Canvas / Panel / Image / Text / Button / Toggle / Slider / Scroll View / Text (Screen, no canvas) / Text (World), Effects ▸ Post-processing, Move To View (Ctrl+Alt+F), Align With View (Ctrl+Shift+F), Align View to Selected, Toggle Active State (Alt+Shift+A), Create Prefab, Unpack Prefab |
-| Component | Add… (Ctrl+Shift+A), then one submenu per category from `ComponentInfo::Category`; a component every selected entity has is checked and disabled (its tooltip says so), one only some have is added to the others (`component.add` of the entities without it), so an item never silently does nothing |
+| Component | Add… (Ctrl+Shift+A), then one submenu per category from `ComponentInfo::Category`; a component every selected entity has is checked and disabled (its tooltip says so), one only some have is added to the others (`component.add` of the entities without it, with `ifMissing` so one that gets it before the queue runs does not stop the rest), so an item never silently does nothing |
 | Window | General ▸ Scene (Ctrl+1), Game (Ctrl+2), Inspector (Ctrl+3), Hierarchy (Ctrl+4), Project (Ctrl+5), Console (Ctrl+Shift+C), Undo History; Rendering ▸ Lighting; Poly Haven HDRIs; Layouts ▸ presets, Save Layout…, Delete Layout ▸, Reset to Default |
 | Help | About Melaphyre, Keyboard Shortcuts, Scripting API (opens `Docs/ScriptingAPI.md`), Editor Commands (opens `Docs/EditorCommands.md`) |
 
@@ -1103,8 +1103,10 @@ editor; a missing script shows a warning box with the stored property values pre
   required or run-time only components, and no Script: scripts are assets, dropped on the Inspector or
   attached with `lua.attach`). A component every selected entity already has is listed as added
   (disabled, a check mark, the tooltip says so; the keyboard skips it), so searching for it finds it,
-  like the Component menu (`InspectorModel::GetComponentPresence`). With several entities selected it
-  adds to those lacking it (`component.add` of those entities).
+  like the Component menu (`InspectorModel::HasEverywhere`, which stops at the first entity without it;
+  the hovered row's tooltip counts them). With several entities selected it adds to those lacking it
+  (`component.add` of those entities, with `ifMissing`); the tooltips say "inspected" entities while
+  the Inspector is locked.
 
 #### 13.2.1 Euler hints
 

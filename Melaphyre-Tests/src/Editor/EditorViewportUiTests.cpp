@@ -945,9 +945,10 @@ TEST_SUITE("GPU")
 		const AssetHandle clip = clipRecord->Handle;
 		const std::string speaker = fixture.CreateEntity(Json{ { "name", "Speaker" }, { "preset", "Cube" }, { "components", Json{ { "AudioSource", Json::object() } } } });
 		const std::string crate = fixture.CreateEntity(Json{ { "name", "Crate" }, { "preset", "Cube" }, { "position", Json::array({ 3, 0, 0 }) } });
+		const std::string drum = fixture.CreateEntity(Json{ { "name", "Drum" }, { "preset", "Cube" }, { "position", Json::array({ -3, 0, 0 }) } });
 		ScopedViewport viewport(fixture);
 		EditorUiHarness harness(fixture, &viewport.Get());
-		const std::vector<uint8_t> payload = DragDropPayloads::EncodeAssets(std::vector<UUID>{ UUID(clip) });
+		std::vector<uint8_t> payload = DragDropPayloads::EncodeAssets(std::vector<UUID>{ UUID(clip) });
 		harness.SetExtraDraw([&payload]() {
 			ImGui::SetNextWindowPos(ImVec2(20.0f, 800.0f));
 			ImGui::SetNextWindowSize(ImVec2(160.0f, 60.0f));
@@ -963,7 +964,7 @@ TEST_SUITE("GPU")
 		harness.Frame(3);
 		SceneViewPanel& scene = PanelOf<SceneViewPanel>(harness, "Scene");
 		ShowPanel(harness, "Scene");
-		fixture.Call("view.frame", Json{ { "entities", Json::array({ speaker, crate }) } });
+		fixture.Call("view.frame", Json{ { "entities", Json::array({ speaker, crate, drum }) } });
 		harness.Frame(2);
 		ImGuiWindow* source = ImGui::FindWindowByName("DropSource");
 		REQUIRE(source != nullptr);
@@ -986,6 +987,19 @@ TEST_SUITE("GPU")
 		harness.Drag(button, ScreenPointOf(scene, camera, glm::vec3(3.0f, 0.0f, 0.0f)), 10);
 		harness.Frame(2);
 		CHECK(clipOf(crate) == "Assets/Audio/tone.ogg");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+
+		// Two clips at once on an entity without one: the first adds an Audio Source, the second becomes its
+		// clip; one undo entry for the drop.
+		fixture.Call("asset.duplicate", Json{ { "asset", "Assets/Audio/tone.ogg" } });
+		const AssetRecord* copyRecord = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Audio/tone 1.ogg");
+		REQUIRE(copyRecord);
+		payload = DragDropPayloads::EncodeAssets(std::vector<UUID>{ UUID(clip), UUID(copyRecord->Handle) });
+		harness.Frame(30);
+		entries = fixture.GetEditor().GetUndo().GetPosition();
+		harness.Drag(button, ScreenPointOf(scene, camera, glm::vec3(-3.0f, 0.0f, 0.0f)), 10);
+		harness.Frame(2);
+		CHECK(clipOf(drum) == "Assets/Audio/tone 1.ogg");
 		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
 		harness.SetExtraDraw({});
 	}

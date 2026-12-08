@@ -35,6 +35,8 @@ namespace Melaphyre {
 		void CreateAsset(std::string_view type);
 		// A Create menu item's text: the kind's icon and label (every Create menu shows the same items).
 		static std::string GetCreateItemLabel(const AssetCreateKind& kind);
+		// Where new assets and prefabs go: the shown folder, Assets while searching.
+		std::string GetTargetFolder() const;
 		// The screen rectangle of an entry (by path) or of the empty area below the entries, drawn in the
 		// last frame (tests); nullopt when not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetEntryRect(std::string_view path) const;
@@ -53,8 +55,6 @@ namespace Melaphyre {
 		// Shows `folder` (Assets when it is invalid or missing) and keeps the view state in step.
 		void ShowFolder(std::string folder);
 		void Refresh(bool force);
-		// Where new assets and prefabs go: the shown folder, Assets while searching.
-		std::string GetTargetFolder() const;
 		const std::vector<std::string>& GetSubfolders(const std::string& folder);
 		void DrawFolderTree(const std::string& folder, int depth);
 		// A folder chosen in the tree (a click or a right-click): shown from the next draw on, ending a search.

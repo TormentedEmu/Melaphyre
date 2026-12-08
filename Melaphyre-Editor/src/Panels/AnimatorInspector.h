@@ -36,7 +36,7 @@ namespace Melaphyre {
 		// After drawing (or when the Inspector is hidden): a drag whose widget was not drawn this frame
 		// ends its merge session.
 		void EndFrame();
-		// The tooltip of Create Controller shown in the last frame in edit mode (tests); nullopt when none was.
+		// The tooltip of Create Controller shown in the last frame (tests); nullopt when none was.
 		std::optional<std::string> GetShownCreateTooltip() const;
 	private:
 		// An Animator without a controller: a hint and Create Controller, which makes one for the entity
@@ -87,7 +87,9 @@ namespace Melaphyre {
 			std::string Folder; // the Project browser's folder it was worked out for
 			std::string Text;
 		};
-		CreateTooltip m_CreateTooltip;
+		CreateTooltip m_CreateTooltip; // edit mode's, cached
+		std::string m_ShownTooltip;   // what the button's tooltip showed in m_ShownTooltipFrame
+		int m_ShownTooltipFrame = -1;
 		std::string m_NewParameter;
 		int m_NewParameterType = 0;
 		std::string m_NewState;

@@ -1,5 +1,7 @@
 #include "Commands/Builtin/BuiltinCommands.h"
 
+#include "Commands/ControllerFromModel.h"
+
 #include "Melaphyre/Animation/AnimationPreview.h"
 #include "Melaphyre/Animation/AnimationSystem.h"
 #include "Melaphyre/Asset/AnimatorController.h"
@@ -342,6 +344,26 @@ namespace Melaphyre::BuiltinCommands {
 				"Transitions [{From | AnyState: true, To, Duration, HasExitTime, ExitTime, Offset, Conditions [{Parameter, Mode: If|IfNot|Greater|Less|Equals|NotEqual, Threshold}]}].");
 		}
 
+		Schema FromModelParam()
+		{
+			return Schema::Ref("AssetRef").Description("A model (.glb, .gltf, .fbx): one state per animation clip, in the model's order, and Idle (any case), else a clip "
+													   "with \"idle\" as a word of its name, else the first as the default state. Sections in `values` replace these. "
+													   "A model whose clips cannot be loaded fails (ImportFailed) instead of making an empty controller.");
+		}
+
+		// The states of a controller made from a model's clips (fromModel).
+		Expected<AnimatorControllerData> MakeFromModel(CommandContext& context, const Json& reference)
+		{
+			Expected<AssetHandle> model = context.ResolveAsset(reference, AssetType::Model);
+			if (!model)
+				return model.GetError();
+			Result<AnimatorControllerData> made = ControllerFromModel::Make(AssetManager::GetActive(), *model);
+			if (made.IsError())
+				return CommandError::Make(ErrorCode::ImportFailed, fmt::format("fromModel: {}", made.GetError()), "Reimport the model (asset.reimport) and read the log for why it fails to load.")
+					.WithData("model", context.AssetInfo(*model));
+			return std::move(*made);
+		}
+
 		// Edits a controller: loads it, lets `edit` change the data, validates and saves. Returns the new values.
 		template<typename Edit>
 		CommandResult EditController(CommandContext& context, const Json& reference, Edit&& edit)
@@ -395,15 +417,17 @@ namespace Melaphyre::BuiltinCommands {
 	void RegisterAnimationCommands(CommandRegistry& registry)
 	{
 		CommandBuilder(registry, "animation.createController", "Create an animator controller")
-			.Summary("Creates a .controller file (states, parameters and transitions of Animators), optionally with contents.")
+			.Summary("Creates a .controller file (states, parameters and transitions of Animators), optionally with contents or with a state per clip of a model.")
 			.Params(Schema::Object()
 					.Required("path", Schema::Ref("ProjectPath"))
+					.Property("fromModel", FromModelParam())
 					.Property("values", ControllerValuesParam())
 					.Property("overwrite", Schema::Boolean().Default(false)))
 			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
 			.Errors({ ErrorCode::AlreadyExists, ErrorCode::InvalidValue, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::ImportFailed })
+			.Example("A state per clip of a model", Json{ { "path", "Assets/Models/Hero.controller" }, { "fromModel", "Assets/Models/Hero.glb" } })
 			.Example("Idle and walk", Json::parse(R"({"path":"Assets/Animation/Hero.controller","values":{"Parameters":[{"Name":"Speed","Type":"Float"}],"States":[{"Name":"Idle","Clip":"Assets/Models/Hero.glb#Animation:Idle"},{"Name":"Walk","Clip":"Assets/Models/Hero.glb#Animation:Walk"}],"Transitions":[{"From":"Idle","To":"Walk","Duration":0.2,"Conditions":[{"Parameter":"Speed","Mode":"Greater","Threshold":0.1}]},{"From":"Walk","To":"Idle","Duration":0.2,"Conditions":[{"Parameter":"Speed","Mode":"Less","Threshold":0.1}]}]}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Expected<std::string> resolved = context.ResolveProjectPath(context.GetString("path"));
@@ -415,9 +439,20 @@ namespace Melaphyre::BuiltinCommands {
 			if (FileSystem::Exists(Absolute(context, path)) && !context.GetBool("overwrite"))
 				return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("'{}' already exists", path), "Pass \"overwrite\": true to replace it.").WithData("path", path);
 			AnimatorControllerData data;
+			if (params.contains("fromModel"))
+			{
+				Expected<AnimatorControllerData> made = MakeFromModel(context, params["fromModel"]);
+				if (!made)
+					return made.GetError();
+				data = std::move(*made);
+			}
 			if (params.contains("values"))
 			{
-				if (std::optional<CommandError> applied = ApplySections(context, data, params["values"]))
+				const Json& values = params["values"];
+				// The model's default state is one of its states: replaced states start at their first.
+				if (values.contains("States") && !values.contains("DefaultState"))
+					data.DefaultState.clear();
+				if (std::optional<CommandError> applied = ApplySections(context, data, values))
 					return *applied;
 			}
 			if (std::optional<CommandError> invalid = Validate(data))

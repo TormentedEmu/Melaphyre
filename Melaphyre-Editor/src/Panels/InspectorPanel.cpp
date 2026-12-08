@@ -887,7 +887,7 @@ namespace Melaphyre {
 		{
 			const ComponentInfo* Info;
 			int Score;
-			ComponentPresence Presence;
+			bool Added; // every inspected entity has it
 		};
 		// In the Component menu's order (one heading per category); a search ranks them, ties in that order.
 		std::vector<Candidate> candidates;
@@ -895,7 +895,7 @@ namespace Melaphyre {
 		{
 			const int score = InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, m_AddComponentSearch);
 			if (score >= 0)
-				candidates.push_back({ info, score, InspectorModel::GetComponentPresence(*info, entities) });
+				candidates.push_back({ info, score, InspectorModel::HasEverywhere(*info, entities) });
 		}
 		if (!m_AddComponentSearch.empty())
 			std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Score > b.Score; });
@@ -904,7 +904,7 @@ namespace Melaphyre {
 		std::vector<size_t> addable;
 		for (size_t i = 0; i < candidates.size(); i++)
 		{
-			if (!candidates[i].Presence.IsEverywhere())
+			if (!candidates[i].Added)
 				addable.push_back(i);
 		}
 		const int last = static_cast<int>(addable.size()) - 1;
@@ -921,7 +921,8 @@ namespace Melaphyre {
 			Json ids = Json::array();
 			for (UUID id : InspectorModel::GetEntitiesWithout(info, entities))
 				ids.push_back(std::to_string(static_cast<uint64_t>(id)));
-			GetUI().Enqueue("component.add", Json{ { "entities", std::move(ids) }, { "component", info.Name } });
+			// ifMissing: an entity that gets it before the queue runs (a remote command) must not stop the others.
+			GetUI().Enqueue("component.add", Json{ { "entities", std::move(ids) }, { "component", info.Name }, { "ifMissing", true } });
 			ImGui::CloseCurrentPopup();
 		};
 		ImGui::BeginChild("list", ImVec2(0.0f, 300.0f * ImGui::GetStyle().FontScaleDpi));
@@ -937,7 +938,7 @@ namespace Melaphyre {
 				ImGui::SeparatorText(std::string(*category).c_str());
 				RecordItemRect(PathKey({ "AddComponent", "Heading", *category }));
 			}
-			const bool added = candidate.Presence.IsEverywhere();
+			const bool added = candidate.Added;
 			const bool highlighted = i == highlightedIndex;
 			ImGui::BeginDisabled(added);
 			const bool chosen = ImGui::Selectable(fmt::format("{}  {}", ComponentIcon(info.Name), info.DisplayName.empty() ? info.Name : info.DisplayName).c_str(), highlighted);
@@ -961,7 +962,8 @@ namespace Melaphyre {
 			// Also while the search has the keyboard (its activation puts the navigation cursor there).
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_NoNavOverride))
 			{
-				const std::string presence = InspectorModel::GetPresenceTooltip(candidate.Presence);
+				// Counted only for the hovered row; "inspected" while the Inspector is locked to other entities.
+				const std::string presence = InspectorModel::GetPresenceTooltip(InspectorModel::GetComponentPresence(info, entities), m_Locked ? "inspected" : "selected");
 				if (!presence.empty() && !info.Description.empty())
 					ImGui::SetTooltip("%s\n%s", presence.c_str(), info.Description.c_str());
 				else if (!presence.empty() || !info.Description.empty())

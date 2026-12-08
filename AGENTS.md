@@ -854,8 +854,8 @@ changes.
 - **A UI action that skips its work looks broken**: Component ▸ Animation ▸ Animator "did nothing" on an
   instantiated model, because models with skins or clips already get an Animator and the menu sent
   `component.add` with `ifMissing`, which skipped it without a word. Show such an item checked and disabled
-  with a tooltip saying why (`InspectorModel::GetComponentPresence`), and send commands only for the targets
-  they change, so a failure is reported instead of skipped.
+  with a tooltip saying why (`InspectorModel::HasEverywhere`), and send commands for the targets they change
+  (with `ifMissing` only for what changes between the click and the queue's run).
 - **`editor.batch` reads `${` in every string parameter** as a reference to an earlier step (and `$${` as a
   literal `${`): a batch built from names in files or entities fails, or changes the names, when one holds
   them. Pass such parameters through `JsonUtils::EscapeBatchReferences`.

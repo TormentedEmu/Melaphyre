@@ -117,13 +117,18 @@ namespace Melaphyre {
 		static std::vector<const ComponentInfo*> GetComponentsToAdd();
 		// A component's category as the menus show it: "General" for none.
 		static std::string_view GetCategoryLabel(const ComponentInfo& info);
+		// Whether there are valid entities and every one has the component. Stops at the first without it, so
+		// a menu asks this of every component every frame (the full count is for the hovered item's tooltip).
+		static bool HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities);
 		// How many of `entities` have the component (entities that are not valid count as neither).
 		static ComponentPresence GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities);
 		// The ids of the valid entities without the component: the targets of a component.add for them.
 		static std::vector<UUID> GetEntitiesWithout(const ComponentInfo& info, std::span<const Entity> entities);
 		// What an item that adds the component says about the targets that have it: why it is disabled
 		// ("Hero already has this component"), or that only the others get it; "" when no target has it.
-		static std::string GetPresenceTooltip(const ComponentPresence& presence);
+		// `targets` says which entities they are: "selected" (the Component menu) or "inspected" (Add Component
+		// with the Inspector locked to other entities).
+		static std::string GetPresenceTooltip(const ComponentPresence& presence, std::string_view targets);
 	};
 
 }

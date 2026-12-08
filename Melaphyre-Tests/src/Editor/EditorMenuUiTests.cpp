@@ -81,6 +81,14 @@ namespace {
 		return ImGui::GetCurrentContext()->OpenPopupStack.Size;
 	}
 
+	// The tooltip of a main menu item once the mouse rests on it (worked out only for the hovered item).
+	std::string HoveredTooltip(EditorUiHarness& harness, std::string_view path)
+	{
+		harness.MoveMouse(MenuItemCentre(harness, path));
+		harness.Frame(30);
+		return MenuItem(harness, path).Tooltip;
+	}
+
 	// A click on the main menu bar's empty part, right of the menus, closes the open menus.
 	void CloseMenus(EditorUiHarness& harness)
 	{
@@ -211,7 +219,7 @@ TEST_SUITE("Editor")
 		EditorUI::MenuItemRecord animator = MenuItem(harness, "Component/Animation/Animator");
 		CHECK(animator.Checked);
 		CHECK_FALSE(animator.Enabled);
-		CHECK(animator.Tooltip.find("already") != std::string::npos);
+		CHECK(HoveredTooltip(harness, "Component/Animation/Animator") == "Character already has this component.");
 		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
 		harness.Frame(2);
 		CHECK(AppliedEntries(fixture) == entries);
@@ -232,7 +240,7 @@ TEST_SUITE("Editor")
 		animator = MenuItem(harness, "Component/Animation/Animator");
 		CHECK_FALSE(animator.Checked);
 		CHECK(animator.Enabled);
-		CHECK(animator.Tooltip.find("1 of the 2 selected entities already has it") != std::string::npos);
+		CHECK(HoveredTooltip(harness, "Component/Animation/Animator") == "1 of the 2 selected entities already has it; it is added to the others.");
 		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
 		harness.Frame(2);
 		CHECK(HasComponent(fixture, box, "Animator"));
@@ -258,7 +266,7 @@ TEST_SUITE("Editor")
 		const EditorUI::MenuItemRecord source = MenuItem(harness, "Component/Audio/Audio Source");
 		CHECK_FALSE(source.Checked);
 		CHECK(source.Enabled);
-		CHECK(source.Tooltip.empty());
+		CHECK(HoveredTooltip(harness, "Component/Audio/Audio Source").empty());
 		harness.SweepMouse();
 		CloseMenus(harness);
 
@@ -269,16 +277,58 @@ TEST_SUITE("Editor")
 		harness.Frame(30);
 		harness.Click(MenuItemCentre(harness, "Component"));
 		harness.Click(MenuItemCentre(harness, "Component/Animation"));
-		animator = MenuItem(harness, "Component/Animation/Animator");
-		CHECK_FALSE(animator.Enabled);
-		CHECK(animator.Tooltip == "Every selected entity already has this component.");
+		CHECK_FALSE(MenuItem(harness, "Component/Animation/Animator").Enabled);
+		CHECK(HoveredTooltip(harness, "Component/Animation/Animator") == "Every selected entity already has this component.");
 		CloseMenus(harness);
 		fixture.Call("editor.select", Json{ { "entities", Json::array({ character, twin, crate }) } });
 		harness.Frame(30);
 		harness.Click(MenuItemCentre(harness, "Component"));
 		harness.Click(MenuItemCentre(harness, "Component/Animation"));
-		CHECK(MenuItem(harness, "Component/Animation/Animator").Tooltip == "2 of the 3 selected entities already have it; it is added to the others.");
+		CHECK(HoveredTooltip(harness, "Component/Animation/Animator") == "2 of the 3 selected entities already have it; it is added to the others.");
 		CloseMenus(harness);
+	}
+
+	TEST_CASE("Editor UI harness: a component one target gets before the add menus' command runs does not stop the others getting it")
+	{
+		// The menus send the entities without the component at the click; a remote command can add it to one of
+		// them before the queue runs. component.add used to fail for all of them then (ComponentAlreadyPresent).
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string box = fixture.CreateEntity(Json{ { "name", "Box" } });
+		const std::string crate = fixture.CreateEntity(Json{ { "name", "Crate" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ box, crate }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		std::string raced;
+		harness.SetExtraDraw([&]() {
+			if (!raced.empty() && harness.GetUI().GetQueue().GetPendingCount() > 0)
+			{
+				fixture.Call("component.add", Json{ { "entities", Json::array({ box }) }, { "component", raced } });
+				raced.clear();
+			}
+		});
+
+		// The main menu's Component menu.
+		raced = "Animator";
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Animation"));
+		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
+		harness.Frame(2);
+		CHECK(raced.empty());
+		CHECK(HasComponent(fixture, box, "Animator"));
+		CHECK(HasComponent(fixture, crate, "Animator"));
+
+		// The Inspector's Add Component.
+		raced = "Rigidbody";
+		harness.Frame(30);
+		harness.Click(Center(InspectorRow(harness, "AddComponent")));
+		harness.Frame(2);
+		harness.TypeText("rigid");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(raced.empty());
+		CHECK(HasComponent(fixture, box, "Rigidbody"));
+		CHECK(HasComponent(fixture, crate, "Rigidbody"));
+		harness.SetExtraDraw({});
 	}
 
 	TEST_CASE("Editor UI harness: Add Component lists a component the entity has as added and does not add it again")

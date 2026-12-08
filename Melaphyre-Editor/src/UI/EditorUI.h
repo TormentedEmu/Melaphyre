@@ -159,6 +159,8 @@ namespace Melaphyre {
 		// it can hold UI.
 		Json MakeCreateUIParams(std::string_view kind, UUID parent) const;
 		void SelectAssets(const std::vector<UUID>& assets);
+		// Where the Create menus put new assets: the Project browser's folder, Assets while it searches.
+		std::string GetAssetCreateFolder() const;
 
 		// Changes when the active scene object changes (Play/Stop, scene open): drag payloads from another
 		// scene are refused.

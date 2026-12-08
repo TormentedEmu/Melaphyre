@@ -365,17 +365,21 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   slider; `animation.preview`), play mode the live state (with the crossfade's destination), the
   normalized time and the parameters, edited through `animation.setParameter` (a Trigger is a Set
   button). An Animator without a controller (every instantiated model with skins or clips gets one,
-  §4) shows **Create Controller** instead (for one entity, like the card's other sections; disabled in
+  §3) shows **Create Controller** instead (for one entity, like the card's other sections; disabled in
   play mode): it makes `<model>.controller` next to the model the entity was instantiated from
   (`AnimatorModel`: the model file of the nearest skinned renderer below the Animator, else of the
   nearest mesh renderer whose model has clips, else of the nearest mesh renderer, skipping other
-  Animators' subtrees) with one state per clip in the model's order and the default state `Idle` (any
+  Animators' subtrees) with one state per clip of the model; without a model, an empty
+  `<entity>.controller` where the Create menus put new assets (the Project browser's folder, Assets
+  while it searches). Names are free names (`Hero 1.controller`). The file is created and assigned by
+  one atomic `editor.batch` (`animation.createController` with `fromModel`, then `component.set`): one
+  undo entry ("Create Animator Controller"), and nothing is left when a step fails, which is notified;
+  the new file is pinged in the Project browser. `fromModel` (`ControllerFromModel`, also on
+  `asset.create`) makes one state per clip in the model's order and the default state `Idle` (any
   case), else a clip with "idle" as a word of its name (`Sword_Idle`, `NPCIdle`, not `Sidle`), else
-  the first; without a model, an empty `<entity>.controller` in the Project browser's folder (else
-  Assets). Names are free names (`Hero 1.controller`). The file is created and assigned by one atomic
-  `editor.batch` (`animation.createController`, then `component.set`): one undo entry ("Create
-  Animator Controller"), and nothing is left when the assignment fails; the new file is pinged in the
-  Project browser. Every Create menu (the Project browser's, the main menu's Assets ▸ Create) offers
+  the first. It runs with the commands, between frames, so loading the model never stalls a drawn
+  frame, and a model whose clips cannot be loaded is an `ImportFailed` error naming it, never an empty
+  controller. Every Create menu (the Project browser's, the main menu's Assets ▸ Create) offers
   Animator Controller: `asset.create { type: AnimatorController }`, which runs
   `animation.createController` (one implementation, one undo entry). Selecting a `.controller` asset
   shows its parameters (defaults, add, remove), states (default state, clip picker over every clip of
@@ -387,8 +391,9 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   renderer, or an Animator above skinned renderers, draws its bones as lines from each bone to its
   parent (on top, like the other gizmos).
 - Commands (`animation.*`; edits of `.controller` files record the file with `TouchFile` first, so
-  each is one undo entry, and re-import it): `createController` (also reached as `asset.create
-  { type: AnimatorController, values }`), `getController`, `setController`
+  each is one undo entry, and re-import it): `createController` (`fromModel`: a state per clip of a
+  model; also reached as `asset.create { type: AnimatorController, values, fromModel }`),
+  `getController`, `setController`
   (replaces whole sections: `Parameters`, `States`, `DefaultState`, `Transitions`; `getController`'s
   output goes back unchanged), `addState`, `removeState` (and its transitions), `addParameter`,
   `removeParameter` (its conditions, and transitions left with no condition and no exit time),
@@ -422,7 +427,13 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   deformed position, culling keeps a mesh visible that only its pose brings into view.
 - Lua: `Animation/Animator.test.lua`, `Animation/Tween.test.lua`; the FeatureTest's `Animation` suite
   covers every member for `--api-coverage`.
-- Editor: every `animation.*` command through the registry with undo/redo.
+- Editor: every `animation.*` command through the registry with undo/redo (`createController`'s
+  `fromModel`, its failure for a model that cannot be loaded, `asset.create`'s AnimatorController). UI
+  harness (`AnimationInspectorTests.cpp`, `EditorMenuUiTests.cpp`): the preview and the controller
+  editor; Create Controller on an instantiated model (states, default state, place, one undo entry),
+  on an entity without a model (the Create menus' folder), for a model that cannot be loaded (nothing
+  made, notified), when the assignment fails (rolled back), in play mode (disabled, says why), and its
+  tooltip; every Create menu's Animator Controller; `AnimatorModel` and `ControllerFromModel` rules.
 - Sample: `Projects/AnimationDemo` self-test in the "Sample games" suite.
 
 ## 14. Rejected alternatives

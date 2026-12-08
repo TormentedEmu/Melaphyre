@@ -97,9 +97,13 @@ namespace Melaphyre::Widgets {
 		// and go.
 		ImGuiStorage* storage = ImGui::GetStateStorage();
 		const ImGuiID typedKey = ImHashStr("Typed", 0, id);
+		const ImGuiID editedKey = ImHashStr("Edited", 0, id);
 		const ImGuiID textingKey = ImHashStr("Texting", 0, id);
 		if (ImGui::IsItemActivated())
+		{
 			storage->SetBool(typedKey, false);
+			storage->SetBool(editedKey, false);
+		}
 		// ImGui keeps the last text input's state (and its per-frame flags) until another one starts: it is this
 		// frame's only while the field types (it asks for text input as it draws) and in the frame after, which
 		// runs it once more to end it (Enter, Escape, a click elsewhere).
@@ -112,10 +116,13 @@ namespace Melaphyre::Widgets {
 			const char* text = state->TextA.Data ? state->TextA.Data : "";
 			const char* start = state->TextToRevertTo.Data ? state->TextToRevertTo.Data : "";
 			storage->SetBool(typedKey, std::strcmp(text, start) != 0);
+			if (state->EditedBefore || state->EditedThisFrame)
+				storage->SetBool(editedKey, true);
 			typing.Confirmed = state->ValidatedThisFrame;
 		}
 		storage->SetBool(textingKey, texting);
 		typing.Typed = storage->GetBool(typedKey, false);
+		typing.Edited = storage->GetBool(editedKey, false);
 		return typing;
 	}
 

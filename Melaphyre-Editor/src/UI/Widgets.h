@@ -39,6 +39,8 @@ namespace Melaphyre {
 		{
 			// The text differs from the one the field started with (Escape, or undoing every edit, reverts it).
 			bool Typed = false;
+			// Something was typed or deleted since the field was activated, even if the text came back the same.
+			bool Edited = false;
 			// Confirmed with Enter this frame.
 			bool Confirmed = false;
 		};

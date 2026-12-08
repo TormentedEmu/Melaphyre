@@ -212,7 +212,8 @@ namespace Melaphyre {
 		// to the field's format for numbers).
 		bool IsUntypedMixedEnter(bool mixed, const Widgets::Typing& typing)
 		{
-			return mixed && typing.Confirmed && !typing.Typed;
+			// Edited, not Typed: the field starts with the first target's text, which may be the one typed.
+			return mixed && typing.Confirmed && !typing.Edited;
 		}
 
 		class MixedScope

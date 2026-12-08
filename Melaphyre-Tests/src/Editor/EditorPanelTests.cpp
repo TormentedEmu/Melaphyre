@@ -729,6 +729,17 @@ TEST_SUITE("Editor")
 		CHECK(text(first) == "Hello");
 		CHECK(text(second) == "World");
 		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries);
+
+		// Typing the first entity's text gives it to both (the field starts with that text).
+		harness.Frame(30); // no double-click with the last press
+		harness.Click(Center(*inspector.GetRowRect("TextRenderer/Text")));
+		harness.PressKey(ImGuiKey_A, ImGuiMod_Ctrl);
+		harness.TypeText("Hello");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(text(first) == "Hello");
+		CHECK(text(second) == "Hello");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
 	}
 
 	TEST_CASE("Editor UI harness: the Inspector shows numbers like -1234.567 whole at its default width")

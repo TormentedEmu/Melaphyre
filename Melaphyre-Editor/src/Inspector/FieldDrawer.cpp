@@ -555,11 +555,14 @@ namespace Melaphyre {
 			flags |= ImGuiColorEditFlags_NoAlpha;
 
 		// A swatch as wide as the field (Unity's colour bar); the picker opens in a popup, and one merge
-		// session covers the popup's whole life.
+		// session covers the popup's whole life. Like Unity's Color window it does not hold the mouse: a press
+		// elsewhere closes it and still does what it was aimed at (EditorUI::SetClickThroughPopup), such as
+		// dragging the material just coloured from the Project browser.
+		const ImGuiID pickerId = ImGui::GetID("##picker");
 		const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight());
 		if (ImGui::ColorButton("##swatch", ImVec4(color.r, color.g, color.b, alpha ? color.a : 1.0f), flags | ImGuiColorEditFlags_AlphaPreviewHalf, size))
 		{
-			m_Sessions[ImGui::GetID("##picker")] = Session{ m_UI.BeginMergeSession(), ImGui::GetFrameCount() };
+			m_Sessions[pickerId] = Session{ m_UI.BeginMergeSession(), ImGui::GetFrameCount() };
 			ImGui::OpenPopup("##picker");
 		}
 		if (mixed)
@@ -568,10 +571,10 @@ namespace Melaphyre {
 			const ImVec2 textSize = ImGui::CalcTextSize("-");
 			ImGui::GetWindowDrawList()->AddText(ImVec2(min.x + (size.x - textSize.x) * 0.5f, min.y + (size.y - textSize.y) * 0.5f), Theme::ToU32(Theme::Text), "-");
 		}
-		const ImGuiID pickerId = ImGui::GetID("##picker");
 		bool changed = false;
 		if (ImGui::BeginPopup("##picker"))
 		{
+			m_UI.SetClickThroughPopup(pickerId);
 			changed = alpha ? ImGui::ColorPicker4("##edit", &color.x, flags | ImGuiColorEditFlags_AlphaBar) : ImGui::ColorPicker3("##edit", &color.x, flags);
 			ImGui::EndPopup();
 		}

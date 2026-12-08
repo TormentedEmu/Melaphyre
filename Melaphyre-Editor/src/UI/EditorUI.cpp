@@ -1066,6 +1066,33 @@ namespace Melaphyre {
 			ImGui::SetKeyOwner(key, owner);
 	}
 
+	void EditorUI::SetClickThroughPopup(ImGuiID popup)
+	{
+		if (std::find(m_ClickThroughMarked.begin(), m_ClickThroughMarked.end(), popup) == m_ClickThroughMarked.end())
+			m_ClickThroughMarked.push_back(popup);
+	}
+
+	void EditorUI::PassClickThroughPopup()
+	{
+		m_ClickThroughPopups.swap(m_ClickThroughMarked);
+		m_ClickThroughMarked.clear();
+		ImGuiContext& g = *ImGui::GetCurrentContext();
+		// Only the top popup, and not while a capture owns the mouse buttons (ClaimCapturedMouse).
+		if (g.OpenPopupStack.empty() || m_CursorClients != 0 || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+			return;
+		const ImGuiPopupData& top = g.OpenPopupStack.back();
+		if (std::find(m_ClickThroughPopups.begin(), m_ClickThroughPopups.end(), top.PopupId) == m_ClickThroughPopups.end())
+			return;
+		// A press in a popup (the picker itself, a menu) or on no window keeps ImGui's own handling.
+		ImGuiWindow* hovered = g.HoveredWindow;
+		if (!hovered || (hovered->RootWindow->Flags & ImGuiWindowFlags_Popup) != 0)
+			return;
+		// What ImGui does at the end of the frame (StartMouseMovingWindow), done before anything draws:
+		// focusing the window under the mouse closes the popups over it, so its items are hoverable again and
+		// take the press in this frame.
+		ImGui::FocusWindow(hovered, ImGuiFocusRequestFlags_UnlessBelowModal);
+	}
+
 	void EditorUI::SaveAll()
 	{
 		SaveProjectState();
@@ -1199,6 +1226,7 @@ namespace Melaphyre {
 		ImGuizmo::BeginFrame();
 		ImGuizmo::SetImGuiContext(ImGui::GetCurrentContext());
 		ClaimCapturedMouse();
+		PassClickThroughPopup();
 		TrackSceneGeneration();
 		if (!m_Editor.HasProject())
 		{

@@ -1056,7 +1056,7 @@ transform).
 | Float | `DragFloat`, speed = `Step` or `max(abs(v) * 0.01, 0.01)` | format `%.3f`, `AlwaysClamp` |
 | Vec2/3/4 | per-component `DragFloat` with coloured X/Y/Z/W labels (`AxisX/Y/Z`); when the value column cannot give each number the width of `-1234.567` (the default Inspector width, three numbers), they move to a line of their own under the label, across both columns (`InspectorModel::GetVectorFieldLayout`, `Widgets::BeginFullRow`), like Unity's narrow Inspector | per-axis MixedValue and `setField` pointer |
 | Quat | Euler degrees, per component | continuity via Euler hints (§13.2.1) |
-| Color3/Color4 | `ColorEdit3/4` with `ImGuiColorEditFlags_Float`; `HDR` when the field metadata says so | one merge session per picker popup |
+| Color3/Color4 | `ColorEdit3/4` with `ImGuiColorEditFlags_Float`; `HDR` when the field metadata says so. The picker popup lets a press outside it through (`EditorUI::SetClickThroughPopup`): it closes and the press still does what it was aimed at, as with Unity's Color window (a Project browser tile starts its drag) | one merge session per picker popup |
 | Enum | `BeginCombo` over `EnumNames` | |
 | String | `InputText(std::string*)` from `imgui_stdlib` **[V]** | LiveEdit off |
 | Entity | object field: icon + name in a frame, drop target `MP_ENTITIES` (single), ◎ button opens a searchable picker; click pings the entity | `None` clears |
@@ -2067,6 +2067,9 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - Thumbnails: material and model thumbnails are produced without validation messages.
 - Drag a material onto a cube → assigned; onto the second quad of a two-slot panel → that slot only, every
   slot with Alt; onto an imported skinned character → its SkinnedMeshRenderer (`AssetDropUiTests.cpp`).
+- With the Inspector's colour picker still open after a colour change, drag the material from the Project
+  browser onto a cube → assigned (the press on the tile used to only close the picker); without the GPU, the
+  same onto a Hierarchy row, and a press on another row selects it (`AssetDropUiTests.cpp`).
 - Hover a material over a cube: drawn with it (pixels), cleared when the cursor leaves, on Escape, on a
   release elsewhere and when the view hides; no undo entry, the scene and a save during the hover unchanged;
   none in play mode.
@@ -2103,6 +2106,12 @@ browser):
   clips listed under Contents in the Inspector onto a cube's row (`Cube.controller` appears next to the
   model, the cube gets an Animator; one Ctrl+Z removes both) and onto your character's row (a new state of
   its controller). Each time the tooltip by the cursor says what will happen.
+- Material drop after a colour change (the reported case): make a cube with 3D Object ▸ Cube and a material
+  with Assets ▸ Create ▸ Material, change its colour in the Inspector's picker and, leaving the picker open,
+  drag the material from the Project browser onto the cube in the Scene view: the picker closes, the drag
+  starts at once and the cube takes the material (one Ctrl+Z). The press on the tile used to only close the
+  picker (an open ImGui popup leaves every other window unhoverable), so no drag started: nothing at all
+  happened, without a message. A press on a Hierarchy row with the picker open selects that entity.
 - Material drops in the Scene view: drag a material over a cube, then over a multi-material model and your
   animated character: each shows the material while hovered (only the slot under the cursor on the
   multi-material model; holding Alt shows every slot) and goes back when the cursor leaves or Escape is

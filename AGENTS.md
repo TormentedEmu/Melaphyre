@@ -868,3 +868,9 @@ changes.
 - **A press that selects collapses a multi-selection before a drag can carry it**: the Project browser selected
   the pressed tile alone, so dragging several selected assets dragged one. Decide a plain press on a selected
   item on release, unless it became a drag (the Hierarchy and the Project browser do).
+- **An open ImGui popup makes every other window unhoverable, so a press outside it only closes it**: with the
+  Inspector's colour picker open, pressing a Project browser tile closed the picker and started no drag (a
+  material dragged onto a cube right after a colour change did nothing at all, without a message). A popup
+  that stands for a tool window marks itself with `EditorUI::SetClickThroughPopup` every frame it is open:
+  the press then closes it before anything draws and reaches its target. Menus and list pickers keep
+  ImGui's dismiss-only press.

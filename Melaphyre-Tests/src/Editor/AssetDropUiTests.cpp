@@ -6,6 +6,7 @@
 #include "Renderer/GpuTestEnvironment.h"
 
 #include "Editor/EditorContext.h"
+#include "Editor/EditorSelection.h"
 #include "Editor/NotificationCenter.h"
 #include "Panels/EditorPanel.h"
 #include "Panels/HierarchyPanel.h"
@@ -264,6 +265,67 @@ namespace {
 	bool NoWarnings(Tests::EditorFixture& fixture)
 	{
 		return fixture.GetEditor().GetNotifications().GetActive().empty();
+	}
+
+	// The centre of a main menu item (EditorUI::GetMenuItem; its menu must be open).
+	ImVec2 MenuCentre(EditorUiHarness& harness, std::string_view path)
+	{
+		const std::optional<EditorUI::MenuItemRecord> item = harness.GetUI().GetMenuItem(path);
+		INFO(std::string(path));
+		REQUIRE(item.has_value());
+		return ImVec2((item->Min.x + item->Max.x) * 0.5f, (item->Min.y + item->Max.y) * 0.5f);
+	}
+
+	// Assets > Create > Material from the main menu: the new material appears in the Project browser's folder
+	// in rename mode. A click on its thumbnail ends the rename, another selects it (the Inspector shows it).
+	// Returns the thumbnail's centre.
+	ImVec2 CreateMaterialFromMenu(EditorUiHarness& harness, const std::string& path)
+	{
+		ProjectBrowserPanel& browser = PanelNamed<ProjectBrowserPanel>(harness, "Project");
+		browser.Focus();
+		browser.SetFolder(ProjectBrowserModel::GetParentFolder(path));
+		harness.Frame(3);
+		harness.Click(MenuCentre(harness, "Assets"));
+		harness.Click(MenuCentre(harness, "Assets/Create"));
+		harness.Click(MenuCentre(harness, "Assets/Create/Material"));
+		harness.Frame(4);
+		const std::optional<Rect> rect = browser.GetEntryRect(path);
+		REQUIRE(rect.has_value());
+		const ImVec2 thumbnail = PointIn(*rect, 0.5f, 0.3f);
+		harness.Click(thumbnail);
+		harness.Click(thumbnail);
+		harness.Frame(3);
+		REQUIRE(harness.GetUI().GetEditor().GetSelection().Get().Kind == SelectionKind::Assets);
+		return thumbnail;
+	}
+
+	// The swatch of the selected material's Base Color in the Inspector.
+	ImVec2 BaseColorSwatch(EditorUiHarness& harness)
+	{
+		const std::optional<Rect> row = PanelNamed<InspectorPanel>(harness, "Inspector").GetRowRect("Material/BaseColor");
+		REQUIRE(row.has_value());
+		return ImVec2(row->second.x - 20.0f, Center(*row).y);
+	}
+
+	// Opens the Inspector's colour picker on the selected material's Base Color, drags in its saturation and
+	// value square and leaves it open, as people do before they go on to the next thing.
+	void ChangeColorInOpenPicker(EditorUiHarness& harness)
+	{
+		harness.Click(BaseColorSwatch(harness));
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		REQUIRE(g.OpenPopupStack.Size == 1);
+		const ImGuiWindow* picker = g.OpenPopupStack.back().Window;
+		REQUIRE(picker != nullptr);
+		const ImVec2 square(picker->Pos.x + 30.0f, picker->Pos.y + 30.0f);
+		harness.Drag(square, ImVec2(square.x + 60.0f, square.y + 60.0f), 10);
+		// Long enough for the held-back edit to be sent (InspectorPanel::FlushMaterialEdit).
+		harness.Frame(10);
+		REQUIRE(g.OpenPopupStack.Size == 1);
+	}
+
+	Json BaseColorOf(Tests::EditorFixture& fixture, const std::string& material)
+	{
+		return fixture.Call("material.get", Json{ { "material", material } })["values"]["BaseColor"];
 	}
 
 	// Whether the centre of a captured view is red (the unlit red material).
@@ -590,6 +652,58 @@ TEST_SUITE("Editor")
 		harness.Click(tone, ImGuiMod_Ctrl);
 		CHECK(selected() == std::vector<AssetHandle>{ assets.Controller });
 	}
+
+	TEST_CASE("Editor UI harness: a press outside the Inspector's colour picker closes it and still reaches what it was aimed at")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.Call("material.create", Json{ { "path", "Assets/Paint.mat" } });
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
+		const std::string other = fixture.CreateEntity(Json{ { "name", "Other" }, { "preset", "Empty" } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		const ImVec2 tile = BrowserTile(harness, "Assets/Paint.mat");
+		const ImVec2 cubeRow = Center(RowOf(harness, ToUUID(cube)));
+		const ImVec2 otherRow = Center(RowOf(harness, ToUUID(other)));
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		auto selectMaterial = [&harness, tile]() {
+			harness.Click(tile);
+			harness.Frame(3);
+			REQUIRE(harness.GetUI().GetEditor().GetSelection().Get().Kind == SelectionKind::Assets);
+		};
+
+		// The material dragged from the Project browser with the picker still open: the press starts the drag
+		// (ImGui used to spend it on closing the picker, so nothing happened at all) and the drop assigns it.
+		selectMaterial();
+		ChangeColorInOpenPicker(harness);
+		const Json colour = BaseColorOf(fixture, "Assets/Paint.mat");
+		CHECK(colour != Json::array({ 1.0, 1.0, 1.0, 1.0 }));
+		const size_t entries = UndoPosition(fixture);
+		DropAt(harness, tile, cubeRow);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Paint.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(BaseColorOf(fixture, "Assets/Paint.mat") == colour);
+
+		// A click on a Hierarchy row with the picker open closes it and selects that entity.
+		selectMaterial();
+		harness.Click(BaseColorSwatch(harness));
+		REQUIRE(g.OpenPopupStack.Size == 1);
+		harness.Click(otherRow);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(fixture.GetEditor().GetSelection().Get().Entities == std::vector<UUID>{ ToUUID(other) });
+
+		// A click on the picker's own swatch keeps it open, as before; Escape closes it.
+		selectMaterial();
+		harness.Click(BaseColorSwatch(harness));
+		REQUIRE(g.OpenPopupStack.Size == 1);
+		harness.Click(BaseColorSwatch(harness));
+		harness.Frame(3);
+		CHECK(g.OpenPopupStack.Size == 1);
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(2);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(NoWarnings(fixture));
+	}
 }
 
 TEST_SUITE("GPU")
@@ -657,8 +771,7 @@ TEST_SUITE("GPU")
 		}
 		CHECK(fixture.Component(panel, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat", "Assets/Drops/Red.mat" }));
 
-		// The imported character's skinned mesh (the material drop used to fail on it: material.assign knew only
-		// MeshRenderers).
+		// The imported character's skinned mesh (material.assign took MeshRenderers only before this branch).
 		harness.Frame(30);
 		entries = UndoPosition(fixture);
 		DropAt(harness, BrowserTile(harness, "Assets/Drops/Red.mat"), screen(glm::vec3(3.0f, -0.5f, 0.0f)));
@@ -938,6 +1051,43 @@ TEST_SUITE("GPU")
 		REQUIRE(created.HasComponent<AudioSourceComponent>());
 		CHECK(created.GetComponent<AudioSourceComponent>().Clip == assets.Tone);
 		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("GPU editor UI harness: a material dragged onto a cube in the Scene view while the Inspector's colour picker is still open is assigned")
+	{
+		// The steps of the report (Docs/Design/Editor.md §25.5): a cube from 3D Object, Assets > Create >
+		// Material, its colour changed in the Inspector's picker, then the material dragged from the Project
+		// browser onto the cube with the picker still open. Nothing happened at all: ImGui spent the press on
+		// the tile on closing the picker (an open popup leaves other windows unhoverable), so no drag started.
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "3DStarter");
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		// What 3D Object > Cube sends: a cube at the Scene camera's pivot, selected.
+		const glm::vec3 pivot = viewport.Get().GetCamera().GetPivot();
+		harness.GetUI().Enqueue("entity.create", Json{ { "preset", "Cube" }, { "select", true }, { "position", Json::array({ pivot.x, pivot.y, pivot.z }) } });
+		harness.Frame(3);
+		const std::string cube = std::to_string(static_cast<uint64_t>(fixture.GetEditor().GetSelection().Get().Active));
+		REQUIRE(fixture.Component(cube, "MeshRenderer")["Materials"].empty());
+
+		const std::string material = "Assets/New Material.mat";
+		const ImVec2 tile = CreateMaterialFromMenu(harness, material);
+		ChangeColorInOpenPicker(harness);
+		const Json colour = BaseColorOf(fixture, material);
+		CHECK(colour != Json::array({ 1.0, 1.0, 1.0, 1.0 }));
+
+		// The front face's centre (the lights' icons at the origin cover the cube's lower middle).
+		const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(pivot + glm::vec3(0.0f, 0.0f, 0.5f));
+		REQUIRE(pixel.has_value());
+		const size_t entries = UndoPosition(fixture);
+		DropAt(harness, tile, ImVec2(scene.GetViewRect().first.x + pixel->x, scene.GetViewRect().first.y + pixel->y));
+		CHECK(ImGui::GetCurrentContext()->OpenPopupStack.Size == 0);
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ material }));
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(BaseColorOf(fixture, material) == colour);
 		CHECK(NoWarnings(fixture));
 	}
 }

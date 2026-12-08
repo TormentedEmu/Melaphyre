@@ -287,6 +287,13 @@ namespace Melaphyre {
 		bool IsCursorCapturedBy(CursorClient client) const;
 		bool IsCursorCaptured() const { return m_CursorClients != 0; }
 
+		// A popup that stands for one of Unity's tool windows (the Inspector's colour picker): a left press
+		// outside it closes it and still reaches what it was aimed at, so a Project browser tile pressed with
+		// the picker open starts its drag. ImGui spends such a press on closing the popup (an open popup
+		// leaves every other window unhoverable), which made the first drag after a colour change do nothing
+		// at all. Mark the popup in every frame it is open (by the ID OpenPopup and BeginPopup use).
+		void SetClickThroughPopup(ImGuiID popup);
+
 		// --- IEditorUiService -------------------------------------------------------------------------
 		Result<ViewportImage> CaptureWindow() override;
 		Result<void> OpenWindow(std::string_view window, bool focus) override;
@@ -315,6 +322,8 @@ namespace Melaphyre {
 		void TrackSceneGeneration();
 		// Called before anything draws: see SetCursorCapture.
 		void ClaimCapturedMouse();
+		// Called before anything draws: see SetClickThroughPopup.
+		void PassClickThroughPopup();
 		// The dock layout of the loaded project (`force`: also when ImGui saw no change).
 		void SaveLayout(bool force);
 		// A modal is up (a prompt, the file dialog, About, a panel's modal popup): global shortcuts wait.
@@ -419,6 +428,9 @@ namespace Melaphyre {
 		uint64_t m_ImportProgressStart = 0;
 		bool m_ImportsRunning = false;
 		uint32_t m_CursorClients = 0; // a bit per CursorClient holding the capture
+		// SetClickThroughPopup's popups: marked this frame, and those of the last frame (read before anything draws).
+		std::vector<ImGuiID> m_ClickThroughMarked;
+		std::vector<ImGuiID> m_ClickThroughPopups;
 	};
 
 }

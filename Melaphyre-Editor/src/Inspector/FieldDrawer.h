@@ -95,6 +95,8 @@ namespace Melaphyre {
 	private:
 		EditorUI& m_UI;
 		std::unordered_map<ImGuiID, Session> m_Sessions;
+		// The picker whose swatch was pressed while it was open (DrawColor): its release only closes it.
+		ImGuiID m_ClosingSwatch = 0;
 		std::pair<ImVec2, ImVec2> m_LastRowRect;
 		// Set by DrawRow for the DrawValue call of its own value; nested values see it cleared.
 		bool m_RowValuePending = false;

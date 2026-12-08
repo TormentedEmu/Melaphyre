@@ -28,7 +28,8 @@ namespace Melaphyre {
 		// Whether to ask for `pixel` now: a hover is active, no pick is in flight, and the pixel or `version` (what
 		// the pick depends on besides the pixel) changed since the last request.
 		bool ShouldRequest(const glm::vec2& pixel, uint64_t version) const;
-		// Records a request; the returned function takes its answer (a hover that ended since ignores it).
+		// Records a request; the returned function takes its answer (a hover that ended since ignores it). It holds
+		// the hover weakly, nothing else: whatever produces the answer runs before it and must outlive the pick.
 		std::function<void(Answer)> Request(const glm::vec2& pixel, uint64_t version);
 
 		// A pick of this hover answered; what it found.

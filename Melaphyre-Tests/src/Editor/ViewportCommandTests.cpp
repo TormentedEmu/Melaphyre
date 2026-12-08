@@ -301,18 +301,44 @@ TEST_SUITE("GPU")
 		const Json glass = fixture.Call("asset.info", Json{ { "asset", "Assets/Materials/Glass.mat" } });
 		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 1, 8 }) }, { "lookAt", Json::array({ 0, 1, 0 }) } });
 		const Json params = Json{ { "view", "scene" } };
+		// A second red cube: the two share one instanced batch.
+		const std::string twin = fixture.CreateEntity(Json{ { "name", "Twin" }, { "preset", "Cube" }, { "position", Json::array({ -3, 1, 0 }) } });
+		fixture.Call("material.assign", Json{ { "entities", Json::array({ twin }) }, { "material", "Assets/Materials/Red.mat" } });
+		fixture.Call("material.create", Json{ { "path", "Assets/Materials/Blue.mat" }, { "values", Json{ { "BaseColor", "#2040FF" } } } });
+		const Json blue = fixture.Call("asset.info", Json{ { "asset", "Assets/Materials/Blue.mat" } });
 		const Json before = fixture.Call("view.getStats", params);
 
-		// A blended preview would take the cube out of the opaque passes: the statistics would change.
-		viewport.Get().SetMaterialPreview(MaterialOverride{ UUID(std::stoull(cube)), UUID(std::stoull(glass["handle"].get<std::string>())), MaterialOverride::AllSlots });
+		// A preview with another material splits that batch, so the statistics would change. The Scene view's own
+		// frames draw it (which also puts its material on the GPU).
+		const glm::uvec2 size = viewport.Get().GetViewSize(ViewportKind::Scene);
+		viewport.Get().SetMaterialPreview(MaterialOverride{ UUID(std::stoull(cube)), UUID(std::stoull(blue["handle"].get<std::string>())), MaterialOverride::AllSlots });
+		REQUIRE(viewport.Get().RenderSceneView(size, ViewportFrame{}) != nullptr);
+		REQUIRE(viewport.Get().GetSceneViewRenderer() != nullptr);
+		CHECK(viewport.Get().GetSceneViewRenderer()->GetStats().DrawCalls > before["drawCalls"].get<uint32_t>());
 		const Json during = fixture.Call("view.getStats", params);
 		CHECK(during["drawCalls"] == before["drawCalls"]);
 		CHECK(during["batches"] == before["batches"]);
 		CHECK(during["instances"] == before["instances"]);
-		const glm::uvec2 size = viewport.Get().GetViewSize(ViewportKind::Scene);
-		const Json picked = fixture.Call("view.pick", Json{ { "x", size.x / 2 }, { "y", size.y / 2 } });
+
+		// A one-sided preview on a two-sided quad seen from behind would take the quad away from the pick.
+		fixture.Call("material.create", Json{ { "path", "Assets/Materials/TwoSided.mat" }, { "values", Json{ { "DoubleSided", true } } } });
+		const std::string plane = fixture.CreateEntity(Json{ { "name", "Away" }, { "preset", "Quad" }, { "position", Json::array({ 4, 1, 0 }) }, { "rotation", Json::array({ 0, 180, 0 }) }, { "scale", Json::array({ 2, 2, 2 }) } });
+		fixture.Call("material.assign", Json{ { "entities", Json::array({ plane }) }, { "material", "Assets/Materials/TwoSided.mat" } });
+		const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(glm::vec3(4.0f, 1.0f, 0.0f));
+		REQUIRE(pixel.has_value());
+		const Json at = Json{ { "x", pixel->x }, { "y", pixel->y } };
+		viewport.Get().SetMaterialPreview(std::nullopt);
+		REQUIRE(fixture.Call("view.pick", at)["entity"].value("id", std::string()) == plane);
+		viewport.Get().SetMaterialPreview(MaterialOverride{ UUID(std::stoull(plane)), UUID(std::stoull(glass["handle"].get<std::string>())), MaterialOverride::AllSlots });
+		// The Scene view's own frames draw the preview: there the quad shows nothing toward the camera.
+		REQUIRE(viewport.Get().RenderSceneView(size, ViewportFrame{}) != nullptr);
+		SceneRenderer* sceneView = viewport.Get().GetSceneViewRenderer();
+		REQUIRE(sceneView != nullptr);
+		CHECK_FALSE(sceneView->PickEntity(static_cast<uint32_t>(pixel->x), static_cast<uint32_t>(pixel->y)).has_value());
+		// view.pick renders the scene as it is.
+		const Json picked = fixture.Call("view.pick", at);
 		REQUIRE(picked["entity"].is_object());
-		CHECK(picked["entity"]["id"] == cube);
+		CHECK(picked["entity"]["id"] == plane);
 		viewport.Get().SetMaterialPreview(std::nullopt);
 	}
 

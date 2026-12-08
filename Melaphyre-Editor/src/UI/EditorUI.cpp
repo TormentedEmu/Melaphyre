@@ -1077,12 +1077,23 @@ namespace Melaphyre {
 		m_ClickThroughPopups.swap(m_ClickThroughMarked);
 		m_ClickThroughMarked.clear();
 		ImGuiContext& g = *ImGui::GetCurrentContext();
-		// Only the top popup, and not while a capture owns the mouse buttons (ClaimCapturedMouse).
-		if (g.OpenPopupStack.empty() || m_CursorClients != 0 || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		// Not while a capture owns the mouse buttons (ClaimCapturedMouse); a press nobody owns, as ImGui's own
+		// click-to-focus asks.
+		if (g.OpenPopupStack.empty() || m_CursorClients != 0 || !ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner))
 			return;
-		const ImGuiPopupData& top = g.OpenPopupStack.back();
-		if (std::find(m_ClickThroughPopups.begin(), m_ClickThroughPopups.end(), top.PopupId) == m_ClickThroughPopups.end())
+		// A marked popup with only popups it opened above it (the colour picker's options): the press closes them all.
+		int marked = 0;
+		while (marked < g.OpenPopupStack.Size && std::find(m_ClickThroughPopups.begin(), m_ClickThroughPopups.end(), g.OpenPopupStack[marked].PopupId) == m_ClickThroughPopups.end())
+			marked++;
+		if (marked == g.OpenPopupStack.Size)
 			return;
+		for (int level = marked + 1; level < g.OpenPopupStack.Size; level++)
+		{
+			ImGuiWindow* opener = g.OpenPopupStack[marked].Window;
+			ImGuiWindow* window = g.OpenPopupStack[level].Window;
+			if (!opener || !window || !ImGui::IsWindowWithinBeginStackOf(window, opener))
+				return;
+		}
 		// A press in a popup (the picker itself, a menu) or on no window keeps ImGui's own handling.
 		ImGuiWindow* hovered = g.HoveredWindow;
 		if (!hovered || (hovered->RootWindow->Flags & ImGuiWindowFlags_Popup) != 0)

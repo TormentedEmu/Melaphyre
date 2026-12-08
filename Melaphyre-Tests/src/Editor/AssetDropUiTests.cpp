@@ -21,6 +21,7 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Core/Timestep.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Components.h"
@@ -659,11 +660,13 @@ TEST_SUITE("Editor")
 		fixture.Call("material.create", Json{ { "path", "Assets/Paint.mat" } });
 		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
 		const std::string other = fixture.CreateEntity(Json{ { "name", "Other" }, { "preset", "Empty" } });
+		const std::string ball = fixture.CreateEntity(Json{ { "name", "Ball" }, { "preset", "Sphere" } });
 		EditorUiHarness harness(fixture);
 		harness.Frame(3);
 		const ImVec2 tile = BrowserTile(harness, "Assets/Paint.mat");
 		const ImVec2 cubeRow = Center(RowOf(harness, ToUUID(cube)));
 		const ImVec2 otherRow = Center(RowOf(harness, ToUUID(other)));
+		const ImVec2 ballRow = Center(RowOf(harness, ToUUID(ball)));
 		const ImGuiContext& g = *ImGui::GetCurrentContext();
 		auto selectMaterial = [&harness, tile]() {
 			harness.Click(tile);
@@ -692,12 +695,34 @@ TEST_SUITE("Editor")
 		CHECK(g.OpenPopupStack.Size == 0);
 		CHECK(fixture.GetEditor().GetSelection().Get().Entities == std::vector<UUID>{ ToUUID(other) });
 
-		// A click on the picker's own swatch keeps it open, as before; Escape closes it.
+		// The same with a popup the picker opened on top of it (its options, a right click on its square).
 		selectMaterial();
 		harness.Click(BaseColorSwatch(harness));
 		REQUIRE(g.OpenPopupStack.Size == 1);
+		const ImGuiWindow* opened = g.OpenPopupStack.back().Window;
+		REQUIRE(opened != nullptr);
+		harness.RightClick(ImVec2(opened->Pos.x + 30.0f, opened->Pos.y + 30.0f));
+		REQUIRE(g.OpenPopupStack.Size == 2);
+		DropAt(harness, tile, ballRow);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(fixture.Component(ball, "MeshRenderer")["Materials"] == Json::array({ "Assets/Paint.mat" }));
+
+		// A click on the picker's own swatch closes it, as it did before the press reached the swatch: it does not
+		// open it again (somewhere else, as a new undo session). The next click opens it.
+		selectMaterial();
 		harness.Click(BaseColorSwatch(harness));
+		REQUIRE(g.OpenPopupStack.Size == 1);
+		const ImGuiWindow* picker = g.OpenPopupStack.back().Window;
+		REQUIRE(picker != nullptr);
+		const std::optional<Rect> row = PanelNamed<InspectorPanel>(harness, "Inspector").GetRowRect("Material/BaseColor");
+		REQUIRE(row.has_value());
+		// On the swatch, above the picker (it opens below the press).
+		const ImVec2 swatch(row->second.x - 60.0f, Center(*row).y - 3.0f);
+		REQUIRE_FALSE(picker->Rect().Contains(swatch));
+		harness.Click(swatch);
 		harness.Frame(3);
+		CHECK(g.OpenPopupStack.Size == 0);
+		harness.Click(swatch);
 		CHECK(g.OpenPopupStack.Size == 1);
 		harness.PressKey(ImGuiKey_Escape);
 		harness.Frame(2);
@@ -1052,6 +1077,117 @@ TEST_SUITE("GPU")
 		CHECK(created.GetComponent<AudioSourceComponent>().Clip == assets.Tone);
 		CHECK(UndoPosition(fixture) == entries + 1);
 		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("GPU editor UI harness: a Scene view drop lands where the hover's pick put the label and the preview")
+	{
+		// The panel's right quad has a blended material of its own, which the depth prepass and so a pick of the
+		// scene's own materials see through. Held with Alt, the preview draws both quads with the dragged opaque
+		// material, and the hover's pick finds the panel there: the release uses that pick.
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		fixture.Call("material.create", Json{ { "path", "Assets/Drops/Glass.mat" }, { "values", Json{ { "AlphaMode", "Blend" }, { "BaseColor", Json::array({ 0.2, 0.4, 1.0, 0.3 }) } } } });
+		const std::string board = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/two_materials.gltf" }, { "name", "Board" } })["id"].get<std::string>();
+		const std::string panel = ChildNamed(fixture, board, "Panel");
+		const Json own = fixture.Component(panel, "MeshRenderer")["Materials"];
+		REQUIRE(own.size() == 2);
+		fixture.Call("component.set", Json{ { "entities", Json::array({ panel }) }, { "component", "MeshRenderer" }, { "values", Json{ { "Materials", Json::array({ own[0], "Assets/Drops/Glass.mat" }) } } } });
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 9 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		harness.Frame(3);
+		auto pixelOf = [&viewport](const glm::vec3& point) {
+			const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(point);
+			REQUIRE(pixel.has_value());
+			return *pixel;
+		};
+		auto screen = [&scene, &pixelOf](const glm::vec3& point) {
+			const glm::vec2 pixel = pixelOf(point);
+			return ImVec2(scene.GetViewRect().first.x + pixel.x, scene.GetViewRect().first.y + pixel.y);
+		};
+		auto waitFor = [&harness, &gpu](const std::function<bool()>& condition) {
+			for (int frame = 0; frame < 12 && !condition(); frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+			return condition();
+		};
+		const glm::vec3 right(0.5f, 0.0f, 0.0f);
+		// The two picks differ: the scene's own materials show nothing at the right quad.
+		Result<std::optional<ViewportPick>> ownPick = viewport.Get().Pick(ViewportKind::Scene, pixelOf(right));
+		REQUIRE(ownPick.IsOk());
+		REQUIRE_FALSE(ownPick->has_value());
+
+		const size_t entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			harness.SetModifiers(ImGuiMod_Alt);
+			drag.MoveTo(screen(glm::vec3(-0.5f, 0.0f, 0.0f)));
+			REQUIRE(waitFor([&harness]() { return FeedbackActions(harness) == "Assign Red to every slot of Panel"; }));
+			drag.MoveTo(screen(right));
+			for (int frame = 0; frame < 6; frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+			CHECK(FeedbackActions(harness) == "Assign Red to every slot of Panel");
+			drag.Release(ImGuiMod_Alt);
+		}
+		CHECK(fixture.Component(panel, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat", "Assets/Drops/Red.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("GPU editor UI harness: while the game runs a Scene view drop picks again at the release")
+	{
+		// The hover's pick is of an earlier frame: a body that fell meanwhile is no longer under the cursor.
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string faller = fixture.CreateEntity(Json::parse(R"({"name":"Faller","preset":"Cube","components":{"Rigidbody":{}}})"));
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 9 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		// Play focuses the Game view; the Scene view comes back to the front.
+		fixture.Call("play.start");
+		harness.Frame(3);
+		PanelNamed<EditorPanel>(harness, "Scene").Focus();
+		harness.Frame(3);
+		REQUIRE(fixture.GetEditor().IsPlaying());
+		auto waitFor = [&harness, &gpu](const std::function<bool()>& condition) {
+			for (int frame = 0; frame < 12 && !condition(); frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+			return condition();
+		};
+		const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(glm::vec3(0.0f, 0.0f, 0.5f));
+		REQUIRE(pixel.has_value());
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(ImVec2(scene.GetViewRect().first.x + pixel->x, scene.GetViewRect().first.y + pixel->y));
+			REQUIRE(waitFor([&harness]() { return FeedbackActions(harness) == "Assign Red to Faller"; }));
+			// A second and a half of the game with the cursor still: the cube falls out of the view.
+			for (int frame = 0; frame < 90; frame++)
+			{
+				fixture.GetEditor().Update(Timestep(1.0f / 60.0f));
+				harness.Frame();
+			}
+			drag.Release();
+		}
+		const Entity runtime = fixture.GetEditor().GetActiveScene().GetEntityByUUID(ToUUID(faller));
+		REQUIRE(runtime);
+		REQUIRE(fixture.GetEditor().GetActiveScene().GetWorldTransform(runtime)[3].y < -5.0f);
+		CHECK(runtime.GetComponent<MeshRendererComponent>().Materials.empty());
+		CHECK(NoWarnings(fixture));
+		fixture.Call("play.stop");
 	}
 
 	TEST_CASE("GPU editor UI harness: a material dragged onto a cube in the Scene view while the Inspector's colour picker is still open is assigned")

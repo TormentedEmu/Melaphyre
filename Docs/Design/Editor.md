@@ -1056,7 +1056,7 @@ transform).
 | Float | `DragFloat`, speed = `Step` or `max(abs(v) * 0.01, 0.01)` | format `%.3f`, `AlwaysClamp` |
 | Vec2/3/4 | per-component `DragFloat` with coloured X/Y/Z/W labels (`AxisX/Y/Z`); when the value column cannot give each number the width of `-1234.567` (the default Inspector width, three numbers), they move to a line of their own under the label, across both columns (`InspectorModel::GetVectorFieldLayout`, `Widgets::BeginFullRow`), like Unity's narrow Inspector | per-axis MixedValue and `setField` pointer |
 | Quat | Euler degrees, per component | continuity via Euler hints (§13.2.1) |
-| Color3/Color4 | `ColorEdit3/4` with `ImGuiColorEditFlags_Float`; `HDR` when the field metadata says so. The picker popup lets a press outside it through (`EditorUI::SetClickThroughPopup`): it closes and the press still does what it was aimed at, as with Unity's Color window (a Project browser tile starts its drag) | one merge session per picker popup |
+| Color3/Color4 | a `ColorButton` swatch as wide as the field that opens `ColorPicker3/4` in a popup (`ImGuiColorEditFlags_Float`; `HDR` when the field metadata says so); a click on the swatch closes an open picker. The popup lets a left press outside it through (`EditorUI::SetClickThroughPopup`, also with the picker's own options popup on top of it): the picker closes and the press still does what it was aimed at, as with Unity's Color window. A Project browser tile starts its drag, a Hierarchy row or an object in the Scene view is selected, a click on empty Scene view or Hierarchy space clears the selection (the Inspector then leaves the material), a toolbar button acts | one merge session per picker popup |
 | Enum | `BeginCombo` over `EnumNames` | |
 | String | `InputText(std::string*)` from `imgui_stdlib` **[V]** | LiveEdit off |
 | Entity | object field: icon + name in a frame, drop target `MP_ENTITIES` (single), ◎ button opens a searchable picker; click pings the entity | `None` clears |
@@ -1633,7 +1633,9 @@ keeps one in flight, asks again when the cursor moves, the scene changes or Alt 
 drops answers of a hover that ended). The answer comes a frame or two later; until the first one nothing is
 claimed. On release the drop uses that answer when it is of the release point and the current scene, so it
 does what the label and the preview said; otherwise a blocking pick there (`Pick`, which renders the scene's
-own materials) decides. Picks name the **material slot** too: the render scene gives every draw item (one per
+own materials) decides. While the view changes by itself (the game runs, the camera glides to a framed
+object, an animation preview plays) the frame is part of what a pick depends on: hover picks keep coming and
+the release always picks again. Picks name the **material slot** too: the render scene gives every draw item (one per
 submesh) its own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`; `view.pick` reports it as
 `slot`).
 
@@ -2069,7 +2071,14 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
   slot with Alt; onto an imported skinned character → its SkinnedMeshRenderer (`AssetDropUiTests.cpp`).
 - With the Inspector's colour picker still open after a colour change, drag the material from the Project
   browser onto a cube → assigned (the press on the tile used to only close the picker); without the GPU, the
-  same onto a Hierarchy row, and a press on another row selects it (`AssetDropUiTests.cpp`).
+  same onto a Hierarchy row, also with the picker's options popup open, a press on another row selects it,
+  and a click on the swatch closes the picker (`AssetDropUiTests.cpp`).
+- The release uses the hover's pick: with Alt, a material over a two-slot panel whose right quad is blended
+  goes to every slot from the right quad, which a pick of the scene's own materials sees through; while the
+  game runs, a body that fell away from the cursor after the label named it gets nothing (the release picks
+  again). An overridden renderer is picked by the faces its override shows: not a one-sided override from
+  behind, the faces of a mirrored object (`GpuSceneRendererTests.cpp`); `view.pick` and `view.getStats`
+  never see the preview (`ViewportCommandTests.cpp`).
 - Hover a material over a cube: drawn with it (pixels), cleared when the cursor leaves, on Escape, on a
   release elsewhere and when the view hides; no undo entry, the scene and a save during the hover unchanged;
   none in play mode.
@@ -2111,7 +2120,11 @@ browser):
   drag the material from the Project browser onto the cube in the Scene view: the picker closes, the drag
   starts at once and the cube takes the material (one Ctrl+Z). The press on the tile used to only close the
   picker (an open ImGui popup leaves every other window unhoverable), so no drag started: nothing at all
-  happened, without a message. A press on a Hierarchy row with the picker open selects that entity.
+  happened, without a message. With the picker open, a press elsewhere also acts: on a Hierarchy row it
+  selects that entity, on empty Scene view space it clears the selection; a click on the swatch only closes
+  the picker; with the picker's options open (right click in it) the drag still starts.
+- Play mode: start the game with a falling body in view, hold a material over it until the label names it,
+  keep the mouse still while it falls away and release: nothing is assigned (the release picks again).
 - Material drops in the Scene view: drag a material over a cube, then over a multi-material model and your
   animated character: each shows the material while hovered (only the slot under the cursor on the
   multi-material model; holding Alt shows every slot) and goes back when the cursor leaves or Escape is

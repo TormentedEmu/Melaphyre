@@ -559,11 +559,25 @@ namespace Melaphyre {
 		// elsewhere closes it and still does what it was aimed at (EditorUI::SetClickThroughPopup), such as
 		// dragging the material just coloured from the Project browser.
 		const ImGuiID pickerId = ImGui::GetID("##picker");
+		// Open in the last frame (its session lasts until it closes): a click on the swatch then closes it, as
+		// before the press reached the swatch, instead of opening it again.
+		const bool wasOpen = m_Sessions.contains(pickerId);
 		const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight());
-		if (ImGui::ColorButton("##swatch", ImVec4(color.r, color.g, color.b, alpha ? color.a : 1.0f), flags | ImGuiColorEditFlags_AlphaPreviewHalf, size))
+		const bool clicked = ImGui::ColorButton("##swatch", ImVec4(color.r, color.g, color.b, alpha ? color.a : 1.0f), flags | ImGuiColorEditFlags_AlphaPreviewHalf, size);
+		if (ImGui::IsItemActivated())
+			m_ClosingSwatch = wasOpen ? pickerId : 0;
+		if (clicked && m_ClosingSwatch == pickerId)
+		{
+			m_ClosingSwatch = 0;
+		}
+		else if (clicked)
 		{
 			m_Sessions[pickerId] = Session{ m_UI.BeginMergeSession(), ImGui::GetFrameCount() };
 			ImGui::OpenPopup("##picker");
+		}
+		else if (m_ClosingSwatch == pickerId && !ImGui::IsItemActive())
+		{
+			m_ClosingSwatch = 0; // released elsewhere
 		}
 		if (mixed)
 		{

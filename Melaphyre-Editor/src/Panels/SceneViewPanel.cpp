@@ -825,9 +825,15 @@ namespace Melaphyre {
 	uint64_t SceneViewPanel::GetDropPickVersion()
 	{
 		// What a hover pick depends on besides the pixel: the scene (undoable edits, state changes) and Alt, which
-		// changes the preview's slots and so the pick's frames.
+		// changes the preview's slots and so the pick's frames. While the view changes by itself (the game runs, the
+		// camera glides to a framed object, an animation preview plays) every frame is another picture: the frame
+		// counts too, so hover picks keep coming and a release picks again.
 		EditorContext& editor = GetUI().GetEditor();
-		const uint64_t version = editor.GetUndo().GetVersion() * 1099511628211ull ^ editor.GetStateVersion();
+		uint64_t version = editor.GetUndo().GetVersion() * 1099511628211ull ^ editor.GetStateVersion();
+		const std::optional<AnimationPreviewState>& animation = editor.GetAnimationPreview();
+		const bool moving = (editor.IsPlaying() && !editor.IsPaused()) || GetUI().GetViewports()->GetCamera().IsTransitioning() || (animation && animation->Playing);
+		if (moving)
+			version = version * 1099511628211ull ^ static_cast<uint64_t>(ImGui::GetFrameCount());
 		return version * 2 + (ImGui::GetIO().KeyAlt ? 1 : 0);
 	}
 

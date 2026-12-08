@@ -111,6 +111,12 @@ namespace Melaphyre {
 		// Whether the menus that add components (the main menu's Component menu, Add Component) offer it: not
 		// hidden, required or run-time only components, and not Script (scripts are attached as assets).
 		static bool IsOfferedToAdd(const ComponentInfo& info);
+		// The components those menus offer, grouped by category: the categories in the order of their first
+		// component's registration, each one's components in registration order (registration interleaves
+		// categories, and each menu shows a category once).
+		static std::vector<const ComponentInfo*> GetComponentsToAdd();
+		// A component's category as the menus show it: "General" for none.
+		static std::string_view GetCategoryLabel(const ComponentInfo& info);
 		// How many of `entities` have the component (entities that are not valid count as neither).
 		static ComponentPresence GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities);
 		// The ids of the valid entities without the component: the targets of a component.add for them.

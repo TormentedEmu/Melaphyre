@@ -79,7 +79,7 @@ namespace Melaphyre {
 		struct CreateTooltip
 		{
 			UUID Target = 0;
-			int Frame = -2;         // the frame it was last shown
+			int Frame = -2; // the frame it was last shown
 			double ComputedTime = -1.0; // EditorUI::GetTime() when its text was worked out
 			uint64_t StateVersion = 0;
 			uint64_t UndoVersion = 0;

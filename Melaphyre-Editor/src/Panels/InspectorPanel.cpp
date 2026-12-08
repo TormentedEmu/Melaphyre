@@ -889,33 +889,16 @@ namespace Melaphyre {
 			int Score;
 			ComponentPresence Presence;
 		};
+		// In the Component menu's order (one heading per category); a search ranks them, ties in that order.
 		std::vector<Candidate> candidates;
-		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		for (const ComponentInfo* info : InspectorModel::GetComponentsToAdd())
 		{
-			if (!InspectorModel::IsOfferedToAdd(*info))
-				continue;
 			const int score = InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, m_AddComponentSearch);
 			if (score >= 0)
 				candidates.push_back({ info, score, InspectorModel::GetComponentPresence(*info, entities) });
 		}
 		if (!m_AddComponentSearch.empty())
-		{
 			std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Score > b.Score; });
-		}
-		else
-		{
-			// One heading per category, like the Component menu: registration interleaves categories (Camera
-			// is Rendering, Light is Lighting, then MeshRenderer is Rendering again), so each component goes
-			// with the first of its category, in registration order.
-			std::vector<std::string_view> categories;
-			for (const Candidate& candidate : candidates)
-			{
-				if (std::find(categories.begin(), categories.end(), candidate.Info->Category) == categories.end())
-					categories.push_back(candidate.Info->Category);
-			}
-			auto rank = [&categories](const Candidate& candidate) { return std::find(categories.begin(), categories.end(), candidate.Info->Category) - categories.begin(); };
-			std::stable_sort(candidates.begin(), candidates.end(), [&rank](const Candidate& a, const Candidate& b) { return rank(a) < rank(b); });
-		}
 
 		// The keyboard cursor moves over the components that can be added.
 		std::vector<size_t> addable;
@@ -943,16 +926,16 @@ namespace Melaphyre {
 		};
 		ImGui::BeginChild("list", ImVec2(0.0f, 300.0f * ImGui::GetStyle().FontScaleDpi));
 		bool addedNow = false;
-		std::string category;
+		std::optional<std::string_view> category;
 		for (size_t i = 0; i < candidates.size(); i++)
 		{
 			const Candidate& candidate = candidates[i];
 			const ComponentInfo& info = *candidate.Info;
-			if (m_AddComponentSearch.empty() && info.Category != category)
+			if (m_AddComponentSearch.empty() && category != InspectorModel::GetCategoryLabel(info))
 			{
-				category = info.Category;
-				ImGui::SeparatorText(category.empty() ? "General" : category.c_str());
-				RecordItemRect(PathKey({ "AddComponent", "Heading", category.empty() ? std::string_view("General") : std::string_view(category) }));
+				category = InspectorModel::GetCategoryLabel(info);
+				ImGui::SeparatorText(std::string(*category).c_str());
+				RecordItemRect(PathKey({ "AddComponent", "Heading", *category }));
 			}
 			const bool added = candidate.Presence.IsEverywhere();
 			const bool highlighted = i == highlightedIndex;

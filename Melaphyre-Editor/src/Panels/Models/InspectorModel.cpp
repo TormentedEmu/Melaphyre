@@ -249,6 +249,28 @@ namespace Melaphyre {
 		return !info.HasFlag(ComponentFlags::Hidden) && !info.HasFlag(ComponentFlags::Required) && !info.HasFlag(ComponentFlags::RuntimeOnly) && info.Name != "Script";
 	}
 
+	std::vector<const ComponentInfo*> InspectorModel::GetComponentsToAdd()
+	{
+		std::vector<const ComponentInfo*> components;
+		std::vector<std::string_view> categories;
+		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		{
+			if (!IsOfferedToAdd(*info))
+				continue;
+			components.push_back(info);
+			if (std::find(categories.begin(), categories.end(), GetCategoryLabel(*info)) == categories.end())
+				categories.push_back(GetCategoryLabel(*info));
+		}
+		auto rank = [&categories](const ComponentInfo* info) { return std::find(categories.begin(), categories.end(), GetCategoryLabel(*info)) - categories.begin(); };
+		std::stable_sort(components.begin(), components.end(), [&rank](const ComponentInfo* a, const ComponentInfo* b) { return rank(a) < rank(b); });
+		return components;
+	}
+
+	std::string_view InspectorModel::GetCategoryLabel(const ComponentInfo& info)
+	{
+		return info.Category.empty() ? std::string_view("General") : std::string_view(info.Category);
+	}
+
 	ComponentPresence InspectorModel::GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities)
 	{
 		ComponentPresence presence;

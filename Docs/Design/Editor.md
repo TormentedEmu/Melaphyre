@@ -1093,7 +1093,8 @@ editor; a missing script shows a warning box with the stored property values pre
 - Empty search: one heading per `ComponentInfo::Category`, the categories and their components in
   registration order (each component under the first heading of its category).
   Non-empty: a flat list ranked by fuzzy score (case-insensitive subsequence; bonus for word
-  starts and prefix; ties by display order).
+  starts and prefix; ties in the grouped order). The main menu's Component menu shows the same order
+  (`InspectorModel::GetComponentsToAdd`), one submenu per category.
 - Keys: Up/Down move, Enter adds, Escape closes (ImGui's text field takes the first press, which also
   undoes what was typed since the field last took the keyboard; the second closes). Mouse: click adds;
   a click in the list that adds nothing (a heading, the scrollbar, an added component) leaves the

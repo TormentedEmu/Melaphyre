@@ -1456,20 +1456,19 @@ namespace Melaphyre {
 			if (ImGui::MenuItem("Add...", label("Component/Add").c_str(), false, hasEntities))
 				m_Shortcuts.Find("Component/Add")->Invoke();
 			ImGui::Separator();
-			std::string category;
+			// One submenu per category (grouped: registration interleaves categories, and a menu begun twice
+			// would not be recorded right).
+			std::optional<std::string_view> category;
 			bool open = false;
-			for (const ComponentInfo* info : ComponentRegistry::GetAll())
+			for (const ComponentInfo* info : InspectorModel::GetComponentsToAdd())
 			{
-				if (!InspectorModel::IsOfferedToAdd(*info))
-					continue;
-				const std::string group = info->Category.empty() ? std::string("General") : info->Category;
-				if (group != category)
+				if (category != InspectorModel::GetCategoryLabel(*info))
 				{
 					if (open)
 						ImGui::EndMenu();
-					category = group;
-					open = ImGui::BeginMenu(category.c_str(), hasEntities);
-					RecordMenuItem(fmt::format("Component/{}", category), hasEntities);
+					category = InspectorModel::GetCategoryLabel(*info);
+					open = ImGui::BeginMenu(std::string(*category).c_str(), hasEntities);
+					RecordMenuItem(fmt::format("Component/{}", *category), hasEntities);
 				}
 				if (!open)
 					continue;
@@ -1482,7 +1481,7 @@ namespace Melaphyre {
 				std::string tooltip = InspectorModel::GetPresenceTooltip(presence);
 				if (!tooltip.empty())
 					ImGui::SetItemTooltip("%s", tooltip.c_str());
-				RecordMenuItem(fmt::format("Component/{}/{}", category, text), !everywhere, everywhere, std::move(tooltip));
+				RecordMenuItem(fmt::format("Component/{}/{}", *category, text), !everywhere, everywhere, std::move(tooltip));
 				if (chosen && !everywhere)
 					Enqueue("component.add", Json{ { "entities", IdArray(InspectorModel::GetEntitiesWithout(*info, targets)) }, { "component", info->Name } });
 			}

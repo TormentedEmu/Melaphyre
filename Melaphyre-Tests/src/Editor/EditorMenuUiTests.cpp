@@ -241,6 +241,16 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(HasComponent(fixture, box, "Animator"));
 		CHECK(HasComponent(fixture, character, "Animator"));
 
+		// A category whose components are registered apart (Rendering, Lighting, Rendering again) is one submenu,
+		// and its record is its own (items are named by their display names).
+		harness.Frame(30);
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Rendering"));
+		CHECK(harness.GetUI().GetMenuItem("Component/Rendering/Camera").has_value());
+		CHECK(harness.GetUI().GetMenuItem("Component/Rendering/Mesh Renderer").has_value());
+		CHECK_FALSE(harness.GetUI().GetMenuItem("Component/Lighting/Light").has_value());
+		CloseMenus(harness);
+
 		// A component none of them has is an ordinary item.
 		harness.Frame(30);
 		harness.Click(MenuItemCentre(harness, "Component"));
@@ -314,11 +324,10 @@ TEST_SUITE("Editor")
 		const bool apart = renderingLast < lightingFirst || lightingLast < renderingFirst;
 		CHECK(apart);
 		std::optional<Rect> heading;
-		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		for (const ComponentInfo* info : InspectorModel::GetComponentsToAdd())
 		{
-			const std::string category = info->Category.empty() ? std::string("General") : info->Category;
-			const std::optional<Rect> rect = PanelOf<InspectorPanel>(harness, "Inspector").GetRowRect("AddComponent/Heading/" + category);
-			if (InspectorModel::IsOfferedToAdd(*info) && rect && (!heading || rect->first.y < heading->first.y))
+			const std::optional<Rect> rect = PanelOf<InspectorPanel>(harness, "Inspector").GetRowRect("AddComponent/Heading/" + std::string(InspectorModel::GetCategoryLabel(*info)));
+			if (rect && (!heading || rect->first.y < heading->first.y))
 				heading = rect;
 		}
 		REQUIRE(heading);
@@ -351,9 +360,9 @@ TEST_SUITE("Editor")
 		const std::vector<std::string> colliders = { "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider" };
 		// The search finds exactly these (a new collider would sit among them and change the order).
 		std::vector<std::string> matches;
-		for (const ComponentInfo* info : ComponentRegistry::GetAll())
+		for (const ComponentInfo* info : InspectorModel::GetComponentsToAdd())
 		{
-			if (InspectorModel::IsOfferedToAdd(*info) && InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, "Collider") >= 0)
+			if (InspectorModel::FuzzyScore(info->DisplayName.empty() ? info->Name : info->DisplayName, "Collider") >= 0)
 				matches.push_back(info->Name);
 		}
 		std::sort(matches.begin(), matches.end());

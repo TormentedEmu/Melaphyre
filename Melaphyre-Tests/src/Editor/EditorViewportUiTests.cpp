@@ -5,6 +5,7 @@
 
 #include "Editor/EditorState.h"
 #include "Editor/HttpClient.h"
+#include "Export/GameExporter.h"
 #include "Panels/BuildPanel.h"
 #include "Panels/EditorPanel.h"
 #include "Panels/GameViewPanel.h"
@@ -856,6 +857,30 @@ TEST_SUITE("Editor")
 		fixture.Call("project.open", Json{ { "path", FileSystem::ToUTF8(first) } });
 		harness.Frame(2);
 		CHECK(build.GetOutputDirectory() == chosen);
+	}
+
+	TEST_CASE("Editor UI harness: the Build window's verification frames take every count the export accepts")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		EditorUiHarness harness(fixture);
+		harness.Frame(2);
+		fixture.Call("editor.openWindow", Json{ { "window", "Build" } });
+		harness.Frame(3);
+		BuildPanel& build = PanelOf<BuildPanel>(harness, "Build");
+		REQUIRE(build.GetVerifyFramesRect());
+		const std::pair<ImVec2, ImVec2> field = *build.GetVerifyFramesRect();
+
+		// The slider used to stop at 1,000 frames, the export takes 10,000.
+		harness.Click(ImVec2(field.second.x - 8.0f, (field.first.y + field.second.y) * 0.5f));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("5000");
+		harness.PressKey(ImGuiKey_Enter);
+		CHECK(build.GetVerifyFrames() == 5000);
+		harness.Frame(30); // no double-click with the last press
+		harness.Click(ImVec2(field.second.x - 8.0f, (field.first.y + field.second.y) * 0.5f));
+		harness.TypeText("50000");
+		harness.PressKey(ImGuiKey_Enter);
+		CHECK(build.GetVerifyFrames() == static_cast<int>(GameExporter::MaxVerifyFrames));
 	}
 
 	TEST_CASE("Editor UI harness: Poly Haven searches on Enter and shows a sky whose resolutions are partly in the project")

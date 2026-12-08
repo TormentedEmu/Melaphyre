@@ -119,7 +119,11 @@ namespace Melaphyre {
 	void ProjectBrowserPanel::OnNotDrawn()
 	{
 		if (!GetUI().GetEditor().HasProject())
+		{
+			m_RenamePath.clear();
 			return;
+		}
+		DropRenameOfOtherProject();
 		FinishUndrawnRename();
 		// No entry loop runs now, so the entries may be replaced.
 		ApplyFolderRequest();
@@ -212,6 +216,7 @@ namespace Melaphyre {
 		m_RenamePath = path;
 		m_RenameBuffer = isFolder ? name : Stem(name);
 		m_RenameIsFolder = isFolder;
+		m_RenameProject = GetUI().GetEditor().GetProjectDirectory();
 		m_RenameFocus = true;
 		m_RenameInTree = inTree;
 		m_RenameFieldShown = false;
@@ -227,6 +232,8 @@ namespace Melaphyre {
 			ImGui::SetKeyboardFocusHere();
 			m_RenameFocus = false;
 		}
+		// Live editing (ImGui's default for text) keeps what was typed in m_RenameBuffer, also for a field that
+		// is not drawn again (FinishUndrawnRename).
 		const bool committed = ImGui::InputText("##rename", &m_RenameBuffer, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
 		// Escape deactivates the field (restoring its text) in the same call.
 		const bool cancelled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
@@ -247,6 +254,13 @@ namespace Melaphyre {
 		if (!m_RenameBuffer.empty() && newName != name)
 			RenameAsset(m_RenamePath, newName);
 		m_RenamePath.clear();
+	}
+
+	void ProjectBrowserPanel::DropRenameOfOtherProject()
+	{
+		// Paths are project-relative: another project's asset at the same path must never be renamed.
+		if (!m_RenamePath.empty() && m_RenameProject != GetUI().GetEditor().GetProjectDirectory())
+			m_RenamePath.clear();
 	}
 
 	void ProjectBrowserPanel::FinishUndrawnRename()
@@ -323,9 +337,11 @@ namespace Melaphyre {
 		EditorContext& editor = GetUI().GetEditor();
 		if (!editor.HasProject())
 		{
+			m_RenamePath.clear();
 			Widgets::EmptyState(Icons::Project, "No project", "Open or create a project");
 			return;
 		}
+		DropRenameOfOtherProject();
 		m_RectFrame = ImGui::GetFrameCount();
 		m_ItemRects.clear(); // only this frame's entries (folders change)
 		ApplyFolderRequest();

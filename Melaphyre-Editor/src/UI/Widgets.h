@@ -34,11 +34,18 @@ namespace Melaphyre {
 		// reads the shown text back whenever the field is left, which would round a stored value with more
 		// digits than `format` shows (1/60 as "0.01667") without anything typed.
 		bool InputNumber(const char* id, float* value, const char* format = "%.3f");
-		// Call right after a widget with text input, every frame it is drawn: whether text was typed into it
-		// since it was last activated (kept in the window's state storage). ImGui reports some ends of a text
-		// input as edits although nothing was typed: Enter in a mixed field, and a field left that reads its
-		// shown text back.
-		bool TrackTyping();
+		// What the person did in a field's text input (TrackTyping).
+		struct Typing
+		{
+			// The text differs from the one the field started with (Escape, or undoing every edit, reverts it).
+			bool Typed = false;
+			// Confirmed with Enter this frame.
+			bool Confirmed = false;
+		};
+		// Call right after a widget with text input, every frame it is drawn; kept per item in the window's
+		// state storage. ImGui reports some ends of a text input as edits although nothing was typed: Enter in a
+		// mixed field, and a field left that reads its shown text back.
+		Typing TrackTyping();
 		// A search field with a magnifier hint; returns true when the text changed. `submitted`, when given,
 		// is set when Enter was pressed in the field this frame.
 		bool SearchField(const char* id, std::string& text, const char* hint = "Search", float width = -1.0f, bool* submitted = nullptr);

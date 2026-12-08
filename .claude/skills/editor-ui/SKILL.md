@@ -26,9 +26,9 @@ Design: `Docs/Design/Editor.md` (layout, theme, panels, shortcuts, test plan). C
    `io.ConfigDragClickToInputText` for the editor's context). Use `Widgets::SliderField` for value sliders
    (slider plus number; pass `ImGuiSliderFlags_AlwaysClamp` when typed numbers must stay in the slider's
    range) and `Widgets::InputNumber` for float text fields (applied on Enter, Tab or focus loss, only when
-   something was typed); never `EnterReturnsTrue` on a number, which drops Tab and focus-loss edits. Mixed
-   fields ignore Enter without typing (`Widgets::TrackTyping`). A typed number arrives as one change (one undo
-   entry). A text field must still be drawn in the frame its typing ends, or the text is lost: keep its target
+   something was typed); never `EnterReturnsTrue` on a number, which drops Tab and focus-loss edits.
+   FieldDrawer's mixed number and text fields ignore Enter without typing (`Widgets::TrackTyping`, called
+   after the widget every frame). A typed number arrives as one change (one undo entry). A text field must still be drawn in the frame its typing ends, or the text is lost: keep its target
    for that frame (the Inspector's `m_TypingTarget`) or commit what was typed yourself.
 3. Pure view state (tools, snapping, camera, open windows, filters) lives in `EditorState` (per project,
    `Library/EditorState.yaml`) or `EditorPreferences` (per user); never undoable.

@@ -837,8 +837,13 @@ changes.
   lost those edits. Without the flag it returns true whenever the field is left and reading its shown text
   back changes the value, typed into or not: a stored 1/60 shown as "0.01667" was rewritten (an undo entry, a
   file write) by a click and an Escape. Float text fields use `Widgets::InputNumber`, which reports a change only
-  when something was typed (`Widgets::TrackTyping`); the same tracking keeps a mixed field's Enter without
-  typing from giving every target the first one's value.
+  when something was typed (`Widgets::TrackTyping`: the text differs from the one it started with); the same
+  tracking keeps FieldDrawer's mixed number and text fields from giving every target the first one's value on an
+  Enter without typing.
+- **ImGui keeps the last text input's state, per-frame flags included, until another one starts**:
+  `GetInputTextState(id)` of a field that stopped typing still says `ValidatedThisFrame` from its last Enter, so
+  a later drag of the same field looked like that Enter again. Read the flags only in frames that ran the text
+  input (`Widgets::TrackTyping` checks it asked for text input this frame or the last).
 - **A field's typed text is lost when its target changes in the frame the typing ends**: ImGui applies it only
   when that field is drawn again, and a Hierarchy click selects (and the Inspector draws the new target) in that
   very frame. The Inspector keeps the target whose field takes text for that frame (`m_TypingTarget`); the

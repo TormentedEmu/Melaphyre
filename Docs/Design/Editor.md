@@ -311,9 +311,11 @@ Notes for ImGui 1.93.1:
 - `LiveEditOnInputScalar` is off by default **[V]**: a number typed into a drag field (a click without
   moving the mouse starts it, see "Number fields type on a click" in §13.2) applies on Enter, Tab or focus
   loss, so typed numbers create exactly one entry.
-- Text fields push `ImGuiItemFlags_LiveEditOnInputText = false` so renames and string fields apply
+- Text fields push `ImGuiItemFlags_LiveEditOnInputText = false` so names and string fields apply
   once on validation. This is also what `ImGuiItemFlags_MixedValue` requires for reliable
-  multi-object editing (imgui.h comment on MixedValue) **[V]**.
+  multi-object editing (imgui.h comment on MixedValue) **[V]**. The Project browser's rename field keeps
+  live editing: its own buffer then holds what was typed even when the field is not drawn again (another
+  folder shown, its tree node folded), and the browser applies that.
 
 ### 5.4 Change tracking
 
@@ -1065,12 +1067,14 @@ transform).
 components, colour picker channels, every panel's numbers) into text input with its value selected; Enter,
 Tab or a click elsewhere applies the typed number as one command (one undo step), Escape cancels, and
 dragging still scrubs. Value sliders are `Widgets::SliderField` (a slider plus such a number field; the
-slider rounds to the number's format and takes no text; it clamps typed numbers only with
-`ImGuiSliderFlags_AlwaysClamp`, for values whose real range is wider than the slider), and float text fields
+slider rounds to the number's format and takes no text; typed numbers are clamped to the slider's range
+only with `ImGuiSliderFlags_AlwaysClamp`, which callers whose real range is wider than the slider leave out),
+and float text fields
 are `Widgets::InputNumber`: applied once on Enter, Tab or focus loss (no `EnterReturnsTrue`, which reports
-Enter only), and only when something was typed, because ImGui reads the shown text back whenever the field is
-left and would round a stored 1/60 to 0.01667. A mixed value (several targets that differ) confirmed with Enter
-without typing changes nothing (ImGui reports that Enter as an edit). The Inspector keeps showing the target
+Enter only), and only when something was typed (the text differs from the one it started with; Escape reverts
+it), because ImGui reads the shown text back whenever the field is left and would round a stored 1/60 to
+0.01667. A mixed value (several targets that differ, numbers or text) confirmed with Enter without typing
+changes nothing (ImGui reports that Enter as an edit). The Inspector keeps showing the target
 whose field takes typed text until the typing ends, so a click that selects something else (Hierarchy, Project
 browser, Scene view) still applies the typed number to the target it was typed for.
 

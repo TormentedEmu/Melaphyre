@@ -686,6 +686,16 @@ TEST_SUITE("Editor")
 		CHECK(x(right) == doctest::Approx(5.0004).epsilon(1e-7));
 		CHECK(applied() == entries);
 
+		// Dragging the same number afterwards still moves both (the ignored Enter must not stick to it).
+		harness.Frame(30); // no double-click with the last press
+		const ImVec2 from = AxisCentre(inspector, "Transform/Translation", 0);
+		harness.Drag(from, ImVec2(from.x + 40.0f, from.y), 8);
+		CHECK(x(left) > 1.1);
+		CHECK(x(left) == doctest::Approx(x(right)));
+		REQUIRE(applied() == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(x(right) == doctest::Approx(5.0004).epsilon(1e-7));
+
 		// A typed number applies to both.
 		harness.Frame(30); // no double-click with the last press
 		entries = applied();
@@ -695,6 +705,30 @@ TEST_SUITE("Editor")
 		CHECK(x(left) == doctest::Approx(3.0));
 		CHECK(x(right) == doctest::Approx(3.0));
 		CHECK(applied() == entries + 1);
+	}
+
+	TEST_CASE("Editor UI harness: a mixed Inspector text confirmed without typing keeps every text")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string first = fixture.CreateEntity(Json{ { "name", "First" }, { "components", Json{ { "TextRenderer", Json{ { "Text", "Hello" } } } } } });
+		const std::string second = fixture.CreateEntity(Json{ { "name", "Second" }, { "components", Json{ { "TextRenderer", Json{ { "Text", "World" } } } } } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ first, second }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = GetPanel<InspectorPanel>(harness, "Inspector");
+		auto text = [&fixture](const std::string& id) { return fixture.Component(id, "TextRenderer")["Text"].get<std::string>(); };
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+
+		// ImGui reports Enter in a mixed text field as an edit even with nothing typed; it gave both the first
+		// entity's text.
+		REQUIRE(inspector.GetRowRect("TextRenderer/Text"));
+		harness.Click(Center(*inspector.GetRowRect("TextRenderer/Text")));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(text(first) == "Hello");
+		CHECK(text(second) == "World");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries);
 	}
 
 	TEST_CASE("Editor UI harness: the Inspector shows numbers like -1234.567 whole at its default width")
@@ -1155,6 +1189,25 @@ TEST_SUITE("Editor")
 		CHECK(ImGui::GetIO().WantTextInput);
 		harness.PressKey(ImGuiKey_Escape);
 		CHECK(FileSystem::Exists(assets / "Zones" / "Leaf.mat"));
+
+		// A rename left open when another project opens is dropped, never applied to that project's asset of the
+		// same path.
+		harness.Frame(30);
+		browser.SetFolder("Assets");
+		harness.Frame(3);
+		REQUIRE(browser.GetEntryRect("Assets/Other"));
+		harness.Click(Center(*browser.GetEntryRect("Assets/Other")));
+		harness.GetUI().RequestRename();
+		harness.Frame(4);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Renamed");
+		const std::filesystem::path second = fixture.GetTemporaryDirectory() / "Second";
+		fixture.Call("project.create", Json{ { "path", FileSystem::ToUTF8(second) }, { "name", "Second" } });
+		REQUIRE(fixture.GetEditor().GetProjectDirectory() != fixture.GetProjectDirectory());
+		std::filesystem::create_directories(second / "Assets" / "Other");
+		harness.Frame(5);
+		CHECK(FileSystem::IsDirectory(second / "Assets" / "Other"));
+		CHECK_FALSE(FileSystem::Exists(second / "Assets" / "Renamed"));
 		harness.SweepMouse();
 	}
 

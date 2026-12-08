@@ -145,9 +145,8 @@ keys **W**, **E** and **R**:
 - **Scale** (R): drag a handle to stretch along an axis, the centre to scale evenly.
 
 You can also type exact values: the **Transform** in the Inspector shows Position, Rotation (in
-degrees) and Scale; drag a number left or right, or click it once and type (Enter or Tab applies, Escape
-cancels). Every gizmo drag and
-every edit is one step for **Undo**.
+degrees) and Scale; drag a number left or right, or click it once and type (Enter or Tab applies,
+Escape cancels). Every gizmo drag and every edit is one step for **Undo**.
 
 ### Add a component
 

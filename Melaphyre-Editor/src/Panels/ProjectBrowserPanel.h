@@ -6,6 +6,7 @@
 #include "Commands/Json.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -79,6 +80,8 @@ namespace Melaphyre {
 		void CommitRename();
 		// Ends a rename whose field stopped being drawn (see the definition), once a frame.
 		void FinishUndrawnRename();
+		// Ends, without renaming, a rename begun in a project that is no longer open.
+		void DropRenameOfOtherProject();
 		// asset.rename; a renamed folder that is shown, or holds the shown one, stays shown.
 		void RenameAsset(const std::string& path, const std::string& newName);
 		void CreateAssetIn(std::string_view type, const std::string& folder);
@@ -106,6 +109,7 @@ namespace Melaphyre {
 		std::string m_RenameBuffer;
 		bool m_RenameFocus = false;
 		bool m_RenameIsFolder = false;
+		std::filesystem::path m_RenameProject; // the project the rename began in
 		// The rename field is the folder tree's, not the content's.
 		bool m_RenameInTree = false;
 		// The rename field was drawn this frame / since the rename began.

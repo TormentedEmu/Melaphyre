@@ -7,6 +7,7 @@
 #include <imgui_stdlib.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace Melaphyre::Widgets {
 
@@ -87,33 +88,47 @@ namespace Melaphyre::Widgets {
 		return SliderFieldOf(id, ImGuiDataType_S64, value, &minimum, &maximum, format, flags, RangeDragSpeed(static_cast<double>(minimum), static_cast<double>(maximum), 0.05f));
 	}
 
-	bool TrackTyping()
+	Typing TrackTyping()
 	{
 		const ImGuiID id = ImGui::GetItemID();
 		if (id == 0)
-			return false;
+			return {};
 		// Per item in the window's state storage: no state of our own to keep in step with widgets that come
 		// and go.
 		ImGuiStorage* storage = ImGui::GetStateStorage();
-		const ImGuiID key = ImHashStr("Typed", 0, id);
+		const ImGuiID typedKey = ImHashStr("Typed", 0, id);
+		const ImGuiID textingKey = ImHashStr("Texting", 0, id);
 		if (ImGui::IsItemActivated())
-			storage->SetBool(key, false);
-		// The text input's state is the active one's (it outlives the activation until another text input
-		// starts): edited since its activation, or this frame (text typed in the frame that confirms it).
-		if (const ImGuiInputTextState* state = ImGui::GetInputTextState(id); state && (state->EditedBefore || state->EditedThisFrame))
-			storage->SetBool(key, true);
-		return storage->GetBool(key, false);
+			storage->SetBool(typedKey, false);
+		// ImGui keeps the last text input's state (and its per-frame flags) until another one starts: it is this
+		// frame's only while the field types (it asks for text input as it draws) and in the frame after, which
+		// runs it once more to end it (Enter, Escape, a click elsewhere).
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		const bool texting = g.ActiveId == id && g.PlatformImeData.WantTextInput;
+		Typing typing;
+		const ImGuiInputTextState* state = ImGui::GetInputTextState(id);
+		if (state && (texting || storage->GetBool(textingKey, false)))
+		{
+			const char* text = state->TextA.Data ? state->TextA.Data : "";
+			const char* start = state->TextToRevertTo.Data ? state->TextToRevertTo.Data : "";
+			storage->SetBool(typedKey, std::strcmp(text, start) != 0);
+			typing.Confirmed = state->ValidatedThisFrame;
+		}
+		storage->SetBool(textingKey, texting);
+		typing.Typed = storage->GetBool(typedKey, false);
+		return typing;
 	}
 
 	bool InputNumber(const char* id, float* value, const char* format)
 	{
 		const float stored = *value;
 		const bool changed = ImGui::InputFloat(id, value, 0.0f, 0.0f, format);
-		const bool typed = TrackTyping();
+		const Typing typing = TrackTyping();
 		if (!changed)
 			return false;
-		// Left without typing, ImGui still wrote back what the shown text reads as (a rounded value).
-		if (typed)
+		// Left without typing (or after Escape), ImGui still wrote back what the shown text reads as (a rounded
+		// value).
+		if (typing.Typed)
 			return true;
 		*value = stored;
 		return false;

@@ -1,8 +1,8 @@
 #pragma once
 
+#include "Editor/EditorSelection.h"
 #include "Inspector/FieldDrawer.h"
 #include "Inspector/RectTransformDrawer.h"
-#include "Editor/EditorSelection.h"
 #include "Panels/AnimatorInspector.h"
 #include "Panels/EditorPanel.h"
 

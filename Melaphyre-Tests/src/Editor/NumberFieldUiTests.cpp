@@ -131,6 +131,12 @@ TEST_SUITE("Editor")
 		harness.Click(Center(ItemRect(panel, "timestep")));
 		harness.Click(elsewhere);
 		harness.Frame(2);
+		// Typed and then cancelled with Escape: the same.
+		harness.Frame(30);
+		harness.Click(Center(ItemRect(panel, "timestep")));
+		harness.TypeText("0.02");
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(2);
 		CHECK(settings.Physics.FixedTimestep == 1.0f / 60.0f);
 		CHECK(applied() == entries);
 

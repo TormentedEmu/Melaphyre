@@ -5,16 +5,23 @@
 #include "Editor/EditorUiHarness.h"
 
 #include "Panels/InspectorPanel.h"
+#include "Panels/Models/AnimatorModel.h"
 #include "UI/EditorUI.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
 
 // The Inspector's animation sections (Docs/Design/Animation.md §11) in the headless UI harness: the
-// edit-mode preview, the controller asset editor and the live Animator in play mode.
+// edit-mode preview, the controller asset editor, the live Animator in play mode and Create Controller
+// (with its model, AnimatorModel).
 
 using namespace Melaphyre;
 using Melaphyre::Tests::Center;
@@ -24,11 +31,16 @@ namespace {
 
 	constexpr std::string_view ControllerPath = "Assets/Animation/Rig.controller";
 
-	std::pair<ImVec2, ImVec2> Row(EditorUiHarness& harness, std::string_view path)
+	InspectorPanel& PanelOf(EditorUiHarness& harness)
 	{
 		InspectorPanel* inspector = dynamic_cast<InspectorPanel*>(harness.GetUI().FindPanel("Inspector"));
 		REQUIRE(inspector);
-		const std::optional<std::pair<ImVec2, ImVec2>> rect = inspector->GetRowRect(path);
+		return *inspector;
+	}
+
+	std::pair<ImVec2, ImVec2> Row(EditorUiHarness& harness, std::string_view path)
+	{
+		const std::optional<std::pair<ImVec2, ImVec2>> rect = PanelOf(harness).GetRowRect(path);
 		INFO(path);
 		REQUIRE(rect);
 		return *rect;
@@ -45,6 +57,47 @@ namespace {
 		for (const Json& state : values["States"])
 			names.push_back(state["Name"].get<std::string>());
 		return names;
+	}
+
+	// The handles of a model file's clips, sorted.
+	std::vector<std::string> ModelClips(Tests::EditorFixture& fixture, const std::string& model)
+	{
+		std::vector<std::string> clips;
+		const Json info = fixture.Call("asset.info", Json{ { "asset", model } });
+		for (const Json& sub : info["subAssets"])
+		{
+			if (sub["type"] == "AnimationClip")
+				clips.push_back(sub["handle"].get<std::string>());
+		}
+		std::sort(clips.begin(), clips.end());
+		return clips;
+	}
+
+	// The handles of a controller's state clips, sorted.
+	std::vector<std::string> StateClips(const Json& values)
+	{
+		std::vector<std::string> clips;
+		for (const Json& state : values["States"])
+			clips.push_back(state["Clip"].is_object() ? state["Clip"]["handle"].get<std::string>() : std::string());
+		std::sort(clips.begin(), clips.end());
+		return clips;
+	}
+
+	// The controller an entity's Animator plays ("" without one).
+	std::string AnimatorController(Tests::EditorFixture& fixture, const std::string& entity)
+	{
+		const Json controller = fixture.Component(entity, "Animator")["Controller"];
+		return controller.is_string() ? controller.get<std::string>() : std::string();
+	}
+
+	// Selects `entity`, clicks the Animator card's Create Controller and returns the assigned controller.
+	std::string CreateControllerFromInspector(Tests::EditorFixture& fixture, EditorUiHarness& harness, const std::string& entity)
+	{
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ entity }) } });
+		harness.Frame(30); // no double-click with an earlier press
+		harness.Click(Center(Row(harness, "Animator/CreateController")));
+		harness.Frame(2);
+		return AnimatorController(fixture, entity);
 	}
 
 }
@@ -152,5 +205,129 @@ TEST_SUITE("Editor")
 		Row(harness, "Animator/Parameters/Speed");
 		harness.SweepMouse();
 		fixture.Call("play.stop");
+	}
+
+	TEST_CASE("Editor UI harness: the Animator's Create Controller fills a controller with its model's clips and assigns it in one undo entry")
+	{
+		Tests::EditorFixture fixture;
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
+		// The same rig with a clip named Idle (the state an Animator should start in).
+		Result<std::string> gltf = FileSystem::ReadText(Tests::GetSyntheticGltf("skinned.gltf"));
+		REQUIRE(gltf.IsOk());
+		std::string walker = *gltf;
+		const size_t late = walker.find("\"Late\"");
+		REQUIRE(late != std::string::npos);
+		walker.replace(late, 6, "\"Idle\"");
+		fixture.WriteAsset("Assets/Characters/Walker.gltf", walker);
+		// Instantiated animated models get an Animator without a controller.
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" } })["id"].get<std::string>();
+		const std::string hero = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Characters/Walker.gltf" }, { "name", "Hero" } })["id"].get<std::string>();
+		REQUIRE(AnimatorController(fixture, character).empty());
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+
+		// One click: <model>.controller next to the model, a state per clip (the first is the default without an
+		// Idle clip), assigned to the Animator; one undo entry.
+		size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		CHECK(CreateControllerFromInspector(fixture, harness, character) == "Assets/Models/skinned.controller");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		Json values = fixture.Call("animation.getController", Json{ { "controller", "Assets/Models/skinned.controller" } })["values"];
+		CHECK(StateNames(values) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
+		CHECK(StateClips(values) == ModelClips(fixture, "Assets/Models/skinned.gltf"));
+		CHECK(values["DefaultState"] == "Bend");
+		// The card shows the controller's preview now, so the states play at once.
+		harness.Frame(2);
+		Row(harness, "Animator/PreviewPlay");
+		CHECK_FALSE(PanelOf(harness).GetRowRect("Animator/CreateController"));
+
+		// Undo takes both back: the Animator has no controller and the file is gone. Redo restores both.
+		fixture.Call("editor.undo");
+		harness.Frame(2);
+		CHECK(AnimatorController(fixture, character).empty());
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Models" / "skinned.controller"));
+		Row(harness, "Animator/CreateController");
+		fixture.Call("editor.redo");
+		CHECK(AnimatorController(fixture, character) == "Assets/Models/skinned.controller");
+		CHECK(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Models" / "skinned.controller"));
+
+		// A clip named Idle is the default state; the name is the model's, next to it.
+		entries = fixture.GetEditor().GetUndo().GetPosition();
+		CHECK(CreateControllerFromInspector(fixture, harness, hero) == "Assets/Characters/Walker.controller");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		values = fixture.Call("animation.getController", Json{ { "controller", "Assets/Characters/Walker.controller" } })["values"];
+		CHECK(StateNames(values) == std::vector<std::string>{ "Bend", "Cubic", "Idle" });
+		CHECK(values["DefaultState"] == "Idle");
+
+		// A second instance of the same model gets a controller of its own under a free name.
+		const std::string twin = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Twin" } })["id"].get<std::string>();
+		CHECK(CreateControllerFromInspector(fixture, harness, twin) == "Assets/Models/skinned 1.controller");
+		harness.SweepMouse();
+	}
+
+	TEST_CASE("Editor: the Animator model finds where an instance came from and starts its controller in Idle")
+	{
+		// The default state: a clip named Idle in any case, else one whose name holds it, else the first.
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{}).empty());
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Run" }) == "Walk");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Idle_Long", "IDLE" }) == "IDLE");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Sword_Idle", "Run" }) == "Sword_Idle");
+
+		Tests::EditorFixture fixture;
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
+		const AssetHandle model = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Models/skinned.gltf")->Handle;
+		Scene& scene = fixture.GetEditor().GetEditScene();
+		auto entityOf = [&scene](const std::string& id) { return scene.GetEntityByUUID(UUID(std::stoull(id))); };
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" } })["id"].get<std::string>();
+		CHECK(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(character)) == model);
+
+		// A model instance under another Animator (a prop on a bone) belongs to that one: not this entity's source.
+		const std::string robot = fixture.CreateEntity(Json{ { "name", "Robot" }, { "components", Json{ { "Animator", Json::object() } } } });
+		fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "parent", robot } });
+		CHECK(static_cast<uint64_t>(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(robot))) == 0);
+		// A mesh of the model on the entity itself (or below it, without an Animator in between) is.
+		fixture.Call("component.add", Json{ { "entities", Json::array({ robot }) }, { "component", "MeshRenderer" }, { "values", Json{ { "Mesh", "Assets/Models/skinned.gltf#Mesh:Bar" } } } });
+		CHECK(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(robot)) == model);
+
+		// The controller's values: a state per clip, in the model's order.
+		const Json values = AnimatorModel::MakeControllerValues(AssetManager::GetActive(), model);
+		CHECK(StateNames(values) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
+		CHECK(values["DefaultState"] == "Bend");
+		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), AssetHandle(0)).empty());
+		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), BuiltinAssets::Cube).empty());
+	}
+
+	TEST_CASE("Editor UI harness: the Animator's Create Controller on an entity without a model makes an empty controller in the browser's folder")
+	{
+		Tests::EditorFixture fixture;
+		fixture.Call("asset.create", Json{ { "type", "Folder" }, { "path", "Assets/Animation" } });
+		const std::string robot = fixture.CreateEntity(Json{ { "name", "Robot" }, { "components", Json{ { "Animator", Json::object() } } } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		harness.GetUI().GetState().BrowserFolder = "Assets/Animation";
+		harness.Frame(2);
+
+		// <entity name>.controller in the Project browser's folder, empty (no clips to take), assigned.
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		CHECK(CreateControllerFromInspector(fixture, harness, robot) == "Assets/Animation/Robot.controller");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		const Json values = fixture.Call("animation.getController", Json{ { "controller", "Assets/Animation/Robot.controller" } })["values"];
+		CHECK(values["States"].empty());
+		harness.Frame(2);
+		CHECK_FALSE(PanelOf(harness).GetRowRect("Animator/CreateController"));
+		fixture.Call("editor.undo");
+		CHECK(AnimatorController(fixture, robot).empty());
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Robot.controller"));
+
+		// Without a usable browser folder it goes to Assets.
+		harness.GetUI().GetState().BrowserFolder = "Assets/Gone";
+		harness.Frame(2);
+		CHECK(CreateControllerFromInspector(fixture, harness, robot) == "Assets/Robot.controller");
+
+		// Several selected entities: the Animator card (and its action) is for one entity only.
+		const std::string other = fixture.CreateEntity(Json{ { "name", "Other" }, { "components", Json{ { "Animator", Json::object() } } } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ robot, other }) } });
+		harness.Frame(2);
+		CHECK_FALSE(PanelOf(harness).GetRowRect("Animator/CreateController"));
+		harness.SweepMouse();
 	}
 }

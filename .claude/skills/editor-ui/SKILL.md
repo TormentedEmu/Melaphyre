@@ -86,6 +86,16 @@ rebind in Preferences > Keys (saved as text: "Ctrl+Shift+Z"; only keys `Shortcut
 names). A harness case checks that the editor's own table has no conflicting chords. Global shortcuts do
 not run while a modal popup is open or a chord is being captured.
 
+A menu item must never silently do nothing. An item whose action is already done (a component every
+selected entity has) is shown checked and disabled with a tooltip that says why
+(`InspectorModel::GetComponentPresence`/`GetPresenceTooltip`, used by the Component menu and Add
+Component); commands get only the targets they change (no `ifMissing` from the UI). Every Create menu lists
+`ProjectBrowserModel::GetCreateKinds()`: a new kind of asset goes there (and into `asset.create`), never
+into one menu only. One user action that needs several commands is one undo entry: an atomic
+`editor.batch` (pass names from files or entities through `JsonUtils::EscapeBatchReferences`, or a `${` in
+them reads as a reference; the Animator's Create Controller does this) or one merge session
+(`BeginMergeSession`, as Scene view drops do).
+
 ## Test
 
 - Pure models: `EditorModelTests.cpp`, `EditorCameraTests.cpp` (no ImGui, no GPU).
@@ -97,6 +107,10 @@ not run while a modal popup is open or a chord is being captured.
 - Harness timing: two presses at the same point within 0.30 s (18 frames) are a double-click; a new
   auto-sized window (a toast) moves after its first frame, so read its rectangles a frame later; tabs that
   share a dock node with another panel may be hidden: `Focus()` them first.
+- Main menu items: `EditorUI::GetMenuItem("Component/Animation/Animator")` gives the rectangle, whether
+  it was enabled and checked, and its tooltip (items of open menus, drawn in the last frame); click
+  "Component", then the submenu, then the item (`EditorMenuUiTests.cpp`). A click inside a popup's child
+  list focuses the list: Escape then leaves the list first and closes the popup on the second press.
 - Commands the UI uses: through the registry (`EditorFixture`), with undo/redo.
 - GPU: `ViewportCommandTests.cpp` (`TEST_SUITE("GPU")`, `--test-suite=GPU`) renders through
   `EditorViewportService`.

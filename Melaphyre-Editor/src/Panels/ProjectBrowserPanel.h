@@ -29,9 +29,12 @@ namespace Melaphyre {
 		// view iterates). Missing or invalid folders show Assets.
 		void SetFolder(const std::string& folder);
 		const std::string& GetFolder() const { return m_Folder; }
-		// Creates "Folder", "Scene", "Material" or "LuaScript" in the shown folder (Assets while
-		// searching) under a free name, and renames it inline once it appears.
+		// Creates a kind of ProjectBrowserModel::GetCreateKinds() (its Id: "Folder", "Material",
+		// "AnimatorController", ...) in the shown folder (Assets while searching) under a free name, and
+		// renames it inline once it appears.
 		void CreateAsset(std::string_view type);
+		// A Create menu item's text: the kind's icon and label (every Create menu shows the same items).
+		static std::string GetCreateItemLabel(const AssetCreateKind& kind);
 		// The screen rectangle of an entry (by path) or of the empty area below the entries, drawn in the
 		// last frame (tests); nullopt when not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetEntryRect(std::string_view path) const;
@@ -61,7 +64,7 @@ namespace Melaphyre {
 		void DrawEntry(size_t index, float tileSize, bool grid);
 		// A context menu item that records its rectangle ("menu:<label>").
 		bool ContextMenuItem(const char* label, const char* shortcut = nullptr, bool enabled = true);
-		// The Create submenu; its items create in `folder`.
+		// The Create submenu (ProjectBrowserModel::GetCreateKinds()); its items create in `folder`.
 		void DrawCreateMenu(const std::string& folder);
 		// A folder tree node's menu: Create in it, rename (inline in the tree), delete, copy its path, show
 		// it in the file browser.

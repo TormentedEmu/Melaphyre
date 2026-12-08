@@ -63,6 +63,9 @@ namespace Melaphyre {
 
 		// JSON Pointer token escaping ("~" -> "~0", "/" -> "~1").
 		static std::string EscapePointerToken(std::string_view token);
+		// Parameters for an editor.batch step taken literally: every "${" in their strings is written "$${",
+		// so the batch passes the text on as it is instead of reading a reference to an earlier result.
+		static Json EscapeBatchReferences(const Json& value);
 	};
 
 	// "Did you mean" support: candidates close to `input` (case-insensitive Damerau-Levenshtein

@@ -36,22 +36,6 @@ namespace Melaphyre {
 		constexpr uint64_t MenuKeySeed = Hash::FNV1a64("menu:");
 		constexpr uint64_t CreateMenuKeySeed = Hash::FNV1a64("menu:Create/");
 
-		struct CreateMenuItem
-		{
-			const char* Icon;
-			std::string_view Label; // the menu's text after the icon
-			std::string_view Kind;  // CreateAsset's type
-		};
-
-		constexpr CreateMenuItem CreateMenuItems[] = {
-			{ Icons::Folder, "Folder", "Folder" },
-			{ Icons::Scene, "Scene", "Scene" },
-			{ Icons::Material, "Material", "Material" },
-			{ Icons::Material, "Unlit Material", "UnlitMaterial" },
-			{ Icons::SurfaceShader, "Surface Shader", "SurfaceShader" },
-			{ Icons::LuaScript, "Lua Script", "LuaScript" },
-		};
-
 		const char* EntryIcon(const BrowserEntry& entry)
 		{
 			if (entry.IsFolder)
@@ -109,6 +93,24 @@ namespace Melaphyre {
 	ProjectBrowserPanel::ProjectBrowserPanel(EditorUI& ui)
 		: EditorPanel(ui, "Project", "Project", Icons::Project)
 	{
+	}
+
+	std::string ProjectBrowserPanel::GetCreateItemLabel(const AssetCreateKind& kind)
+	{
+		const char* icon = Icons::File;
+		if (kind.Type == "Folder")
+			icon = Icons::Folder;
+		else if (kind.Type == "Scene")
+			icon = Icons::Scene;
+		else if (kind.Type == "Material")
+			icon = Icons::Material;
+		else if (kind.Type == "SurfaceShader")
+			icon = Icons::SurfaceShader;
+		else if (kind.Type == "LuaScript")
+			icon = Icons::LuaScript;
+		else if (kind.Type == "AnimatorController")
+			icon = Icons::AnimatorController;
+		return fmt::format("{}  {}", icon, kind.Label);
 	}
 
 	void ProjectBrowserPanel::SetFolder(const std::string& folder)
@@ -868,25 +870,8 @@ namespace Melaphyre {
 
 	void ProjectBrowserPanel::CreateAssetIn(std::string_view type, const std::string& folder)
 	{
-		struct Kind
-		{
-			std::string_view Name;     // the menu's name for it
-			std::string_view Type;     // asset.create's type
-			std::string_view Stem;
-			std::string_view Extension;
-			std::string_view Template;
-			std::string_view ShadingModel; // materials only
-		};
-		static constexpr Kind Kinds[] = {
-			{ "Folder", "Folder", "New Folder", "", "", "" },
-			{ "Scene", "Scene", "New Scene", ".scene", "Basic", "" },
-			{ "Material", "Material", "New Material", ".mat", "", "" },
-			{ "UnlitMaterial", "Material", "New Unlit Material", ".mat", "", "Unlit" },
-			{ "SurfaceShader", "SurfaceShader", "NewSurfaceShader", ".hlsl", "Surface", "" },
-			{ "LuaScript", "LuaScript", "NewBehaviour", ".lua", "Behaviour", "" },
-		};
-		const Kind* kind = std::find_if(std::begin(Kinds), std::end(Kinds), [type](const Kind& candidate) { return candidate.Name == type; });
-		if (kind == std::end(Kinds))
+		const AssetCreateKind* kind = ProjectBrowserModel::FindCreateKind(type);
+		if (!kind)
 			return;
 		const std::string path = ProjectBrowserModel::MakeUniquePath(GetUI().GetEditor().GetProjectDirectory(), folder, kind->Stem, kind->Extension);
 		Json params = Json{ { "type", std::string(kind->Type) }, { "path", path } };
@@ -911,12 +896,12 @@ namespace Melaphyre {
 		RecordRect(Hash::FNV1a64("Create", MenuKeySeed));
 		if (!open)
 			return;
-		for (const CreateMenuItem& item : CreateMenuItems)
+		for (const AssetCreateKind& kind : ProjectBrowserModel::GetCreateKinds())
 		{
-			const bool chosen = ImGui::MenuItem(fmt::format("{}  {}", item.Icon, item.Label).c_str());
-			RecordRect(Hash::FNV1a64(item.Label, CreateMenuKeySeed));
+			const bool chosen = ImGui::MenuItem(GetCreateItemLabel(kind).c_str());
+			RecordRect(Hash::FNV1a64(kind.Label, CreateMenuKeySeed));
 			if (chosen)
-				CreateAssetIn(item.Kind, folder);
+				CreateAssetIn(kind.Id, folder);
 		}
 		ImGui::EndMenu();
 	}

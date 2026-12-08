@@ -141,6 +141,38 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
 	}
 
+	TEST_CASE("Editor: asset.create makes animator controllers through animation.createController, as one undo entry")
+	{
+		Tests::EditorFixture fixture;
+		AddCharacter(fixture);
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		// The extension is added; the result is asset.create's (an AssetInfo with no shader).
+		const Json empty = fixture.Call("asset.create", Json{ { "type", "AnimatorController" }, { "path", "Assets/Animation/Empty" } });
+		REQUIRE(empty.value("type", std::string()) == "AnimatorController");
+		CHECK(empty["path"] == "Assets/Animation/Empty.controller");
+		CHECK(empty["shader"].is_null());
+		CHECK(fixture.Call("animation.getController", Json{ { "controller", "Assets/Animation/Empty.controller" } })["values"]["States"].empty());
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+
+		// Values are animation.createController's sections, checked the same way.
+		fixture.Call("asset.create", Json::parse(R"({"type":"AnimatorController","path":"Assets/Animation/Rig.controller","values":{
+			"Parameters":[{"Name":"Speed","Type":"Float"}],"States":[{"Name":"Idle","Clip":"Assets/Models/skinned.gltf#Animation:Late"}]}})"));
+		CHECK(Names(Values(fixture)["States"]) == std::vector<std::string>{ "Idle" });
+		CHECK(Names(Values(fixture)["Parameters"]) == std::vector<std::string>{ "Speed" });
+		fixture.Fail("asset.create", Json{ { "type", "AnimatorController" }, { "path", ControllerPath } }, ErrorCode::AlreadyExists);
+		fixture.Fail("asset.create", Json::parse(R"({"type":"AnimatorController","path":"Assets/Animation/Broken","values":{"States":[{"Name":"A"}],"DefaultState":"B"}})"), ErrorCode::InvalidValue);
+		fixture.Fail("asset.create", Json::parse(R"({"type":"AnimatorController","path":"Assets/Animation/Lost","values":{"States":[{"Name":"A","Clip":"Assets/Models/gone.gltf#Animation:Walk"}]}})"), ErrorCode::AssetNotFound);
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Broken.controller"));
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 2);
+
+		// Each creation is one step.
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
+		CHECK(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Empty.controller"));
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Empty.controller"));
+	}
+
 	TEST_CASE("Editor: controller edits refuse flags that are not booleans and numbers beyond a float")
 	{
 		Tests::EditorFixture fixture;

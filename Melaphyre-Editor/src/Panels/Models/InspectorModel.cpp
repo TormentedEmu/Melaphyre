@@ -2,6 +2,10 @@
 
 #include "Melaphyre/Core/Hash.h"
 #include "Melaphyre/Reflection/Reflection.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
+
+#include <spdlog/fmt/fmt.h>
 
 #include <algorithm>
 #include <cctype>
@@ -238,6 +242,44 @@ namespace Melaphyre {
 				section.Fields.push_back(&field);
 		}
 		return sections;
+	}
+
+	ComponentPresence InspectorModel::GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		ComponentPresence presence;
+		const Entity* only = nullptr;
+		for (const Entity& entity : entities)
+		{
+			if (!entity)
+				continue;
+			presence.Targets++;
+			only = &entity;
+			if (info.Has(entity.GetScene()->GetRegistry(), entity.GetHandle()))
+				presence.Present++;
+		}
+		if (presence.Targets == 1)
+			presence.OnlyName = only->GetName();
+		return presence;
+	}
+
+	std::vector<UUID> InspectorModel::GetEntitiesWithout(const ComponentInfo& info, std::span<const Entity> entities)
+	{
+		std::vector<UUID> missing;
+		for (const Entity& entity : entities)
+		{
+			if (entity && !info.Has(entity.GetScene()->GetRegistry(), entity.GetHandle()))
+				missing.push_back(entity.GetUUID());
+		}
+		return missing;
+	}
+
+	std::string InspectorModel::GetPresenceTooltip(const ComponentPresence& presence)
+	{
+		if (presence.Present == 0)
+			return {};
+		if (presence.IsEverywhere())
+			return presence.OnlyName.empty() ? std::string("Every selected entity already has this component.") : fmt::format("{} already has this component.", presence.OnlyName);
+		return fmt::format("{} of the {} selected entities already {} it; it is added to the others.", presence.Present, presence.Targets, presence.Present == 1 ? "has" : "have");
 	}
 
 }

@@ -633,27 +633,29 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "asset.create", "Create an asset")
-			.Summary("Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents.")
+			.Summary("Creates a folder, scene, material, Lua script, surface shader, prefab or animator controller, optionally with contents.")
 			.Description(
-				"Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .prefab). "
+				"Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .hlsl, .prefab, .controller). "
 				"Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. "
 				"SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. "
-				"Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab.")
+				"Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab. "
+				"AnimatorController: `values` as animation.createController (Parameters, States, DefaultState, Transitions); default: an empty controller.")
 			.Params(Schema::Object()
-					.Required("type", Schema::Enum({ "Folder", "Scene", "Material", "LuaScript", "SurfaceShader", "Prefab" }))
+					.Required("type", Schema::Enum({ "Folder", "Scene", "Material", "LuaScript", "SurfaceShader", "Prefab", "AnimatorController" }))
 					.Required("path", Schema::Ref("ProjectPath"))
 					.Property("template", Schema::Enum({ "Basic", "Empty", "Behaviour", "Surface" }))
 					.Property("content", Schema::String().MaxLength(8 * 1024 * 1024))
-					.Property("values", Schema::Object().AnyProperties().Description("Material properties."))
+					.Property("values", Schema::Object().AnyProperties().Description("Material properties, or an animator controller's sections."))
 					.Property("overwrite", Schema::Boolean().Default(false)))
 			.Result(AssetInfoWith({ { "shader", Schema::Object().AnyProperties().Nullable() } }))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::InvalidValue, ErrorCode::InvalidFile })
+			.Errors({ ErrorCode::AlreadyExists, ErrorCode::PathOutsideProject, ErrorCode::PathOutsideAssets, ErrorCode::ProtectedPath, ErrorCode::IoError, ErrorCode::InvalidValue, ErrorCode::InvalidFile, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch })
 			.Example("An unlit material", Json::parse(R"({"type":"Material","path":"Assets/Materials/Glow.mat","values":{"ShadingModel":"Unlit","BaseColor":"#40C0FF"}})"))
 			.Example("A surface shader", Json{ { "type", "SurfaceShader" }, { "path", "Assets/Shaders/Glow.hlsl" } })
 			.Example("A behaviour script", Json{ { "type", "LuaScript" }, { "path", "Assets/Scripts/Player.lua" } })
 			.Example("A red material", Json::parse(R"({"type":"Material","path":"Assets/Materials/Red.mat","values":{"BaseColor":"#FF2020","Roughness":0.4}})"))
+			.Example("An empty animator controller", Json{ { "type", "AnimatorController" }, { "path", "Assets/Animation/Hero.controller" } })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Expected<std::string> resolved = context.ResolveProjectPath(context.GetString("path"));
 			if (!resolved)
@@ -670,6 +672,18 @@ namespace Melaphyre::BuiltinCommands {
 				path = WithExtension(path, ".hlsl");
 			else if (type == "Prefab")
 				path = WithExtension(path, ".prefab");
+			else if (type == "AnimatorController")
+			{
+				// Controllers have one implementation (checking the sections, writing, importing): the
+				// animation command's. Run inside this command, it is part of this command's undo entry.
+				Json arguments = Json{ { "path", WithExtension(path, ".controller") }, { "overwrite", context.GetBool("overwrite") } };
+				if (params.contains("values"))
+					arguments["values"] = params["values"];
+				CommandResult created = context.GetRegistry().Execute("animation.createController", arguments, context.GetOptions());
+				if (!created.IsOk())
+					return created.GetError();
+				return WithShaderInfo(created.GetValue()["controller"]);
+			}
 
 			const std::filesystem::path file = Absolute(context, path);
 			if (FileSystem::Exists(file) && (type == "Folder" || !context.GetBool("overwrite")))

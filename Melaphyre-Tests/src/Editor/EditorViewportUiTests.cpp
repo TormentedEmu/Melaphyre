@@ -1,7 +1,9 @@
 #include <doctest/doctest.h>
 
+#include "Asset/AssetTestUtils.h"
 #include "Editor/EditorTestUtils.h"
 #include "Editor/EditorUiHarness.h"
+#include "Renderer/GpuTestEnvironment.h"
 
 #include "Editor/EditorState.h"
 #include "Editor/HttpClient.h"
@@ -16,6 +18,7 @@
 #include "Viewport/EditorCamera.h"
 #include "Viewport/EditorViewportService.h"
 
+#include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/KeyCodes.h"
@@ -39,7 +42,8 @@
 
 // The Scene and Game views, their cursor capture and the settings panels in the headless UI harness
 // (Docs/Design/Editor.md §15, §16, §25.3), with a viewport service that needs no GPU for what is tested
-// here: camera, options, resolution, marquee selection, gizmo drags and drops.
+// here: camera, options, resolution, marquee selection, gizmo drags and drops. Drops on the entity under
+// the cursor need picking: they are in the GPU suite at the end.
 
 using namespace Melaphyre;
 using Melaphyre::Tests::Center;
@@ -925,5 +929,62 @@ TEST_SUITE("Editor")
 		harness.Frame(3);
 		CHECK(std::find(http->Requests.begin(), http->Requests.end(), "https://api.polyhaven.com/files/sunny_meadow") != http->Requests.end());
 		CHECK(FindChildWindow(window, "details") != nullptr);
+	}
+}
+
+TEST_SUITE("GPU")
+{
+	TEST_CASE("GPU editor UI harness: an audio clip dropped on an entity in the Scene view becomes its Audio Source's clip, also when it has one")
+	{
+		// Picking the entity under the drop needs the scene renderer.
+		Tests::GpuTestScope scope;
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.Call("asset.import", Json{ { "source", (Tests::GetTestAssetsDirectory() / "Audio" / "tone.ogg").generic_string() }, { "folder", "Assets/Audio" } });
+		const AssetHandle clip = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Audio/tone.ogg")->Handle;
+		const std::string speaker = fixture.CreateEntity(Json{ { "name", "Speaker" }, { "preset", "Cube" }, { "components", Json{ { "AudioSource", Json::object() } } } });
+		const std::string crate = fixture.CreateEntity(Json{ { "name", "Crate" }, { "preset", "Cube" }, { "position", Json::array({ 3, 0, 0 }) } });
+		ScopedViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		const std::vector<uint8_t> payload = DragDropPayloads::EncodeAssets(std::vector<UUID>{ UUID(clip) });
+		harness.SetExtraDraw([&payload]() {
+			ImGui::SetNextWindowPos(ImVec2(20.0f, 800.0f));
+			ImGui::SetNextWindowSize(ImVec2(160.0f, 60.0f));
+			ImGui::Begin("DropSource", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::Button("Clip", ImVec2(120.0f, 30.0f));
+			if (ImGui::BeginDragDropSource())
+			{
+				ImGui::SetDragDropPayload(DragDropPayloads::Assets, payload.data(), payload.size());
+				ImGui::EndDragDropSource();
+			}
+			ImGui::End();
+		});
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelOf<SceneViewPanel>(harness, "Scene");
+		ShowPanel(harness, "Scene");
+		fixture.Call("view.frame", Json{ { "entities", Json::array({ speaker, crate }) } });
+		harness.Frame(2);
+		ImGuiWindow* source = ImGui::FindWindowByName("DropSource");
+		REQUIRE(source != nullptr);
+		const ImVec2 button(source->Pos.x + 70.0f, source->Pos.y + source->Size.y * 0.5f);
+		const EditorCamera& camera = viewport.Get().GetCamera();
+		auto clipOf = [&fixture](const std::string& entity) { return fixture.Component(entity, "AudioSource")["Clip"]; };
+
+		// The speaker has an Audio Source already: the clip replaces its clip (the drop used to do nothing).
+		size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+		harness.Drag(button, ScreenPointOf(scene, camera, glm::vec3(0.0f)), 10);
+		harness.Frame(2);
+		CHECK(clipOf(speaker) == "Assets/Audio/tone.ogg");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(clipOf(speaker).is_null());
+
+		// The crate has none: it gets one playing the clip.
+		harness.Frame(30);
+		entries = fixture.GetEditor().GetUndo().GetPosition();
+		harness.Drag(button, ScreenPointOf(scene, camera, glm::vec3(3.0f, 0.0f, 0.0f)), 10);
+		harness.Frame(2);
+		CHECK(clipOf(crate) == "Assets/Audio/tone.ogg");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		harness.SetExtraDraw({});
 	}
 }

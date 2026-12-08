@@ -364,7 +364,19 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   entity list). Below the Animator card, edit mode shows the preview (state, Play/Pause, Stop, a time
   slider; `animation.preview`), play mode the live state (with the crossfade's destination), the
   normalized time and the parameters, edited through `animation.setParameter` (a Trigger is a Set
-  button). Selecting a `.controller` asset shows its parameters (defaults, add, remove), states
+  button). An Animator without a controller (every instantiated model with skins or clips gets one,
+  §4) shows **Create Controller** instead (edit mode, one entity, like the card's other sections): it
+  makes `<model>.controller` next to the model the entity was instantiated from (`AnimatorModel`: the
+  model file that owns the skeleton or mesh of the nearest renderer below the Animator, skipping other
+  Animators' subtrees) with one state per clip in the model's order and the default state `Idle` (any
+  case), else a clip whose name holds "idle", else the first; without a model, an empty
+  `<entity>.controller` in the Project browser's folder (else Assets). Names are free names
+  (`Hero 1.controller`). The file is created and assigned by one atomic `editor.batch`
+  (`animation.createController`, then `component.set`): one undo entry ("Create Animator
+  Controller"), and nothing is left when the assignment fails; the new file is pinged in the Project
+  browser. Every Create menu (the Project browser's, the main menu's Assets ▸ Create) offers Animator
+  Controller: `asset.create { type: AnimatorController }`, which runs `animation.createController`
+  (one implementation, one undo entry). Selecting a `.controller` asset shows its parameters (defaults, add, remove), states
   (default state, clip picker over every clip of the project, speed, loop, add, remove) and transitions
   (crossfade, exit time, conditions whose modes follow the parameter's type, add, remove); every
   change is one of the commands below (a drag is held while it lasts and sent once when it ends: one
@@ -374,7 +386,8 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   renderer, or an Animator above skinned renderers, draws its bones as lines from each bone to its
   parent (on top, like the other gizmos).
 - Commands (`animation.*`; edits of `.controller` files record the file with `TouchFile` first, so
-  each is one undo entry, and re-import it): `createController`, `getController`, `setController`
+  each is one undo entry, and re-import it): `createController` (also reached as `asset.create
+  { type: AnimatorController, values }`), `getController`, `setController`
   (replaces whole sections: `Parameters`, `States`, `DefaultState`, `Transitions`; `getController`'s
   output goes back unchanged), `addState`, `removeState` (and its transitions), `addParameter`,
   `removeParameter` (its conditions, and transitions left with no condition and no exit time),

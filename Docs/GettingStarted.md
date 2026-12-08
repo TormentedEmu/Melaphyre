@@ -231,6 +231,11 @@ editor's command layer by an AI agent.
 `Projects/AnimationDemo` shows skeletal animation: a third-person mannequin that walks, runs, jumps
 and swings a sword (WASD or a gamepad; its `README.md` lists the keys and how the controllers and
 scripts work), with the same `--scene Assets/Scenes/SelfTest.scene --test --headless` self-test.
+To animate a model of your own, import it (a glTF, GLB or FBX file with animations) and drag it into
+the scene: it comes with an Animator. Select it and click **Create Controller** in the Animator's
+Inspector card: the editor makes an animator controller next to the model with one state per clip and
+assigns it, and the card's Play button previews the states. Select the `.controller` file to add
+parameters and transitions (Project ▸ Create ▸ Animator Controller makes an empty one).
 
 `Projects/NetArena` is a multiplayer game: start one game player with `--host` and another with
 `--connect 127.0.0.1` (or press H in one window and J in the other), and race for the coins. Its

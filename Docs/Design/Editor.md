@@ -893,9 +893,9 @@ Root:
 |------|------------------|
 | File | New Scene (Ctrl+N), Open Scene… (Ctrl+O), Open Recent ▸, Save (Ctrl+S), Save As… (Ctrl+Shift+S), New Project…, Open Project…, Recent Projects ▸, Build Settings… (Ctrl+Shift+B), Build And Run (Ctrl+B), Exit (Alt+F4; Cmd+Q on macOS) |
 | Edit | Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z), Undo History, Cut/Copy/Paste (Ctrl+X/C/V), Duplicate (Ctrl+D), Rename (F2), Delete (Delete), Select All (Ctrl+A), Deselect All (Ctrl+Shift+D), Find (Ctrl+F), Frame Selected (F), Lock View to Selected (Shift+F), Play (Ctrl+P), Pause (Ctrl+Shift+P), Step (Ctrl+Alt+P), Project Settings…, Preferences… (Ctrl+,) |
-| Assets | Create ▸ (Folder, Scene, Material, Lua Script), Show in Explorer/Finder/File Manager, Open, Rename, Duplicate, Delete, Import New Asset…, Refresh (Ctrl+R), Reimport, Reimport All |
+| Assets | Create ▸ (the Project browser's Create items, §13.3: one list, `ProjectBrowserModel::GetCreateKinds`), Show in Explorer/Finder/File Manager, Open, Rename, Duplicate, Delete, Import New Asset…, Refresh (Ctrl+R), Reimport, Reimport All |
 | Entity | Create Empty (Ctrl+Shift+N), Create Empty Child (Alt+Shift+N), 3D Object ▸, Light ▸, Camera, Audio ▸, 2D Object ▸ Sprite, UI ▸ Canvas / Panel / Image / Text / Button / Toggle / Slider / Scroll View / Text (Screen, no canvas) / Text (World), Effects ▸ Post-processing, Move To View (Ctrl+Alt+F), Align With View (Ctrl+Shift+F), Align View to Selected, Toggle Active State (Alt+Shift+A), Create Prefab, Unpack Prefab |
-| Component | Add… (Ctrl+Shift+A), then one submenu per category from `ComponentInfo::Category` |
+| Component | Add… (Ctrl+Shift+A), then one submenu per category from `ComponentInfo::Category`; a component every selected entity has is checked and disabled (its tooltip says so), one only some have is added to the others (`component.add` of the entities without it), so an item never silently does nothing |
 | Window | General ▸ Scene (Ctrl+1), Game (Ctrl+2), Inspector (Ctrl+3), Hierarchy (Ctrl+4), Project (Ctrl+5), Console (Ctrl+Shift+C), Undo History; Rendering ▸ Lighting; Poly Haven HDRIs; Layouts ▸ presets, Save Layout…, Delete Layout ▸, Reset to Default |
 | Help | About Melaphyre, Keyboard Shortcuts, Scripting API (opens `Docs/ScriptingAPI.md`), Editor Commands (opens `Docs/EditorCommands.md`) |
 
@@ -1095,9 +1095,10 @@ editor; a missing script shows a warning box with the stored property values pre
   starts and prefix; ties by display order).
 - Keys: Up/Down move, Enter adds, Backspace on an empty search goes up one category, Escape
   closes. Mouse: click adds.
-- Excludes `Hidden`/`Internal` components and, unless `AllowMultiple`, components every selected
-  entity already has. With several entities selected it adds to those lacking it
-  (`component.add { ifMissing: true }`).
+- Excludes `Hidden`/`Internal` components. A component every selected entity already has is listed
+  as added (disabled, a check mark, the tooltip says so; the keyboard skips it), so searching for it
+  finds it, like the main menu's Component menu (`InspectorModel::GetComponentPresence`). With several
+  entities selected it adds to those lacking it (`component.add` of those entities).
 - Bottom entry "New Lua Script…" prompts for a name, runs `asset.create { type: LuaScript,
   template: Behaviour }` and `lua.attach` in one `editor.batch` (one undo entry).
 
@@ -1156,7 +1157,7 @@ items request thumbnails. Multi-select uses `BeginMultiSelect` with `BoxSelect2d
 | Delete (Cmd+Backspace) | confirmation prompt, then `asset.delete` (undoable through the stash, §6.2) |
 | Backspace / Alt+↑ | parent folder |
 | Ctrl+F | focus search |
-| Right-click | Create ▸ (Folder, Scene, Material, Unlit Material, Surface Shader, Lua Script), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
+| Right-click | Create ▸ (Folder, Scene, Material, Unlit Material, Surface Shader, Lua Script, Animator Controller; every Create menu lists `ProjectBrowserModel::GetCreateKinds()`, and each item is one `asset.create`, renamed inline once it appears), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
 | Right-click a folder in the tree | shows the folder (like a click, which also ends a search) and offers Create ▸ in it (the new asset starts in rename mode), Rename (inline in the tree; a shown folder stays shown under its new name), Delete (the confirmation prompt), Copy Path, Show in Explorer; Assets itself is never renamed or deleted |
 | Right-click the tree's empty area | the content's empty-area menu: Create ▸ in the shown folder (Assets while searching), Show in Explorer, Refresh |
 
@@ -1580,7 +1581,7 @@ camera) and previewed as a ghost marker.
 | Material | `material.assign` to the entity under the cursor (all slots; Alt = slot 0 only) |
 | EnvironmentMap / HDR texture | `hdri.apply { asset }` (Sky Light of the scene) |
 | LuaScript | `lua.attach` to the entity under the cursor |
-| AudioClip | adds an AudioSource to the entity under the cursor, or creates one at the point |
+| AudioClip | the clip of the entity under the cursor's AudioSource (`component.set`; `component.add` with the clip when it has none), or a new AudioSource entity at the point |
 
 ### 15.7 Overlays
 
@@ -1957,6 +1958,13 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
   MixedValue display with two entities; Add Component popup search + Enter;
 - Project browser: rename, create material, drag asset onto folder; the folder tree's menus (Create in a
   node's folder, inline rename, delete, the empty area's Create);
+- Create menus: the content's, the folder tree's and the main menu's Assets ▸ Create list the same items;
+  Animator Controller makes a valid empty controller in rename mode as one undo entry;
+- Component menu: a component every selected entity has is checked and disabled with a tooltip, one some
+  have is added to the others (one undo entry); Add Component finds a present component, shown added;
+- Animator: Create Controller on an instantiated model makes `<model>.controller` next to it with a state
+  per clip (Idle, else the first, is the default) and assigns it, one undo entry; on an entity without a
+  model an empty `<entity>.controller` in the browser's folder;
 - number fields: a click types (Enter, Tab or a click elsewhere applies in one undo step, Escape cancels) in
   the Inspector, Project Settings, Preferences, the Animator inspector and slider fields; a Hierarchy click
   that selects another entity still applies the typed number to its own entity; a mixed value confirmed
@@ -1976,6 +1984,8 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - Marquee selection over three of five cubes.
 - Thumbnails: material and model thumbnails are produced without validation messages.
 - Drag a material onto a cube → assigned.
+- Drag an audio clip onto a cube with an AudioSource → its clip; onto one without → a new AudioSource
+  playing it (UI harness with the GPU viewport service, `EditorViewportUiTests.cpp`).
 
 ### 25.5 Manual acceptance checklist (Phase 6)
 
@@ -1995,6 +2005,14 @@ browser):
 - Project browser: right-click a folder in the tree: the menu creates a folder, script, material or scene
   inside that folder, renames it in the tree, deletes it after asking; right-clicking below the tree's
   folders creates in the shown folder.
+- Component menu: select an imported animated model in the scene (it already has an Animator) and open
+  Component ▸ Animation: Animator is checked and greyed out, and its tooltip says the entity already has
+  it. Select it together with an entity without one: the item adds an Animator to that entity only.
+- Animator controller: right-click in the Project browser (content and folder tree) and use Assets ▸
+  Create: each offers Animator Controller, which appears in rename mode. Select an animated model in the
+  scene: its Animator card offers Create Controller, which makes `<model>.controller` next to the model
+  with one state per clip, assigns it, pings it in the Project browser, and the card's preview plays the
+  states at once; one Ctrl+Z removes the controller and the assignment.
 
 ---
 

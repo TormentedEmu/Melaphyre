@@ -13,6 +13,7 @@
 
 namespace Melaphyre {
 
+	class Entity;
 	struct ComponentInfo;
 	struct FieldInfo;
 
@@ -49,6 +50,18 @@ namespace Melaphyre {
 	{
 		bool OwnLine = false;
 		float FieldWidth = 0.0f; // one number field, without its axis label
+	};
+
+	// Which entities an item that adds a component would change: the main menu's Component menu and the
+	// Inspector's Add Component show a component every target has as added (checked, disabled) and add one
+	// only to the targets without it.
+	struct ComponentPresence
+	{
+		size_t Targets = 0;   // valid targets
+		size_t Present = 0;   // targets that have the component
+		std::string OnlyName; // the name of the single target ("" for several)
+
+		bool IsEverywhere() const { return Targets > 0 && Present == Targets; }
 	};
 
 	// The Inspector's logic without ImGui (Docs/Design/Editor.md §13.2): fuzzy matching for Add Component,
@@ -93,6 +106,14 @@ namespace Melaphyre {
 		// ungrouped fields (also after a group) form header-less ones. Hidden fields are left out, and
 		// runtime-only fields unless `playing`.
 		static std::vector<InspectorFieldSection> GetFieldSections(const ComponentInfo& info, bool playing);
+
+		// How many of `entities` have the component (entities that are not valid count as neither).
+		static ComponentPresence GetComponentPresence(const ComponentInfo& info, std::span<const Entity> entities);
+		// The ids of the valid entities without the component: the targets of a component.add for them.
+		static std::vector<UUID> GetEntitiesWithout(const ComponentInfo& info, std::span<const Entity> entities);
+		// What an item that adds the component says about the targets that have it: why it is disabled
+		// ("Hero already has this component"), or that only the others get it; "" when no target has it.
+		static std::string GetPresenceTooltip(const ComponentPresence& presence);
 	};
 
 }

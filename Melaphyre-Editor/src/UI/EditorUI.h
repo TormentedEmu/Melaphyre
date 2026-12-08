@@ -229,6 +229,18 @@ namespace Melaphyre {
 		std::optional<std::pair<ImVec2, ImVec2>> GetNotificationActionRect(uint64_t notification, size_t action) const;
 		// The toolbar's play controls ("play", "pause", "step").
 		std::optional<std::pair<ImVec2, ImVec2>> GetToolbarButtonRect(std::string_view id) const;
+		// A main menu item drawn in the last frame (tests click them and read their state). Paths are the
+		// menus' and items' texts: "Assets", "Assets/Create", "Assets/Create/Material", "Component",
+		// "Component/Animation", "Component/Animation/Animator".
+		struct MenuItemRecord
+		{
+			ImVec2 Min;
+			ImVec2 Max;
+			bool Enabled = true;
+			bool Checked = false;
+			std::string Tooltip;
+		};
+		std::optional<MenuItemRecord> GetMenuItem(std::string_view path) const;
 
 		// --- Cursor capture ---------------------------------------------------------------------------
 		// What hides and captures the cursor: the Scene view's right-button look and the game's cursor lock.
@@ -258,6 +270,8 @@ namespace Melaphyre {
 		static void ConfigureImGui(ImGuiIO& io);
 		void RegisterShortcuts();
 		void DrawMainMenu();
+		// Records the last item for GetMenuItem.
+		void RecordMenuItem(std::string path, bool enabled, bool checked = false, std::string tooltip = {});
 		void DrawToolbar();
 		void DrawStatusBar();
 		// Background imports (Docs/Design/AssetPipeline.md §3.4): files left and a progress bar.
@@ -358,6 +372,7 @@ namespace Melaphyre {
 		std::map<std::string, ButtonRect, std::less<>> m_PromptButtons;
 		std::map<std::pair<uint64_t, size_t>, ButtonRect> m_NotificationButtons;
 		std::map<std::string, ButtonRect, std::less<>> m_ToolbarButtons;
+		std::map<std::string, MenuItemRecord, std::less<>> m_MenuItems; // this frame's main menu items
 
 		RemoteActivity m_Remote;
 		double m_RemoteCommandTime = -1000.0; // m_Time of the last remote command seen

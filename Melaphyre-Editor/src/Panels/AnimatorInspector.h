@@ -17,15 +17,17 @@ namespace Melaphyre {
 
 	// The Inspector's animation sections (Docs/Design/Animation.md §11): below an Animator card, the live
 	// state machine in play mode (state, normalized time, editable parameters) and the edit-mode pose
-	// preview; for a selected .controller asset, its parameters, states and transitions. Every change is
-	// an animation.* command (controller edits are undoable; previews and play-mode parameters are not).
+	// preview, or Create Controller when it has none; for a selected .controller asset, its parameters,
+	// states and transitions. Every change is a command (controller edits are undoable; previews and
+	// play-mode parameters are not).
 	// A drag is held while it lasts (the view shows the held value) and sent once when it ends, so a
 	// gesture writes the file once and is one undo entry.
 	class AnimatorInspector
 	{
 	public:
 		// `recordItem` is called after the main widgets with their path ("Animator/PreviewPlay",
-		// "Controller/AddState", "Controller/States/Walk/Loop", ...; InspectorPanel::GetRowRect).
+		// "Animator/CreateController", "Controller/AddState", "Controller/States/Walk/Loop", ...;
+		// InspectorPanel::GetRowRect).
 		explicit AnimatorInspector(EditorUI& ui, std::function<void(std::string_view path)> recordItem = {});
 
 		void DrawAnimator(const Entity& entity);
@@ -34,6 +36,10 @@ namespace Melaphyre {
 		// ends its merge session.
 		void EndFrame();
 	private:
+		// An Animator without a controller: a hint and Create Controller, which makes one for the entity
+		// (AnimatorModel: next to its model, a state per clip) and assigns it, as one undo entry.
+		void DrawCreateController(const Entity& entity);
+		void CreateController(const Entity& entity);
 		void DrawPlayState(const Entity& entity);
 		void DrawPreview(const Entity& entity, AssetHandle controller);
 		// The controller's values (animation.getController), read again when its asset version changes.

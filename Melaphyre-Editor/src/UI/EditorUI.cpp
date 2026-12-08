@@ -13,6 +13,8 @@
 #include "Panels/InspectorPanel.h"
 #include "Panels/LightingPanel.h"
 #include "Panels/Models/HierarchyModel.h"
+#include "Panels/Models/InspectorModel.h"
+#include "Panels/Models/ProjectBrowserModel.h"
 #include "Panels/PolyHavenPanel.h"
 #include "Panels/PreferencesPanel.h"
 #include "Panels/ProfilerPanel.h"
@@ -309,6 +311,19 @@ namespace Melaphyre {
 		if (it == m_ToolbarButtons.end())
 			return std::nullopt;
 		return it->second;
+	}
+
+	std::optional<EditorUI::MenuItemRecord> EditorUI::GetMenuItem(std::string_view path) const
+	{
+		const auto it = m_MenuItems.find(path);
+		if (it == m_MenuItems.end())
+			return std::nullopt;
+		return it->second;
+	}
+
+	void EditorUI::RecordMenuItem(std::string path, bool enabled, bool checked, std::string tooltip)
+	{
+		m_MenuItems[std::move(path)] = MenuItemRecord{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), enabled, checked, std::move(tooltip) };
 	}
 
 	std::optional<std::pair<ImVec2, ImVec2>> EditorUI::GetPromptButtonRect(std::string_view decision) const
@@ -1272,6 +1287,7 @@ namespace Melaphyre {
 
 	void EditorUI::DrawMainMenu()
 	{
+		m_MenuItems.clear();
 		if (!ImGui::BeginMainMenuBar())
 			return;
 		const bool playing = m_Editor.IsPlaying();
@@ -1362,16 +1378,22 @@ namespace Melaphyre {
 				ShowWindow("Preferences");
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("Assets"))
+		const bool assetsOpen = ImGui::BeginMenu("Assets");
+		RecordMenuItem("Assets", true);
+		if (assetsOpen)
 		{
-			if (ImGui::BeginMenu("Create", !playing && m_Browser))
+			const bool createOpen = ImGui::BeginMenu("Create", !playing && m_Browser);
+			RecordMenuItem("Assets/Create", !playing && m_Browser);
+			if (createOpen)
 			{
-				// Like the Project browser's own menu: in the shown folder, renamed inline once it appears.
-				for (const auto& [text, type] : { std::pair{ "Folder", "Folder" }, std::pair{ "Scene", "Scene" }, std::pair{ "Material", "Material" }, std::pair{ "Lua Script", "LuaScript" } })
+				// The Project browser's own items: in the shown folder, renamed inline once it appears.
+				for (const AssetCreateKind& kind : ProjectBrowserModel::GetCreateKinds())
 				{
-					if (ImGui::MenuItem(text))
+					const bool chosen = ImGui::MenuItem(ProjectBrowserPanel::GetCreateItemLabel(kind).c_str());
+					RecordMenuItem(fmt::format("Assets/Create/{}", kind.Label), true);
+					if (chosen)
 					{
-						m_Browser->CreateAsset(type);
+						m_Browser->CreateAsset(kind.Id);
 						m_Browser->Focus();
 					}
 				}
@@ -1409,10 +1431,21 @@ namespace Melaphyre {
 				ToggleActiveState();
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("Component"))
+		const bool componentOpen = ImGui::BeginMenu("Component");
+		RecordMenuItem("Component", true);
+		if (componentOpen)
 		{
 			const SelectionState& selection = m_Editor.GetSelection().Get();
-			const bool hasEntities = selection.Kind == SelectionKind::Entities && !selection.Entities.empty();
+			std::vector<Entity> targets;
+			if (selection.Kind == SelectionKind::Entities)
+			{
+				for (UUID id : selection.Entities)
+				{
+					if (Entity entity = m_Editor.GetActiveScene().GetEntityByUUID(id))
+						targets.push_back(entity);
+				}
+			}
+			const bool hasEntities = !targets.empty();
 			if (ImGui::MenuItem("Add...", label("Component/Add").c_str(), false, hasEntities))
 				m_Shortcuts.Find("Component/Add")->Invoke();
 			ImGui::Separator();
@@ -1429,9 +1462,22 @@ namespace Melaphyre {
 						ImGui::EndMenu();
 					category = group;
 					open = ImGui::BeginMenu(category.c_str(), hasEntities);
+					RecordMenuItem(fmt::format("Component/{}", category), hasEntities);
 				}
-				if (open && ImGui::MenuItem(info->DisplayName.empty() ? info->Name.c_str() : info->DisplayName.c_str()))
-					Enqueue("component.add", Json{ { "entities", IdArray(selection.Entities) }, { "component", info->Name }, { "ifMissing", true } });
+				if (!open)
+					continue;
+				// A component every selected entity has is shown added (checked, disabled, the tooltip says why);
+				// otherwise it is added to the entities without one. A click never silently does nothing.
+				const ComponentPresence presence = InspectorModel::GetComponentPresence(*info, targets);
+				const bool everywhere = presence.IsEverywhere();
+				const std::string& text = info->DisplayName.empty() ? info->Name : info->DisplayName;
+				const bool chosen = ImGui::MenuItem(text.c_str(), nullptr, everywhere, !everywhere);
+				std::string tooltip = InspectorModel::GetPresenceTooltip(presence);
+				if (!tooltip.empty())
+					ImGui::SetItemTooltip("%s", tooltip.c_str());
+				RecordMenuItem(fmt::format("Component/{}/{}", category, text), !everywhere, everywhere, std::move(tooltip));
+				if (chosen && !everywhere)
+					Enqueue("component.add", Json{ { "entities", IdArray(InspectorModel::GetEntitiesWithout(*info, targets)) }, { "component", info->Name } });
 			}
 			if (open)
 				ImGui::EndMenu();

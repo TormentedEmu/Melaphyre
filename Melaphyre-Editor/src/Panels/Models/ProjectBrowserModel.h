@@ -35,6 +35,19 @@ namespace Melaphyre {
 		bool Matches(std::string_view fileName, AssetType type) const;
 	};
 
+	// One kind of asset the Create menus make. Every Create menu (the Project browser's content and folder
+	// tree menus, the main menu's Assets > Create) lists ProjectBrowserModel::GetCreateKinds(), in order.
+	struct AssetCreateKind
+	{
+		std::string_view Id;           // ProjectBrowserPanel::CreateAsset's kind ("UnlitMaterial")
+		std::string_view Label;        // the menu's text after the icon ("Unlit Material")
+		std::string_view Type;         // asset.create's type ("Material")
+		std::string_view Stem;         // the new file's name before a free number is added
+		std::string_view Extension;    // with the dot; empty for folders
+		std::string_view Template;     // asset.create's template; empty: none
+		std::string_view ShadingModel; // materials only
+	};
+
 	// The Project browser's data without ImGui (Docs/Design/Editor.md §13.3): folder listings (folders
 	// first, natural order so Item2 sorts before Item10), searches over every asset, the folder tree and
 	// path helpers. Reads the file system and the asset database; never writes. Pure enough to test with
@@ -67,6 +80,10 @@ namespace Melaphyre {
 		// A name that does not exist in `folder` yet: "New Material.mat", "New Material 1.mat", ...; also
 		// not one of `taken` (paths chosen earlier in the same batch; compared ignoring case).
 		static std::string MakeUniquePath(const std::filesystem::path& projectDirectory, std::string_view folder, std::string_view stem, std::string_view extension, std::span<const std::string> taken = {});
+
+		// What the Create menus offer, in menu order (one list, so the menus cannot drift apart).
+		static std::span<const AssetCreateKind> GetCreateKinds();
+		static const AssetCreateKind* FindCreateKind(std::string_view id);
 	};
 
 }

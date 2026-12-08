@@ -1,0 +1,278 @@
+#include <doctest/doctest.h>
+
+#include "Asset/AssetTestUtils.h"
+#include "Editor/EditorTestUtils.h"
+#include "Editor/EditorUiHarness.h"
+
+#include "Panels/InspectorPanel.h"
+#include "Panels/ProjectBrowserPanel.h"
+#include "UI/EditorUI.h"
+
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Core/FileSystem.h"
+
+#include <imgui_internal.h>
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+// The Create menus (the Project browser's content and folder tree menus, the main menu's Assets > Create)
+// and the ways to add components (the main menu's Component menu, the Inspector's Add Component) in the
+// headless UI harness (Docs/Design/Editor.md §6, §13.2, §13.3).
+
+using namespace Melaphyre;
+using Melaphyre::Tests::Center;
+using Melaphyre::Tests::EditorUiHarness;
+
+namespace {
+
+	using Rect = std::pair<ImVec2, ImVec2>;
+
+	// What every Create menu lists, in order.
+	const std::vector<std::string> s_CreateLabels = { "Folder", "Scene", "Material", "Unlit Material", "Surface Shader", "Lua Script", "Animator Controller" };
+
+	template<typename T>
+	T& PanelOf(EditorUiHarness& harness, std::string_view id)
+	{
+		T* panel = dynamic_cast<T*>(harness.GetUI().FindPanel(id));
+		REQUIRE(panel);
+		return *panel;
+	}
+
+	EditorUI::MenuItemRecord MenuItem(EditorUiHarness& harness, std::string_view path)
+	{
+		const std::optional<EditorUI::MenuItemRecord> item = harness.GetUI().GetMenuItem(path);
+		INFO(std::string(path));
+		REQUIRE(item);
+		return *item;
+	}
+
+	ImVec2 MenuItemCentre(EditorUiHarness& harness, std::string_view path)
+	{
+		const EditorUI::MenuItemRecord item = MenuItem(harness, path);
+		return ImVec2((item.Min.x + item.Max.x) * 0.5f, (item.Min.y + item.Max.y) * 0.5f);
+	}
+
+	Rect BrowserItem(ProjectBrowserPanel& browser, std::string_view key)
+	{
+		const std::optional<Rect> rect = browser.GetItemRect(key);
+		INFO(std::string(key));
+		REQUIRE(rect);
+		return *rect;
+	}
+
+	Rect InspectorRow(EditorUiHarness& harness, std::string_view path)
+	{
+		const std::optional<Rect> rect = PanelOf<InspectorPanel>(harness, "Inspector").GetRowRect(path);
+		INFO(std::string(path));
+		REQUIRE(rect);
+		return *rect;
+	}
+
+	int OpenPopupCount()
+	{
+		return ImGui::GetCurrentContext()->OpenPopupStack.Size;
+	}
+
+	// A click on the main menu bar's empty part, right of the menus, closes the open menus.
+	void CloseMenus(EditorUiHarness& harness)
+	{
+		const EditorUI::MenuItemRecord menu = MenuItem(harness, "Component");
+		harness.Click(ImVec2(ImGui::GetIO().DisplaySize.x * 0.6f, (menu.Min.y + menu.Max.y) * 0.5f));
+		harness.Frame(2);
+	}
+
+	size_t AppliedEntries(Tests::EditorFixture& fixture)
+	{
+		return fixture.GetEditor().GetUndo().GetPosition();
+	}
+
+	bool HasComponent(Tests::EditorFixture& fixture, const std::string& entity, const char* component)
+	{
+		return fixture.Call("entity.get", Json{ { "entity", entity } })["components"].contains(component);
+	}
+
+	// A new controller made by a Create menu: a valid, empty controller (animation.getController reads it)
+	// that is being renamed, made by one undo entry.
+	void CheckNewController(Tests::EditorFixture& fixture, const std::string& path, size_t entriesBefore)
+	{
+		INFO(path);
+		CHECK(FileSystem::Exists(fixture.GetProjectDirectory() / path));
+		const Json controller = fixture.Call("animation.getController", Json{ { "controller", path } });
+		CHECK(controller["controller"]["type"] == "AnimatorController");
+		CHECK(controller["values"]["States"].empty());
+		CHECK(controller["values"]["Parameters"].empty());
+		CHECK(ImGui::GetIO().WantTextInput);
+		CHECK(AppliedEntries(fixture) == entriesBefore + 1);
+	}
+
+}
+
+TEST_SUITE("Editor")
+{
+	TEST_CASE("Editor UI harness: every Create menu lists the same items and makes an Animator Controller in rename mode as one undo entry")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.WriteAsset("Assets/Art/Wood.mat", "FileVersion: 1\n");
+		const std::filesystem::path art = fixture.GetProjectDirectory() / "Assets" / "Art";
+		EditorUiHarness harness(fixture);
+		ProjectBrowserPanel& browser = PanelOf<ProjectBrowserPanel>(harness, "Project");
+		harness.Frame(3);
+		browser.Focus();
+		browser.SetFolder("Assets/Art");
+		harness.Frame(3);
+		REQUIRE(browser.GetFolder() == "Assets/Art");
+
+		// The content's menu (the empty area below the entries): Create > Animator Controller.
+		size_t entries = AppliedEntries(fixture);
+		REQUIRE(browser.GetBackgroundRect());
+		harness.RightClick(Center(*browser.GetBackgroundRect()));
+		harness.Click(Center(BrowserItem(browser, "menu:Create")));
+		for (const std::string& label : s_CreateLabels)
+			CHECK(browser.GetItemRect("menu:Create/" + label).has_value());
+		harness.Click(Center(BrowserItem(browser, "menu:Create/Animator Controller")));
+		harness.Frame(3);
+		CHECK(OpenPopupCount() == 0);
+		CheckNewController(fixture, "Assets/Art/New Animator Controller.controller", entries);
+		// The rename keeps the extension.
+		harness.TypeText("Hero");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(FileSystem::Exists(art / "Hero.controller"));
+		CHECK_FALSE(FileSystem::Exists(art / "New Animator Controller.controller"));
+
+		// The folder tree's menu.
+		harness.Frame(30);
+		entries = AppliedEntries(fixture);
+		harness.RightClick(Center(BrowserItem(browser, "tree:Assets/Art")));
+		harness.Click(Center(BrowserItem(browser, "menu:Create")));
+		harness.Click(Center(BrowserItem(browser, "menu:Create/Animator Controller")));
+		harness.Frame(3);
+		CheckNewController(fixture, "Assets/Art/New Animator Controller.controller", entries);
+		harness.PressKey(ImGuiKey_Escape); // keep the name
+		harness.Frame(2);
+
+		// The main menu's Assets > Create lists the same items (it used to list four) and creates in the
+		// browser's folder too.
+		harness.Frame(30);
+		entries = AppliedEntries(fixture);
+		harness.Click(MenuItemCentre(harness, "Assets"));
+		harness.Click(MenuItemCentre(harness, "Assets/Create"));
+		for (const std::string& label : s_CreateLabels)
+			CHECK(harness.GetUI().GetMenuItem("Assets/Create/" + label).has_value());
+		harness.Click(MenuItemCentre(harness, "Assets/Create/Animator Controller"));
+		harness.Frame(3);
+		CHECK(OpenPopupCount() == 0);
+		CheckNewController(fixture, "Assets/Art/New Animator Controller 1.controller", entries);
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(2);
+
+		// Undo removes the new controller again.
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(art / "New Animator Controller 1.controller"));
+		CHECK(FileSystem::Exists(art / "New Animator Controller.controller"));
+		harness.SweepMouse();
+	}
+
+	TEST_CASE("Editor UI harness: the Component menu shows a component every selected entity has as checked and disabled, and adds it to the others")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
+		// An animated model gets an Animator when it is instantiated: the menu item used to do nothing for it.
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" } })["id"].get<std::string>();
+		const std::string box = fixture.CreateEntity(Json{ { "name", "Box" } });
+		REQUIRE(HasComponent(fixture, character, "Animator"));
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ character }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+
+		// Every selected entity has an Animator: the item is checked, disabled and says why; a click changes
+		// nothing.
+		const size_t entries = AppliedEntries(fixture);
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Animation"));
+		EditorUI::MenuItemRecord animator = MenuItem(harness, "Component/Animation/Animator");
+		CHECK(animator.Checked);
+		CHECK_FALSE(animator.Enabled);
+		CHECK(animator.Tooltip.find("already") != std::string::npos);
+		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
+		harness.Frame(2);
+		CHECK(AppliedEntries(fixture) == entries);
+		CloseMenus(harness);
+		CHECK(OpenPopupCount() == 0);
+
+		// Some of the selected entities have it: the item adds it to the others, as one undo entry.
+		harness.Frame(30);
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ character, box }) } });
+		harness.Frame(2);
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Animation"));
+		animator = MenuItem(harness, "Component/Animation/Animator");
+		CHECK_FALSE(animator.Checked);
+		CHECK(animator.Enabled);
+		CHECK(animator.Tooltip.find("1 of the 2 selected entities already has it") != std::string::npos);
+		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
+		harness.Frame(2);
+		CHECK(HasComponent(fixture, box, "Animator"));
+		CHECK(AppliedEntries(fixture) == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK_FALSE(HasComponent(fixture, box, "Animator"));
+		CHECK(HasComponent(fixture, character, "Animator"));
+
+		// A component none of them has is an ordinary item.
+		harness.Frame(30);
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Audio"));
+		const EditorUI::MenuItemRecord source = MenuItem(harness, "Component/Audio/Audio Source");
+		CHECK_FALSE(source.Checked);
+		CHECK(source.Enabled);
+		CHECK(source.Tooltip.empty());
+		harness.SweepMouse();
+	}
+
+	TEST_CASE("Editor UI harness: Add Component lists a component the entity has as added and does not add it again")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" } })["id"].get<std::string>();
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ character }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+
+		// Searching for a component the entity has finds it (it used to say "No matching component"), shown as
+		// added: neither Enter nor a click adds it, and the popup stays open.
+		const size_t entries = AppliedEntries(fixture);
+		harness.Click(Center(InspectorRow(harness, "AddComponent")));
+		harness.Frame(2);
+		harness.TypeText("Animator");
+		harness.Frame(2);
+		const Rect row = InspectorRow(harness, "AddComponent/Animator");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(AppliedEntries(fixture) == entries);
+		CHECK(OpenPopupCount() == 1);
+		harness.Click(Center(row));
+		harness.Frame(2);
+		CHECK(AppliedEntries(fixture) == entries);
+		CHECK(OpenPopupCount() == 1);
+		harness.SweepMouse();
+		// The click focused the list: the first Escape leaves it, the second closes the popup.
+		harness.PressKey(ImGuiKey_Escape);
+		harness.PressKey(ImGuiKey_Escape);
+		CHECK(OpenPopupCount() == 0);
+
+		// Other components are still added with Enter.
+		harness.Frame(30);
+		harness.Click(Center(InspectorRow(harness, "AddComponent")));
+		harness.Frame(2);
+		harness.TypeText("rigid");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(HasComponent(fixture, character, "Rigidbody"));
+		CHECK(AppliedEntries(fixture) == entries + 1);
+		CHECK(OpenPopupCount() == 0);
+	}
+}

@@ -26,7 +26,7 @@ complete example: `Projects/AnimationDemo` (third-person character, controllers,
 | `Renderer/RenderScene.cpp` | Joint matrices, posed bounds from `MeshData::JointBounds` |
 | `Scripting/TweenRunner.*`, `Scripting/Lua/Bindings/TweenBindings.cpp`, `Math/Easing.*` | Lua tweens |
 | `Melaphyre-Editor/src/Commands/Builtin/AnimationCommands.cpp` | `animation.*` commands |
-| `Melaphyre-Editor/src/Panels/AnimatorInspector.*`, `Viewport/SkeletonGizmos.*` | Inspector sections, bone lines |
+| `Melaphyre-Editor/src/Panels/AnimatorInspector.*`, `Panels/Models/AnimatorModel.*`, `Viewport/SkeletonGizmos.*` | Inspector sections (Create Controller: source model, path, a state per clip), bone lines |
 | `Melaphyre-ScriptCore/Source/Animator.cs` | Typed C# wrapper |
 
 ## Recipes
@@ -41,8 +41,13 @@ complete example: `Projects/AnimationDemo` (third-person character, controllers,
 2. `animation.createController` with its sections (`Docs/EditorCommands.md` has an example), or step by
    step with `addParameter`, `addState`, `addTransition`. Results show what `Normalize` would repair as
    `InvalidValue` errors instead of silently dropping parts.
-3. `prefab.instantiate` the model; `component.set` the root's `Animator` (`Controller`, `RootMotion`,
-   `Speed`); add a `CharacterController` to the root for physics.
+3. `prefab.instantiate` the model (the root already has an `Animator`: never `component.add` it again);
+   `component.set` the root's `Animator` (`Controller`, `RootMotion`, `Speed`); add a
+   `CharacterController` to the root for physics. In the windowed editor the Animator card's **Create
+   Controller** does steps 2 and 3 at once (`AnimatorModel`: `<model>.controller` next to the model, a state
+   per clip, `Idle` or the first clip as the default; one atomic `editor.batch`, one undo entry); every
+   Create menu has Animator Controller (`asset.create {"type": "AnimatorController"}`, which runs
+   `animation.createController`).
 4. Look without playing: `animation.preview {"entity": "Hero", "state": "Walk", "time": 0.5}`, then
    `view.screenshot`; `{"stop": true}` ends it. The preview never changes the scene or its undo history.
 5. Play-test deterministically: `play.start {"paused": true}`, `animation.setParameter`, `play.step`,
@@ -78,8 +83,8 @@ prefab and duplicate copies remap `SkinnedMeshRenderer.Bones` to the copied bone
 - GPU: `Renderer/GpuSkinningTests.cpp` (deformed colour and depth, shadows of every light type,
   picking and outlines, culling with posed bounds). Every new pass must draw skinned instances too.
 - Lua: `Melaphyre-Tests/Lua/Animation/*.test.lua`; FeatureTest: `Scripts/FeatureTest/Suites/Animation.lua`
-  (the `Animated Rig` entity); editor: `Editor/AnimationCommandTests.cpp`, `AnimationInspectorTests.cpp`,
-  `AnimationViewportTests.cpp`; the sample's self test runs in `Scripts/test.py`'s "Sample games".
+  (the `Animated Rig` entity); editor: `Editor/AnimationCommandTests.cpp`, `AnimationInspectorTests.cpp` (also Create Controller and
+  `AnimatorModel`), `EditorMenuUiTests.cpp` (Create menus, the Component menu), `AnimationViewportTests.cpp`; the sample's self test runs in `Scripts/test.py`'s "Sample games".
 
 ## Pitfalls
 

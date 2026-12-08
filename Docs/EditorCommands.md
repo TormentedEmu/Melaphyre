@@ -562,7 +562,7 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 |---|---|---|---|
 | `asset.cache` | Reports the project's import cache (Library/ImportCache): artifacts, size, limit and this session's hits, misses and rejected artifacts. | readOnly, idempotent, requiresProject | any |
 | `asset.clearCache` | Deletes every artifact of the import cache; assets import from their files on their next load. Loaded assets stay loaded. | idempotent, requiresProject, nonTransactional | any |
-| `asset.create` | Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents. | undoable, requiresProject | editOnly |
+| `asset.create` | Creates a folder, scene, material, Lua script, surface shader, prefab or animator controller, optionally with contents. | undoable, requiresProject | editOnly |
 | `asset.delete` | Deletes files or folders (with their .meta files); undo brings them back with the same handles. | undoable, destructive, requiresProject | editOnly |
 | `asset.dependencies` | Lists what uses an asset: assets whose files read it and entities of the open scene that reference it. | readOnly, idempotent | any |
 | `asset.duplicate` | Copies an asset file next to the original ("Name 1.ext"); the copy gets new handles and the same import settings. | undoable, requiresProject | editOnly |
@@ -669,17 +669,17 @@ Errors: `Unsupported`, `IoError` (and `InvalidParams`).
 
 ### asset.create
 
-**Create an asset.** Creates a folder, scene, material, Lua script, surface shader or prefab, optionally with contents.
+**Create an asset.** Creates a folder, scene, material, Lua script, surface shader, prefab or animator controller, optionally with contents.
 
-Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .prefab). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab.
+Paths are project-relative inside Assets; the extension is added when missing (.scene, .mat, .lua, .hlsl, .prefab, .controller). Scene: `template` Basic (default) or Empty. Material: `values` as material.set. LuaScript: `content`, or `template` Behaviour (default, a commented skeleton) or Empty. SurfaceShader (.hlsl): `content`, or `template` Surface (default, a commented example that compiles) or Empty; the result's `shader` holds its properties and compile errors. Prefab: `content` is prefab YAML (from a .prefab file); default: one empty root entity. Use prefab.create to turn scene entities into a prefab. AnimatorController: `values` as animation.createController (Parameters, States, DefaultState, Transitions); default: an empty controller.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `type` | "Folder" \| "Scene" \| "Material" \| "LuaScript" \| "SurfaceShader" \| "Prefab" | yes |  |  |
+| `type` | "Folder" \| "Scene" \| "Material" \| "LuaScript" \| "SurfaceShader" \| "Prefab" \| "AnimatorController" | yes |  |  |
 | `path` | ProjectPath | yes |  | Project-relative path with '/' separators, e.g. "Assets/Scenes/Main.scene". |
 | `template` | "Basic" \| "Empty" \| "Behaviour" \| "Surface" |  |  |  |
 | `content` | string [..8388608] |  |  |  |
-| `values` | object |  |  | Material properties. |
+| `values` | object |  |  | Material properties, or an animator controller's sections. |
 | `overwrite` | boolean |  | `false` |  |
 
 Result:
@@ -720,7 +720,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile` (and `InvalidParams`).
+Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile`, `AssetNotFound`, `TypeMismatch` (and `InvalidParams`).
 
 Example — An unlit material:
 
@@ -744,6 +744,12 @@ Example — A red material:
 
 ```json
 {"type":"Material","path":"Assets/Materials/Red.mat","values":{"BaseColor":"#FF2020","Roughness":0.4}}
+```
+
+Example — An empty animator controller:
+
+```json
+{"type":"AnimatorController","path":"Assets/Animation/Hero.controller"}
 ```
 
 ### asset.delete

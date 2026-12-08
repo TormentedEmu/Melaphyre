@@ -246,8 +246,8 @@ namespace Melaphyre {
 	{
 		MP_PROFILE_FUNCTION();
 
-		// Each instance writes its own pick ID, culled like the depth prepass draws it: what the prepass shares may
-		// share a draw.
+		// Each instance writes its own pick ID: the depth prepass's batches, which also split on the own material's
+		// sidedness (OverridePickPass culls a face only where neither material is two-sided).
 		Sort(items, overridden, BatchPass::Depth, m_Sorted);
 		EmitSorted(items, m_Sorted, BatchPass::Depth, m_OverridePick);
 	}

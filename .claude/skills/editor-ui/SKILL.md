@@ -100,9 +100,10 @@ Inspector width.
 - Scene view drops find the entity under the cursor with asynchronous picks (`RequestPickResult`, a frame or
   two late, through `Panels/Models/HoverPick`); on release they use that answer when it is of the release
   point and the current scene, camera and game frame (what the label and the preview showed), else pick
-  there in the view as shown (`PickAsShown`, blocking, with the preview). Keep terms that change every frame
-  for as long as something runs (a playing animation preview) out of the hover's version: it would pick
-  again every frame without end (a camera glide's quarter second is fine). The
+  there in the view as shown (`PickAsShown`, blocking, with the preview). In edit mode keep terms that change
+  every frame without end (a playing animation preview) out of the hover's version: it would pick again
+  every frame for as long as that runs. Play mode shows no preview and counts its game frame; a camera
+  glide's quarter second is fine. The
   material preview is render-only state in the viewport service (`SetMaterialPreview`), ended in
   `OnNotDrawn` and whenever no payload hovers the view.
 - Tests drive real drags: press on a Project browser tile (`GetEntryRect`) or an Inspector row, move in steps,

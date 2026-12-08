@@ -154,11 +154,11 @@ batches are known and before the uploads.
 
 | Pass | Shares a draw when |
 |------|--------------------|
-| Depth prepass | same mesh and submesh, winding (mirrored or not), cull mode; masked items: the same material |
+| Depth prepass | same mesh and submesh, winding (mirrored or not), cull mode; masked items: the same material; under a material override (the editor's drag preview) the own material's sidedness too |
 | Forward (opaque, transparent) | same mesh, submesh, material and winding |
-| Shadows | same mesh, submesh, winding, cull mode; masked and blended items (alpha-tested shadows): the same material |
+| Shadows | same mesh, submesh, winding, cull mode; masked and blended items (alpha-tested shadows): the same material; as the prepass, the own material's sidedness under a material override |
 | Selection outline | same mesh and submesh (no culling, no material), and the same mask value (selected or child) |
-| Override pick (editor) | as the depth prepass (each instance writes its own pick ID) |
+| Override pick (editor) | as the depth prepass, own sidedness included (each instance writes its own pick ID; a face is culled only where neither the override nor the own material is two-sided) |
 
 "Same material" means the same `GpuMaterial`: two renderers with one `.mat` share it; a renderer's
 material instance (a script changed a parameter) or a material with a surface shader is its own

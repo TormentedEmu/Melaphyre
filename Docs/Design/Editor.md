@@ -1630,13 +1630,14 @@ at the pivot's depth, else 10 m in front of the camera.
 **The entity under the cursor.** While assets that need an entity hover the view, the panel asks the Scene
 view's renderer for an asynchronous pick under the cursor (`SceneRenderer::RequestPickResult`; `HoverPick`
 keeps one in flight, asks again when the cursor moves or what a pick depends on changes, and drops answers
-of a hover that ended). A pick depends on the scene's edits, the camera, the view's size, the overlays that
-take picks (icons, canvases), the game's frame while it plays (play mode shows no preview), a standing
-animation preview's time and Alt. The answer comes a frame or two later; until the first one nothing is
+of a hover that ended). A pick depends on the scene's edits, the camera, the view's size, the icons (they
+take picks; the DPI scale sizes them), the game's frame while it plays (play mode shows no preview), a
+standing animation preview's time and Alt. The answer comes a frame or two later; until the first one nothing is
 claimed. On release the drop uses that answer when it is of the release point and of all that, so it does
 what the label and the preview said. Otherwise (the cursor moved in the last frames, the answer is still on
 its way, the camera or the scene changed) it picks there at once in the view as it shows, preview included
-(`EditorViewportService::PickAsShown`), so it still does what the screen shows. A playing animation preview
+(`EditorViewportService::PickAsShown`), so it does what the screen shows, except where a previewed object
+keeps its own faces (below). A playing animation preview
 does not count: the hover would pick again every frame for as long as it plays, so its label can lag behind
 the pose. Picks name the **material slot** too: the render scene gives every draw item (one per submesh) its
 own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`; `view.pick` reports it as `slot`).
@@ -1652,8 +1653,8 @@ dragged material in the slot or slots the drop would use (`EditorViewportService
 scene substitutes it while extracting draw items, the scene does not change). The picks under the cursor come
 from those frames, so overridden renderers write their pick IDs with their geometry (`OverridePickPass`),
 where the preview's faces or their own material's show: a blended or cut-out preview keeps its object as the
-target, and so does a one-sided preview on a two-sided card seen from behind, which the preview hides; the
-label, the release and the screen agree on the card. Render-only: no command, no component change, no
+target, and so does a one-sided preview on a two-sided card seen from behind: the preview hides the card and
+the screen shows what is behind it, while the label and the release stay on the card. Render-only: no command, no component change, no
 undo entry, no dirty flag, never in a save; the Game view, camera previews, captures (`view.screenshot`),
 `view.pick`, `view.getStats` and play mode never see it (the panel shows none while playing). It ends when the
 cursor leaves the object or the view, the drag is cancelled (Escape) or released elsewhere, the view stops

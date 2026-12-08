@@ -14,6 +14,8 @@ namespace Melaphyre {
 	// What the draws of a pass must share to become one instanced draw (Docs/Design/Instancing.md §4).
 	enum class BatchPass : uint8_t
 	{
+		// Depth and Shadow also compare the own material's sidedness under a material override (the editor's drag
+		// preview; its override pick culls by it).
 		Depth = 0, // depth prepass: mesh, submesh, cull mode, winding; the material only for masked items
 		Forward,   // opaque and transparent colour: mesh, submesh, material, winding
 		Shadow,    // shadow maps: mesh, submesh, cull mode, winding; the material for masked and blended items
@@ -72,7 +74,7 @@ namespace Melaphyre {
 		// Selection outline: selected items and their descendants' items (two mask values: separate batches).
 		void BuildOutline(std::span<const DrawItem> items, std::span<const uint32_t> selected, std::span<const uint32_t> children);
 		// The editor's picking of items drawn with a material override (their geometry writes their pick IDs, culled
-		// like the prepass's draws).
+		// only where neither the override nor their own material is two-sided).
 		void BuildOverridePick(std::span<const DrawItem> items, std::span<const uint32_t> overridden);
 
 		bool IsInstancing() const { return m_MaxInstances > 1; }

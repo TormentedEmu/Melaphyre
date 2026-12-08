@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <deque>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Melaphyre {
@@ -34,27 +35,49 @@ namespace Melaphyre {
 			return record && record->Type == AssetType::Model ? record->Handle : AssetHandle(0);
 		}
 
-		// The model an entity's renderer comes from: a skinned renderer's skeleton or mesh, else a mesh
-		// renderer's mesh.
-		AssetHandle ModelOfRenderers(const AssetManagerBase& assets, const Entity& entity)
+		// The model an entity's renderer comes from (0: none) and whether the renderer is skinned: a skinned
+		// renderer's skeleton or mesh, else a mesh renderer's mesh.
+		std::pair<AssetHandle, bool> ModelOfRenderers(const AssetManagerBase& assets, const Entity& entity)
 		{
 			if (const SkinnedMeshRendererComponent* skinned = entity.TryGetComponent<SkinnedMeshRendererComponent>())
 			{
 				for (AssetHandle handle : { skinned->Skeleton, skinned->Mesh })
 				{
 					if (const AssetHandle model = ModelOwning(assets, handle); static_cast<uint64_t>(model) != 0)
-						return model;
+						return { model, true };
 				}
 			}
 			if (const MeshRendererComponent* renderer = entity.TryGetComponent<MeshRendererComponent>())
-				return ModelOwning(assets, renderer->Mesh);
-			return 0;
+				return { ModelOwning(assets, renderer->Mesh), false };
+			return { AssetHandle(0), false };
 		}
 
-		bool ContainsIgnoreCase(std::string_view text, std::string_view part)
+		bool IsLetter(char character)
 		{
-			const auto it = std::search(text.begin(), text.end(), part.begin(), part.end(), [](char a, char b) { return StringUtils::ToLowerASCII(a) == StringUtils::ToLowerASCII(b); });
-			return it != text.end();
+			return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
+		}
+
+		bool IsUpper(char character)
+		{
+			return character >= 'A' && character <= 'Z';
+		}
+
+		// "idle" as a word of `name` (any case): "Idle", "Sword_Idle", "SwordIdle", "IDLE_02", "IdleLong"; not
+		// the "idle" of "Sidle" or "Bridle". A word starts after a non-letter or where lower case turns upper.
+		bool HasIdleWord(std::string_view name)
+		{
+			constexpr std::string_view Word = "idle";
+			for (size_t start = 0; start + Word.size() <= name.size(); start++)
+			{
+				if (!StringUtils::EqualsIgnoreCase(name.substr(start, Word.size()), Word))
+					continue;
+				const size_t end = start + Word.size();
+				const bool startsWord = start == 0 || !IsLetter(name[start - 1]) || (!IsUpper(name[start - 1]) && IsUpper(name[start]));
+				const bool endsWord = end == name.size() || !IsLetter(name[end]) || (IsUpper(name[end]) && !IsUpper(name[end - 1]));
+				if (startsWord && endsWord)
+					return true;
+			}
+			return false;
 		}
 
 		bool IsExistingAssetFolder(const std::filesystem::path& projectDirectory, std::string_view folder)
@@ -68,6 +91,10 @@ namespace Melaphyre {
 	{
 		if (!entity)
 			return 0;
+		// The nearest skinned renderer's model wins, wherever a static prop (a hat on the root) sits; else the
+		// nearest model with clips, else the nearest model.
+		AssetHandle withClips = 0;
+		AssetHandle any = 0;
 		std::deque<Entity> pending = { entity };
 		size_t visited = 0;
 		while (!pending.empty() && visited < MaxSearchedEntities)
@@ -75,8 +102,16 @@ namespace Melaphyre {
 			const Entity current = pending.front();
 			pending.pop_front();
 			visited++;
-			if (const AssetHandle model = ModelOfRenderers(assets, current); static_cast<uint64_t>(model) != 0)
-				return model;
+			const auto [model, skinned] = ModelOfRenderers(assets, current);
+			if (static_cast<uint64_t>(model) != 0)
+			{
+				if (skinned)
+					return model;
+				if (static_cast<uint64_t>(withClips) == 0 && GetClipCount(assets, model) > 0)
+					withClips = model;
+				if (static_cast<uint64_t>(any) == 0)
+					any = model;
+			}
 			for (const Entity& child : current.GetChildren())
 			{
 				// Another Animator's entities (a prop attached to a bone) belong to that Animator.
@@ -84,7 +119,15 @@ namespace Melaphyre {
 					pending.push_back(child);
 			}
 		}
-		return 0;
+		return static_cast<uint64_t>(withClips) != 0 ? withClips : any;
+	}
+
+	size_t AnimatorModel::GetClipCount(const AssetManagerBase& assets, AssetHandle model)
+	{
+		const AssetRecord* record = static_cast<uint64_t>(model) != 0 ? assets.GetRegistry().FindRecord(model) : nullptr;
+		if (!record || record->Type != AssetType::Model)
+			return 0;
+		return static_cast<size_t>(std::count_if(record->SubAssets.begin(), record->SubAssets.end(), [](const SubAssetEntry& entry) { return entry.Type == AssetType::AnimationClip; }));
 	}
 
 	AnimatorControllerTarget AnimatorModel::GetControllerTarget(const AssetManagerBase& assets, const std::filesystem::path& projectDirectory, const Entity& entity, std::string_view fallbackFolder)
@@ -97,6 +140,7 @@ namespace Melaphyre {
 		{
 			folder = ProjectBrowserModel::GetParentFolder(record->Path);
 			name = AssetPath::GetStem(record->Path);
+			target.ClipCount = GetClipCount(assets, target.Model);
 		}
 		if (!IsExistingAssetFolder(projectDirectory, folder))
 			folder = IsExistingAssetFolder(projectDirectory, fallbackFolder) ? std::string(fallbackFolder) : std::string("Assets");
@@ -108,11 +152,12 @@ namespace Melaphyre {
 	Json AnimatorModel::MakeControllerValues(AssetManagerBase& assets, AssetHandle model)
 	{
 		Json values = Json::object();
-		if (static_cast<uint64_t>(model) == 0)
+		if (GetClipCount(assets, model) == 0)
 			return values;
-		const AssetRecord* record = assets.GetRegistry().FindRecord(model);
-		const Ref<Model> asset = record ? assets.GetAsset<Model>(model) : nullptr;
-		if (!asset)
+		// Loading may register files on demand, which changes the registry: look the record up afterwards.
+		const Ref<Model> asset = assets.GetAsset<Model>(model);
+		const AssetRecord* record = asset ? assets.GetRegistry().FindRecord(model) : nullptr;
+		if (!record)
 			return values;
 		Json states = Json::array();
 		std::vector<std::string> names;
@@ -151,7 +196,7 @@ namespace Melaphyre {
 		}
 		for (const std::string& name : names)
 		{
-			if (ContainsIgnoreCase(name, "idle"))
+			if (HasIdleWord(name))
 				return name;
 		}
 		return names.front();

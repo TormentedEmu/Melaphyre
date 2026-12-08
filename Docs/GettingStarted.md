@@ -235,7 +235,8 @@ To animate a model of your own, import it (a glTF, GLB or FBX file with animatio
 the scene: it comes with an Animator. Select it and click **Create Controller** in the Animator's
 Inspector card: the editor makes an animator controller next to the model with one state per clip and
 assigns it, and the card's Play button previews the states. Select the `.controller` file to add
-parameters and transitions (Project ▸ Create ▸ Animator Controller makes an empty one).
+parameters and transitions; Create ▸ Animator Controller (right-click in the Project browser, or the
+Assets menu) makes an empty one.
 
 `Projects/NetArena` is a multiplayer game: start one game player with `--host` and another with
 `--connect 127.0.0.1` (or press H in one window and J in the other), and race for the coins. Its

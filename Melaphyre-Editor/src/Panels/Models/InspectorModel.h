@@ -65,9 +65,10 @@ namespace Melaphyre {
 	};
 
 	// The Inspector's logic without ImGui (Docs/Design/Editor.md §13.2): fuzzy matching for Add Component,
-	// field ranges from untrusted metadata, whole values from element edits, import settings on a pending
-	// copy, vector field layout and the key that scopes widget state to the inspected target. Pure:
-	// tested without a window.
+	// which targets already have a component (Add Component and the main menu's Component menu), field
+	// ranges from untrusted metadata, whole values from element edits, import settings on a pending copy,
+	// vector field layout and the key that scopes widget state to the inspected target. Pure: tested
+	// without a window.
 	class InspectorModel
 	{
 	public:

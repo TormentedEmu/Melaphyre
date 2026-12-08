@@ -867,8 +867,10 @@ namespace Melaphyre {
 		if (!ImGui::BeginPopup("AddComponent"))
 			return;
 
-		if (ImGui::IsWindowAppearing())
+		// The search keeps the keyboard, also after a click on a component that is already added.
+		if (ImGui::IsWindowAppearing() || m_AddComponentRefocus)
 			ImGui::SetKeyboardFocusHere();
+		m_AddComponentRefocus = false;
 		if (Widgets::SearchField("search", m_AddComponentSearch, "Search components"))
 			m_AddComponentCursor = 0;
 
@@ -942,16 +944,21 @@ namespace Melaphyre {
 				const ImVec2 max = ImGui::GetItemRectMax();
 				const ImVec2 position(max.x - ImGui::CalcTextSize(Icons::Check).x - ImGui::GetStyle().FramePadding.x, min.y + (max.y - min.y - ImGui::GetTextLineHeight()) * 0.5f);
 				ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_TextDisabled), Icons::Check);
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+					m_AddComponentRefocus = true;
 			}
 			if (!added && (chosen || (enter && highlighted)))
 				add(info);
 			if (highlighted && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
 				ImGui::SetScrollHereY();
-			const std::string presence = InspectorModel::GetPresenceTooltip(candidate.Presence);
-			if (!presence.empty() && !info.Description.empty())
-				ImGui::SetItemTooltip("%s\n%s", presence.c_str(), info.Description.c_str());
-			else if (!presence.empty() || !info.Description.empty())
-				ImGui::SetItemTooltip("%s", presence.empty() ? info.Description.c_str() : presence.c_str());
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+			{
+				const std::string presence = InspectorModel::GetPresenceTooltip(candidate.Presence);
+				if (!presence.empty() && !info.Description.empty())
+					ImGui::SetTooltip("%s\n%s", presence.c_str(), info.Description.c_str());
+				else if (!presence.empty() || !info.Description.empty())
+					ImGui::SetTooltip("%s", presence.empty() ? info.Description.c_str() : presence.c_str());
+			}
 		}
 		if (candidates.empty())
 			ImGui::TextDisabled("No matching component");

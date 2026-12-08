@@ -116,6 +116,7 @@ namespace Melaphyre {
 		bool m_DebugMode = false;
 		std::string m_AddComponentSearch;
 		int m_AddComponentCursor = 0;
+		bool m_AddComponentRefocus = false; // the search field takes the keyboard back next frame
 		std::string m_NameBuffer;
 		// The clipboard's component values ({"component": ..., "values": ...}), read when a component
 		// menu opens.

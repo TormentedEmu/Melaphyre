@@ -316,14 +316,19 @@ namespace Melaphyre {
 	std::optional<EditorUI::MenuItemRecord> EditorUI::GetMenuItem(std::string_view path) const
 	{
 		const auto it = m_MenuItems.find(path);
-		if (it == m_MenuItems.end())
+		if (it == m_MenuItems.end() || it->second.Frame != m_MenuFrame)
 			return std::nullopt;
-		return it->second;
+		return it->second.Item;
 	}
 
-	void EditorUI::RecordMenuItem(std::string path, bool enabled, bool checked, std::string tooltip)
+	void EditorUI::RecordMenuItem(std::string_view path, bool enabled, bool checked, std::string tooltip)
 	{
-		m_MenuItems[std::move(path)] = MenuItemRecord{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), enabled, checked, std::move(tooltip) };
+		// Updated in place: the closed menus' items record every frame without allocating.
+		auto it = m_MenuItems.find(path);
+		if (it == m_MenuItems.end())
+			it = m_MenuItems.emplace(std::string(path), RecordedMenuItem()).first;
+		it->second.Item = MenuItemRecord{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), enabled, checked, std::move(tooltip) };
+		it->second.Frame = m_MenuFrame;
 	}
 
 	std::optional<std::pair<ImVec2, ImVec2>> EditorUI::GetPromptButtonRect(std::string_view decision) const
@@ -1287,7 +1292,7 @@ namespace Melaphyre {
 
 	void EditorUI::DrawMainMenu()
 	{
-		m_MenuItems.clear();
+		m_MenuFrame = ImGui::GetFrameCount();
 		if (!ImGui::BeginMainMenuBar())
 			return;
 		const bool playing = m_Editor.IsPlaying();
@@ -1383,6 +1388,8 @@ namespace Melaphyre {
 		if (assetsOpen)
 		{
 			const bool createOpen = ImGui::BeginMenu("Create", !playing && m_Browser);
+			if (playing)
+				ImGui::SetItemTooltip("%s", playOnly);
 			RecordMenuItem("Assets/Create", !playing && m_Browser);
 			if (createOpen)
 			{

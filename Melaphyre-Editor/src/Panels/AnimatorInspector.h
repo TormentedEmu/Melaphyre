@@ -3,6 +3,7 @@
 #include "Commands/Json.h"
 
 #include "Melaphyre/Asset/AssetTypes.h"
+#include "Melaphyre/Core/UUID.h"
 
 #include <cstdint>
 #include <functional>
@@ -39,6 +40,8 @@ namespace Melaphyre {
 		// An Animator without a controller: a hint and Create Controller, which makes one for the entity
 		// (AnimatorModel: next to its model, a state per clip) and assigns it, as one undo entry.
 		void DrawCreateController(const Entity& entity);
+		// Create Controller's tooltip: the file it makes and the clips it takes.
+		std::string DescribeCreateController(const Entity& entity) const;
 		void CreateController(const Entity& entity);
 		void DrawPlayState(const Entity& entity);
 		void DrawPreview(const Entity& entity, AssetHandle controller);
@@ -71,6 +74,13 @@ namespace Melaphyre {
 		std::optional<HeldEdit> m_Held;
 		uint64_t m_NextEditSerial = 1;
 		int m_DragFrame = -1; // the frame a dragged widget was last active
+		struct CreateTooltip
+		{
+			UUID Entity = 0;
+			int Frame = -2; // the frame it was last shown
+			std::string Text;
+		};
+		CreateTooltip m_CreateTooltip;
 		std::string m_NewParameter;
 		int m_NewParameterType = 0;
 		std::string m_NewState;

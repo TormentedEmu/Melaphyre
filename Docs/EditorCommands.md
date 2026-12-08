@@ -92,7 +92,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.addState
 
@@ -129,7 +129,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.addTransition
 
@@ -172,7 +172,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 Example — Jump from anywhere:
 
@@ -211,7 +211,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `InvalidValue`, `AssetNotFound`, `TypeMismatch`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError` (and `InvalidParams`).
+Errors: `AlreadyExists`, `InvalidValue`, `AssetNotFound`, `TypeMismatch`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 Example — Idle and walk:
 
@@ -415,7 +415,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.removeState
 
@@ -451,7 +451,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.removeTransition
 
@@ -483,7 +483,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 ### animation.setController
 
@@ -515,7 +515,7 @@ Result:
 }
 ```
 
-Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError` (and `InvalidParams`).
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `IoError`, `ImportFailed` (and `InvalidParams`).
 
 Example — Make walking faster:
 
@@ -720,7 +720,7 @@ Result:
 }
 ```
 
-Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile`, `AssetNotFound`, `TypeMismatch` (and `InvalidParams`).
+Errors: `AlreadyExists`, `PathOutsideProject`, `PathOutsideAssets`, `ProtectedPath`, `IoError`, `InvalidValue`, `InvalidFile`, `AssetNotFound`, `TypeMismatch`, `ImportFailed` (and `InvalidParams`).
 
 Example — An unlit material:
 

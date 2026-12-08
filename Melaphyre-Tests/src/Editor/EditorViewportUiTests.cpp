@@ -940,7 +940,9 @@ TEST_SUITE("GPU")
 		Tests::GpuTestScope scope;
 		Tests::EditorFixture fixture(true, "Empty");
 		fixture.Call("asset.import", Json{ { "source", (Tests::GetTestAssetsDirectory() / "Audio" / "tone.ogg").generic_string() }, { "folder", "Assets/Audio" } });
-		const AssetHandle clip = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Audio/tone.ogg")->Handle;
+		const AssetRecord* clipRecord = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Audio/tone.ogg");
+		REQUIRE(clipRecord);
+		const AssetHandle clip = clipRecord->Handle;
 		const std::string speaker = fixture.CreateEntity(Json{ { "name", "Speaker" }, { "preset", "Cube" }, { "components", Json{ { "AudioSource", Json::object() } } } });
 		const std::string crate = fixture.CreateEntity(Json{ { "name", "Crate" }, { "preset", "Cube" }, { "position", Json::array({ 3, 0, 0 }) } });
 		ScopedViewport viewport(fixture);

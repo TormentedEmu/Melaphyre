@@ -365,18 +365,20 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   slider; `animation.preview`), play mode the live state (with the crossfade's destination), the
   normalized time and the parameters, edited through `animation.setParameter` (a Trigger is a Set
   button). An Animator without a controller (every instantiated model with skins or clips gets one,
-  §4) shows **Create Controller** instead (edit mode, one entity, like the card's other sections): it
-  makes `<model>.controller` next to the model the entity was instantiated from (`AnimatorModel`: the
-  model file that owns the skeleton or mesh of the nearest renderer below the Animator, skipping other
+  §4) shows **Create Controller** instead (for one entity, like the card's other sections; disabled in
+  play mode): it makes `<model>.controller` next to the model the entity was instantiated from
+  (`AnimatorModel`: the model file of the nearest skinned renderer below the Animator, else of the
+  nearest mesh renderer whose model has clips, else of the nearest mesh renderer, skipping other
   Animators' subtrees) with one state per clip in the model's order and the default state `Idle` (any
-  case), else a clip whose name holds "idle", else the first; without a model, an empty
-  `<entity>.controller` in the Project browser's folder (else Assets). Names are free names
-  (`Hero 1.controller`). The file is created and assigned by one atomic `editor.batch`
-  (`animation.createController`, then `component.set`): one undo entry ("Create Animator
-  Controller"), and nothing is left when the assignment fails; the new file is pinged in the Project
-  browser. Every Create menu (the Project browser's, the main menu's Assets ▸ Create) offers Animator
-  Controller: `asset.create { type: AnimatorController }`, which runs `animation.createController`
-  (one implementation, one undo entry). Selecting a `.controller` asset shows its parameters (defaults, add, remove), states
+  case), else a clip with "idle" as a word of its name (`Sword_Idle`, `SwordIdle`, not `Sidle`), else
+  the first; without a model, an empty `<entity>.controller` in the Project browser's folder (else
+  Assets). Names are free names (`Hero 1.controller`). The file is created and assigned by one atomic
+  `editor.batch` (`animation.createController`, then `component.set`): one undo entry ("Create
+  Animator Controller"), and nothing is left when the assignment fails; the new file is pinged in the
+  Project browser. Every Create menu (the Project browser's, the main menu's Assets ▸ Create) offers
+  Animator Controller: `asset.create { type: AnimatorController }`, which runs
+  `animation.createController` (one implementation, one undo entry). Selecting a `.controller` asset
+  shows its parameters (defaults, add, remove), states
   (default state, clip picker over every clip of the project, speed, loop, add, remove) and transitions
   (crossfade, exit time, conditions whose modes follow the parameter's type, add, remove); every
   change is one of the commands below (a drag is held while it lasts and sent once when it ends: one

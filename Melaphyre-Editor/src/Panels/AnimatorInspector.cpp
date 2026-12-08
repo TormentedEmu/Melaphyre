@@ -213,18 +213,30 @@ namespace Melaphyre {
 			}
 			else
 			{
-				AssetManagerBase& assets = AssetManager::GetActive();
-				const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(assets, m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetState().BrowserFolder);
-				const std::optional<AssetMetadata> model = static_cast<uint64_t>(target.Model) != 0 ? assets.GetMetadata(target.Model) : std::nullopt;
-				if (model)
-					ImGui::SetTooltip("Creates %s with a state for each clip of %s, and assigns it.", target.Path.c_str(), model->Name.c_str());
-				else
-					ImGui::SetTooltip("Creates an empty %s and assigns it (the entity comes from no model with clips).", target.Path.c_str());
+				// Worked out once per hover: it walks the entity's subtree and probes the file system.
+				const int frame = ImGui::GetFrameCount();
+				if (m_CreateTooltip.Entity != entity.GetUUID() || frame - m_CreateTooltip.Frame > 1)
+					m_CreateTooltip.Text = DescribeCreateController(entity);
+				m_CreateTooltip.Entity = entity.GetUUID();
+				m_CreateTooltip.Frame = frame;
+				ImGui::SetTooltip("%s", m_CreateTooltip.Text.c_str());
 			}
 		}
 		if (create && !playing)
 			CreateController(entity);
 		ImGui::PopID();
+	}
+
+	std::string AnimatorInspector::DescribeCreateController(const Entity& entity) const
+	{
+		AssetManagerBase& assets = AssetManager::GetActive();
+		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(assets, m_UI.GetEditor().GetProjectDirectory(), entity, m_UI.GetState().BrowserFolder);
+		const std::optional<AssetMetadata> model = static_cast<uint64_t>(target.Model) != 0 ? assets.GetMetadata(target.Model) : std::nullopt;
+		if (!model)
+			return fmt::format("Creates an empty {} and assigns it (the entity comes from no model).", target.Path);
+		if (target.ClipCount == 0)
+			return fmt::format("Creates an empty {} and assigns it ({} has no animation clips).", target.Path, model->Name);
+		return fmt::format("Creates {} with a state for each of the {} clip{} of {}, and assigns it.", target.Path, target.ClipCount, target.ClipCount == 1 ? "" : "s", model->Name);
 	}
 
 	void AnimatorInspector::CreateController(const Entity& entity)

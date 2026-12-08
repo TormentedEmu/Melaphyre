@@ -8,7 +8,6 @@
 #include "Panels/ProjectBrowserPanel.h"
 #include "UI/EditorUI.h"
 
-#include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 
 #include <imgui_internal.h>
@@ -201,6 +200,8 @@ TEST_SUITE("Editor")
 		harness.Click(MenuItemCentre(harness, "Component/Animation/Animator"));
 		harness.Frame(2);
 		CHECK(AppliedEntries(fixture) == entries);
+		// A disabled item keeps the menus open (a click on an enabled one closes them).
+		CHECK(OpenPopupCount() > 0);
 		CloseMenus(harness);
 		CHECK(OpenPopupCount() == 0);
 
@@ -231,6 +232,25 @@ TEST_SUITE("Editor")
 		CHECK(source.Enabled);
 		CHECK(source.Tooltip.empty());
 		harness.SweepMouse();
+		CloseMenus(harness);
+
+		// The tooltips of several targets: every one has it, or a count of those that have it.
+		const std::string twin = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Twin" } })["id"].get<std::string>();
+		const std::string crate = fixture.CreateEntity(Json{ { "name", "Crate" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ character, twin }) } });
+		harness.Frame(30);
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Animation"));
+		animator = MenuItem(harness, "Component/Animation/Animator");
+		CHECK_FALSE(animator.Enabled);
+		CHECK(animator.Tooltip == "Every selected entity already has this component.");
+		CloseMenus(harness);
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ character, twin, crate }) } });
+		harness.Frame(30);
+		harness.Click(MenuItemCentre(harness, "Component"));
+		harness.Click(MenuItemCentre(harness, "Component/Animation"));
+		CHECK(MenuItem(harness, "Component/Animation/Animator").Tooltip == "2 of the 3 selected entities already have it; it is added to the others.");
+		CloseMenus(harness);
 	}
 
 	TEST_CASE("Editor UI harness: Add Component lists a component the entity has as added and does not add it again")
@@ -258,8 +278,10 @@ TEST_SUITE("Editor")
 		harness.Frame(2);
 		CHECK(AppliedEntries(fixture) == entries);
 		CHECK(OpenPopupCount() == 1);
+		// The search keeps the keyboard, so typing goes on searching.
+		CHECK(ImGui::GetIO().WantTextInput);
 		harness.SweepMouse();
-		// The click focused the list: the first Escape leaves it, the second closes the popup.
+		// The search field takes the first Escape, the popup closes on the second.
 		harness.PressKey(ImGuiKey_Escape);
 		harness.PressKey(ImGuiKey_Escape);
 		CHECK(OpenPopupCount() == 0);
@@ -274,5 +296,40 @@ TEST_SUITE("Editor")
 		CHECK(HasComponent(fixture, character, "Rigidbody"));
 		CHECK(AppliedEntries(fixture) == entries + 1);
 		CHECK(OpenPopupCount() == 0);
+
+		// The keyboard skips added components: with the first of the colliders added, Enter adds the second,
+		// Down then Enter the fourth. (An entity with a short Inspector: the harness display is 900 pixels high.)
+		const std::string crate = fixture.CreateEntity(Json{ { "name", "Crate" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ crate }) } });
+		harness.Frame(2);
+		const std::vector<std::string> colliders = { "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider" };
+		auto searchColliders = [&harness]() {
+			harness.Frame(30);
+			harness.Click(Center(InspectorRow(harness, "AddComponent")));
+			harness.Frame(2);
+			harness.TypeText("Collider");
+			harness.Frame(2);
+		};
+		// Their order in the list, top to bottom.
+		searchColliders();
+		std::vector<std::pair<float, std::string>> rows;
+		for (const std::string& name : colliders)
+			rows.emplace_back(InspectorRow(harness, "AddComponent/" + name).first.y, name);
+		std::sort(rows.begin(), rows.end());
+		harness.PressKey(ImGuiKey_Escape);
+		harness.PressKey(ImGuiKey_Escape);
+		REQUIRE(OpenPopupCount() == 0);
+		fixture.Call("component.add", Json{ { "entities", Json::array({ crate }) }, { "component", rows[0].second } });
+		searchColliders();
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(HasComponent(fixture, crate, rows[1].second.c_str()));
+		CHECK_FALSE(HasComponent(fixture, crate, rows[2].second.c_str()));
+		searchColliders();
+		harness.PressKey(ImGuiKey_DownArrow);
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(HasComponent(fixture, crate, rows[3].second.c_str()));
+		CHECK_FALSE(HasComponent(fixture, crate, rows[2].second.c_str()));
 	}
 }

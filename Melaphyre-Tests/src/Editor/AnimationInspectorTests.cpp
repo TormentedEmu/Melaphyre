@@ -14,8 +14,11 @@
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 
+#include <spdlog/fmt/fmt.h>
+
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -231,6 +234,7 @@ TEST_SUITE("Editor")
 		size_t entries = fixture.GetEditor().GetUndo().GetPosition();
 		CHECK(CreateControllerFromInspector(fixture, harness, character) == "Assets/Models/skinned.controller");
 		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		CHECK(fixture.GetEditor().GetUndo().GetHistory().back().Name == "Create Animator Controller");
 		Json values = fixture.Call("animation.getController", Json{ { "controller", "Assets/Models/skinned.controller" } })["values"];
 		CHECK(StateNames(values) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
 		CHECK(StateClips(values) == ModelClips(fixture, "Assets/Models/skinned.gltf"));
@@ -274,7 +278,9 @@ TEST_SUITE("Editor")
 
 		Tests::EditorFixture fixture;
 		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
-		const AssetHandle model = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Models/skinned.gltf")->Handle;
+		const AssetRecord* record = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Models/skinned.gltf");
+		REQUIRE(record);
+		const AssetHandle model = record->Handle;
 		Scene& scene = fixture.GetEditor().GetEditScene();
 		auto entityOf = [&scene](const std::string& id) { return scene.GetEntityByUUID(UUID(std::stoull(id))); };
 		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" } })["id"].get<std::string>();
@@ -292,8 +298,82 @@ TEST_SUITE("Editor")
 		const Json values = AnimatorModel::MakeControllerValues(AssetManager::GetActive(), model);
 		CHECK(StateNames(values) == std::vector<std::string>{ "Bend", "Cubic", "Late" });
 		CHECK(values["DefaultState"] == "Bend");
+		CHECK(AnimatorModel::GetClipCount(AssetManager::GetActive(), model) == 3);
 		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), AssetHandle(0)).empty());
 		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), BuiltinAssets::Cube).empty());
+		// A sub-asset is not a model (it used to be loaded as one, which logged an error).
+		const SubAssetEntry* bar = record->FindSubAsset(std::string_view("Mesh0"));
+		REQUIRE(bar);
+		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), bar->Handle).empty());
+
+		// Twelve clips: the model's order, not the sub-assets' (sorted by key, Animation10 before Animation2) or
+		// the names'. The last is the Idle clip.
+		const Result<std::string> text = FileSystem::ReadText(Tests::GetSyntheticGltf("skinned.gltf"));
+		REQUIRE(text.IsOk());
+		Json gltf = Json::parse(*text);
+		const Json bend = gltf["animations"][0];
+		std::vector<std::string> expected = { "Bend", "Cubic", "Late" };
+		for (int i = 3; i < 12; i++)
+		{
+			const std::string name = i == 11 ? std::string("Idle") : fmt::format("Move {}", 12 - i);
+			Json copy = bend;
+			copy["name"] = name;
+			gltf["animations"].push_back(std::move(copy));
+			expected.push_back(name);
+		}
+		fixture.WriteAsset("Assets/Models/Dancer.gltf", JsonUtils::Dump(gltf));
+		const AssetRecord* dancer = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Models/Dancer.gltf");
+		REQUIRE(dancer);
+		const Json dances = AnimatorModel::MakeControllerValues(AssetManager::GetActive(), dancer->Handle);
+		CHECK(StateNames(dances) == expected);
+		CHECK(dances["DefaultState"] == "Idle");
+
+		// Where the controller goes: next to the model; without one, in the fallback folder when it exists
+		// under Assets, else in Assets. A static model's mesh names the model, which has no clips.
+		fixture.Call("asset.create", Json{ { "type", "Folder" }, { "path", "Assets/Animation" } });
+		const std::string plain = fixture.CreateEntity(Json{ { "name", "Plain" }, { "components", Json{ { "Animator", Json::object() } } } });
+		auto target = [&](const std::string& entity, std::string_view folder) { return AnimatorModel::GetControllerTarget(AssetManager::GetActive(), fixture.GetProjectDirectory(), entityOf(entity), folder); };
+		CHECK(target(character, "Assets/Animation").Path == "Assets/Models/skinned.controller");
+		CHECK(target(character, "Assets/Animation").ClipCount == 3);
+		CHECK(target(plain, "Assets/Animation").Path == "Assets/Animation/Plain.controller");
+		CHECK(static_cast<uint64_t>(target(plain, "Assets/Animation").Model) == 0);
+		CHECK(target(plain, "Assets/Gone").Path == "Assets/Plain.controller");
+		CHECK(target(plain, "Assets/../Outside").Path == "Assets/Plain.controller");
+		CHECK(target(plain, "").Path == "Assets/Plain.controller");
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("hierarchy.gltf").generic_string() }, { "folder", "Assets/Props" } });
+		fixture.Call("component.add", Json{ { "entities", Json::array({ plain }) }, { "component", "MeshRenderer" }, { "values", Json{ { "Mesh", "Assets/Props/hierarchy.gltf#Mesh:Quad" } } } });
+		const AnimatorControllerTarget prop = target(plain, "Assets/Animation");
+		CHECK(prop.Path == "Assets/Props/hierarchy.controller");
+		CHECK(prop.ClipCount == 0);
+		CHECK(AnimatorModel::MakeControllerValues(AssetManager::GetActive(), prop.Model).empty());
+	}
+
+	TEST_CASE("Editor: the Animator model prefers the skinned model to a nearer prop and takes idle only as a word")
+	{
+		// "idle" inside another word is not an idle clip.
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "Sidle_Left", "Bridle", "Idler" }) == "Walk");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Walk", "SwordIdle" }) == "SwordIdle");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IDLE_02" }) == "IDLE_02");
+		CHECK(AnimatorModel::ChooseDefaultState(std::vector<std::string>{ "Run", "IdleLong" }) == "IdleLong");
+
+		// Robot (Animator) > Hat (a static model's mesh) and Robot > Body > the skinned model (no Animator of its
+		// own): the skinned model is the source, though the hat is nearer.
+		Tests::EditorFixture fixture;
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("hierarchy.gltf").generic_string() }, { "folder", "Assets/Props" } });
+		const AssetRecord* skinned = AssetManager::GetActive().GetRegistry().FindByExactPath("Assets/Models/skinned.gltf");
+		REQUIRE(skinned);
+		const AssetHandle model = skinned->Handle;
+		Scene& scene = fixture.GetEditor().GetEditScene();
+		auto entityOf = [&scene](const std::string& id) { return scene.GetEntityByUUID(UUID(std::stoull(id))); };
+		const std::string robot = fixture.CreateEntity(Json{ { "name", "Robot" }, { "components", Json{ { "Animator", Json::object() } } } });
+		fixture.CreateEntity(Json{ { "name", "Hat" }, { "parent", robot }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", "Assets/Props/hierarchy.gltf#Mesh:Quad" } } } } } });
+		const std::string body = fixture.CreateEntity(Json{ { "name", "Body" }, { "parent", robot } });
+		const std::string rig = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "parent", body } })["id"].get<std::string>();
+		fixture.Call("component.remove", Json{ { "entities", Json::array({ rig }) }, { "component", "Animator" } });
+		CHECK(AnimatorModel::FindSourceModel(AssetManager::GetActive(), entityOf(robot)) == model);
+		const AnimatorControllerTarget target = AnimatorModel::GetControllerTarget(AssetManager::GetActive(), fixture.GetProjectDirectory(), entityOf(robot), "Assets");
+		CHECK(target.Path == "Assets/Models/skinned.controller");
 	}
 
 	TEST_CASE("Editor UI harness: the Animator's Create Controller on an entity without a model makes an empty controller in the browser's folder")
@@ -322,6 +402,10 @@ TEST_SUITE("Editor")
 		harness.GetUI().GetState().BrowserFolder = "Assets/Gone";
 		harness.Frame(2);
 		CHECK(CreateControllerFromInspector(fixture, harness, robot) == "Assets/Robot.controller");
+
+		// Names are taken as they are, also when they look like editor.batch references.
+		const std::string odd = fixture.CreateEntity(Json{ { "name", "Robot ${id} $${x}" }, { "components", Json{ { "Animator", Json::object() } } } });
+		CHECK(CreateControllerFromInspector(fixture, harness, odd) == "Assets/Robot ${id} $${x}.controller");
 
 		// Several selected entities: the Animator card (and its action) is for one entity only.
 		const std::string other = fixture.CreateEntity(Json{ { "name", "Other" }, { "components", Json{ { "Animator", Json::object() } } } });

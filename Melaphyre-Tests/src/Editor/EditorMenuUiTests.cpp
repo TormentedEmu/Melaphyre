@@ -303,7 +303,16 @@ TEST_SUITE("Editor")
 		harness.PressKey(ImGuiKey_A, ImGuiMod_Ctrl);
 		harness.PressKey(ImGuiKey_Backspace);
 		harness.Frame(2);
-		// The list's first heading (the others may be scrolled out of the list).
+		// The list's first heading (the others may be scrolled out of the list). Each category has one: the
+		// components of one category are together, not in registration order (which interleaves Rendering
+		// and Lighting).
+		auto rowTop = [&harness](const char* component) { return InspectorRow(harness, std::string("AddComponent/") + component).first.y; };
+		const float renderingFirst = std::min({ rowTop("Camera"), rowTop("MeshRenderer"), rowTop("SpriteRenderer") });
+		const float renderingLast = std::max({ rowTop("Camera"), rowTop("MeshRenderer"), rowTop("SpriteRenderer") });
+		const float lightingFirst = std::min(rowTop("Light"), rowTop("SkyLight"));
+		const float lightingLast = std::max(rowTop("Light"), rowTop("SkyLight"));
+		const bool apart = renderingLast < lightingFirst || lightingLast < renderingFirst;
+		CHECK(apart);
 		std::optional<Rect> heading;
 		for (const ComponentInfo* info : ComponentRegistry::GetAll())
 		{

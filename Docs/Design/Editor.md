@@ -1090,7 +1090,8 @@ editor; a missing script shows a warning box with the stored property values pre
 **Add Component** button at the bottom opens a popup as wide as the inspector:
 
 - The search field is focused on open (`SetKeyboardFocusHere`).
-- Empty search: every component in registration order under a heading per `ComponentInfo::Category`.
+- Empty search: one heading per `ComponentInfo::Category`, the categories and their components in
+  registration order (each component under the first heading of its category).
   Non-empty: a flat list ranked by fuzzy score (case-insensitive subsequence; bonus for word
   starts and prefix; ties by display order).
 - Keys: Up/Down move, Enter adds, Escape closes (ImGui's text field takes the first press, which also

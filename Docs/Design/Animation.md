@@ -380,10 +380,9 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   `animation.createController` (one implementation, one undo entry). Selecting a `.controller` asset
   shows its parameters (defaults, add, remove), states (default state, clip picker over every clip of
   the project, speed, loop, add, remove) and transitions (crossfade, exit time, conditions whose modes
-  follow the parameter's type, add, remove); every
-  change is one of the commands below (a drag is held while it lasts and sent once when it ends: one
-  write, one undo entry), and the view reads the file again when its asset version changes (undo,
-  redo, external edits). A graph editor is out of scope.
+  follow the parameter's type, add, remove); every change is one of the commands below (a drag is held
+  while it lasts and sent once when it ends: one write, one undo entry), and the view reads the file
+  again when its asset version changes (undo, redo, external edits). A graph editor is out of scope.
 - Scene view: skinned meshes render deformed by their bones in every view mode; selecting a skinned
   renderer, or an Animator above skinned renderers, draws its bones as lines from each bone to its
   parent (on top, like the other gizmos).

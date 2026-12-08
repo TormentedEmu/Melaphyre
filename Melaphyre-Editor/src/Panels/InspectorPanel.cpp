@@ -899,7 +899,23 @@ namespace Melaphyre {
 				candidates.push_back({ info, score, InspectorModel::GetComponentPresence(*info, entities) });
 		}
 		if (!m_AddComponentSearch.empty())
+		{
 			std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.Score > b.Score; });
+		}
+		else
+		{
+			// One heading per category, like the Component menu: registration interleaves categories (Camera
+			// is Rendering, Light is Lighting, then MeshRenderer is Rendering again), so each component goes
+			// with the first of its category, in registration order.
+			std::vector<std::string_view> categories;
+			for (const Candidate& candidate : candidates)
+			{
+				if (std::find(categories.begin(), categories.end(), candidate.Info->Category) == categories.end())
+					categories.push_back(candidate.Info->Category);
+			}
+			auto rank = [&categories](const Candidate& candidate) { return std::find(categories.begin(), categories.end(), candidate.Info->Category) - categories.begin(); };
+			std::stable_sort(candidates.begin(), candidates.end(), [&rank](const Candidate& a, const Candidate& b) { return rank(a) < rank(b); });
+		}
 
 		// The keyboard cursor moves over the components that can be added.
 		std::vector<size_t> addable;

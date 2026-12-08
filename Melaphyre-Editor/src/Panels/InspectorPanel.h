@@ -44,9 +44,10 @@ namespace Melaphyre {
 
 		// The screen rectangle of a row or button drawn in the last frame (tests): "Name",
 		// "AddComponent", "Transform/Translation", "Scripts/0/speed", "Material/Roughness",
-		// "Import/MaxSize", "Import/Apply", "Import/Revert"; nullopt when it was not drawn.
+		// "Import/MaxSize", "Import/Apply", "Import/Revert", the open Add Component popup's
+		// "AddComponent/<component>" and "AddComponent/Heading/<category>"; nullopt when it was not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetRowRect(std::string_view path) const;
-		// The Animator card's Create Controller tooltip shown in the last frame (tests).
+		// The Animator card's Create Controller tooltip shown in the last frame in edit mode (tests).
 		std::optional<std::string> GetShownCreateControllerTooltip() const;
 		// The RectTransform card's drawer (tests: its rows and preset grid).
 		const RectTransformDrawer& GetRectTransformDrawer() const { return m_RectTransform; }

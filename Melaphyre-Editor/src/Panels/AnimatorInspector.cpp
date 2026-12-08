@@ -225,15 +225,15 @@ namespace Melaphyre {
 				// when the scene (structure, undoable edits), the loaded assets or the browser's folder change, and
 				// every half second for what nothing reports (files added without a command, like the Project
 				// browser's refresh).
-				constexpr int RefreshFrames = 30;
+				constexpr double RefreshSeconds = 0.5;
 				EditorContext& editor = m_UI.GetEditor();
 				const uint64_t assets = AssetManager::GetActive().GetGeneration();
 				const int frame = ImGui::GetFrameCount();
-				const bool sameHover = m_CreateTooltip.Target == entity.GetUUID() && frame - m_CreateTooltip.Frame <= 1 && frame - m_CreateTooltip.ComputedFrame < RefreshFrames;
+				const bool sameHover = m_CreateTooltip.Target == entity.GetUUID() && frame - m_CreateTooltip.Frame <= 1 && m_UI.GetTime() - m_CreateTooltip.ComputedTime < RefreshSeconds;
 				const bool sameState = m_CreateTooltip.StateVersion == editor.GetStateVersion() && m_CreateTooltip.UndoVersion == editor.GetUndo().GetVersion() && m_CreateTooltip.AssetGeneration == assets;
 				if (!sameHover || !sameState || m_CreateTooltip.Folder != m_UI.GetState().BrowserFolder)
 				{
-					m_CreateTooltip.ComputedFrame = frame;
+					m_CreateTooltip.ComputedTime = m_UI.GetTime();
 					m_CreateTooltip.Text = DescribeCreateController(entity);
 					m_CreateTooltip.Target = entity.GetUUID();
 					m_CreateTooltip.StateVersion = editor.GetStateVersion();

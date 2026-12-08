@@ -467,8 +467,6 @@ namespace Melaphyre {
 		}
 		fonts.SemiBold = fonts.SemiBold ? fonts.SemiBold : fonts.Regular;
 		fonts.Bold = fonts.Bold ? fonts.Bold : fonts.SemiBold;
-		ImGuiIO& io = ImGui::GetIO();
-		io.ConfigWindowsMoveFromTitleBarOnly = true;
 		m_UI = CreateScope<EditorUI>(*m_Editor, *m_Registry, m_Viewports.get(), *this, fonts, EditorPreferences::GetDefaultFile());
 		EditorUI* ui = m_UI.get();
 		const float baseFontSize = ImGui::GetStyle().FontSizeBase;

@@ -128,7 +128,7 @@ namespace Melaphyre {
 			ImGui::Checkbox("##verify", &m_Verify);
 			Widgets::PropertyLabel("Verification Frames");
 			ImGui::BeginDisabled(!m_Verify);
-			ImGui::SliderInt("##frames", &m_VerifyFrames, 1, 1000);
+			Widgets::SliderField("##frames", &m_VerifyFrames, 1, 1000);
 			ImGui::EndDisabled();
 			Widgets::EndProperties();
 		}

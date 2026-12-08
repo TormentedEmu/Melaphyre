@@ -35,6 +35,11 @@ namespace Melaphyre {
 		// last frame (tests); nullopt when not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetEntryRect(std::string_view path) const;
 		std::optional<std::pair<ImVec2, ImVec2>> GetBackgroundRect() const;
+		// The screen rectangle of a control drawn in the last frame (tests): "tree:<folder>" (a folder tree
+		// node), "tree" (the folder tree's area), "menu:<item>" (an item of the open context menu, such as
+		// "menu:Create", "menu:Create/Folder" or "menu:Rename") and "prompt:Delete"/"prompt:Cancel" (the
+		// delete prompt's buttons).
+		std::optional<std::pair<ImVec2, ImVec2>> GetItemRect(std::string_view key) const;
 	protected:
 		void OnDraw() override;
 		// A hidden tab still follows folder requests (other panels, the view state).
@@ -51,13 +56,28 @@ namespace Melaphyre {
 		void DrawBreadcrumbs();
 		void DrawContent();
 		void DrawEntry(size_t index, float tileSize, bool grid);
+		// A context menu item that records its rectangle ("menu:<label>").
+		bool ContextMenuItem(const char* label, const char* shortcut = nullptr, bool enabled = true);
+		// The Create submenu; its items create in `folder`.
+		void DrawCreateMenu(const std::string& folder);
+		// A folder tree node's menu: Create in it, rename (inline in the tree), delete, copy its path, show
+		// it in the file browser.
+		void DrawFolderMenu(const std::string& folder);
 		void DrawContextMenu(const BrowserEntry* entry);
 		void DrawDeletePrompt();
 		void FolderDropTarget(const std::string& folder);
 		void OpenEntry(const BrowserEntry& entry);
 		void HandleClick(size_t index);
-		void BeginRename(const std::string& path, bool isFolder);
+		// Starts the inline rename of an entry, or of a folder tree node (`inTree`).
+		void BeginRename(const std::string& path, bool isFolder, bool inTree = false);
+		// The inline rename field at the cursor: Enter or leaving the field renames (a file keeps its
+		// extension), Escape cancels.
+		void DrawRenameField(const std::string& path, const std::string& name, bool isFolder, float width);
+		// asset.rename; a renamed folder that is shown, or holds the shown one, stays shown.
+		void RenameAsset(const std::string& path, const std::string& newName);
+		void CreateAssetIn(std::string_view type, const std::string& folder);
 		void RecordRect(uint64_t key);
+		void RecordRect(std::string_view key);
 	private:
 		struct ItemRect
 		{
@@ -78,6 +98,8 @@ namespace Melaphyre {
 		std::string m_RenamePath;
 		std::string m_RenameBuffer;
 		bool m_RenameFocus = false;
+		// The rename field is the folder tree's, not the content's.
+		bool m_RenameInTree = false;
 		std::string m_RenameAfterCreate;
 		bool m_DeletePromptRequested = false;
 		std::vector<std::string> m_DeleteTargets;

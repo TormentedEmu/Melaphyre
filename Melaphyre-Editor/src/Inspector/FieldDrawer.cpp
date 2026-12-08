@@ -452,7 +452,7 @@ namespace Melaphyre {
 			// Bounds come from untrusted metadata (script properties declare any Lua number).
 			const IntFieldRange range = InspectorModel::GetIntRange(field.Min, field.Max);
 			if (range.UseSlider)
-				changed = ImGui::SliderScalar("##value", ImGuiDataType_S64, &number, &*range.Min, &*range.Max, "%lld", ImGuiSliderFlags_AlwaysClamp);
+				changed = Widgets::SliderField("##value", &number, *range.Min, *range.Max, "%lld", ImGuiSliderFlags_AlwaysClamp);
 			else
 				changed = ImGui::DragScalar("##value", ImGuiDataType_S64, &number, field.Step > 0.0 ? static_cast<float>(field.Step) : 0.2f, range.Min ? &*range.Min : nullptr, range.Max ? &*range.Max : nullptr, "%lld", (range.Min || range.Max) ? ImGuiSliderFlags_AlwaysClamp : 0);
 			const std::string key = TrackSession();

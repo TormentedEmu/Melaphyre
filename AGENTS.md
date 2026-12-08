@@ -825,3 +825,14 @@ changes.
   `Dummy` or a drawn swatch apply to that, not to the tree node after it (the Profiler's hierarchy showed
   open nodes as closed and closed them again every frame). And `ImGui::Indent(0)` indents by the default
   spacing: indent by a depth only when it is above zero.
+- **ImGuizmo answers drag queries only inside the dragged gizmo's ID scope**: after `ImGuizmo::PopID()`,
+  `GetActiveHandleType()` returns `MT_NONE` and `IsUsing()` false, so the Scene view took every scale drag
+  for a move and the scale never changed. Read them before `PopID` (`IsOver()` and `IsUsingAny()` are global).
+- **The editor's drag fields type on a single click** (`EditorUI::ConfigureImGui` sets
+  `io.ConfigDragClickToInputText`, Unity's behaviour): a harness `Click` on a number starts text input with
+  the value selected; scrub with `Drag`. Value sliders are `Widgets::SliderField` (a slider and such a number),
+  never a bare `SliderFloat`, which cannot be typed into without Ctrl.
+- **`ImGuiInputTextFlags_EnterReturnsTrue` drops numbers confirmed with Tab or a click elsewhere**:
+  `InputFloat` applies the typed text when the edit ends, but returns true only for Enter, so Project Settings
+  lost those edits. Number fields push `ImGuiItemFlags_LiveEditOnInputText` false and use the return value
+  without `EnterReturnsTrue` (Enter, Tab and focus loss then all apply once).

@@ -18,6 +18,65 @@ namespace Melaphyre::Widgets {
 			return ImGui::GetStyle().IndentSpacing * 0.5f;
 		}
 
+		// The drag speed of a slider field's number: a 200-pixel drag crosses the range (ImGui scales it for
+		// logarithmic ranges itself).
+		float RangeDragSpeed(double minimum, double maximum, float smallest)
+		{
+			return std::max(static_cast<float>((maximum - minimum) * 0.005), smallest);
+		}
+
+		bool SliderFieldOf(const char* id, ImGuiDataType type, void* value, const void* minimum, const void* maximum, const char* format, ImGuiSliderFlags flags, float speed)
+		{
+			const ImGuiStyle& style = ImGui::GetStyle();
+			const float width = ImGui::CalcItemWidth();
+			// The number fits the range's longer end (and at least four digits).
+			char text[64];
+			float numberWidth = ImGui::CalcTextSize("0000").x;
+			for (const void* end : { minimum, maximum })
+			{
+				ImGui::DataTypeFormatString(text, static_cast<int>(sizeof(text)), type, end, format);
+				numberWidth = std::max(numberWidth, ImGui::CalcTextSize(text).x);
+			}
+			numberWidth += style.FramePadding.x * 2.0f;
+			const float sliderWidth = width - numberWidth - style.ItemInnerSpacing.x;
+			const bool showSlider = sliderWidth >= ImGui::GetFrameHeight() * 2.0f;
+
+			ImGui::PushID(id);
+			ImGui::BeginGroup();
+			bool changed = false;
+			if (showSlider)
+			{
+				ImGui::SetNextItemWidth(sliderWidth);
+				changed = ImGui::SliderScalar("##slider", type, value, minimum, maximum, "", flags);
+				ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+			}
+			ImGui::SetNextItemWidth(showSlider ? numberWidth : std::max(width, 1.0f));
+			changed |= ImGui::DragScalar("##number", type, value, speed, minimum, maximum, format, flags | ImGuiSliderFlags_AlwaysClamp);
+			if (const char* labelEnd = ImGui::FindRenderedTextEnd(id); labelEnd != id)
+			{
+				ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+				ImGui::TextUnformatted(id, labelEnd);
+			}
+			ImGui::EndGroup();
+			ImGui::PopID();
+			return changed;
+		}
+
+	}
+
+	bool SliderField(const char* id, float* value, float minimum, float maximum, const char* format, ImGuiSliderFlags flags)
+	{
+		return SliderFieldOf(id, ImGuiDataType_Float, value, &minimum, &maximum, format, flags, RangeDragSpeed(minimum, maximum, 0.0f));
+	}
+
+	bool SliderField(const char* id, int* value, int minimum, int maximum, const char* format, ImGuiSliderFlags flags)
+	{
+		return SliderFieldOf(id, ImGuiDataType_S32, value, &minimum, &maximum, format, flags, RangeDragSpeed(minimum, maximum, 0.05f));
+	}
+
+	bool SliderField(const char* id, int64_t* value, int64_t minimum, int64_t maximum, const char* format, ImGuiSliderFlags flags)
+	{
+		return SliderFieldOf(id, ImGuiDataType_S64, value, &minimum, &maximum, format, flags, RangeDragSpeed(static_cast<double>(minimum), static_cast<double>(maximum), 0.05f));
 	}
 
 	bool SelectableText(const char* id, std::string_view text, bool selected, ImGuiSelectableFlags flags, ImVec2 size)

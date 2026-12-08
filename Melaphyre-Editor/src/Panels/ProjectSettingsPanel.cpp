@@ -164,6 +164,11 @@ namespace Melaphyre {
 		return it->second;
 	}
 
+	void ProjectSettingsPanel::RecordItem(std::string key)
+	{
+		m_ItemRects[std::move(key)] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
+	}
+
 	void ProjectSettingsPanel::Patch(Json patch)
 	{
 		// Values that are already stored (a drag released where it started, a right-click that cancelled
@@ -191,6 +196,7 @@ namespace Melaphyre {
 		}
 		const Json settings = result.GetValue().value("settings", result.GetValue());
 		m_Settings = settings;
+		m_ItemRects.clear(); // only the shown page's controls
 
 		const float scale = ImGui::GetStyle().FontScaleDpi;
 		ImGui::BeginChild("categories", ImVec2(160.0f * scale, 0.0f), ImGuiChildFlags_Borders);
@@ -250,6 +256,7 @@ namespace Melaphyre {
 			resolution = *m_ResolutionEdit;
 		Widgets::PropertyLabel("Resolution", "The window size of the game (and the Game view's Player resolution)");
 		ImGui::DragInt2("##resolution", resolution.data(), 1.0f, 16, 8192);
+		RecordItem("resolution");
 		if (ImGui::IsItemActive())
 		{
 			m_ResolutionEdit = resolution;
@@ -289,6 +296,7 @@ namespace Melaphyre {
 				gravity = *m_GravityEdit;
 			Widgets::PropertyLabel("Gravity", "m/s^2");
 			ImGui::DragFloat3("##gravity", gravity.data(), 0.05f);
+			RecordItem("gravity");
 			if (ImGui::IsItemActive())
 			{
 				m_GravityEdit = gravity;
@@ -301,7 +309,12 @@ namespace Melaphyre {
 			}
 			float timestep = static_cast<float>(JsonUtils::GetNumber(physics, "FixedTimestep").value_or(1.0 / 60.0));
 			Widgets::PropertyLabel("Fixed Timestep", "Seconds per physics step (and per stepped play frame)");
-			if (ImGui::InputFloat("##timestep", &timestep, 0.0f, 0.0f, "%.5f", ImGuiInputTextFlags_EnterReturnsTrue) && timestep > 0.0f)
+			// Applied when the edit ends (Enter, Tab, a click elsewhere), like the other number fields.
+			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+			const bool timestepChanged = ImGui::InputFloat("##timestep", &timestep, 0.0f, 0.0f, "%.5f");
+			ImGui::PopItemFlag();
+			RecordItem("timestep");
+			if (timestepChanged && timestep > 0.0f)
 				Patch(Json{ { "Physics", Json{ { "FixedTimestep", JsonUtils::Number(timestep) } } } });
 			ImGui::SetItemTooltip("%.1f steps per second", 1.0f / std::max(timestep, 1e-6f));
 			Widgets::EndProperties();
@@ -443,8 +456,10 @@ namespace Melaphyre {
 		}
 		float delay = static_cast<float>(JsonUtils::GetNumber(network, "InterpolationDelay").value_or(0.1));
 		Widgets::PropertyLabel("Interpolation Delay (s)", "How far behind the server clients show replicated transforms (about three snapshots)");
-		if (ImGui::InputFloat("##interpolationDelay", &delay, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+		if (ImGui::InputFloat("##interpolationDelay", &delay, 0.0f, 0.0f, "%.3f"))
 			Patch(Json{ { "Network", Json{ { "InterpolationDelay", JsonUtils::Number(std::clamp(delay, 0.0f, NetworkSettings::MaxInterpolationDelay)) } } } });
+		ImGui::PopItemFlag();
 		Widgets::EndProperties();
 	}
 
@@ -481,18 +496,20 @@ namespace Melaphyre {
 		}
 		float deadZone = static_cast<float>(JsonUtils::GetNumber(binding, "DeadZone").value_or(0.0));
 		Widgets::PropertyLabel("Dead Zone", "Smaller values read 0; sticks and axes are rescaled to start at 0 (mouse motion: pixels)");
-		if (ImGui::InputFloat("##deadZone", &deadZone, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+		if (ImGui::InputFloat("##deadZone", &deadZone, 0.0f, 0.0f, "%.3f"))
 		{
 			binding["DeadZone"] = JsonUtils::Number(std::clamp(deadZone, 0.0f, InputActionSettings::MaxDeadZone));
 			changed = true;
 		}
 		float scale = static_cast<float>(JsonUtils::GetNumber(binding, "Scale").value_or(1.0));
 		Widgets::PropertyLabel("Scale", "Multiplies the value (-1 inverts)");
-		if (ImGui::InputFloat("##scale", &scale, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+		if (ImGui::InputFloat("##scale", &scale, 0.0f, 0.0f, "%.3f"))
 		{
 			binding["Scale"] = JsonUtils::Number(std::clamp(scale, -InputActionSettings::MaxScale, InputActionSettings::MaxScale));
 			changed = true;
 		}
+		ImGui::PopItemFlag();
 		Widgets::EndProperties();
 		if (type == InputCompositeType::Vector2 && !vectorAction)
 			ImGui::TextColored(Theme::Warning, "%s A Vector2 composite needs a Vector2 action.", Icons::Warning);
@@ -504,10 +521,6 @@ namespace Melaphyre {
 	void ProjectSettingsPanel::DrawInput(const Json& settings)
 	{
 		ImGui::TextDisabled("Named actions scripts read with InputActions (and Input.GetAxis); players rebind them in the game.");
-		m_ItemRects.clear();
-		auto record = [this](std::string key) {
-			m_ItemRects[std::move(key)] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
-		};
 		Json maps = settings.value("Input", Json::object()).value("Maps", Json::array());
 		if (!maps.is_array())
 			maps = Json::array();
@@ -584,7 +597,7 @@ namespace Melaphyre {
 			const std::string actionType = action.value("Type", std::string("Button"));
 			const std::string header = fmt::format("{} ({})###action", actionName, actionType);
 			const bool open = ImGui::CollapsingHeader(header.c_str());
-			record("action:" + actionName);
+			RecordItem("action:" + actionName);
 			if (open)
 			{
 				ImGui::Indent();
@@ -625,7 +638,7 @@ namespace Melaphyre {
 					ImGui::SeparatorText(fmt::format("Binding {}", b + 1).c_str());
 					bool remove = false;
 					changed = DrawBinding(bindings[static_cast<size_t>(b)], actionType == "Vector2", remove) || changed;
-					record(fmt::format("removeBinding:{}:{}", actionName, b));
+					RecordItem(fmt::format("removeBinding:{}:{}", actionName, b));
 					if (remove)
 						removeBinding = b;
 					ImGui::PopID();
@@ -637,7 +650,7 @@ namespace Melaphyre {
 					changed = true;
 				}
 				const bool addBinding = ImGui::Button("Add Binding");
-				record("addBinding:" + actionName);
+				RecordItem("addBinding:" + actionName);
 				if (addBinding)
 				{
 					bindings.push_back(MakeBinding(InputCompositeType::None));
@@ -675,7 +688,7 @@ namespace Melaphyre {
 		const bool addAction = ImGui::InputTextWithHint("##newaction", "New action", &m_NewAction, ImGuiInputTextFlags_EnterReturnsTrue);
 		ImGui::SameLine();
 		const bool addActionButton = ImGui::Button("Add Action");
-		record("addAction");
+		RecordItem("addAction");
 		if ((addActionButton || addAction) && InputActionSettings::IsValidName(m_NewAction))
 		{
 			actions.push_back(Json{ { "Name", m_NewAction }, { "Type", "Button" }, { "Bindings", Json::array({ MakeBinding(InputCompositeType::None) }) } });
@@ -715,10 +728,6 @@ namespace Melaphyre {
 	void ProjectSettingsPanel::DrawAudio(const Json& settings)
 	{
 		ImGui::TextDisabled("Buses AudioSources play on (their Output Bus); scripts change them with AudioMixer.");
-		m_ItemRects.clear();
-		auto record = [this](std::string key) {
-			m_ItemRects[std::move(key)] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
-		};
 		Json buses = settings.value("Audio", Json::object()).value("Buses", Json::array());
 		if (!buses.is_array())
 			buses = Json::array();
@@ -738,7 +747,7 @@ namespace Melaphyre {
 			const float volume = static_cast<float>(JsonUtils::GetNumber(bus, "Volume").value_or(0.0));
 			const std::string header = fmt::format("{} ({:+.1f} dB{}{})###bus", busName, volume, bus.value("Mute", false) ? ", muted" : "", bus.value("Solo", false) ? ", solo" : "");
 			const bool open = ImGui::CollapsingHeader(header.c_str(), isMaster ? ImGuiTreeNodeFlags_DefaultOpen : 0);
-			record("bus:" + busName);
+			RecordItem("bus:" + busName);
 			if (open)
 			{
 				ImGui::Indent();
@@ -780,7 +789,9 @@ namespace Melaphyre {
 						}
 					}
 					Widgets::PropertyLabel("Volume", "Decibels: 0 = unchanged, -6 = about half, -80 = silent");
-					if (std::optional<float> edited = DragAudioValue("##volume", busName + "/Volume", volume, 0.1f, AudioMixerSettings::MinVolume, AudioMixerSettings::MaxVolume, "%.1f dB"))
+					const std::optional<float> edited = DragAudioValue("##volume", busName + "/Volume", volume, 0.1f, AudioMixerSettings::MinVolume, AudioMixerSettings::MaxVolume, "%.1f dB");
+					RecordItem("volume:" + busName);
+					if (edited)
 					{
 						bus["Volume"] = JsonUtils::Number(*edited);
 						changed = true;
@@ -792,7 +803,7 @@ namespace Melaphyre {
 						bus["Mute"] = mute;
 						changed = true;
 					}
-					record("mute:" + busName);
+					RecordItem("mute:" + busName);
 					bool solo = bus.value("Solo", false);
 					Widgets::PropertyLabel("Solo", "While any bus is soloed, only soloed buses, their parents and children are heard");
 					if (ImGui::Checkbox("##solo", &solo))
@@ -871,14 +882,14 @@ namespace Melaphyre {
 					effects.push_back(Json{ { "Type", "LowPass" }, { "Cutoff", 1000 } });
 					changed = true;
 				}
-				record("addEffect:" + busName);
+				RecordItem("addEffect:" + busName);
 				ImGui::EndDisabled();
 				if (!isMaster)
 				{
 					ImGui::SameLine();
 					if (ImGui::Button("Remove Bus"))
 						removeBus = b;
-					record("removeBus:" + busName);
+					RecordItem("removeBus:" + busName);
 				}
 				ImGui::Unindent();
 			}
@@ -905,7 +916,7 @@ namespace Melaphyre {
 		ImGui::SameLine();
 		ImGui::BeginDisabled(buses.size() >= AudioMixerSettings::MaxBuses);
 		const bool addBusButton = ImGui::Button("Add Bus");
-		record("addBus");
+		RecordItem("addBus");
 		ImGui::EndDisabled();
 		if ((addBusButton || addBus) && !m_NewBus.empty() && m_NewBus.size() <= AudioMixerSettings::MaxNameLength && std::find(names.begin(), names.end(), m_NewBus) == names.end() &&
 			buses.size() < AudioMixerSettings::MaxBuses)
@@ -930,7 +941,11 @@ namespace Melaphyre {
 			Patch(Json{ { "Rendering", Json{ { "Instancing", instancing } } } });
 		float bias = static_cast<float>(JsonUtils::GetNumber(rendering, "LODBias").value_or(1.0));
 		Widgets::PropertyLabel("LOD Bias", "Multiplies LOD groups' sizes on screen: above 1 keeps detailed levels longer, below 1 switches to coarser ones sooner");
-		if (ImGui::InputFloat("##lodBias", &bias, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
+		const bool biasChanged = ImGui::InputFloat("##lodBias", &bias, 0.0f, 0.0f, "%.3f");
+		ImGui::PopItemFlag();
+		RecordItem("lodBias");
+		if (biasChanged)
 			Patch(Json{ { "Rendering", Json{ { "LODBias", JsonUtils::Number(std::min(std::max(bias, RenderingSettings::MinLODBias), RenderingSettings::MaxLODBias)) } } } });
 		int level = static_cast<int>(JsonUtils::GetInteger(rendering, "MaximumLODLevel").value_or(0));
 		Widgets::PropertyLabel("Maximum LOD Level", "The most detailed LOD level drawn (0: every level)");

@@ -1239,7 +1239,7 @@ namespace Melaphyre {
 					int64_t number = JsonUtils::GetInteger(m_SettingsPending, name).value_or(0);
 					bool edited = false;
 					if (range.UseSlider)
-						edited = ImGui::SliderScalar("##value", ImGuiDataType_S64, &number, &*range.Min, &*range.Max, "%lld", ImGuiSliderFlags_AlwaysClamp);
+						edited = Widgets::SliderField("##value", &number, *range.Min, *range.Max, "%lld", ImGuiSliderFlags_AlwaysClamp);
 					else
 						edited = ImGui::DragScalar("##value", ImGuiDataType_S64, &number, 1.0f, range.Min ? &*range.Min : nullptr, range.Max ? &*range.Max : nullptr, "%lld", (range.Min || range.Max) ? ImGuiSliderFlags_AlwaysClamp : 0);
 					if (edited)

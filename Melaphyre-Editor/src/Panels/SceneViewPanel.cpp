@@ -70,6 +70,16 @@ namespace Melaphyre {
 			return ImGuizmo::TRANSLATE;
 		}
 
+		bool IsRotateHandle(ImGuizmo::MOVETYPE handle)
+		{
+			return handle >= ImGuizmo::MT_ROTATE_X && handle <= ImGuizmo::MT_ROTATE_SCREEN;
+		}
+
+		bool IsScaleHandle(ImGuizmo::MOVETYPE handle)
+		{
+			return handle >= ImGuizmo::MT_SCALE_X && handle <= ImGuizmo::MT_SCALE_XYZ;
+		}
+
 		// The snap increments ImGuizmo gets. It takes one array for all of the universal tool's handles,
 		// so those follow the handle being dragged (or hovered, on the frame a drag starts).
 		std::array<float, 3> SnapValues(const EditorState& state, ImGuizmo::MOVETYPE handle)
@@ -77,9 +87,9 @@ namespace Melaphyre {
 			GizmoTool tool = state.Tool;
 			if (tool == GizmoTool::Transform)
 			{
-				if (handle >= ImGuizmo::MT_ROTATE_X && handle <= ImGuizmo::MT_ROTATE_SCREEN)
+				if (IsRotateHandle(handle))
 					tool = GizmoTool::Rotate;
-				else if (handle >= ImGuizmo::MT_SCALE_X && handle <= ImGuizmo::MT_SCALE_XYZ)
+				else if (IsScaleHandle(handle))
 					tool = GizmoTool::Scale;
 				else
 					tool = GizmoTool::Move;
@@ -329,10 +339,10 @@ namespace Melaphyre {
 			EditorCamera& camera = viewports->GetCamera();
 			ImGui::SeparatorText("Scene Camera");
 			float fov = camera.GetFieldOfView();
-			if (ImGui::SliderFloat("Field of View", &fov, 4.0f, 120.0f, "%.0f"))
+			if (Widgets::SliderField("Field of View", &fov, 4.0f, 120.0f, "%.0f"))
 				camera.SetFieldOfView(fov);
 			float speed = camera.GetFlySpeed();
-			if (ImGui::SliderFloat("Fly Speed", &speed, EditorCamera::MinFlySpeed, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic))
+			if (Widgets::SliderField("Fly Speed", &speed, EditorCamera::MinFlySpeed, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic))
 				camera.SetFlySpeed(speed);
 			bool orthographic = camera.IsOrthographic();
 			if (ImGui::Checkbox("Orthographic", &orthographic))
@@ -560,13 +570,15 @@ namespace Melaphyre {
 		const bool wasDragging = m_GizmoDragging;
 		const bool changed = ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), ToOperation(state.Tool), mode, glm::value_ptr(m_GizmoMatrix), nullptr, snapping ? snap.data() : nullptr);
 		m_GizmoDragging = ImGuizmo::IsUsing();
+		// Inside the ID scope: ImGuizmo reports the dragged handle only to the scope that drags it (MT_NONE
+		// after PopID, which made every scale drag a move that kept the scale).
+		const ImGuizmo::MOVETYPE activeHandle = ImGuizmo::GetActiveHandleType();
 		ImGuizmo::PopID();
 
 		if (m_GizmoDragging && !wasDragging)
 		{
 			// Capture the start state: every frame of the drag works from it (no drift).
-			const ImGuizmo::MOVETYPE handle = ImGuizmo::GetActiveHandleType();
-			m_GizmoChange = handle >= ImGuizmo::MT_SCALE_X && handle <= ImGuizmo::MT_SCALE_XYZ ? GizmoChange::Scale : GizmoChange::Rigid;
+			m_GizmoChange = IsScaleHandle(activeHandle) ? GizmoChange::Scale : GizmoChange::Rigid;
 			m_GizmoSceneGeneration = GetUI().GetSceneGeneration();
 			m_GizmoStart = m_GizmoMatrix;
 			m_GizmoRoots = roots;

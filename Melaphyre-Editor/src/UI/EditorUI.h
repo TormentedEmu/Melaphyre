@@ -86,12 +86,18 @@ namespace Melaphyre {
 	{
 	public:
 		// `preferencesFile`: the user's Preferences.yaml (EditorPreferences::GetDefaultFile(); tests pass
-		// a temporary file, empty keeps the preferences in memory).
+		// a temporary file, empty keeps the preferences in memory). Needs the ImGui context it draws into
+		// as the current one: it sets the editor's input behaviour there (ConfigureImGui).
 		EditorUI(EditorContext& editor, CommandRegistry& commands, EditorViewportService* viewports, IEditorUiHost& host, EditorFonts fonts, std::filesystem::path preferencesFile);
 		~EditorUI() override;
 
 		EditorUI(const EditorUI&) = delete;
 		EditorUI& operator=(const EditorUI&) = delete;
+
+		// The editor's input behaviour in an ImGui context, Unity's where ImGui's defaults differ: a click
+		// without moving the mouse types into a number (drag) field with its value selected (Enter or Tab
+		// applies, Escape cancels; dragging still scrubs), and windows move only by their title bars.
+		static void ConfigureImGui(ImGuiIO& io);
 
 		// Per frame before drawing: console polling, notifications, autosave of view state and layout.
 		void OnUpdate(float deltaTime);

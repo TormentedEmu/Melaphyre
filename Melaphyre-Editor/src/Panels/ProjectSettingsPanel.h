@@ -29,9 +29,10 @@ namespace Melaphyre {
 
 		// Shows a category by name ("Input"); false for unknown names.
 		bool SetCategory(std::string_view name);
-		// Screen rectangles of the Input and Audio pages' controls as last drawn (UI tests): "addAction",
-		// "action:<name>" (the header), "addBinding:<name>", "removeBinding:<name>:<index>"; "addBus",
-		// "bus:<name>" (the header), "mute:<name>", "addEffect:<name>", "removeBus:<name>".
+		// Screen rectangles of the shown page's controls as last drawn (UI tests): "resolution" (Player);
+		// "gravity", "timestep" (Physics); "addAction", "action:<name>" (the header), "addBinding:<name>",
+		// "removeBinding:<name>:<index>" (Input); "addBus", "bus:<name>" (the header), "volume:<name>",
+		// "mute:<name>", "addEffect:<name>", "removeBus:<name>" (Audio); "lodBias" (Rendering).
 		std::optional<std::pair<ImVec2, ImVec2>> GetItemRect(std::string_view control) const;
 	protected:
 		void OnDraw() override;
@@ -51,6 +52,7 @@ namespace Melaphyre {
 		void DrawTagsAndLayers(const Json& settings);
 		void DrawScenes(const Json& settings);
 		void Patch(Json patch);
+		void RecordItem(std::string key);
 	private:
 		int m_Category = 0;
 		std::string m_NewTag;

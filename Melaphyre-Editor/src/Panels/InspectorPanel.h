@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Editor/EditorSelection.h"
 #include "Inspector/FieldDrawer.h"
 #include "Inspector/RectTransformDrawer.h"
 #include "Panels/AnimatorInspector.h"
@@ -52,7 +53,7 @@ namespace Melaphyre {
 		// Hidden or closed: a held-back material edit is sent and the drags' merge sessions end.
 		void OnNotDrawn() override;
 	private:
-		void DrawContents();
+		void DrawContents(const SelectionState& selection);
 		void DrawEntities(const std::vector<UUID>& ids);
 		void DrawHeader(std::span<const Entity> entities);
 		void DrawComponent(const ComponentInfo& info, std::span<const Entity> entities);
@@ -108,6 +109,10 @@ namespace Melaphyre {
 		RectTransformDrawer m_RectTransform;
 		bool m_Locked = false;
 		std::vector<UUID> m_LockedEntities;
+		// The target shown while one of its fields takes typed text, kept for the frame the typing ends: a click
+		// that selects something else (Hierarchy, Project browser, Scene view) ends the typing, and ImGui
+		// applies the typed text only when that field is drawn again.
+		std::optional<SelectionState> m_TypingTarget;
 		bool m_DebugMode = false;
 		std::string m_AddComponentSearch;
 		int m_AddComponentCursor = 0;

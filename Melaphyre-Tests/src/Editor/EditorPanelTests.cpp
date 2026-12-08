@@ -95,6 +95,19 @@ namespace {
 		return result ? JsonUtils::Dump(*result) : std::string("(none)");
 	}
 
+	// The centre of one axis's number in an Inspector vector row: three coloured labels and three equal fields.
+	ImVec2 AxisCentre(const InspectorPanel& inspector, std::string_view row, int axis)
+	{
+		const std::optional<Rect> rect = inspector.GetRowRect(row);
+		REQUIRE(rect);
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float label = ImGui::CalcTextSize("X").x + style.FramePadding.x * 2.0f;
+		const float spacing = style.ItemInnerSpacing.x;
+		const float field = (rect->second.x - rect->first.x - 3.0f * label - 2.0f * spacing) / 3.0f;
+		const float x = rect->first.x + static_cast<float>(axis) * (label + field + spacing) + label + field * 0.5f;
+		return ImVec2(x, (rect->first.y + rect->second.y) * 0.5f);
+	}
+
 	ScopedBuffer ReadTestImage(const char* name)
 	{
 		Result<ScopedBuffer> bytes = FileSystem::ReadBinary(std::filesystem::path(MP_TESTS_ASSETS_DIR) / "Synthetic" / "Images" / name);
@@ -564,6 +577,171 @@ TEST_SUITE("Editor")
 		CHECK(fixture.GetEditor().GetUndo().GetHistory().size() == entries + 1);
 	}
 
+	TEST_CASE("Editor UI harness: a click on an Inspector number types a new value, Enter or Tab applies it in one undo entry, Escape cancels")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string box = fixture.CreateEntity(Json{ { "name", "Box" }, { "preset", "Cube" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ box }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = GetPanel<InspectorPanel>(harness, "Inspector");
+		auto scale = [&fixture, &box]() { return fixture.Component(box, "Transform")["Scale"]; };
+		// Entries applied: undone ones stay in the history until a new command replaces them.
+		auto historySize = [&fixture]() { return fixture.GetEditor().GetUndo().GetPosition(); };
+		auto axisCentre = [&inspector](int axis) { return AxisCentre(inspector, "Transform/Scale", axis); };
+
+		// A click without moving turns the number into a text field with its value selected (Unity), so the
+		// typed text replaces it; Enter applies it as one command. Only Ctrl+click or a double-click used to.
+		size_t entries = historySize();
+		harness.Click(axisCentre(0));
+		CHECK(ImGui::GetIO().WantTextInput);
+		harness.TypeText("2.5");
+		harness.PressKey(ImGuiKey_Enter);
+		CHECK(scale()[0].get<double>() == doctest::Approx(2.5));
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+		REQUIRE(historySize() == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(scale()[0].get<double>() == doctest::Approx(1.0));
+
+		// Tab applies too (and moves on to the next number, which Escape leaves unchanged).
+		harness.Frame(30); // no double-click with the last press
+		entries = historySize();
+		harness.Click(axisCentre(1));
+		harness.TypeText("3");
+		harness.PressKey(ImGuiKey_Tab);
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(2);
+		CHECK(scale()[1].get<double>() == doctest::Approx(3.0));
+		CHECK(scale()[2].get<double>() == doctest::Approx(1.0));
+		CHECK(historySize() == entries + 1);
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+
+		// Escape cancels the typed text: no change, no entry.
+		harness.Frame(30);
+		entries = historySize();
+		harness.Click(axisCentre(2));
+		harness.TypeText("9");
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(2);
+		CHECK(scale()[2].get<double>() == doctest::Approx(1.0));
+		CHECK(historySize() == entries);
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+
+		// Dragging still scrubs the number.
+		harness.Frame(30);
+		entries = historySize();
+		const ImVec2 from = axisCentre(0);
+		harness.Drag(from, ImVec2(from.x + 40.0f, from.y), 8);
+		CHECK(scale()[0].get<double>() > 1.0);
+		CHECK(historySize() == entries + 1);
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+	}
+
+	TEST_CASE("Editor UI harness: a number typed in the Inspector applies to its entity when a click selects another")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string box = fixture.CreateEntity(Json{ { "name", "Box" }, { "preset", "Cube" } });
+		const std::string ball = fixture.CreateEntity(Json{ { "name", "Ball" }, { "preset", "Cube" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ box }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = GetPanel<InspectorPanel>(harness, "Inspector");
+		HierarchyPanel& hierarchy = GetPanel<HierarchyPanel>(harness, "Hierarchy");
+		auto applied = [&fixture]() { return fixture.GetEditor().GetUndo().GetPosition(); };
+
+		// The Hierarchy click ends the typing and selects Ball in the same frame; the typed number still
+		// reaches Box (Unity), as one undo entry. It used to vanish with Box's field.
+		const size_t entries = applied();
+		harness.Click(AxisCentre(inspector, "Transform/Scale", 0));
+		harness.TypeText("2.5");
+		REQUIRE(hierarchy.GetRowRect(IdOf(ball)));
+		harness.Click(Center(*hierarchy.GetRowRect(IdOf(ball))));
+		harness.Frame(2);
+		CHECK(fixture.GetEditor().GetSelection().Get().Entities == std::vector<UUID>{ IdOf(ball) });
+		CHECK(fixture.Component(box, "Transform")["Scale"][0].get<double>() == doctest::Approx(2.5));
+		CHECK(fixture.Component(ball, "Transform")["Scale"][0].get<double>() == doctest::Approx(1.0));
+		CHECK(applied() == entries + 1);
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+	}
+
+	TEST_CASE("Editor UI harness: a mixed Inspector number confirmed without typing keeps every value")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string left = fixture.CreateEntity(Json{ { "name", "Left" }, { "position", Json::array({ 1, 0, 0 }) } });
+		const std::string right = fixture.CreateEntity(Json{ { "name", "Right" }, { "position", Json::array({ 5.0004, 0, 0 }) } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ left, right }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = GetPanel<InspectorPanel>(harness, "Inspector");
+		auto applied = [&fixture]() { return fixture.GetEditor().GetUndo().GetPosition(); };
+		auto x = [&fixture](const std::string& id) { return fixture.Component(id, "Transform")["Translation"][0].get<double>(); };
+
+		// X differs (a mixed "-"): a click and Enter without typing change nothing, like Unity. ImGui reports that
+		// Enter as an edit, which gave both entities the first one's value.
+		size_t entries = applied();
+		harness.Click(AxisCentre(inspector, "Transform/Translation", 0));
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(x(left) == doctest::Approx(1.0));
+		CHECK(x(right) == doctest::Approx(5.0004).epsilon(1e-7));
+		CHECK(applied() == entries);
+
+		// Dragging the same number afterwards still moves both (the ignored Enter must not stick to it).
+		harness.Frame(30); // no double-click with the last press
+		const ImVec2 from = AxisCentre(inspector, "Transform/Translation", 0);
+		harness.Drag(from, ImVec2(from.x + 40.0f, from.y), 8);
+		CHECK(x(left) > 1.1);
+		CHECK(x(left) == doctest::Approx(x(right)));
+		REQUIRE(applied() == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(x(right) == doctest::Approx(5.0004).epsilon(1e-7));
+
+		// A typed number applies to both.
+		harness.Frame(30); // no double-click with the last press
+		entries = applied();
+		harness.Click(AxisCentre(inspector, "Transform/Translation", 0));
+		harness.TypeText("3");
+		harness.PressKey(ImGuiKey_Enter);
+		CHECK(x(left) == doctest::Approx(3.0));
+		CHECK(x(right) == doctest::Approx(3.0));
+		CHECK(applied() == entries + 1);
+	}
+
+	TEST_CASE("Editor UI harness: a mixed Inspector text confirmed without typing keeps every text")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string first = fixture.CreateEntity(Json{ { "name", "First" }, { "components", Json{ { "TextRenderer", Json{ { "Text", "Hello" } } } } } });
+		const std::string second = fixture.CreateEntity(Json{ { "name", "Second" }, { "components", Json{ { "TextRenderer", Json{ { "Text", "World" } } } } } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ first, second }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = GetPanel<InspectorPanel>(harness, "Inspector");
+		auto text = [&fixture](const std::string& id) { return fixture.Component(id, "TextRenderer")["Text"].get<std::string>(); };
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+
+		// ImGui reports Enter in a mixed text field as an edit even with nothing typed; it gave both the first
+		// entity's text.
+		REQUIRE(inspector.GetRowRect("TextRenderer/Text"));
+		harness.Click(Center(*inspector.GetRowRect("TextRenderer/Text")));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(text(first) == "Hello");
+		CHECK(text(second) == "World");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries);
+
+		// Typing the first entity's text gives it to both (the field starts with that text).
+		harness.Frame(30); // no double-click with the last press
+		harness.Click(Center(*inspector.GetRowRect("TextRenderer/Text")));
+		harness.PressKey(ImGuiKey_A, ImGuiMod_Ctrl);
+		harness.TypeText("Hello");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(text(first) == "Hello");
+		CHECK(text(second) == "Hello");
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+	}
+
 	TEST_CASE("Editor UI harness: the Inspector shows numbers like -1234.567 whole at its default width")
 	{
 		Tests::EditorFixture fixture(true, "Empty");
@@ -808,6 +986,240 @@ TEST_SUITE("Editor")
 		harness.Drag(Center(*browser.GetEntryRect("Assets/Art/Oak.mat")), Center(*browser.GetEntryRect("Assets/Art/Target")));
 		CHECK(FileSystem::Exists(art / "Target" / "Oak.mat"));
 		CHECK_FALSE(FileSystem::Exists(art / "Oak.mat"));
+	}
+
+	TEST_CASE("Editor UI harness: the Project browser's folder tree has a menu that creates in, renames and deletes its folder")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.WriteAsset("Assets/Art/Wood.mat", "FileVersion: 1\n");
+		fixture.WriteAsset("Assets/Art/Old/Stone.mat", "FileVersion: 1\n");
+		fixture.WriteAsset("Assets/Other/Note.mat", "FileVersion: 1\n");
+		fixture.WriteAsset("Assets/Zone/Leaf.mat", "FileVersion: 1\n"); // the tree's last node
+		const std::filesystem::path assets = fixture.GetProjectDirectory() / "Assets";
+		EditorUiHarness harness(fixture);
+		ProjectBrowserPanel& browser = GetPanel<ProjectBrowserPanel>(harness, "Project");
+		// After the first frames: they load the project's view state. The Project tab shares its dock node
+		// with the Console: bring it to the front.
+		harness.Frame(3);
+		browser.Focus();
+		browser.SetFolder("Assets/Other");
+		harness.Frame(3);
+		REQUIRE(browser.GetFolder() == "Assets/Other");
+		auto rect = [&browser](std::string_view key) {
+			const std::optional<Rect> found = browser.GetItemRect(key);
+			INFO(std::string(key));
+			REQUIRE(found);
+			return *found;
+		};
+		// Entries applied: undone ones stay in the history until a new command replaces them.
+		auto historySize = [&fixture]() { return fixture.GetEditor().GetUndo().GetPosition(); };
+
+		// A right-click on a folder in the tree opens its menu and shows the folder (like a click), and
+		// Create > Folder makes the folder there, in rename mode. The tree used to have no menu at all.
+		harness.RightClick(Center(rect("tree:Assets/Art")));
+		CHECK(OpenPopups() == 1);
+		CHECK(browser.GetFolder() == "Assets/Art");
+		harness.Click(Center(rect("menu:Create")));
+		harness.Click(Center(rect("menu:Create/Folder")));
+		harness.Frame(3);
+		CHECK(OpenPopups() == 0);
+		CHECK(FileSystem::IsDirectory(assets / "Art" / "New Folder"));
+		harness.TypeText("Maps");
+		harness.PressKey(ImGuiKey_Enter);
+		CHECK(FileSystem::IsDirectory(assets / "Art" / "Maps"));
+		CHECK_FALSE(FileSystem::Exists(assets / "Art" / "New Folder"));
+		CHECK(browser.GetFolder() == "Assets/Art");
+
+		// The tree's empty area offers Create in the shown folder; the new script is a command (undoable).
+		harness.Frame(30); // no double-click with the last press
+		const Rect area = rect("tree");
+		size_t entries = historySize();
+		harness.RightClick(At(area, 0.5f, 0.95f));
+		CHECK(OpenPopups() == 1);
+		harness.Click(Center(rect("menu:Create")));
+		harness.Click(Center(rect("menu:Create/Lua Script")));
+		harness.Frame(3);
+		CHECK(FileSystem::Exists(assets / "Art" / "NewBehaviour.lua"));
+		CHECK(historySize() == entries + 1);
+		harness.PressKey(ImGuiKey_Escape); // leave the new script's name as it is
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(assets / "Art" / "NewBehaviour.lua"));
+
+		// Rename in the tree: the field replaces the node's name, and a renamed shown folder stays shown.
+		// (Showing a sibling first opens Art's node.)
+		browser.SetFolder("Assets/Art/Maps");
+		harness.Frame(30);
+		harness.RightClick(Center(rect("tree:Assets/Art/Old")));
+		CHECK(browser.GetFolder() == "Assets/Art/Old");
+		harness.Click(Center(rect("menu:Rename")));
+		harness.Frame(2);
+		CHECK(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Ancient");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(FileSystem::Exists(assets / "Art" / "Ancient" / "Stone.mat"));
+		CHECK_FALSE(FileSystem::Exists(assets / "Art" / "Old"));
+		CHECK(browser.GetFolder() == "Assets/Art/Ancient");
+		// One command, undone as one.
+		fixture.Call("editor.undo");
+		CHECK(FileSystem::Exists(assets / "Art" / "Old" / "Stone.mat"));
+		CHECK_FALSE(FileSystem::Exists(assets / "Art" / "Ancient"));
+
+		// Delete asks first, then deletes the folder through asset.delete (undoable).
+		harness.Frame(30);
+		harness.RightClick(Center(rect("tree:Assets/Other")));
+		harness.Click(Center(rect("menu:Delete")));
+		harness.Frame(2);
+		CHECK(OpenPopups() == 1);
+		entries = historySize();
+		harness.Click(Center(rect("prompt:Delete")));
+		harness.Frame(3);
+		CHECK_FALSE(FileSystem::Exists(assets / "Other"));
+		CHECK(historySize() == entries + 1);
+		CHECK(browser.GetFolder() == "Assets");
+		fixture.Call("editor.undo");
+		CHECK(FileSystem::Exists(assets / "Other" / "Note.mat"));
+
+		// The tree's last node renames too (no node follows its field; the layout must still end on an item).
+		harness.Frame(30);
+		harness.RightClick(Center(rect("tree:Assets/Zone")));
+		harness.Click(Center(rect("menu:Rename")));
+		harness.Frame(2);
+		harness.TypeText("Zones");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(FileSystem::Exists(assets / "Zones" / "Leaf.mat"));
+
+		// While searching, a right-click on the shown folder ends the search like Unity, so what its menu
+		// creates appears in rename mode.
+		harness.Frame(30);
+		browser.SetFolder("Assets/Art");
+		harness.Frame(3);
+		harness.Click(Center(rect("search")));
+		harness.TypeText("Wood");
+		harness.Frame(3);
+		REQUIRE(browser.GetEntryRect("Assets/Art/Wood.mat"));
+		CHECK_FALSE(browser.GetEntryRect("Assets/Art/Maps"));
+		harness.RightClick(Center(rect("tree:Assets/Art")));
+		harness.Click(Center(rect("menu:Create")));
+		harness.Click(Center(rect("menu:Create/Material")));
+		harness.Frame(3);
+		CHECK(FileSystem::Exists(assets / "Art" / "New Material.mat"));
+		CHECK(browser.GetEntryRect("Assets/Art/Maps"));
+		CHECK(ImGui::GetIO().WantTextInput);
+		harness.PressKey(ImGuiKey_Escape);
+		// A left click on it ends a search the same way.
+		harness.Frame(30);
+		harness.Click(Center(rect("search")));
+		harness.TypeText("Wood");
+		harness.Frame(3);
+		CHECK_FALSE(browser.GetEntryRect("Assets/Art/Maps"));
+		harness.Click(Center(rect("tree:Assets/Art")));
+		harness.Frame(2);
+		CHECK(browser.GetEntryRect("Assets/Art/Maps"));
+
+		// The root folder cannot be renamed or deleted; its menu still creates.
+		harness.Frame(30);
+		harness.RightClick(Center(rect("tree:Assets")));
+		CHECK(OpenPopups() == 1);
+		harness.Click(Center(rect("menu:Rename")));
+		harness.Click(Center(rect("menu:Delete")));
+		harness.Frame(2);
+		CHECK(ImGui::GetTopMostPopupModal() == nullptr); // no delete prompt
+		CHECK(FileSystem::IsDirectory(assets));
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+		harness.Click(Center(rect("menu:Create")));
+		CHECK(browser.GetItemRect("menu:Create/Folder").has_value());
+		harness.Click(At(area, 0.5f, 0.95f)); // a click outside closes the menu and its submenu
+		CHECK(OpenPopups() == 0);
+		harness.SweepMouse();
+	}
+
+	TEST_CASE("Editor UI harness: the Project browser keeps a name being typed when its rename field goes away")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.WriteAsset("Assets/Art/Wood.mat", "FileVersion: 1\n");
+		fixture.WriteAsset("Assets/Other/Note.mat", "FileVersion: 1\n");
+		fixture.WriteAsset("Assets/Zone/Leaf.mat", "FileVersion: 1\n");
+		const std::filesystem::path assets = fixture.GetProjectDirectory() / "Assets";
+		EditorUiHarness harness(fixture);
+		ProjectBrowserPanel& browser = GetPanel<ProjectBrowserPanel>(harness, "Project");
+		harness.Frame(3);
+		browser.Focus();
+		browser.SetFolder("Assets/Art");
+		harness.Frame(3);
+		auto rect = [&browser](std::string_view key) {
+			const std::optional<Rect> found = browser.GetItemRect(key);
+			INFO(std::string(key));
+			REQUIRE(found);
+			return *found;
+		};
+		auto applied = [&fixture]() { return fixture.GetEditor().GetUndo().GetPosition(); };
+
+		// A content rename, then a click on another folder in the tree: the content shows that folder at once
+		// (the field is not drawn again), and the typed name still renames, as one undo entry.
+		REQUIRE(browser.GetEntryRect("Assets/Art/Wood.mat"));
+		harness.Click(Center(*browser.GetEntryRect("Assets/Art/Wood.mat")));
+		harness.GetUI().RequestRename();
+		harness.Frame(4);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Oak");
+		size_t entries = applied();
+		harness.Click(Center(rect("tree:Assets/Other")));
+		harness.Frame(2);
+		CHECK(browser.GetFolder() == "Assets/Other");
+		CHECK(FileSystem::Exists(assets / "Art" / "Oak.mat"));
+		CHECK_FALSE(FileSystem::Exists(assets / "Art" / "Wood.mat"));
+		CHECK(applied() == entries + 1);
+
+		// A tree rename, then the root's arrow folds the tree away under the field: the name still applies,
+		// and no field is left behind for the node (a later rename starts afresh).
+		harness.Frame(30); // no double-click with the last press
+		harness.RightClick(Center(rect("tree:Assets/Zone")));
+		harness.Click(Center(rect("menu:Rename")));
+		harness.Frame(2);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Zones");
+		entries = applied();
+		const Rect root = rect("tree:Assets");
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const ImVec2 arrow(root.first.x + (ImGui::GetFontSize() + style.FramePadding.x * 2.0f) * 0.5f, (root.first.y + root.second.y) * 0.5f);
+		harness.Click(arrow);
+		harness.Frame(2);
+		CHECK_FALSE(browser.GetItemRect("tree:Assets/Zone"));
+		CHECK(FileSystem::Exists(assets / "Zones" / "Leaf.mat"));
+		CHECK(applied() == entries + 1);
+		harness.Frame(30);
+		harness.Click(arrow);
+		harness.Frame(2);
+		CHECK(browser.GetItemRect("tree:Assets/Zones"));
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+		harness.RightClick(Center(rect("tree:Assets/Zones")));
+		harness.Click(Center(rect("menu:Rename")));
+		harness.Frame(2);
+		CHECK(ImGui::GetIO().WantTextInput);
+		harness.PressKey(ImGuiKey_Escape);
+		CHECK(FileSystem::Exists(assets / "Zones" / "Leaf.mat"));
+
+		// A rename left open when another project opens is dropped, never applied to that project's asset of the
+		// same path.
+		harness.Frame(30);
+		browser.SetFolder("Assets");
+		harness.Frame(3);
+		REQUIRE(browser.GetEntryRect("Assets/Other"));
+		harness.Click(Center(*browser.GetEntryRect("Assets/Other")));
+		harness.GetUI().RequestRename();
+		harness.Frame(4);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Renamed");
+		const std::filesystem::path second = fixture.GetTemporaryDirectory() / "Second";
+		fixture.Call("project.create", Json{ { "path", FileSystem::ToUTF8(second) }, { "name", "Second" } });
+		REQUIRE(fixture.GetEditor().GetProjectDirectory() != fixture.GetProjectDirectory());
+		std::filesystem::create_directories(second / "Assets" / "Other");
+		harness.Frame(5);
+		CHECK(FileSystem::IsDirectory(second / "Assets" / "Other"));
+		CHECK_FALSE(FileSystem::Exists(second / "Assets" / "Renamed"));
+		harness.SweepMouse();
 	}
 
 	TEST_CASE("Editor UI harness: Project browser opens folders between frames and shows Assets for missing or invalid folders")

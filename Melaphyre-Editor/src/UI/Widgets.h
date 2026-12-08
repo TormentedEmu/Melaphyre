@@ -2,6 +2,7 @@
 
 #include <imgui.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,6 +17,37 @@ namespace Melaphyre {
 		bool IconButton(const char* id, const char* icon, bool active = false, const char* tooltip = nullptr, ImVec2 size = ImVec2(0.0f, 0.0f));
 		// A text button with an optional icon, flat until hovered (panel toolbars).
 		bool ToolbarButton(const char* label, bool active = false, const char* tooltip = nullptr);
+		// Unity's slider field: a slider with a number field beside it, together as wide as the next item
+		// (the number alone when that is too narrow for a slider). Drag either, or click the number without
+		// moving to type one: Enter, Tab or a click elsewhere applies it, Escape cancels. One group, so
+		// IsItemActive() and IsItemDeactivated() after it cover both (GetItemID() is the active part's).
+		// Returns true when `value` changed. The slider rounds to `format` like ImGui's sliders but shows no
+		// text and takes none (the number is the only text field, and Tab skips the slider). `flags` apply to
+		// both: with ImGuiSliderFlags_AlwaysClamp typed numbers are clamped to the range, without it they are
+		// not (for callers that accept more than the slider shows and clamp themselves). Text before "##" in
+		// `id` is shown after the number, like ImGui's labels.
+		bool SliderField(const char* id, float* value, float minimum, float maximum, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
+		bool SliderField(const char* id, int* value, int minimum, int maximum, const char* format = "%d", ImGuiSliderFlags flags = 0);
+		bool SliderField(const char* id, int64_t* value, int64_t minimum, int64_t maximum, const char* format = "%lld", ImGuiSliderFlags flags = 0);
+		// A number typed into a text field (InputFloat without step buttons), applied once when the edit ends:
+		// Enter, Tab or a click elsewhere; Escape cancels. Returns true only when something was typed: ImGui
+		// reads the shown text back whenever the field is left, which would round a stored value with more
+		// digits than `format` shows (1/60 as "0.01667") without anything typed.
+		bool InputNumber(const char* id, float* value, const char* format = "%.3f");
+		// What the person did in a field's text input (TrackTyping).
+		struct Typing
+		{
+			// The text differs from the one the field started with (Escape, or undoing every edit, reverts it).
+			bool Typed = false;
+			// Something was typed or deleted since the field was activated, even if the text came back the same.
+			bool Edited = false;
+			// Confirmed with Enter this frame.
+			bool Confirmed = false;
+		};
+		// Call right after a widget with text input, every frame it is drawn; kept per item in the window's
+		// state storage. ImGui reports some ends of a text input as edits although nothing was typed: Enter in a
+		// mixed field, and a field left that reads its shown text back.
+		Typing TrackTyping();
 		// A search field with a magnifier hint; returns true when the text changed. `submitted`, when given,
 		// is set when Enter was pressed in the field this frame.
 		bool SearchField(const char* id, std::string& text, const char* hint = "Search", float width = -1.0f, bool* submitted = nullptr);

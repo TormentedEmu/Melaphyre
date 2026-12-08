@@ -129,6 +129,7 @@ namespace Melaphyre {
 	EditorUI::EditorUI(EditorContext& editor, CommandRegistry& commands, EditorViewportService* viewports, IEditorUiHost& host, EditorFonts fonts, std::filesystem::path preferencesFile)
 		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile))
 	{
+		ConfigureImGui(ImGui::GetIO());
 		m_Preferences = EditorPreferences::Load(m_PreferencesFile);
 		RegisterShortcuts();
 		for (const std::string& warning : m_Shortcuts.LoadOverrides(m_Preferences.Shortcuts))
@@ -176,6 +177,13 @@ namespace Melaphyre {
 		OnProjectChanged();
 		if (m_Preferences.LuaDebugAdapterEnabled)
 			ApplyDebugAdapterPreference();
+	}
+
+	void EditorUI::ConfigureImGui(ImGuiIO& io)
+	{
+		// ImGui turns a drag field into text input only on Ctrl+click or a double-click.
+		io.ConfigDragClickToInputText = true;
+		io.ConfigWindowsMoveFromTitleBarOnly = true;
 	}
 
 	EditorUI::~EditorUI()

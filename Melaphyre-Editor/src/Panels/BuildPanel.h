@@ -6,7 +6,9 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace Melaphyre {
 
@@ -29,6 +31,9 @@ namespace Melaphyre {
 		// Chooses the output folder of the open project (the field and the folder dialog).
 		void SetOutputDirectory(std::string directory);
 		static std::string GetDefaultOutputDirectory(const std::filesystem::path& projectDirectory);
+		// The verification run's frame count, and its field's screen rectangle as last drawn (UI tests).
+		int GetVerifyFrames() const { return m_VerifyFrames; }
+		std::optional<std::pair<ImVec2, ImVec2>> GetVerifyFramesRect() const { return m_VerifyFramesRect; }
 	protected:
 		void OnDraw() override;
 	private:
@@ -43,6 +48,7 @@ namespace Melaphyre {
 		bool m_Clean = false;
 		bool m_Verify = true;
 		int m_VerifyFrames = 120;
+		std::optional<std::pair<ImVec2, ImVec2>> m_VerifyFramesRect;
 		Json m_LastResult;
 		std::string m_LastError;
 		Json m_LastErrorData;

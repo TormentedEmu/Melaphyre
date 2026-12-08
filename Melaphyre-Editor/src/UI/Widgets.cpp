@@ -7,6 +7,7 @@
 #include <imgui_stdlib.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace Melaphyre::Widgets {
 
@@ -18,6 +19,126 @@ namespace Melaphyre::Widgets {
 			return ImGui::GetStyle().IndentSpacing * 0.5f;
 		}
 
+		// The drag speed of a slider field's number: a 200-pixel drag crosses the range (ImGui scales it for
+		// logarithmic ranges itself).
+		float RangeDragSpeed(double minimum, double maximum, float smallest)
+		{
+			return std::max(static_cast<float>((maximum - minimum) * 0.005), smallest);
+		}
+
+		bool SliderFieldOf(const char* id, ImGuiDataType type, void* value, const void* minimum, const void* maximum, const char* format, ImGuiSliderFlags flags, float speed)
+		{
+			const ImGuiStyle& style = ImGui::GetStyle();
+			const float width = ImGui::CalcItemWidth();
+			// The number fits the range's longer end (and at least four digits).
+			char text[64];
+			float numberWidth = ImGui::CalcTextSize("0000").x;
+			for (const void* end : { minimum, maximum })
+			{
+				ImGui::DataTypeFormatString(text, static_cast<int>(sizeof(text)), type, end, format);
+				numberWidth = std::max(numberWidth, ImGui::CalcTextSize(text).x);
+			}
+			numberWidth += style.FramePadding.x * 2.0f;
+			const float sliderWidth = width - numberWidth - style.ItemInnerSpacing.x;
+			const bool showSlider = sliderWidth >= ImGui::GetFrameHeight() * 2.0f;
+
+			ImGui::PushID(id);
+			ImGui::BeginGroup();
+			bool changed = false;
+			if (showSlider)
+			{
+				// The slider keeps the number's format so it rounds like ImGui's sliders, with its text hidden
+				// (the number beside it shows the value, or the mixed "-"). Typing goes to the number only.
+				ImGui::SetNextItemWidth(sliderWidth);
+				ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
+				ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, false);
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::WithAlpha(Theme::Text, 0.0f));
+				changed = ImGui::SliderScalar("##slider", type, value, minimum, maximum, format, flags | ImGuiSliderFlags_NoInput);
+				ImGui::PopStyleColor();
+				ImGui::PopItemFlag();
+				ImGui::PopItemFlag();
+				ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+			}
+			ImGui::SetNextItemWidth(showSlider ? numberWidth : std::max(width, 1.0f));
+			changed |= ImGui::DragScalar("##number", type, value, speed, minimum, maximum, format, flags);
+			if (const char* labelEnd = ImGui::FindRenderedTextEnd(id); labelEnd != id)
+			{
+				ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+				ImGui::TextUnformatted(id, labelEnd);
+			}
+			ImGui::EndGroup();
+			ImGui::PopID();
+			return changed;
+		}
+
+	}
+
+	bool SliderField(const char* id, float* value, float minimum, float maximum, const char* format, ImGuiSliderFlags flags)
+	{
+		return SliderFieldOf(id, ImGuiDataType_Float, value, &minimum, &maximum, format, flags, RangeDragSpeed(minimum, maximum, 0.0f));
+	}
+
+	bool SliderField(const char* id, int* value, int minimum, int maximum, const char* format, ImGuiSliderFlags flags)
+	{
+		return SliderFieldOf(id, ImGuiDataType_S32, value, &minimum, &maximum, format, flags, RangeDragSpeed(minimum, maximum, 0.05f));
+	}
+
+	bool SliderField(const char* id, int64_t* value, int64_t minimum, int64_t maximum, const char* format, ImGuiSliderFlags flags)
+	{
+		return SliderFieldOf(id, ImGuiDataType_S64, value, &minimum, &maximum, format, flags, RangeDragSpeed(static_cast<double>(minimum), static_cast<double>(maximum), 0.05f));
+	}
+
+	Typing TrackTyping()
+	{
+		const ImGuiID id = ImGui::GetItemID();
+		if (id == 0)
+			return {};
+		// Per item in the window's state storage: no state of our own to keep in step with widgets that come
+		// and go.
+		ImGuiStorage* storage = ImGui::GetStateStorage();
+		const ImGuiID typedKey = ImHashStr("Typed", 0, id);
+		const ImGuiID editedKey = ImHashStr("Edited", 0, id);
+		const ImGuiID textingKey = ImHashStr("Texting", 0, id);
+		if (ImGui::IsItemActivated())
+		{
+			storage->SetBool(typedKey, false);
+			storage->SetBool(editedKey, false);
+		}
+		// ImGui keeps the last text input's state (and its per-frame flags) until another one starts: it is this
+		// frame's only while the field types (it asks for text input as it draws) and in the frame after, which
+		// runs it once more to end it (Enter, Escape, a click elsewhere).
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		const bool texting = g.ActiveId == id && g.PlatformImeData.WantTextInput;
+		Typing typing;
+		const ImGuiInputTextState* state = ImGui::GetInputTextState(id);
+		if (state && (texting || storage->GetBool(textingKey, false)))
+		{
+			const char* text = state->TextA.Data ? state->TextA.Data : "";
+			const char* start = state->TextToRevertTo.Data ? state->TextToRevertTo.Data : "";
+			storage->SetBool(typedKey, std::strcmp(text, start) != 0);
+			if (state->EditedBefore || state->EditedThisFrame)
+				storage->SetBool(editedKey, true);
+			typing.Confirmed = state->ValidatedThisFrame;
+		}
+		storage->SetBool(textingKey, texting);
+		typing.Typed = storage->GetBool(typedKey, false);
+		typing.Edited = storage->GetBool(editedKey, false);
+		return typing;
+	}
+
+	bool InputNumber(const char* id, float* value, const char* format)
+	{
+		const float stored = *value;
+		const bool changed = ImGui::InputFloat(id, value, 0.0f, 0.0f, format);
+		const Typing typing = TrackTyping();
+		if (!changed)
+			return false;
+		// Left without typing (or after Escape), ImGui still wrote back what the shown text reads as (a rounded
+		// value).
+		if (typing.Typed)
+			return true;
+		*value = stored;
+		return false;
 	}
 
 	bool SelectableText(const char* id, std::string_view text, bool selected, ImGuiSelectableFlags flags, ImVec2 size)

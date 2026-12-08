@@ -118,6 +118,27 @@ TEST_SUITE("Editor")
 		fixture.Call("editor.undo");
 		harness.Frame(2);
 		CHECK(Values(fixture) == initial);
+
+		// A click without moving types a number (Unity): Enter writes the file once, so does Tab.
+		harness.Frame(30); // no double-click with the drag's press
+		uint64_t typed = AssetManager::GetActive().GetAssetVersion(controller);
+		harness.Click(Center(Row(harness, "Controller/States/Idle/Speed")));
+		harness.TypeText("2.5");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(Values(fixture)["States"][0]["Speed"].get<double>() == doctest::Approx(2.5));
+		CHECK(AssetManager::GetActive().GetAssetVersion(controller) == typed + 1);
+		harness.Frame(30);
+		typed = AssetManager::GetActive().GetAssetVersion(controller);
+		harness.Click(Center(Row(harness, "Controller/States/Idle/Speed")));
+		harness.TypeText("0.5");
+		harness.PressKey(ImGuiKey_Tab);
+		harness.Frame(2);
+		CHECK(Values(fixture)["States"][0]["Speed"].get<double>() == doctest::Approx(0.5));
+		CHECK(AssetManager::GetActive().GetAssetVersion(controller) == typed + 1);
+		fixture.Call("editor.undo", Json{ { "steps", 2 } });
+		harness.Frame(2);
+		CHECK(Values(fixture) == initial);
 		Row(harness, "Controller/Transitions/0/Remove"); // drawn again from the restored file
 
 		// Play mode: the live state machine; a trigger's button sets it.

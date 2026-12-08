@@ -5,6 +5,7 @@
 
 #include "Editor/EditorState.h"
 #include "Editor/HttpClient.h"
+#include "Export/GameExporter.h"
 #include "Panels/BuildPanel.h"
 #include "Panels/EditorPanel.h"
 #include "Panels/GameViewPanel.h"
@@ -102,6 +103,41 @@ namespace {
 		REQUIRE(pixel.has_value());
 		const ImVec2 min = scene.GetViewRect().first;
 		return ImVec2(min.x + pixel->x, min.y + pixel->y);
+	}
+
+	// The middle of the stretch of screen where ImGuizmo reports `handle` under the mouse, searched outwards
+	// from `from` along `direction` (one frame per point, up to 300 pixels); nullopt when it never does.
+	std::optional<ImVec2> FindGizmoHandle(EditorUiHarness& harness, ImVec2 from, ImVec2 direction, ImGuizmo::MOVETYPE handle)
+	{
+		std::optional<float> first;
+		float last = 0.0f;
+		for (float distance = 3.0f; distance <= 300.0f; distance += 3.0f)
+		{
+			harness.MoveMouse(ImVec2(from.x + direction.x * distance, from.y + direction.y * distance));
+			if (ImGuizmo::GetHoveredHandleType() == handle)
+			{
+				if (!first)
+					first = distance;
+				last = distance;
+			}
+			else if (first)
+			{
+				break;
+			}
+		}
+		if (!first)
+			return std::nullopt;
+		const float middle = (*first + last) * 0.5f;
+		return ImVec2(from.x + direction.x * middle, from.y + direction.y * middle);
+	}
+
+	// The screen direction of a world axis through `point` in the Scene view, unit length.
+	ImVec2 ScreenDirectionOf(const SceneViewPanel& scene, const EditorCamera& camera, const glm::vec3& point, const glm::vec3& axis)
+	{
+		const ImVec2 a = ScreenPointOf(scene, camera, point);
+		const ImVec2 b = ScreenPointOf(scene, camera, point + axis * 0.1f);
+		const glm::vec2 direction = glm::normalize(glm::vec2(b.x - a.x, b.y - a.y));
+		return ImVec2(direction.x, direction.y);
 	}
 
 	// A key press as the window delivers it (EditorLayer::OnEvent); returns whether the game took it.
@@ -375,6 +411,152 @@ TEST_SUITE("Editor")
 		const ImVec2 again = ScreenPointOf(scene, camera, beforeC);
 		harness.Drag(again, ImVec2(again.x + 40.0f, again.y), 4);
 		CHECK(glm::length(positionOf(c) - beforeC) > 0.1f);
+	}
+
+	TEST_CASE("Editor UI harness: scale handles scale the selection in one undo entry and move handles never scale")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const UUID a = IdOf(fixture.CreateEntity(Json{ { "name", "A" }, { "preset", "Cube" }, { "position", Json::array({ 0, 0, 0 }) } }));
+		const UUID b = IdOf(fixture.CreateEntity(Json{ { "name", "B" }, { "preset", "Cube" }, { "position", Json::array({ 2, 0, 0 }) } }));
+		ScopedViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelOf<SceneViewPanel>(harness, "Scene");
+		ShowPanel(harness, "Scene");
+		const EditorCamera& camera = viewport.Get().GetCamera();
+		Scene& world = fixture.GetEditor().GetEditScene();
+		EditorState& state = harness.GetUI().GetState();
+		auto positionOf = [&world](UUID id) { return world.GetEntityByUUID(id).GetTransform().Translation; };
+		auto scaleOf = [&world](UUID id) { return world.GetEntityByUUID(id).GetTransform().Scale; };
+		// Entries applied: undone ones stay in the history until a new command replaces them.
+		auto historySize = [&fixture]() { return fixture.GetEditor().GetUndo().GetPosition(); };
+		const glm::vec3 one(1.0f);
+
+		// The Scale tool's centre square scales uniformly with the mouse's horizontal travel (ImGuizmo: 1%
+		// per pixel), and leaves the position alone. It used to change nothing: the handle type was read
+		// outside ImGuizmo's ID scope, so every drag counted as a move.
+		state.Tool = GizmoTool::Scale;
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ "A" }) } });
+		harness.Frame(2);
+		size_t entries = historySize();
+		const ImVec2 centreA = ScreenPointOf(scene, camera, positionOf(a));
+		harness.Drag(centreA, ImVec2(centreA.x + 50.0f, centreA.y), 5);
+		CHECK(Near(scaleOf(a), glm::vec3(1.5f)));
+		CHECK(Near(positionOf(a), glm::vec3(0.0f)));
+		REQUIRE(historySize() == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(scaleOf(a) == one);
+
+		// One axis: the X handle stretches X only.
+		harness.Frame(30); // no double-click with the last press
+		const ImVec2 alongX = ScreenDirectionOf(scene, camera, positionOf(a), glm::vec3(1.0f, 0.0f, 0.0f));
+		std::optional<ImVec2> handleX = FindGizmoHandle(harness, centreA, alongX, ImGuizmo::MT_SCALE_X);
+		ImVec2 outwards = alongX;
+		if (!handleX)
+		{
+			// The gizmo draws an axis on the side that faces the camera.
+			outwards = ImVec2(-alongX.x, -alongX.y);
+			handleX = FindGizmoHandle(harness, centreA, outwards, ImGuizmo::MT_SCALE_X);
+		}
+		REQUIRE(handleX);
+		entries = historySize();
+		harness.Drag(*handleX, ImVec2(handleX->x + outwards.x * 40.0f, handleX->y + outwards.y * 40.0f), 5);
+		CHECK(scaleOf(a).x > 1.2f);
+		CHECK(Near(glm::vec3(1.0f, scaleOf(a).y, scaleOf(a).z), one));
+		CHECK(Near(positionOf(a), glm::vec3(0.0f)));
+		REQUIRE(historySize() == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(scaleOf(a) == one);
+
+		// Two roots scale together in one entry; in Pivot mode each about its own origin.
+		harness.Frame(30);
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ "A", "B" }) } });
+		harness.Frame(2);
+		const UUID active = UUID(fixture.GetEditor().GetSelection().Get().Active);
+		const glm::vec3 startB = positionOf(b);
+		entries = historySize();
+		const ImVec2 centreActive = ScreenPointOf(scene, camera, positionOf(active));
+		harness.Drag(centreActive, ImVec2(centreActive.x + 30.0f, centreActive.y), 5);
+		CHECK(Near(scaleOf(a), glm::vec3(1.3f)));
+		CHECK(Near(scaleOf(b), glm::vec3(1.3f)));
+		CHECK(Near(positionOf(a), glm::vec3(0.0f)));
+		CHECK(Near(positionOf(b), startB));
+		REQUIRE(historySize() == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(scaleOf(a) == one);
+		CHECK(scaleOf(b) == one);
+
+		// The universal Transform tool's scale handle (past the move arrow) scales too.
+		harness.Frame(30);
+		state.Tool = GizmoTool::Transform;
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ "A" }) } });
+		harness.Frame(2);
+		std::optional<ImVec2> universalX = FindGizmoHandle(harness, centreA, alongX, ImGuizmo::MT_SCALE_X);
+		outwards = alongX;
+		if (!universalX)
+		{
+			outwards = ImVec2(-alongX.x, -alongX.y);
+			universalX = FindGizmoHandle(harness, centreA, outwards, ImGuizmo::MT_SCALE_X);
+		}
+		REQUIRE(universalX);
+		entries = historySize();
+		harness.Drag(*universalX, ImVec2(universalX->x + outwards.x * 40.0f, universalX->y + outwards.y * 40.0f), 5);
+		CHECK(scaleOf(a).x > 1.1f);
+		CHECK(Near(glm::vec3(1.0f, scaleOf(a).y, scaleOf(a).z), one));
+		CHECK(Near(positionOf(a), glm::vec3(0.0f)));
+		REQUIRE(historySize() == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(scaleOf(a) == one);
+
+		// A move drag carries the scale over exactly.
+		harness.Frame(30);
+		state.Tool = GizmoTool::Move;
+		harness.Frame(2);
+		entries = historySize();
+		harness.Drag(centreA, ImVec2(centreA.x + 40.0f, centreA.y), 4);
+		CHECK(glm::length(positionOf(a)) > 0.1f);
+		CHECK(scaleOf(a) == one);
+		CHECK(historySize() == entries + 1);
+	}
+
+	TEST_CASE("Editor UI harness: the Scene camera settings take typed numbers the camera allows beyond their sliders")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		ScopedViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelOf<SceneViewPanel>(harness, "Scene");
+		ShowPanel(harness, "Scene");
+		const EditorCamera& camera = viewport.Get().GetCamera();
+		// The number of a labelled slider field: just left of its label.
+		auto numberOf = [&scene](std::string_view control, const char* label) {
+			const std::optional<std::pair<ImVec2, ImVec2>> rect = scene.GetControlRect(control);
+			INFO(std::string(control));
+			REQUIRE(rect);
+			const float right = rect->second.x - ImGui::CalcTextSize(label).x - ImGui::GetStyle().ItemInnerSpacing.x;
+			return ImVec2(right - 8.0f, (rect->first.y + rect->second.y) * 0.5f);
+		};
+		const std::optional<std::pair<ImVec2, ImVec2>> button = scene.GetControlRect("cameraSettings");
+		REQUIRE(button);
+		harness.Click(Center(*button));
+		harness.Frame(2);
+
+		// The wheel takes the fly speed up to EditorCamera::MaxFlySpeed; typing reaches it too (it stopped at
+		// the slider's 20).
+		harness.Click(numberOf("flySpeed", "Fly Speed"));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("50");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(camera.GetFlySpeed() == doctest::Approx(50.0f));
+
+		// The field of view takes what the camera accepts (1 to 179 degrees), beyond the slider's 4 to 120.
+		harness.Click(numberOf("fieldOfView", "Field of View"));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("150");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(camera.GetFieldOfView() == doctest::Approx(150.0f));
 	}
 
 	TEST_CASE("Editor UI harness: dropping a mesh on the Scene view places it on the ground, also in orthographic views")
@@ -675,6 +857,30 @@ TEST_SUITE("Editor")
 		fixture.Call("project.open", Json{ { "path", FileSystem::ToUTF8(first) } });
 		harness.Frame(2);
 		CHECK(build.GetOutputDirectory() == chosen);
+	}
+
+	TEST_CASE("Editor UI harness: the Build window's verification frames take every count the export accepts")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		EditorUiHarness harness(fixture);
+		harness.Frame(2);
+		fixture.Call("editor.openWindow", Json{ { "window", "Build" } });
+		harness.Frame(3);
+		BuildPanel& build = PanelOf<BuildPanel>(harness, "Build");
+		REQUIRE(build.GetVerifyFramesRect());
+		const std::pair<ImVec2, ImVec2> field = *build.GetVerifyFramesRect();
+
+		// The slider used to stop at 1,000 frames, the export takes 10,000.
+		harness.Click(ImVec2(field.second.x - 8.0f, (field.first.y + field.second.y) * 0.5f));
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("5000");
+		harness.PressKey(ImGuiKey_Enter);
+		CHECK(build.GetVerifyFrames() == 5000);
+		harness.Frame(30); // no double-click with the last press
+		harness.Click(ImVec2(field.second.x - 8.0f, (field.first.y + field.second.y) * 0.5f));
+		harness.TypeText("50000");
+		harness.PressKey(ImGuiKey_Enter);
+		CHECK(build.GetVerifyFrames() == static_cast<int>(GameExporter::MaxVerifyFrames));
 	}
 
 	TEST_CASE("Editor UI harness: Poly Haven searches on Enter and shows a sky whose resolutions are partly in the project")

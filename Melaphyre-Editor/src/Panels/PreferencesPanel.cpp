@@ -6,6 +6,7 @@
 #include "UI/Icons.h"
 #include "UI/Theme.h"
 #include "UI/Widgets.h"
+#include "Viewport/EditorCamera.h"
 
 #include <imgui_stdlib.h>
 #include <spdlog/fmt/fmt.h>
@@ -52,8 +53,35 @@ namespace Melaphyre {
 	{
 	}
 
+	bool PreferencesPanel::SetSection(std::string_view name)
+	{
+		for (int i = 0; i < static_cast<int>(std::size(Sections)); i++)
+		{
+			if (name == Sections[i])
+			{
+				m_Section = i;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	std::optional<std::pair<ImVec2, ImVec2>> PreferencesPanel::GetItemRect(std::string_view control) const
+	{
+		const auto it = m_ItemRects.find(control);
+		if (it == m_ItemRects.end())
+			return std::nullopt;
+		return it->second;
+	}
+
+	void PreferencesPanel::RecordItem(std::string key)
+	{
+		m_ItemRects[std::move(key)] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
+	}
+
 	void PreferencesPanel::OnDraw()
 	{
+		m_ItemRects.clear(); // only the shown section's controls
 		EditorPreferences& preferences = GetUI().GetPreferences();
 		const EditorPreferences before = preferences;
 		const float scale = ImGui::GetStyle().FontScaleDpi;
@@ -85,7 +113,8 @@ namespace Melaphyre {
 					Widgets::PropertyLabel("UI Scale", "Multiplies the monitor's display scale");
 					// Applied on release: restyling while dragging would move the slider under the mouse.
 					float uiScale = m_EditingUiScale ? m_PendingUiScale : preferences.UiScale;
-					ImGui::SliderFloat("##uiscale", &uiScale, 0.75f, 2.0f, "%.2fx");
+					Widgets::SliderField("##uiscale", &uiScale, 0.75f, 2.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+					RecordItem("uiScale");
 					m_EditingUiScale = ImGui::IsItemActive();
 					m_PendingUiScale = uiScale;
 					if (ImGui::IsItemDeactivatedAfterEdit())
@@ -105,13 +134,16 @@ namespace Melaphyre {
 				case 2:
 				{
 					Widgets::PropertyLabel("Fly Speed", "The Scene camera's fly speed now and in projects opened for the first time (RMB + wheel changes it per project)");
-					ImGui::SliderFloat("##fly", &preferences.FlySpeed, 0.01f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+					// The camera's whole range (the wheel reaches it too), which Preferences.yaml also accepts.
+					Widgets::SliderField("##fly", &preferences.FlySpeed, EditorCamera::MinFlySpeed, EditorCamera::MaxFlySpeed, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+					RecordItem("flySpeed");
 					Widgets::PropertyLabel("Invert Y");
 					ImGui::Checkbox("##inverty", &preferences.InvertY);
 					Widgets::PropertyLabel("Zoom to Cursor", "The mouse wheel zooms towards the point under the cursor");
 					ImGui::Checkbox("##zoomcursor", &preferences.ZoomToCursor);
 					Widgets::PropertyLabel("Gizmo Size");
-					ImGui::SliderFloat("##gizmo", &preferences.GizmoSize, 0.5f, 2.0f, "%.2f");
+					Widgets::SliderField("##gizmo", &preferences.GizmoSize, 0.5f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+					RecordItem("gizmoSize");
 					break;
 				}
 				case 4:

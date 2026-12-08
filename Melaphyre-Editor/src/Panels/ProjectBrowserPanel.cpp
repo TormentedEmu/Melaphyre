@@ -30,6 +30,27 @@ namespace Melaphyre {
 
 		// The key of the empty area's rectangle ('?' never appears in a file name).
 		constexpr std::string_view BackgroundKey = "?background";
+		// Folder tree nodes record their rectangles as "tree:<folder>", context menu items as "menu:<label>"
+		// and the Create menu's items as "menu:Create/<label>" (GetItemRect).
+		constexpr uint64_t TreeKeySeed = Hash::FNV1a64("tree:");
+		constexpr uint64_t MenuKeySeed = Hash::FNV1a64("menu:");
+		constexpr uint64_t CreateMenuKeySeed = Hash::FNV1a64("menu:Create/");
+
+		struct CreateMenuItem
+		{
+			const char* Icon;
+			std::string_view Label; // the menu's text after the icon
+			std::string_view Kind;  // CreateAsset's type
+		};
+
+		constexpr CreateMenuItem CreateMenuItems[] = {
+			{ Icons::Folder, "Folder", "Folder" },
+			{ Icons::Scene, "Scene", "Scene" },
+			{ Icons::Material, "Material", "Material" },
+			{ Icons::Material, "Unlit Material", "UnlitMaterial" },
+			{ Icons::SurfaceShader, "Surface Shader", "SurfaceShader" },
+			{ Icons::LuaScript, "Lua Script", "LuaScript" },
+		};
 
 		const char* EntryIcon(const BrowserEntry& entry)
 		{
@@ -97,9 +118,15 @@ namespace Melaphyre {
 
 	void ProjectBrowserPanel::OnNotDrawn()
 	{
+		if (!GetUI().GetEditor().HasProject())
+		{
+			m_RenamePath.clear();
+			return;
+		}
+		DropRenameOfOtherProject();
+		FinishUndrawnRename();
 		// No entry loop runs now, so the entries may be replaced.
-		if (GetUI().GetEditor().HasProject())
-			ApplyFolderRequest();
+		ApplyFolderRequest();
 	}
 
 	void ProjectBrowserPanel::ApplyFolderRequest()
@@ -182,13 +209,90 @@ namespace Melaphyre {
 		}
 	}
 
-	void ProjectBrowserPanel::BeginRename(const std::string& path, bool isFolder)
+	void ProjectBrowserPanel::BeginRename(const std::string& path, bool isFolder, bool inTree)
 	{
 		// The extension stays out of the field (renaming keeps it).
 		const std::string name = ProjectBrowserModel::GetFileName(path);
 		m_RenamePath = path;
 		m_RenameBuffer = isFolder ? name : Stem(name);
+		m_RenameIsFolder = isFolder;
+		m_RenameProject = GetUI().GetEditor().GetProjectDirectory();
 		m_RenameFocus = true;
+		m_RenameInTree = inTree;
+		m_RenameFieldShown = false;
+	}
+
+	void ProjectBrowserPanel::DrawRenameField(float width)
+	{
+		m_RenameFieldDrawn = true;
+		m_RenameFieldShown = true;
+		ImGui::SetNextItemWidth(width);
+		if (m_RenameFocus)
+		{
+			ImGui::SetKeyboardFocusHere();
+			m_RenameFocus = false;
+		}
+		// Live editing (ImGui's default for text) keeps what was typed in m_RenameBuffer, also for a field that
+		// is not drawn again (FinishUndrawnRename).
+		const bool committed = ImGui::InputText("##rename", &m_RenameBuffer, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+		// Escape deactivates the field (restoring its text) in the same call.
+		const bool cancelled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+		if (cancelled)
+		{
+			m_RenamePath.clear();
+			return;
+		}
+		if (committed || ImGui::IsItemDeactivated())
+			CommitRename();
+	}
+
+	void ProjectBrowserPanel::CommitRename()
+	{
+		const std::string name = ProjectBrowserModel::GetFileName(m_RenamePath);
+		const std::string extension = m_RenameIsFolder ? std::string() : name.substr(Stem(name).size());
+		const std::string newName = m_RenameBuffer + extension;
+		if (!m_RenameBuffer.empty() && newName != name)
+			RenameAsset(m_RenamePath, newName);
+		m_RenamePath.clear();
+	}
+
+	void ProjectBrowserPanel::DropRenameOfOtherProject()
+	{
+		// Paths are project-relative: another project's asset at the same path must never be renamed.
+		if (!m_RenamePath.empty() && m_RenameProject != GetUI().GetEditor().GetProjectDirectory())
+			m_RenamePath.clear();
+	}
+
+	void ProjectBrowserPanel::FinishUndrawnRename()
+	{
+		// A field drawn before but not this frame (its folder folded away, the content changed folder, the
+		// panel was hidden) never sees its edit end: what was typed applies, like a click elsewhere, unless the
+		// asset went away meanwhile.
+		if (!m_RenamePath.empty() && m_RenameFieldShown && !m_RenameFieldDrawn)
+		{
+			if (FileSystem::Exists(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), m_RenamePath)))
+				CommitRename();
+			else
+				m_RenamePath.clear();
+		}
+		m_RenameFieldDrawn = false;
+	}
+
+	void ProjectBrowserPanel::RenameAsset(const std::string& path, const std::string& newName)
+	{
+		const std::string parent = ProjectBrowserModel::GetParentFolder(path);
+		const std::string renamed = parent.empty() ? newName : fmt::format("{}/{}", parent, newName);
+		// A renamed folder that is shown, or holds the shown one, stays shown under its new name (the
+		// browser would fall back to Assets).
+		auto follow = [this, path, renamed](const CommandResult& result) {
+			if (!result.IsOk())
+				return;
+			if (m_Folder == path)
+				SetFolder(renamed);
+			else if (m_Folder.starts_with(path + "/"))
+				SetFolder(renamed + m_Folder.substr(path.size()));
+		};
+		GetUI().Enqueue("asset.rename", Json{ { "asset", path }, { "name", newName } }, {}, follow);
 	}
 
 	const std::vector<std::string>& ProjectBrowserPanel::GetSubfolders(const std::string& folder)
@@ -212,9 +316,20 @@ namespace Melaphyre {
 		return GetEntryRect(BackgroundKey);
 	}
 
+	std::optional<std::pair<ImVec2, ImVec2>> ProjectBrowserPanel::GetItemRect(std::string_view key) const
+	{
+		// Entry paths start with "Assets", so these keys never name an entry.
+		return GetEntryRect(key);
+	}
+
 	void ProjectBrowserPanel::RecordRect(uint64_t key)
 	{
 		m_ItemRects[key] = ItemRect{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), m_RectFrame };
+	}
+
+	void ProjectBrowserPanel::RecordRect(std::string_view key)
+	{
+		RecordRect(Hash::FNV1a64(key));
 	}
 
 	void ProjectBrowserPanel::OnDraw()
@@ -222,9 +337,11 @@ namespace Melaphyre {
 		EditorContext& editor = GetUI().GetEditor();
 		if (!editor.HasProject())
 		{
+			m_RenamePath.clear();
 			Widgets::EmptyState(Icons::Project, "No project", "Open or create a project");
 			return;
 		}
+		DropRenameOfOtherProject();
 		m_RectFrame = ImGui::GetFrameCount();
 		m_ItemRects.clear(); // only this frame's entries (folders change)
 		ApplyFolderRequest();
@@ -238,7 +355,14 @@ namespace Melaphyre {
 		ImGui::BeginChild("tree", ImVec2(treeWidth, 0.0f), ImGuiChildFlags_None);
 		ImGui::Spacing();
 		DrawFolderTree("Assets", 0);
+		// Right-clicks beside or below the nodes: the content's empty-area menu (Create in the shown folder).
+		if (ImGui::BeginPopupContextWindow("TreeContext", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
+		{
+			DrawContextMenu(nullptr);
+			ImGui::EndPopup();
+		}
 		ImGui::EndChild();
+		RecordRect("tree");
 		ImGui::PopStyleColor();
 		ImGui::SameLine(0.0f, 0.0f);
 		// The splitter.
@@ -254,8 +378,16 @@ namespace Melaphyre {
 		Widgets::BeginPanelToolbar("bar", Theme::PanelToolbarHeight * scale);
 		DrawBreadcrumbs();
 		ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetWindowWidth() - 240.0f * scale));
-		if (Widgets::SearchField("search", m_Search, "Search (t:Material)"))
+		ImGui::BeginGroup();
+		const bool searched = Widgets::SearchField("search", m_Search, "Search (t:Material)");
+		ImGui::EndGroup();
+		RecordRect("search");
+		if (searched)
 			Refresh(true);
+		// Cleared after the field drew: a field the tree's click just deactivated writes its typed text back
+		// once more when it draws.
+		if (std::exchange(m_EndSearch, false))
+			m_Search.clear();
 		Widgets::EndPanelToolbar();
 
 		// Folders chosen in the tree or the breadcrumbs show now; ones opened in the content wait until it
@@ -282,6 +414,7 @@ namespace Melaphyre {
 		ImGui::EndGroup();
 
 		DrawDeletePrompt();
+		FinishUndrawnRename();
 		GetUI().GetShortcuts().ProcessScope(ShortcutScope::Project);
 		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput)
 		{
@@ -333,16 +466,55 @@ namespace Melaphyre {
 			flags |= ImGuiTreeNodeFlags_Selected;
 		if (depth == 0 || m_Folder.starts_with(folder + "/"))
 			ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-		const bool open = ImGui::TreeNodeEx(folder.c_str(), flags, "%s  %s", folder == m_Folder ? Icons::FolderOpen : Icons::Folder, ProjectBrowserModel::GetFileName(folder).c_str());
-		if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-			SetFolder(folder);
+		const bool renaming = m_RenameInTree && m_RenamePath == folder;
+		const char* icon = folder == m_Folder ? Icons::FolderOpen : Icons::Folder;
+		const std::string name = ProjectBrowserModel::GetFileName(folder);
+		const float labelX = ImGui::GetCursorScreenPos().x + ImGui::GetTreeNodeToLabelSpacing();
+		// The rename field is drawn over the node and must get the mouse.
+		if (renaming)
+			ImGui::SetNextItemAllowOverlap();
+		const bool open = ImGui::TreeNodeEx(folder.c_str(), flags, "%s  %s", icon, renaming ? "" : name.c_str());
+		RecordRect(Hash::FNV1a64(folder, TreeKeySeed));
+		const ImVec2 nodeMin = ImGui::GetItemRectMin();
+		const ImVec2 nodeMax = ImGui::GetItemRectMax();
+		if (!renaming && ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+			ShowFromTree(folder);
 		FolderDropTarget(folder);
+		// The node's own menu (its popup ID is the node's). A right-click shows the folder, like a click.
+		if (ImGui::BeginPopupContextItem())
+		{
+			if (ImGui::IsWindowAppearing())
+				ShowFromTree(folder);
+			DrawFolderMenu(folder);
+			ImGui::EndPopup();
+		}
+		if (renaming)
+		{
+			// Over the node's name, after its icon.
+			const ImVec2 next = ImGui::GetCursorScreenPos();
+			const float fieldX = labelX + ImGui::CalcTextSize(icon).x + ImGui::CalcTextSize("  ").x;
+			ImGui::SetCursorScreenPos(ImVec2(fieldX, nodeMin.y));
+			ImGui::PushID(folder.c_str());
+			DrawRenameField(std::max(nodeMax.x - fieldX, 1.0f));
+			ImGui::PopID();
+			// The layout goes on below the node from an item on the node's line: a bare cursor move would end
+			// the tree past its last item when this node is the last one (an ImGui error).
+			ImGui::SetCursorScreenPos(ImVec2(next.x, nodeMin.y));
+			ImGui::Dummy(ImVec2(0.0f, nodeMax.y - nodeMin.y));
+		}
 		if (open)
 		{
 			for (const std::string& child : children)
 				DrawFolderTree(child, depth + 1);
 			ImGui::TreePop();
 		}
+	}
+
+	void ProjectBrowserPanel::ShowFromTree(const std::string& folder)
+	{
+		// Like Unity, choosing a folder in the tree ends a search, also for the folder already shown.
+		m_EndSearch = true;
+		SetFolder(folder);
 	}
 
 	void ProjectBrowserPanel::DrawBreadcrumbs()
@@ -500,7 +672,7 @@ namespace Melaphyre {
 		ImGui::PushID(entry.Path.c_str());
 		const bool selected = std::find(m_Selected.begin(), m_Selected.end(), entry.Path) != m_Selected.end();
 		const bool pinged = entry.Handle != 0 && GetUI().GetPingedAsset() == entry.Handle && GetUI().IsPingActive();
-		const bool renaming = m_RenamePath == entry.Path;
+		const bool renaming = !m_RenameInTree && m_RenamePath == entry.Path;
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 
 		ImTextureID thumbnail = 0;
@@ -616,27 +788,7 @@ namespace Melaphyre {
 		{
 			const float width = grid ? itemMax.x - itemMin.x : itemMax.x - itemMin.x - ImGui::GetFontSize() * 1.6f;
 			ImGui::SetCursorScreenPos(grid ? ImVec2(itemMin.x, itemMin.y + tileSize) : ImVec2(itemMin.x + ImGui::GetFontSize() * 1.6f, itemMin.y));
-			ImGui::SetNextItemWidth(width);
-			if (m_RenameFocus)
-			{
-				ImGui::SetKeyboardFocusHere();
-				m_RenameFocus = false;
-			}
-			const bool committed = ImGui::InputText("##rename", &m_RenameBuffer, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-			// Escape deactivates the field (restoring its text) in the same call.
-			const bool cancelled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-			if (cancelled)
-			{
-				m_RenamePath.clear();
-			}
-			else if (committed || ImGui::IsItemDeactivated())
-			{
-				const std::string extension = entry.IsFolder ? std::string() : entry.Name.substr(Stem(entry.Name).size());
-				const std::string newName = m_RenameBuffer + extension;
-				if (!m_RenameBuffer.empty() && newName != entry.Name)
-					GetUI().Enqueue("asset.rename", Json{ { "asset", entry.Path }, { "name", newName } });
-				m_RenamePath.clear();
-			}
+			DrawRenameField(width);
 			// The field overlaps the tile: put the layout back on the tile's line, so the next tiles keep
 			// their places.
 			ImGui::SetCursorScreenPos(itemMin);
@@ -711,6 +863,11 @@ namespace Melaphyre {
 
 	void ProjectBrowserPanel::CreateAsset(std::string_view type)
 	{
+		CreateAssetIn(type, GetTargetFolder());
+	}
+
+	void ProjectBrowserPanel::CreateAssetIn(std::string_view type, const std::string& folder)
+	{
 		struct Kind
 		{
 			std::string_view Name;     // the menu's name for it
@@ -731,7 +888,7 @@ namespace Melaphyre {
 		const Kind* kind = std::find_if(std::begin(Kinds), std::end(Kinds), [type](const Kind& candidate) { return candidate.Name == type; });
 		if (kind == std::end(Kinds))
 			return;
-		const std::string path = ProjectBrowserModel::MakeUniquePath(GetUI().GetEditor().GetProjectDirectory(), GetTargetFolder(), kind->Stem, kind->Extension);
+		const std::string path = ProjectBrowserModel::MakeUniquePath(GetUI().GetEditor().GetProjectDirectory(), folder, kind->Stem, kind->Extension);
 		Json params = Json{ { "type", std::string(kind->Type) }, { "path", path } };
 		if (!kind->Template.empty())
 			params["template"] = std::string(kind->Template);
@@ -741,47 +898,76 @@ namespace Melaphyre {
 		GetUI().Enqueue("asset.create", std::move(params));
 	}
 
+	bool ProjectBrowserPanel::ContextMenuItem(const char* label, const char* shortcut, bool enabled)
+	{
+		const bool chosen = ImGui::MenuItem(label, shortcut, false, enabled);
+		RecordRect(Hash::FNV1a64(label, MenuKeySeed));
+		return chosen;
+	}
+
+	void ProjectBrowserPanel::DrawCreateMenu(const std::string& folder)
+	{
+		const bool open = ImGui::BeginMenu("Create", !GetUI().GetEditor().IsPlaying());
+		RecordRect(Hash::FNV1a64("Create", MenuKeySeed));
+		if (!open)
+			return;
+		for (const CreateMenuItem& item : CreateMenuItems)
+		{
+			const bool chosen = ImGui::MenuItem(fmt::format("{}  {}", item.Icon, item.Label).c_str());
+			RecordRect(Hash::FNV1a64(item.Label, CreateMenuKeySeed));
+			if (chosen)
+				CreateAssetIn(item.Kind, folder);
+		}
+		ImGui::EndMenu();
+	}
+
+	void ProjectBrowserPanel::DrawFolderMenu(const std::string& folder)
+	{
+		// Assets holds the whole project: it is never renamed or deleted.
+		const bool editable = folder != "Assets" && !GetUI().GetEditor().IsPlaying();
+		DrawCreateMenu(folder);
+		ImGui::Separator();
+		if (ContextMenuItem("Rename", nullptr, editable))
+			BeginRename(folder, true, true);
+		if (ContextMenuItem("Delete", nullptr, editable))
+		{
+			m_DeleteTargets = { folder };
+			m_DeletePromptRequested = true;
+		}
+		ImGui::Separator();
+		if (ContextMenuItem("Copy Path"))
+			ImGui::SetClipboardText(folder.c_str());
+		if (ContextMenuItem("Show in Explorer"))
+			static_cast<void>(Platform::RevealInFileBrowser(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), folder)));
+	}
+
 	void ProjectBrowserPanel::DrawContextMenu(const BrowserEntry* entry)
 	{
 		const bool playing = GetUI().GetEditor().IsPlaying();
-		if (ImGui::BeginMenu("Create", !playing))
-		{
-			if (ImGui::MenuItem(fmt::format("{}  Folder", Icons::Folder).c_str()))
-				CreateAsset("Folder");
-			if (ImGui::MenuItem(fmt::format("{}  Scene", Icons::Scene).c_str()))
-				CreateAsset("Scene");
-			if (ImGui::MenuItem(fmt::format("{}  Material", Icons::Material).c_str()))
-				CreateAsset("Material");
-			if (ImGui::MenuItem(fmt::format("{}  Unlit Material", Icons::Material).c_str()))
-				CreateAsset("UnlitMaterial");
-			if (ImGui::MenuItem(fmt::format("{}  Surface Shader", Icons::SurfaceShader).c_str()))
-				CreateAsset("SurfaceShader");
-			if (ImGui::MenuItem(fmt::format("{}  Lua Script", Icons::LuaScript).c_str()))
-				CreateAsset("LuaScript");
-			ImGui::EndMenu();
-		}
+		DrawCreateMenu(GetTargetFolder());
 		if (!entry)
 		{
 			ImGui::Separator();
-			if (ImGui::MenuItem("Show in Explorer"))
-				static_cast<void>(Platform::RevealInFileBrowser(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), m_Folder)));
-			if (ImGui::MenuItem("Refresh", "Ctrl+R"))
+			// The folder Create targets (Assets while searching).
+			if (ContextMenuItem("Show in Explorer"))
+				static_cast<void>(Platform::RevealInFileBrowser(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), GetTargetFolder())));
+			if (ContextMenuItem("Refresh", "Ctrl+R"))
 				GetUI().Enqueue("project.refresh", Json::object());
 			return;
 		}
 		ImGui::Separator();
-		if (ImGui::MenuItem("Open"))
+		if (ContextMenuItem("Open"))
 			OpenEntry(*entry);
-		if (ImGui::MenuItem("Rename", GetUI().GetShortcuts().GetLabel("Edit/Rename").c_str(), false, !playing))
+		if (ContextMenuItem("Rename", GetUI().GetShortcuts().GetLabel("Edit/Rename").c_str(), !playing))
 			BeginRename(entry->Path, entry->IsFolder);
-		if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, !entry->IsFolder && !playing))
+		if (ContextMenuItem("Duplicate", "Ctrl+D", !entry->IsFolder && !playing))
 			GetUI().Enqueue("asset.duplicate", Json{ { "asset", entry->Path } });
-		if (ImGui::MenuItem("Delete", "Delete", false, !playing))
+		if (ContextMenuItem("Delete", "Delete", !playing))
 		{
 			m_DeleteTargets = m_Selected.empty() ? std::vector<std::string>{ entry->Path } : m_Selected;
 			m_DeletePromptRequested = true;
 		}
-		if (ImGui::MenuItem("Reimport", nullptr, false, !entry->IsFolder && entry->Handle != 0 && !playing))
+		if (ContextMenuItem("Reimport", nullptr, !entry->IsFolder && entry->Handle != 0 && !playing))
 		{
 			// Every selected asset (folders have nothing to import).
 			Json assets = Json::array();
@@ -803,9 +989,9 @@ namespace Melaphyre {
 			}
 		}
 		ImGui::Separator();
-		if (ImGui::MenuItem("Copy Path"))
+		if (ContextMenuItem("Copy Path"))
 			ImGui::SetClipboardText(entry->Path.c_str());
-		if (ImGui::MenuItem("Show in Explorer"))
+		if (ContextMenuItem("Show in Explorer"))
 			static_cast<void>(Platform::RevealInFileBrowser(AssetPath::ToAbsolute(GetUI().GetEditor().GetProjectDirectory(), entry->Path)));
 	}
 
@@ -827,11 +1013,15 @@ namespace Melaphyre {
 		ImGui::TextDisabled("You can undo this with Ctrl+Z.");
 		ImGui::Spacing();
 		const float width = 100.0f * ImGui::GetStyle().FontScaleDpi;
-		if (ImGui::Button("Cancel", ImVec2(width, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+		const bool cancel = ImGui::Button("Cancel", ImVec2(width, 0.0f));
+		RecordRect("prompt:Cancel");
+		if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape))
 			ImGui::CloseCurrentPopup();
 		ImGui::SameLine();
 		ImGui::PushStyleColor(ImGuiCol_Button, Theme::Mix(Theme::Error, Theme::ButtonBg, 0.4f));
-		if (ImGui::Button("Delete", ImVec2(width, 0.0f)))
+		const bool confirm = ImGui::Button("Delete", ImVec2(width, 0.0f));
+		RecordRect("prompt:Delete");
+		if (confirm)
 		{
 			Json references = Json::array();
 			for (const std::string& path : m_DeleteTargets)

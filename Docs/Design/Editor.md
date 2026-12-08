@@ -308,11 +308,14 @@ Notes for ImGui 1.93.1:
 - A drag cancelled with right-click or Escape writes the initial value back and reports an edit
   **[V]** (1.93.0). The enqueued `component.set` restores the original value inside the same merge
   session; on close the entry has before == after and is dropped (§6.4). No special casing.
-- `LiveEditOnInputScalar` is off by default **[V]**: Ctrl+click typing applies the value on Enter,
-  Tab or focus loss, so typed numbers create exactly one entry.
-- Text fields push `ImGuiItemFlags_LiveEditOnInputText = false` so renames and string fields apply
+- `LiveEditOnInputScalar` is off by default **[V]**: a number typed into a drag field (a click without
+  moving the mouse starts it, see "Number fields type on a click" in §13.2) applies on Enter, Tab or focus
+  loss, so typed numbers create exactly one entry.
+- Text fields push `ImGuiItemFlags_LiveEditOnInputText = false` so names and string fields apply
   once on validation. This is also what `ImGuiItemFlags_MixedValue` requires for reliable
-  multi-object editing (imgui.h comment on MixedValue) **[V]**.
+  multi-object editing (imgui.h comment on MixedValue) **[V]**. The Project browser's rename field keeps
+  live editing: its own buffer then holds what was typed even when the field is not drawn again (another
+  folder shown, its tree node folded), and the browser applies that.
 
 ### 5.4 Change tracking
 
@@ -1047,7 +1050,7 @@ transform).
 | FieldType | Widget | Notes |
 |-----------|--------|-------|
 | Bool | `Checkbox` | MixedValue shows the indeterminate state **[V]** (1.93.0) |
-| Int | `DragScalar(S64)`; `SliderScalar` when `Min` and `Max` are both set | `ImGuiSliderFlags_AlwaysClamp` with Min/Max |
+| Int | `DragScalar(S64)`; when `Min` and `Max` are both set, Unity's slider with a number beside it (`Widgets::SliderField`) | `ImGuiSliderFlags_AlwaysClamp` with Min/Max |
 | Float | `DragFloat`, speed = `Step` or `max(abs(v) * 0.01, 0.01)` | format `%.3f`, `AlwaysClamp` |
 | Vec2/3/4 | per-component `DragFloat` with coloured X/Y/Z/W labels (`AxisX/Y/Z`); when the value column cannot give each number the width of `-1234.567` (the default Inspector width, three numbers), they move to a line of their own under the label, across both columns (`InspectorModel::GetVectorFieldLayout`, `Widgets::BeginFullRow`), like Unity's narrow Inspector | per-axis MixedValue and `setField` pointer |
 | Quat | Euler degrees, per component | continuity via Euler hints (§13.2.1) |
@@ -1058,6 +1061,22 @@ transform).
 | Asset | object field filtered by `FieldInfo::AssetType`: thumbnail, name, drop target `MP_ASSETS` of matching type, ◎ picker listing assets of that type with search | type mismatch shows a red outline during the drag |
 | Array | header with element count field, reorderable rows (drag handle), +/- buttons | `component.setField` with `Materials/1` pointers |
 | Map | key/value table | script properties |
+
+**Number fields type on a click**, like Unity's: `EditorUI::ConfigureImGui` sets
+`io.ConfigDragClickToInputText`, so a click that does not move the mouse turns any drag field (vector
+components, colour picker channels, every panel's numbers) into text input with its value selected; Enter,
+Tab or a click elsewhere applies the typed number as one command (one undo step), Escape cancels, and
+dragging still scrubs. Value sliders are `Widgets::SliderField` (a slider plus such a number field; the
+slider rounds to the number's format and takes no text; typed numbers are clamped to the slider's range
+only with `ImGuiSliderFlags_AlwaysClamp`, which callers whose real range is wider than the slider leave out),
+and float text fields
+are `Widgets::InputNumber`: applied once on Enter, Tab or focus loss (no `EnterReturnsTrue`, which reports
+Enter only), and only when something was typed (the text differs from the one it started with; Escape reverts
+it), because ImGui reads the shown text back whenever the field is left and would round a stored 1/60 to
+0.01667. A mixed value (several targets that differ, numbers or text) confirmed with Enter without typing
+changes nothing (ImGui reports that Enter as an edit). The Inspector keeps showing the target
+whose field takes typed text until the typing ends, so a click that selects something else (Hierarchy, Project
+browser, Scene view) still applies the typed number to the target it was typed for.
 
 `Category` metadata groups fields under `SeparatorText`. `ReadOnly` fields use `BeginDisabled`.
 `Runtime` fields are shown only in play mode, read-only. Tooltips from `FieldInfo::Tooltip`
@@ -1137,7 +1156,9 @@ items request thumbnails. Multi-select uses `BeginMultiSelect` with `BoxSelect2d
 | Delete (Cmd+Backspace) | confirmation prompt, then `asset.delete` (undoable through the stash, §6.2) |
 | Backspace / Alt+↑ | parent folder |
 | Ctrl+F | focus search |
-| Right-click | Create ▸ (Folder, Scene, Material, Lua Script), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
+| Right-click | Create ▸ (Folder, Scene, Material, Unlit Material, Surface Shader, Lua Script), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
+| Right-click a folder in the tree | shows the folder (like a click, which also ends a search) and offers Create ▸ in it (the new asset starts in rename mode), Rename (inline in the tree; a shown folder stays shown under its new name), Delete (the confirmation prompt), Copy Path, Show in Explorer; Assets itself is never renamed or deleted |
+| Right-click the tree's empty area | the content's empty-area menu: Create ▸ in the shown folder (Assets while searching), Show in Explorer, Refresh |
 
 Drag sources: assets → `MP_ASSETS`; folders → `MP_FOLDERS`. Drop targets: folders and breadcrumb
 items accept `MP_ASSETS`/`MP_FOLDERS` (`asset.move`); the content area accepts `MP_ENTITIES`
@@ -1451,7 +1472,7 @@ Scene camera state (pivot, distance, yaw, pitch, ortho, speed) persists per scen
 | Hover test | `FindWindowByName(drawList->_OwnerName)` vs `g.HoveredWindow` | call `SetDrawlist()` inside the Scene window so the owner is that window |
 | `IsOver()` | previous frame's hotspot accumulation, or any active drag | one frame latency; fine for click filtering |
 | Delta semantics | translation result is absolute from drag start; rotation applies per-frame increments to the passed matrix; scale is absolute from drag start (`mScaleValueOrigin`); scale always uses LOCAL mode | keep our own gizmo matrix during a drag (below) |
-| ID scope | `ImGuizmo::PushID/PopID`; `SetID` is deprecated | one ID per viewport |
+| ID scope | `ImGuizmo::PushID/PopID`; `SetID` is deprecated. `IsUsing()` and `GetActiveHandleType()` answer only inside the scope of the gizmo being dragged (false / `MT_NONE` elsewhere) | one ID per viewport; read the drag's handle type before `PopID` (read after it, every scale drag counted as a move and kept the scale) |
 | Release | `!io.MouseDown[0]` ends the drag inside `Manipulate` | detect the end with `IsUsing()` going false |
 
 **Therefore** the gizmo gets its own projection:
@@ -1934,7 +1955,14 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
   drag onto own child (rejected), F2 rename + Enter, Delete;
 - Inspector: drag a float over 10 frames → one undo entry; Escape during the drag → no entry;
   MixedValue display with two entities; Add Component popup search + Enter;
-- Project browser: rename, create material, drag asset onto folder;
+- Project browser: rename, create material, drag asset onto folder; the folder tree's menus (Create in a
+  node's folder, inline rename, delete, the empty area's Create);
+- number fields: a click types (Enter, Tab or a click elsewhere applies in one undo step, Escape cancels) in
+  the Inspector, Project Settings, Preferences, the Animator inspector and slider fields; a Hierarchy click
+  that selects another entity still applies the typed number to its own entity; a mixed value confirmed
+  without typing stays; a rename whose field goes away (another folder shown, its node folded) still applies;
+- Scene view gizmo: scale handles (centre, one axis, the universal tool's, several roots) change the scale in
+  one undo entry, move handles never do;
 - shortcut routing: `W` in the Scene view switches tools, `W` typed in a text field does not;
   Ctrl+Z inside an active `InputText` does not trigger editor undo;
 - Game view focus: key events reach `Input` only while playing and focused; focus loss resets;
@@ -1953,6 +1981,20 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 
 DPI 100/150/200 % on Windows, a 4K monitor, docking every panel, layout reset, play-mode tint,
 cursor lock in a first-person test scene, Poly Haven download of 1k/2k/4k, offline mode.
+
+Reported by hand and fixed (re-check after changes to the Scene view, field drawers or the Project
+browser):
+
+- Scene view: place a cube, choose the Scale tool (R) and drag the centre and each axis handle: the cube's
+  Scale changes (X, Y, Z alone for the axis handles); also with the Transform tool (T) and with two cubes
+  selected; one Ctrl+Z undoes each drag.
+- Inspector: click a Scale number once without moving the mouse: its value is selected, typing replaces
+  it, Enter or Tab applies it (one Ctrl+Z undoes it), Escape restores it; dragging still scrubs. Type a
+  number and click another entity in the Hierarchy: the first entity gets the number. The same in Project
+  Settings, Preferences, the Animator inspector and a colour picker's channels.
+- Project browser: right-click a folder in the tree: the menu creates a folder, script, material or scene
+  inside that folder, renames it in the tree, deletes it after asking; right-clicking below the tree's
+  folders creates in the shown folder.
 
 ---
 

@@ -825,3 +825,29 @@ changes.
   `Dummy` or a drawn swatch apply to that, not to the tree node after it (the Profiler's hierarchy showed
   open nodes as closed and closed them again every frame). And `ImGui::Indent(0)` indents by the default
   spacing: indent by a depth only when it is above zero.
+- **ImGuizmo answers drag queries only inside the dragged gizmo's ID scope**: after `ImGuizmo::PopID()`,
+  `GetActiveHandleType()` returns `MT_NONE` and `IsUsing()` false, so the Scene view took every scale drag
+  for a move and the scale never changed. Read them before `PopID` (`IsOver()` and `IsUsingAny()` are global).
+- **The editor's drag fields type on a single click** (`EditorUI::ConfigureImGui` sets
+  `io.ConfigDragClickToInputText`, Unity's behaviour): a harness `Click` on a number starts text input with
+  the value selected; scrub with `Drag`. Value sliders are `Widgets::SliderField` (a slider and such a number),
+  never a bare `SliderFloat`, which cannot be typed into without Ctrl.
+- **`ImGuiInputTextFlags_EnterReturnsTrue` drops numbers confirmed with Tab or a click elsewhere**:
+  `InputFloat` applies the typed text when the edit ends, but returns true only for Enter, so Project Settings
+  lost those edits. Without the flag it returns true whenever the field is left and reading its shown text
+  back changes the value, typed into or not: a stored 1/60 shown as "0.01667" was rewritten (an undo entry, a
+  file write) by a click and an Escape. Float text fields use `Widgets::InputNumber`, which reports a change only
+  when something was typed (`Widgets::TrackTyping`: the text differs from the one it started with); the same
+  tracking keeps FieldDrawer's mixed number and text fields from giving every target the first one's value on an
+  Enter without typing.
+- **ImGui keeps the last text input's state, per-frame flags included, until another one starts**:
+  `GetInputTextState(id)` of a field that stopped typing still says `ValidatedThisFrame` from its last Enter, so
+  a later drag of the same field looked like that Enter again. Read the flags only in frames that ran the text
+  input (`Widgets::TrackTyping` checks it asked for text input this frame or the last).
+- **A field's typed text is lost when its target changes in the frame the typing ends**: ImGui applies it only
+  when that field is drawn again, and a Hierarchy click selects (and the Inspector draws the new target) in that
+  very frame. The Inspector keeps the target whose field takes text for that frame (`m_TypingTarget`); the
+  Project browser commits a rename whose field stopped being drawn (`FinishUndrawnRename`).
+- **A slider's empty format turns off its rounding**: `SliderScalar(..., "")` hides the text but stores
+  unrounded values (`RoundScalarWithFormat` needs a `%`). `Widgets::SliderField` hides the slider's text with a
+  transparent text colour and keeps the format.

@@ -313,7 +313,7 @@ namespace Melaphyre {
 			// The slider shows the pose's time: looping states wrap, the others hold their last frame.
 			float time = loop ? std::fmod(preview->Time, *length) : std::min(preview->Time, *length);
 			ImGui::SetNextItemWidth(-1.0f);
-			const bool scrubbed = ImGui::SliderFloat("##previewTime", &time, 0.0f, *length, "%.2f s");
+			const bool scrubbed = Widgets::SliderField("##previewTime", &time, 0.0f, *length, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
 			RecordItem("Animator/PreviewTime");
 			if (scrubbed)
 				m_UI.Run("animation.preview", Json{ { "entity", target }, { "time", time }, { "playing", false } });

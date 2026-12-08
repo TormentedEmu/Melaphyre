@@ -6,6 +6,7 @@
 #include "Commands/Json.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -35,6 +36,11 @@ namespace Melaphyre {
 		// last frame (tests); nullopt when not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetEntryRect(std::string_view path) const;
 		std::optional<std::pair<ImVec2, ImVec2>> GetBackgroundRect() const;
+		// The screen rectangle of a control drawn in the last frame (tests): "tree:<folder>" (a folder tree
+		// node), "tree" (the folder tree's area), "search" (the search field), "menu:<item>" (an item of the
+		// open context menu, such as "menu:Create", "menu:Create/Folder" or "menu:Rename") and
+		// "prompt:Delete"/"prompt:Cancel" (the delete prompt's buttons).
+		std::optional<std::pair<ImVec2, ImVec2>> GetItemRect(std::string_view key) const;
 	protected:
 		void OnDraw() override;
 		// A hidden tab still follows folder requests (other panels, the view state).
@@ -48,16 +54,39 @@ namespace Melaphyre {
 		std::string GetTargetFolder() const;
 		const std::vector<std::string>& GetSubfolders(const std::string& folder);
 		void DrawFolderTree(const std::string& folder, int depth);
+		// A folder chosen in the tree (a click or a right-click): shown from the next draw on, ending a search.
+		void ShowFromTree(const std::string& folder);
 		void DrawBreadcrumbs();
 		void DrawContent();
 		void DrawEntry(size_t index, float tileSize, bool grid);
+		// A context menu item that records its rectangle ("menu:<label>").
+		bool ContextMenuItem(const char* label, const char* shortcut = nullptr, bool enabled = true);
+		// The Create submenu; its items create in `folder`.
+		void DrawCreateMenu(const std::string& folder);
+		// A folder tree node's menu: Create in it, rename (inline in the tree), delete, copy its path, show
+		// it in the file browser.
+		void DrawFolderMenu(const std::string& folder);
 		void DrawContextMenu(const BrowserEntry* entry);
 		void DrawDeletePrompt();
 		void FolderDropTarget(const std::string& folder);
 		void OpenEntry(const BrowserEntry& entry);
 		void HandleClick(size_t index);
-		void BeginRename(const std::string& path, bool isFolder);
+		// Starts the inline rename of an entry, or of a folder tree node (`inTree`).
+		void BeginRename(const std::string& path, bool isFolder, bool inTree = false);
+		// The inline rename field at the cursor: Enter or leaving the field renames (a file keeps its
+		// extension), Escape cancels.
+		void DrawRenameField(float width);
+		// Renames the asset being renamed to the typed name (when it changed) and ends the rename.
+		void CommitRename();
+		// Ends a rename whose field stopped being drawn (see the definition), once a frame.
+		void FinishUndrawnRename();
+		// Ends, without renaming, a rename begun in a project that is no longer open.
+		void DropRenameOfOtherProject();
+		// asset.rename; a renamed folder that is shown, or holds the shown one, stays shown.
+		void RenameAsset(const std::string& path, const std::string& newName);
+		void CreateAssetIn(std::string_view type, const std::string& folder);
 		void RecordRect(uint64_t key);
+		void RecordRect(std::string_view key);
 	private:
 		struct ItemRect
 		{
@@ -70,6 +99,7 @@ namespace Melaphyre {
 		std::optional<std::string> m_RequestedFolder;
 		std::string m_Search;
 		std::string m_AppliedSearch;
+		bool m_EndSearch = false; // a folder chosen in the tree ends the search (after the field drew)
 		std::vector<BrowserEntry> m_Entries;
 		// The folder tree's subfolders, listed once per refresh instead of every frame.
 		std::unordered_map<std::string, std::vector<std::string>> m_Subfolders;
@@ -78,6 +108,13 @@ namespace Melaphyre {
 		std::string m_RenamePath;
 		std::string m_RenameBuffer;
 		bool m_RenameFocus = false;
+		bool m_RenameIsFolder = false;
+		std::filesystem::path m_RenameProject; // the project the rename began in
+		// The rename field is the folder tree's, not the content's.
+		bool m_RenameInTree = false;
+		// The rename field was drawn this frame / since the rename began.
+		bool m_RenameFieldDrawn = false;
+		bool m_RenameFieldShown = false;
 		std::string m_RenameAfterCreate;
 		bool m_DeletePromptRequested = false;
 		std::vector<std::string> m_DeleteTargets;

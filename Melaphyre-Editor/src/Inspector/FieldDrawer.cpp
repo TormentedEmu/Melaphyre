@@ -207,6 +207,15 @@ namespace Melaphyre {
 			return false;
 		}
 
+		// A mixed value (targets that differ) confirmed with Enter without typing stays as each target has it, like
+		// Unity. ImGui reports that Enter as an edit, which would give every target the first one's value (rounded
+		// to the field's format for numbers).
+		bool IsUntypedMixedEnter(bool mixed, const Widgets::Typing& typing)
+		{
+			// Edited, not Typed: the field starts with the first target's text, which may be the one typed.
+			return mixed && typing.Confirmed && !typing.Edited;
+		}
+
 		class MixedScope
 		{
 		public:
@@ -452,11 +461,12 @@ namespace Melaphyre {
 			// Bounds come from untrusted metadata (script properties declare any Lua number).
 			const IntFieldRange range = InspectorModel::GetIntRange(field.Min, field.Max);
 			if (range.UseSlider)
-				changed = ImGui::SliderScalar("##value", ImGuiDataType_S64, &number, &*range.Min, &*range.Max, "%lld", ImGuiSliderFlags_AlwaysClamp);
+				changed = Widgets::SliderField("##value", &number, *range.Min, *range.Max, "%lld", ImGuiSliderFlags_AlwaysClamp);
 			else
 				changed = ImGui::DragScalar("##value", ImGuiDataType_S64, &number, field.Step > 0.0 ? static_cast<float>(field.Step) : 0.2f, range.Min ? &*range.Min : nullptr, range.Max ? &*range.Max : nullptr, "%lld", (range.Min || range.Max) ? ImGuiSliderFlags_AlwaysClamp : 0);
+			const Widgets::Typing typing = Widgets::TrackTyping();
 			const std::string key = TrackSession();
-			if (changed)
+			if (changed && !IsUntypedMixedEnter(mixed, typing))
 				return FieldEdit{ {}, Json(number), key };
 			return std::nullopt;
 		}
@@ -465,8 +475,9 @@ namespace Melaphyre {
 		const std::optional<float> minimum = InspectorModel::GetFloatBound(field.Min);
 		const std::optional<float> maximum = InspectorModel::GetFloatBound(field.Max);
 		const bool changed = ImGui::DragFloat("##value", &current, DragSpeed(field, number), minimum.value_or(-FLT_MAX), maximum.value_or(FLT_MAX), "%.3f", (minimum || maximum) ? ImGuiSliderFlags_AlwaysClamp : 0);
+		const Widgets::Typing typing = Widgets::TrackTyping();
 		const std::string key = TrackSession();
-		if (changed && std::isfinite(current))
+		if (changed && std::isfinite(current) && !IsUntypedMixedEnter(mixed, typing))
 			return FieldEdit{ {}, JsonUtils::Number(current), key };
 		return std::nullopt;
 	}
@@ -531,8 +542,9 @@ namespace Melaphyre {
 				MixedScope scope(mixed);
 				changed = ImGui::DragFloat("##axis", &component, isQuat ? 0.5f : DragSpeed(field, component), minimum.value_or(-FLT_MAX), maximum.value_or(FLT_MAX), "%.3f");
 			}
+			const Widgets::Typing typing = Widgets::TrackTyping();
 			const std::string key = TrackSession();
-			if (changed && std::isfinite(component))
+			if (changed && std::isfinite(component) && !IsUntypedMixedEnter(mixed, typing))
 			{
 				if (values.size() == 1)
 				{
@@ -640,7 +652,8 @@ namespace Melaphyre {
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		const bool changed = ImGui::InputText("##text", &text);
 		ImGui::PopItemFlag();
-		if (changed)
+		const Widgets::Typing typing = Widgets::TrackTyping();
+		if (changed && !IsUntypedMixedEnter(mixed, typing))
 			return FieldEdit{ {}, Json(text), {} };
 		return std::nullopt;
 	}
@@ -900,12 +913,14 @@ namespace Melaphyre {
 			float value = range.x;
 			ImGui::SetNextItemWidth(fields);
 			bool changed = false;
+			const bool mixed = values.size() > 1 && !AllEqual(values);
 			{
-				MixedScope scope(values.size() > 1 && !AllEqual(values));
+				MixedScope scope(mixed);
 				changed = ImGui::DragFloat("##value", &value, DragSpeed(field, value), minimum.value_or(-FLT_MAX), maximum.value_or(FLT_MAX), "%.3f");
 			}
+			const Widgets::Typing typing = Widgets::TrackTyping();
 			const std::string key = TrackSession();
-			if (changed && std::isfinite(value))
+			if (changed && std::isfinite(value) && !IsUntypedMixedEnter(mixed, typing))
 				edit = FieldEdit{ {}, Json::array({ JsonUtils::Number(value), JsonUtils::Number(value) }), key };
 		}
 		else
@@ -919,13 +934,15 @@ namespace Melaphyre {
 				float component = range[axis];
 				ImGui::SetNextItemWidth(width);
 				bool changed = false;
+				const bool mixed = values.size() > 1 && AxisMixed(values, axis, read);
 				{
-					MixedScope scope(values.size() > 1 && AxisMixed(values, axis, read));
+					MixedScope scope(mixed);
 					changed = ImGui::DragFloat("##bound", &component, DragSpeed(field, component), minimum.value_or(-FLT_MAX), maximum.value_or(FLT_MAX), "%.3f");
 				}
 				ImGui::SetItemTooltip(axis == 0 ? "Minimum" : "Maximum");
+				const Widgets::Typing typing = Widgets::TrackTyping();
 				const std::string key = TrackSession();
-				if (changed && std::isfinite(component))
+				if (changed && std::isfinite(component) && !IsUntypedMixedEnter(mixed, typing))
 				{
 					if (values.size() == 1)
 					{

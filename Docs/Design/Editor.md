@@ -1629,17 +1629,17 @@ at the pivot's depth, else 10 m in front of the camera.
 
 **The entity under the cursor.** While assets that need an entity hover the view, the panel asks the Scene
 view's renderer for an asynchronous pick under the cursor (`SceneRenderer::RequestPickResult`; `HoverPick`
-keeps one in flight, asks again when the cursor moves, the scene changes or Alt is pressed or released, and
-drops answers of a hover that ended). The answer comes a frame or two later; until the first one nothing is
-claimed. On release the drop uses that answer when it is of the release point and the current scene, so it
-does what the label and the preview said; otherwise a blocking pick there decides. A pick depends on the pixel, the scene's edits, the camera, the game's frame while it
-plays (play mode shows no preview), a standing animation preview's time and Alt; when any changed since the
-hover's last answer, the release picks again in the view as it shows (`EditorViewportService::PickAsShown`,
-with the preview), so it still does what the screen shows. A playing animation preview does not count: the
-hover would pick again every frame and, where the preview changes what is under the cursor (a one-sided
-material on a two-sided card seen from behind), swap targets for as long as it plays. Picks name the **material slot** too: the render scene gives every draw item (one per
-submesh) its own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`; `view.pick` reports it as
-`slot`).
+keeps one in flight, asks again when the cursor moves or what a pick depends on changes, and drops answers
+of a hover that ended). A pick depends on the scene's edits, the camera, the view's size, the overlays that
+take picks (icons, canvases), the game's frame while it plays (play mode shows no preview), a standing
+animation preview's time and Alt. The answer comes a frame or two later; until the first one nothing is
+claimed. On release the drop uses that answer when it is of the release point and of all that, so it does
+what the label and the preview said. Otherwise (the cursor moved in the last frames, the answer is still on
+its way, the camera or the scene changed) it picks there at once in the view as it shows, preview included
+(`EditorViewportService::PickAsShown`), so it still does what the screen shows. A playing animation preview
+does not count: the hover would pick again every frame for as long as it plays, so its label can lag behind
+the pose. Picks name the **material slot** too: the render scene gives every draw item (one per submesh) its
+own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`; `view.pick` reports it as `slot`).
 
 **Slot rule.** A material dropped on a renderer with several slots goes to the slot under the cursor; with
 Alt held at the release, to every slot (Unity). One slot needs no choice. The Hierarchy knows no slot: every
@@ -1650,8 +1650,10 @@ slot. "Every slot" is one per submesh of the mesh and every slot the renderer li
 dragged material in the slot or slots the drop would use (`EditorViewportService::SetMaterialPreview`, a
 `MaterialOverride` the Scene view's own frames pass to `SceneRendererOptions::MaterialOverrides`; the render
 scene substitutes it while extracting draw items, the scene does not change). The picks under the cursor come
-from those frames, so overridden renderers write their pick IDs with their geometry (`OverridePickPass`): a
-blended or cut-out preview keeps its object as the target. Render-only: no command, no component change, no
+from those frames, so overridden renderers write their pick IDs with their geometry (`OverridePickPass`),
+where the preview's faces or their own material's show: a blended or cut-out preview keeps its object as the
+target, and so does a one-sided preview on a two-sided card seen from behind, which the preview hides; the
+label, the release and the screen agree on the card. Render-only: no command, no component change, no
 undo entry, no dirty flag, never in a save; the Game view, camera previews, captures (`view.screenshot`),
 `view.pick`, `view.getStats` and play mode never see it (the panel shows none while playing). It ends when the
 cursor leaves the object or the view, the drag is cancelled (Escape) or released elsewhere, the view stops
@@ -2079,9 +2081,11 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
   goes to every slot from the right quad, which a pick of the scene's own materials sees through; while the
   game runs, a body that fell away from the cursor after the label named it gets nothing (the release picks
   again); an edit in the release's frame makes it pick the view as shown, preview included, so the panel still
-  gets every slot; the label settles while an animation preview plays. An overridden renderer is picked by the faces its override shows: not a one-sided override from
-  behind, the faces of a mirrored object (`GpuSceneRendererTests.cpp`); `view.pick` and `view.getStats`
-  never see the preview (`ViewportCommandTests.cpp`).
+  gets every slot; the label settles while an animation preview plays; a camera change with the cursor still
+  makes the release pick again; a release over a two-sided card its one-sided preview hides goes to the card.
+  An overridden renderer is picked where the override's faces or its own show, not where neither does, and a
+  mirrored object by its faces toward the camera (`GpuSceneRendererTests.cpp`); `view.pick` and
+  `view.getStats` never see the preview (`ViewportCommandTests.cpp`).
 - Hover a material over a cube: drawn with it (pixels), cleared when the cursor leaves, on Escape, on a
   release elsewhere and when the view hides; no undo entry, the scene and a save during the hover unchanged;
   none in play mode.

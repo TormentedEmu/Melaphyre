@@ -829,13 +829,18 @@ namespace Melaphyre {
 	uint64_t SceneViewPanel::GetDropPickVersion()
 	{
 		// What a hover pick depends on besides the pixel: the scene (undoable edits, state changes), the camera, the
-		// game's frame (play mode shows no preview, so its picks follow the game), an animation preview's time while
-		// it stands, and Alt, which changes the preview's slots and so the pick's frames. A playing animation preview
-		// does not count: the hover would pick again every frame and, where the preview changes what is under the
-		// cursor, swap targets for as long as it plays.
+		// view's size and the overlays that take picks (icons, canvases), the game's frame (play mode shows no
+		// preview, so its picks follow the game), an animation preview's time while it stands, and Alt, which changes
+		// the preview's slots and so the pick's frames. A playing animation preview does not count: the hover would
+		// pick again every frame for as long as it plays (its label may lag behind the pose).
 		EditorContext& editor = GetUI().GetEditor();
-		const glm::mat4 viewProjection = GetUI().GetViewports()->GetCamera().GetRenderCamera().GetViewProjection();
+		EditorViewportService* viewports = GetUI().GetViewports();
+		const glm::mat4 viewProjection = viewports->GetCamera().GetRenderCamera().GetViewProjection();
 		uint64_t version = Hash::FNV1a64(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&viewProjection), sizeof(viewProjection)));
+		const glm::uvec2 size = viewports->GetViewSize(ViewportKind::Scene);
+		const SceneViewOptions& options = viewports->GetSceneViewOptions();
+		version = (version ^ (static_cast<uint64_t>(size.x) << 32 | size.y)) * Hash::FNV1a64Prime;
+		version = (version ^ ((options.Icons ? 1u : 0u) | (options.UI ? 2u : 0u))) * Hash::FNV1a64Prime;
 		version = (version ^ editor.GetUndo().GetVersion()) * Hash::FNV1a64Prime;
 		version = (version ^ editor.GetStateVersion()) * Hash::FNV1a64Prime;
 		if (editor.IsPlaying())

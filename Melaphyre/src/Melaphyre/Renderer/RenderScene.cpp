@@ -965,17 +965,17 @@ namespace Melaphyre {
 			const GpuSubmesh& submesh = mesh->Submeshes[index];
 			if (submesh.IndexCount == 0)
 				continue;
-			AssetHandle materialHandle = index < materials.size() ? materials[index] : AssetHandle(0);
+			const AssetHandle ownHandle = index < materials.size() ? materials[index] : AssetHandle(0);
 			const bool overridden = materialOverride && (materialOverride->Slot == MaterialOverride::AllSlots || materialOverride->Slot == index);
-			if (overridden)
-				materialHandle = materialOverride->Material;
-			const GpuMaterial* material = LookUpMaterial(materialHandle, resources);
+			const GpuMaterial* material = LookUpMaterial(overridden ? materialOverride->Material : ownHandle, resources);
 			if (!material)
 				continue;
 
 			DrawItem item;
 			item.Mesh = mesh;
 			item.Material = material;
+			if (overridden)
+				item.OwnMaterial = LookUpMaterial(ownHandle, resources);
 			item.Submesh = index;
 			item.World = world;
 			if (worldBounds)

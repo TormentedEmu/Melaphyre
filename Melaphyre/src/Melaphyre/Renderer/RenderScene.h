@@ -88,6 +88,9 @@ namespace Melaphyre {
 	{
 		const GpuMesh* Mesh = nullptr;
 		const GpuMaterial* Material = nullptr;
+		// The renderer's own material when a material override (the editor's drag preview) replaced it: the
+		// editor's picking keeps the faces of both (SceneRenderer::OverridePickPass).
+		const GpuMaterial* OwnMaterial = nullptr;
 		uint32_t Submesh = 0;
 		glm::mat4 World = glm::mat4(1.0f);
 		AABB WorldBounds;

@@ -649,10 +649,11 @@ TEST_SUITE("GPU")
 		}
 	}
 
-	TEST_CASE("GPU scene renderer: an overridden renderer is picked by the faces its override shows")
+	TEST_CASE("GPU scene renderer: an overridden renderer is picked by the faces its override or its own material shows")
 	{
-		// The editor's pick under a material override follows the override's draws: a one-sided override seen from
-		// behind shows nothing there, and a mirrored object shows the faces toward the camera.
+		// The editor's pick under a material override (a drag preview) keeps the renderer's faces as well as the
+		// override's: a one-sided override on a two-sided card seen from behind keeps the card the target. Faces
+		// neither shows are not picked, and a mirrored object's faces toward the camera are.
 		GpuTestScope gpu;
 		Scene scene("Override Faces");
 		AddCamera(scene, glm::vec3(0.0f, 0.0f, 4.0f), glm::vec3(0.0f));
@@ -660,11 +661,14 @@ TEST_SUITE("GPU")
 		MaterialProperties twoSided;
 		twoSided.BaseColor = glm::vec4(0.8f, 0.8f, 0.8f, 1.0f);
 		twoSided.DoubleSided = true;
-		const AssetHandle own = CreateMaterial(twoSided);
-		// Quads face +Z, the camera: one turned away, one mirrored by a negative scale.
-		Entity away = AddMesh(scene, "Away", BuiltinAssets::Quad, own, glm::vec3(-1.2f, 0.0f, 0.0f), glm::vec3(1.5f));
+		MaterialProperties oneSidedOwn = twoSided;
+		oneSidedOwn.DoubleSided = false;
+		// Quads face +Z, the camera: two turned away, one mirrored by a negative scale.
+		Entity away = AddMesh(scene, "Away", BuiltinAssets::Quad, CreateMaterial(twoSided), glm::vec3(-2.2f, 0.0f, 0.0f), glm::vec3(1.5f));
 		away.GetTransform().SetRotationEuler(glm::vec3(0.0f, 180.0f, 0.0f));
-		const Entity mirrored = AddMesh(scene, "Mirrored", BuiltinAssets::Quad, own, glm::vec3(1.2f, 0.0f, 0.0f), glm::vec3(-1.5f, 1.5f, 1.5f));
+		Entity hidden = AddMesh(scene, "Hidden", BuiltinAssets::Quad, CreateMaterial(oneSidedOwn), glm::vec3(0.0f), glm::vec3(1.5f));
+		hidden.GetTransform().SetRotationEuler(glm::vec3(0.0f, 180.0f, 0.0f));
+		const Entity mirrored = AddMesh(scene, "Mirrored", BuiltinAssets::Quad, CreateMaterial(oneSidedOwn), glm::vec3(2.2f, 0.0f, 0.0f), glm::vec3(-1.5f, 1.5f, 1.5f));
 		scene.UpdateWorldTransforms();
 		// One-sided and blended: drawn only by the override pick among the passes that write pick IDs.
 		MaterialProperties oneSided;
@@ -674,15 +678,22 @@ TEST_SUITE("GPU")
 
 		SceneRenderer renderer({ .Width = 160, .Height = 96, .EditorView = true });
 		REQUIRE(RenderImage(renderer, scene));
-		const glm::uvec2 left = Pixel(renderer, glm::vec3(-1.2f, 0.0f, 0.0f));
-		const glm::uvec2 right = Pixel(renderer, glm::vec3(1.2f, 0.0f, 0.0f));
+		const glm::uvec2 left = Pixel(renderer, glm::vec3(-2.2f, 0.0f, 0.0f));
+		const glm::uvec2 middle = Pixel(renderer, glm::vec3(0.0f));
+		const glm::uvec2 right = Pixel(renderer, glm::vec3(2.2f, 0.0f, 0.0f));
 		REQUIRE(renderer.PickEntity(left.x, left.y) == std::optional<UUID>(away.GetUUID()));
+		REQUIRE_FALSE(renderer.PickEntity(middle.x, middle.y).has_value());
 		REQUIRE(renderer.PickEntity(right.x, right.y) == std::optional<UUID>(mirrored.GetUUID()));
-		const std::vector<MaterialOverride> overrides = { { away.GetUUID(), glass, MaterialOverride::AllSlots }, { mirrored.GetUUID(), glass, MaterialOverride::AllSlots } };
+		const std::vector<MaterialOverride> overrides = {
+			{ away.GetUUID(), glass, MaterialOverride::AllSlots },
+			{ hidden.GetUUID(), glass, MaterialOverride::AllSlots },
+			{ mirrored.GetUUID(), glass, MaterialOverride::AllSlots },
+		};
 		SceneRendererOptions options;
 		options.MaterialOverrides = overrides;
 		REQUIRE(RenderImage(renderer, scene, options));
-		CHECK_FALSE(renderer.PickEntity(left.x, left.y).has_value());
+		CHECK(renderer.PickEntity(left.x, left.y) == std::optional<UUID>(away.GetUUID()));
+		CHECK_FALSE(renderer.PickEntity(middle.x, middle.y).has_value());
 		CHECK(renderer.PickEntity(right.x, right.y) == std::optional<UUID>(mirrored.GetUUID()));
 	}
 

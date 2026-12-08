@@ -320,25 +320,23 @@ TEST_SUITE("GPU")
 		CHECK(during["batches"] == before["batches"]);
 		CHECK(during["instances"] == before["instances"]);
 
-		// A one-sided preview on a two-sided quad seen from behind would take the quad away from the pick.
+		// A two-sided preview on a one-sided quad seen from behind shows the quad, which the scene as it is does not.
 		fixture.Call("material.create", Json{ { "path", "Assets/Materials/TwoSided.mat" }, { "values", Json{ { "DoubleSided", true } } } });
-		const std::string plane = fixture.CreateEntity(Json{ { "name", "Away" }, { "preset", "Quad" }, { "position", Json::array({ 4, 1, 0 }) }, { "rotation", Json::array({ 0, 180, 0 }) }, { "scale", Json::array({ 2, 2, 2 }) } });
-		fixture.Call("material.assign", Json{ { "entities", Json::array({ plane }) }, { "material", "Assets/Materials/TwoSided.mat" } });
+		const Json twoSided = fixture.Call("asset.info", Json{ { "asset", "Assets/Materials/TwoSided.mat" } });
+		const std::string quad = fixture.CreateEntity(Json{ { "name", "Away" }, { "preset", "Quad" }, { "position", Json::array({ 4, 1, 0 }) }, { "rotation", Json::array({ 0, 180, 0 }) }, { "scale", Json::array({ 2, 2, 2 }) } });
 		const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(glm::vec3(4.0f, 1.0f, 0.0f));
 		REQUIRE(pixel.has_value());
 		const Json at = Json{ { "x", pixel->x }, { "y", pixel->y } };
 		viewport.Get().SetMaterialPreview(std::nullopt);
-		REQUIRE(fixture.Call("view.pick", at)["entity"].value("id", std::string()) == plane);
-		viewport.Get().SetMaterialPreview(MaterialOverride{ UUID(std::stoull(plane)), UUID(std::stoull(glass["handle"].get<std::string>())), MaterialOverride::AllSlots });
-		// The Scene view's own frames draw the preview: there the quad shows nothing toward the camera.
+		REQUIRE(fixture.Call("view.pick", at)["entity"].is_null());
+		viewport.Get().SetMaterialPreview(MaterialOverride{ UUID(std::stoull(quad)), UUID(std::stoull(twoSided["handle"].get<std::string>())), MaterialOverride::AllSlots });
+		// The Scene view's own frames draw the preview: there the quad is picked.
 		REQUIRE(viewport.Get().RenderSceneView(size, ViewportFrame{}) != nullptr);
 		SceneRenderer* sceneView = viewport.Get().GetSceneViewRenderer();
 		REQUIRE(sceneView != nullptr);
-		CHECK_FALSE(sceneView->PickEntity(static_cast<uint32_t>(pixel->x), static_cast<uint32_t>(pixel->y)).has_value());
+		CHECK(sceneView->PickEntity(static_cast<uint32_t>(pixel->x), static_cast<uint32_t>(pixel->y)) == std::optional<UUID>(UUID(std::stoull(quad))));
 		// view.pick renders the scene as it is.
-		const Json picked = fixture.Call("view.pick", at);
-		REQUIRE(picked["entity"].is_object());
-		CHECK(picked["entity"]["id"] == plane);
+		CHECK(fixture.Call("view.pick", at)["entity"].is_null());
 		viewport.Get().SetMaterialPreview(std::nullopt);
 	}
 

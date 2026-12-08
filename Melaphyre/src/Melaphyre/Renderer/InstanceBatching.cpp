@@ -80,6 +80,9 @@ namespace Melaphyre {
 			return false;
 		if (pass == BatchPass::Forward)
 			return a.Material == b.Material;
+		// The editor's override picking culls by the own material too (SceneRenderer::OverridePickPass).
+		if ((a.OwnMaterial && a.OwnMaterial->DoubleSided) != (b.OwnMaterial && b.OwnMaterial->DoubleSided))
+			return false;
 		const bool masked = IsMasked(*a.Material, pass);
 		if (masked != IsMasked(*b.Material, pass))
 			return false;

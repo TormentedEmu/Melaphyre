@@ -492,8 +492,11 @@ namespace Melaphyre {
 			key.PixelShader = p.OverlayPickPS;
 			key.InputLayout = m_Context->GetInputLayout(VertexLayout::PositionOnly);
 			key.BindingLayouts[0] = p.OverlayMeshLayout;
-			// Culled like the override is drawn (its faces, not the ones it does not show).
-			key.Cull = CullModeFor(*item.Material);
+			// The faces the override shows and the renderer's own: a preview that hides faces (a one-sided material
+			// on a two-sided card seen from behind) keeps them as the target, so a drop does what the label said.
+			// Faces neither shows stay culled.
+			const bool doubleSided = item.Material->DoubleSided || (item.OwnMaterial && item.OwnMaterial->DoubleSided);
+			key.Cull = doubleSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
 			key.FrontCounterClockwise = !item.FrontFaceMirrored;
 			// Against the prepass depth, without writing it: what is in front keeps its pixels, and the transform
 			// matches the prepass bit for bit, so an opaque override's own surface passes.

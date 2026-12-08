@@ -122,9 +122,9 @@ namespace Melaphyre {
 		// Materials drawn in place of renderers' own in this frame only (the editor's material drag preview);
 		// every pass sees them, the scene is not changed.
 		std::span<const MaterialOverride> MaterialOverrides;
-		// Whether this frame answers the asynchronous picks waiting for it (RequestPick, RequestPickResult). The
-		// editor's other renders of a view (view.pick, view.getStats, captures) leave them to the view's own frames,
-		// which draw what the picks were asked about.
+		// Whether this frame answers the asynchronous picks waiting for it (RequestPick, RequestPickResult, also those
+		// outside the view, answered with nothing). The editor's renders of a view for a command (view.pick,
+		// view.getStats) leave them to the view's own frames, which draw what the picks were asked about.
 		bool ServePicks = true;
 		float ContentScale = 1.0f;      // DPI scale of overlays and screen-space text
 		RenderDebugView DebugView = RenderDebugView::None;
@@ -228,7 +228,8 @@ namespace Melaphyre {
 		static Result<std::vector<uint8_t>> EncodePNG(std::span<const uint8_t> rgba, uint32_t width, uint32_t height);
 
 		// --- Picking (EditorView) ---
-		// Requests the entity at a pixel of the next Render(); the callback runs once the GPU finished
+		// Requests the entity at a pixel of the next Render() that serves picks (SceneRendererOptions::ServePicks);
+		// the callback runs once the GPU finished
 		// (a later Render() or PollPicks()), without stalling. Background or an invalid pixel: nullopt.
 		// The UUID may name an entity destroyed since: check it against the scene.
 		void RequestPick(uint32_t x, uint32_t y, PickCallback callback);

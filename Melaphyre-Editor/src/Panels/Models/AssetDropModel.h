@@ -74,8 +74,8 @@ namespace Melaphyre {
 		std::optional<glm::vec3> Position;
 	};
 
-	// What a hover's plans looked up on disk (existing folders, free controller paths): a drop planned every frame
-	// asks the disk once per hover. The panels share one (EditorUI::GetDropLookups), emptied when no drag runs or the
+	// What a drag's plans looked up on disk (existing folders, free controller paths): a drop planned every frame
+	// asks the disk once per drag. The panels share one (EditorUI::GetDropLookups), emptied when no drag runs or the
 	// scene changes; a delivery plans without it, so it acts on the disk as it is.
 	struct AssetDropLookups
 	{
@@ -90,7 +90,7 @@ namespace Melaphyre {
 		bool Playing = false; // play mode: animator controllers cannot be created or edited
 		std::filesystem::path ProjectDirectory; // where free names for new controllers are looked up
 		std::string CreateFolder;               // the Create menus' folder: new controllers of clips without one
-		AssetDropLookups* Lookups = nullptr;    // the hover's lookups (null: ask the disk)
+		AssetDropLookups* Lookups = nullptr;    // the drag's lookups (null: ask the disk)
 	};
 
 	struct AssetDropCommand

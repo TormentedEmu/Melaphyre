@@ -310,7 +310,10 @@ Notes for ImGui 1.93.1:
   session; on close the entry has before == after and is dropped (§6.4). No special casing.
 - `LiveEditOnInputScalar` is off by default **[V]**: a number typed into a drag field (a click without
   moving the mouse starts it, see "Number fields type on a click" in §13.2) applies on Enter, Tab or focus
-  loss, so typed numbers create exactly one entry.
+  loss, so typed numbers create exactly one entry. The colour picker turns it on for its channels
+  (`FieldDrawer::DrawColor`): a press outside closes the picker before it draws again
+  (`EditorUI::SetClickThroughPopup`), so a typed number must apply as it is typed. Its edits stay in the
+  picker's one merge session, and Escape restores the exact colour from before the typing.
 - Text fields push `ImGuiItemFlags_LiveEditOnInputText = false` so names and string fields apply
   once on validation. This is also what `ImGuiItemFlags_MixedValue` requires for reliable
   multi-object editing (imgui.h comment on MixedValue) **[V]**. The Project browser's rename field keeps
@@ -1068,7 +1071,8 @@ transform).
 `io.ConfigDragClickToInputText`, so a click that does not move the mouse turns any drag field (vector
 components, colour picker channels, every panel's numbers) into text input with its value selected; Enter,
 Tab or a click elsewhere applies the typed number as one command (one undo step), Escape cancels, and
-dragging still scrubs. Value sliders are `Widgets::SliderField` (a slider plus such a number field; the
+dragging still scrubs. A colour picker's channels apply as they are typed, inside the picker's one undo step
+(§5.3); Escape there restores the exact colour. Value sliders are `Widgets::SliderField` (a slider plus such a number field; the
 slider rounds to the number's format and takes no text; typed numbers are clamped to the slider's range
 only with `ImGuiSliderFlags_AlwaysClamp`, which callers whose real range is wider than the slider leave out),
 and float text fields
@@ -1394,7 +1398,8 @@ another in the label's order) and run as one atomic `editor.batch`
 `JsonUtils::EscapeBatchReferences`); a single command runs as itself. Failures are notified like every
 queued command's. Plans are made every frame while assets hover; what they look up on disk (existing
 folders, a free controller name) is asked once per drag (`AssetDropLookups`, `EditorUI::GetDropLookups`,
-emptied when the drag ends or the scene changes), and the drop itself plans against the disk as it is.
+emptied when the drag ends or the scene changes), and the drop itself plans against the disk as it is: a
+file another program writes during the drag can make the label name a path the drop then numbers.
 
 | Asset | On an entity (Hierarchy row, Scene view pick) | Between rows / below the rows | Scene view, nothing under the cursor |
 |-------|-----------------------------------------------|-------------------------------|---------------------------------------|
@@ -2083,7 +2088,9 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
   browser onto a cube → assigned (the press on the tile used to only close the picker); without the GPU, the
   same onto a Hierarchy row, also with the picker's options popup open, a press on another row selects it,
   and a click on the swatch closes the picker. A number typed into R stays when the press that closes the
-  picker lands on a Hierarchy row, the Scene view, the Project browser (a drop on a cube) or the Inspector.
+  picker lands on a Hierarchy row, the Scene view, the Project browser (a drop on a cube) or the Inspector,
+  also typed one character a frame (the last edit held back); Escape after typing restores the exact colour
+  and leaves no undo entry.
   Combos, list pickers and menus keep the press that closes them; a tool popup inside another popup is
   dismiss-only too. Several assets dropped between rows land in the label's order (`AssetDropUiTests.cpp`,
   `EditorModelTests.cpp`). A `view.pick` during a drag leaves the hover's pick to the view's next frame.

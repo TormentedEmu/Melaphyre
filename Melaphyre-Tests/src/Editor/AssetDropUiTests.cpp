@@ -748,7 +748,7 @@ TEST_SUITE("Editor")
 		InspectorPanel& inspector = PanelNamed<InspectorPanel>(harness, "Inspector");
 		// Selects the material, opens the picker and types into its R channel (a click without moving the mouse
 		// types into it), leaving the field typing.
-		auto typeRed = [&](const std::string& text) {
+		auto typeRed = [&](const std::string& text, bool oneAFrame = false) {
 			harness.Click(tile);
 			harness.Frame(3);
 			REQUIRE(fixture.GetEditor().GetSelection().Get().Kind == SelectionKind::Assets);
@@ -759,8 +759,19 @@ TEST_SUITE("Editor")
 			const ImGuiStyle& style = ImGui::GetStyle();
 			harness.Click(ImVec2(picker->Pos.x + style.WindowPadding.x + 12.0f, picker->Pos.y + picker->Size.y - style.WindowPadding.y - ImGui::GetFrameHeight() * 0.5f));
 			REQUIRE(g.TempInputId != 0);
-			harness.TypeText(text);
-			harness.Frame();
+			if (oneAFrame)
+			{
+				for (const char character : text)
+				{
+					harness.TypeText(std::string(1, character));
+					harness.Frame();
+				}
+			}
+			else
+			{
+				harness.TypeText(text);
+				harness.Frame();
+			}
 			REQUIRE(g.OpenPopupStack.Size == 1);
 			REQUIRE(g.TempInputId != 0);
 		};
@@ -807,6 +818,32 @@ TEST_SUITE("Editor")
 		harness.Click(*label);
 		CHECK(g.OpenPopupStack.Size == 0);
 		CHECK(red() == doctest::Approx(0.125));
+
+		// One character a frame: the last is held back (material edits go out at most every 0.1 s) when the press
+		// closes the picker, and goes out as the picker's session ends.
+		typeRed("0.7", true);
+		harness.Click(otherRow);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(red() == doctest::Approx(0.7));
+
+		// Escape after typing brings back the exact colour from before (not the three decimals the channel shows),
+		// and the picker, ending where it began, leaves no undo entry.
+		fixture.Call("material.set", Json{ { "material", "Assets/Paint.mat" }, { "values", Json{ { "BaseColor", Json::array({ 0.7372549, 0.2, 0.2, 1.0 }) } } } });
+		const double exact = red();
+		REQUIRE(exact != doctest::Approx(0.737).epsilon(1e-9));
+		const size_t position = UndoPosition(fixture);
+		typeRed("0.5", true);
+		harness.Frame(10);
+		REQUIRE(red() == doctest::Approx(0.5));
+		harness.PressKey(ImGuiKey_Escape); // ends the typing; the picker stays
+		harness.Frame(10);
+		REQUIRE(g.OpenPopupStack.Size == 1);
+		CHECK(red() == exact);
+		harness.PressKey(ImGuiKey_Escape); // closes the picker
+		harness.Frame(3);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(red() == exact);
+		CHECK(UndoPosition(fixture) == position);
 		CHECK(NoWarnings(fixture));
 	}
 

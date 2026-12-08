@@ -130,7 +130,7 @@ namespace Melaphyre {
 	}
 
 	EditorUI::EditorUI(EditorContext& editor, CommandRegistry& commands, EditorViewportService* viewports, IEditorUiHost& host, EditorFonts fonts, std::filesystem::path preferencesFile)
-		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile)), m_ComponentMenuPresence(CreateScope<ComponentPresenceCache>()), m_DropLookups(CreateScope<AssetDropLookups>())
+		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile)), m_DropLookups(CreateScope<AssetDropLookups>()), m_ComponentMenuPresence(CreateScope<ComponentPresenceCache>())
 	{
 		ConfigureImGui(ImGui::GetIO());
 		m_Preferences = EditorPreferences::Load(m_PreferencesFile);

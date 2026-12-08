@@ -589,12 +589,31 @@ namespace Melaphyre {
 		if (ImGui::BeginPopup("##picker"))
 		{
 			m_UI.SetClickThroughPopup(pickerId);
-			// A number typed into a channel applies as it is typed (one undo entry with the picker's other edits;
-			// Escape restores it): the press that closes the picker reaches its target before the picker draws
-			// again, so the field never sees the deactivation that would apply it otherwise.
+			// A number typed into a channel applies as it is typed (one undo entry with the picker's other edits):
+			// the press that closes the picker reaches its target before the picker draws again, so the field never
+			// sees the deactivation that would apply it otherwise.
+			const glm::vec4 shown = color;
 			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputScalar, true);
 			changed = alpha ? ImGui::ColorPicker4("##edit", &color.x, flags | ImGuiColorEditFlags_AlphaBar) : ImGui::ColorPicker3("##edit", &color.x, flags);
 			ImGui::PopItemFlag();
+			// Escape puts the channel's text from before the typing back, three decimals, which would round the
+			// value: the colour from before the typing comes back instead (and the picker's session, ending where
+			// it began, leaves no undo entry).
+			const ImGuiContext& g = *ImGui::GetCurrentContext();
+			const bool typing = g.TempInputId != 0 && g.TempInputId == g.ActiveId;
+			if (typing && !(m_PickerTyping && m_PickerTyping->Picker == pickerId))
+			{
+				m_PickerTyping = PickerTyping{ pickerId, shown };
+			}
+			else if (!typing && m_PickerTyping && m_PickerTyping->Picker == pickerId)
+			{
+				if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && color != m_PickerTyping->Original)
+				{
+					color = m_PickerTyping->Original;
+					changed = true;
+				}
+				m_PickerTyping.reset();
+			}
 			ImGui::EndPopup();
 		}
 		std::string key;
@@ -604,6 +623,8 @@ namespace Melaphyre {
 			key = session->second.Key;
 			if (!ImGui::IsPopupOpen("##picker"))
 			{
+				if (m_PickerTyping && m_PickerTyping->Picker == pickerId)
+					m_PickerTyping.reset();
 				m_UI.EndMergeSession(key);
 				m_Sessions.erase(session);
 			}

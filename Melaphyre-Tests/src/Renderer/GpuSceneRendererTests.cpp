@@ -536,6 +536,41 @@ TEST_SUITE("GPU")
 		CHECK_FALSE(renderer.PickEntity(10000, 1));
 	}
 
+	TEST_CASE("GPU scene renderer: a frame that does not serve picks leaves them to the next one that does")
+	{
+		// The editor renders a view for a command (view.pick, view.getStats) without what the view's own frames
+		// draw; picks waiting for the view's next frame must not be answered from it.
+		GpuTestScope gpu;
+		Scene scene("Deferred Picks");
+		AddCamera(scene, glm::vec3(0.0f, 0.0f, 6.0f), glm::vec3(0.0f));
+		const Entity cube = AddMesh(scene, "Cube", BuiltinAssets::Cube, 0, glm::vec3(0.0f));
+		scene.UpdateWorldTransforms();
+		SceneRenderer renderer({ .Width = 160, .Height = 96, .EditorView = true });
+		REQUIRE(renderer.Render(scene));
+		const glm::uvec2 pixel = Pixel(renderer, glm::vec3(0.0f, 0.0f, 0.5f));
+		std::optional<std::optional<UUID>> answer;
+		std::optional<std::optional<UUID>> outside;
+		renderer.RequestPick(pixel.x, pixel.y, [&answer](std::optional<UUID> entity) { answer = entity; });
+		renderer.RequestPick(5000, 5000, [&outside](std::optional<UUID> entity) { outside = entity; });
+		SceneRendererOptions quiet;
+		quiet.ServePicks = false;
+		REQUIRE(renderer.Render(scene, quiet));
+		gpu.GetDevice().WaitIdle();
+		renderer.PollPicks();
+		CHECK(renderer.GetPendingPickCount() == 2);
+		CHECK_FALSE(answer.has_value());
+		CHECK_FALSE(outside.has_value()); // even the one outside the view waits
+
+		REQUIRE(renderer.Render(scene));
+		gpu.GetDevice().WaitIdle();
+		renderer.PollPicks();
+		CHECK(renderer.GetPendingPickCount() == 0);
+		REQUIRE(answer.has_value());
+		CHECK(*answer == std::optional<UUID>(cube.GetUUID()));
+		REQUIRE(outside.has_value());
+		CHECK_FALSE(outside->has_value());
+	}
+
 	TEST_CASE("GPU scene renderer: picks name the submesh under a pixel, and a material override draws in its slot for one frame")
 	{
 		GpuTestScope gpu;

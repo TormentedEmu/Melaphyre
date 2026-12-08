@@ -834,5 +834,9 @@ changes.
   never a bare `SliderFloat`, which cannot be typed into without Ctrl.
 - **`ImGuiInputTextFlags_EnterReturnsTrue` drops numbers confirmed with Tab or a click elsewhere**:
   `InputFloat` applies the typed text when the edit ends, but returns true only for Enter, so Project Settings
-  lost those edits. Number fields push `ImGuiItemFlags_LiveEditOnInputText` false and use the return value
-  without `EnterReturnsTrue` (Enter, Tab and focus loss then all apply once).
+  lost those edits. Without the flag it returns true whenever the field is left, typed into or not: ImGui reads
+  the shown text back, so a stored 1/60 shown as "0.01667" was rewritten (an undo entry, a file write) by a
+  click and an Escape. Float text fields use `Widgets::InputNumber`, which reports only a changed shown number.
+- **A slider's empty format turns off its rounding**: `SliderScalar(..., "")` hides the text but stores
+  unrounded values (`RoundScalarWithFormat` needs a `%`). `Widgets::SliderField` hides the slider's text with a
+  transparent text colour and keeps the format.

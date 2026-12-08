@@ -1063,9 +1063,11 @@ transform).
 `io.ConfigDragClickToInputText`, so a click that does not move the mouse turns any drag field (vector
 components, colour picker channels, every panel's numbers) into text input with its value selected; Enter,
 Tab or a click elsewhere applies the typed number as one command (one undo step), Escape cancels, and
-dragging still scrubs. Value sliders are `Widgets::SliderField` (a slider plus such a number field), and
-`InputFloat`/`InputInt` fields apply on Enter, Tab and focus loss alike (`LiveEditOnInputText` off, no
-`EnterReturnsTrue`).
+dragging still scrubs. Value sliders are `Widgets::SliderField` (a slider plus such a number field; the
+slider rounds to the number's format and takes no text), and float text fields are `Widgets::InputNumber`:
+applied once on Enter, Tab or focus loss (no `EnterReturnsTrue`, which reports Enter only), and only when the
+number shown changed, because ImGui reads the shown text back whenever the field is left and would round a
+stored 1/60 to 0.01667.
 
 `Category` metadata groups fields under `SeparatorText`. `ReadOnly` fields use `BeginDisabled`.
 `Runtime` fields are shown only in play mode, read-only. Tooltips from `FieldInfo::Tooltip`
@@ -1146,7 +1148,7 @@ items request thumbnails. Multi-select uses `BeginMultiSelect` with `BoxSelect2d
 | Backspace / Alt+↑ | parent folder |
 | Ctrl+F | focus search |
 | Right-click | Create ▸ (Folder, Scene, Material, Unlit Material, Surface Shader, Lua Script), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
-| Right-click a folder in the tree | shows the folder (like a click) and offers Create ▸ in it (the new asset starts in rename mode), Rename (inline in the tree; a shown folder stays shown under its new name), Delete (the confirmation prompt), Copy Path, Show in Explorer; Assets itself is never renamed or deleted |
+| Right-click a folder in the tree | shows the folder (like a click, which also ends a search) and offers Create ▸ in it (the new asset starts in rename mode), Rename (inline in the tree; a shown folder stays shown under its new name), Delete (the confirmation prompt), Copy Path, Show in Explorer; Assets itself is never renamed or deleted |
 | Right-click the tree's empty area | the content's empty-area menu: Create ▸ in the shown folder (Assets while searching), Show in Explorer, Refresh |
 
 Drag sources: assets → `MP_ASSETS`; folders → `MP_FOLDERS`. Drop targets: folders and breadcrumb

@@ -336,8 +336,16 @@ namespace Melaphyre {
 		Widgets::BeginPanelToolbar("bar", Theme::PanelToolbarHeight * scale);
 		DrawBreadcrumbs();
 		ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetWindowWidth() - 240.0f * scale));
-		if (Widgets::SearchField("search", m_Search, "Search (t:Material)"))
+		ImGui::BeginGroup();
+		const bool searched = Widgets::SearchField("search", m_Search, "Search (t:Material)");
+		ImGui::EndGroup();
+		RecordRect("search");
+		if (searched)
 			Refresh(true);
+		// Cleared after the field drew: a field the tree's click just deactivated writes its typed text back
+		// once more when it draws.
+		if (std::exchange(m_EndSearch, false))
+			m_Search.clear();
 		Widgets::EndPanelToolbar();
 
 		// Folders chosen in the tree or the breadcrumbs show now; ones opened in the content wait until it
@@ -427,26 +435,29 @@ namespace Melaphyre {
 		const ImVec2 nodeMin = ImGui::GetItemRectMin();
 		const ImVec2 nodeMax = ImGui::GetItemRectMax();
 		if (!renaming && ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-			SetFolder(folder);
+			ShowFromTree(folder);
 		FolderDropTarget(folder);
 		// The node's own menu (its popup ID is the node's). A right-click shows the folder, like a click.
 		if (ImGui::BeginPopupContextItem())
 		{
 			if (ImGui::IsWindowAppearing())
-				SetFolder(folder);
+				ShowFromTree(folder);
 			DrawFolderMenu(folder);
 			ImGui::EndPopup();
 		}
 		if (renaming)
 		{
-			// Over the node's name, after its icon; the layout goes on below the node.
+			// Over the node's name, after its icon.
 			const ImVec2 next = ImGui::GetCursorScreenPos();
 			const float fieldX = labelX + ImGui::CalcTextSize(icon).x + ImGui::CalcTextSize("  ").x;
 			ImGui::SetCursorScreenPos(ImVec2(fieldX, nodeMin.y));
 			ImGui::PushID(folder.c_str());
 			DrawRenameField(folder, name, true, std::max(nodeMax.x - fieldX, 1.0f));
 			ImGui::PopID();
-			ImGui::SetCursorScreenPos(next);
+			// The layout goes on below the node from an item on the node's line: a bare cursor move would end
+			// the tree past its last item when this node is the last one (an ImGui error).
+			ImGui::SetCursorScreenPos(ImVec2(next.x, nodeMin.y));
+			ImGui::Dummy(ImVec2(0.0f, nodeMax.y - nodeMin.y));
 		}
 		if (open)
 		{
@@ -454,6 +465,13 @@ namespace Melaphyre {
 				DrawFolderTree(child, depth + 1);
 			ImGui::TreePop();
 		}
+	}
+
+	void ProjectBrowserPanel::ShowFromTree(const std::string& folder)
+	{
+		// Like Unity, choosing a folder in the tree ends a search, also for the folder already shown.
+		m_EndSearch = true;
+		SetFolder(folder);
 	}
 
 	void ProjectBrowserPanel::DrawBreadcrumbs()

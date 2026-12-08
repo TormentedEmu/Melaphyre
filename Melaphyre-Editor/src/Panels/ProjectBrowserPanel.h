@@ -36,9 +36,9 @@ namespace Melaphyre {
 		std::optional<std::pair<ImVec2, ImVec2>> GetEntryRect(std::string_view path) const;
 		std::optional<std::pair<ImVec2, ImVec2>> GetBackgroundRect() const;
 		// The screen rectangle of a control drawn in the last frame (tests): "tree:<folder>" (a folder tree
-		// node), "tree" (the folder tree's area), "menu:<item>" (an item of the open context menu, such as
-		// "menu:Create", "menu:Create/Folder" or "menu:Rename") and "prompt:Delete"/"prompt:Cancel" (the
-		// delete prompt's buttons).
+		// node), "tree" (the folder tree's area), "search" (the search field), "menu:<item>" (an item of the
+		// open context menu, such as "menu:Create", "menu:Create/Folder" or "menu:Rename") and
+		// "prompt:Delete"/"prompt:Cancel" (the delete prompt's buttons).
 		std::optional<std::pair<ImVec2, ImVec2>> GetItemRect(std::string_view key) const;
 	protected:
 		void OnDraw() override;
@@ -53,6 +53,8 @@ namespace Melaphyre {
 		std::string GetTargetFolder() const;
 		const std::vector<std::string>& GetSubfolders(const std::string& folder);
 		void DrawFolderTree(const std::string& folder, int depth);
+		// A folder chosen in the tree (a click or a right-click): shown from the next draw on, ending a search.
+		void ShowFromTree(const std::string& folder);
 		void DrawBreadcrumbs();
 		void DrawContent();
 		void DrawEntry(size_t index, float tileSize, bool grid);
@@ -90,6 +92,7 @@ namespace Melaphyre {
 		std::optional<std::string> m_RequestedFolder;
 		std::string m_Search;
 		std::string m_AppliedSearch;
+		bool m_EndSearch = false; // a folder chosen in the tree ends the search (after the field drew)
 		std::vector<BrowserEntry> m_Entries;
 		// The folder tree's subfolders, listed once per refresh instead of every frame.
 		std::unordered_map<std::string, std::vector<std::string>> m_Subfolders;

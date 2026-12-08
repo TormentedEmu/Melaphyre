@@ -24,9 +24,9 @@ Design: `Docs/Design/Editor.md` (layout, theme, panels, shortcuts, test plan). C
    Number fields behave like Unity's: a click without moving types into a drag field (the value selected;
    Enter, Tab or a click elsewhere applies, Escape cancels; `EditorUI::ConfigureImGui` sets
    `io.ConfigDragClickToInputText` for the editor's context). Use `Widgets::SliderField` for value sliders
-   (slider plus number), and give `InputFloat`/`InputInt` `PushItemFlag(ImGuiItemFlags_LiveEditOnInputText,
-   false)` without `EnterReturnsTrue`, so Tab and focus loss apply the number too. A typed number arrives as
-   one change (one undo entry).
+   (slider plus number) and `Widgets::InputNumber` for float text fields (applied on Enter, Tab or focus loss,
+   only when the shown number changed); never `EnterReturnsTrue` on a number, which drops Tab and focus-loss
+   edits. A typed number arrives as one change (one undo entry).
 3. Pure view state (tools, snapping, camera, open windows, filters) lives in `EditorState` (per project,
    `Library/EditorState.yaml`) or `EditorPreferences` (per user); never undoable.
 4. Logic goes into a model with unit tests (`Panels/Models/*`, `Viewport/GizmoMath`, `EditorCamera`);

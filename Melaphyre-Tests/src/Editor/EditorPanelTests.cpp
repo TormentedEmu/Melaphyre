@@ -886,6 +886,7 @@ TEST_SUITE("Editor")
 		fixture.WriteAsset("Assets/Art/Wood.mat", "FileVersion: 1\n");
 		fixture.WriteAsset("Assets/Art/Old/Stone.mat", "FileVersion: 1\n");
 		fixture.WriteAsset("Assets/Other/Note.mat", "FileVersion: 1\n");
+		fixture.WriteAsset("Assets/Zone/Leaf.mat", "FileVersion: 1\n"); // the tree's last node
 		const std::filesystem::path assets = fixture.GetProjectDirectory() / "Assets";
 		EditorUiHarness harness(fixture);
 		ProjectBrowserPanel& browser = GetPanel<ProjectBrowserPanel>(harness, "Project");
@@ -967,6 +968,44 @@ TEST_SUITE("Editor")
 		fixture.Call("editor.undo");
 		CHECK(FileSystem::Exists(assets / "Other" / "Note.mat"));
 
+		// The tree's last node renames too (no node follows its field; the layout must still end on an item).
+		harness.Frame(30);
+		harness.RightClick(Center(rect("tree:Assets/Zone")));
+		harness.Click(Center(rect("menu:Rename")));
+		harness.Frame(2);
+		harness.TypeText("Zones");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(FileSystem::Exists(assets / "Zones" / "Leaf.mat"));
+
+		// While searching, a right-click on the shown folder ends the search like Unity, so what its menu
+		// creates appears in rename mode.
+		harness.Frame(30);
+		browser.SetFolder("Assets/Art");
+		harness.Frame(3);
+		harness.Click(Center(rect("search")));
+		harness.TypeText("Wood");
+		harness.Frame(3);
+		REQUIRE(browser.GetEntryRect("Assets/Art/Wood.mat"));
+		CHECK_FALSE(browser.GetEntryRect("Assets/Art/Maps"));
+		harness.RightClick(Center(rect("tree:Assets/Art")));
+		harness.Click(Center(rect("menu:Create")));
+		harness.Click(Center(rect("menu:Create/Material")));
+		harness.Frame(3);
+		CHECK(FileSystem::Exists(assets / "Art" / "New Material.mat"));
+		CHECK(browser.GetEntryRect("Assets/Art/Maps"));
+		CHECK(ImGui::GetIO().WantTextInput);
+		harness.PressKey(ImGuiKey_Escape);
+		// A left click on it ends a search the same way.
+		harness.Frame(30);
+		harness.Click(Center(rect("search")));
+		harness.TypeText("Wood");
+		harness.Frame(3);
+		CHECK_FALSE(browser.GetEntryRect("Assets/Art/Maps"));
+		harness.Click(Center(rect("tree:Assets/Art")));
+		harness.Frame(2);
+		CHECK(browser.GetEntryRect("Assets/Art/Maps"));
+
 		// The root folder cannot be renamed or deleted; its menu still creates.
 		harness.Frame(30);
 		harness.RightClick(Center(rect("tree:Assets")));
@@ -975,7 +1014,9 @@ TEST_SUITE("Editor")
 		harness.Click(Center(rect("menu:Delete")));
 		CHECK(FileSystem::IsDirectory(assets));
 		CHECK_FALSE(ImGui::GetIO().WantTextInput);
-		harness.PressKey(ImGuiKey_Escape);
+		harness.Click(Center(rect("menu:Create")));
+		CHECK(browser.GetItemRect("menu:Create/Folder").has_value());
+		harness.Click(At(area, 0.5f, 0.95f)); // a click outside closes the menu and its submenu
 		CHECK(OpenPopups() == 0);
 		harness.SweepMouse();
 	}

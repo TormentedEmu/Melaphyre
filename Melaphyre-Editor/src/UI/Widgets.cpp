@@ -7,6 +7,7 @@
 #include <imgui_stdlib.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace Melaphyre::Widgets {
 
@@ -46,8 +47,16 @@ namespace Melaphyre::Widgets {
 			bool changed = false;
 			if (showSlider)
 			{
+				// The slider keeps the number's format so it rounds like ImGui's sliders, with its text hidden
+				// (the number beside it shows the value, or the mixed "-"). Typing goes to the number only.
 				ImGui::SetNextItemWidth(sliderWidth);
-				changed = ImGui::SliderScalar("##slider", type, value, minimum, maximum, "", flags);
+				ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
+				ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, false);
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::WithAlpha(Theme::Text, 0.0f));
+				changed = ImGui::SliderScalar("##slider", type, value, minimum, maximum, format, flags | ImGuiSliderFlags_NoInput);
+				ImGui::PopStyleColor();
+				ImGui::PopItemFlag();
+				ImGui::PopItemFlag();
 				ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
 			}
 			ImGui::SetNextItemWidth(showSlider ? numberWidth : std::max(width, 1.0f));
@@ -77,6 +86,21 @@ namespace Melaphyre::Widgets {
 	bool SliderField(const char* id, int64_t* value, int64_t minimum, int64_t maximum, const char* format, ImGuiSliderFlags flags)
 	{
 		return SliderFieldOf(id, ImGuiDataType_S64, value, &minimum, &maximum, format, flags, RangeDragSpeed(static_cast<double>(minimum), static_cast<double>(maximum), 0.05f));
+	}
+
+	bool InputNumber(const char* id, float* value, const char* format)
+	{
+		const float stored = *value;
+		if (!ImGui::InputFloat(id, value, 0.0f, 0.0f, format))
+			return false;
+		char shown[64];
+		char typed[64];
+		ImGui::DataTypeFormatString(shown, static_cast<int>(sizeof(shown)), ImGuiDataType_Float, &stored, format);
+		ImGui::DataTypeFormatString(typed, static_cast<int>(sizeof(typed)), ImGuiDataType_Float, value, format);
+		if (std::strcmp(shown, typed) != 0)
+			return true;
+		*value = stored;
+		return false;
 	}
 
 	bool SelectableText(const char* id, std::string_view text, bool selected, ImGuiSelectableFlags flags, ImVec2 size)

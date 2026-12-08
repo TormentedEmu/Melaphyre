@@ -309,10 +309,7 @@ namespace Melaphyre {
 			}
 			float timestep = static_cast<float>(JsonUtils::GetNumber(physics, "FixedTimestep").value_or(1.0 / 60.0));
 			Widgets::PropertyLabel("Fixed Timestep", "Seconds per physics step (and per stepped play frame)");
-			// Applied when the edit ends (Enter, Tab, a click elsewhere), like the other number fields.
-			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
-			const bool timestepChanged = ImGui::InputFloat("##timestep", &timestep, 0.0f, 0.0f, "%.5f");
-			ImGui::PopItemFlag();
+			const bool timestepChanged = Widgets::InputNumber("##timestep", &timestep, "%.5f");
 			RecordItem("timestep");
 			if (timestepChanged && timestep > 0.0f)
 				Patch(Json{ { "Physics", Json{ { "FixedTimestep", JsonUtils::Number(timestep) } } } });
@@ -456,10 +453,8 @@ namespace Melaphyre {
 		}
 		float delay = static_cast<float>(JsonUtils::GetNumber(network, "InterpolationDelay").value_or(0.1));
 		Widgets::PropertyLabel("Interpolation Delay (s)", "How far behind the server clients show replicated transforms (about three snapshots)");
-		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
-		if (ImGui::InputFloat("##interpolationDelay", &delay, 0.0f, 0.0f, "%.3f"))
+		if (Widgets::InputNumber("##interpolationDelay", &delay))
 			Patch(Json{ { "Network", Json{ { "InterpolationDelay", JsonUtils::Number(std::clamp(delay, 0.0f, NetworkSettings::MaxInterpolationDelay)) } } } });
-		ImGui::PopItemFlag();
 		Widgets::EndProperties();
 	}
 
@@ -496,20 +491,18 @@ namespace Melaphyre {
 		}
 		float deadZone = static_cast<float>(JsonUtils::GetNumber(binding, "DeadZone").value_or(0.0));
 		Widgets::PropertyLabel("Dead Zone", "Smaller values read 0; sticks and axes are rescaled to start at 0 (mouse motion: pixels)");
-		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
-		if (ImGui::InputFloat("##deadZone", &deadZone, 0.0f, 0.0f, "%.3f"))
+		if (Widgets::InputNumber("##deadZone", &deadZone))
 		{
 			binding["DeadZone"] = JsonUtils::Number(std::clamp(deadZone, 0.0f, InputActionSettings::MaxDeadZone));
 			changed = true;
 		}
 		float scale = static_cast<float>(JsonUtils::GetNumber(binding, "Scale").value_or(1.0));
 		Widgets::PropertyLabel("Scale", "Multiplies the value (-1 inverts)");
-		if (ImGui::InputFloat("##scale", &scale, 0.0f, 0.0f, "%.3f"))
+		if (Widgets::InputNumber("##scale", &scale))
 		{
 			binding["Scale"] = JsonUtils::Number(std::clamp(scale, -InputActionSettings::MaxScale, InputActionSettings::MaxScale));
 			changed = true;
 		}
-		ImGui::PopItemFlag();
 		Widgets::EndProperties();
 		if (type == InputCompositeType::Vector2 && !vectorAction)
 			ImGui::TextColored(Theme::Warning, "%s A Vector2 composite needs a Vector2 action.", Icons::Warning);
@@ -941,9 +934,7 @@ namespace Melaphyre {
 			Patch(Json{ { "Rendering", Json{ { "Instancing", instancing } } } });
 		float bias = static_cast<float>(JsonUtils::GetNumber(rendering, "LODBias").value_or(1.0));
 		Widgets::PropertyLabel("LOD Bias", "Multiplies LOD groups' sizes on screen: above 1 keeps detailed levels longer, below 1 switches to coarser ones sooner");
-		ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
-		const bool biasChanged = ImGui::InputFloat("##lodBias", &bias, 0.0f, 0.0f, "%.3f");
-		ImGui::PopItemFlag();
+		const bool biasChanged = Widgets::InputNumber("##lodBias", &bias);
 		RecordItem("lodBias");
 		if (biasChanged)
 			Patch(Json{ { "Rendering", Json{ { "LODBias", JsonUtils::Number(std::min(std::max(bias, RenderingSettings::MinLODBias), RenderingSettings::MaxLODBias)) } } } });

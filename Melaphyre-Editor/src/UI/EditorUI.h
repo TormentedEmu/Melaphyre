@@ -94,11 +94,6 @@ namespace Melaphyre {
 		EditorUI(const EditorUI&) = delete;
 		EditorUI& operator=(const EditorUI&) = delete;
 
-		// The editor's input behaviour in an ImGui context, Unity's where ImGui's defaults differ: a click
-		// without moving the mouse types into a number (drag) field with its value selected (Enter or Tab
-		// applies, Escape cancels; dragging still scrubs), and windows move only by their title bars.
-		static void ConfigureImGui(ImGuiIO& io);
-
 		// Per frame before drawing: console polling, notifications, autosave of view state and layout.
 		void OnUpdate(float deltaTime);
 		// The whole UI, inside an ImGui frame.
@@ -257,6 +252,10 @@ namespace Melaphyre {
 		Result<void> SetLayout(std::string_view name) override;
 		std::vector<std::string> GetLayoutNames() const override;
 	private:
+		// The editor's input behaviour in an ImGui context, Unity's where ImGui's defaults differ: a click
+		// without moving the mouse types into a number (drag) field with its value selected (Enter or Tab
+		// applies, Escape cancels; dragging still scrubs), and windows move only by their title bars.
+		static void ConfigureImGui(ImGuiIO& io);
 		void RegisterShortcuts();
 		void DrawMainMenu();
 		void DrawToolbar();

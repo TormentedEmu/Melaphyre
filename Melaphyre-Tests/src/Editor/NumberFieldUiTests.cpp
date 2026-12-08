@@ -12,6 +12,7 @@
 
 #include <imgui.h>
 
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -116,7 +117,24 @@ TEST_SUITE("Editor")
 		CHECK(settings.Physics.Gravity.z == doctest::Approx(0.0f));
 		CHECK(applied() == entries);
 
-		// The fixed timestep (a text field) applies on Tab as well as on Enter.
+		// The fixed timestep (a text field) shows fewer digits than it stores (1/60 as 0.01667): leaving it
+		// without typing, by Escape, Tab or a click elsewhere, keeps the stored value and sends nothing.
+		harness.Frame(30);
+		entries = applied();
+		harness.Click(Center(ItemRect(panel, "timestep")));
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(30);
+		harness.Click(Center(ItemRect(panel, "timestep")));
+		harness.PressKey(ImGuiKey_Tab);
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(30);
+		harness.Click(Center(ItemRect(panel, "timestep")));
+		harness.Click(elsewhere);
+		harness.Frame(2);
+		CHECK(settings.Physics.FixedTimestep == 1.0f / 60.0f);
+		CHECK(applied() == entries);
+
+		// A typed timestep applies on Tab as well as on Enter.
 		harness.Frame(30);
 		entries = applied();
 		harness.Click(Center(ItemRect(panel, "timestep")));
@@ -165,7 +183,7 @@ TEST_SUITE("Editor")
 	TEST_CASE("Editor UI harness: sliders have a number field beside them that a click types into")
 	{
 		Tests::EditorFixture fixture(true, "Empty");
-		fixture.WriteAsset("Assets/Scripts/Level.lua", "local Level = {}\nLevel.Properties = {\n\tlevel = { type = \"Int\", default = 3, min = 0, max = 10 },\n}\nreturn Level\n");
+		fixture.WriteAsset("Assets/Scripts/Level.lua", "local Level = {}\nLevel.Properties = {\n\tlevel = { type = \"Int\", default = 3, min = 0, max = 10 },\n\tfixed = { type = \"Int\", default = 0, min = 0, max = 0 },\n}\nreturn Level\n");
 		const std::string id = fixture.CreateEntity(Json{ { "name", "Door" } });
 		fixture.Call("lua.attach", Json{ { "entities", Json::array({ id }) }, { "script", "Assets/Scripts/Level.lua" } });
 		fixture.Call("editor.select", Json{ { "entities", Json::array({ id }) } });
@@ -201,6 +219,16 @@ TEST_SUITE("Editor")
 		harness.Frame(30);
 		harness.Click(ImVec2(row().first.x + 2.0f, (row().first.y + row().second.y) * 0.5f));
 		CHECK(level() == 0);
+
+		// A range of one value (min = max = 0) clamps typed numbers too.
+		harness.Frame(30);
+		const std::optional<Rect> fixed = inspector->GetRowRect("Scripts/0/fixed");
+		REQUIRE(fixed);
+		harness.Click(SliderNumberCentre(*fixed));
+		harness.TypeText("7");
+		harness.PressKey(ImGuiKey_Enter);
+		// (A property at its default is not stored.)
+		CHECK(JsonUtils::GetInteger(fixture.Component(id, "Script")["Scripts"][0]["Properties"], "fixed").value_or(0) == 0);
 		harness.SweepMouse();
 	}
 
@@ -239,6 +267,17 @@ TEST_SUITE("Editor")
 		harness.PressKey(ImGuiKey_Escape);
 		harness.Frame(2);
 		CHECK(harness.GetUI().GetPreferences().UiScale == doctest::Approx(1.5f));
+
+		// Dragging the slider rounds to what the number shows (two decimals), like ImGui's own sliders.
+		harness.Frame(30);
+		const Rect field = ItemRect(*panel, "uiScale");
+		const float sliderEnd = SliderNumberCentre(field).x - (field.second.x - SliderNumberCentre(field).x) - ImGui::GetStyle().ItemInnerSpacing.x;
+		const float y = (field.first.y + field.second.y) * 0.5f;
+		harness.Drag(ImVec2(field.first.x + (sliderEnd - field.first.x) * 0.3f, y), ImVec2(field.first.x + (sliderEnd - field.first.x) * 0.57f + 0.37f, y), 5);
+		harness.Frame(2);
+		const float dragged = harness.GetUI().GetPreferences().UiScale * 100.0f;
+		CHECK(dragged != doctest::Approx(150.0f));
+		CHECK(std::abs(dragged - std::round(dragged)) < 1e-3f);
 		harness.SetExtraDraw({});
 	}
 }

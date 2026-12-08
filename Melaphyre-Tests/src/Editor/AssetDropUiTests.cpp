@@ -1,0 +1,779 @@
+#include <doctest/doctest.h>
+
+#include "Asset/AssetTestUtils.h"
+#include "Editor/EditorTestUtils.h"
+#include "Editor/EditorUiHarness.h"
+#include "Renderer/GpuTestEnvironment.h"
+
+#include "Editor/EditorContext.h"
+#include "Editor/NotificationCenter.h"
+#include "Panels/EditorPanel.h"
+#include "Panels/HierarchyPanel.h"
+#include "Panels/InspectorPanel.h"
+#include "Panels/Models/ProjectBrowserModel.h"
+#include "Panels/ProjectBrowserPanel.h"
+#include "Panels/SceneViewPanel.h"
+#include "UI/EditorUI.h"
+#include "Viewport/EditorCamera.h"
+#include "Viewport/EditorViewportService.h"
+
+#include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/EditorAssetManager.h"
+#include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Renderer/GraphicsDevice.h"
+#include "Melaphyre/Renderer/SceneRenderer.h"
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
+
+#include <imgui.h>
+#include <imgui_internal.h>
+#include <stb_image.h>
+
+#include <array>
+#include <deque>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// Asset drops on the Hierarchy and the Scene view (Docs/Design/Editor.md §13.1, §14.1, §15.6) in the headless
+// UI harness: real drags from the Project browser (and from a model's contents in the Inspector) onto rows,
+// the space between and below them, and objects in the Scene view. The Scene view needs picking, so its cases
+// are in the GPU suite at the end.
+
+using namespace Melaphyre;
+using Melaphyre::Tests::Center;
+using Melaphyre::Tests::EditorUiHarness;
+
+namespace {
+
+	using Rect = std::pair<ImVec2, ImVec2>;
+
+	UUID ToUUID(const std::string& id)
+	{
+		return UUID(std::stoull(id));
+	}
+
+	template<typename T>
+	T& PanelNamed(EditorUiHarness& harness, std::string_view id)
+	{
+		T* panel = dynamic_cast<T*>(harness.GetUI().FindPanel(id));
+		REQUIRE(panel != nullptr);
+		return *panel;
+	}
+
+	// A point inside a rectangle, by fractions of its size.
+	ImVec2 PointIn(const Rect& rect, float x, float y)
+	{
+		return ImVec2(rect.first.x + (rect.second.x - rect.first.x) * x, rect.first.y + (rect.second.y - rect.first.y) * y);
+	}
+
+	// The project's assets the drops use: an audio clip, a controller, a material (unlit red, so the Scene
+	// view shows it without lights), the synthetic skinned rig (clips Bend, Cubic, Late) and the two-slot panel.
+	struct DropProject
+	{
+		AssetHandle Tone = 0;
+		AssetHandle Controller = 0;
+		AssetHandle Red = 0;
+		AssetHandle Rig = 0;
+		AssetHandle Panel = 0;
+
+		explicit DropProject(Tests::EditorFixture& fixture)
+		{
+			fixture.Call("asset.import", Json{ { "source", (Tests::GetTestAssetsDirectory() / "Audio" / "tone.ogg").generic_string() }, { "folder", "Assets/Drops" } });
+			fixture.Call("animation.createController", Json{ { "path", "Assets/Drops/Hero.controller" } });
+			fixture.Call("material.create", Json{ { "path", "Assets/Drops/Red.mat" }, { "values", Json{ { "ShadingModel", "Unlit" }, { "BaseColor", "#FF0000" } } } });
+			fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
+			fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("two_materials.gltf").generic_string() }, { "folder", "Assets/Models" } });
+			Tone = Find("Assets/Drops/tone.ogg");
+			Controller = Find("Assets/Drops/Hero.controller");
+			Red = Find("Assets/Drops/Red.mat");
+			Rig = Find("Assets/Models/skinned.gltf");
+			Panel = Find("Assets/Models/two_materials.gltf");
+		}
+
+		static AssetHandle Find(std::string_view path)
+		{
+			const AssetRecord* record = AssetManager::GetActive().GetRegistry().FindByExactPath(path);
+			REQUIRE(record != nullptr);
+			return record->Handle;
+		}
+	};
+
+	// A drag that stays over its target until it is released or cancelled: press on the source, move there in
+	// steps (ImGui starts the drag past its threshold), look at what the target shows, then let go.
+	class HeldDrag
+	{
+	public:
+		HeldDrag(EditorUiHarness& harness, ImVec2 from)
+			: m_Harness(harness), m_Position(from)
+		{
+			harness.MoveMouse(from);
+			ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+			harness.Frame();
+		}
+
+		~HeldDrag()
+		{
+			if (m_Held)
+				Release();
+		}
+
+		HeldDrag(const HeldDrag&) = delete;
+		HeldDrag& operator=(const HeldDrag&) = delete;
+
+		void MoveTo(ImVec2 to, int steps = 8)
+		{
+			const ImVec2 from = m_Position;
+			for (int i = 1; i <= steps; i++)
+			{
+				const float t = static_cast<float>(i) / static_cast<float>(steps);
+				m_Harness.MoveMouse(ImVec2(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t));
+			}
+			m_Position = to;
+		}
+
+		// Drops where the mouse is (with the modifiers held while the button goes up).
+		void Release(ImGuiKeyChord modifiers = 0)
+		{
+			m_Harness.SetModifiers(modifiers);
+			m_Harness.Frame();
+			ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+			m_Harness.Frame(2);
+			m_Harness.SetModifiers(0);
+			m_Harness.Frame();
+			m_Held = false;
+		}
+
+		// Escape ends the drag; the button goes up afterwards.
+		void Cancel()
+		{
+			m_Harness.PressKey(ImGuiKey_Escape);
+			ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+			m_Harness.Frame(2);
+			m_Held = false;
+		}
+	private:
+		EditorUiHarness& m_Harness;
+		ImVec2 m_Position;
+		bool m_Held = true;
+	};
+
+	// The centre of an asset's tile in the Project browser, showing its folder first.
+	ImVec2 BrowserTile(EditorUiHarness& harness, const std::string& path)
+	{
+		ProjectBrowserPanel& browser = PanelNamed<ProjectBrowserPanel>(harness, "Project");
+		browser.Focus();
+		browser.SetFolder(ProjectBrowserModel::GetParentFolder(path));
+		harness.Frame(3);
+		const std::optional<Rect> rect = browser.GetEntryRect(path);
+		REQUIRE(rect.has_value());
+		return Center(*rect);
+	}
+
+	// The centre of a model's sub-asset in the Inspector's Contents list, with the model selected.
+	ImVec2 ModelContent(EditorUiHarness& harness, AssetHandle model, std::string_view name)
+	{
+		harness.GetUI().SelectAssets({ UUID(model) });
+		harness.Frame(3);
+		InspectorPanel& inspector = PanelNamed<InspectorPanel>(harness, "Inspector");
+		const std::optional<Rect> rect = inspector.GetRowRect(std::string("Contents/") + std::string(name));
+		REQUIRE(rect.has_value());
+		return Center(*rect);
+	}
+
+	// One whole drag from a point to a point (see HeldDrag).
+	void DropAt(EditorUiHarness& harness, ImVec2 from, ImVec2 to, ImGuiKeyChord modifiers = 0)
+	{
+		HeldDrag drag(harness, from);
+		drag.MoveTo(to);
+		drag.Release(modifiers);
+	}
+
+	size_t UndoPosition(Tests::EditorFixture& fixture)
+	{
+		return fixture.GetEditor().GetUndo().GetPosition();
+	}
+
+	std::string FeedbackActions(EditorUiHarness& harness)
+	{
+		const std::optional<EditorUI::DropFeedback> feedback = harness.GetUI().GetDropFeedback();
+		return feedback ? feedback->Actions : std::string("(none)");
+	}
+
+	std::string FeedbackRefusals(EditorUiHarness& harness)
+	{
+		const std::optional<EditorUI::DropFeedback> feedback = harness.GetUI().GetDropFeedback();
+		return feedback ? feedback->Refusals : std::string("(none)");
+	}
+
+	Entity EntityById(Tests::EditorFixture& fixture, const std::string& id)
+	{
+		return fixture.GetEditor().GetEditScene().GetEntityByUUID(ToUUID(id));
+	}
+
+	// The descendant of an instantiated model with the given name.
+	std::string ChildNamed(Tests::EditorFixture& fixture, const std::string& root, std::string_view name)
+	{
+		const Json found = fixture.Call("entity.find", Json{ { "name", std::string(name) }, { "under", root } });
+		REQUIRE(found["entities"].size() == 1);
+		return found["entities"][0]["id"].get<std::string>();
+	}
+
+	// A viewport service for the fixture's editor (view.* commands) and the harness's EditorUI for one test.
+	// Declared before the harness, which saves into it when destroyed.
+	class ScopedDropViewport
+	{
+	public:
+		explicit ScopedDropViewport(Tests::EditorFixture& fixture)
+			: m_Editor(fixture.GetEditor()), m_Service(fixture.GetEditor())
+		{
+			m_Editor.SetViewportService(&m_Service);
+		}
+
+		~ScopedDropViewport() { m_Editor.SetViewportService(nullptr); }
+
+		ScopedDropViewport(const ScopedDropViewport&) = delete;
+		ScopedDropViewport& operator=(const ScopedDropViewport&) = delete;
+
+		EditorViewportService& Get() { return m_Service; }
+	private:
+		EditorContext& m_Editor;
+		EditorViewportService m_Service;
+	};
+
+	// The rows of a Hierarchy entity, with its ancestors expanded.
+	Rect RowOf(EditorUiHarness& harness, UUID id)
+	{
+		HierarchyPanel& hierarchy = PanelNamed<HierarchyPanel>(harness, "Hierarchy");
+		Entity entity = harness.GetUI().GetEditor().GetEditScene().GetEntityByUUID(id);
+		REQUIRE(entity);
+		for (Entity parent = entity.GetParent(); parent; parent = parent.GetParent())
+			hierarchy.GetExpanded().insert(parent.GetUUID());
+		harness.Frame(2);
+		const std::optional<Rect> rect = hierarchy.GetRowRect(id);
+		REQUIRE(rect.has_value());
+		return *rect;
+	}
+
+	bool NoWarnings(Tests::EditorFixture& fixture)
+	{
+		return fixture.GetEditor().GetNotifications().GetActive().empty();
+	}
+
+	// Whether the centre of a captured view is red (the unlit red material).
+	bool CentreIsRed(const Result<ViewportImage>& image)
+	{
+		REQUIRE(image.IsOk());
+		int width = 0;
+		int height = 0;
+		int channels = 0;
+		stbi_uc* pixels = stbi_load_from_memory(image->Png.data(), static_cast<int>(image->Png.size()), &width, &height, &channels, 4);
+		REQUIRE(pixels != nullptr);
+		const size_t index = (static_cast<size_t>(height / 2) * static_cast<size_t>(width) + static_cast<size_t>(width / 2)) * 4;
+		const std::array<stbi_uc, 3> colour = { pixels[index], pixels[index + 1], pixels[index + 2] };
+		stbi_image_free(pixels);
+		return colour[0] > 200 && colour[1] < 60 && colour[2] < 60;
+	}
+
+}
+
+TEST_SUITE("Editor")
+{
+	TEST_CASE("Editor UI harness: Hierarchy drops add an Audio Source or set its clip, add an Animator or set its controller, and assign materials to either renderer")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
+		const std::string speaker = fixture.CreateEntity(Json{ { "name", "Speaker" }, { "preset", "Cube" }, { "components", Json{ { "AudioSource", Json::object() } } } });
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" } })["id"].get<std::string>();
+		const std::string bar = ChildNamed(fixture, character, "Bar");
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+
+		// An audio clip on an entity without an Audio Source: one is added playing it. The label says so while
+		// hovering; the drop is one undo entry.
+		size_t entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/tone.ogg"));
+			drag.MoveTo(Center(RowOf(harness, ToUUID(cube))));
+			CHECK(FeedbackActions(harness) == "Add an Audio Source playing tone to Cube");
+			CHECK(FeedbackRefusals(harness).empty());
+			drag.Release();
+		}
+		CHECK(fixture.Component(cube, "AudioSource")["Clip"] == "Assets/Drops/tone.ogg");
+		CHECK(UndoPosition(fixture) == entries + 1);
+
+		// On an entity with one, its clip changes.
+		harness.Frame(30);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/tone.ogg"), Center(RowOf(harness, ToUUID(speaker))));
+		CHECK(fixture.Component(speaker, "AudioSource")["Clip"] == "Assets/Drops/tone.ogg");
+
+		// A controller adds an Animator that uses it, or becomes the controller of the Animator there (the
+		// imported character's root has one already).
+		harness.Frame(30);
+		entries = UndoPosition(fixture);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/Hero.controller"), Center(RowOf(harness, ToUUID(cube))));
+		CHECK(fixture.Component(cube, "Animator")["Controller"] == "Assets/Drops/Hero.controller");
+		CHECK(UndoPosition(fixture) == entries + 1);
+		harness.Frame(30);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/Hero.controller"), Center(RowOf(harness, ToUUID(character))));
+		CHECK(fixture.Component(character, "Animator")["Controller"] == "Assets/Drops/Hero.controller");
+
+		// A material reaches a skinned mesh renderer too (an imported character's mesh).
+		harness.Frame(30);
+		entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(Center(RowOf(harness, ToUUID(bar))));
+			CHECK(FeedbackActions(harness) == "Assign Red to Bar");
+			drag.Release();
+		}
+		CHECK(fixture.Component(bar, "SkinnedMeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(NoWarnings(fixture));
+		fixture.Call("editor.undo");
+		CHECK(fixture.Component(bar, "SkinnedMeshRenderer")["Materials"] != Json::array({ "Assets/Drops/Red.mat" }));
+	}
+
+	TEST_CASE("Editor UI harness: Hierarchy drops on empty space make an entity named after an audio clip, and refuse what needs an entity without an undo entry")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string first = fixture.CreateEntity(Json{ { "name", "First" } });
+		const std::string marker = fixture.CreateEntity(Json{ { "name", "Marker" } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		HierarchyPanel& hierarchy = PanelNamed<HierarchyPanel>(harness, "Hierarchy");
+		Scene& scene = fixture.GetEditor().GetEditScene();
+
+		// Below the rows: a new root named after the clip with an Audio Source playing it, selected.
+		size_t entries = UndoPosition(fixture);
+		REQUIRE(hierarchy.GetEmptyAreaRect().has_value());
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/tone.ogg"));
+			drag.MoveTo(Center(*hierarchy.GetEmptyAreaRect()));
+			CHECK(FeedbackActions(harness) == "Create tone with an Audio Source");
+			drag.Release();
+		}
+		CHECK(UndoPosition(fixture) == entries + 1);
+		Entity created = scene.GetEntityByUUID(UUID(fixture.GetEditor().GetSelection().Get().Active));
+		REQUIRE(created);
+		CHECK(created.GetName() == "tone");
+		REQUIRE(created.HasComponent<AudioSourceComponent>());
+		CHECK(created.GetComponent<AudioSourceComponent>().Clip == assets.Tone);
+		CHECK_FALSE(created.GetParent());
+
+		// Between two rows (the upper quarter of one): a new sibling in that place.
+		harness.Frame(30);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/tone.ogg"), PointIn(RowOf(harness, ToUUID(marker)), 0.5f, 0.1f));
+		Entity between = scene.GetEntityByUUID(UUID(fixture.GetEditor().GetSelection().Get().Active));
+		REQUIRE(between);
+		CHECK(between.GetUUID() != created.GetUUID());
+		CHECK(between.GetName() == "tone");
+		CHECK(scene.GetSiblingIndex(between) + 1 == scene.GetSiblingIndex(EntityById(fixture, marker)));
+
+		// What needs an entity is refused on empty space, between rows and on an entity that cannot take it: the
+		// target shows why, and the release does nothing (no undo entry, no failure notice).
+		fixture.GetEditor().GetNotifications().DismissAll();
+		const std::string before = fixture.SerializeScene();
+		entries = UndoPosition(fixture);
+		harness.Frame(30);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Hero.controller"));
+			drag.MoveTo(Center(*hierarchy.GetEmptyAreaRect()));
+			CHECK(FeedbackActions(harness).empty());
+			CHECK(FeedbackRefusals(harness) == "Drop an animator controller on an entity");
+			drag.Release();
+		}
+		harness.Frame(30);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(Center(RowOf(harness, ToUUID(marker))));
+			CHECK(FeedbackRefusals(harness) == "Marker has no Mesh Renderer or Skinned Mesh Renderer");
+			drag.MoveTo(PointIn(RowOf(harness, ToUUID(first)), 0.5f, 0.92f));
+			CHECK(FeedbackRefusals(harness) == "Drop a material on an object with a renderer");
+			drag.Release();
+		}
+		CHECK(UndoPosition(fixture) == entries);
+		CHECK(fixture.SerializeScene() == before);
+		CHECK(NoWarnings(fixture));
+
+		// A drop the model accepts whose command fails anyway (a model file that cannot be loaded) is notified,
+		// and leaves nothing behind.
+		REQUIRE(FileSystem::WriteTextAtomic(fixture.GetProjectDirectory() / "Assets" / "Drops" / "Broken.gltf", "{\"asset\": {\"version\": \"2.0\"}, \"meshes\": [").IsOk());
+		REQUIRE(fixture.GetEditor().GetAssetManager() != nullptr);
+		fixture.GetEditor().GetAssetManager()->Scan();
+		harness.Frame(30);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/Broken.gltf"), Center(*hierarchy.GetEmptyAreaRect()));
+		CHECK(UndoPosition(fixture) == entries);
+		CHECK(fixture.SerializeScene() == before);
+		const std::deque<Notification>& notices = fixture.GetEditor().GetNotifications().GetActive();
+		REQUIRE(notices.size() == 1);
+		CHECK(notices.front().Specification.Title == "prefab.instantiate failed");
+	}
+
+	TEST_CASE("Editor UI harness: an animation clip dropped on a Hierarchy row makes a controller named after the entity, or a new state of its controller")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" } })["id"].get<std::string>();
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		const std::filesystem::path models = fixture.GetProjectDirectory() / "Assets" / "Models";
+
+		// An entity without an Animator: Cube.controller next to the clip's model, with the clip as its default
+		// state, and an Animator using it; one undo entry takes both away.
+		size_t entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, ModelContent(harness, assets.Rig, "Bend"));
+			drag.MoveTo(Center(RowOf(harness, ToUUID(cube))));
+			CHECK(FeedbackActions(harness) == "Create Cube.controller with state Bend and add an Animator to Cube");
+			drag.Release();
+		}
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(FileSystem::Exists(models / "Cube.controller"));
+		CHECK(fixture.Component(cube, "Animator")["Controller"] == "Assets/Models/Cube.controller");
+		Json controller = fixture.Call("animation.getController", Json{ { "controller", "Assets/Models/Cube.controller" } })["values"];
+		REQUIRE(controller["States"].size() == 1);
+		CHECK(controller["States"][0]["Name"] == "Bend");
+		CHECK(controller["DefaultState"] == "Bend");
+		fixture.Call("editor.undo");
+		CHECK_FALSE(FileSystem::Exists(models / "Cube.controller"));
+		CHECK_FALSE(EntityById(fixture, cube).HasComponent<AnimatorComponent>());
+
+		// The imported character's Animator has no controller: it gets a new one.
+		harness.Frame(30);
+		DropAt(harness, ModelContent(harness, assets.Rig, "Bend"), Center(RowOf(harness, ToUUID(character))));
+		CHECK(fixture.Component(character, "Animator")["Controller"] == "Assets/Models/Character.controller");
+
+		// Its controller then takes more clips as new states (a name taken gets a number); it is never replaced.
+		harness.Frame(30);
+		entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, ModelContent(harness, assets.Rig, "Late"));
+			drag.MoveTo(Center(RowOf(harness, ToUUID(character))));
+			CHECK(FeedbackActions(harness) == "Add state Late to Character.controller");
+			drag.Release();
+		}
+		CHECK(UndoPosition(fixture) == entries + 1);
+		harness.Frame(30);
+		DropAt(harness, ModelContent(harness, assets.Rig, "Late"), Center(RowOf(harness, ToUUID(character))));
+		CHECK(fixture.Component(character, "Animator")["Controller"] == "Assets/Models/Character.controller");
+		controller = fixture.Call("animation.getController", Json{ { "controller", "Assets/Models/Character.controller" } })["values"];
+		REQUIRE(controller["States"].size() == 3);
+		CHECK(controller["States"][0]["Name"] == "Bend");
+		CHECK(controller["States"][1]["Name"] == "Late");
+		CHECK(controller["States"][2]["Name"] == "Late 1");
+		CHECK(controller["DefaultState"] == "Bend");
+		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("Editor UI harness: several assets dropped on a Hierarchy row at once are one undo entry")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		ProjectBrowserPanel& browser = PanelNamed<ProjectBrowserPanel>(harness, "Project");
+
+		const ImVec2 tone = BrowserTile(harness, "Assets/Drops/tone.ogg");
+		harness.Click(Center(*browser.GetEntryRect("Assets/Drops/Red.mat")));
+		harness.Click(tone, ImGuiMod_Ctrl);
+		harness.Frame(30);
+		const size_t entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, tone);
+			drag.MoveTo(Center(RowOf(harness, ToUUID(cube))));
+			CHECK(FeedbackActions(harness) == "Assign Red to Cube\nAdd an Audio Source playing tone to Cube");
+			drag.Release();
+		}
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat" }));
+		CHECK(fixture.Component(cube, "AudioSource")["Clip"] == "Assets/Drops/tone.ogg");
+		CHECK(UndoPosition(fixture) == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK_FALSE(EntityById(fixture, cube).HasComponent<AudioSourceComponent>());
+	}
+}
+
+TEST_SUITE("GPU")
+{
+	TEST_CASE("GPU editor UI harness: a material dropped in the Scene view goes to the slot under the cursor or every slot with Alt, also on a skinned mesh")
+	{
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" }, { "position", Json::array({ -3, 0, 0 }) } });
+		const std::string board = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/two_materials.gltf" }, { "name", "Board" } })["id"].get<std::string>();
+		const std::string panel = ChildNamed(fixture, board, "Panel");
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" }, { "position", Json::array({ 3, -1, 0 }) } })["id"].get<std::string>();
+		const std::string bar = ChildNamed(fixture, character, "Bar");
+		const Json panelMaterials = fixture.Component(panel, "MeshRenderer")["Materials"];
+		REQUIRE(panelMaterials.size() == 2);
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 9 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		harness.Frame(3);
+		auto screen = [&scene, &viewport](const glm::vec3& point) {
+			const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(point);
+			REQUIRE(pixel.has_value());
+			return ImVec2(scene.GetViewRect().first.x + pixel->x, scene.GetViewRect().first.y + pixel->y);
+		};
+		auto waitFor = [&harness, &gpu](const std::function<bool()>& condition) {
+			for (int frame = 0; frame < 12 && !condition(); frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+			return condition();
+		};
+
+		// The cube: its only slot.
+		size_t entries = UndoPosition(fixture);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/Red.mat"), screen(glm::vec3(-3.0f, 0.0f, 0.5f)));
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 1);
+
+		// The panel's right quad is slot 1: only it changes. The label names the slot and the modifier.
+		harness.Frame(30);
+		entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(screen(glm::vec3(0.5f, 0.0f, 0.0f)));
+			CHECK(waitFor([&harness]() { return FeedbackActions(harness) == "Assign Red to slot 1 (Right), Alt: every slot"; }));
+			drag.Release();
+		}
+		CHECK(fixture.Component(panel, "MeshRenderer")["Materials"] == Json::array({ panelMaterials[0], "Assets/Drops/Red.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 1);
+		fixture.Call("editor.undo");
+		CHECK(fixture.Component(panel, "MeshRenderer")["Materials"] == panelMaterials);
+
+		// With Alt: every slot.
+		harness.Frame(30);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(screen(glm::vec3(0.5f, 0.0f, 0.0f)));
+			harness.SetModifiers(ImGuiMod_Alt);
+			CHECK(waitFor([&harness]() { return FeedbackActions(harness) == "Assign Red to every slot of Panel"; }));
+			drag.Release(ImGuiMod_Alt);
+		}
+		CHECK(fixture.Component(panel, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat", "Assets/Drops/Red.mat" }));
+
+		// The imported character's skinned mesh (the material drop used to fail on it: material.assign knew only
+		// MeshRenderers).
+		harness.Frame(30);
+		entries = UndoPosition(fixture);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/Red.mat"), screen(glm::vec3(3.0f, -0.5f, 0.0f)));
+		CHECK(fixture.Component(bar, "SkinnedMeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("GPU editor UI harness: a material dragged over an object is previewed there until the cursor leaves, the drag ends or the view hides, and never changes the scene")
+	{
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
+		fixture.CreateEntity(Json{ { "name", "Camera" }, { "preset", "Camera" }, { "position", Json::array({ 0, 0, 6 }) } });
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 6 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		harness.Frame(3);
+		const std::optional<glm::vec2> centerPixel = viewport.Get().GetCamera().WorldToScreen(glm::vec3(0.0f, 0.0f, 0.5f));
+		REQUIRE(centerPixel.has_value());
+		const ImVec2 onCube(scene.GetViewRect().first.x + centerPixel->x, scene.GetViewRect().first.y + centerPixel->y);
+		const ImVec2 offCube(scene.GetViewRect().first.x + 20.0f, scene.GetViewRect().second.y - 20.0f);
+		auto waitFor = [&harness, &gpu](const std::function<bool()>& condition) {
+			for (int frame = 0; frame < 12 && !condition(); frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+			return condition();
+		};
+		// The Scene view's own image at the cube's centre: red only while the unlit red material is previewed.
+		auto cubeIsRed = [&viewport, &centerPixel]() {
+			SceneRenderer* renderer = viewport.Get().GetSceneViewRenderer();
+			REQUIRE(renderer != nullptr);
+			const std::optional<std::vector<uint8_t>> pixels = renderer->ReadPixels();
+			REQUIRE(pixels.has_value());
+			const size_t index = (static_cast<size_t>(centerPixel->y) * renderer->GetWidth() + static_cast<size_t>(centerPixel->x)) * 4;
+			REQUIRE(index + 3 < pixels->size());
+			return (*pixels)[index] > 200 && (*pixels)[index + 1] < 60 && (*pixels)[index + 2] < 60;
+		};
+		auto previewed = [&viewport, &cube, &assets]() {
+			const std::optional<MaterialOverride>& preview = viewport.Get().GetMaterialPreview();
+			return preview && preview->Entity == ToUUID(cube) && preview->Material == assets.Red && preview->Slot == MaterialOverride::AllSlots;
+		};
+		auto cleared = [&viewport]() { return !viewport.Get().GetMaterialPreview().has_value(); };
+
+		fixture.Call("scene.save", Json{ { "path", "Assets/Scenes/Preview.scene" } });
+		REQUIRE_FALSE(fixture.GetEditor().IsSceneDirty());
+		const std::string before = fixture.SerializeScene();
+		const size_t entries = UndoPosition(fixture);
+		CHECK_FALSE(cubeIsRed());
+		{
+			// Over the cube: drawn with the dragged material. Off it: back to its own.
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(onCube);
+			CHECK(waitFor(previewed));
+			CHECK(waitFor(cubeIsRed));
+			// Only the Scene view's own image: the Game view and captures render the scene as it is.
+			CHECK_FALSE(CentreIsRed(viewport.Get().Capture(ViewportCaptureRequest{ ViewportKind::Game, 64, 64, false })));
+			CHECK_FALSE(CentreIsRed(viewport.Get().Capture(ViewportCaptureRequest{ ViewportKind::Scene, 64, 64, false })));
+			CHECK(fixture.SerializeScene() == before);
+			CHECK_FALSE(fixture.GetEditor().IsSceneDirty());
+			CHECK(UndoPosition(fixture) == entries);
+			// A save while the preview shows writes the scene's own material.
+			fixture.Call("scene.save");
+			const Result<std::string> saved = FileSystem::ReadText(fixture.GetProjectDirectory() / "Assets" / "Scenes" / "Preview.scene");
+			REQUIRE(saved.IsOk());
+			CHECK(saved->find(std::to_string(static_cast<uint64_t>(assets.Red))) == std::string::npos);
+			CHECK(saved->find("Red.mat") == std::string::npos);
+			drag.MoveTo(offCube);
+			CHECK(waitFor(cleared));
+			CHECK(waitFor([&cubeIsRed]() { return !cubeIsRed(); }));
+
+			// Back over it, then Escape: the preview ends and the release does nothing.
+			drag.MoveTo(onCube);
+			CHECK(waitFor(previewed));
+			drag.Cancel();
+		}
+		CHECK(waitFor(cleared));
+		CHECK_FALSE(cubeIsRed());
+		CHECK(UndoPosition(fixture) == entries);
+		CHECK(fixture.SerializeScene() == before);
+		CHECK_FALSE(fixture.GetEditor().IsSceneDirty());
+
+		// Released elsewhere (over the Hierarchy's empty area, which refuses a material): nothing left behind.
+		harness.Frame(30);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(onCube);
+			CHECK(waitFor(previewed));
+			const std::optional<Rect> empty = PanelNamed<HierarchyPanel>(harness, "Hierarchy").GetEmptyAreaRect();
+			REQUIRE(empty.has_value());
+			drag.MoveTo(Center(*empty));
+			drag.Release();
+		}
+		CHECK(waitFor(cleared));
+		CHECK(UndoPosition(fixture) == entries);
+
+		// The view stops being drawn (another tab in front) mid-drag: the preview ends with it.
+		harness.Frame(30);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(onCube);
+			CHECK(waitFor(previewed));
+			harness.GetUI().FindPanel("Game")->Focus();
+			harness.Frame(3);
+			CHECK(cleared());
+			drag.Cancel();
+		}
+		harness.GetUI().FindPanel("Scene")->Focus();
+		harness.Frame(3);
+
+		// Dropped: the real assignment takes over (one undo entry) and the preview is gone.
+		harness.Frame(30);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(onCube);
+			CHECK(waitFor(previewed));
+			drag.Release();
+		}
+		CHECK(cleared());
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(waitFor(cubeIsRed));
+
+		// Play mode never previews: the Scene view shows the game's scene as it is.
+		fixture.Call("editor.undo");
+		fixture.Call("play.start");
+		harness.Frame(3);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Red.mat"));
+			drag.MoveTo(onCube);
+			waitFor(previewed);
+			CHECK(cleared());
+			drag.Cancel();
+		}
+		fixture.Call("play.stop");
+	}
+
+	TEST_CASE("GPU editor UI harness: Scene view drops of controllers and animation clips reach the Animator above the picked mesh, audio clips make entities on empty space")
+	{
+		Tests::GpuTestScope gpu;
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		const std::string character = fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" }, { "position", Json::array({ 0, -1, 0 }) } })["id"].get<std::string>();
+		ScopedDropViewport viewport(fixture);
+		EditorUiHarness harness(fixture, &viewport.Get());
+		harness.Frame(3);
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 0, 6 }) }, { "lookAt", Json::array({ 0, 0, 0 }) } });
+		harness.Frame(3);
+		auto screen = [&scene, &viewport](const glm::vec3& point) {
+			const std::optional<glm::vec2> pixel = viewport.Get().GetCamera().WorldToScreen(point);
+			REQUIRE(pixel.has_value());
+			return ImVec2(scene.GetViewRect().first.x + pixel->x, scene.GetViewRect().first.y + pixel->y);
+		};
+		auto waitFor = [&harness, &gpu](const std::function<bool()>& condition) {
+			for (int frame = 0; frame < 12 && !condition(); frame++)
+			{
+				gpu.GetDevice().WaitIdle();
+				harness.Frame();
+			}
+			return condition();
+		};
+		const ImVec2 onBar = screen(glm::vec3(0.0f, -0.5f, 0.0f));
+		const ImVec2 sky(scene.GetViewRect().first.x + 30.0f, scene.GetViewRect().first.y + 60.0f);
+
+		// A clip on the character's mesh: a controller for the Animator of its root.
+		size_t entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, ModelContent(harness, assets.Rig, "Bend"));
+			drag.MoveTo(onBar);
+			CHECK(waitFor([&harness]() { return FeedbackActions(harness) == "Create Character.controller with state Bend and assign it to Character"; }));
+			drag.Release();
+		}
+		CHECK(fixture.Component(character, "Animator")["Controller"] == "Assets/Models/Character.controller");
+		CHECK(UndoPosition(fixture) == entries + 1);
+
+		// A controller there replaces the root's controller.
+		harness.Frame(30);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/Hero.controller"), onBar);
+		CHECK(fixture.Component(character, "Animator")["Controller"] == "Assets/Drops/Hero.controller");
+
+		// Over nothing a controller is refused (no undo entry, the view says why); an audio clip makes an entity.
+		harness.Frame(30);
+		const std::string before = fixture.SerializeScene();
+		entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, BrowserTile(harness, "Assets/Drops/Hero.controller"));
+			drag.MoveTo(sky);
+			CHECK(waitFor([&harness]() { return FeedbackRefusals(harness) == "Drop an animator controller on an entity"; }));
+			drag.Release();
+		}
+		CHECK(UndoPosition(fixture) == entries);
+		CHECK(fixture.SerializeScene() == before);
+		harness.Frame(30);
+		DropAt(harness, BrowserTile(harness, "Assets/Drops/tone.ogg"), sky);
+		Entity created = fixture.GetEditor().GetEditScene().GetEntityByUUID(UUID(fixture.GetEditor().GetSelection().Get().Active));
+		REQUIRE(created);
+		CHECK(created.GetName() == "tone");
+		REQUIRE(created.HasComponent<AudioSourceComponent>());
+		CHECK(created.GetComponent<AudioSourceComponent>().Clip == assets.Tone);
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(NoWarnings(fixture));
+	}
+}

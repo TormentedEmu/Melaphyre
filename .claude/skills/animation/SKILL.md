@@ -50,6 +50,11 @@ complete example: `Projects/AnimationDemo` (third-person character, controllers,
    `editor.batch` of `animation.createController` with `fromModel` and `component.set`, one undo entry); every
    Create menu has Animator Controller (`asset.create {"type": "AnimatorController"}`, which runs
    `animation.createController`).
+   Drops (Docs/Design/Editor.md §14.1): a model's clips are listed under Contents in its Inspector; one dropped
+   on an entity (Hierarchy row, or a mesh in the Scene view, which reaches the Animator above it) becomes a new
+   state of its Animator's controller (`animation.addState` with `unique`), else `<entity>.controller` next to
+   the clip's model with the clip as default state plus the Animator (one atomic batch). A controller dropped on
+   an entity adds or sets its Animator.
 4. Look without playing: `animation.preview {"entity": "Hero", "state": "Walk", "time": 0.5}`, then
    `view.screenshot`; `{"stop": true}` ends it. The preview never changes the scene or its undo history.
 5. Play-test deterministically: `play.start {"paused": true}`, `animation.setParameter`, `play.step`,

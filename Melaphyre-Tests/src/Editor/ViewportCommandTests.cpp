@@ -302,7 +302,10 @@ TEST_SUITE("GPU")
 		Json picked = fixture.Call("view.pick", Json{ { "view", "game" }, { "x", 160 }, { "y", 90 } });
 		REQUIRE(picked["entity"].is_object());
 		CHECK(picked["entity"]["id"] == cube);
-		CHECK(fixture.Call("view.pick", Json{ { "view", "game" }, { "x", 2 }, { "y", 2 } })["entity"].is_null());
+		CHECK(picked["slot"] == 0); // the cube's one material slot
+		const Json nothing = fixture.Call("view.pick", Json{ { "view", "game" }, { "x", 2 }, { "y", 2 } });
+		CHECK(nothing["entity"].is_null());
+		CHECK(nothing["slot"].is_null());
 		fixture.Fail("view.pick", Json{ { "view", "game" }, { "x", 400 }, { "y", 2 } }, ErrorCode::InvalidValue);
 
 		fixture.Call("view.setCamera", Json{ { "position", Json::array({ 0, 1, 8 }) }, { "lookAt", Json::array({ 0, 1, 0 }) } });

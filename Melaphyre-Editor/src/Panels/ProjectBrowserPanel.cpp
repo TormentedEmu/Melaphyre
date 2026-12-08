@@ -38,30 +38,7 @@ namespace Melaphyre {
 
 		const char* EntryIcon(const BrowserEntry& entry)
 		{
-			if (entry.IsFolder)
-				return Icons::Folder;
-			switch (entry.Type)
-			{
-				case AssetType::Scene: return Icons::Scene;
-				case AssetType::Prefab: return Icons::Prefab;
-				case AssetType::Model: return Icons::Model;
-				case AssetType::StaticMesh: return Icons::Mesh;
-				case AssetType::Material: return Icons::Material;
-				case AssetType::Texture2D: return Icons::Texture;
-				case AssetType::EnvironmentMap: return Icons::Hdri;
-				case AssetType::AudioClip: return Icons::AudioClip;
-				case AssetType::LuaScript: return Icons::LuaScript;
-				case AssetType::Font: return Icons::Font;
-				case AssetType::PluginAssembly: return Icons::Plugin;
-				case AssetType::Skeleton: return Icons::Skeleton;
-				case AssetType::AnimationClip: return Icons::AnimationClip;
-				case AssetType::AnimatorController: return Icons::AnimatorController;
-				case AssetType::Sprite: return Icons::Sprite;
-				case AssetType::SurfaceShader: return Icons::SurfaceShader;
-				case AssetType::NavMesh: return Icons::Navigation;
-				case AssetType::None: return Icons::File;
-			}
-			return Icons::File;
+			return entry.IsFolder ? Icons::Folder : Widgets::AssetIcon(entry.Type);
 		}
 
 		ImVec4 EntryColor(const BrowserEntry& entry)
@@ -344,6 +321,9 @@ namespace Melaphyre {
 			return;
 		}
 		DropRenameOfOtherProject();
+		// A release no entry saw (it scrolled away, the folder changed) ends a pending click.
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			m_PendingClickRelease.clear();
 		m_RectFrame = ImGui::GetFrameCount();
 		m_ItemRects.clear(); // only this frame's entries (folders change)
 		ApplyFolderRequest();
@@ -774,6 +754,8 @@ namespace Melaphyre {
 				ImGui::SetDragDropPayload(DragDropPayloads::Assets, payload.data(), payload.size());
 			}
 			ImGui::Text("%s  %s", EntryIcon(entry), paths.size() == 1 ? entry.Name.c_str() : fmt::format("{} items", paths.size()).c_str());
+			// What the target under the mouse would do with it (the Scene view, the Hierarchy).
+			GetUI().DrawDropFeedback();
 			ImGui::EndDragDropSource();
 		}
 		if (entry.IsFolder)
@@ -802,9 +784,23 @@ namespace Melaphyre {
 	void ProjectBrowserPanel::HandleClick(size_t index)
 	{
 		const BrowserEntry& entry = m_Entries[index];
+		// A plain click on one of several selected entries is decided on release: a drag carries them all.
+		if (m_PendingClickRelease == entry.Path && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+		{
+			m_PendingClickRelease.clear();
+			if (ImGui::IsItemHovered() && !ImGui::GetDragDropPayload())
+				SelectOnly(entry);
+		}
 		if (!ImGui::IsItemClicked(ImGuiMouseButton_Left))
 			return;
 		const ImGuiIO& io = ImGui::GetIO();
+		const bool selected = std::find(m_Selected.begin(), m_Selected.end(), entry.Path) != m_Selected.end();
+		if (!io.KeyCtrl && !io.KeyShift && selected && m_Selected.size() > 1)
+		{
+			m_PendingClickRelease = entry.Path;
+			m_Anchor = entry.Path;
+			return;
+		}
 		if (io.KeyCtrl)
 		{
 			const auto it = std::find(m_Selected.begin(), m_Selected.end(), entry.Path);
@@ -827,6 +823,18 @@ namespace Melaphyre {
 			m_Selected = { entry.Path };
 		}
 		m_Anchor = entry.Path;
+		ShowSelection();
+	}
+
+	void ProjectBrowserPanel::SelectOnly(const BrowserEntry& entry)
+	{
+		m_Selected = { entry.Path };
+		m_Anchor = entry.Path;
+		ShowSelection();
+	}
+
+	void ProjectBrowserPanel::ShowSelection()
+	{
 		// The Inspector follows asset selections (folders have no inspector).
 		std::vector<UUID> handles;
 		for (const BrowserEntry& candidate : m_Entries)

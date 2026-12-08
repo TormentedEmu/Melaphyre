@@ -40,6 +40,7 @@ namespace Melaphyre {
 	class LayoutManager;
 	class ProjectBrowserPanel;
 	class ProjectLauncherPanel;
+	struct AssetDropPlan;
 	class ThumbnailCache;
 
 	// What the window system gives the editor UI; the windowed editor implements it on the ImGui layer
@@ -162,6 +163,28 @@ namespace Melaphyre {
 		void SelectAssets(const std::vector<UUID>& assets);
 		// Where the Create menus put new assets: the Project browser's folder, Assets while it searches.
 		std::string GetAssetCreateFolder() const;
+
+		// What dropping the dragged payload where the mouse is would do (Docs/Design/Editor.md §14.1): drop
+		// targets set it in every frame a payload hovers them, drag sources show it in their tooltip under their
+		// own line (DrawDropFeedback), so every target words its drops the same way, wherever the drag started.
+		struct DropFeedback
+		{
+			std::string Actions;  // what releasing there does, one line per action
+			std::string Refusals; // what cannot be dropped there and why, one line each
+
+			bool CanDrop() const { return !Actions.empty(); }
+		};
+		void SetDropFeedback(DropFeedback feedback);
+		// The feedback set in this frame or the last one (a target drawn after the source sets it a frame
+		// late); nullopt when no target took the payload.
+		std::optional<DropFeedback> GetDropFeedback() const;
+		// The feedback in a drag source's tooltip, between BeginDragDropSource and EndDragDropSource.
+		void DrawDropFeedback() const;
+		// An asset drop's label (its actions and refusals) as the feedback.
+		void SetDropFeedback(const AssetDropPlan& plan);
+		// Queues what an asset drop does: one command, or one atomic batch (one undo entry); nothing when it
+		// cannot drop. Failures are notified like every queued command's.
+		void EnqueueDrop(const AssetDropPlan& plan);
 
 		// Changes when the active scene object changes (Play/Stop, scene open): drag payloads from another
 		// scene are refused.
@@ -357,6 +380,8 @@ namespace Melaphyre {
 		std::filesystem::path m_LoadedProject;
 		float m_StateSaveTimer = 0.0f;
 
+		DropFeedback m_DropFeedback;
+		int m_DropFeedbackFrame = -1; // the ImGui frame that set it
 		UUID m_PingEntity = 0;
 		UUID m_PingAsset = 0;
 		double m_PingTime = -10.0;

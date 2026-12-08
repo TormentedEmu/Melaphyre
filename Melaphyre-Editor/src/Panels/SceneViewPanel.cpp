@@ -1,6 +1,7 @@
 #include "SceneViewPanel.h"
 
 #include "Editor/EditorContext.h"
+#include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/HierarchyModel.h"
 #include "UI/DragDropPayloads.h"
 #include "UI/EditorUI.h"
@@ -24,7 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <unordered_set>
+#include <memory>
 
 namespace Melaphyre {
 
@@ -79,6 +80,24 @@ namespace Melaphyre {
 		bool IsScaleHandle(ImGuizmo::MOVETYPE handle)
 		{
 			return handle >= ImGuizmo::MT_SCALE_X && handle <= ImGuizmo::MT_SCALE_XYZ;
+		}
+
+		// Assets that land on the entity under the cursor (or, an audio clip, create one where nothing is).
+		bool NeedsEntity(std::span<const UUID> assets)
+		{
+			for (UUID asset : assets)
+			{
+				switch (AssetManager::GetAssetType(asset))
+				{
+					case AssetType::Material:
+					case AssetType::LuaScript:
+					case AssetType::AudioClip:
+					case AssetType::AnimatorController:
+					case AssetType::AnimationClip: return true;
+					default: break;
+				}
+			}
+			return false;
 		}
 
 		// The snap increments ImGuizmo gets. It takes one array for all of the universal tool's handles,
@@ -162,6 +181,8 @@ namespace Melaphyre {
 	{
 		// ImGuizmo's context is process-wide: a drag left in it would resume in the next Scene view.
 		CancelImGuizmoDrag();
+		// The viewport service outlives the panels: no preview may stay behind in it.
+		EndDropHover();
 	}
 
 	std::optional<std::pair<ImVec2, ImVec2>> SceneViewPanel::GetControlRect(std::string_view control) const
@@ -190,6 +211,7 @@ namespace Melaphyre {
 
 	void SceneViewPanel::ReleaseInteractions()
 	{
+		EndDropHover();
 		m_CameraCaptured = false;
 		SetCursorCaptured(false);
 		m_LeftPressedInView = false;
@@ -765,88 +787,148 @@ namespace Melaphyre {
 
 	void SceneViewPanel::HandleAssetDrop(const ImVec2& origin)
 	{
-		if (!ImGui::BeginDragDropTarget())
-			return;
-		const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets, ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
-		if (payload)
+		bool hovering = false;
+		if (ImGui::BeginDragDropTarget())
 		{
-			const ImGuiIO& io = ImGui::GetIO();
-			const glm::vec2 pixel = glm::vec2(io.MousePos.x - origin.x, io.MousePos.y - origin.y) * glm::vec2(io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
-			const glm::vec3 point = ComputePlacementPoint(GetUI().GetViewports()->GetCamera(), pixel);
-			std::optional<UUID> under;
-			bool pickedUnder = false;
-			auto entityUnderCursor = [&]() -> std::optional<UUID> {
-				if (!pickedUnder)
-				{
-					pickedUnder = true;
-					if (Result<std::optional<UUID>> picked = GetUI().GetViewports()->Pick(ViewportKind::Scene, pixel); picked.IsOk())
-						under = *picked;
-				}
-				return under;
-			};
-			if (std::optional<std::vector<UUID>> assets = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize)))
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
 			{
-				// One drop is one undo entry, however many assets it carries.
-				const std::string session = GetUI().BeginMergeSession();
-				auto enqueue = [this, &session](std::string command, Json params) { GetUI().Enqueue(std::move(command), std::move(params), session); };
-				// Entities this drop gives an Audio Source (the commands run after the frame).
-				std::unordered_set<UUID> withAudioSource;
-				for (UUID asset : *assets)
+				const ImGuiIO& io = ImGui::GetIO();
+				const glm::vec2 pixel = glm::vec2(io.MousePos.x - origin.x, io.MousePos.y - origin.y) * glm::vec2(io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+				if (std::optional<std::vector<UUID>> assets = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize)))
 				{
-					const std::string reference = IdText(asset);
-					switch (AssetManager::GetAssetType(asset))
+					if (payload->IsDelivery())
 					{
-						case AssetType::Prefab:
-						case AssetType::Model: enqueue("prefab.instantiate", Json{ { "prefab", reference }, { "position", Vector(point) }, { "select", true } }); break;
-						case AssetType::StaticMesh:
-						{
-							const std::string name = AssetManager::GetActive().GetMetadata(asset).value_or(AssetMetadata{}).Name;
-							enqueue("entity.create", Json{ { "preset", "Empty" }, { "name", name.empty() ? std::string("Mesh") : name }, { "position", Vector(point) }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", reference } } } } }, { "select", true } });
-							break;
-						}
-						case AssetType::Material:
-							if (std::optional<UUID> target = entityUnderCursor())
-							{
-								Json params = Json{ { "entities", Json::array({ IdText(*target) }) }, { "material", reference } };
-								// Every slot; with Alt the first slot only (Unity).
-								if (io.KeyAlt)
-									params["slot"] = 0;
-								enqueue("material.assign", std::move(params));
-							}
-							break;
-						case AssetType::LuaScript:
-							if (std::optional<UUID> target = entityUnderCursor())
-								enqueue("lua.attach", Json{ { "entities", Json::array({ IdText(*target) }) }, { "script", reference } });
-							break;
-						case AssetType::AudioClip:
-							if (std::optional<UUID> target = entityUnderCursor())
-							{
-								// An entity with an Audio Source (or one this drop gives it) plays the clip with it.
-								const Entity entity = GetUI().GetEditor().GetActiveScene().GetEntityByUUID(*target);
-								const bool hasSource = withAudioSource.contains(*target) || (entity && entity.HasComponent<AudioSourceComponent>());
-								const Json entities = Json::array({ IdText(*target) });
-								if (hasSource)
-									enqueue("component.set", Json{ { "entities", entities }, { "component", "AudioSource" }, { "values", Json{ { "Clip", reference } } } });
-								else
-									enqueue("component.add", Json{ { "entities", entities }, { "component", "AudioSource" }, { "values", Json{ { "Clip", reference } } } });
-								withAudioSource.insert(*target);
-							}
-							else
-							{
-								enqueue("entity.create", Json{ { "preset", "AudioSource" }, { "position", Vector(point) }, { "components", Json{ { "AudioSource", Json{ { "Clip", reference } } } } }, { "select", true } });
-							}
-							break;
-						case AssetType::EnvironmentMap:
-							// The scene's Sky Light gets the environment (hdri.apply creates one when missing).
-							enqueue("hdri.apply", Json{ { "asset", reference } });
-							break;
-						default: break;
+						DeliverAssetDrop(*assets, pixel);
+					}
+					else
+					{
+						HoverAssetDrop(*assets, pixel);
+						hovering = true;
 					}
 				}
-				GetUI().EndMergeSession(session);
 			}
+			ImGui::EndDragDropTarget();
 		}
-		ImGui::EndDragDropTarget();
+		// The cursor left the view, the drag was cancelled, released elsewhere or dropped here.
+		if (!hovering)
+			EndDropHover();
+	}
+
+	void SceneViewPanel::HoverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel)
+	{
+		if (!m_DropPick)
+			m_DropPick = CreateRef<DropPick>();
+		std::optional<ViewportPick> under;
+		if (NeedsEntity(assets))
+		{
+			RequestDropPick(pixel);
+			// Until the first pick of this hover answers (a frame or two), nothing is claimed.
+			if (!m_DropPick->Answered)
+				return;
+			under = m_DropPick->Under;
+		}
+		const AssetDropPlan plan = PlanAssetDrop(assets, under, pixel);
+		GetUI().SetDropFeedback(plan);
+		if (!plan.CanDrop())
+			ImGui::GetWindowDrawList()->AddRect(m_ViewMin, m_ViewMax, Theme::ToU32(Theme::Error), 0.0f, 2.0f);
+		ShowDropPreview(plan.Preview);
+	}
+
+	void SceneViewPanel::RequestDropPick(const glm::vec2& pixel)
+	{
+		EditorContext& editor = GetUI().GetEditor();
+		const uint64_t version = editor.GetUndo().GetVersion() * 1099511628211ull ^ editor.GetStateVersion();
+		DropPick& pick = *m_DropPick;
+		// One pick in flight, again when the cursor moved or the scene changed.
+		if (pick.Pending || (pick.Pixel == pixel && pick.Version == version))
+			return;
+		SceneRenderer* renderer = GetUI().GetViewports()->GetSceneViewRenderer();
+		if (!renderer || pixel.x < 0.0f || pixel.y < 0.0f)
+			return;
+		pick.Pending = true;
+		pick.Pixel = pixel;
+		pick.Version = version;
+		// The answer comes with a later frame's render; a hover that ended since drops it (its state is gone).
+		std::weak_ptr<DropPick> hover = m_DropPick;
+		EditorUI* ui = &GetUI();
+		const uint64_t generation = ui->GetSceneGeneration();
+		auto onPicked = [hover, ui, generation](std::optional<PickResult> result) {
+			const Ref<DropPick> state = hover.lock();
+			if (!state)
+				return;
+			state->Pending = false;
+			state->Answered = true;
+			state->Under.reset();
+			if (result && ui->GetSceneGeneration() == generation && ui->GetEditor().GetActiveScene().GetEntityByUUID(result->Entity))
+				state->Under = ViewportPick{ result->Entity, result->Submesh };
+		};
+		renderer->RequestPickResult(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y), onPicked);
+	}
+
+	void SceneViewPanel::DeliverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel)
+	{
+		// The real assignment takes over from the preview; the pick sees the scene's own materials.
+		EndDropHover();
+		std::optional<ViewportPick> under;
+		if (NeedsEntity(assets))
+		{
+			if (Result<std::optional<ViewportPick>> picked = GetUI().GetViewports()->Pick(ViewportKind::Scene, pixel); picked.IsOk())
+				under = *picked;
+		}
+		GetUI().EnqueueDrop(PlanAssetDrop(assets, under, pixel));
+	}
+
+	AssetDropPlan SceneViewPanel::PlanAssetDrop(std::span<const UUID> assets, const std::optional<ViewportPick>& under, const glm::vec2& pixel)
+	{
+		EditorContext& editor = GetUI().GetEditor();
+		AssetManagerBase& manager = AssetManager::GetActive();
+		std::vector<DropAsset> dropped;
+		dropped.reserve(assets.size());
+		for (UUID asset : assets)
+			dropped.push_back(AssetDropModel::DescribeAsset(manager, asset));
+		AssetDropTarget target;
+		target.Position = ComputePlacementPoint(GetUI().GetViewports()->GetCamera(), pixel);
+		if (const Entity entity = under ? editor.GetActiveScene().GetEntityByUUID(under->Entity) : Entity())
+		{
+			// The picked renderer takes materials, scripts and sounds; controllers and clips go to the Animator above
+			// it (an imported character's root).
+			target.Entity = AssetDropModel::DescribeEntity(manager, entity);
+			target.AnimatorEntity = AssetDropModel::DescribeEntity(manager, AssetDropModel::FindAnimatorEntity(entity));
+			target.Slot = under->Slot;
+			target.SlotCount = AssetDropModel::GetSlotCount(manager, entity);
+			if (under->Slot)
+				target.SlotName = AssetDropModel::GetSlotName(manager, entity, *under->Slot);
+		}
+		AssetDropContext context;
+		context.Surface = AssetDropSurface::SceneView;
+		context.Alt = ImGui::GetIO().KeyAlt;
+		context.Playing = editor.IsPlaying();
+		context.ProjectDirectory = editor.GetProjectDirectory();
+		context.CreateFolder = GetUI().GetAssetCreateFolder();
+		return AssetDropModel::Plan(dropped, target, context);
+	}
+
+	void SceneViewPanel::ShowDropPreview(const std::optional<AssetDropPreview>& preview)
+	{
+		EditorViewportService* viewports = GetUI().GetViewports();
+		// Never in play mode: the view shows the game's scene as it is.
+		if (preview && viewports && !GetUI().GetEditor().IsPlaying())
+		{
+			viewports->SetMaterialPreview(MaterialOverride{ preview->Entity, preview->Material, preview->Slot.value_or(MaterialOverride::AllSlots) });
+			m_DropPreviewShown = true;
+		}
+		else if (m_DropPreviewShown)
+		{
+			if (viewports)
+				viewports->SetMaterialPreview(std::nullopt);
+			m_DropPreviewShown = false;
+		}
+	}
+
+	void SceneViewPanel::EndDropHover()
+	{
+		ShowDropPreview(std::nullopt);
+		m_DropPick.reset();
 	}
 
 }

@@ -270,32 +270,6 @@ namespace Melaphyre {
 			}
 		}
 
-		const char* IconForAsset(AssetType type)
-		{
-			switch (type)
-			{
-				case AssetType::Scene: return Icons::Scene;
-				case AssetType::Prefab: return Icons::Prefab;
-				case AssetType::Model: return Icons::Model;
-				case AssetType::StaticMesh: return Icons::Mesh;
-				case AssetType::Material: return Icons::Material;
-				case AssetType::Texture2D: return Icons::Texture;
-				case AssetType::EnvironmentMap: return Icons::Hdri;
-				case AssetType::AudioClip: return Icons::AudioClip;
-				case AssetType::LuaScript: return Icons::LuaScript;
-				case AssetType::Font: return Icons::Font;
-				case AssetType::PluginAssembly: return Icons::Plugin;
-				case AssetType::Skeleton: return Icons::Skeleton;
-				case AssetType::AnimationClip: return Icons::AnimationClip;
-				case AssetType::AnimatorController: return Icons::AnimatorController;
-				case AssetType::Sprite: return Icons::Sprite;
-				case AssetType::SurfaceShader: return Icons::SurfaceShader;
-				case AssetType::NavMesh: return Icons::Navigation;
-				case AssetType::None: return Icons::File;
-			}
-			return Icons::File;
-		}
-
 		// The frame of an object field: icon, text and an optional red outline.
 		bool ObjectFieldFrame(const char* id, const char* icon, const std::string& text, bool missing, float width, ImTextureID thumbnail)
 		{
@@ -768,7 +742,7 @@ namespace Melaphyre {
 		std::optional<FieldEdit> edit;
 		const float pickerWidth = ImGui::GetFrameHeight();
 		const float width = std::max(ImGui::GetContentRegionAvail().x - pickerWidth - ImGui::GetStyle().ItemInnerSpacing.x, 40.0f);
-		if (ObjectFieldFrame("##object", IconForAsset(metadata ? metadata->Type : expected), text, missing, width, thumbnail) && metadata)
+		if (ObjectFieldFrame("##object", Widgets::AssetIcon(metadata ? metadata->Type : expected), text, missing, width, thumbnail) && metadata)
 			m_UI.PingAsset(handle);
 		if (ImGui::BeginDragDropTarget())
 		{
@@ -814,7 +788,7 @@ namespace Melaphyre {
 							continue;
 						const std::string label = info->IsSubAsset() ? fmt::format("{} ({})", info->Name, info->Path) : (info->Path.empty() ? info->Name : info->Path);
 						if (m_PickerFilter.empty() || ContainsIgnoreCase(label, m_PickerFilter))
-							m_PickerItems.push_back({ static_cast<uint64_t>(candidate), fmt::format("{}  {}", IconForAsset(info->Type), label) });
+							m_PickerItems.push_back({ static_cast<uint64_t>(candidate), fmt::format("{}  {}", Widgets::AssetIcon(info->Type), label) });
 					}
 				}
 			}

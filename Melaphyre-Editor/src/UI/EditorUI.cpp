@@ -12,6 +12,7 @@
 #include "Panels/HierarchyPanel.h"
 #include "Panels/InspectorPanel.h"
 #include "Panels/LightingPanel.h"
+#include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/HierarchyModel.h"
 #include "Panels/Models/InspectorModel.h"
 #include "Panels/Models/ProjectBrowserModel.h"
@@ -401,6 +402,49 @@ namespace Melaphyre {
 	void EditorUI::SelectAssets(const std::vector<UUID>& assets)
 	{
 		Run("editor.select", Json{ { "assets", IdArray(assets) } });
+	}
+
+	void EditorUI::SetDropFeedback(DropFeedback feedback)
+	{
+		m_DropFeedback = std::move(feedback);
+		m_DropFeedbackFrame = ImGui::GetFrameCount();
+	}
+
+	std::optional<EditorUI::DropFeedback> EditorUI::GetDropFeedback() const
+	{
+		if (m_DropFeedbackFrame < 0 || ImGui::GetFrameCount() - m_DropFeedbackFrame > 1)
+			return std::nullopt;
+		return m_DropFeedback;
+	}
+
+	void EditorUI::DrawDropFeedback() const
+	{
+		const std::optional<DropFeedback> feedback = GetDropFeedback();
+		if (!feedback || (feedback->Actions.empty() && feedback->Refusals.empty()))
+			return;
+		ImGui::Separator();
+		// One row per line: an arrow before what happens, a cross before what cannot.
+		auto lines = [](std::string_view text, const char* icon, const ImVec4& color) {
+			while (!text.empty())
+			{
+				const size_t end = text.find('\n');
+				Widgets::IconText(icon, text.substr(0, end), color);
+				text = end == std::string_view::npos ? std::string_view() : text.substr(end + 1);
+			}
+		};
+		lines(feedback->Actions, Icons::ChevronRight, Theme::Accent);
+		lines(feedback->Refusals, Icons::Error, Theme::Error);
+	}
+
+	void EditorUI::SetDropFeedback(const AssetDropPlan& plan)
+	{
+		SetDropFeedback(DropFeedback{ plan.GetActionsText(), plan.GetRefusalsText() });
+	}
+
+	void EditorUI::EnqueueDrop(const AssetDropPlan& plan)
+	{
+		if (std::optional<AssetDropCommand> command = plan.ToCommand())
+			Enqueue(std::move(command->Name), std::move(command->Params));
 	}
 
 	void EditorUI::PingEntity(UUID entity)

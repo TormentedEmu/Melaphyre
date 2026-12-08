@@ -350,7 +350,9 @@ changes.
 - **NVRHI clears do not keep their texture alive**: `clearTextureFloat`/`clearDepthStencilTexture`
   record no reference, so a texture released right after a clear may be destroyed while the GPU
   still uses it. Draws (framebuffers), binding sets, copies, `writeTexture` and `setTextureState`
-  do hold references; keep the handle or call `setTextureState` first.
+  do hold references; keep the handle or call `setTextureState` first. (A `SceneRenderer` frame without a
+  camera only clears its targets: resizing the editor's Game view of such a scene destroyed images in use
+  until `ClearTargets` set their states.)
 - **A closed NVRHI command list must be executed**: one that was opened and closed but never
   executed keeps its command buffer in a reference cycle; `vkDestroyDevice` then reports a leaked
   `VkCommandBuffer` and `VkCommandPool` (`VUID-vkDestroyDevice-device-05137`).
@@ -859,3 +861,10 @@ changes.
 - **`editor.batch` reads `${` in every string parameter** as a reference to an earlier step (and `$${` as a
   literal `${`): a batch built from names in files or entities fails, or changes the names, when one holds
   them. Pass such parameters through `JsonUtils::EscapeBatchReferences`.
+- **A drop target's `ImGui::SetTooltip` is replaced by the drag source's tooltip when the source draws later in
+  the frame** (a tooltip begun inside a drag hides the one before it): the Scene view and the Hierarchy draw
+  before the Project browser, so a label they set that way never showed for its drags. Targets report what a
+  drop would do with `EditorUI::SetDropFeedback`, and sources draw it in their own tooltip (`DrawDropFeedback`).
+- **A press that selects collapses a multi-selection before a drag can carry it**: the Project browser selected
+  the pressed tile alone, so dragging several selected assets dragged one. Decide a plain press on a selected
+  item on release, unless it became a drag (the Hierarchy and the Project browser do).

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Melaphyre/Asset/AssetTypes.h"
+
 #include <imgui.h>
 
 #include <cstdint>
@@ -13,6 +15,8 @@ namespace Melaphyre {
 	// report interaction; edits go through the command layer in the caller.
 	namespace Widgets {
 
+		// The icon of an asset type (Project browser tiles, asset fields, a model's contents).
+		const char* AssetIcon(AssetType type);
 		// A square icon button; `active` draws it in the accent colour (toggles, the current tool).
 		bool IconButton(const char* id, const char* icon, bool active = false, const char* tooltip = nullptr, ImVec2 size = ImVec2(0.0f, 0.0f));
 		// A text button with an optional icon, flat until hovered (panel toolbars).

@@ -4,6 +4,7 @@
 
 #include "Editor/EditorPreferences.h"
 #include "Editor/EditorState.h"
+#include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/ConsoleModel.h"
 #include "Panels/Models/HierarchyModel.h"
 #include "Panels/Models/InspectorModel.h"
@@ -15,6 +16,8 @@
 #include "Viewport/GizmoMath.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Reflection/Reflection.h"
@@ -37,6 +40,41 @@ namespace {
 	bool Near(const glm::vec3& a, const glm::vec3& b, float epsilon = 1e-4f)
 	{
 		return glm::length(a - b) <= epsilon;
+	}
+
+	// The assets of the drop model's tests: every type a drop knows, and one it refuses.
+	struct DropAssets
+	{
+		DropAsset Prefab{ AssetHandle(101), AssetType::Prefab, "Crate", "Assets/Prefabs" };
+		DropAsset Model{ AssetHandle(102), AssetType::Model, "Hero", "Assets/Models" };
+		DropAsset Mesh{ AssetHandle(103), AssetType::StaticMesh, "Body", "Assets/Models" };
+		DropAsset Material{ AssetHandle(104), AssetType::Material, "Red", "Assets/Materials" };
+		DropAsset Script{ AssetHandle(105), AssetType::LuaScript, "Player", "Assets/Scripts" };
+		DropAsset Sound{ AssetHandle(106), AssetType::AudioClip, "tone", "Assets/Audio" };
+		DropAsset Controller{ AssetHandle(107), AssetType::AnimatorController, "Hero", "Assets/Animation" };
+		DropAsset Clip{ AssetHandle(108), AssetType::AnimationClip, "Walk", "Assets/Models" };
+		DropAsset Sky{ AssetHandle(109), AssetType::EnvironmentMap, "Sky", "Assets/Skies" };
+		DropAsset Texture{ AssetHandle(110), AssetType::Texture2D, "Wood", "Assets/Textures" };
+	};
+
+	DropEntity MakeDropEntity(uint64_t id, std::string name)
+	{
+		DropEntity entity;
+		entity.ID = UUID(id);
+		entity.Name = std::move(name);
+		return entity;
+	}
+
+	AssetDropTarget OnEntity(const DropEntity& entity)
+	{
+		AssetDropTarget target;
+		target.Entity = entity;
+		return target;
+	}
+
+	AssetDropPlan PlanDrop(const DropAsset& asset, const AssetDropTarget& target, const AssetDropContext& context)
+	{
+		return AssetDropModel::Plan(std::span<const DropAsset>(&asset, 1), target, context);
 	}
 
 	LogEntry MakeEntry(uint64_t sequence, LogLevel level, std::string message, std::string logger = "Core")
@@ -871,5 +909,367 @@ TEST_SUITE("Editor")
 		CHECK(EditorPreferences::Load(file).UiScale == 1.5f);
 		REQUIRE(FileSystem::WriteTextAtomic(file, "General: [broken").IsOk());
 		CHECK(EditorPreferences::Load(file).UiScale == 1.0f); // defaults, logged
+	}
+}
+
+TEST_SUITE("Editor")
+{
+	TEST_CASE("Editor UI: the asset drop model adds or sets components on an entity and creates entities on empty space")
+	{
+		const DropAssets assets;
+		AssetDropContext hierarchy;
+		hierarchy.Surface = AssetDropSurface::Hierarchy;
+		DropEntity cube = MakeDropEntity(1, "Cube");
+		cube.HasMeshRenderer = true;
+		DropEntity speaker = MakeDropEntity(3, "Speaker");
+		speaker.HasAudioSource = true;
+		DropEntity rig = MakeDropEntity(4, "Rig");
+		rig.HasAnimator = true;
+
+		// An audio clip: an Audio Source playing it, or its clip when the entity has one.
+		AssetDropPlan plan = PlanDrop(assets.Sound, OnEntity(cube), hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "component.add");
+		CHECK(plan.Commands[0].Params == Json{ { "entities", Json::array({ "1" }) }, { "component", "AudioSource" }, { "values", Json{ { "Clip", "106" } } } });
+		CHECK(plan.GetLabel() == "Add an Audio Source playing tone to Cube");
+		CHECK(plan.CanDrop());
+		CHECK_FALSE(plan.Preview.has_value());
+		plan = PlanDrop(assets.Sound, OnEntity(speaker), hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "component.set");
+		CHECK(plan.Commands[0].Params["values"]["Clip"] == "106");
+		CHECK(plan.GetLabel() == "Set the Audio Source clip of Speaker to tone");
+
+		// Below the rows: a new root named after the clip at the given position; between rows: a sibling there.
+		AssetDropTarget empty;
+		empty.Position = glm::vec3(1.0f, 2.0f, 3.0f);
+		plan = PlanDrop(assets.Sound, empty, hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "entity.create");
+		CHECK(plan.Commands[0].Params == Json{ { "preset", "AudioSource" }, { "name", "tone" }, { "components", Json{ { "AudioSource", Json{ { "Clip", "106" } } } } }, { "select", true }, { "position", Json::array({ 1.0, 2.0, 3.0 }) } });
+		CHECK(plan.GetLabel() == "Create tone with an Audio Source");
+		AssetDropTarget between;
+		between.Parent = UUID(4);
+		between.ParentName = "Rig";
+		between.SiblingIndex = 2;
+		plan = PlanDrop(assets.Sound, between, hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params["parent"] == "4");
+		CHECK(plan.Commands[0].Params["siblingIndex"] == 2);
+		CHECK_FALSE(plan.Commands[0].Params.contains("position"));
+
+		// A controller: an Animator with it, or its controller; nothing without an entity.
+		plan = PlanDrop(assets.Controller, OnEntity(cube), hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "component.add");
+		CHECK(plan.Commands[0].Params == Json{ { "entities", Json::array({ "1" }) }, { "component", "Animator" }, { "values", Json{ { "Controller", "107" } } } });
+		CHECK(plan.GetLabel() == "Add an Animator with Hero to Cube");
+		plan = PlanDrop(assets.Controller, OnEntity(rig), hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "component.set");
+		CHECK(plan.GetLabel() == "Set the Animator controller of Rig to Hero");
+		plan = PlanDrop(assets.Controller, empty, hierarchy);
+		CHECK_FALSE(plan.CanDrop());
+		CHECK_FALSE(plan.ToCommand().has_value());
+		CHECK(plan.GetLabel() == "Drop an animator controller on an entity");
+
+		// Scripts attach; prefabs and models instantiate under the row, between rows or at a point.
+		plan = PlanDrop(assets.Script, OnEntity(cube), hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "lua.attach");
+		CHECK(plan.Commands[0].Params == Json{ { "entities", Json::array({ "1" }) }, { "script", "105" } });
+		CHECK(plan.GetLabel() == "Attach Player to Cube");
+		CHECK(PlanDrop(assets.Script, empty, hierarchy).GetLabel() == "Drop a script on an entity");
+		AssetDropTarget under;
+		under.Parent = UUID(1);
+		under.ParentName = "Cube";
+		plan = PlanDrop(assets.Model, under, hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "prefab.instantiate");
+		CHECK(plan.Commands[0].Params == Json{ { "prefab", "102" }, { "select", true }, { "parent", "1" } });
+		CHECK(plan.GetLabel() == "Instantiate Hero under Cube");
+		plan = PlanDrop(assets.Prefab, between, hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params == Json{ { "prefab", "101" }, { "select", true }, { "parent", "4" }, { "siblingIndex", 2 } });
+		AssetDropContext sceneView;
+		plan = PlanDrop(assets.Prefab, empty, sceneView);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params == Json{ { "prefab", "101" }, { "select", true }, { "position", Json::array({ 1.0, 2.0, 3.0 }) } });
+		CHECK(plan.GetLabel() == "Instantiate Crate");
+		plan = PlanDrop(assets.Mesh, under, hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params == Json{ { "preset", "Empty" }, { "name", "Body" }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", "103" } } } } }, { "select", true }, { "parent", "1" } });
+		CHECK(plan.GetLabel() == "Create Body under Cube");
+
+		// Environment maps go to the Scene view's sky only; other types are refused with their reason.
+		plan = PlanDrop(assets.Sky, empty, sceneView);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params == Json{ { "asset", "109" } });
+		CHECK(plan.GetLabel() == "Use Sky as the sky");
+		CHECK(PlanDrop(assets.Sky, OnEntity(cube), hierarchy).GetLabel() == "Drop an environment map on the Scene view");
+		plan = PlanDrop(assets.Texture, OnEntity(cube), hierarchy);
+		CHECK_FALSE(plan.CanDrop());
+		CHECK(plan.GetLabel() == "Wood (Texture2D) cannot be dropped here");
+	}
+
+	TEST_CASE("Editor UI: the asset drop model assigns materials to either renderer, to the slot under the cursor or every slot with Alt")
+	{
+		const DropAssets assets;
+		AssetDropContext hierarchy;
+		hierarchy.Surface = AssetDropSurface::Hierarchy;
+		AssetDropContext sceneView;
+		DropEntity panel = MakeDropEntity(1, "Panel");
+		panel.HasMeshRenderer = true;
+		DropEntity body = MakeDropEntity(6, "Body");
+		body.HasSkinnedMeshRenderer = true;
+		const DropEntity empty = MakeDropEntity(2, "Empty");
+
+		// The Hierarchy knows no slot: every slot.
+		AssetDropPlan plan = PlanDrop(assets.Material, OnEntity(panel), hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "material.assign");
+		CHECK(plan.Commands[0].Params == Json{ { "entities", Json::array({ "1" }) }, { "material", "104" } });
+		CHECK(plan.GetLabel() == "Assign Red to Panel");
+		REQUIRE(plan.Preview.has_value());
+		CHECK(plan.Preview->Entity == UUID(1));
+		CHECK(plan.Preview->Material == AssetHandle(104));
+		CHECK_FALSE(plan.Preview->Slot.has_value());
+		// A skinned renderer takes it the same way.
+		plan = PlanDrop(assets.Material, OnEntity(body), hierarchy);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params["entities"] == Json::array({ "6" }));
+		CHECK(plan.Preview.has_value());
+
+		// The Scene view: the slot under the cursor, every slot with Alt; one slot needs no choice.
+		AssetDropTarget onSlot = OnEntity(panel);
+		onSlot.Slot = 1;
+		onSlot.SlotCount = 3;
+		onSlot.SlotName = "Right";
+		plan = PlanDrop(assets.Material, onSlot, sceneView);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params == Json{ { "entities", Json::array({ "1" }) }, { "material", "104" }, { "slot", 1 } });
+		CHECK(plan.GetLabel() == "Assign Red to slot 1 (Right), Alt: every slot");
+		REQUIRE(plan.Preview.has_value());
+		CHECK(plan.Preview->Slot == std::optional<uint32_t>(1));
+		onSlot.SlotName.clear();
+		CHECK(PlanDrop(assets.Material, onSlot, sceneView).GetLabel() == "Assign Red to slot 1, Alt: every slot");
+		AssetDropContext alt = sceneView;
+		alt.Alt = true;
+		plan = PlanDrop(assets.Material, onSlot, alt);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK_FALSE(plan.Commands[0].Params.contains("slot"));
+		CHECK(plan.GetLabel() == "Assign Red to every slot of Panel");
+		REQUIRE(plan.Preview.has_value());
+		CHECK_FALSE(plan.Preview->Slot.has_value());
+		AssetDropTarget single = OnEntity(panel);
+		single.Slot = 0;
+		single.SlotCount = 1;
+		plan = PlanDrop(assets.Material, single, sceneView);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK_FALSE(plan.Commands[0].Params.contains("slot"));
+		CHECK(plan.GetLabel() == "Assign Red to Panel");
+
+		// Nothing to assign to: refused, no preview.
+		plan = PlanDrop(assets.Material, OnEntity(empty), sceneView);
+		CHECK_FALSE(plan.CanDrop());
+		CHECK_FALSE(plan.Preview.has_value());
+		CHECK(plan.GetLabel() == "Empty has no Mesh Renderer or Skinned Mesh Renderer");
+		plan = PlanDrop(assets.Material, AssetDropTarget(), sceneView);
+		CHECK_FALSE(plan.CanDrop());
+		CHECK(plan.GetLabel() == "Drop a material on an object with a renderer");
+	}
+
+	TEST_CASE("Editor UI: the asset drop model turns animation clips into a controller named after the entity, or new states of its controller")
+	{
+		Tests::TemporaryDirectory project("MelaphyreDropModel");
+		REQUIRE(FileSystem::CreateDirectories(project / "Assets" / "Models").IsOk());
+		REQUIRE(FileSystem::CreateDirectories(project / "Assets" / "Anim").IsOk());
+		REQUIRE(FileSystem::WriteTextAtomic(project / "Assets" / "Models" / "Cube.controller", "FileVersion: 1\n").IsOk());
+		const DropAssets assets;
+		AssetDropContext context;
+		context.Surface = AssetDropSurface::Hierarchy;
+		context.ProjectDirectory = project.GetPath();
+		context.CreateFolder = "Assets/Anim";
+		DropEntity cube = MakeDropEntity(1, "Cube");
+		DropEntity rig = MakeDropEntity(4, "Rig");
+		rig.HasAnimator = true;
+		DropEntity hero = MakeDropEntity(5, "Hero");
+		hero.HasAnimator = true;
+		hero.Controller = AssetHandle(107);
+		hero.ControllerName = "Hero.controller";
+
+		// No Animator: a controller next to the clip's model under a free name, with the clip as its default
+		// state, and an Animator that uses it: one atomic batch, one undo entry.
+		AssetDropPlan plan = PlanDrop(assets.Clip, OnEntity(cube), context);
+		REQUIRE(plan.Commands.size() == 2);
+		CHECK(plan.Commands[0].Name == "animation.createController");
+		CHECK(plan.Commands[0].Params == Json{ { "path", "Assets/Models/Cube 1.controller" }, { "values", Json{ { "States", Json::array({ Json{ { "Name", "Walk" }, { "Clip", "108" } } }) }, { "DefaultState", "Walk" } } } });
+		CHECK(plan.Commands[1].Name == "component.add");
+		CHECK(plan.Commands[1].Params == Json{ { "entities", Json::array({ "1" }) }, { "component", "Animator" }, { "values", Json{ { "Controller", "Assets/Models/Cube 1.controller" } } } });
+		CHECK(plan.GetLabel() == "Create Cube 1.controller with state Walk and add an Animator to Cube");
+		std::optional<AssetDropCommand> command = plan.ToCommand();
+		REQUIRE(command.has_value());
+		CHECK(command->Name == "editor.batch");
+		REQUIRE(command->Params["steps"].size() == 2);
+		CHECK(command->Params["steps"][0]["method"] == "animation.createController");
+		CHECK(command->Params["steps"][1]["method"] == "component.add");
+		CHECK(command->Params["undoName"] == plan.GetLabel());
+		CHECK_FALSE(command->Params.contains("atomic")); // atomic by default
+
+		// An Animator without a controller gets the new one set; a clip without a folder uses the Create menus'.
+		DropAsset loose = assets.Clip;
+		loose.Folder.clear();
+		plan = PlanDrop(loose, OnEntity(rig), context);
+		REQUIRE(plan.Commands.size() == 2);
+		CHECK(plan.Commands[0].Params["path"] == "Assets/Anim/Rig.controller");
+		CHECK(plan.Commands[1].Name == "component.set");
+		CHECK(plan.GetLabel() == "Create Rig.controller with state Walk and assign it to Rig");
+		context.CreateFolder = "Assets/Missing";
+		CHECK(PlanDrop(loose, OnEntity(rig), context).Commands[0].Params["path"] == "Assets/Rig.controller");
+
+		// A controller already there: the clip becomes a new state of it (the command picks a free state name).
+		plan = PlanDrop(assets.Clip, OnEntity(hero), context);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Name == "animation.addState");
+		CHECK(plan.Commands[0].Params == Json{ { "controller", "107" }, { "name", "Walk" }, { "clip", "108" }, { "unique", true } });
+		CHECK(plan.GetLabel() == "Add state Walk to Hero.controller");
+
+		// The Scene view hands clips and controllers to the Animator above the picked renderer.
+		DropEntity skin = MakeDropEntity(6, "Body");
+		skin.HasSkinnedMeshRenderer = true;
+		AssetDropTarget picked = OnEntity(skin);
+		picked.AnimatorEntity = hero;
+		AssetDropContext sceneView = context;
+		sceneView.Surface = AssetDropSurface::SceneView;
+		plan = PlanDrop(assets.Clip, picked, sceneView);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params["controller"] == "107");
+		plan = PlanDrop(assets.Controller, picked, sceneView);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.Commands[0].Params["entities"] == Json::array({ "5" }));
+
+		// Play mode cannot create or edit controllers; without an entity there is nothing to animate.
+		AssetDropContext playing = context;
+		playing.Playing = true;
+		plan = PlanDrop(assets.Clip, OnEntity(cube), playing);
+		CHECK_FALSE(plan.CanDrop());
+		CHECK(plan.GetLabel() == "Stop play mode to add animation clips to controllers");
+		CHECK(PlanDrop(assets.Clip, AssetDropTarget(), context).GetLabel() == "Drop an animation clip on an entity");
+	}
+
+	TEST_CASE("Editor UI: the asset drop model plans several assets as one batch that follows its own changes")
+	{
+		Tests::TemporaryDirectory project("MelaphyreDropModel");
+		REQUIRE(FileSystem::CreateDirectories(project / "Assets" / "Models").IsOk());
+		const DropAssets assets;
+		AssetDropContext context;
+		context.Surface = AssetDropSurface::Hierarchy;
+		context.ProjectDirectory = project.GetPath();
+		DropEntity cube = MakeDropEntity(1, "Cube");
+		cube.HasMeshRenderer = true;
+
+		// Two clips: the first adds an Audio Source, the second sets its clip.
+		DropAsset other = assets.Sound;
+		other.Handle = AssetHandle(206);
+		other.Name = "drum";
+		std::vector<DropAsset> dropped = { assets.Sound, other };
+		AssetDropPlan plan = AssetDropModel::Plan(dropped, OnEntity(cube), context);
+		REQUIRE(plan.Commands.size() == 2);
+		CHECK(plan.Commands[0].Name == "component.add");
+		CHECK(plan.Commands[1].Name == "component.set");
+		CHECK(plan.Commands[1].Params["values"]["Clip"] == "206");
+		CHECK(plan.GetLabel() == "Add an Audio Source playing tone to Cube\nSet the Audio Source clip of Cube to drum");
+		std::optional<AssetDropCommand> command = plan.ToCommand();
+		REQUIRE(command.has_value());
+		CHECK(command->Name == "editor.batch");
+		CHECK(command->Params["undoName"] == "Drop 2 assets");
+
+		// Two animation clips: one new controller holding both states; a controller and a clip: the clip goes to
+		// the dropped controller.
+		DropAsset run = assets.Clip;
+		run.Handle = AssetHandle(208);
+		run.Name = "Walk";
+		dropped = { assets.Clip, run };
+		plan = AssetDropModel::Plan(dropped, OnEntity(cube), context);
+		REQUIRE(plan.Commands.size() == 2);
+		CHECK(plan.Commands[0].Params["values"]["States"] == Json::array({ Json{ { "Name", "Walk" }, { "Clip", "108" } }, Json{ { "Name", "Walk 1" }, { "Clip", "208" } } }));
+		CHECK(plan.Commands[0].Params["values"]["DefaultState"] == "Walk");
+		CHECK(plan.Commands[1].Name == "component.add");
+		dropped = { assets.Controller, assets.Clip };
+		plan = AssetDropModel::Plan(dropped, OnEntity(cube), context);
+		REQUIRE(plan.Commands.size() == 2);
+		CHECK(plan.Commands[0].Name == "component.add");
+		CHECK(plan.Commands[1].Name == "animation.addState");
+		CHECK(plan.Commands[1].Params["controller"] == "107");
+
+		// What cannot drop is left out and said; the rest still drops.
+		dropped = { assets.Texture, assets.Material };
+		plan = AssetDropModel::Plan(dropped, OnEntity(cube), context);
+		REQUIRE(plan.Commands.size() == 1);
+		CHECK(plan.GetLabel() == "Assign Red to Cube\nWood (Texture2D) cannot be dropped here");
+
+		// Names from files and entities reach the batch as text, never as references to earlier steps.
+		DropAsset strange = assets.Sound;
+		strange.Name = "${0.id}";
+		dropped = { strange, other };
+		plan = AssetDropModel::Plan(dropped, AssetDropTarget(), context);
+		command = plan.ToCommand();
+		REQUIRE(command.has_value());
+		CHECK(command->Params["steps"][0]["params"]["name"] == "$${0.id}");
+		CHECK(plan.Commands[0].Params["name"] == "${0.id}");
+	}
+
+	TEST_CASE("Editor UI: the asset drop model describes entities, their Animator and material slots without loading anything")
+	{
+		Scene scene("Drops");
+		Entity hero = scene.CreateEntity("Hero");
+		hero.AddComponent<AnimatorComponent>().Controller = AssetHandle(0);
+		Entity body = scene.CreateEntity("Body", hero);
+		SkinnedMeshRendererComponent& skin = body.AddComponent<SkinnedMeshRendererComponent>();
+		skin.Materials = { AssetHandle(0), AssetHandle(0), AssetHandle(0) };
+		Entity hat = scene.CreateEntity("Hat", body);
+		Entity speaker = scene.CreateEntity("Speaker");
+		speaker.AddComponent<AudioSourceComponent>();
+		speaker.AddComponent<MeshRendererComponent>().Mesh = BuiltinAssets::Cube;
+
+		AssetManagerBase& manager = AssetManager::GetActive();
+		const DropEntity described = AssetDropModel::DescribeEntity(manager, body);
+		CHECK(described.ID == body.GetUUID());
+		CHECK(described.Name == "Body");
+		CHECK(described.HasSkinnedMeshRenderer);
+		CHECK_FALSE(described.HasMeshRenderer);
+		CHECK_FALSE(described.HasAnimator);
+		const DropEntity root = AssetDropModel::DescribeEntity(manager, hero);
+		CHECK(root.HasAnimator);
+		CHECK(root.Controller == AssetHandle(0));
+		const DropEntity source = AssetDropModel::DescribeEntity(manager, speaker);
+		CHECK(source.HasAudioSource);
+		CHECK(source.HasMeshRenderer);
+		// A controller that no longer exists is none: a clip makes a new one instead of failing on it.
+		hero.GetComponent<AnimatorComponent>().Controller = AssetHandle(424242);
+		const DropEntity dangling = AssetDropModel::DescribeEntity(manager, hero);
+		CHECK(dangling.HasAnimator);
+		CHECK(dangling.Controller == AssetHandle(0));
+		CHECK(dangling.ControllerName.empty());
+
+		CHECK(AssetDropModel::FindAnimatorEntity(hat) == hero);
+		CHECK(AssetDropModel::FindAnimatorEntity(hero) == hero);
+		CHECK(AssetDropModel::FindAnimatorEntity(speaker) == speaker);
+
+		// The listed slots when the mesh is not known; the loaded mesh's submeshes otherwise.
+		CHECK(AssetDropModel::GetSlotCount(manager, body) == 3);
+		CHECK(AssetDropModel::GetSlotCount(manager, hat) == 0);
+		REQUIRE(AssetManager::GetAsset<StaticMesh>(BuiltinAssets::Cube));
+		CHECK(AssetDropModel::GetSlotCount(manager, speaker) == 1);
+		CHECK(AssetDropModel::GetSlotName(manager, speaker, 0).empty());
+		speaker.GetComponent<MeshRendererComponent>().Materials = { BuiltinAssets::DefaultMaterial };
+		CHECK_FALSE(AssetDropModel::GetSlotName(manager, speaker, 0).empty());
+		CHECK(AssetDropModel::GetSlotName(manager, speaker, 5).empty());
+
+		const DropAsset cube = AssetDropModel::DescribeAsset(manager, BuiltinAssets::Cube);
+		CHECK(cube.Handle == BuiltinAssets::Cube);
+		CHECK(cube.Type == AssetType::StaticMesh);
+		CHECK_FALSE(cube.Name.empty());
+		CHECK(AssetDropModel::DescribeAsset(manager, AssetHandle(424242)).Type == AssetType::None);
 	}
 }

@@ -77,6 +77,30 @@ A widget too wide for the value column can take a row of its own across both col
 would be cut, `InspectorModel::GetVectorFieldLayout`); check values like -1234.567 at the default
 Inspector width.
 
+## Drag and drop
+
+- Payloads hold IDs only (`UI/DragDropPayloads.h`); targets accept with `AcceptBeforeDelivery |
+  AcceptNoDrawDefaultRect`, draw their own marker (accent when the drop does something, `Theme::Error` when it
+  is refused) and act only on `payload->IsDelivery()`. A refused drop does nothing on release: no command, no
+  undo entry, no notification.
+- What dropping **assets** does is `Panels/Models/AssetDropModel` (Docs/Design/Editor.md §14.1), shared by the
+  Scene view and the Hierarchy: describe the target (`DescribeEntity`, `FindAnimatorEntity`, slot under the
+  cursor) and the context, `Plan`, then `ui.SetDropFeedback(plan)` while hovering and `ui.EnqueueDrop(plan)`
+  on delivery (one command, or one atomic `editor.batch`: one undo entry). A new kind of drop goes into the
+  model with a pure test in `EditorModelTests.cpp`, never into one panel.
+- The label by the cursor: targets call `EditorUI::SetDropFeedback` each frame they are hovered, drag sources
+  call `EditorUI::DrawDropFeedback()` inside `BeginDragDropSource` (the Project browser, a model's Contents
+  in the Inspector, Hierarchy rows). Never `SetTooltip` from a target: a source drawn later in the frame
+  replaces that tooltip.
+- A press on one of several selected items is decided on release (the Hierarchy, the Project browser), or the
+  press collapses the selection before a drag can carry it.
+- Scene view drops find the entity under the cursor with asynchronous picks (`RequestPickResult`, a frame or
+  two late) and pick again (blocking) on release; the material preview is render-only state in the viewport
+  service (`SetMaterialPreview`), ended in `OnNotDrawn` and whenever no payload hovers the view.
+- Tests drive real drags: press on a Project browser tile (`GetEntryRect`) or an Inspector row, move in steps,
+  read `GetDropFeedback()` while holding, release (with modifiers) or press Escape (`AssetDropUiTests.cpp`'s
+  `HeldDrag`). GPU tests wait for picks with `gpu.GetDevice().WaitIdle()` between frames, in bounded loops.
+
 ## Add a shortcut or menu item
 
 `EditorUI::RegisterShortcuts`: `add("Family/Action", "Display Name", scopes, { ImGuiMod_Ctrl | ImGuiKey_X },

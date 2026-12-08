@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Panels/EditorPanel.h"
+#include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/HierarchyModel.h"
 
 #include "Commands/Json.h"
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -44,10 +46,13 @@ namespace Melaphyre {
 		void Select(const std::vector<UUID>& entities, std::string_view mode = "replace");
 		void DrawRow(const Scene& scene, size_t index);
 		void HandleClick(size_t index);
+		// Drops on a row and between rows (Docs/Design/Editor.md §13.1), and below the rows.
 		void DrawRowDropTarget(const Scene& scene, const HierarchyRow& row);
+		void DrawEmptyAreaDropTarget(const Scene& scene);
+		// What dropping assets there does (AssetDropModel, shared with the Scene view).
+		AssetDropPlan PlanAssetDrop(std::span<const UUID> assets, const AssetDropTarget& target);
 		// The create items, then the entity items when `target` exists.
 		void DrawContextMenu(const Scene& scene, UUID target);
-		void HandleAssetDrop(const std::vector<UUID>& assets, UUID parent);
 		void MoveEntities(const Scene& scene, const std::vector<UUID>& entities, UUID parent, std::optional<size_t> siblingIndex);
 		void BeginRename(UUID id, const std::string& name);
 	private:

@@ -107,6 +107,7 @@ Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValu
 | `loop` | boolean |  | `true` |  |
 | `speedParameter` | string |  |  |  |
 | `default` | boolean |  | `false` | Make it the state the Animator starts in. |
+| `unique` | boolean |  | `false` | When a state has the name, number it ("Walk 1", "Walk 2", ...) instead of failing, as a clip dropped on an Animator does. |
 
 Result:
 
@@ -119,17 +120,28 @@ Result:
     },
     "values": {
       "type": "object"
+    },
+    "state": {
+      "type": "string",
+      "description": "The new state's name."
     }
   },
   "required": [
     "controller",
-    "values"
+    "values",
+    "state"
   ],
   "additionalProperties": false
 }
 ```
 
 Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `AlreadyExists`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+Example — Add a clip as a state, numbered when the name is taken:
+
+```json
+{"controller":"Assets/Animation/Hero.controller","name":"Walk","clip":"Assets/Models/Hero.glb#Animation:Walk","unique":true}
+```
 
 ### animation.addTransition
 
@@ -6217,20 +6229,22 @@ Errors: `EntityNotFound`, `AssetNotFound`, `NotFound`, `FieldNotFound`, `Invalid
 
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
-| `material.assign` | Assigns a material to the MeshRenderer of entities (one slot, or every slot). | undoable, idempotent | any |
+| `material.assign` | Assigns a material to the renderers of entities (MeshRenderer and SkinnedMeshRenderer): one slot, or every slot. | undoable, idempotent | any |
 | `material.create` | Creates a .mat material asset with optional property values. | undoable, requiresProject | editOnly |
 | `material.get` | Returns a material's properties (also of built-in and model materials, which are read-only). | readOnly, idempotent | any |
 | `material.set` | Changes properties of a .mat material and saves it; every entity using it updates. | undoable, idempotent, requiresProject | editOnly |
 
 ### material.assign
 
-**Assign a material.** Assigns a material to the MeshRenderer of entities (one slot, or every slot).
+**Assign a material.** Assigns a material to the renderers of entities (MeshRenderer and SkinnedMeshRenderer): one slot, or every slot.
+
+A renderer has one material slot per submesh of its mesh. Without `slot` the material goes to every slot: one per submesh of the mesh, and every slot the renderer lists beyond them (at least the first). An entity with both renderers gets it in both. view.pick reports the slot drawn at a pixel.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `entities` | EntityRef[] [1..10000] | yes |  |  |
 | `material` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
-| `slot` | integer [0..255] |  |  | Submesh slot (default: every slot, at least the first). |
+| `slot` | integer [0..255] |  |  | Material slot (submesh) index (default: every slot). |
 
 Result:
 
@@ -6258,6 +6272,12 @@ Example — Paint the floor:
 
 ```json
 {"entities":["Floor"],"material":"Assets/Materials/Floor.mat"}
+```
+
+Example — The second submesh of an imported character:
+
+```json
+{"entities":["Body"],"material":"Assets/Materials/Cloth.mat","slot":1}
 ```
 
 ### material.create
@@ -7929,6 +7949,7 @@ Errors: `EntityNotFound`, `NotAllowed` (and `InvalidParams`).
 |---|---|---|---|---|
 | `prefab` | AssetRef | yes |  | A .prefab asset or a model (.glb/.gltf). |
 | `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
+| `siblingIndex` | integer [0..] |  |  | The instance's place among its parent's children (or the roots); past the end: last. Default: last. |
 | `name` | string [1..256] |  |  |  |
 | `position` | Vec3 |  |  | [x, y, z] |
 | `rotation` | Vec3 |  |  | Euler degrees. |
@@ -11592,7 +11613,7 @@ Example — Inset a stretched panel by 24 units:
 | `view.frame` | Moves the Scene view's camera so the entities (default: the selection) and their children fill the view, like F in the Scene view. | idempotent, requiresViewport, debuggerSafe | any |
 | `view.getCamera` | Returns the Scene view's editor camera (position, rotation, pivot, distance, projection). | readOnly, idempotent, requiresViewport | any |
 | `view.getStats` | Renders the Scene or Game view at its current size and returns that frame's statistics: draw calls, instanced batches and their instances, triangles and visible objects. | readOnly, requiresViewport | any |
-| `view.pick` | Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none. | readOnly, requiresViewport | any |
+| `view.pick` | Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left) and its material slot there; null for none. | readOnly, requiresViewport | any |
 | `view.screenshot` | Renders the Game view (the primary camera) or the Scene view (the editor camera) to a PNG; returns it and/or writes it to a file. | readOnly, requiresViewport | any |
 | `view.setCamera` | Moves the Scene view's editor camera; `lookAt` turns it towards a point. | idempotent, requiresViewport, debuggerSafe | any |
 | `view.setGameResolution` | Sets the Game view's aspect (free, 16:9, 16:10, 21:9, 4:3, 5:4, 9:16) or a fixed resolution; returns the size the game renders at and Screen.width/height report. | idempotent, requiresViewport | any |
@@ -11787,7 +11808,7 @@ Errors: `ViewUnavailable`, `GpuUnavailable` (and `InvalidParams`).
 
 ### view.pick
 
-**Pick an entity.** Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none.
+**Pick an entity.** Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left) and its material slot there; null for none.
 
 Lights, cameras and audio sources are pickable by their icons in the Scene view. Use view.screenshot to see the view first.
 
@@ -11827,10 +11848,18 @@ Result:
         "path"
       ],
       "additionalProperties": false
+    },
+    "slot": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The material slot (submesh) of the entity's renderer drawn there, as material.assign's `slot`; null for icons and nothing."
     }
   },
   "required": [
-    "entity"
+    "entity",
+    "slot"
   ],
   "additionalProperties": false
 }

@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "TestUtils.h"
+#include "Asset/AssetTestUtils.h"
 #include "Editor/EditorTestUtils.h"
 #include "Renderer/GpuTestEnvironment.h"
 #include "Thumbnails/ThumbnailCache.h"
@@ -119,6 +120,39 @@ TEST_SUITE("Editor")
 		CHECK(values["Parameters"]["Progress"] == 0.5);
 		fixture.Call("editor.undo");
 		CHECK(fixture.Call("material.get", Json{ { "material", "Assets/Materials/Dissolve.mat" } })["values"]["Parameters"]["Progress"] == 0.25);
+	}
+
+	TEST_CASE("Editor: material.assign sets skinned mesh renderers' materials and gives every slot the mesh has")
+	{
+		Tests::EditorFixture fixture;
+		fixture.Call("material.create", Json{ { "path", "Assets/Materials/Red.mat" }, { "values", Json{ { "BaseColor", "#FF0000" } } } });
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
+		fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/skinned.gltf" }, { "name", "Character" } });
+		const Json original = fixture.Component("Bar", "SkinnedMeshRenderer")["Materials"];
+
+		// An imported character's mesh has a SkinnedMeshRenderer, not a MeshRenderer: the assignment reaches it.
+		CHECK(fixture.Call("material.assign", Json{ { "entities", Json::array({ "Bar" }) }, { "material", "Assets/Materials/Red.mat" } })["updated"] == 1);
+		CHECK(fixture.Component("Bar", "SkinnedMeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Red.mat" }));
+		fixture.Call("material.assign", Json{ { "entities", Json::array({ "Bar" }) }, { "material", "Builtin/DefaultMaterial" }, { "slot", 2 } });
+		CHECK(fixture.Component("Bar", "SkinnedMeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Red.mat", nullptr, "Builtin/DefaultMaterial" }));
+		fixture.Call("editor.undo");
+		CHECK(fixture.Component("Bar", "SkinnedMeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Red.mat" }));
+		fixture.Call("editor.undo");
+		CHECK(fixture.Component("Bar", "SkinnedMeshRenderer")["Materials"] == original);
+
+		// Every slot means one per submesh of the mesh, also the ones the renderer does not list yet.
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("two_materials.gltf").generic_string() }, { "folder", "Assets/Models" } });
+		fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Models/two_materials.gltf" }, { "name", "Board" } });
+		CHECK(fixture.Component("Panel", "MeshRenderer")["Materials"].size() == 2);
+		fixture.Call("component.set", Json{ { "entities", Json::array({ "Panel" }) }, { "component", "MeshRenderer" }, { "values", Json{ { "Materials", Json::array() } } } });
+		fixture.Call("material.assign", Json{ { "entities", Json::array({ "Panel" }) }, { "material", "Assets/Materials/Red.mat" } });
+		CHECK(fixture.Component("Panel", "MeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Red.mat", "Assets/Materials/Red.mat" }));
+
+		// An entity with neither renderer is refused, naming both; nothing changes.
+		fixture.CreateEntity(Json{ { "name", "Empty" } });
+		const CommandError error = fixture.Fail("material.assign", Json{ { "entities", Json::array({ "Panel", "Empty" }) }, { "material", "Builtin/DefaultMaterial" } }, ErrorCode::ComponentMissing);
+		CHECK(error.Message.find("SkinnedMeshRenderer") != std::string::npos);
+		CHECK(fixture.Component("Panel", "MeshRenderer")["Materials"] == Json::array({ "Assets/Materials/Red.mat", "Assets/Materials/Red.mat" }));
 	}
 }
 

@@ -66,7 +66,13 @@ material.get {"material": "..."}                                              //
 ```
 
 Unknown names (`FieldNotFound` with suggestions), wrong types (`TypeMismatch`) and values outside a range
-(`InvalidValue`) are refused and change nothing. The Project browser's Create menu has "Material", "Unlit
+(`InvalidValue`) are refused and change nothing.
+
+`material.assign {"entities": [...], "material": ..., "slot"?: n}` sets MeshRenderers' and SkinnedMeshRenderers'
+materials (an imported character's meshes are skinned): `slot` is one material slot (submesh), without it every
+slot (one per submesh of the mesh, plus slots listed beyond). `view.pick` returns the `slot` drawn at a pixel.
+In the editor a material dropped in the Scene view goes to the slot under the cursor (Alt: every slot) and is
+previewed while it hovers (a render-only `MaterialOverride` of the Scene view; Docs/Design/Materials.md §6). The Project browser's Create menu has "Material", "Unlit
 Material" and "Surface Shader"; the Inspector shows a "Surface Shader" section with the parameters.
 
 ## Scripts

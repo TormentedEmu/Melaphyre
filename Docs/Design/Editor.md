@@ -1001,10 +1001,12 @@ camera pivot> }` and selects the result; Unity places new objects at the Scene v
 is selected, else only that row. Drop zones per row: top quarter = insert before, bottom quarter =
 insert after, middle = make child; the empty area below the tree = move to root end. Accepted with
 `AcceptBeforeDelivery | AcceptNoDrawDefaultRect` to draw our own insertion line and to show
-"Cannot parent an entity to its own child" in red (validated against the model before delivery).
-Delivery: `entity.setParent { entities, parent, siblingIndex, keepWorldTransform: true }`. Assets
-dropped on rows: Prefab/Model → `prefab.instantiate` under the row; Lua script → `lua.attach`;
-Material → `material.assign`; on empty space → instantiate at root.
+"Cannot parent an entity to itself or its own child" in red (validated against the model before
+delivery; the label goes through the drop feedback of §14.1). Delivery: `entity.setParent { entities,
+parent, siblingIndex, keepWorldTransform: true }`. Assets use the same zones: on a row's middle half
+the row's entity takes them (Audio Source, Animator, material, script) or new entities become its
+children; between rows new entities go to that place; below the rows they become roots. What each
+asset does is the shared drop model's (§14.1).
 
 The selection change from the Scene view auto-expands ancestors and scrolls the active row into
 view (`SetScrollHereY` while drawing that row; with clipping, `clipper.IncludeItemByIndex`).
@@ -1131,7 +1133,7 @@ RPC results use the canonical `QuatToEulerDegrees` (no hints) so they are determ
 |-------|-----------|
 | Material | every PBR field (Architecture §5 `Material` keys), texture slots as asset fields with thumbnails, preview (sphere/cube/plane, drag to rotate) rendered by the renderer's preview utility; edits through `material.set` (merge sessions per widget); materials that are model sub-assets are read-only with "Create editable copy" (`material.create` from values) |
 | Texture2D / EnvironmentMap | preview with channel toggles and mip slider; import settings (sRGB, mipmaps, filter, wrap, max size) edited on a pending copy with **Apply**/**Revert** (`asset.setImportSettings`); EnvironmentMap adds "Use as Sky" (`hdri.apply`) |
-| Model | import settings (scale, tangents, materials) with Apply/Revert; sub-asset list (meshes, materials, textures) selectable; "Instantiate" |
+| Model | "Instantiate"; Contents: the sub-assets (meshes, materials, textures, skeletons, animation clips), each a drag source (`MP_ASSETS`) for the Scene view and the Hierarchy (§14.1); import settings with Apply/Revert |
 | AudioClip | format info, load type (decompressed/streamed, Architecture §4.10), play/stop preview through `AudioEngine` preview voice |
 | LuaScript | read-only monospace preview (first 500 lines), Open in External Editor, `lua.check` result inline |
 | Font | sample text at 3 sizes |
@@ -1169,7 +1171,10 @@ items request thumbnails. Multi-select uses `BeginMultiSelect` with `BoxSelect2d
 | Right-click a folder in the tree | shows the folder (like a click, which also ends a search) and offers Create ▸ in it (the new asset starts in rename mode), Rename (inline in the tree; a shown folder stays shown under its new name), Delete (the confirmation prompt), Copy Path, Show in Explorer; Assets itself is never renamed or deleted |
 | Right-click the tree's empty area | the content's empty-area menu: Create ▸ in the shown folder (Assets while searching), Show in Explorer, Refresh |
 
-Drag sources: assets → `MP_ASSETS`; folders → `MP_FOLDERS`. Drop targets: folders and breadcrumb
+Drag sources: assets → `MP_ASSETS`; folders → `MP_FOLDERS`. A press on one of several selected
+entries keeps the selection until the release (a drag carries all of them; a click without moving
+selects that entry alone), like the Hierarchy. The drag's tooltip shows the entry and, under it, what the
+target under the mouse would do (§14.1). Drop targets: folders and breadcrumb
 items accept `MP_ASSETS`/`MP_FOLDERS` (`asset.move`); the content area accepts `MP_ENTITIES`
 (Unity behaviour: dragging an entity into the Project creates a prefab → `prefab.create`). OS file
 drops on the window import into the current folder (`asset.import`).
@@ -1364,7 +1369,7 @@ delivery (entities can disappear mid-drag during play).
 | Type | Bytes | Sources | Targets |
 |------|-------|---------|---------|
 | `MP_ENTITIES` | `uint64_t SceneGeneration` then `uint64_t` UUIDs (count = (size − 8) / 8) | Hierarchy rows | Hierarchy (reparent/reorder), Project content (create prefab), Entity object fields (first ID), Scene view (none) |
-| `MP_ASSETS` | `uint64_t` asset handles | Project browser, asset object fields | Scene view, Hierarchy, Inspector asset fields and empty area, Project folders/breadcrumbs (move) |
+| `MP_ASSETS` | `uint64_t` asset handles | Project browser (the selection), a model's Contents in the Inspector | Scene view, Hierarchy (§14.1), Inspector asset fields and empty area, Project folders/breadcrumbs (move) |
 | `MP_FOLDERS` | UTF-8 project-relative paths separated by `'\0'` | Project folder tree and grid | Project folders/breadcrumbs (move) |
 | `_COL3F` / `_COL4F` | ImGui standard float colors **[V]** | ImGui color buttons | color fields |
 
@@ -1374,6 +1379,46 @@ drag started in edit mode cannot be delivered into the runtime scene. Encoding/d
 
 Escape cancels a drag (ImGui 1.92.5) **[V]**. Targets use `AcceptBeforeDelivery` to preview validity
 and only act on `payload->IsDelivery()`.
+
+### 14.1 Asset drops (Scene view and Hierarchy)
+
+One definition of what dropping assets does: `AssetDropModel` (`Panels/Models`, no ImGui). The panels
+describe where the drop is (`AssetDropTarget`: the entity under the cursor or the row, the Animator
+entity, the material slot under the cursor, the parent, place and position of new entities) and the
+modifiers (`AssetDropContext`); `AssetDropModel::Plan` returns the commands, one label line per asset
+that drops (Actions), why the others do not (Refusals) and the material preview. Several assets in one
+drop build on each other (a second audio clip sets the Audio Source the first added, a second animation
+clip becomes another state of the controller the first created) and run as one atomic `editor.batch`
+(one undo entry, nothing left behind when a step fails; names escaped with
+`JsonUtils::EscapeBatchReferences`); a single command runs as itself. Failures are notified like every
+queued command's.
+
+| Asset | On an entity (Hierarchy row, Scene view pick) | Between rows / below the rows | Scene view, nothing under the cursor |
+|-------|-----------------------------------------------|-------------------------------|---------------------------------------|
+| Prefab, Model | `prefab.instantiate` as the row's child (Scene view: at the point) | there (`parent`, `siblingIndex`) / a root | at the point |
+| StaticMesh | an entity with a MeshRenderer, as the row's child | there / a root | at the point |
+| Material | `material.assign` to its MeshRenderer or SkinnedMeshRenderer: the Hierarchy every slot; the Scene view the slot under the cursor, every slot with Alt (one slot: no choice); previewed while hovering (§15.6) | refused | refused |
+| LuaScript | `lua.attach` | refused | refused |
+| AudioClip | `component.set` of its Audio Source's clip, or `component.add` of one playing it | a new entity named after the clip with an Audio Source | the same, at the point |
+| AnimatorController | `component.set` of its Animator's controller, or `component.add` of an Animator with it | refused | refused |
+| AnimationClip | its Animator's controller: `animation.addState` (`unique`: "Walk 1" when "Walk" is taken; the controller is never replaced). Without one: `animation.createController` named after the entity next to the clip's model (else in the Create menus' folder, else Assets) under a free name, the clip as its default state, and `component.add`/`set` of the Animator; refused in play mode | refused | refused |
+| EnvironmentMap | Scene view: `hdri.apply` (the scene's Sky Light) | refused | `hdri.apply` |
+| other types | refused ("Wood (Texture2D) cannot be dropped here") | refused | refused |
+
+The Scene view picks renderers, so controllers and clips go to the nearest entity with an Animator at or
+above the picked one (an imported character's root), else to the picked entity; the Hierarchy uses the row.
+
+**Feedback.** Drop targets call `EditorUI::SetDropFeedback` every frame a payload hovers them, and drag
+sources (Project browser tiles, a model's contents in the Inspector, Hierarchy rows) draw it in their
+tooltip under their own line (`EditorUI::DrawDropFeedback`: an accent arrow per action, a red cross per
+refusal), so one label shows whatever is dragged where ("Add an Audio Source playing tone to Cube",
+"Assign Red to slot 1 (Right), Alt: every slot", "Create Cube.controller with state Walk and add an
+Animator to Cube"). A target's own `SetTooltip` would not do: a source drawn later in the frame replaces
+the tooltip. Feedback set in the last frame still shows, for targets drawn after the source.
+
+**Refused drops** draw no accent: a Hierarchy row or line in the error colour, the Scene view outlined in
+it (once the pick under the cursor answered); releasing there does nothing, adds no undo entry and posts
+no notification.
 
 ---
 
@@ -1578,18 +1623,32 @@ state, and the header carries a patent notice for the cube design **[V]**.
 
 ### 15.6 Drag and drop into the view
 
-While an `MP_ASSETS` payload hovers the viewport, a placement point is computed from the depth
-buffer under the cursor (async readback; falls back to the y = 0 plane, then 10 m in front of the
-camera) and previewed as a ghost marker.
+What each asset does is the shared drop model's (§14.1, `SceneViewPanel::PlanAssetDrop`). New entities
+land at `ComputePlacementPoint`: on the y = 0 plane under the cursor within reach, else under the cursor
+at the pivot's depth, else 10 m in front of the camera.
 
-| Payload asset | Delivery |
-|---------------|----------|
-| Prefab, Model | `prefab.instantiate { position: point }`, selects the result |
-| StaticMesh | `entity.create { preset: Empty, components: { MeshRenderer: { Mesh } }, position }` |
-| Material | `material.assign` to the entity under the cursor (all slots; Alt = slot 0 only) |
-| EnvironmentMap / HDR texture | `hdri.apply { asset }` (Sky Light of the scene) |
-| LuaScript | `lua.attach` to the entity under the cursor |
-| AudioClip | the clip of the entity under the cursor's AudioSource (`component.set`; `component.add` with the clip when it has none), or a new AudioSource entity at the point |
+**The entity under the cursor.** While assets that need an entity hover the view, the panel asks the Scene
+view's renderer for an asynchronous pick under the cursor (`SceneRenderer::RequestPickResult`; one in
+flight, again when the cursor moves or the scene changes). The answer comes a frame or two later; until
+the first one nothing is claimed. On release a blocking pick at the release point (`Pick`, which renders
+again without the preview) decides. Picks name the **material slot** too: the render scene gives every
+draw item (one per submesh) its own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`;
+`view.pick` reports it as `slot`).
+
+**Slot rule.** A material dropped on a renderer with several slots goes to the slot under the cursor; with
+Alt held at the release, to every slot (Unity). One slot needs no choice. The Hierarchy knows no slot: every
+slot. "Every slot" is one per submesh of the mesh and every slot the renderer lists beyond them
+(`material.assign` without `slot`).
+
+**Material preview.** While a material hovers a renderer, the Scene view draws that renderer with the
+dragged material in the slot or slots the drop would use (`EditorViewportService::SetMaterialPreview`, a
+`MaterialOverride` the Scene view's own renderer passes to `SceneRendererOptions::MaterialOverrides`; the
+render scene substitutes it while extracting draw items, so every pass sees it, the scene does not).
+Render-only: no command, no component change, no undo entry, no dirty flag, never in a save; the Game view,
+camera previews, captures (`view.screenshot`) and play mode never see it (the panel shows none while
+playing). It ends when the cursor leaves the object or the view, the drag is cancelled (Escape) or released
+elsewhere, the view stops being drawn (`OnNotDrawn`, the panel's destructor), and at the drop, where the
+real assignment takes over.
 
 ### 15.7 Overlays
 
@@ -1962,6 +2021,13 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - default layout node tree after frame 1;
 - Hierarchy: click/Ctrl/Shift selection, drag A onto B (reparent), drag between rows (reorder),
   drag onto own child (rejected), F2 rename + Enter, Delete;
+- asset drops on Hierarchy rows from the Project browser and a model's contents (`AssetDropUiTests.cpp`):
+  an audio clip adds an Audio Source or sets its clip, a controller an Animator or its controller, a
+  material reaches a SkinnedMeshRenderer, an animation clip makes `<entity>.controller` or a new state of
+  the Animator's controller; below the rows an audio clip makes an entity named after it, between rows a
+  sibling in that place; refused drops (a controller on empty space, a material on an entity without a
+  renderer or between rows) leave no undo entry and no notification; several assets are one undo entry; the
+  label by the cursor (`EditorUI::GetDropFeedback`) says what each does;
 - Inspector: drag a float over 10 frames → one undo entry; Escape during the drag → no entry;
   MixedValue display with two entities; Add Component popup search + Enter;
 - Project browser: rename, create material, drag asset onto folder; the folder tree's menus (Create in a
@@ -1996,7 +2062,13 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - Gizmo drag: drag the X handle 100 px → entity moved along +X only; one undo entry.
 - Marquee selection over three of five cubes.
 - Thumbnails: material and model thumbnails are produced without validation messages.
-- Drag a material onto a cube → assigned.
+- Drag a material onto a cube → assigned; onto the second quad of a two-slot panel → that slot only, every
+  slot with Alt; onto an imported skinned character → its SkinnedMeshRenderer (`AssetDropUiTests.cpp`).
+- Hover a material over a cube: drawn with it (pixels), cleared when the cursor leaves, on Escape, on a
+  release elsewhere and when the view hides; no undo entry, the scene and a save during the hover unchanged;
+  none in play mode.
+- Scene view drops of controllers and clips reach the Animator above the picked mesh; an audio clip over
+  nothing makes an entity named after it; a controller over nothing is refused without an undo entry.
 - Drag an audio clip onto a cube with an AudioSource → its clip; onto one without → a new AudioSource
   playing it (UI harness with the GPU viewport service, `EditorViewportUiTests.cpp`).
 
@@ -2021,6 +2093,19 @@ browser):
 - Component menu: select an imported animated model in the scene (it already has an Animator) and open
   Component ▸ Animation: Animator is checked and greyed out, and its tooltip says the entity already has
   it. Select it together with an entity without one: the item adds an Animator to that entity only.
+- Asset drops (§14.1): drag an audio clip from the Project browser onto a Hierarchy row without an Audio
+  Source (one is added, playing it), onto one with (its clip changes) and below the rows (a new entity named
+  after the clip); drag an animator controller onto a row (an Animator with it) and onto empty space
+  (refused: red, nothing happens). Select an imported animated model in the Project browser, drag one of the
+  clips listed under Contents in the Inspector onto a cube's row (`Cube.controller` appears next to the
+  model, the cube gets an Animator; one Ctrl+Z removes both) and onto your character's row (a new state of
+  its controller). Each time the tooltip by the cursor says what will happen.
+- Material drops in the Scene view: drag a material over a cube, then over a multi-material model and your
+  animated character: each shows the material while hovered (only the slot under the cursor on the
+  multi-material model; holding Alt shows every slot) and goes back when the cursor leaves or Escape is
+  pressed; releasing assigns it (the tooltip names the slot), one Ctrl+Z each; the scene is not marked as
+  changed while hovering. Select several assets in the Project browser and drag them together onto a row:
+  one Ctrl+Z undoes all.
 - Animator controller: right-click in the Project browser (content and folder tree) and use Assets ▸
   Create: each offers Animator Controller, which appears in rename mode. Select an animated model in the
   scene: its Animator card offers Create Controller, which makes `<model>.controller` next to the model

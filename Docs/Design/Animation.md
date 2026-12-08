@@ -387,6 +387,16 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   follow the parameter's type, add, remove); every change is one of the commands below (a drag is held
   while it lasts and sent once when it ends: one write, one undo entry), and the view reads the file
   again when its asset version changes (undo, redo, external edits). A graph editor is out of scope.
+- Drops (Unity's, `AssetDropModel`; Editor.md §14.1): a model's animation clips are listed under
+  Contents in its Inspector and can be dragged out. A clip dropped on a Hierarchy row, or on a mesh in the
+  Scene view (which hands it to the nearest Animator at or above the picked renderer, an imported
+  character's root), becomes a new state of that Animator's controller (`animation.addState` with
+  `unique`: "Walk 1" when "Walk" is taken; the controller is never replaced). Without a controller (or an
+  Animator) it makes `<entity>.controller` next to the clip's model (else in the Create menus' folder,
+  else Assets) under a free name, with the clip as its default state, and adds or sets the Animator: one
+  atomic `editor.batch`, one undo entry. Several clips in one drop become states of one new controller.
+  An animator controller dropped on an entity adds an Animator with it or sets the Animator's controller.
+  Clip drops are refused in play mode (controllers are edited in edit mode only).
 - Scene view: skinned meshes render deformed by their bones in every view mode; selecting a skinned
   renderer, or an Animator above skinned renderers, draws its bones as lines from each bone to its
   parent (on top, like the other gizmos).
@@ -395,7 +405,8 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   model; also reached as `asset.create { type: AnimatorController, values, fromModel }`),
   `getController`, `setController`
   (replaces whole sections: `Parameters`, `States`, `DefaultState`, `Transitions`; `getController`'s
-  output goes back unchanged), `addState`, `removeState` (and its transitions), `addParameter`,
+  output goes back unchanged), `addState` (`unique` numbers a taken name; the result names the state),
+  `removeState` (and its transitions), `addParameter`,
   `removeParameter` (its conditions, and transitions left with no condition and no exit time),
   `addTransition`, `removeTransition`; edits that `Normalize` would repair (unknown states or
   parameters, invalid condition modes, Int defaults that are not whole) fail with `InvalidValue`
@@ -434,6 +445,10 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   on an entity without a model (the Create menus' folder), for a model that cannot be loaded (nothing
   made, notified), when the assignment fails (rolled back), in play mode (disabled, says why), and its
   tooltip; every Create menu's Animator Controller; `AnimatorModel` and `ControllerFromModel` rules.
+  Clip and controller drops (`AssetDropUiTests.cpp`, `AssetDropModel` cases in `EditorModelTests.cpp`):
+  a new controller named after the entity with the clip as its default state (one undo entry, undone
+  whole), new states of an existing controller ("Late 1"), the Scene view's drop on a character's mesh
+  reaching its root's Animator, refusals on empty space and in play mode.
 - Sample: `Projects/AnimationDemo` self-test in the "Sample games" suite.
 
 ## 14. Rejected alternatives

@@ -74,6 +74,9 @@ namespace Melaphyre {
 		void FolderDropTarget(const std::string& folder);
 		void OpenEntry(const BrowserEntry& entry);
 		void HandleClick(size_t index);
+		void SelectOnly(const BrowserEntry& entry);
+		// Selects the selected entries' assets (the Inspector shows them).
+		void ShowSelection();
 		// Starts the inline rename of an entry, or of a folder tree node (`inTree`).
 		void BeginRename(const std::string& path, bool isFolder, bool inTree = false);
 		// The inline rename field at the cursor: Enter or leaving the field renames (a file keeps its
@@ -108,6 +111,9 @@ namespace Melaphyre {
 		std::unordered_map<std::string, std::vector<std::string>> m_Subfolders;
 		std::vector<std::string> m_Selected; // paths
 		std::string m_Anchor;
+		// A selected entry pressed without modifiers while others are selected: selected alone on release unless
+		// the press became a drag (of all of them).
+		std::string m_PendingClickRelease;
 		std::string m_RenamePath;
 		std::string m_RenameBuffer;
 		bool m_RenameFocus = false;

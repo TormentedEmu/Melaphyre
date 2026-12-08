@@ -290,7 +290,10 @@ namespace Melaphyre {
 			AddSelectionGizmos(scene, renderer);
 			AddUIGizmos(scene, renderer);
 		}
-		const SceneRendererOptions options = MakeSceneOptions(overlays, frame);
+		SceneRendererOptions options = MakeSceneOptions(overlays, frame);
+		// The material drag preview: the interactive Scene view only, never while the game plays.
+		if (m_MaterialPreview && &renderer == m_SceneView.get() && !m_Editor.IsPlaying())
+			options.MaterialOverrides = std::span<const MaterialOverride>(&*m_MaterialPreview, 1);
 		m_RenderCount++;
 		renderer.Render(scene, m_Camera.GetRenderCamera(), options);
 		return renderer.GetOutputTexture() != nullptr;
@@ -512,7 +515,7 @@ namespace Melaphyre {
 		m_Editor.SetGameViewSize(size.x, size.y);
 	}
 
-	Result<std::optional<UUID>> EditorViewportService::Pick(ViewportKind view, const glm::vec2& pixel)
+	Result<std::optional<ViewportPick>> EditorViewportService::Pick(ViewportKind view, const glm::vec2& pixel)
 	{
 		const glm::uvec2 size = GetViewSize(view);
 		if (!(pixel.x >= 0.0f && pixel.y >= 0.0f && pixel.x < static_cast<float>(size.x) && pixel.y < static_cast<float>(size.y)))
@@ -524,10 +527,10 @@ namespace Melaphyre {
 		const bool rendered = view == ViewportKind::Scene ? RenderScene(*renderer, size, true, m_LastFrame) : RenderGame(*renderer, size, m_LastFrame);
 		if (!rendered && view == ViewportKind::Game)
 			return Error("the scene has no active primary camera");
-		std::optional<UUID> picked = renderer->PickEntity(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y));
-		if (picked && !m_Editor.GetActiveScene().GetEntityByUUID(*picked))
-			picked.reset();
-		return picked;
+		const std::optional<PickResult> picked = renderer->PickAt(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y));
+		if (!picked || !m_Editor.GetActiveScene().GetEntityByUUID(picked->Entity))
+			return std::optional<ViewportPick>();
+		return std::optional<ViewportPick>(ViewportPick{ picked->Entity, picked->Submesh });
 	}
 
 	Result<SceneRendererStats> EditorViewportService::RenderStats(ViewportKind view)

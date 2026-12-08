@@ -1,8 +1,11 @@
 #pragma once
 
+#include "Editor/ViewportService.h"
 #include "Panels/EditorPanel.h"
+#include "Panels/Models/AssetDropModel.h"
 #include "Viewport/GizmoMath.h"
 
+#include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/UUID.h"
 
 #include <glm/glm.hpp>
@@ -10,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,10 +57,21 @@ namespace Melaphyre {
 		void DrawTransformGizmo(const ImVec2& origin, const ImVec2& size);
 		void DrawOrientationGizmo(const ImVec2& origin, const ImVec2& size);
 		void DrawCameraPreview(const ImVec2& origin, const ImVec2& size);
+		// Asset drops (Docs/Design/Editor.md §15.6), as the shared AssetDropModel plans them: while assets hover
+		// the view, what they would land on (an asynchronous pick under the cursor), the label by the cursor, the
+		// outline of a refused drop and a material's preview; on release, a fresh pick and the plan's command.
 		void HandleAssetDrop(const ImVec2& origin);
+		void HoverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel);
+		void RequestDropPick(const glm::vec2& pixel);
+		void DeliverAssetDrop(std::span<const UUID> assets, const glm::vec2& pixel);
+		AssetDropPlan PlanAssetDrop(std::span<const UUID> assets, const std::optional<ViewportPick>& under, const glm::vec2& pixel);
+		// Shows a material drop's preview in the view (render-only), or ends the one shown.
+		void ShowDropPreview(const std::optional<AssetDropPreview>& preview);
+		// Ends a hover: its preview and the pick in flight (the drag left, ended or dropped; the view hid).
+		void EndDropHover();
 		void RecordControl(std::string key);
 		// Ends what only lasts while the view is drawn: the camera drag and its cursor capture, a pending
-		// click or marquee, and a gizmo drag.
+		// click or marquee, a gizmo drag and an asset drop's hover.
 		void ReleaseInteractions();
 		// The Scene camera's claim in the editor's cursor-capture arbitration.
 		void SetCursorCaptured(bool captured);
@@ -86,6 +101,18 @@ namespace Melaphyre {
 		std::vector<UUID> m_GizmoRoots;
 		std::vector<GizmoTarget> m_GizmoTargets;
 		std::string m_GizmoSession;
+		// The entity under assets dragged over the view, from asynchronous picks (a frame or two late). Shared
+		// with the pick callbacks: a callback of a hover that ended finds its state gone.
+		struct DropPick
+		{
+			std::optional<ViewportPick> Under;
+			bool Answered = false; // a pick of this hover answered
+			bool Pending = false;
+			glm::vec2 Pixel = glm::vec2(-1.0f); // of the last request
+			uint64_t Version = 0;               // the editor's undo and state versions then
+		};
+		Ref<DropPick> m_DropPick; // while assets hover the view
+		bool m_DropPreviewShown = false;
 	};
 
 }

@@ -2077,7 +2077,9 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - With the Inspector's colour picker still open after a colour change, drag the material from the Project
   browser onto a cube → assigned (the press on the tile used to only close the picker); without the GPU, the
   same onto a Hierarchy row, also with the picker's options popup open, a press on another row selects it,
-  and a click on the swatch closes the picker (`AssetDropUiTests.cpp`).
+  and a click on the swatch closes the picker. A number typed into R stays when the press that closes the
+  picker lands on a Hierarchy row, the Scene view, the Project browser (a drop on a cube) or the Inspector
+  (`AssetDropUiTests.cpp`).
 - The release uses the hover's pick: with Alt, a material over a two-slot panel whose right quad is blended
   goes to every slot from the right quad, which a pick of the scene's own materials sees through; while the
   game runs, a body that fell away from the cursor after the label named it gets nothing (the release picks
@@ -2109,7 +2111,9 @@ browser):
 - Inspector: click a Scale number once without moving the mouse: its value is selected, typing replaces
   it, Enter or Tab applies it (one Ctrl+Z undoes it), Escape restores it; dragging still scrubs. Type a
   number and click another entity in the Hierarchy: the first entity gets the number. The same in Project
-  Settings, Preferences, the Animator inspector and a colour picker's channels.
+  Settings, Preferences and the Animator inspector. A colour picker's channels apply as you type (Escape
+  restores them): type a number into R and, with the picker open, click a Hierarchy row, the Scene view, the
+  Project browser (dragging the material onto a cube) or another Inspector row: the colour keeps it.
 - Project browser: right-click a folder in the tree: the menu creates a folder, script, material or scene
   inside that folder, renames it in the tree, deletes it after asking; right-clicking below the tree's
   folders creates in the shown folder.

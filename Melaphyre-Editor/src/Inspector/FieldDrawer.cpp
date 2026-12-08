@@ -589,7 +589,12 @@ namespace Melaphyre {
 		if (ImGui::BeginPopup("##picker"))
 		{
 			m_UI.SetClickThroughPopup(pickerId);
+			// A number typed into a channel applies as it is typed (one undo entry with the picker's other edits;
+			// Escape restores it): the press that closes the picker reaches its target before the picker draws
+			// again, so the field never sees the deactivation that would apply it otherwise.
+			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputScalar, true);
 			changed = alpha ? ImGui::ColorPicker4("##edit", &color.x, flags | ImGuiColorEditFlags_AlphaBar) : ImGui::ColorPicker3("##edit", &color.x, flags);
+			ImGui::PopItemFlag();
 			ImGui::EndPopup();
 		}
 		std::string key;

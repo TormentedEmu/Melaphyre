@@ -729,6 +729,86 @@ TEST_SUITE("Editor")
 		CHECK(g.OpenPopupStack.Size == 0);
 		CHECK(NoWarnings(fixture));
 	}
+
+	TEST_CASE("Editor UI harness: a channel typed into the colour picker is kept when a press outside closes it")
+	{
+		// The press that closes the picker reaches its target before the picker draws again, so a number typed into a
+		// channel must not wait for the field's deactivation to apply.
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.Call("material.create", Json{ { "path", "Assets/Paint.mat" } });
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
+		const std::string other = fixture.CreateEntity(Json{ { "name", "Other" }, { "preset", "Empty" } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		const ImVec2 tile = BrowserTile(harness, "Assets/Paint.mat");
+		const ImVec2 cubeRow = Center(RowOf(harness, ToUUID(cube)));
+		const ImVec2 otherRow = Center(RowOf(harness, ToUUID(other)));
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		SceneViewPanel& scene = PanelNamed<SceneViewPanel>(harness, "Scene");
+		InspectorPanel& inspector = PanelNamed<InspectorPanel>(harness, "Inspector");
+		// Selects the material, opens the picker and types into its R channel (a click without moving the mouse
+		// types into it), leaving the field typing.
+		auto typeRed = [&](const std::string& text) {
+			harness.Click(tile);
+			harness.Frame(3);
+			REQUIRE(fixture.GetEditor().GetSelection().Get().Kind == SelectionKind::Assets);
+			harness.Click(BaseColorSwatch(harness));
+			REQUIRE(g.OpenPopupStack.Size == 1);
+			const ImGuiWindow* picker = g.OpenPopupStack.back().Window;
+			REQUIRE(picker != nullptr);
+			const ImGuiStyle& style = ImGui::GetStyle();
+			harness.Click(ImVec2(picker->Pos.x + style.WindowPadding.x + 12.0f, picker->Pos.y + picker->Size.y - style.WindowPadding.y - ImGui::GetFrameHeight() * 0.5f));
+			REQUIRE(g.TempInputId != 0);
+			harness.TypeText(text);
+			harness.Frame();
+			REQUIRE(g.OpenPopupStack.Size == 1);
+			REQUIRE(g.TempInputId != 0);
+		};
+		auto red = [&fixture]() { return BaseColorOf(fixture, "Assets/Paint.mat")[0].get<double>(); };
+		REQUIRE(red() == doctest::Approx(1.0));
+
+		// A Hierarchy row: it is selected, the typed value stays, and the picker's edits are one undo entry.
+		const size_t entries = UndoPosition(fixture);
+		typeRed("0.25");
+		harness.Click(otherRow);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(red() == doctest::Approx(0.25));
+		CHECK(UndoPosition(fixture) == entries + 1);
+		CHECK(fixture.GetEditor().GetSelection().Get().Entities == std::vector<UUID>{ ToUUID(other) });
+
+		// The Scene view.
+		typeRed("0.5");
+		harness.Click(Center(scene.GetViewRect()));
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(red() == doctest::Approx(0.5));
+
+		// The material's Project browser tile, dragged onto the cube's row: the drag starts and the cube takes it.
+		typeRed("0.75");
+		DropAt(harness, tile, cubeRow);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(red() == doctest::Approx(0.75));
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Paint.mat" }));
+
+		// Elsewhere in the Inspector: a row's label (left of its value) the picker does not cover.
+		typeRed("0.125");
+		const ImRect picker = g.OpenPopupStack.back().Window->Rect();
+		std::optional<ImVec2> label;
+		for (const char* path : { "Material/ShadingModel", "Material/AlphaMode", "Material/DoubleSided", "Material/Tiling", "Material/Offset", "Material/UVRotation" })
+		{
+			const std::optional<Rect> rect = inspector.GetRowRect(path);
+			const ImVec2 point = rect ? ImVec2(rect->first.x - 40.0f, Center(*rect).y) : ImVec2();
+			if (rect && !picker.Contains(point))
+			{
+				label = point;
+				break;
+			}
+		}
+		REQUIRE(label.has_value());
+		harness.Click(*label);
+		CHECK(g.OpenPopupStack.Size == 0);
+		CHECK(red() == doctest::Approx(0.125));
+		CHECK(NoWarnings(fixture));
+	}
 }
 
 TEST_SUITE("GPU")

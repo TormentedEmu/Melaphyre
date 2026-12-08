@@ -874,4 +874,6 @@ changes.
   that stands for a tool window marks itself with `EditorUI::SetClickThroughPopup` every frame it is open:
   the press then closes it (and popups it opened) before anything draws and reaches its target, so it also
   selects or clears the selection where it lands. Menus and list pickers keep ImGui's dismiss-only press, and
-  so does a marked popup opened inside another popup.
+  so does a marked popup opened inside another popup. Such a popup's fields must apply what is typed as it is
+  typed (`ImGuiItemFlags_LiveEditOnInputScalar`, off by default in ImGui 1.93): the popup never draws again to
+  see its field deactivate, so a number typed into the colour picker's R was lost.

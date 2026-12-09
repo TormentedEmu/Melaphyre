@@ -246,6 +246,9 @@ uses PascalCase for engine namespaces/functions and camelCase for locals and pro
   `Scripts/test.py` ("Sample games") and CTest run it, so an engine change that breaks a real game fails.
   Never change a sample game's content to make it pass: fix the engine.
 - Editor: commands are tested through the `CommandRegistry`, including undo/redo.
+- Editor bugs reported from the window are first repeated in the window, from the person's steps, with
+  `Scripts/drive_window.py` (real mouse and keyboard input, Windows; the `editor-ui` skill): the headless
+  UI harness only starts from states a test thought of.
 - Run `python Scripts/test.py` before every commit and paste the summary in the commit body.
 
 ## Git workflow
@@ -298,7 +301,7 @@ changes.
 | `navigation` | NavMeshSurface baking (Recast), the .navmesh asset and its validation, NavMeshAgents (Detour crowd), NavMesh queries, `navigation.*` commands; navigation tests |
 | `physics` | change the Jolt physics module, joints (hinges, sliders, ropes, breaking); deterministic physics tests |
 | `editor-control` | drive the editor over CLI / JSON-RPC / MCP / headless batch |
-| `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness |
+| `editor-ui` | change the windowed editor UI: panels, inspector widgets, shortcuts, the UI harness; reproduce reported UI bugs in the real window |
 | `make-a-game` | build a complete game through the editor tools (scenes, scripts, play-testing, export) |
 | `game-ui` | game UI and 2D sprites: canvases, anchors, buttons, sliders, navigation, HUDs, menus, sprite sheets |
 | `csharp-plugins` | write, build and debug C# plugins; change the .NET host and its interop |

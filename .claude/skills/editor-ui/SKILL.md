@@ -1,6 +1,6 @@
 ---
 name: editor-ui
-description: Change the Melaphyre editor's windowed UI (Melaphyre-Editor/src/UI, Panels, Inspector, Viewport) - add a panel, an inspector field widget, a shortcut, a menu item or a UI-only command, keep every edit on the command layer, test with the headless UI harness, and check the look with editor.screenshot. Use whenever the editor's ImGui UI changes.
+description: Change the Melaphyre editor's windowed UI (Melaphyre-Editor/src/UI, Panels, Inspector, Viewport) - add a panel, an inspector field widget, a shortcut, a menu item or a UI-only command, keep every edit on the command layer, test with the headless UI harness, check the look with editor.screenshot, and reproduce bugs reported from the window with real mouse input (Scripts/drive_window.py). Use whenever the editor's ImGui UI changes or someone reports that something in the editor does not work.
 ---
 
 # Editor UI
@@ -172,3 +172,31 @@ Then open the PNG (agents: the Read tool). `editor.screenshot` re-renders the la
 UI state with commands (`editor.select`, `editor.openWindow`, `editor.setLayout`, `view.setOptions`,
 `play.start`) between captures. Compare against Unity 6's dark skin: muted greys, one accent colour,
 compact rows, no debug-looking widgets.
+
+## Use it like a person (reported bugs)
+
+A harness test starts from the state the test sets up; a person's session does not (the colour picker was
+still open, the dragged asset was not the selected thing, the list was empty). When someone reports that
+something in the editor "does nothing", repeat their steps in the real window first, on a copy of their
+project, with `Scripts/drive_window.py` (Windows; real mouse and keyboard input through `SendInput`):
+
+```sh
+cp -r "<their project>" build/ui-sample/Repro && rm -f build/ui-sample/Repro/Library/EditorLock
+build/windows-msvc/bin/Release/Melaphyre-Editor --project build/ui-sample/Repro &
+python Scripts/melaphyre.py call editor.screenshot path=Screenshots/1.png returnData=false --project build/ui-sample/Repro --no-start
+python Scripts/drive_window.py --project build/ui-sample/Repro "click 265 540" "drag 265 540 800 310"
+python Scripts/melaphyre.py call component.get entity=Cube component=MeshRenderer --project build/ui-sample/Repro --no-start
+python Scripts/melaphyre.py call editor.quit save=none force=true --project build/ui-sample/Repro --no-start
+```
+
+- Coordinates are the screenshot's pixels (the window's client area): read the PNG, pick the points, act,
+  capture again. Steps: `click`, `rclick`, `drag`, `m X Y [steps]`, `d`/`u`, `k ENTER`, `kd CTRL`/`ku CTRL`,
+  `t text`, `w ms` (the file's header lists them). `--keep-held` leaves the button down so a screenshot
+  shows a drag in flight (its label and preview); finish with a second call that starts with `u`.
+- The real cursor moves for a few seconds per call, and presses are refused unless the editor's window is in
+  front and under the cursor. Set the scene up with commands (`entity.create`, `editor.openWindow`), do only
+  the reported gesture with the mouse, and read the result back with commands, never from the picture alone.
+- Run the same steps on the build that has the bug and on the fix: the first must fail the way the report
+  says. Then write the harness test from the state that made it fail (a regression test must fail without
+  the fix).
+- In Git Bash an entity path such as `/Casual/Body` is rewritten to a Windows path: use names or ids.

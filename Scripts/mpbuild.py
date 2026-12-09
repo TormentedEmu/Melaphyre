@@ -73,7 +73,9 @@ def msvc_environment() -> dict[str, str]:
     for line in result.stdout.splitlines():
         key, separator, value = line.partition("=")
         if separator and key:
-            environment[key] = value
+            # Windows variable names are case-insensitive and `set` prints "Path", not "PATH":
+            # upper-case them (as os.environ does) so the PATH lookups below find it.
+            environment[key.upper()] = value
 
     # Visual Studio ships Ninja with its CMake component.
     ninja_dir = install / "Common7" / "IDE" / "CommonExtensions" / "Microsoft" / "CMake" / "Ninja"

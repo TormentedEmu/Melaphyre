@@ -57,6 +57,89 @@ describe("Entity", function()
 		expect(b.transform):toEqual(b.transform)
 	end)
 
+	it("finds entities below it by name and by path", function()
+		local player = Scene.CreateEntity("FindRoot")
+		local model = Scene.CreateEntity("Model", player)
+		local armature = Scene.CreateEntity("Armature", model)
+		local hand = Scene.CreateEntity("Hand.R", armature)
+		local prop = Scene.CreateEntity("Prop", player)
+		local deepProp = Scene.CreateEntity("Prop", hand)
+		-- A name is a direct child, a path walks down child by child.
+		expect(player:FindChild("Model")):toBe(model)
+		expect(player:FindChild("Model/Armature")):toBe(armature)
+		expect(player:FindChild("Model/Armature/Hand.R")):toBe(hand)
+		expect(player:FindChild("Armature")):toBeNil()
+		expect(player:FindChild("Model/Hand.R")):toBeNil()
+		expect(player:FindChild("")):toBeNil()
+		expect(player:FindChild("Model/")):toBeNil()
+		expect(player:FindChild("/Model")):toBeNil()
+		expect(hand:FindChild("Model")):toBeNil()
+		-- The first child with a name wins.
+		local twin = Scene.CreateEntity("Model", player)
+		expect(player:FindChild("Model")):toBe(model)
+		expect(twin.parent):toBe(player)
+		-- Any depth: the nearest entity with the name, never the entity itself.
+		expect(player:FindDescendant("Hand.R")):toBe(hand)
+		expect(player:FindDescendant("Prop")):toBe(prop)
+		expect(model:FindDescendant("Prop")):toBe(deepProp)
+		expect(player:FindDescendant("FindRoot")):toBeNil()
+		expect(player:FindDescendant("Nobody")):toBeNil()
+		expect(deepProp:FindDescendant("Prop")):toBeNil()
+		-- Inactive entities are found like any other.
+		armature.active = false
+		expect(player:FindChild("Model/Armature/Hand.R")):toBe(hand)
+		expect(player:FindDescendant("Hand.R")):toBe(hand)
+		player:Destroy()
+		Test.StepFrames(1)
+		expect(function() player:FindChild("Model") end):toFail("was 'FindRoot'")
+		expect(function() player:FindDescendant("Model") end):toFail("was 'FindRoot'")
+	end)
+
+	it("finds a component on itself, below it or above it", function()
+		local player = Scene.CreateEntity("LookupRoot")
+		local model = Scene.CreateEntity("Model", player)
+		local eye = Scene.CreateEntity("Eye", model)
+		local hat = Scene.CreateEntity("Hat", player)
+		expect(player:GetComponentInChildren("Light")):toBeNil()
+		expect(eye:GetComponentInParent("Light")):toBeNil()
+		local eyeLight = eye:AddComponent("Light")
+		local hatLight = hat:AddComponent("Light")
+		eyeLight.intensity = 3
+		hatLight.intensity = 5
+		-- Hierarchy order: Model and everything below it come before Hat.
+		expect(player:GetComponentInChildren("Light") == eyeLight):toBe(true)
+		expect(player:GetComponentInChildren("Light").intensity):toBe(3)
+		expect(hat:GetComponentInChildren("Light") == hatLight):toBe(true)
+		-- The entity itself comes first.
+		local own = player:AddComponent("Light")
+		expect(player:GetComponentInChildren("Light") == own):toBe(true)
+		player:RemoveComponent("Light")
+		-- Inactive children and what is below them are skipped unless asked for.
+		model.active = false
+		expect(player:GetComponentInChildren("Light") == hatLight):toBe(true)
+		expect(player:GetComponentInChildren("Light", false) == hatLight):toBe(true)
+		expect(player:GetComponentInChildren("Light", true) == eyeLight):toBe(true)
+		hat.active = false
+		expect(player:GetComponentInChildren("Light")):toBeNil()
+		-- An inactive entity still finds its own component.
+		expect(hat:GetComponentInChildren("Light") == hatLight):toBe(true)
+		model.active = true
+		hat.active = true
+		-- Upwards: the entity itself, then the nearest parent.
+		expect(eye:GetComponentInParent("Light") == eyeLight):toBe(true)
+		expect(model:GetComponentInParent("Light")):toBeNil()
+		local body = player:AddComponent("Rigidbody")
+		expect(eye:GetComponentInParent("Rigidbody") == body):toBe(true)
+		expect(player:GetComponentInParent("Rigidbody") == body):toBe(true)
+		expect(hat:GetComponentInParent("Rigidbody").mass):toBe(1)
+		expect(function() player:GetComponentInChildren("Lihgt") end):toFail("did you mean 'Light'")
+		expect(function() player:GetComponentInParent("ID") end):toFail("not available to scripts")
+		player:Destroy()
+		Test.StepFrames(1)
+		expect(function() player:GetComponentInChildren("Light") end):toFail("was 'LookupRoot'")
+		expect(function() player:GetComponentInParent("Light") end):toFail("was 'LookupRoot'")
+	end)
+
 	it("adds, finds and removes components by name", function()
 		local entity = Scene.CreateEntity("Lamp")
 		expect(entity:HasComponent("Light")):toBe(false)

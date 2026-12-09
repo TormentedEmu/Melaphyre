@@ -17,7 +17,8 @@ Contract: `Docs/Architecture.md` §4.9. Design, Jolt facts and the verification 
 | `Physics/PhysicsTypes.h` | `ForceMode`, `RaycastHit`, `CollisionEvent`, `TriggerEvent`, `ContactEventMask`, `IPhysicsContactHandler` |
 | `Physics/PhysicsMethods.cpp` | `Rigidbody.*` / `CharacterController.*` `MethodInfo`s (`ComponentRegistry::AddMethod`) |
 | `Physics/ColliderGeometry.h` | Pure math: effective collider sizes (Unity scale rules), wireframe lines |
-| `Physics/ColliderWireframes.h` | Entity/scene collider outlines for the editor |
+| `Physics/ColliderWireframes.h` | Collider outlines for the editor: one entity, an entity's subtree (the selection), the whole scene |
+| `Physics/PhysicsSetup.h` | `GetPhysicsSetupNotes`: what an entity's components will do that is rarely meant (the Inspector's notes) |
 | `Physics/MeshColliderData.h` | The mesh provider interface the asset system plugs into |
 | `Physics/Jolt/JoltScene*.cpp` | Implementation: lifecycle and step, structure (notifications, build, rebuild), sync, events, characters |
 | `Physics/Jolt/JoltBodyRecord.h` | `BodyRecord` (per owner entity), `JoltBody` (per Jolt body, `Body::GetUserData`), slots |
@@ -110,3 +111,8 @@ CHECK(world.GetEvents().Count(false, ContactPhase::Enter, "Floor", "Box") == 1);
 | Activation/parent/component change ignored | the change bypassed the scene's notifications (a new structural input) | report it through `ISceneSystem` hooks or the component signals (`ConnectComponentSignals`); `GetLastStructureCheckCount()` shows what a step re-resolved |
 | `RegisterTypes` aborts at startup | a TU includes Jolt without Jolt's PUBLIC definitions | link `Jolt` to that target |
 | Events missing for an entity | its `ContactEventMask`, or no handler registered (nothing is recorded without one) | |
+| A body falls through the floor | its Rigidbody has no solid collider on its entity or active children (an `EmptyShape`; legal, so the simulation is silent) | add a collider; the Inspector's note says so (`GetPhysicsSetupNotes`) |
+
+A rule that makes the simulation ignore or replace something a person set up (a new warning in `PlanOwner`
+or `BuildShape`) belongs in `GetPhysicsSetupNotes` too, with a test that checks the note against what the
+simulation then does (`PhysicsSetupTests.cpp`): the editor shows it before the scene runs.

@@ -412,6 +412,7 @@ namespace Melaphyre {
 		const ImVec2 start = ImGui::GetCursorScreenPos();
 		m_RowValuePending = true;
 		m_OwnLineStart.reset();
+		m_LastAxisCount = 0;
 		std::optional<FieldEdit> edit = DrawValue(field.Name.c_str(), field, values, readOnly);
 		// A vector whose numbers moved under the label: the row's value is that line.
 		const ImVec2 valueStart = m_OwnLineStart.value_or(start);
@@ -447,7 +448,9 @@ namespace Melaphyre {
 			case ValueType::Entity: edit = DrawEntity(values); break;
 			case ValueType::Asset: edit = DrawAsset(field, values); break;
 			case ValueType::Array:
-				if (field.ElementType == ValueType::Map && !field.ElementFields.empty())
+				if (field.Presentation == FieldPresentation::AxisToggles)
+					edit = DrawAxisToggles(values);
+				else if (field.ElementType == ValueType::Map && !field.ElementFields.empty())
 					edit = DrawRecords(field, values, disabled);
 				else
 					edit = DrawArray(field, values, disabled);
@@ -586,6 +589,39 @@ namespace Melaphyre {
 		}
 		if (fullRow)
 			Widgets::EndFullRow();
+		return edit;
+	}
+
+	std::optional<FieldEdit> FieldDrawer::DrawAxisToggles(std::span<const Value> values)
+	{
+		static constexpr const char* Labels[] = { "X", "Y", "Z" };
+		// A value that is not three booleans (a setter refuses those) reads as unticked.
+		const auto read = [](const Value& value, int axis) {
+			if (value.GetType() != ValueType::Array || value.GetArray().size() <= static_cast<size_t>(axis))
+				return false;
+			const Value& element = value.GetArray()[axis];
+			return element.GetType() == ValueType::Bool && element.GetBool();
+		};
+		std::optional<FieldEdit> edit;
+		for (int axis = 0; axis < 3; axis++)
+		{
+			ImGui::PushID(axis);
+			if (axis > 0)
+				ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
+			bool checked = read(values[0], axis);
+			const bool mixed = std::any_of(values.begin(), values.end(), [&](const Value& value) { return read(value, axis) != checked; });
+			bool changed = false;
+			{
+				MixedScope scope(mixed);
+				changed = ImGui::Checkbox(Labels[axis], &checked);
+			}
+			m_LastAxisRects[axis] = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
+			// One axis of every target: the other axes keep each target's own values.
+			if (changed)
+				edit = FieldEdit{ std::to_string(axis), Json(checked), {} };
+			ImGui::PopID();
+		}
+		m_LastAxisCount = 3;
 		return edit;
 	}
 

@@ -319,6 +319,8 @@ namespace Melaphyre {
 		ImGui::PushID(ToImGuiId(targetKey));
 		DrawHeader(entities);
 
+		m_SetupNotes = entities.size() == 1 ? GetPhysicsSetupNotes(entities.front()) : std::vector<PhysicsSetupNote>();
+
 		const entt::registry& registry = scene.GetRegistry();
 		// UI elements are placed by their RectTransform; their Transform does nothing (Unity shows only the former).
 		const bool uiElements = std::all_of(entities.begin(), entities.end(), [&](const Entity& entity) { return registry.all_of<RectTransformComponent>(entity.GetHandle()); });
@@ -565,6 +567,7 @@ namespace Melaphyre {
 		const bool playing = GetUI().GetEditor().IsPlaying();
 		const entt::registry& registry = GetUI().GetEditor().GetActiveScene().GetRegistry();
 		ImGui::PushID(info.Name.c_str());
+		DrawSetupNotes(info.Name);
 		// Each group of fields is a collapsible section (a module) whose GroupToggle field is the checkbox of its
 		// header; ungrouped fields form plain tables.
 		const auto valuesOf = [&](const FieldInfo& field) {
@@ -590,6 +593,10 @@ namespace Melaphyre {
 			{
 				const std::optional<FieldEdit> edit = m_Fields.DrawRow(*field, valuesOf(*field), readOnly || field->HasFlag(FieldFlags::RuntimeOnly));
 				RecordRect(PathKey({ info.Name, field->Name }), m_Fields.GetLastRowRect());
+				static constexpr std::string_view AxisNames[] = { "X", "Y", "Z" };
+				const std::span<const std::pair<ImVec2, ImVec2>> axes = m_Fields.GetLastAxisRects();
+				for (size_t axis = 0; axis < axes.size() && axis < std::size(AxisNames); axis++)
+					RecordRect(PathKey({ info.Name, field->Name, AxisNames[axis] }), axes[axis]);
 				if (edit)
 					SubmitFieldEdit(info, field->Name, entities, *edit);
 			}
@@ -605,6 +612,27 @@ namespace Melaphyre {
 			DrawNavMeshControls(entities.front());
 		ImGui::PopID();
 		ImGui::Spacing();
+	}
+
+	void InspectorPanel::DrawSetupNotes(std::string_view component)
+	{
+		for (const PhysicsSetupNote& note : m_SetupNotes)
+		{
+			if (note.Component != component)
+				continue;
+			ImGui::PushStyleColor(ImGuiCol_Text, Theme::Warning);
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextUnformatted(fmt::format("{} {}", Icons::Warning, note.Message).c_str());
+			ImGui::PopTextWrapPos();
+			ImGui::PopStyleColor();
+			RecordItemRect(PathKey({ component, "Note" }));
+			if (m_ShownSetupNotesFrame != ImGui::GetFrameCount())
+			{
+				m_ShownSetupNotes.clear();
+				m_ShownSetupNotesFrame = ImGui::GetFrameCount();
+			}
+			m_ShownSetupNotes.push_back(fmt::format("{}: {}", note.Component, note.Message));
+		}
 	}
 
 	bool InspectorPanel::DrawFieldGroup(const ComponentInfo& info, const std::string& group, const FieldInfo* toggle, std::span<const Value> toggleValues, std::span<const Entity> entities, bool readOnly)
@@ -767,7 +795,12 @@ namespace Melaphyre {
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 4.0f * ImGui::GetStyle().FontScaleDpi));
 			ImGui::PushFont(GetUI().GetFonts().SemiBold, 0.0f);
 			ImGui::SetNextItemStorageID(ImHashStr(fmt::format("Inspector/Script/{}", scriptRef).c_str()));
-			const bool open = ImGui::TreeNodeEx(fmt::format("{}  {} (Script)###script", Icons::Script, name).c_str(), ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+			// A script that does not run is greyed like the entities and items that are switched off.
+			if (!entry.Enabled)
+				ImGui::PushStyleColor(ImGuiCol_Text, Theme::TextDisabled);
+			const bool open = ImGui::TreeNodeEx(fmt::format("{}  {}###script", Icons::Script, InspectorModel::GetScriptTitle(name, entry.Enabled)).c_str(), ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+			if (!entry.Enabled)
+				ImGui::PopStyleColor();
 			ImGui::PopFont();
 			ImGui::PopStyleVar();
 			ImGui::PopStyleColor(2);
@@ -779,7 +812,8 @@ namespace Melaphyre {
 			bool enabled = entry.Enabled;
 			if (ImGui::Checkbox("##enabled", &enabled))
 				GetUI().Enqueue("component.setField", Json{ { "entities", Json::array({ id }) }, { "component", "Script" }, { "field", fmt::format("Scripts/{}/Enabled", index) }, { "value", enabled } });
-			ImGui::SetItemTooltip("Enabled");
+			RecordItemRect(PathKey({ "Scripts", std::to_string(index), "Enabled" }));
+			ImGui::SetItemTooltip("Enabled: while unticked the script does not update");
 			ImGui::SetCursorScreenPos(ImVec2(headerMax.x - buttonSize, headerMin.y));
 			if (Widgets::IconButton("menu", Icons::More, false, "Script options", ImVec2(buttonSize, buttonSize)))
 				ImGui::OpenPopup("ScriptMenu");
@@ -854,6 +888,11 @@ namespace Melaphyre {
 	std::optional<std::string> InspectorPanel::GetShownCreateControllerTooltip() const
 	{
 		return m_Animator.GetShownCreateTooltip();
+	}
+
+	std::vector<std::string> InspectorPanel::GetShownSetupNotes() const
+	{
+		return m_ShownSetupNotesFrame == ImGui::GetFrameCount() ? m_ShownSetupNotes : std::vector<std::string>();
 	}
 
 	std::optional<std::string> InspectorPanel::GetShownAddComponentTooltip() const

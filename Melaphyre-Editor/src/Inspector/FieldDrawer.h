@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 #include <imgui.h>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -53,6 +54,9 @@ namespace Melaphyre {
 		// The screen rectangle of the value of the last row DrawRow drew: its value cell, or the line of a
 		// vector's numbers under the label (tests).
 		const std::pair<ImVec2, ImVec2>& GetLastRowRect() const { return m_LastRowRect; }
+		// The screen rectangles of the X, Y and Z checkboxes of the last row DrawRow drew, when its field is a
+		// set of axis toggles (FieldPresentation::AxisToggles); empty for any other row (tests).
+		std::span<const std::pair<ImVec2, ImVec2>> GetLastAxisRects() const { return std::span<const std::pair<ImVec2, ImVec2>>(m_LastAxisRects.data(), m_LastAxisCount); }
 		// Whether a merge session a widget started is still open (callers that hold back edits of a
 		// gesture send the last one when it closes).
 		bool IsSessionOpen(const std::string& key) const;
@@ -94,6 +98,8 @@ namespace Melaphyre {
 		std::optional<FieldEdit> DrawEntity(std::span<const Value> values);
 		std::optional<FieldEdit> DrawAsset(const FieldInfo& field, std::span<const Value> values);
 		std::optional<FieldEdit> DrawArray(const FieldInfo& field, std::span<const Value> values, bool readOnly);
+		// Three booleans, one per axis, as X, Y and Z checkboxes on one row (FieldPresentation::AxisToggles).
+		std::optional<FieldEdit> DrawAxisToggles(std::span<const Value> values);
 		// A Vec2 (min, max) shown as one value or two, switched by a Constant/Random menu (FieldPresentation::RandomRange).
 		std::optional<FieldEdit> DrawRandomRange(const FieldInfo& field, std::span<const Value> values);
 		// An array of records with known keys (ElementFields): one block of rows per record, with a curve plot or a
@@ -110,6 +116,8 @@ namespace Melaphyre {
 		ImGuiID m_ClosingSwatch = 0;
 		std::optional<PickerTyping> m_PickerTyping;
 		std::pair<ImVec2, ImVec2> m_LastRowRect;
+		std::array<std::pair<ImVec2, ImVec2>, 3> m_LastAxisRects;
+		size_t m_LastAxisCount = 0;
 		// Set by DrawRow for the DrawValue call of its own value; nested values see it cleared.
 		bool m_RowValuePending = false;
 		// Where the numbers of the current row's vector start when they moved to a line of their own.

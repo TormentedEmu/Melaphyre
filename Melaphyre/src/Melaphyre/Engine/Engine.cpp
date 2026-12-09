@@ -79,17 +79,14 @@ namespace Melaphyre {
 
 		void AppendColliderLines(Scene& scene, DebugDrawList& lines)
 		{
-			constexpr glm::vec4 SolidColor(0.55f, 0.95f, 0.45f, 1.0f);
-			constexpr glm::vec4 TriggerColor(0.45f, 0.75f, 1.0f, 1.0f);
-			constexpr glm::vec4 InvalidColor(1.0f, 0.3f, 0.3f, 1.0f);
 			ColliderWireframes wireframes;
 			AppendSceneColliderWireframes(scene, wireframes);
 			for (const WireLine& line : wireframes.Solid)
-				lines.AddLine(line.Start, line.End, SolidColor, 1.0f);
+				lines.AddLine(line.Start, line.End, ColliderWireColors::Solid, 1.0f);
 			for (const WireLine& line : wireframes.Trigger)
-				lines.AddLine(line.Start, line.End, TriggerColor, 1.0f);
+				lines.AddLine(line.Start, line.End, ColliderWireColors::Trigger, 1.0f);
 			for (const WireLine& line : wireframes.Invalid)
-				lines.AddLine(line.Start, line.End, InvalidColor, 1.0f);
+				lines.AddLine(line.Start, line.End, ColliderWireColors::Invalid, 1.0f);
 			// Joint anchors, axes and limits with the colliders they connect.
 			constexpr glm::vec4 JointColor(1.0f, 0.65f, 0.15f, 1.0f);
 			// Reused every frame (the renderer calls this on the main thread): no allocation once grown.

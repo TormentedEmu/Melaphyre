@@ -185,6 +185,7 @@ namespace Melaphyre {
 			case FieldPresentation::RandomRange: return "RandomRange";
 			case FieldPresentation::Curve: return "Curve";
 			case FieldPresentation::Gradient: return "Gradient";
+			case FieldPresentation::AxisToggles: return "AxisToggles";
 		}
 		return "Default";
 	}
@@ -527,6 +528,12 @@ namespace Melaphyre {
 			color.Name = "Color";
 			color.DisplayName = "Color";
 			color.Type = ValueType::Color4;
+		}
+
+		void FieldTraits<glm::bvec3>::Describe(FieldInfo& field)
+		{
+			field.ElementType = ValueType::Bool;
+			field.Presentation = FieldPresentation::AxisToggles;
 		}
 
 		Result<glm::bvec3> FieldTraits<glm::bvec3>::FromValue(const Value& value)

@@ -11,6 +11,7 @@
 
 #include "Melaphyre/Asset/AssetTypes.h"
 #include "Melaphyre/Core/UUID.h"
+#include "Melaphyre/Physics/PhysicsSetup.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -52,6 +53,8 @@ namespace Melaphyre {
 		std::optional<std::string> GetShownCreateControllerTooltip() const;
 		// The tooltip of the Add Component row the mouse rested on in the last frame (tests).
 		std::optional<std::string> GetShownAddComponentTooltip() const;
+		// The setup notes drawn on component cards in the last frame, each as "<Component>: <message>" (tests).
+		std::vector<std::string> GetShownSetupNotes() const;
 		// The RectTransform card's drawer (tests: its rows and preset grid).
 		const RectTransformDrawer& GetRectTransformDrawer() const { return m_RectTransform; }
 	protected:
@@ -63,6 +66,8 @@ namespace Melaphyre {
 		void DrawEntities(const std::vector<UUID>& ids);
 		void DrawHeader(std::span<const Entity> entities);
 		void DrawComponent(const ComponentInfo& info, std::span<const Entity> entities);
+		// The warnings about how the inspected entity's `component` is set up (m_SetupNotes), under its header.
+		void DrawSetupNotes(std::string_view component);
 		// The header of a group of fields (an inspector section); `toggle` is the group's checkbox field (its
 		// values per target in `toggleValues`). Returns whether the section is open.
 		bool DrawFieldGroup(const ComponentInfo& info, const std::string& group, const FieldInfo* toggle, std::span<const Value> toggleValues, std::span<const Entity> entities, bool readOnly);
@@ -130,6 +135,11 @@ namespace Melaphyre {
 		ComponentPresenceCache m_AddComponentPresence;
 		std::string m_ShownAddComponentTooltip;
 		int m_ShownAddComponentTooltipFrame = -1;
+		// What is set up in a way that rarely is meant on the one inspected entity (a Rigidbody nothing can
+		// touch, ...), worked out once per frame before its component cards draw; empty for several entities.
+		std::vector<PhysicsSetupNote> m_SetupNotes;
+		std::vector<std::string> m_ShownSetupNotes;
+		int m_ShownSetupNotesFrame = -1;
 		std::string m_NameBuffer;
 		// The clipboard's component values ({"component": ..., "values": ...}), read when a component
 		// menu opens.

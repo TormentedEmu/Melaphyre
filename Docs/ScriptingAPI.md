@@ -235,6 +235,166 @@ return Player
   again: instances placed before keep the pose they were made with until they are animated. Or keep the
   model as a child of the entity that the script moves, turned 180 degrees about Y.
 
+## Gravity, floors and jumping
+
+Moving a transform, as above, goes through walls and floors and knows no gravity. Which component gives a
+moving thing those depends on what the thing is:
+
+| The thing | Components on the entity that moves | The script |
+|-----------|-------------------------------------|------------|
+| A character the player or the game steers: it walks, jumps, stops at walls, climbs steps and never falls over | **Character Controller** | calls `controller:Move` once a frame and adds gravity itself |
+| A thing the physics should throw about: a crate, a ball, a barrel, debris | **Rigidbody** and a collider (Box, Sphere, Capsule, Mesh) | pushes with `AddForce` or sets the velocity, in `OnFixedUpdate` |
+| A thing that moves on rails and pushes what it meets: a lift, a door, a moving platform | **Rigidbody** with **Is Kinematic**, and a collider | `body:MovePosition` / `body:MoveRotation` in `OnFixedUpdate`, or a `Tween` of the transform |
+| A thing nothing needs to stop: a camera, an effect, a coin that spins (with a trigger collider when scripts should hear who touches it) | none | the transform, as in "Moving and turning" |
+
+A collider alone (no Rigidbody) is scenery: floors, walls, platforms. A Rigidbody alone is a body nothing can
+touch: gravity pulls it through every floor. The Inspector says so on the Rigidbody, and the Scene view
+outlines the colliders of whatever is selected, so the shape can be sized against the model.
+
+### A character: the Character Controller
+
+Set the entity up like this (Unity's layout): the entity that moves holds the **Character Controller** and
+the script; the model is a child of it, so it can be turned or offset on its own.
+
+```text
+Player                 Character Controller, Script (Player.lua)
+└─ Model               the imported model: Animator, skinned meshes, bones
+```
+
+A Character Controller is a capsule that stands upright. Give it the model's size: **Height** the
+character's height, **Radius** about its shoulders' half width, and **Center** Y half the height when the
+model's origin is at its feet (1.8, 0.3 and 0.9 for a person). It is its own collider: the entity needs no
+Rigidbody and no Capsule Collider (the Inspector notes them as ignored).
+
+```lua
+-- Player: walks with the Move action, falls, jumps and turns to face where it goes.
+local Player = {}
+
+Player.Properties = {
+	speed = 5.0,          -- metres a second
+	turnSpeed = 720.0,    -- degrees a second
+	jumpHeight = 1.5,     -- metres
+}
+
+function Player:OnCreate()
+	self.controller = self.entity:GetComponent("CharacterController")
+	self.animator = self.entity:GetComponentInChildren("Animator")   -- the model's, when the model is a child
+	self.verticalSpeed = 0
+end
+
+function Player:OnUpdate(dt)
+	local move = InputActions.ReadVector2("Move")
+	local direction = Vec3(move.x, 0, -move.y)
+	local gravity = Physics.gravity.y                                -- -9.81
+
+	if self.controller:IsGrounded() then
+		self.verticalSpeed = -2                                      -- a small push keeps the feet on the ground
+		if InputActions.WasPressedThisFrame("Jump") then
+			self.verticalSpeed = Mathf.Sqrt(2 * -gravity * self.jumpHeight)
+		end
+	else
+		self.verticalSpeed = self.verticalSpeed + gravity * dt
+	end
+
+	-- One Move a frame, walking and falling together: it stops at walls and floors and climbs steps.
+	local flags = self.controller:Move((direction * self.speed + Vec3(0, self.verticalSpeed, 0)) * dt, dt)
+	if flags & 2 ~= 0 and self.verticalSpeed > 0 then
+		self.verticalSpeed = 0                                       -- bumped its head (Above)
+	end
+
+	if direction.sqrMagnitude > 0.0001 then
+		local target = Quat.LookRotation(direction)
+		self.transform.rotation = Quat.RotateTowards(self.transform.rotation, target, self.turnSpeed * dt)
+	end
+	if self.animator then
+		self.animator:SetFloat("Speed", direction.magnitude * self.speed)
+	end
+end
+
+return Player
+```
+
+- `Move` takes a distance for this frame (metres, not a speed) and moves at once; it applies no gravity.
+  `IsGrounded()` tells whether the last `Move` ended on ground it can stand on, so call `Move` every frame,
+  also while standing still. Its result has the bits 1 (touched at the sides), 2 (above) and 4 (below).
+- The speed that reaches `jumpHeight` is `sqrt(2 * g * height)`. For a snappier jump raise the gravity the
+  script uses (`gravity * 2`) rather than the height.
+- Turning the entity turns the model; the capsule itself never rotates. The rotation is set on the
+  transform, as in "Moving and turning", and everything said there about turning and about a model that
+  walks backwards applies.
+- `entity:GetComponentInChildren("Animator")` finds the model's Animator from the entity that moves it;
+  `entity:FindChild("Model")` and `entity:FindDescendant("Hand.R")` find entities below it by name. Set the
+  controller's parameters from the script (`SetFloat("Speed", ...)`, `SetBool("Grounded", ...)`) and let
+  its transitions pick the clips; a transition that should react at once has **Has Exit Time** off.
+- Step Height is how high a ledge the character walks up without a jump, Slope Limit how steep a slope
+  still counts as ground.
+
+### A physics body: the Rigidbody
+
+A character can be a Rigidbody too: it is then pushed by crates, lifts and explosions like everything else,
+and in exchange it can be knocked about, slides on slopes and needs more care. The entity that moves gets a
+**Rigidbody**, a **Capsule Collider** sized like the Character Controller above (its Friction 0, or the
+character clings to walls it is pushed against) and, on the Rigidbody, **Freeze Rotation** X, Y and Z, or
+the capsule falls over.
+
+```lua
+-- Player: a dynamic Rigidbody driven by its velocity.
+local Player = {}
+
+Player.Properties = {
+	speed = 5.0,
+	turnSpeed = 720.0,
+	jumpHeight = 1.5,
+}
+
+function Player:OnCreate()
+	self.body = self.entity:GetComponent("Rigidbody")
+	self.direction = Vec3.zero
+	self.facing = self.transform.rotation
+	self.jump = false
+end
+
+function Player:OnUpdate(dt)
+	-- Input is read every frame: a press lasts one frame, and a frame may have no physics step.
+	local move = InputActions.ReadVector2("Move")
+	self.direction = Vec3(move.x, 0, -move.y)
+	if InputActions.WasPressedThisFrame("Jump") then
+		self.jump = true
+	end
+end
+
+function Player:OnFixedUpdate()
+	-- The body is driven with the physics, in the fixed step: keep its fall, replace its walk.
+	local up = self.body:GetVelocity().y
+	if self.jump and self:IsOnGround() then
+		up = Mathf.Sqrt(2 * -Physics.gravity.y * self.jumpHeight)
+	end
+	self.jump = false
+	self.body:SetVelocity(Vec3(self.direction.x * self.speed, up, self.direction.z * self.speed))
+
+	if self.direction.sqrMagnitude > 0.0001 then
+		local target = Quat.LookRotation(self.direction)
+		self.facing = Quat.RotateTowards(self.facing, target, self.turnSpeed * Time.fixedDeltaTime)
+		self.body:MoveRotation(self.facing)
+	end
+end
+
+function Player:IsOnGround()
+	-- A short ray down from just above the feet (a ray does not hit the collider it starts in).
+	return Physics.Raycast(self.transform.position + Vec3(0, 0.1, 0), Vec3.down, 0.25) ~= nil
+end
+
+return Player
+```
+
+- **Do not move a dynamic body by its transform.** `transform:Translate` and `transform.position = ...`
+  teleport it: it lands inside walls and is pushed out again, and its fall starts anew. Set its velocity or
+  add forces, and do it in `OnFixedUpdate`, which runs once per physics step.
+- The body's own gravity does the falling (Use Gravity); the script only keeps the vertical speed it reads.
+- With **Interpolate** on (the default) the transform shows the body a step behind, smoothly. Keep what the
+  script steers (here `self.facing`) in the script instead of reading it back from the transform.
+- Freeze Position and Freeze Rotation lock world axes: a 2D game freezes Position Z and Rotation X and Y.
+
 ## Input actions
 
 Read named actions instead of keys, so players can rebind controls and gamepads work without extra code.
@@ -943,8 +1103,12 @@ An entity of the running scene. One Entity value exists per live entity, so ==, 
 | `transform` | property (read-only) | `Transform` | The entity's transform (position, rotation and scale, world and local). |
 | `SetParent` | method | `Entity:SetParent(parent: Entity\|nil, keepWorldTransform?: boolean)` | Moves the entity under parent (nil: root) as its last child; keepWorldTransform defaults to true. |
 | `GetChildren` | method | `Entity:GetChildren(): Entity[]` | The children in order, as a new array. |
+| `FindChild` | method | `Entity:FindChild(path: string): Entity\|nil` | The child with that name, or the entity at a path of names below this one ("Model/Armature": Armature under the child Model); nil when there is none. The first child with a name wins. |
+| `FindDescendant` | method | `Entity:FindDescendant(name: string): Entity\|nil` | The nearest entity below this one with that name, however deep (children before grandchildren), or nil. |
 | `CompareTag` | method | `Entity:CompareTag(tag: string): boolean` | True when the entity's tag is tag. |
 | `GetComponent` | method | `Entity:GetComponent(name: string): any` | The component named name ("Light", "Rigidbody", ...) as a proxy with camelCase fields, or nil if the entity has none. |
+| `GetComponentInChildren` | method | `Entity:GetComponentInChildren(name: string, includeInactive?: boolean): any` | The component of the entity itself or, failing that, of the first entity below it that has one (in hierarchy order), or nil: a model's Animator from the entity that moves it. Inactive children and what is below them are skipped unless includeInactive is true. |
+| `GetComponentInParent` | method | `Entity:GetComponentInParent(name: string): any` | The component of the entity itself or, failing that, of its nearest parent that has one, or nil: the Rigidbody a collider belongs to. |
 | `AddComponent` | method | `Entity:AddComponent(name: string): any` | Adds the component (or returns the existing one) and returns its proxy. |
 | `HasComponent` | method | `Entity:HasComponent(name: string): boolean` | True when the entity has the component. |
 | `RemoveComponent` | method | `Entity:RemoveComponent(name: string)` | Removes the component (Transform cannot be removed). |
@@ -1179,8 +1343,8 @@ Simulates the entity as a dynamic or kinematic body.
 | `isKinematic` | property | `boolean` | Moved by its transform, not by forces. |
 | `interpolate` | property | `boolean` | Smooths rendering between physics steps. |
 | `continuousCollision` | property | `boolean` | Prevents fast bodies from passing through thin colliders. |
-| `freezePosition` | property | `any[]` | Locks movement along X, Y, Z. |
-| `freezeRotation` | property | `any[]` | Locks rotation about X, Y, Z. |
+| `freezePosition` | property | `boolean[]` | Locks movement along X, Y, Z. |
+| `freezeRotation` | property | `boolean[]` | Locks rotation about X, Y, Z. |
 | `AddForce` | method | `Rigidbody:AddForce(force: Vec3, mode: string)` | Adds a force (mode: Force, Acceleration, Impulse or VelocityChange; default Force). |
 | `AddForceAtPosition` | method | `Rigidbody:AddForceAtPosition(force: Vec3, position: Vec3, mode: string)` | Adds a force at a world position, which also adds torque. |
 | `AddTorque` | method | `Rigidbody:AddTorque(torque: Vec3, mode: string)` | Adds a torque (mode: Force, Acceleration, Impulse or VelocityChange; default Force). |

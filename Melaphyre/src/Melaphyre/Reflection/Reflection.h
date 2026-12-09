@@ -45,7 +45,8 @@ namespace Melaphyre {
 		GroupToggle, // a Bool drawn as the checkbox of its group's section header
 		RandomRange, // a Vec2 (min, max): one value when they are equal, else "random between"
 		Curve,       // an Array of { Time, Value } records (Math/Curve.h)
-		Gradient     // an Array of { Time, Color } records (Math/Gradient.h)
+		Gradient,    // an Array of { Time, Color } records (Math/Gradient.h)
+		AxisToggles  // an Array of three Bools, one per axis: X, Y and Z checkboxes on one row
 	};
 
 	std::string_view FieldPresentationToString(FieldPresentation presentation);
@@ -284,6 +285,8 @@ namespace Melaphyre {
 			static constexpr ValueType Type = ValueType::Array;
 			static Value ToValue(const glm::bvec3& value) { return Value::Array({ Value::Bool(value.x), Value::Bool(value.y), Value::Bool(value.z) }); }
 			static Result<glm::bvec3> FromValue(const Value& value);
+			// Always three booleans: editors show the axes' checkboxes, not a list that grows.
+			static void Describe(FieldInfo& field);
 		};
 
 		// Reads one record (a Map element of an array field, such as a curve key) for a setter: only the

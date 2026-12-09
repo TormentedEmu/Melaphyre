@@ -149,6 +149,9 @@ namespace Melaphyre {
 		static std::vector<const ComponentInfo*> GetComponentsToAdd();
 		// A component's category as the menus show it: "General" for none.
 		static std::string_view GetCategoryLabel(const ComponentInfo& info);
+		// The title of a script's card: "Player (Script)", and "Player (Script, disabled)" for an entry whose
+		// Enabled box is unticked, so a script that does not run says so without a look at its checkbox.
+		static std::string GetScriptTitle(std::string_view name, bool enabled);
 		// Whether there are valid entities and every one has the component. Stops at the first without it; the
 		// menus ask it through ComponentPresenceCache and count (GetComponentPresence) only for the hovered
 		// item's tooltip.

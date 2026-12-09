@@ -982,8 +982,9 @@ Inactive entities use `TextDisabled`; prefab instances `PrefabText`.
 
 **Multi-selection** uses ImGui's multi-select **[V]** (`BeginMultiSelect`, `SetNextItemSelectionUserData`,
 `EndMultiSelect`) with `ImGuiMultiSelectFlags_ClearOnEscape | ClearOnClickVoid | BoxSelect1d` and
-the default `SelectOnAuto` (select on mouse down for unselected items, on release for selected
-ones, so a selection can be dragged). The selection user data is the row index; requests
+`ImGuiMultiSelectFlags_SelectOnClickRelease` (select on release, for unselected items too, so a selection
+or a single row can be dragged without changing what is selected; as built the panel decides its plain
+clicks on release itself, see Interactions). The selection user data is the row index; requests
 (`SetAll`, `SetRange` over row indices) are applied to a copy of the selection and committed with
 `editor.select` immediately. When clipping, `clipper.IncludeItemByIndex(ms->RangeSrcItem)` keeps the
 range source submitted (imgui.h clipper comments) **[V]**.
@@ -992,7 +993,7 @@ range source submitted (imgui.h clipper comments) **[V]**.
 
 | Input | Result |
 |-------|--------|
-| Click / Ctrl+click / Shift+click / Ctrl+A | select / toggle / range / all |
+| Click / Ctrl+click / Shift+click / Ctrl+A | select / toggle / range / all. A plain click selects when the button goes up, selected row or not (Unity's Hierarchy): a press that becomes a drag selects nothing, so the Inspector stays on the selected entity while another row is dragged onto one of its entity fields. Ctrl and Shift act on the press. The held row shows as selected meanwhile |
 | Double-click | frame the entity in the Scene view (`view.frame`) |
 | F2 (Windows/Linux), Enter (macOS), or slow second click (`GetItemClickedCountWithSingleClickDelay()` **[V]**) | inline rename; Enter or focus loss commits (`entity.rename`), Escape cancels |
 | Delete (Cmd+Backspace on macOS) | `entity.destroy` on selection roots |
@@ -1067,7 +1068,7 @@ transform).
 | String | `InputText(std::string*)` from `imgui_stdlib` **[V]** | LiveEdit off |
 | Entity | object field: icon + name in a frame, drop target `MP_ENTITIES` (single), ◎ button opens a searchable picker; click pings the entity | `None` clears |
 | Asset | object field filtered by `FieldInfo::AssetType`: thumbnail, name, drop target `MP_ASSETS` of matching type, ◎ picker listing assets of that type with search | type mismatch shows a red outline during the drag |
-| Array | header with element count field, reorderable rows (drag handle), +/- buttons | `component.setField` with `Materials/1` pointers |
+| Array | header with element count field, reorderable rows (drag handle), +/- buttons | `component.setField` with `Materials/1` pointers. An array of assets takes `MP_ASSETS` on its first line, the row's label included: the assets of the element type are appended (the others left out; none of them: a red outline), which is how an empty list, such as a new renderer's materials, is filled by dragging |
 | Map | key/value table | script properties |
 
 **Number fields type on a click**, like Unity's: `EditorUI::ConfigureImGui` sets
@@ -1174,13 +1175,16 @@ items request thumbnails. Multi-select uses `BeginMultiSelect` with `BoxSelect2d
 | Delete (Cmd+Backspace) | confirmation prompt, then `asset.delete` (undoable through the stash, §6.2) |
 | Backspace / Alt+↑ | parent folder |
 | Ctrl+F | focus search |
-| Right-click | Create ▸ (Folder, Scene, Material, Unlit Material, Surface Shader, Lua Script, Animator Controller; every Create menu lists `ProjectBrowserModel::GetCreateKinds()`, and each item is one `asset.create`, renamed inline once it appears), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
+| Right-click | Create ▸ (Folder, Scene, Material, Unlit Material, Surface Shader, Lua Script, Animator Controller; every Create menu lists `ProjectBrowserModel::GetCreateKinds()`, and each item is one `asset.create`; the new asset is selected and renamed inline once it appears, so the Inspector shows it while it is named, and it stays selected under the new name), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
 | Right-click a folder in the tree | shows the folder (like a click, which also ends a search) and offers Create ▸ in it (the new asset starts in rename mode), Rename (inline in the tree; a shown folder stays shown under its new name), Delete (the confirmation prompt), Copy Path, Show in Explorer; Assets itself is never renamed or deleted |
 | Right-click the tree's empty area | the content's empty-area menu: Create ▸ in the shown folder (Assets while searching), Show in Explorer, Refresh |
 
-Drag sources: assets → `MP_ASSETS`; folders → `MP_FOLDERS`. A press on one of several selected
-entries keeps the selection until the release (a drag carries all of them; a click without moving
-selects that entry alone), like the Hierarchy. The drag's tooltip shows the entry and, under it, what the
+Drag sources: assets → `MP_ASSETS`; folders → `MP_FOLDERS`. A plain press selects nothing until the
+release, on a selected entry or not (Unity's Project window; Ctrl and Shift act on the press): a click
+without moving selects that entry alone, a drag carries the selection the entry is part of, or the entry
+alone, and leaves the selection as it was. The Inspector so stays on the selected entity while a material,
+a controller or a clip is dragged onto one of its fields (§13.2), like the Hierarchy. The held entry shows
+as selected meanwhile. The drag's tooltip shows the entry and, under it, what the
 target under the mouse would do (§14.1). Drop targets: folders and breadcrumb
 items accept `MP_ASSETS`/`MP_FOLDERS` (`asset.move`); the content area accepts `MP_ENTITIES`
 (Unity behaviour: dragging an entity into the Project creates a prefab → `prefab.create`). OS file
@@ -2097,6 +2101,15 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
   Combos, list pickers and menus keep the press that closes them; a tool popup inside another popup is
   dismiss-only too. Several assets dropped between rows land in the label's order (`AssetDropUiTests.cpp`,
   `EditorModelTests.cpp`). A `view.pick` during a drag leaves the hover's pick to the view's next frame.
+- An asset made from a Create menu is selected at once (the Inspector shows a new material while its name is
+  typed) and stays the selection under the typed name; a new folder leaves the Inspector alone
+  (`AssetDropUiTests.cpp`).
+- Drags onto the unlocked Inspector of the selected entity (`AssetDropUiTests.cpp`): a press on a Project
+  browser tile or a Hierarchy row selects nothing, so a material lands on the empty Materials list's line
+  or label (appended), on an element's field (replaced) and a controller on the Animator's field, an asset of another
+  type is refused by the list without an undo entry, and a Hierarchy row lands on a joint's Connected Body;
+  the entity stays selected; a click without a drag selects on release; a release the row never saw is
+  forgotten.
 - The release uses the hover's pick: with Alt, a material over a two-slot panel whose right quad is blended
   goes to every slot from the right quad, which a pick of the scene's own materials sees through; while the
   game runs, a body that fell away from the cursor after the label named it gets nothing (the release picks
@@ -2154,6 +2167,12 @@ browser):
   happened, without a message. With the picker open, a press elsewhere also acts: on a Hierarchy row it
   selects that entity, on empty Scene view space it clears the selection; a click on the swatch only closes
   the picker; with the picker's options open (right click in it) the drag still starts.
+- Drags onto the Inspector (reported by hand: the press selected the dragged thing, so the Inspector left
+  the entity before the drag reached its field): select a new cube, then, without locking the Inspector,
+  drag a material from the Project browser onto its Materials label or the "0 elements" beside it (appended),
+  another onto that element's field (replaced) and an animator controller onto an Animator's Controller
+  field; select an entity with a joint and drag another Hierarchy row onto its Connected Body. The cube and
+  the jointed entity stay selected throughout; a click without moving still selects the tile or the row.
 - Play mode: start the game with a falling body in view, hold a material over it until the label names it,
   keep the mouse still while it falls away and release: nothing is assigned (the release picks again).
 - Material drops in the Scene view: drag a material over a cube, then over a multi-material model and your
@@ -2163,7 +2182,8 @@ browser):
   changed while hovering. Select several assets in the Project browser and drag them together onto a row:
   one Ctrl+Z undoes all.
 - Animator controller: right-click in the Project browser (content and folder tree) and use Assets ▸
-  Create: each offers Animator Controller, which appears in rename mode. Select an animated model in the
+  Create: each offers Animator Controller, which appears in rename mode and selected (the Inspector shows it,
+  also after the name is typed). Select an animated model in the
   scene: its Animator card offers Create Controller, which makes `<model>.controller` next to the model
   with one state per clip, assigns it, pings it in the Project browser, and the card's preview plays the
   states at once; one Ctrl+Z removes the controller and the assignment.

@@ -29,6 +29,8 @@ namespace Melaphyre {
 		// view iterates). Missing or invalid folders show Assets.
 		void SetFolder(const std::string& folder);
 		const std::string& GetFolder() const { return m_Folder; }
+		// The paths of the entries shown as selected (tests).
+		const std::vector<std::string>& GetSelectedPaths() const { return m_Selected; }
 		// Creates a kind of ProjectBrowserModel::GetCreateKinds() (its Id: "Folder", "Material",
 		// "AnimatorController", ...) in the shown folder (Assets while searching) under a free name, and
 		// renames it inline once it appears.
@@ -111,8 +113,8 @@ namespace Melaphyre {
 		std::unordered_map<std::string, std::vector<std::string>> m_Subfolders;
 		std::vector<std::string> m_Selected; // paths
 		std::string m_Anchor;
-		// A selected entry pressed without modifiers while others are selected: selected alone on release unless
-		// the press became a drag (of all of them).
+		// The entry pressed without modifiers: selected alone on release, unless the press became a drag (of the
+		// selection it is part of, or of the entry alone), which selects nothing.
 		std::string m_PendingClickRelease;
 		std::string m_RenamePath;
 		std::string m_RenameBuffer;

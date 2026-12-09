@@ -865,9 +865,12 @@ changes.
   the frame** (a tooltip begun inside a drag hides the one before it): the Scene view and the Hierarchy draw
   before the Project browser, so a label they set that way never showed for its drags. Targets report what a
   drop would do with `EditorUI::SetDropFeedback`, and sources draw it in their own tooltip (`DrawDropFeedback`).
-- **A press that selects collapses a multi-selection before a drag can carry it**: the Project browser selected
-  the pressed tile alone, so dragging several selected assets dragged one. Decide a plain press on a selected
-  item on release, unless it became a drag (the Hierarchy and the Project browser do).
+- **A press that selects breaks the drag that follows it**: the Project browser selected the pressed tile at
+  once, so dragging several selected assets dragged one, and dragging an asset towards a field of the selected
+  entity swapped the Inspector to the asset before the drag got there (the same with Hierarchy rows and entity
+  fields). Decide every plain press on release, unless it became a drag, which selects nothing (the Hierarchy
+  and the Project browser do; Ctrl and Shift still act on the press), and forget a pending press whose release
+  the item never saw.
 - **An open ImGui popup makes every other window unhoverable, so a press outside it only closes it**: with the
   Inspector's colour picker open, pressing a Project browser tile closed the picker and started no drag (a
   material dragged onto a cube right after a colour change did nothing at all, without a message). A popup

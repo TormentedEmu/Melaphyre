@@ -159,6 +159,9 @@ namespace Melaphyre {
 			m_Scene = &scene;
 			m_RenameId = 0;
 		}
+		// A release no row saw (it scrolled away, the scene changed) ends a pending click.
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			m_PendingClickRelease = 0;
 
 		// Toolbar: create menu and search.
 		Widgets::BeginPanelToolbar("toolbar", Theme::PanelToolbarHeight * ImGui::GetStyle().FontScaleDpi);
@@ -314,7 +317,8 @@ namespace Melaphyre {
 		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_NavLeftJumpsToParent;
 		if (!row.HasChildren || m_Model.IsFiltered())
 			flags |= ImGuiTreeNodeFlags_Leaf;
-		if (selected || (GetUI().GetPingedEntity() == row.ID && GetUI().IsPingActive()))
+		// A row held down, not yet selected (HandleClick), shows like a selected one: it is what a drag would carry.
+		if (selected || m_PendingClickRelease == row.ID || (GetUI().GetPingedEntity() == row.ID && GetUI().IsPingActive()))
 			flags |= ImGuiTreeNodeFlags_Selected;
 		ImGui::SetNextItemOpen(row.Expanded);
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
@@ -447,22 +451,23 @@ namespace Melaphyre {
 				}
 				Select(range);
 			}
-			else if (!selected)
-			{
-				Select({ row.ID });
-				m_Anchor = row.ID;
-			}
 			else
 			{
-				// A selected row: decided on release, so the selection can be dragged.
+				// A plain click is decided on release (Unity's Hierarchy does the same): until then the press
+				// may become a drag, of the selection when the row is part of it or of the row alone, which
+				// selects nothing. The Inspector so keeps showing the selected entity while another one is
+				// dragged onto one of its fields.
 				m_PendingClickRelease = row.ID;
-				m_Anchor = row.ID;
 			}
 		}
 		if (m_PendingClickRelease == row.ID && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
 		{
-			if (ImGui::IsItemHovered() && !ImGui::GetDragDropPayload() && selection.Entities.size() > 1)
-				Select({ row.ID });
+			if (ImGui::IsItemHovered() && !ImGui::GetDragDropPayload())
+			{
+				if (!selected || selection.Entities.size() > 1)
+					Select({ row.ID });
+				m_Anchor = row.ID;
+			}
 			m_PendingClickRelease = 0;
 		}
 	}

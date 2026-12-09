@@ -94,6 +94,52 @@ namespace Melaphyre {
 			return DefaultValue(field.ElementType, field);
 		}
 
+		// Assets dropped on the first line of an asset list, its label included, are appended (Unity's array
+		// header): the way to fill an empty list, such as the materials of a new renderer, by dragging. Those of
+		// another type are left out; with none of the list's type the line is outlined as refused.
+		std::optional<FieldEdit> AcceptAssetsOnArrayLine(const FieldInfo& field, const ValueArray& elements, ImRect line)
+		{
+			if (!ImGui::IsDragDropActive())
+				return std::nullopt;
+			// The label is in the property table's first column: the table's background channel is clipped to the
+			// whole table, so the target and its outline reach it (Widgets::BeginFullRow).
+			const ImGuiTable* table = ImGui::GetCurrentTable();
+			const bool spansLabel = table && table->ColumnsCount > 1;
+			if (spansLabel)
+			{
+				line.Min.x = std::min(line.Min.x, table->Columns[0].WorkMinX);
+				ImGui::TablePushBackgroundChannel();
+			}
+			std::optional<FieldEdit> edit;
+			if (ImGui::BeginDragDropTargetCustom(line, ImGui::GetID("append")))
+			{
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
+				{
+					const std::optional<std::vector<UUID>> dropped = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize));
+					const AssetManagerBase* assets = AssetManager::GetActiveRef().get();
+					ValueArray longer(elements.begin(), elements.end());
+					if (dropped && assets)
+					{
+						for (UUID handle : *dropped)
+						{
+							if (field.AssetFilter == AssetType::None || assets->GetAssetType(handle) == field.AssetFilter)
+								longer.push_back(Value::Asset(handle, field.AssetFilter));
+						}
+					}
+					const bool valid = longer.size() > elements.size();
+					// The outline clears the line's text by a few pixels.
+					const float inset = 3.0f * ImGui::GetStyle().FontScaleDpi;
+					ImGui::GetWindowDrawList()->AddRect(ImVec2(line.Min.x - inset, line.Min.y), line.Max, Theme::ToU32(valid ? Theme::Accent : Theme::Error), ImGui::GetStyle().FrameRounding, 2.0f);
+					if (valid && payload->IsDelivery())
+						edit = FieldEdit{ {}, ValueJson::ToWire(Value::Array(std::move(longer)), &field), {} };
+				}
+				ImGui::EndDragDropTarget();
+			}
+			if (spansLabel)
+				ImGui::TablePopBackgroundChannel();
+			return edit;
+		}
+
 		// A new record for an empty record list: curve and gradient keys at time 0 with a neutral value; other
 		// records start empty, so the setter fills in its own defaults.
 		Value DefaultRecord(const FieldInfo& field)
@@ -882,6 +928,8 @@ namespace Melaphyre {
 		elementField.Max = field.Max;
 		elementField.Step = field.Step;
 		std::optional<FieldEdit> edit;
+		const ImVec2 headerMin = ImGui::GetCursorScreenPos();
+		const ImRect header(headerMin, ImVec2(headerMin.x + ImGui::GetContentRegionAvail().x, headerMin.y + ImGui::GetFrameHeight()));
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("%zu element%s", elements.size(), elements.size() == 1 ? "" : "s");
 		if (!readOnly)
@@ -899,6 +947,11 @@ namespace Melaphyre {
 			{
 				ValueArray shorter(elements.begin(), elements.end() - 1);
 				edit = FieldEdit{ {}, ValueJson::ToWire(Value::Array(std::move(shorter)), &field), {} };
+			}
+			if (field.ElementType == ValueType::Asset)
+			{
+				if (std::optional<FieldEdit> dropped = AcceptAssetsOnArrayLine(field, elements, header))
+					edit = std::move(dropped);
 			}
 		}
 		for (size_t i = 0; i < elements.size() && i < 1024; i++)

@@ -173,7 +173,8 @@ namespace Melaphyre {
 			m_Entries = ProjectBrowserModel::ListFolder(project, m_Folder, assets);
 		std::erase_if(m_Selected, [this](const std::string& path) { return std::none_of(m_Entries.begin(), m_Entries.end(), [&path](const BrowserEntry& entry) { return entry.Path == path; }); });
 
-		// A newly created asset starts in rename mode.
+		// A newly created asset starts in rename mode and selected, so the Inspector shows it at once (Unity):
+		// a new material's colour can be set without looking for the material first.
 		if (!m_RenameAfterCreate.empty())
 		{
 			for (const BrowserEntry& entry : m_Entries)
@@ -181,7 +182,7 @@ namespace Melaphyre {
 				if (entry.Path == m_RenameAfterCreate)
 				{
 					BeginRename(entry.Path, entry.IsFolder);
-					m_Selected = { entry.Path };
+					SelectOnly(entry);
 				}
 			}
 			m_RenameAfterCreate.clear();
@@ -266,6 +267,10 @@ namespace Melaphyre {
 		auto follow = [this, path, renamed](const CommandResult& result) {
 			if (!result.IsOk())
 				return;
+			// A selected entry stays selected under its new name (the Inspector follows the handle anyway).
+			std::replace(m_Selected.begin(), m_Selected.end(), path, renamed);
+			if (m_Anchor == path)
+				m_Anchor = renamed;
 			if (m_Folder == path)
 				SetFolder(renamed);
 			else if (m_Folder.starts_with(path + "/"))
@@ -655,6 +660,8 @@ namespace Melaphyre {
 		const bool selected = std::find(m_Selected.begin(), m_Selected.end(), entry.Path) != m_Selected.end();
 		const bool pinged = entry.Handle != 0 && GetUI().GetPingedAsset() == entry.Handle && GetUI().IsPingActive();
 		const bool renaming = !m_RenameInTree && m_RenamePath == entry.Path;
+		// Held down, not yet selected (HandleClick): shown like a selected entry, as what a drag would carry.
+		const bool pressed = m_PendingClickRelease == entry.Path;
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 
 		ImTextureID thumbnail = 0;
@@ -676,7 +683,7 @@ namespace Melaphyre {
 				ImGui::SetNextItemAllowOverlap();
 			ImGui::InvisibleButton("tile", size);
 			const bool hovered = ImGui::IsItemHovered();
-			if (selected || pinged)
+			if (selected || pinged || pressed)
 				drawList->AddRectFilled(position, position + size, selectionColor, 4.0f);
 			else if (hovered)
 				drawList->AddRectFilled(position, position + size, Theme::ToU32(Theme::RowHover), 4.0f);
@@ -711,7 +718,7 @@ namespace Melaphyre {
 		else
 		{
 			ImGui::PushStyleColor(ImGuiCol_Header, ImGui::ColorConvertU32ToFloat4(selectionColor));
-			ImGui::Selectable("##row", selected || pinged, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap);
+			ImGui::Selectable("##row", selected || pinged || pressed, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap);
 			ImGui::PopStyleColor();
 			const ImVec2 min = ImGui::GetItemRectMin();
 			if (!renaming)
@@ -784,7 +791,10 @@ namespace Melaphyre {
 	void ProjectBrowserPanel::HandleClick(size_t index)
 	{
 		const BrowserEntry& entry = m_Entries[index];
-		// A plain click on one of several selected entries is decided on release: a drag carries them all.
+		// A plain click is decided on release (Unity's Project window does the same): until then the press may
+		// become a drag, which carries the selection the entry is part of, or the entry alone, and selects
+		// nothing. The Inspector so keeps showing the selected entity while an asset is dragged onto one of its
+		// fields.
 		if (m_PendingClickRelease == entry.Path && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
 		{
 			m_PendingClickRelease.clear();
@@ -794,13 +804,6 @@ namespace Melaphyre {
 		if (!ImGui::IsItemClicked(ImGuiMouseButton_Left))
 			return;
 		const ImGuiIO& io = ImGui::GetIO();
-		const bool selected = std::find(m_Selected.begin(), m_Selected.end(), entry.Path) != m_Selected.end();
-		if (!io.KeyCtrl && !io.KeyShift && selected && m_Selected.size() > 1)
-		{
-			m_PendingClickRelease = entry.Path;
-			m_Anchor = entry.Path;
-			return;
-		}
 		if (io.KeyCtrl)
 		{
 			const auto it = std::find(m_Selected.begin(), m_Selected.end(), entry.Path);
@@ -820,7 +823,8 @@ namespace Melaphyre {
 		}
 		else
 		{
-			m_Selected = { entry.Path };
+			m_PendingClickRelease = entry.Path;
+			return;
 		}
 		m_Anchor = entry.Path;
 		ShowSelection();

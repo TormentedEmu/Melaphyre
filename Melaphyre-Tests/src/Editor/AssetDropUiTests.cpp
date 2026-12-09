@@ -22,6 +22,7 @@
 #include "Melaphyre/Asset/EditorAssetManager.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Core/Timestep.h"
+#include "Melaphyre/Physics/JointComponents.h"
 #include "Melaphyre/Renderer/GraphicsDevice.h"
 #include "Melaphyre/Renderer/SceneRenderer.h"
 #include "Melaphyre/Scene/Components.h"
@@ -278,8 +279,8 @@ namespace {
 	}
 
 	// Assets > Create > Material from the main menu: the new material appears in the Project browser's folder
-	// in rename mode. A click on its thumbnail ends the rename, another selects it (the Inspector shows it).
-	// Returns the thumbnail's centre.
+	// in rename mode, selected. A click on its thumbnail ends the rename, another selects it again (the
+	// Inspector shows it). Returns the thumbnail's centre.
 	ImVec2 CreateMaterialFromMenu(EditorUiHarness& harness, const std::string& path)
 	{
 		ProjectBrowserPanel& browser = PanelNamed<ProjectBrowserPanel>(harness, "Project");
@@ -1003,6 +1004,217 @@ TEST_SUITE("Editor")
 			order.push_back(scene.GetEntityByUUID(root).GetName());
 		CHECK(order == std::vector<std::string>{ "First", "skinned", "two_materials", "Last" });
 		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("Editor UI harness: an asset dragged from the Project browser onto the selected entity's Inspector goes to that field and the entity stays selected")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const DropProject assets(fixture);
+		fixture.Call("material.create", Json{ { "path", "Assets/Drops/Blue.mat" } });
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" }, { "components", Json{ { "Animator", Json::object() } } } });
+		REQUIRE(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array());
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		ProjectBrowserPanel& browser = PanelNamed<ProjectBrowserPanel>(harness, "Project");
+		InspectorPanel& inspector = PanelNamed<InspectorPanel>(harness, "Inspector");
+		const ImVec2 red = BrowserTile(harness, "Assets/Drops/Red.mat");
+		const ImVec2 blue = Center(*browser.GetEntryRect("Assets/Drops/Blue.mat"));
+		const ImVec2 controller = Center(*browser.GetEntryRect("Assets/Drops/Hero.controller"));
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ cube }) } });
+		harness.Frame(3);
+		auto cubeSelected = [&fixture, &cube]() {
+			const SelectionState& selection = fixture.GetEditor().GetSelection().Get();
+			return selection.Kind == SelectionKind::Entities && selection.Entities == std::vector<UUID>{ ToUUID(cube) };
+		};
+		// The list's own line ("N elements", the add and remove buttons) and the field of its last element.
+		auto materialsLine = [&inspector]() {
+			const std::optional<Rect> row = inspector.GetRowRect("MeshRenderer/Materials");
+			REQUIRE(row.has_value());
+			return ImVec2(row->first.x + 20.0f, row->first.y + 8.0f);
+		};
+		// The row's label, left of the value column.
+		auto materialsLabel = [&inspector]() {
+			const std::optional<Rect> row = inspector.GetRowRect("MeshRenderer/Materials");
+			REQUIRE(row.has_value());
+			return ImVec2(row->first.x - 40.0f, row->first.y + 8.0f);
+		};
+		auto lastMaterialField = [&inspector]() {
+			const std::optional<Rect> row = inspector.GetRowRect("MeshRenderer/Materials");
+			REQUIRE(row.has_value());
+			return ImVec2(row->first.x + 80.0f, row->second.y - 8.0f);
+		};
+		REQUIRE(cubeSelected());
+
+		// The press on a tile selects nothing yet (it may become a drag): the Inspector stays on the cube, whose
+		// empty material list takes the material on its own line. Pressing used to select the asset at once, so
+		// the Inspector showed the material instead and the cube's fields were gone before the drag reached them.
+		const size_t entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, red);
+			CHECK(cubeSelected());
+			drag.MoveTo(materialsLine());
+			CHECK(cubeSelected());
+			drag.Release();
+		}
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Red.mat" }));
+		CHECK(cubeSelected());
+		CHECK(UndoPosition(fixture) == entries + 1);
+
+		// On an element's field it replaces that element; on the list's line, here its label, it is appended.
+		DropAt(harness, blue, lastMaterialField());
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Blue.mat" }));
+		DropAt(harness, red, materialsLabel());
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Blue.mat", "Assets/Drops/Red.mat" }));
+		CHECK(cubeSelected());
+		CHECK(UndoPosition(fixture) == entries + 3);
+
+		// An asset of another type is refused by the list, without an undo entry.
+		DropAt(harness, controller, materialsLine());
+		CHECK(fixture.Component(cube, "MeshRenderer")["Materials"] == Json::array({ "Assets/Drops/Blue.mat", "Assets/Drops/Red.mat" }));
+		CHECK(UndoPosition(fixture) == entries + 3);
+
+		// The controller goes to the Animator's field.
+		harness.Frame(30);
+		const std::optional<Rect> controllerRow = inspector.GetRowRect("Animator/Controller");
+		REQUIRE(controllerRow.has_value());
+		DropAt(harness, controller, PointIn(*controllerRow, 0.3f, 0.5f));
+		CHECK(fixture.Component(cube, "Animator")["Controller"] == "Assets/Drops/Hero.controller");
+		CHECK(cubeSelected());
+		CHECK(UndoPosition(fixture) == entries + 4);
+		CHECK(NoWarnings(fixture));
+
+		// A click without a drag selects the asset when the button goes up, and the Inspector follows.
+		harness.Frame(30);
+		harness.MoveMouse(red);
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+		harness.Frame(2);
+		CHECK(cubeSelected());
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+		harness.Frame(2);
+		const SelectionState& selection = fixture.GetEditor().GetSelection().Get();
+		CHECK(selection.Kind == SelectionKind::Assets);
+		CHECK(selection.Assets == std::vector<AssetHandle>{ assets.Red });
+	}
+
+	TEST_CASE("Editor UI harness: an asset made from a Create menu is selected at once and stays selected under the name typed for it")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string cube = fixture.CreateEntity(Json{ { "name", "Cube" }, { "preset", "Cube" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ cube }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		ProjectBrowserPanel& browser = PanelNamed<ProjectBrowserPanel>(harness, "Project");
+		InspectorPanel& inspector = PanelNamed<InspectorPanel>(harness, "Inspector");
+		browser.Focus();
+		browser.SetFolder("Assets");
+		harness.Frame(3);
+		const SelectionState& selection = fixture.GetEditor().GetSelection().Get();
+		REQUIRE(selection.Kind == SelectionKind::Entities);
+
+		// The Inspector shows the new material while its name is typed: its colour can be set right away. (It
+		// used to stay on the cube until the material was clicked, once to end the rename and once more.)
+		harness.Click(MenuCentre(harness, "Assets"));
+		harness.Click(MenuCentre(harness, "Assets/Create"));
+		harness.Click(MenuCentre(harness, "Assets/Create/Material"));
+		harness.Frame(4);
+		const AssetHandle created = DropProject::Find("Assets/New Material.mat");
+		CHECK(selection.Kind == SelectionKind::Assets);
+		CHECK(selection.Assets == std::vector<AssetHandle>{ created });
+		CHECK(browser.GetSelectedPaths() == std::vector<std::string>{ "Assets/New Material.mat" });
+		CHECK(inspector.GetRowRect("Material/BaseColor").has_value());
+		REQUIRE(ImGui::GetIO().WantTextInput);
+
+		// The name typed for it moves the file; the selection, the browser's included, follows.
+		harness.TypeText("Paint");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(3);
+		REQUIRE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Paint.mat"));
+		CHECK(selection.Kind == SelectionKind::Assets);
+		CHECK(selection.Assets == std::vector<AssetHandle>{ created });
+		CHECK(browser.GetSelectedPaths() == std::vector<std::string>{ "Assets/Paint.mat" });
+		CHECK(inspector.GetRowRect("Material/BaseColor").has_value());
+
+		// A folder has no Inspector: a new one is the browser's selection and the Inspector keeps the material.
+		harness.Frame(30);
+		harness.Click(MenuCentre(harness, "Assets"));
+		harness.Click(MenuCentre(harness, "Assets/Create"));
+		harness.Click(MenuCentre(harness, "Assets/Create/Folder"));
+		harness.Frame(4);
+		CHECK(browser.GetSelectedPaths() == std::vector<std::string>{ "Assets/New Folder" });
+		CHECK(selection.Assets == std::vector<AssetHandle>{ created });
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(2);
+		CHECK(NoWarnings(fixture));
+	}
+
+	TEST_CASE("Editor UI harness: an entity dragged from the Hierarchy onto an entity field of the selected one is assigned and the selection stays")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		const std::string door = fixture.CreateEntity(Json{ { "name", "Door" }, { "preset", "Empty" }, { "components", Json{ { "Rigidbody", Json::object() }, { "HingeJoint", Json::object() } } } });
+		const std::string frame = fixture.CreateEntity(Json{ { "name", "Frame" }, { "preset", "Empty" }, { "components", Json{ { "Rigidbody", Json::object() } } } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = PanelNamed<InspectorPanel>(harness, "Inspector");
+		HierarchyPanel& hierarchy = PanelNamed<HierarchyPanel>(harness, "Hierarchy");
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ door }) } });
+		harness.Frame(3);
+		auto selected = [&fixture]() { return fixture.GetEditor().GetSelection().Get().Entities; };
+		auto connectedBody = [&fixture, &door]() { return EntityById(fixture, door).GetComponent<HingeJointComponent>().ConnectedBody; };
+		const ImVec2 doorRow = Center(RowOf(harness, ToUUID(door)));
+		const ImVec2 frameRow = Center(RowOf(harness, ToUUID(frame)));
+		const std::optional<Rect> field = inspector.GetRowRect("HingeJoint/ConnectedBody");
+		REQUIRE(field.has_value());
+		REQUIRE(selected() == std::vector<UUID>{ ToUUID(door) });
+		REQUIRE(connectedBody() == UUID(0));
+
+		// The press on a row selects nothing yet: the Inspector stays on the door while the frame is dragged
+		// onto its joint's field. (The press used to select the frame, whose Inspector has no such field.)
+		const size_t entries = UndoPosition(fixture);
+		{
+			HeldDrag drag(harness, frameRow);
+			CHECK(selected() == std::vector<UUID>{ ToUUID(door) });
+			drag.MoveTo(PointIn(*field, 0.3f, 0.5f));
+			drag.Release();
+		}
+		CHECK(connectedBody() == ToUUID(frame));
+		CHECK(selected() == std::vector<UUID>{ ToUUID(door) });
+		CHECK(UndoPosition(fixture) == entries + 1);
+
+		// A drag let go where nothing takes it selects nothing either (the toolbar).
+		harness.Frame(30);
+		DropAt(harness, frameRow, ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, 40.0f));
+		CHECK(selected() == std::vector<UUID>{ ToUUID(door) });
+		CHECK(UndoPosition(fixture) == entries + 1);
+
+		// A click without a drag selects the row when the button goes up.
+		harness.Frame(30);
+		harness.MoveMouse(frameRow);
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+		harness.Frame(2);
+		CHECK(selected() == std::vector<UUID>{ ToUUID(door) });
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+		harness.Frame(2);
+		CHECK(selected() == std::vector<UUID>{ ToUUID(frame) });
+
+		// A release the row never sees (it went under a collapsed parent meanwhile) is forgotten: a later
+		// Ctrl+click on that row toggles it instead of selecting it alone on its release.
+		harness.Frame(30);
+		harness.Click(doorRow, ImGuiMod_Ctrl);
+		REQUIRE(selected() == std::vector<UUID>{ ToUUID(frame), ToUUID(door) });
+		harness.Frame(30);
+		harness.MoveMouse(doorRow);
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+		harness.Frame();
+		hierarchy.GetExpanded().erase(ToUUID(frame));
+		fixture.Call("entity.setParent", Json{ { "entities", Json::array({ door }) }, { "parent", frame } });
+		harness.Frame(2);
+		REQUIRE_FALSE(hierarchy.GetRowRect(ToUUID(door)).has_value());
+		ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+		harness.Frame(2);
+		CHECK(selected() == std::vector<UUID>{ ToUUID(frame), ToUUID(door) });
+		harness.Frame(30);
+		harness.Click(Center(RowOf(harness, ToUUID(door))), ImGuiMod_Ctrl);
+		CHECK(selected() == std::vector<UUID>{ ToUUID(frame) });
 	}
 }
 

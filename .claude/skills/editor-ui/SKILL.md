@@ -98,8 +98,10 @@ Inspector width.
   call `EditorUI::DrawDropFeedback()` inside `BeginDragDropSource` (the Project browser, a model's Contents
   in the Inspector, Hierarchy rows). Never `SetTooltip` from a target: a source drawn later in the frame
   replaces that tooltip.
-- A press on one of several selected items is decided on release (the Hierarchy, the Project browser), or the
-  press collapses the selection before a drag can carry it.
+- A plain press on a Hierarchy row or a Project browser entry is decided on release, selected or not: a press
+  that selects at once collapses a multi-selection before a drag can carry it, and swaps the Inspector away from
+  the entity whose field the drag is heading for. Test drags onto Inspector fields with the target entity
+  selected and the Inspector unlocked, as people do (`AssetDropUiTests.cpp`).
 - Scene view drops find the entity under the cursor with asynchronous picks (`RequestPickResult`, a frame or
   two late, through `Panels/Models/HoverPick`); on release they use that answer when it is of the release
   point and the current scene, camera and game frame (what the label and the preview showed), else pick

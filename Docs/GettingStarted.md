@@ -148,6 +148,16 @@ You can also type exact values: the **Transform** in the Inspector shows Positio
 degrees) and Scale; drag a number left or right, or click it once and type (Enter or Tab applies,
 Escape cancels). Every gizmo drag and every edit is one step for **Undo**.
 
+### Give it a colour
+
+A material says how a surface looks. In the **Project** panel choose **Assets ▸ Create ▸ Material**
+(or right-click ▸ Create ▸ Material) and name it `Crate`. The Inspector shows the new material: click
+its **Base Color** to pick a colour. Then drag the material from the Project panel onto the crate: in the Scene view
+(the crate shows the material while you hold it there, and a label by the cursor says what the drop
+will do), onto its row in the Hierarchy, or, with the crate selected, onto **Materials** of its Mesh
+Renderer in the Inspector. Dragging something never changes what is selected, so the Inspector stays
+on the crate; a click selects the material again.
+
 ### Add a component
 
 With the crate selected, press **Add Component** at the bottom of the Inspector (or **Component ▸

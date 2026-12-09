@@ -67,7 +67,8 @@ namespace Melaphyre {
 		UUID m_RenameId = 0;
 		std::string m_RenameBuffer;
 		bool m_RenameFocus = false;
-		UUID m_PendingClickRelease = 0; // a selected row clicked without modifiers: select it alone on release
+		// The row pressed without modifiers: selected alone on release, unless the press became a drag.
+		UUID m_PendingClickRelease = 0;
 		UUID m_LastSelectionActive = 0;
 		uint64_t m_LastSelectionVersion = ~0ull;
 		UUID m_LastPinged = 0;

@@ -41,6 +41,26 @@ namespace Melaphyre::Math {
 	// Returns the identity for a zero direction.
 	glm::quat LookRotation(const glm::vec3& direction, const glm::vec3& up = glm::vec3(0.0f, 1.0f, 0.0f));
 
+	// The rotation that turns the direction `from` into the direction `to` along the shortest arc: half
+	// a turn about an axis perpendicular to them when they are opposite, the identity when either is zero.
+	glm::quat FromToRotation(const glm::vec3& from, const glm::vec3& to);
+
+	// `from` turned towards `to` by at most `maxRadians`, along the shortest arc and never past `to`. A
+	// negative limit turns away from `to`.
+	glm::quat RotateTowards(const glm::quat& from, const glm::quat& to, float maxRadians);
+
+	// The vector `current` turned towards the direction of `target` by at most `maxRadians` (never past
+	// it), its length moved towards `target`'s by at most `maxMagnitudeDelta`. When either is zero only
+	// the length moves (along the line between them).
+	glm::vec3 RotateTowards(const glm::vec3& current, const glm::vec3& target, float maxRadians, float maxMagnitudeDelta);
+
+	// One step of a critically damped spring from `current` towards `target` (Game Programming Gems 4,
+	// 1.10; Unity's SmoothDamp): reaches the target in about `smoothTime` seconds (at least 0.0001) without
+	// overshooting, never faster than `maxSpeed`. `velocity` is the spring's state: keep it between
+	// calls. A `deltaTime` of zero or less changes nothing.
+	double SmoothDamp(double current, double target, double& velocity, double smoothTime, double maxSpeed, double deltaTime);
+	glm::vec3 SmoothDamp(const glm::vec3& current, const glm::vec3& target, glm::vec3& velocity, float smoothTime, float maxSpeed, float deltaTime);
+
 	bool IsFinite(const glm::vec3& value);
 	bool IsFinite(const glm::quat& value);
 	bool IsFinite(const glm::mat4& value);

@@ -138,8 +138,8 @@ per scene; names are case-exact on every platform, and a wrong case gets a "did 
   vector: `transform.position = Vec3(5, p.y, p.z)`.
 - **Floats.** Vector components are 32-bit floats: `Vec3(0.1, 0, 0).x` is `0.10000000149012`.
   Compare with `Mathf.Approximately` or a tolerance.
-- **Angles are degrees** in the API (Euler angles, `Quat.AngleAxis`); `Mathf` trigonometry uses
-  radians. Forward is -Z (`Vec3.forward`).
+- **Angles are degrees** in the API (Euler angles, `Quat.AngleAxis`, `Quat.RotateTowards`); `Mathf`
+  trigonometry and `Vec3.RotateTowards` (as in Unity) use radians. Forward is -Z (`Vec3.forward`).
 - **One Entity value per entity**: `==`, `rawequal` and table keys work. Using a destroyed entity
   raises "attempt to use a destroyed entity"; `entity.isValid` tells first.
 - **Components** are reached by name: `entity:GetComponent("Light")` gives a proxy with the
@@ -159,6 +159,81 @@ per scene; names are case-exact on every platform, and a wrong case gets a "did 
   Play.
 - **Time.** `Time.deltaTime` and `Time.time` follow `Time.timeScale`; `Time.unscaledDeltaTime` and
   `Time.unscaledTime` keep running while it is 0 (pause menus, UI animation).
+
+## Moving and turning
+
+A character that walks where the player steers and turns to face where it walks:
+
+```lua
+local Player = {}
+
+Player.Properties = {
+	speed = 5.0,        -- metres a second
+	turnSpeed = 720.0,  -- degrees a second
+}
+
+function Player:OnUpdate(dt)
+	local move = InputActions.ReadVector2("Move")          -- WASD, arrows or the left stick; +Y is up
+	local direction = Vec3(move.x, 0, -move.y)             -- in the world: +X is right, -Z is forward
+	if direction.sqrMagnitude < 0.0001 then
+		return                                             -- no input: keep facing the same way
+	end
+	self.transform:Translate(direction * self.speed * dt, "World")
+	local target = Quat.LookRotation(direction)
+	self.transform.rotation = Quat.RotateTowards(self.transform.rotation, target, self.turnSpeed * dt)
+end
+
+return Player
+```
+
+- **Move along the world's axes.** `Translate` moves along the entity's own axes unless it is given
+  `"World"`, and those axes turn with the entity: a character that turns while it moves with the default
+  walks in circles. (A character with a CharacterController moves with
+  `controller:Move(direction * speed * dt, dt)` instead.)
+- **A direction is not a point.** `transform:LookAt(target)` looks at a point of the world (a position, an
+  entity); `LookAt(Vec3(1, 0, 0))` looks at the point one metre east of the origin, wherever the entity is.
+  For a direction, set `transform.rotation = Quat.LookRotation(direction)` (or look at
+  `transform.position + direction`). `LookRotation` of a zero vector is no rotation, so skip the turn
+  while there is no input.
+- **Ways to turn towards `target = Quat.LookRotation(direction)`:**
+
+  | Turn | Code |
+  |------|------|
+  | at once | `transform.rotation = target` |
+  | at a constant speed | `Quat.RotateTowards(transform.rotation, target, degreesPerSecond * dt)` |
+  | fast at first, then slower | `Quat.Slerp(transform.rotation, target, math.min(1, sharpness * dt))` (a sharpness of 10 to 15) |
+  | easing in and out, about the vertical only | `yaw, yawVelocity = Mathf.SmoothDampAngle(yaw, targetYaw, yawVelocity, 0.1)`, then `transform.rotation = Quat.Euler(0, yaw, 0)` |
+  | a yaw number at a constant speed | `yaw = Mathf.MoveTowardsAngle(yaw, targetYaw, degreesPerSecond * dt)` |
+  | a direction vector | `Vec3.RotateTowards(transform.forward, direction, radiansPerSecond * dt, 0)`, then `Quat.LookRotation` of it |
+
+  The yaw (degrees about +Y) whose forward points along a direction is
+  `Mathf.Atan2(-direction.x, -direction.z) * Mathf.rad2Deg`. The `SmoothDamp` functions return two values,
+  the new value and the new velocity: keep the velocity in the behaviour (`self.yawVelocity`, starting at
+  0) and pass it in again next frame. `Vec3.SignedAngle(transform.forward, direction, Vec3.up)` tells how
+  far, and which way, the character still has to turn (for a turning animation, say).
+- **Relative to the camera** (W walks away from the camera, wherever it looks):
+
+  ```lua
+  local camera = Camera.main.transform
+  local forward = Vec3.ProjectOnPlane(camera.forward, Vec3.up).normalized
+  local right = Vec3.ProjectOnPlane(camera.right, Vec3.up).normalized
+  local direction = right * move.x + forward * move.y
+  ```
+
+- **A camera that follows** moves in `OnLateUpdate`, after everything else has moved:
+
+  ```lua
+  local goal = self.target.transform.position + self.offset
+  self.transform.position, self.velocity = Vec3.SmoothDamp(self.transform.position, goal, self.velocity, 0.2)
+  self.transform:LookAt(self.target.transform.position + Vec3(0, 1, 0))
+  ```
+
+  `transform:RotateAround(point, Vec3.up, degrees)` orbits it about a point instead.
+- **A model that walks backwards.** Forward is -Z. Many character models (FBX files made for Unity among
+  them) have their front on +Z, so `Quat.LookRotation(direction)` shows their back. Tick **Flip Facing** in
+  the model's import settings (select the model in the Project browser) and drag the model into the scene
+  again: instances placed before keep the pose they were made with until they are animated. Or keep the
+  model as a child of the entity that the script moves, turned 180 degrees about Y.
 
 ## Input actions
 
@@ -588,6 +663,11 @@ A 3D vector of floats: positions, directions, scales, Euler angles in degrees.
 | `Project` | function | `Vec3.Project(vector: Vec3, onNormal: Vec3): Vec3` | Projection of vector onto onNormal (zero for a zero normal). |
 | `Reflect` | function | `Vec3.Reflect(direction: Vec3, normal: Vec3): Vec3` | Reflects a direction off the plane with the given (unit) normal. |
 | `MoveTowards` | function | `Vec3.MoveTowards(current: Vec3, target: Vec3, maxDistanceDelta: number): Vec3` | Moves current towards target by at most maxDistanceDelta. |
+| `RotateTowards` | function | `Vec3.RotateTowards(current: Vec3, target: Vec3, maxRadiansDelta: number, maxMagnitudeDelta: number): Vec3` | Turns the direction of current towards target's by at most maxRadiansDelta (radians, as in Unity; never past it) and moves its length towards target's by at most maxMagnitudeDelta. |
+| `SignedAngle` | function | `Vec3.SignedAngle(from: Vec3, to: Vec3, axis: Vec3): number` | Angle from one vector to another in degrees, in [-180, 180]: positive when the turn is counter-clockwise seen from the tip of axis (the right-hand rule). |
+| `ProjectOnPlane` | function | `Vec3.ProjectOnPlane(vector: Vec3, planeNormal: Vec3): Vec3` | The part of vector that lies in the plane with the given normal (vector itself for a zero normal). |
+| `ClampMagnitude` | function | `Vec3.ClampMagnitude(vector: Vec3, maxLength: number): Vec3` | vector, shortened to maxLength when it is longer. |
+| `SmoothDamp` | function | `Vec3.SmoothDamp(current: Vec3, target: Vec3, currentVelocity: Vec3, smoothTime: number, maxSpeed?: number, deltaTime?: number): Vec3, Vec3` | Moves current towards target like a damped spring that arrives in about smoothTime seconds without overshooting. Returns the new value and the new velocity: keep the velocity and pass it in again next frame. deltaTime defaults to Time.deltaTime. |
 
 ### Vec4 (class)
 
@@ -636,6 +716,8 @@ A rotation (unit quaternion). Components are x, y, z, w.
 | `LookRotation` | function | `Quat.LookRotation(forward: Vec3, up?: Vec3): Quat` | Rotation whose forward (-Z) points along forward with up as close as possible to the given up (default +Y). |
 | `Slerp` | function | `Quat.Slerp(a: Quat, b: Quat, t: number): Quat` | Spherical interpolation; t is clamped to [0, 1]. |
 | `Lerp` | function | `Quat.Lerp(a: Quat, b: Quat, t: number): Quat` | Normalized linear interpolation along the shorter arc; t is clamped to [0, 1]. |
+| `RotateTowards` | function | `Quat.RotateTowards(from: Quat, to: Quat, maxDegreesDelta: number): Quat` | Turns from towards to by at most maxDegreesDelta degrees, never past it: a constant turning speed with maxDegreesDelta = degreesPerSecond * dt. |
+| `FromToRotation` | function | `Quat.FromToRotation(fromDirection: Vec3, toDirection: Vec3): Quat` | The rotation that turns one direction into another along the shortest arc (identity when either is zero). |
 | `Inverse` | function | `Quat.Inverse(rotation: Quat): Quat` | The inverse rotation. |
 | `Angle` | function | `Quat.Angle(a: Quat, b: Quat): number` | Angle between two rotations in degrees. |
 | `Dot` | function | `Quat.Dot(a: Quat, b: Quat): number` | Dot product of the components. |
@@ -693,6 +775,9 @@ Scalar math helpers (Unity's Mathf). Trigonometry uses radians; angle helpers us
 | `LerpAngle` | function | `Mathf.LerpAngle(a: number, b: number, t: number): number` | Interpolates angles in degrees along the shortest way around. |
 | `DeltaAngle` | function | `Mathf.DeltaAngle(current: number, target: number): number` | Shortest difference between two angles in degrees, in (-180, 180]. |
 | `MoveTowards` | function | `Mathf.MoveTowards(current: number, target: number, maxDelta: number): number` | Moves current towards target by at most maxDelta. |
+| `MoveTowardsAngle` | function | `Mathf.MoveTowardsAngle(current: number, target: number, maxDelta: number): number` | Moves an angle in degrees towards another by at most maxDelta, the shortest way around. |
+| `SmoothDamp` | function | `Mathf.SmoothDamp(current: number, target: number, currentVelocity: number, smoothTime: number, maxSpeed?: number, deltaTime?: number): number, number` | Moves current towards target like a damped spring that arrives in about smoothTime seconds without overshooting. Returns the new value and the new velocity: keep the velocity and pass it in again next frame. deltaTime defaults to Time.deltaTime. |
+| `SmoothDampAngle` | function | `Mathf.SmoothDampAngle(current: number, target: number, currentVelocity: number, smoothTime: number, maxSpeed?: number, deltaTime?: number): number, number` | SmoothDamp for angles in degrees: towards the target the shortest way around. Returns the new angle and the new velocity. |
 | `SmoothStep` | function | `Mathf.SmoothStep(from: number, to: number, t: number): number` | Interpolation with smooth ease-in and ease-out; t is clamped to [0, 1]. |
 | `Approximately` | function | `Mathf.Approximately(a: number, b: number): boolean` | True when a and b are equal within float precision. |
 | `Repeat` | function | `Mathf.Repeat(t: number, length: number): number` | Wraps t into [0, length). |
@@ -903,7 +988,8 @@ Position, rotation and scale of an entity, in world space and relative to its pa
 | `entity` | property (read-only) | `Entity` | The entity this transform belongs to. |
 | `Translate` | method | `Transform:Translate(translation: Vec3, space?: "Self"\|"World")` | Moves the entity; in "Self" space (the default) along its own axes. |
 | `Rotate` | method | `Transform:Rotate(eulerDegrees: Vec3, space?: "Self"\|"World")` | Rotates the entity by Euler angles about its own axes ("Self", the default) or the world axes. |
-| `LookAt` | method | `Transform:LookAt(target: Vec3\|Entity\|Transform, worldUp?: Vec3)` | Turns the entity so its forward (-Z) points at the target, with up close to worldUp (default +Y). |
+| `LookAt` | method | `Transform:LookAt(target: Vec3\|Entity\|Transform, worldUp?: Vec3)` | Turns the entity so its forward (-Z) points at the target, a point in the world (not a direction: for one, set rotation = Quat.LookRotation(direction)), with up close to worldUp (default +Y). |
+| `RotateAround` | method | `Transform:RotateAround(point: Vec3, axis: Vec3, degrees: number)` | Orbits the entity about the line through a world point along axis by an angle in degrees, turning it by the same angle (nothing for a zero axis). |
 | `TransformPoint` | method | `Transform:TransformPoint(point: Vec3): Vec3` | Local point to world space. |
 | `InverseTransformPoint` | method | `Transform:InverseTransformPoint(point: Vec3): Vec3` | World point to local space. |
 | `TransformDirection` | method | `Transform:TransformDirection(direction: Vec3): Vec3` | Local direction to world space (rotation only). |

@@ -105,6 +105,32 @@ Prefs.Save()
 local Utils = require("Scripts.Utils")                       -- Assets/Scripts/Utils.lua
 ```
 
+## Moving and turning a character
+
+`Docs/ScriptingAPI.md` ("Moving and turning") has the whole recipe; the parts people get wrong:
+
+```lua
+function Player:OnUpdate(dt)
+	local move = InputActions.ReadVector2("Move")             -- +Y is up
+	local direction = Vec3(move.x, 0, -move.y)                -- world: +X right, -Z forward
+	if direction.sqrMagnitude < 0.0001 then return end        -- LookRotation of zero is no rotation
+	self.transform:Translate(direction * self.speed * dt, "World")   -- "Self" (the default) turns with the entity
+	local target = Quat.LookRotation(direction)               -- a direction; LookAt takes a point
+	self.transform.rotation = Quat.RotateTowards(self.transform.rotation, target, self.turnSpeed * dt)
+end
+```
+
+- Turning: at once (`rotation = target`), constant speed (`Quat.RotateTowards`, degrees), eased
+  (`Quat.Slerp(current, target, math.min(1, 12 * dt))`), eased in and out on the yaw
+  (`self.yaw, self.yawVelocity = Mathf.SmoothDampAngle(self.yaw, targetYaw, self.yawVelocity, 0.1)` with
+  `targetYaw = Mathf.Atan2(-direction.x, -direction.z) * Mathf.rad2Deg`). `SmoothDamp` (Mathf, Vec3) returns
+  the value and the velocity: keep the velocity on `self`.
+- Camera-relative input: `Vec3.ProjectOnPlane(Camera.main.transform.forward, Vec3.up).normalized` and the
+  same of `.right`. Follow cameras move in `OnLateUpdate` with `Vec3.SmoothDamp`; `RotateAround` orbits.
+- A model whose front is +Z walks backwards (forward is -Z): the model's **Flip Facing** import setting,
+  then instantiate it again (instances placed before keep their pose until animated), or parent the
+  model under the moving entity turned 180 degrees about Y.
+
 ## Physics, camera, materials, sound and scenes
 
 ```lua
@@ -267,6 +293,8 @@ return PauseMenu
 - Check `entity.isValid` before using an entity another script may have destroyed.
 - Angles are degrees (`Quat.Euler`, `transform.eulerAngles`); compare rotations with `Quat.Angle`,
   not Euler triples. Forward is -Z (`transform.forward`).
+- `transform:LookAt(v)` looks at the *point* v; a direction goes through `Quat.LookRotation`. And
+  `transform:Translate(v)` is along the entity's own axes: pass `"World"` for world directions.
 - Project materials are read-only from scripts (`... is a project material and read-only`): change
   `renderer:GetMaterialInstance()` or a material from `Assets.CreateMaterial(...)` instead.
 - Screen coordinates are pixels from the **top-left** (like `Input.mousePosition`), not Unity's

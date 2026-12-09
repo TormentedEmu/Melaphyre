@@ -4,10 +4,12 @@
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scripting/Lua/LuaApiBinder.h"
 #include "Melaphyre/Scripting/Lua/LuaTypes.h"
+#include "Melaphyre/Scripting/ScriptSystem.h"
 
 #include <glm/gtc/constants.hpp>
 
 #include <numbers>
+#include <tuple>
 
 // Vec2, Vec3, Vec4, Quat, Color and Mathf (Docs/Design/Scripting.md §11). Values are float; angles
 // are degrees. Vec3.forward is (0, 0, -1) (Architecture §4.3: -Z forward).
@@ -218,6 +220,51 @@ namespace Melaphyre {
 			return current + delta / distance * maxDistanceDelta;
 		}
 
+		glm::vec3 ProjectOnPlane(const glm::vec3& vector, const glm::vec3& planeNormal)
+		{
+			return vector - Project(vector, planeNormal);
+		}
+
+		glm::vec3 ClampMagnitude(const glm::vec3& vector, float maxLength)
+		{
+			const float length = glm::length(vector);
+			const float limit = std::max(maxLength, 0.0f);
+			return length > limit ? vector * (limit / length) : vector;
+		}
+
+		float SignedAngle(const glm::vec3& from, const glm::vec3& to, const glm::vec3& axis)
+		{
+			const float angle = Angle<3>(from, to);
+			return glm::dot(axis, glm::cross(from, to)) < 0.0f ? -angle : angle;
+		}
+
+		glm::vec3 VectorRotateTowards(const glm::vec3& current, const glm::vec3& target, float maxRadiansDelta, float maxMagnitudeDelta)
+		{
+			return Math::RotateTowards(current, target, maxRadiansDelta, maxMagnitudeDelta);
+		}
+
+		// The time step of a SmoothDamp call: the one given, else the frame's (Time.deltaTime).
+		double DampDeltaTime(lua_State* L, const sol::optional<double>& deltaTime, std::string_view what)
+		{
+			if (deltaTime)
+				return *deltaTime;
+			LuaContext::RequireScene(L, what);
+			ScriptSystem* system = LuaContext::From(L).GetScriptSystem();
+			if (!system)
+				ScriptRaise(L, "{} requires a running scene, or its deltaTime argument", what);
+			const ScriptTime& time = system->GetTime();
+			return time.InFixedUpdate ? time.FixedDeltaTime : time.DeltaTime;
+		}
+
+		std::tuple<glm::vec3, glm::vec3> VectorSmoothDamp(const glm::vec3& current, const glm::vec3& target, const glm::vec3& currentVelocity, float smoothTime, sol::optional<float> maxSpeed, sol::optional<double> deltaTime,
+			sol::this_state state)
+		{
+			glm::vec3 velocity = currentVelocity;
+			const float step = Math::SaturateToFloat(DampDeltaTime(state, deltaTime, "Vec3.SmoothDamp"));
+			const glm::vec3 value = Math::SmoothDamp(current, target, velocity, smoothTime, maxSpeed.value_or(std::numeric_limits<float>::infinity()), step);
+			return { value, velocity };
+		}
+
 		// --- Quat -----------------------------------------------------------------------------
 
 		glm::quat QuatIdentity()
@@ -293,6 +340,16 @@ namespace Melaphyre {
 			const glm::quat target = glm::dot(a, b) < 0.0f ? -b : b;
 			const float s = glm::clamp(t, 0.0f, 1.0f);
 			return QuatNormalized(a * (1.0f - s) + target * s);
+		}
+
+		glm::quat QuatRotateTowards(const glm::quat& from, const glm::quat& to, float maxDegreesDelta)
+		{
+			return Math::RotateTowards(from, to, glm::radians(maxDegreesDelta));
+		}
+
+		glm::quat FromToRotation(const glm::vec3& fromDirection, const glm::vec3& toDirection)
+		{
+			return Math::FromToRotation(fromDirection, toDirection);
 		}
 
 		glm::quat QuatInverse(const glm::quat& rotation)
@@ -472,6 +529,30 @@ namespace Melaphyre {
 			return current + Sign(target - current) * maxDelta;
 		}
 
+		double MoveTowardsAngle(double current, double target, double maxDelta)
+		{
+			const double delta = DeltaAngle(current, target);
+			if (-maxDelta < delta && delta < maxDelta)
+				return target;
+			return ScalarMoveTowards(current, current + delta, maxDelta);
+		}
+
+		std::tuple<double, double> ScalarSmoothDamp(double current, double target, double currentVelocity, double smoothTime, sol::optional<double> maxSpeed, sol::optional<double> deltaTime, sol::this_state state)
+		{
+			double velocity = currentVelocity;
+			const double value = Math::SmoothDamp(current, target, velocity, smoothTime, maxSpeed.value_or(std::numeric_limits<double>::infinity()), DampDeltaTime(state, deltaTime, "Mathf.SmoothDamp"));
+			return { value, velocity };
+		}
+
+		std::tuple<double, double> SmoothDampAngle(double current, double target, double currentVelocity, double smoothTime, sol::optional<double> maxSpeed, sol::optional<double> deltaTime, sol::this_state state)
+		{
+			// Towards the target the shortest way around.
+			const double nearest = current + DeltaAngle(current, target);
+			double velocity = currentVelocity;
+			const double value = Math::SmoothDamp(current, nearest, velocity, smoothTime, maxSpeed.value_or(std::numeric_limits<double>::infinity()), DampDeltaTime(state, deltaTime, "Mathf.SmoothDampAngle"));
+			return { value, velocity };
+		}
+
 		double SmoothStep(double from, double to, double t)
 		{
 			const double s = Clamp01(t);
@@ -640,6 +721,15 @@ namespace Melaphyre {
 			type.StaticFunction("Project", "(vector: Vec3, onNormal: Vec3): Vec3", "Projection of vector onto onNormal (zero for a zero normal).", &Project);
 			type.StaticFunction("Reflect", "(direction: Vec3, normal: Vec3): Vec3", "Reflects a direction off the plane with the given (unit) normal.", &Reflect);
 			type.StaticFunction("MoveTowards", "(current: Vec3, target: Vec3, maxDistanceDelta: number): Vec3", "Moves current towards target by at most maxDistanceDelta.", &MoveTowards);
+			type.StaticFunction("RotateTowards", "(current: Vec3, target: Vec3, maxRadiansDelta: number, maxMagnitudeDelta: number): Vec3",
+				"Turns the direction of current towards target's by at most maxRadiansDelta (radians, as in Unity; never past it) and moves its length towards target's by at most maxMagnitudeDelta.", &VectorRotateTowards);
+			type.StaticFunction("SignedAngle", "(from: Vec3, to: Vec3, axis: Vec3): number",
+				"Angle from one vector to another in degrees, in [-180, 180]: positive when the turn is counter-clockwise seen from the tip of axis (the right-hand rule).", &SignedAngle);
+			type.StaticFunction("ProjectOnPlane", "(vector: Vec3, planeNormal: Vec3): Vec3", "The part of vector that lies in the plane with the given normal (vector itself for a zero normal).", &ProjectOnPlane);
+			type.StaticFunction("ClampMagnitude", "(vector: Vec3, maxLength: number): Vec3", "vector, shortened to maxLength when it is longer.", &ClampMagnitude);
+			type.StaticFunction("SmoothDamp", "(current: Vec3, target: Vec3, currentVelocity: Vec3, smoothTime: number, maxSpeed?: number, deltaTime?: number): Vec3, Vec3",
+				"Moves current towards target like a damped spring that arrives in about smoothTime seconds without overshooting. Returns the new value and the new velocity: keep the velocity and pass it in again next frame. deltaTime defaults to Time.deltaTime.",
+				&VectorSmoothDamp);
 			type.Finish();
 		}
 
@@ -669,6 +759,9 @@ namespace Melaphyre {
 			type.StaticFunction("LookRotation", "(forward: Vec3, up?: Vec3): Quat", "Rotation whose forward (-Z) points along forward with up as close as possible to the given up (default +Y).", &LookRotation, &LookRotationUp);
 			type.StaticFunction("Slerp", "(a: Quat, b: Quat, t: number): Quat", "Spherical interpolation; t is clamped to [0, 1].", &QuatSlerp);
 			type.StaticFunction("Lerp", "(a: Quat, b: Quat, t: number): Quat", "Normalized linear interpolation along the shorter arc; t is clamped to [0, 1].", &QuatLerp);
+			type.StaticFunction("RotateTowards", "(from: Quat, to: Quat, maxDegreesDelta: number): Quat",
+				"Turns from towards to by at most maxDegreesDelta degrees, never past it: a constant turning speed with maxDegreesDelta = degreesPerSecond * dt.", &QuatRotateTowards);
+			type.StaticFunction("FromToRotation", "(fromDirection: Vec3, toDirection: Vec3): Quat", "The rotation that turns one direction into another along the shortest arc (identity when either is zero).", &FromToRotation);
 			type.StaticFunction("Inverse", "(rotation: Quat): Quat", "The inverse rotation.", &QuatInverse);
 			type.StaticFunction("Angle", "(a: Quat, b: Quat): number", "Angle between two rotations in degrees.", &QuatAngle);
 			type.StaticFunction("Dot", "(a: Quat, b: Quat): number", "Dot product of the components.", &QuatDot);
@@ -724,6 +817,12 @@ namespace Melaphyre {
 				.Function("LerpAngle", "(a: number, b: number, t: number): number", "Interpolates angles in degrees along the shortest way around.", &LerpAngle)
 				.Function("DeltaAngle", "(current: number, target: number): number", "Shortest difference between two angles in degrees, in (-180, 180].", &DeltaAngle)
 				.Function("MoveTowards", "(current: number, target: number, maxDelta: number): number", "Moves current towards target by at most maxDelta.", &ScalarMoveTowards)
+				.Function("MoveTowardsAngle", "(current: number, target: number, maxDelta: number): number", "Moves an angle in degrees towards another by at most maxDelta, the shortest way around.", &MoveTowardsAngle)
+				.Function("SmoothDamp", "(current: number, target: number, currentVelocity: number, smoothTime: number, maxSpeed?: number, deltaTime?: number): number, number",
+					"Moves current towards target like a damped spring that arrives in about smoothTime seconds without overshooting. Returns the new value and the new velocity: keep the velocity and pass it in again next frame. deltaTime defaults to Time.deltaTime.",
+					&ScalarSmoothDamp)
+				.Function("SmoothDampAngle", "(current: number, target: number, currentVelocity: number, smoothTime: number, maxSpeed?: number, deltaTime?: number): number, number",
+					"SmoothDamp for angles in degrees: towards the target the shortest way around. Returns the new angle and the new velocity.", &SmoothDampAngle)
 				.Function("SmoothStep", "(from: number, to: number, t: number): number", "Interpolation with smooth ease-in and ease-out; t is clamped to [0, 1].", &SmoothStep)
 				.Function("Approximately", "(a: number, b: number): boolean", "True when a and b are equal within float precision.", &Approximately)
 				.Function("Repeat", "(t: number, length: number): number", "Wraps t into [0, length).", &Repeat)

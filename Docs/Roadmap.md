@@ -432,6 +432,16 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   Inspector showed it (it is selected when made). Headless UI tests pass input to the same code but begin
   from the state a test sets up: check reported editor bugs in the window, from the user's steps.
 
+- 2026-12-09 — From the same hand-made project: animator states and parameters are renamed in the
+  Inspector (a double click on the name; `animation.renameState`, `animation.renameParameter`, with the
+  transitions, conditions and default state following), and the Lua API gained what a character that turns
+  towards its movement needs: `Quat.RotateTowards`, `Quat.FromToRotation`, `Vec3.RotateTowards`,
+  `SignedAngle`, `ProjectOnPlane`, `ClampMagnitude` and `SmoothDamp`, `Mathf.MoveTowardsAngle`, `SmoothDamp`
+  and `SmoothDampAngle` (two results: the value and the velocity), `Transform:RotateAround`. The script
+  that prompted it passed a direction to `Transform:LookAt`, which takes a point, and moved with
+  `Translate`'s default space, the entity's own: `Docs/ScriptingAPI.md` has a "Moving and turning" section
+  now, and `LookAt`'s description says what it takes.
+
 ## Known gaps
 
 - Picking (editor views): blended (`Blend`) objects write no pick ID (only the depth prepass does), so clicks and
@@ -542,7 +552,9 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets (FBX): no blend shapes, cameras or lights; one skin per mesh; separate roughness and metalness
   maps are dropped (the engine packs them in one texture); sub-asset handles follow keys only (renaming
   objects keeps handles, reordering them in the authoring tool does not); takes are baked at a fixed rate
-  (no curve import); `FlipFacing` is per file (no automatic detection of where characters face).
+  (no curve import); `FlipFacing` is per file (no automatic detection of where characters face), and a model
+  instantiated before the setting changed keeps the node transforms it was made with: edit mode shows its
+  old facing until an animation poses it (instantiate it again).
 - Assets: exported games carry one archive (no splitting into several archives or patches, no streaming
   installs); archive entries above 2 GiB are refused; compressed entries are inflated whole (only stored
   entries stream in place); Lua scripts, scenes, materials and audio ship as sources (not cooked).

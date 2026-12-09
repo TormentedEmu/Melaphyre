@@ -228,6 +228,23 @@ namespace Melaphyre {
 			SetWorldRotation(entity, Math::LookRotation(direction, up));
 		}
 
+		void RotateAround(const ScriptTransform& self, const glm::vec3& point, const glm::vec3& axis, float degrees, sol::this_state state)
+		{
+			RequireFinite(state, point, "Transform:RotateAround");
+			RequireFinite(state, axis, "Transform:RotateAround");
+			if (!std::isfinite(degrees))
+				ScriptRaise(state, "Transform:RotateAround: the angle is not finite");
+			Entity entity = Resolve(state, self, "Transform:RotateAround");
+			const float length = glm::length(axis);
+			if (length < 1e-6f)
+				return;
+			const glm::quat turn = glm::angleAxis(glm::radians(degrees), axis / length);
+			const glm::quat rotation = turn * WorldRotation(entity);
+			const glm::vec3 position = point + turn * (glm::vec3(WorldMatrix(entity)[3]) - point);
+			SetWorldPosition(state, entity, position, "Transform:RotateAround");
+			SetWorldRotation(entity, rotation);
+		}
+
 		glm::vec3 TransformPoint(const ScriptTransform& self, const glm::vec3& point, sol::this_state state)
 		{
 			return glm::vec3(WorldMatrix(Resolve(state, self, "Transform:TransformPoint")) * glm::vec4(point, 1.0f));
@@ -280,7 +297,8 @@ namespace Melaphyre {
 		transform.Property("entity", "Entity", "The entity this transform belongs to.", &GetEntity);
 		transform.Method("Translate", "(translation: Vec3, space?: \"Self\"|\"World\")", "Moves the entity; in \"Self\" space (the default) along its own axes.", &Translate);
 		transform.Method("Rotate", "(eulerDegrees: Vec3, space?: \"Self\"|\"World\")", "Rotates the entity by Euler angles about its own axes (\"Self\", the default) or the world axes.", &Rotate);
-		transform.Method("LookAt", "(target: Vec3|Entity|Transform, worldUp?: Vec3)", "Turns the entity so its forward (-Z) points at the target, with up close to worldUp (default +Y).", &LookAt);
+		transform.Method("LookAt", "(target: Vec3|Entity|Transform, worldUp?: Vec3)", "Turns the entity so its forward (-Z) points at the target, a point in the world (not a direction: for one, set rotation = Quat.LookRotation(direction)), with up close to worldUp (default +Y).", &LookAt);
+		transform.Method("RotateAround", "(point: Vec3, axis: Vec3, degrees: number)", "Orbits the entity about the line through a world point along axis by an angle in degrees, turning it by the same angle (nothing for a zero axis).", &RotateAround);
 		transform.Method("TransformPoint", "(point: Vec3): Vec3", "Local point to world space.", &TransformPoint);
 		transform.Method("InverseTransformPoint", "(point: Vec3): Vec3", "World point to local space.", &InverseTransformPoint);
 		transform.Method("TransformDirection", "(direction: Vec3): Vec3", "Local direction to world space (rotation only).", &TransformDirection);

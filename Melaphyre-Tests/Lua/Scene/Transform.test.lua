@@ -71,6 +71,36 @@ describe("Transform", function()
 		expect(function() transform:LookAt(5) end):toFail("expects a Vec3, Entity or Transform")
 	end)
 
+	it("orbits a point about an axis, turning with it", function()
+		local orbiter = Scene.CreateEntity("Orbiter")
+		local transform = orbiter.transform
+		transform.position = Vec3(2, 1, 0)
+		transform.rotation = Quat.identity
+		-- A quarter turn about the vertical line through (1, 0, 0): one metre east of it becomes one metre north.
+		transform:RotateAround(Vec3(1, 0, 0), Vec3.up, 90)
+		expect(transform.position):toBeNear(Vec3(1, 1, -1), 1e-5)
+		expect(transform.forward):toBeNear(Vec3(-1, 0, 0), 1e-5)
+		-- The axis's length does not matter; four quarter turns come back.
+		for _ = 1, 3 do
+			transform:RotateAround(Vec3(1, 0, 0), Vec3(0, 5, 0), 90)
+		end
+		expect(transform.position):toBeNear(Vec3(2, 1, 0), 1e-4)
+		expect(Quat.Angle(transform.rotation, Quat.identity) < 0.01):toBe(true)
+		-- Under a parent the orbit is still about a point of the world.
+		orbiter:SetParent(parent)
+		transform.position = Vec3(2, 1, 0)
+		transform.rotation = Quat.identity
+		transform:RotateAround(Vec3(1, 0, 0), Vec3.up, 90)
+		expect(transform.position):toBeNear(Vec3(1, 1, -1), 1e-4)
+		expect(transform.forward):toBeNear(Vec3(-1, 0, 0), 1e-4)
+		-- A zero axis turns nothing; values that are not finite are refused.
+		transform:RotateAround(Vec3(1, 0, 0), Vec3(), 90)
+		expect(transform.position):toBeNear(Vec3(1, 1, -1), 1e-4)
+		expect(function() transform:RotateAround(Vec3(0 / 0, 0, 0), Vec3.up, 90) end):toFail("not finite")
+		expect(function() transform:RotateAround(Vec3(), Vec3.up, 1 / 0) end):toFail("not finite")
+		orbiter:Destroy()
+	end)
+
 	it("converts points and directions between spaces", function()
 		local transform = parent.transform
 		expect(transform:TransformPoint(Vec3(0, 0, -1))):toBeNear(Vec3(8, 0, 0), 1e-4)

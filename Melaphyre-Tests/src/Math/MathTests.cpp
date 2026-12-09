@@ -6,6 +6,9 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
+#include <limits>
+
 using namespace Melaphyre;
 
 namespace {
@@ -103,6 +106,136 @@ TEST_SUITE("Math")
 			CHECK(std::abs(glm::length(rotation) - 1.0f) < 1e-4f);
 		}
 		CHECK(SameRotation(Math::LookRotation(glm::vec3(0.0f)), identity));
+	}
+
+	TEST_CASE("Math: FromToRotation turns one direction into another, also opposite and zero ones")
+	{
+		const glm::vec3 from = glm::normalize(glm::vec3(1.0f, 2.0f, -0.5f));
+		const glm::vec3 to = glm::normalize(glm::vec3(-0.3f, 0.4f, 2.0f));
+		CHECK(Near(Math::FromToRotation(from, to) * from, to, 1e-5f));
+		// Lengths do not matter, and the turn is the shortest one: a quarter turn about +Y here.
+		CHECK(SameRotation(Math::FromToRotation(glm::vec3(0.0f, 0.0f, -3.0f), glm::vec3(-0.5f, 0.0f, 0.0f)), glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f))));
+		CHECK(SameRotation(Math::FromToRotation(from, from * 4.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
+		// Opposite directions: half a turn about some perpendicular axis, for every axis of the frame.
+		for (const glm::vec3& axis : { glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), from })
+		{
+			const glm::quat half = Math::FromToRotation(axis, -axis);
+			CHECK(Math::IsFinite(half));
+			CHECK(Near(half * axis, -axis, 1e-5f));
+		}
+		CHECK(SameRotation(Math::FromToRotation(glm::vec3(0.0f), to), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
+		CHECK(SameRotation(Math::FromToRotation(from, glm::vec3(0.0f)), glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
+	}
+
+	TEST_CASE("Math: RotateTowards turns rotations and vectors by a limited angle and never past the target")
+	{
+		const glm::vec3 up(0.0f, 1.0f, 0.0f);
+		const glm::quat start = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+		const glm::quat quarter = glm::angleAxis(glm::radians(90.0f), up);
+		CHECK(SameRotation(Math::RotateTowards(start, quarter, glm::radians(30.0f)), glm::angleAxis(glm::radians(30.0f), up)));
+		CHECK(SameRotation(Math::RotateTowards(start, quarter, glm::radians(500.0f)), quarter));
+		CHECK(SameRotation(Math::RotateTowards(quarter, quarter, glm::radians(30.0f)), quarter));
+		CHECK(SameRotation(Math::RotateTowards(start, quarter, 0.0f), start));
+		// A negative limit turns away.
+		CHECK(SameRotation(Math::RotateTowards(start, quarter, glm::radians(-30.0f)), glm::angleAxis(glm::radians(-30.0f), up)));
+		// The shortest way: 350 degrees about +Y is 10 degrees the other way, whichever quaternion names it.
+		const glm::quat nearlyAround = glm::angleAxis(glm::radians(350.0f), up);
+		CHECK(SameRotation(Math::RotateTowards(start, nearlyAround, glm::radians(4.0f)), glm::angleAxis(glm::radians(-4.0f), up)));
+		CHECK(SameRotation(Math::RotateTowards(start, -nearlyAround, glm::radians(4.0f)), glm::angleAxis(glm::radians(-4.0f), up)));
+		// Small steps add up exactly: 90 steps of one degree arrive, and the next one stays.
+		glm::quat stepped = start;
+		for (int i = 0; i < 45; i++)
+			stepped = Math::RotateTowards(stepped, quarter, glm::radians(1.0f));
+		CHECK(SameRotation(stepped, glm::angleAxis(glm::radians(45.0f), up), 1e-5f));
+		for (int i = 0; i < 46; i++)
+			stepped = Math::RotateTowards(stepped, quarter, glm::radians(1.0f));
+		CHECK(SameRotation(stepped, quarter, 1e-6f));
+		// Quaternions that are not unit length count as the rotations they name.
+		CHECK(SameRotation(Math::RotateTowards(start * 3.0f, quarter * 0.5f, glm::radians(30.0f)), glm::angleAxis(glm::radians(30.0f), up)));
+
+		// Vectors: the direction turns, the length moves, each by its own limit.
+		const glm::vec3 forward(0.0f, 0.0f, -1.0f);
+		const glm::vec3 right(1.0f, 0.0f, 0.0f);
+		CHECK(Near(Math::RotateTowards(forward, right * 3.0f, glm::radians(45.0f), 0.5f), glm::normalize(glm::vec3(1.0f, 0.0f, -1.0f)) * 1.5f, 1e-5f));
+		CHECK(Near(Math::RotateTowards(forward, right * 3.0f, glm::radians(180.0f), 10.0f), right * 3.0f, 1e-5f));
+		CHECK(Near(Math::RotateTowards(forward * 2.0f, forward * 5.0f, glm::radians(45.0f), 1.0f), forward * 3.0f, 1e-5f));
+		CHECK(Near(Math::RotateTowards(forward, right, 0.0f, 0.0f), forward, 1e-6f));
+		// Opposite directions turn through some perpendicular direction and keep their length.
+		const glm::vec3 turned = Math::RotateTowards(forward, -forward, glm::radians(90.0f), 0.0f);
+		CHECK(Math::IsFinite(turned));
+		CHECK(glm::length(turned) == doctest::Approx(1.0f));
+		CHECK(glm::dot(turned, forward) == doctest::Approx(0.0f).epsilon(1e-5));
+		// Without a direction on one side only the length moves, along the line to the target.
+		CHECK(Near(Math::RotateTowards(glm::vec3(0.0f), right * 4.0f, glm::radians(10.0f), 1.0f), right, 1e-6f));
+		CHECK(Near(Math::RotateTowards(right * 4.0f, glm::vec3(0.0f), glm::radians(10.0f), 1.0f), right * 3.0f, 1e-6f));
+		CHECK(Near(Math::RotateTowards(right * 0.5f, glm::vec3(0.0f), glm::radians(10.0f), 1.0f), glm::vec3(0.0f), 1e-6f));
+	}
+
+	TEST_CASE("Math: SmoothDamp approaches its target without overshooting, limited by the largest speed")
+	{
+		// One step of the spring (Game Programming Gems 4, 1.10) from rest.
+		double velocity = 0.0;
+		CHECK(Math::SmoothDamp(0.0, 10.0, velocity, 1.0, std::numeric_limits<double>::infinity(), 0.1) == doctest::Approx(0.1726340616503439));
+		CHECK(velocity == doctest::Approx(3.275788646116552));
+		// The largest speed limits how far the target may pull.
+		velocity = 0.0;
+		CHECK(Math::SmoothDamp(0.0, 10.0, velocity, 1.0, 2.0, 0.1) == doctest::Approx(0.03452681233006882));
+		CHECK(velocity == doctest::Approx(0.6551577292233105));
+
+		// Over frames: closer every step, never past the target, there after a few smooth times.
+		double value = 0.0;
+		velocity = 0.0;
+		for (int frame = 0; frame < 300; frame++)
+		{
+			const double next = Math::SmoothDamp(value, 10.0, velocity, 0.5, std::numeric_limits<double>::infinity(), 1.0 / 60.0);
+			CHECK(next >= value);
+			CHECK(next <= 10.0);
+			value = next;
+			if (frame == 59)
+				CHECK(value == doctest::Approx(9.080639669989893));
+		}
+		CHECK(value == doctest::Approx(10.0).epsilon(1e-6));
+		CHECK(std::abs(velocity) < 1e-4);
+
+		// A step longer than the way left stops at the target with no speed, from either side.
+		velocity = -500.0;
+		CHECK(Math::SmoothDamp(10.5, 10.0, velocity, 0.01, std::numeric_limits<double>::infinity(), 1.0) == 10.0);
+		CHECK(velocity == 0.0);
+		velocity = 500.0;
+		CHECK(Math::SmoothDamp(9.5, 10.0, velocity, 0.01, std::numeric_limits<double>::infinity(), 1.0) == 10.0);
+		CHECK(velocity == 0.0);
+		// No time, no change; a smooth time of zero is the shortest one, not a division by zero.
+		velocity = 3.0;
+		CHECK(Math::SmoothDamp(1.0, 10.0, velocity, 0.5, 100.0, 0.0) == 1.0);
+		CHECK(Math::SmoothDamp(1.0, 10.0, velocity, 0.5, 100.0, -1.0) == 1.0);
+		CHECK(velocity == 3.0);
+		velocity = 0.0;
+		CHECK(std::isfinite(Math::SmoothDamp(1.0, 10.0, velocity, 0.0, std::numeric_limits<double>::infinity(), 1.0 / 60.0)));
+		CHECK(std::isfinite(velocity));
+
+		// Vectors follow the same spring along the line to the target.
+		glm::vec3 position(0.0f);
+		glm::vec3 speed(0.0f);
+		const glm::vec3 target(3.0f, -4.0f, 12.0f);
+		position = Math::SmoothDamp(position, target, speed, 1.0f, std::numeric_limits<float>::infinity(), 0.1f);
+		CHECK(Near(position, target * 0.01726340617f, 1e-5f));
+		CHECK(Near(speed, target * 0.3275788646f, 1e-4f));
+		for (int frame = 0; frame < 600; frame++)
+		{
+			const glm::vec3 next = Math::SmoothDamp(position, target, speed, 0.5f, std::numeric_limits<float>::infinity(), 1.0f / 60.0f);
+			CHECK(glm::distance(next, target) <= glm::distance(position, target) + 1e-5f);
+			position = next;
+		}
+		CHECK(Near(position, target, 1e-3f));
+		// The largest speed bounds the first step: 13 away with at most 2 a second for a tenth of a second.
+		position = glm::vec3(0.0f);
+		speed = glm::vec3(0.0f);
+		position = Math::SmoothDamp(position, target, speed, 1.0f, 2.0f, 0.1f);
+		CHECK(glm::length(position) == doctest::Approx(0.03452681f).epsilon(1e-4));
+		CHECK(glm::length(position) < 2.0f * 0.1f);
+		speed = glm::vec3(1.0f);
+		CHECK(Near(Math::SmoothDamp(position, target, speed, 0.5f, 10.0f, 0.0f), position, 0.0f));
+		CHECK(Near(speed, glm::vec3(1.0f), 0.0f));
 	}
 
 	TEST_CASE("AABB: expand, contain, intersect and transform")

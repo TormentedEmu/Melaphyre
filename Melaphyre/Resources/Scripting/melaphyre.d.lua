@@ -155,6 +155,44 @@ function Vec3.Reflect(direction, normal) end
 ---@return Vec3
 function Vec3.MoveTowards(current, target, maxDistanceDelta) end
 
+---Turns the direction of current towards target's by at most maxRadiansDelta (radians, as in Unity; never past it) and moves its length towards target's by at most maxMagnitudeDelta.
+---@param current Vec3
+---@param target Vec3
+---@param maxRadiansDelta number
+---@param maxMagnitudeDelta number
+---@return Vec3
+function Vec3.RotateTowards(current, target, maxRadiansDelta, maxMagnitudeDelta) end
+
+---Angle from one vector to another in degrees, in [-180, 180]: positive when the turn is counter-clockwise seen from the tip of axis (the right-hand rule).
+---@param from Vec3
+---@param to Vec3
+---@param axis Vec3
+---@return number
+function Vec3.SignedAngle(from, to, axis) end
+
+---The part of vector that lies in the plane with the given normal (vector itself for a zero normal).
+---@param vector Vec3
+---@param planeNormal Vec3
+---@return Vec3
+function Vec3.ProjectOnPlane(vector, planeNormal) end
+
+---vector, shortened to maxLength when it is longer.
+---@param vector Vec3
+---@param maxLength number
+---@return Vec3
+function Vec3.ClampMagnitude(vector, maxLength) end
+
+---Moves current towards target like a damped spring that arrives in about smoothTime seconds without overshooting. Returns the new value and the new velocity: keep the velocity and pass it in again next frame. deltaTime defaults to Time.deltaTime.
+---@param current Vec3
+---@param target Vec3
+---@param currentVelocity Vec3
+---@param smoothTime number
+---@param maxSpeed? number
+---@param deltaTime? number
+---@return Vec3
+---@return Vec3
+function Vec3.SmoothDamp(current, target, currentVelocity, smoothTime, maxSpeed, deltaTime) end
+
 ---A 4D vector of floats.
 ---@class Vec4
 ---@overload fun(): Vec4
@@ -249,6 +287,19 @@ function Quat.Slerp(a, b, t) end
 ---@param t number
 ---@return Quat
 function Quat.Lerp(a, b, t) end
+
+---Turns from towards to by at most maxDegreesDelta degrees, never past it: a constant turning speed with maxDegreesDelta = degreesPerSecond * dt.
+---@param from Quat
+---@param to Quat
+---@param maxDegreesDelta number
+---@return Quat
+function Quat.RotateTowards(from, to, maxDegreesDelta) end
+
+---The rotation that turns one direction into another along the shortest arc (identity when either is zero).
+---@param fromDirection Vec3
+---@param toDirection Vec3
+---@return Quat
+function Quat.FromToRotation(fromDirection, toDirection) end
 
 ---The inverse rotation.
 ---@param rotation Quat
@@ -371,6 +422,35 @@ function Mathf.DeltaAngle(current, target) end
 ---@param maxDelta number
 ---@return number
 function Mathf.MoveTowards(current, target, maxDelta) end
+
+---Moves an angle in degrees towards another by at most maxDelta, the shortest way around.
+---@param current number
+---@param target number
+---@param maxDelta number
+---@return number
+function Mathf.MoveTowardsAngle(current, target, maxDelta) end
+
+---Moves current towards target like a damped spring that arrives in about smoothTime seconds without overshooting. Returns the new value and the new velocity: keep the velocity and pass it in again next frame. deltaTime defaults to Time.deltaTime.
+---@param current number
+---@param target number
+---@param currentVelocity number
+---@param smoothTime number
+---@param maxSpeed? number
+---@param deltaTime? number
+---@return number
+---@return number
+function Mathf.SmoothDamp(current, target, currentVelocity, smoothTime, maxSpeed, deltaTime) end
+
+---SmoothDamp for angles in degrees: towards the target the shortest way around. Returns the new angle and the new velocity.
+---@param current number
+---@param target number
+---@param currentVelocity number
+---@param smoothTime number
+---@param maxSpeed? number
+---@param deltaTime? number
+---@return number
+---@return number
+function Mathf.SmoothDampAngle(current, target, currentVelocity, smoothTime, maxSpeed, deltaTime) end
 
 ---Interpolation with smooth ease-in and ease-out; t is clamped to [0, 1].
 ---@param from number
@@ -1077,10 +1157,16 @@ function Transform:Translate(translation, space) end
 ---@param space? "Self"|"World"
 function Transform:Rotate(eulerDegrees, space) end
 
----Turns the entity so its forward (-Z) points at the target, with up close to worldUp (default +Y).
+---Turns the entity so its forward (-Z) points at the target, a point in the world (not a direction: for one, set rotation = Quat.LookRotation(direction)), with up close to worldUp (default +Y).
 ---@param target Vec3|Entity|Transform
 ---@param worldUp? Vec3
 function Transform:LookAt(target, worldUp) end
+
+---Orbits the entity about the line through a world point along axis by an angle in degrees, turning it by the same angle (nothing for a zero axis).
+---@param point Vec3
+---@param axis Vec3
+---@param degrees number
+function Transform:RotateAround(point, axis, degrees) end
 
 ---Local point to world space.
 ---@param point Vec3

@@ -64,6 +64,52 @@ describe("Vec3", function()
 		expect(Vec3.MoveTowards(Vec3(0), Vec3(1, 0, 0), 3)):toEqual(Vec3(1, 0, 0))
 	end)
 
+	it("turns towards directions, measures signed angles and projects on planes", function()
+		-- RotateTowards takes radians (as Unity's does) and moves the length by its own limit.
+		local turned = Vec3.RotateTowards(Vec3.forward, Vec3.right * 3, Mathf.pi / 4, 0.5)
+		expect(turned):toBeNear(Vec3(1, 0, -1).normalized * 1.5, 1e-5)
+		expect(Vec3.RotateTowards(Vec3.forward, Vec3.right * 3, Mathf.pi, 10)):toBeNear(Vec3.right * 3, 1e-5)
+		expect(Vec3.RotateTowards(Vec3(), Vec3.right * 4, 0.1, 1)):toBeNear(Vec3.right, 1e-6)
+		-- Counter-clockwise seen from the tip of the axis is positive: forward to left about +Y.
+		expect(Vec3.SignedAngle(Vec3.forward, Vec3.left, Vec3.up)):toBeNear(90, 1e-4)
+		expect(Vec3.SignedAngle(Vec3.forward, Vec3.right, Vec3.up)):toBeNear(-90, 1e-4)
+		expect(Vec3.SignedAngle(Vec3.forward, Vec3.right, Vec3.down)):toBeNear(90, 1e-4)
+		expect(Vec3.SignedAngle(Vec3.forward, Vec3.back, Vec3.up)):toBeNear(180, 1e-3)
+		expect(Vec3.SignedAngle(Vec3(), Vec3.right, Vec3.up)):toBe(0)
+		expect(Vec3.ProjectOnPlane(Vec3(2, 3, -4), Vec3.up)):toBeNear(Vec3(2, 0, -4))
+		expect(Vec3.ProjectOnPlane(Vec3(2, 3, -4), Vec3(0, 5, 0))):toBeNear(Vec3(2, 0, -4))
+		expect(Vec3.ProjectOnPlane(Vec3(2, 3, -4), Vec3())):toEqual(Vec3(2, 3, -4))
+		expect(Vec3.ClampMagnitude(Vec3(3, 0, 4), 2.5)):toBeNear(Vec3(1.5, 0, 2), 1e-6)
+		expect(Vec3.ClampMagnitude(Vec3(3, 0, 4), 10)):toEqual(Vec3(3, 0, 4))
+		expect(Vec3.ClampMagnitude(Vec3(3, 0, 4), -1)):toEqual(Vec3())
+	end)
+
+	it("damps towards a target and hands the velocity back", function()
+		local target = Vec3(3, -4, 12)
+		local position, velocity = Vec3.SmoothDamp(Vec3(), target, Vec3(), 1, nil, 0.1)
+		expect(position):toBeNear(target * 0.01726340617, 1e-5)
+		expect(velocity):toBeNear(target * 0.3275788646, 1e-4)
+		-- The velocity goes back in: after five seconds of frames it is there, and it never passed the target.
+		local distance = Vec3.Distance(position, target)
+		for _ = 1, 300 do
+			position, velocity = Vec3.SmoothDamp(position, target, velocity, 0.5, nil, 1 / 60)
+			local left = Vec3.Distance(position, target)
+			expect(left <= distance + 1e-5):toBe(true)
+			distance = left
+		end
+		expect(position):toBeNear(target, 1e-3)
+		-- A largest speed, and the frame's own time step when none is given.
+		local slow = Vec3.SmoothDamp(Vec3(), target, Vec3(), 1, 2, 0.1)
+		expect(slow.magnitude < 0.2):toBe(true)
+		Test.StepFrames(1)
+		local framed, framedVelocity = Vec3.SmoothDamp(Vec3(), target, Vec3(), 1)
+		expect(framed.magnitude > 0):toBe(true)
+		local explicit, explicitVelocity = Vec3.SmoothDamp(Vec3(), target, Vec3(), 1, nil, Time.deltaTime)
+		expect(framed):toEqual(explicit)
+		expect(framedVelocity):toEqual(explicitVelocity)
+		expect(function() return Vec3.SmoothDamp(Vec3(), target, 5, 1) end):toFail("Vec3")
+	end)
+
 	it("reports misuse as errors", function()
 		expect(function() return Vec3.Dot(Vec3(1), 5) end):toFail("Vec3")
 		expect(function() return Vec3(1).Dot() end):toFail()

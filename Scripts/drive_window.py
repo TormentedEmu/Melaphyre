@@ -17,6 +17,7 @@ argument is one step (several may share an argument, separated by `|`):
     m X Y [N]            move the cursor there in N steps (default 1), 25 ms apart
     d / u                left button down / up;  rd / ru  the right button
     click X Y            move there and click;  rclick X Y  with the right button
+    dclick X Y           move there and double-click
     drag X1 Y1 X2 Y2     press at the first point, move to the second in 30 steps, release
     w MS                 wait
     k NAME               press and release a key: ENTER, ESCAPE, TAB, DELETE, BACKSPACE, SPACE, F2, F5,
@@ -326,6 +327,15 @@ def run_step(window: Window, step: str) -> None:
         time.sleep(0.2)
         window.button(flags[0], flags[1], True)
         window.button(flags[0], flags[1], False)
+        time.sleep(0.4)
+    elif name == "dclick":
+        x, y = numbers(arguments, 2, step)
+        window.move(x, y, 6)
+        time.sleep(0.2)
+        # The second press comes 120 ms after the first: inside every double-click time.
+        for _ in range(2):
+            window.button(MOUSE_LEFT_DOWN, MOUSE_LEFT_UP, True)
+            window.button(MOUSE_LEFT_DOWN, MOUSE_LEFT_UP, False)
         time.sleep(0.4)
     elif name == "drag":
         x1, y1, x2, y2 = numbers(arguments, 4, step)

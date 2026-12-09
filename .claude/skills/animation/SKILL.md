@@ -39,7 +39,8 @@ complete example: `Projects/AnimationDemo` (third-person character, controllers,
    settings: `ImportSkins`, `ImportAnimations`, `RootMotionNode` (default: the top-most joint of the
    first animated skin). Morph targets are not imported (an info note says so).
 2. `animation.createController` with its sections (`Docs/EditorCommands.md` has an example), or step by
-   step with `addParameter`, `addState`, `addTransition`; `"fromModel": "Assets/Models/Hero.glb"` starts it
+   step with `addParameter`, `addState`, `addTransition` (`renameState` and `renameParameter` take the
+   transitions, conditions and default state along; in the Inspector a double click on a name renames it); `"fromModel": "Assets/Models/Hero.glb"` starts it
    with a state per clip of the model (Idle, or the first, as the default; `ImportFailed` when the model's
    clips cannot be loaded). Results show what `Normalize` would repair as
    `InvalidValue` errors instead of silently dropping parts.

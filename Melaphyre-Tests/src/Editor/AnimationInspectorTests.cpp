@@ -241,6 +241,171 @@ TEST_SUITE("Editor")
 		fixture.Call("play.stop");
 	}
 
+	TEST_CASE("Editor UI harness: a double click on a state's or a parameter's name renames it, with Enter or by leaving the field")
+	{
+		Tests::EditorFixture fixture;
+		fixture.Call("asset.import", Json{ { "source", Tests::GetSyntheticGltf("skinned.gltf").generic_string() }, { "folder", "Assets/Models" } });
+		fixture.Call("animation.createController", Json::parse(R"({"path":"Assets/Animation/Rig","values":{
+			"Parameters":[{"Name":"Speed","Type":"Float"},{"Name":"Jump","Type":"Trigger"}],
+			"States":[{"Name":"Idle","Clip":"Assets/Models/skinned.gltf#Animation:Late"},{"Name":"Bend","Clip":"Assets/Models/skinned.gltf#Animation:Bend","Loop":false}],
+			"Transitions":[{"From":"Idle","To":"Bend","Conditions":[{"Parameter":"Speed","Mode":"Greater","Threshold":0.5}]}]}})"));
+		const Json initial = Values(fixture);
+		EditorUiHarness harness(fixture);
+		fixture.Call("editor.select", Json{ { "assets", Json::array({ ControllerPath }) } });
+		harness.Frame(3);
+		auto undoPosition = [&fixture]() { return fixture.GetEditor().GetUndo().GetPosition(); };
+		auto parameterNames = [&fixture]() {
+			const Json values = Values(fixture);
+			std::vector<std::string> names;
+			for (const Json& parameter : values["Parameters"])
+				names.push_back(parameter["Name"].get<std::string>());
+			return names;
+		};
+		const size_t entries = undoPosition();
+
+		// One click does nothing; the second one of a double click opens the field with the name selected, so
+		// typing replaces it. Enter renames: the transition to the state follows, in one undo entry. (The name
+		// was plain text: there was no way to rename a state at all.)
+		harness.Click(Center(Row(harness, "Controller/States/Bend/Name")));
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Bend/Name")));
+		harness.Frame(2);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Run");
+		CHECK(StateNames(Values(fixture)) == std::vector<std::string>{ "Idle", "Bend" }); // not before it is confirmed
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+		CHECK(StateNames(Values(fixture)) == std::vector<std::string>{ "Idle", "Run" });
+		CHECK(Values(fixture)["Transitions"][0]["To"] == "Run");
+		CHECK(Values(fixture)["States"][1]["Loop"] == false);
+		CHECK(undoPosition() == entries + 1);
+		Row(harness, "Controller/States/Run/Loop"); // the row is the renamed state's now
+
+		// Leaving the field renames too: a click on another row's checkbox (which also acts). The spaces typed
+		// around the name are not part of it.
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Idle/Name")));
+		harness.Frame(2);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("  Stand ");
+		harness.Click(Center(Row(harness, "Controller/States/Run/Loop")));
+		harness.Frame(2);
+		CHECK(StateNames(Values(fixture)) == std::vector<std::string>{ "Stand", "Run" });
+		CHECK(Values(fixture)["DefaultState"] == "Stand");
+		CHECK(Values(fixture)["Transitions"][0]["From"] == "Stand");
+		CHECK(Values(fixture)["States"][1]["Loop"] == true);
+		CHECK(undoPosition() == entries + 3);
+
+		// Escape keeps the name; so do an unchanged and an empty text, without an undo entry.
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Run/Name")));
+		harness.Frame(2);
+		harness.TypeText("Sprint");
+		harness.PressKey(ImGuiKey_Escape);
+		harness.Frame(2);
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Run/Name")));
+		harness.Frame(2);
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Run/Name")));
+		harness.Frame(2);
+		harness.TypeText(" ");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(StateNames(Values(fixture)) == std::vector<std::string>{ "Stand", "Run" });
+		CHECK(undoPosition() == entries + 3);
+		CHECK(fixture.GetEditor().GetNotifications().GetActive().empty());
+
+		// A name another state has is refused with a notice, and nothing changes.
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Run/Name")));
+		harness.Frame(2);
+		harness.TypeText("Stand");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(StateNames(Values(fixture)) == std::vector<std::string>{ "Stand", "Run" });
+		CHECK(undoPosition() == entries + 3);
+		REQUIRE(fixture.GetEditor().GetNotifications().GetActive().size() == 1);
+		CHECK(fixture.GetEditor().GetNotifications().GetActive().front().Specification.Message.find("already has a state 'Stand'") != std::string::npos);
+
+		// Parameters are renamed the same way: the condition that tests it follows.
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/Parameters/Speed/Name")));
+		harness.Frame(2);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Move");
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(2);
+		CHECK(parameterNames() == std::vector<std::string>{ "Move", "Jump" });
+		CHECK(Values(fixture)["Transitions"][0]["Conditions"][0]["Parameter"] == "Move");
+		CHECK(undoPosition() == entries + 4);
+
+		// Another asset selected by a command while a name is typed: the Inspector stays on the controller
+		// until the typing ends (as for every text field), then Enter renames and it shows the other asset.
+		fixture.Call("material.create", Json{ { "path", "Assets/Other.mat" } });
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/Parameters/Jump/Name")));
+		harness.Frame(2);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Leap");
+		fixture.Call("editor.select", Json{ { "assets", Json::array({ "Assets/Other.mat" }) } });
+		harness.Frame(3);
+		CHECK(ImGui::GetIO().WantTextInput);
+		CHECK(parameterNames() == std::vector<std::string>{ "Move", "Jump" });
+		harness.PressKey(ImGuiKey_Enter);
+		harness.Frame(3);
+		CHECK(parameterNames() == std::vector<std::string>{ "Move", "Leap" });
+		CHECK_FALSE(PanelOf(harness).GetRowRect("Controller/Parameters/Leap/Name").has_value());
+
+		// The Inspector closed while a name is typed: what was typed is the new name.
+		fixture.Call("editor.select", Json{ { "assets", Json::array({ ControllerPath }) } });
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Run/Name")));
+		harness.Frame(2);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Dash");
+		PanelOf(harness).SetOpen(false);
+		harness.Frame(3);
+		CHECK(StateNames(Values(fixture)) == std::vector<std::string>{ "Stand", "Dash" });
+		PanelOf(harness).SetOpen(true);
+		harness.Frame(3);
+
+		// A state removed by a command while its name is typed: the field goes with it and nothing is renamed
+		// (no notice about a state that is not there).
+		const size_t notices = fixture.GetEditor().GetNotifications().GetActive().size();
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Dash/Name")));
+		harness.Frame(2);
+		REQUIRE(ImGui::GetIO().WantTextInput);
+		harness.TypeText("Gone");
+		fixture.Call("animation.removeState", Json{ { "controller", ControllerPath }, { "name", "Dash" } });
+		harness.Frame(3);
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+		CHECK(StateNames(Values(fixture)) == std::vector<std::string>{ "Stand" });
+		CHECK(fixture.GetEditor().GetNotifications().GetActive().size() == notices);
+
+		// Every rename is its own undo entry; the rows show the restored names.
+		const size_t position = undoPosition();
+		fixture.Call("editor.undo", Json{ { "steps", static_cast<int>(position - entries) } });
+		harness.Frame(3);
+		CHECK(Values(fixture) == initial);
+		Row(harness, "Controller/States/Bend/Name");
+		Row(harness, "Controller/Parameters/Speed/Name");
+		harness.SweepMouse();
+
+		// In play mode controllers are not edited: a double click opens no field.
+		fixture.Call("play.start", Json{ { "paused", true } });
+		harness.Frame(30);
+		harness.DoubleClick(Center(Row(harness, "Controller/States/Bend/Name")));
+		harness.Frame(2);
+		CHECK_FALSE(ImGui::GetIO().WantTextInput);
+		fixture.Call("play.stop");
+	}
+
 	TEST_CASE("Editor UI harness: the Animator's Create Controller fills a controller with its model's clips and assigns it in one undo entry")
 	{
 		Tests::EditorFixture fixture;

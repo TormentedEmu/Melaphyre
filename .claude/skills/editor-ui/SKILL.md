@@ -190,7 +190,7 @@ python Scripts/melaphyre.py call editor.quit save=none force=true --project buil
 ```
 
 - Coordinates are the screenshot's pixels (the window's client area): read the PNG, pick the points, act,
-  capture again. Steps: `click`, `rclick`, `drag`, `m X Y [steps]`, `d`/`u`, `k ENTER`, `kd CTRL`/`ku CTRL`,
+  capture again. Steps: `click`, `dclick`, `rclick`, `drag`, `m X Y [steps]`, `d`/`u`, `k ENTER`, `kd CTRL`/`ku CTRL`,
   `t text`, `w ms` (the file's header lists them). `--keep-held` leaves the button down so a screenshot
   shows a drag in flight (its label and preview); finish with a second call that starts with `u`.
 - The real cursor moves for a few seconds per call, and presses are refused unless the editor's window is in

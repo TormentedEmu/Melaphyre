@@ -3,7 +3,7 @@
 <!-- Generated from the command registry; do not edit. Regenerate with:
      Melaphyre-Editor --dump-commands-md Docs/EditorCommands.md -->
 
-Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 194 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
+Every editor operation is a command (`family.action`) with a JSON Schema for its parameters and result. The same 196 commands are reachable from the JSON-RPC server, `melaphyre call`, batch files (`--exec`, `melaphyre batch`, `editor.batch`) and the MCP server (tool name: `.` replaced by `_`, e.g. `entity_create`). Design: [Design/RemoteControl.md](Design/RemoteControl.md); how to drive the editor: the `editor-control` skill.
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
@@ -15,7 +15,7 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 
 | Family | Commands |
 |---|---|
-| [animation](#animation) | `animation.addParameter`, `animation.addState`, `animation.addTransition`, `animation.createController`, `animation.getController`, `animation.getState`, `animation.play`, `animation.preview`, `animation.removeParameter`, `animation.removeState`, `animation.removeTransition`, `animation.setController`, `animation.setParameter` |
+| [animation](#animation) | `animation.addParameter`, `animation.addState`, `animation.addTransition`, `animation.createController`, `animation.getController`, `animation.getState`, `animation.play`, `animation.preview`, `animation.removeParameter`, `animation.removeState`, `animation.removeTransition`, `animation.renameParameter`, `animation.renameState`, `animation.setController`, `animation.setParameter` |
 | [asset](#asset) | `asset.cache`, `asset.clearCache`, `asset.create`, `asset.delete`, `asset.dependencies`, `asset.duplicate`, `asset.find`, `asset.getImportSettings`, `asset.import`, `asset.importStatus`, `asset.info`, `asset.list`, `asset.move`, `asset.read`, `asset.reimport`, `asset.rename`, `asset.setImportSettings`, `asset.waitForImports`, `asset.write` |
 | [audio](#audio) | `audio.mixer`, `audio.removeBus`, `audio.setBus`, `audio.setVolume` |
 | [build](#build) | `build.export`, `build.run` |
@@ -57,6 +57,8 @@ Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive
 | `animation.removeParameter` | Removes a parameter, its conditions, and transitions left without conditions or exit time. | undoable, requiresProject | editOnly |
 | `animation.removeState` | Removes a state and the transitions from and to it. | undoable, requiresProject | editOnly |
 | `animation.removeTransition` | Removes the transition at an index of the controller's list. | undoable, requiresProject | editOnly |
+| `animation.renameParameter` | Renames a parameter; the conditions that test it and the states whose speed it scales follow the new name. | undoable, requiresProject | editOnly |
+| `animation.renameState` | Renames a state; the default state and the transitions from and to it follow the new name. | undoable, requiresProject | editOnly |
 | `animation.setController` | Replaces sections of a controller (Parameters, States, DefaultState, Transitions) and saves it. | undoable, idempotent, requiresProject | editOnly |
 | `animation.setParameter` | Sets a parameter of a playing Animator: a number (Float, Int), a boolean (Bool), or true / false to set or reset a Trigger. |  | playOnly |
 
@@ -503,6 +505,92 @@ Result:
 ```
 
 Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `NotFound`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+### animation.renameParameter
+
+**Rename an animator parameter.** Renames a parameter; the conditions that test it and the states whose speed it scales follow the new name.
+
+Scripts that name the parameter (animator:SetFloat("Speed", 1)) are not changed. Renaming a parameter to the name it has changes nothing.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `name` | string | yes |  |  |
+| `newName` | string [1..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    },
+    "renamedConditions": {
+      "type": "integer",
+      "description": "How many conditions tested the parameter."
+    }
+  },
+  "required": [
+    "controller",
+    "values",
+    "renamedConditions"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `NotFound`, `AlreadyExists`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+### animation.renameState
+
+**Rename an animator state.** Renames a state; the default state and the transitions from and to it follow the new name.
+
+Scripts that name the state (animator:Play("Run")) are not changed. Renaming a state to the name it has changes nothing.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `controller` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `name` | string | yes |  |  |
+| `newName` | string [1..] | yes |  |  |
+
+Result:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "controller": {
+      "$ref": "#/$defs/AssetInfo"
+    },
+    "values": {
+      "type": "object"
+    },
+    "renamedTransitions": {
+      "type": "integer",
+      "description": "How many transitions named the state."
+    }
+  },
+  "required": [
+    "controller",
+    "values",
+    "renamedTransitions"
+  ],
+  "additionalProperties": false
+}
+```
+
+Errors: `AssetNotFound`, `TypeMismatch`, `ReadOnly`, `InvalidFile`, `InvalidValue`, `NotFound`, `AlreadyExists`, `IoError`, `ImportFailed` (and `InvalidParams`).
+
+Example — Call the imported clip's state Run:
+
+```json
+{"controller":"Assets/Animation/Hero.controller","name":"CharacterArmature|Run","newName":"Run"}
+```
 
 ### animation.setController
 

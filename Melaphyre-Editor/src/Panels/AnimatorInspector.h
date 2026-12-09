@@ -20,24 +20,33 @@ namespace Melaphyre {
 	// state machine in play mode (state, normalized time, editable parameters) and the edit-mode pose
 	// preview, or Create Controller when it has none; for a selected .controller asset, its parameters,
 	// states and transitions. Every change is a command (controller edits are undoable; previews and
-	// play-mode parameters are not).
+	// play-mode parameters are not). A parameter's or a state's name is renamed in place: a double click
+	// turns it into a text field, Enter or leaving the field renames it, Escape keeps the name.
 	// A drag is held while it lasts (the view shows the held value) and sent once when it ends, so a
 	// gesture writes the file once and is one undo entry.
 	class AnimatorInspector
 	{
 	public:
 		// `recordItem` is called after the main widgets with their path ("Animator/PreviewPlay",
-		// "Animator/CreateController", "Controller/AddState", "Controller/States/Walk/Loop", ...;
-		// InspectorPanel::GetRowRect).
+		// "Animator/CreateController", "Controller/AddState", "Controller/States/Walk/Loop",
+		// "Controller/States/Walk/Name", "Controller/Parameters/Speed/Name", ...; InspectorPanel::GetRowRect).
 		explicit AnimatorInspector(EditorUI& ui, std::function<void(std::string_view path)> recordItem = {});
 
 		void DrawAnimator(const Entity& entity);
 		void DrawController(AssetHandle handle);
 		// After drawing (or when the Inspector is hidden): a drag whose widget was not drawn this frame
 		// ends its merge session.
+		// Also ends a rename whose field was not drawn this frame: saved when the Inspector was hidden, dropped
+		// when its state or parameter is gone.
 		void EndFrame();
 		// The tooltip of Create Controller shown in the last frame (tests); nullopt when none was.
 		std::optional<std::string> GetShownCreateTooltip() const;
+	private:
+		enum class NameKind : uint8_t
+		{
+			Parameter = 0,
+			State
+		};
 	private:
 		// An Animator without a controller: a hint and Create Controller, which makes one for the entity
 		// (AnimatorModel: next to its model, a state per clip) and assigns it, as one undo entry.
@@ -56,6 +65,11 @@ namespace Melaphyre {
 		void DrawParameters(AssetHandle handle, const Json& values);
 		void DrawStates(AssetHandle handle, const Json& values);
 		void DrawTransitions(AssetHandle handle, const Json& values);
+		// A parameter's or a state's name, `width` wide: its text, or the field that renames it.
+		void DrawName(NameKind kind, AssetHandle handle, const std::string& name, float width);
+		// Sends the rename in progress (animation.renameState, animation.renameParameter) when its text is a
+		// new name, and ends it.
+		void CommitRename();
 		// After every draggable widget: sends the held edit when its gesture ends.
 		void TrackDrag();
 		void RecordItem(std::string_view path) const;
@@ -90,6 +104,19 @@ namespace Melaphyre {
 		CreateTooltip m_CreateTooltip; // edit mode's, cached
 		std::string m_ShownTooltip;   // what the button's tooltip showed in m_ShownTooltipFrame
 		int m_ShownTooltipFrame = -1;
+		struct Rename
+		{
+			NameKind Kind = NameKind::State;
+			AssetHandle Handle = 0;
+			std::string Name;   // the name being replaced
+			std::string Buffer; // the field's text
+			bool Focus = true;  // the field takes the keyboard when it is first drawn
+			int Frame = -1;     // the frame the field was last drawn (or the rename began)
+		};
+		std::optional<Rename> m_Rename;
+		// The controller whose lists were drawn last, and in which frame (EndFrame).
+		AssetHandle m_ListsHandle = 0;
+		int m_ListsFrame = -1;
 		std::string m_NewParameter;
 		int m_NewParameterType = 0;
 		std::string m_NewState;

@@ -392,6 +392,34 @@ namespace Melaphyre::BuiltinCommands {
 			return extra;
 		}
 
+		// Renames something in a controller: `rename` changes the data and returns how many references
+		// followed (reported as `countKey`). With `unchanged` (the name it already has) the controller is
+		// checked and answered as it is, without a write or an undo entry.
+		template<typename Rename>
+		CommandResult RenameInController(CommandContext& context, const Json& reference, bool unchanged, std::string_view countKey, Rename&& rename)
+		{
+			if (!unchanged)
+			{
+				return EditController(context, reference, [&](AnimatorControllerData& data, Json& extra) -> std::optional<CommandError> {
+					Expected<size_t> renamed = rename(data);
+					if (!renamed)
+						return renamed.GetError();
+					extra[std::string(countKey)] = *renamed;
+					return std::nullopt;
+				});
+			}
+			Expected<ControllerTarget> target = ResolveController(context, reference);
+			if (!target)
+				return target.GetError();
+			Expected<AnimatorControllerData> data = LoadController(context, *target);
+			if (!data)
+				return data.GetError();
+			Expected<size_t> renamed = rename(*data);
+			if (!renamed)
+				return renamed.GetError();
+			return Json{ { "controller", context.AssetInfo(target->Handle) }, { "values", ToWire(context, *data) }, { std::string(countKey), *renamed } };
+		}
+
 		// --- Play mode ----------------------------------------------------------------------------
 
 		struct AnimatorCall
@@ -563,6 +591,90 @@ namespace Melaphyre::BuiltinCommands {
 					data.DefaultState = data.States.empty() ? std::string() : data.States.front().Name;
 				extra["removedTransitions"] = removed;
 				return std::nullopt;
+			});
+		});
+
+		CommandBuilder(registry, "animation.renameState", "Rename an animator state")
+			.Summary("Renames a state; the default state and the transitions from and to it follow the new name.")
+			.Description("Scripts that name the state (animator:Play(\"Run\")) are not changed. Renaming a state to the name it has changes nothing.")
+			.Params(Schema::Object().Required("controller", Schema::Ref("AssetRef")).Required("name", Schema::String()).Required("newName", Schema::String().MinLength(1)))
+			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()).Required("renamedTransitions", Schema::Integer().Description("How many transitions named the state.")))
+			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
+			.PlayMode(PlayModePolicy::EditOnly)
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::NotFound, ErrorCode::AlreadyExists, ErrorCode::IoError, ErrorCode::ImportFailed })
+			.Example("Call the imported clip's state Run", Json::parse(R"({"controller":"Assets/Animation/Hero.controller","name":"CharacterArmature|Run","newName":"Run"})"))
+			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
+			const std::string name = context.GetString("name");
+			const std::string newName = context.GetString("newName");
+			return RenameInController(context, params["controller"], name == newName, "renamedTransitions", [&](AnimatorControllerData& data) -> Expected<size_t> {
+				if (!data.FindState(name))
+					return CommandError::Make(ErrorCode::NotFound, fmt::format("The controller has no state '{}'", name));
+				if (name == newName)
+					return size_t(0);
+				if (data.FindState(newName))
+					return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("The controller already has a state '{}'", newName), "State names are unique within a controller.");
+				for (AnimatorState& state : data.States)
+				{
+					if (state.Name == name)
+						state.Name = newName;
+				}
+				if (data.DefaultState == name)
+					data.DefaultState = newName;
+				size_t renamed = 0;
+				for (AnimatorTransition& transition : data.Transitions)
+				{
+					const bool from = !transition.AnyState && transition.From == name;
+					const bool to = transition.To == name;
+					if (from)
+						transition.From = newName;
+					if (to)
+						transition.To = newName;
+					renamed += from || to ? 1 : 0;
+				}
+				return renamed;
+			});
+		});
+
+		CommandBuilder(registry, "animation.renameParameter", "Rename an animator parameter")
+			.Summary("Renames a parameter; the conditions that test it and the states whose speed it scales follow the new name.")
+			.Description("Scripts that name the parameter (animator:SetFloat(\"Speed\", 1)) are not changed. Renaming a parameter to the name it has changes nothing.")
+			.Params(Schema::Object().Required("controller", Schema::Ref("AssetRef")).Required("name", Schema::String()).Required("newName", Schema::String().MinLength(1)))
+			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()).Required("renamedConditions", Schema::Integer().Description("How many conditions tested the parameter.")))
+			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
+			.PlayMode(PlayModePolicy::EditOnly)
+			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::NotFound, ErrorCode::AlreadyExists, ErrorCode::IoError, ErrorCode::ImportFailed })
+			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
+			const std::string name = context.GetString("name");
+			const std::string newName = context.GetString("newName");
+			return RenameInController(context, params["controller"], name == newName, "renamedConditions", [&](AnimatorControllerData& data) -> Expected<size_t> {
+				if (!data.FindParameter(name))
+					return CommandError::Make(ErrorCode::NotFound, fmt::format("The controller has no parameter '{}'", name));
+				if (name == newName)
+					return size_t(0);
+				if (data.FindParameter(newName))
+					return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("The controller already has a parameter '{}'", newName), "Parameter names are unique within a controller.");
+				for (AnimatorParameter& parameter : data.Parameters)
+				{
+					if (parameter.Name == name)
+						parameter.Name = newName;
+				}
+				for (AnimatorState& state : data.States)
+				{
+					if (state.SpeedParameter == name)
+						state.SpeedParameter = newName;
+				}
+				size_t renamed = 0;
+				for (AnimatorTransition& transition : data.Transitions)
+				{
+					for (AnimatorCondition& condition : transition.Conditions)
+					{
+						if (condition.Parameter != name)
+							continue;
+						condition.Parameter = newName;
+						renamed++;
+					}
+				}
+				return renamed;
 			});
 		});
 

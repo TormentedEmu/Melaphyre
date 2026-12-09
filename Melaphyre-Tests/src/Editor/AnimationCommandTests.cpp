@@ -143,6 +143,90 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
 	}
 
+	TEST_CASE("Editor: animation.renameState and renameParameter take every reference along, refuse names in use, and undo")
+	{
+		Tests::EditorFixture fixture;
+		AddCharacter(fixture);
+		fixture.Call("animation.createController", Json::parse(R"({"path":"Assets/Animation/Rig","values":{
+			"Parameters":[{"Name":"Speed","Type":"Float"},{"Name":"Jump","Type":"Trigger"}],
+			"States":[{"Name":"Idle","Clip":"Assets/Models/skinned.gltf#Animation:Late"},{"Name":"Bend","Clip":"Assets/Models/skinned.gltf#Animation:Bend","SpeedParameter":"Speed"}],
+			"DefaultState":"Bend",
+			"Transitions":[
+				{"From":"Idle","To":"Bend","Duration":0,"Conditions":[{"Parameter":"Speed","Mode":"Greater","Threshold":0.5}]},
+				{"From":"Bend","To":"Idle","Duration":0,"Conditions":[{"Parameter":"Speed","Mode":"Less","Threshold":0.5},{"Parameter":"Jump","Mode":"If"}]},
+				{"AnyState":true,"To":"Idle","Conditions":[{"Parameter":"Jump","Mode":"If"}]}]}})"));
+		const Json initial = Values(fixture);
+		const size_t entries = fixture.GetEditor().GetUndo().GetPosition();
+
+		// A state: its own name, the default state and both ends of its transitions; the other names stay.
+		Json renamed = fixture.Call("animation.renameState", Json{ { "controller", ControllerPath }, { "name", "Bend" }, { "newName", "Run" } });
+		CHECK(renamed["renamedTransitions"] == 2);
+		Json values = renamed["values"];
+		CHECK(values == Values(fixture));
+		CHECK(Names(values["States"]) == std::vector<std::string>{ "Idle", "Run" });
+		CHECK(values["States"][1]["Clip"] == initial["States"][1]["Clip"]);
+		CHECK(values["States"][1]["SpeedParameter"] == "Speed");
+		CHECK(values["DefaultState"] == "Run");
+		CHECK(values["Transitions"][0]["From"] == "Idle");
+		CHECK(values["Transitions"][0]["To"] == "Run");
+		CHECK(values["Transitions"][1]["From"] == "Run");
+		CHECK(values["Transitions"][1]["To"] == "Idle");
+		CHECK(values["Transitions"][2]["To"] == "Idle");
+		CHECK(values["Transitions"][0]["Conditions"] == initial["Transitions"][0]["Conditions"]);
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		// The loaded asset follows.
+		const AssetHandle handle = AssetManager::GetActive().GetRegistry().FindByExactPath(std::string(ControllerPath))->Handle;
+		REQUIRE(AssetManager::GetAsset<AnimatorController>(handle));
+		CHECK(AssetManager::GetAsset<AnimatorController>(handle)->GetData().FindState("Run") != nullptr);
+		CHECK(AssetManager::GetAsset<AnimatorController>(handle)->GetData().FindState("Bend") == nullptr);
+
+		// Names in use, names that are not there and empty names are refused and change nothing.
+		fixture.Fail("animation.renameState", Json{ { "controller", ControllerPath }, { "name", "Run" }, { "newName", "Idle" } }, ErrorCode::AlreadyExists);
+		fixture.Fail("animation.renameState", Json{ { "controller", ControllerPath }, { "name", "Bend" }, { "newName", "Walk" } }, ErrorCode::NotFound);
+		fixture.Fail("animation.renameState", Json{ { "controller", ControllerPath }, { "name", "Run" }, { "newName", "" } }, ErrorCode::InvalidParams);
+		fixture.Fail("animation.renameState", Json{ { "controller", "Assets/Models/skinned.gltf" }, { "name", "Run" }, { "newName", "Walk" } }, ErrorCode::TypeMismatch);
+		CHECK(Values(fixture) == values);
+		// The name it has: answered as it is, without a write or an undo entry.
+		const uint64_t version = AssetManager::GetActive().GetAssetVersion(handle);
+		renamed = fixture.Call("animation.renameState", Json{ { "controller", ControllerPath }, { "name", "Run" }, { "newName", "Run" } });
+		CHECK(renamed["renamedTransitions"] == 0);
+		CHECK(renamed["values"] == values);
+		CHECK(AssetManager::GetActive().GetAssetVersion(handle) == version);
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 1);
+		fixture.Fail("animation.renameState", Json{ { "controller", ControllerPath }, { "name", "Bend" }, { "newName", "Bend" } }, ErrorCode::NotFound);
+
+		// A parameter: its own name, the conditions that test it and the state whose speed it scales.
+		renamed = fixture.Call("animation.renameParameter", Json{ { "controller", ControllerPath }, { "name", "Speed" }, { "newName", "Move" } });
+		CHECK(renamed["renamedConditions"] == 2);
+		values = renamed["values"];
+		CHECK(Names(values["Parameters"]) == std::vector<std::string>{ "Move", "Jump" });
+		CHECK(values["Parameters"][0]["Type"] == "Float");
+		CHECK(values["States"][1]["SpeedParameter"] == "Move");
+		CHECK(values["Transitions"][0]["Conditions"][0]["Parameter"] == "Move");
+		CHECK(values["Transitions"][0]["Conditions"][0]["Threshold"] == 0.5);
+		CHECK(values["Transitions"][1]["Conditions"][0]["Parameter"] == "Move");
+		CHECK(values["Transitions"][1]["Conditions"][1]["Parameter"] == "Jump");
+		CHECK(values["Transitions"][2]["Conditions"][0]["Parameter"] == "Jump");
+		fixture.Fail("animation.renameParameter", Json{ { "controller", ControllerPath }, { "name", "Move" }, { "newName", "Jump" } }, ErrorCode::AlreadyExists);
+		fixture.Fail("animation.renameParameter", Json{ { "controller", ControllerPath }, { "name", "Speed" }, { "newName", "Pace" } }, ErrorCode::NotFound);
+		CHECK(fixture.Call("animation.renameParameter", Json{ { "controller", ControllerPath }, { "name", "Jump" }, { "newName", "Jump" } })["renamedConditions"] == 0);
+		CHECK(fixture.GetEditor().GetUndo().GetPosition() == entries + 2);
+
+		// Each rename is one undo entry.
+		fixture.Call("editor.undo");
+		CHECK(Names(Values(fixture)["Parameters"]) == std::vector<std::string>{ "Speed", "Jump" });
+		CHECK(Names(Values(fixture)["States"]) == std::vector<std::string>{ "Idle", "Run" });
+		fixture.Call("editor.undo");
+		CHECK(Values(fixture) == initial);
+		fixture.Call("editor.redo", Json{ { "steps", 2 } });
+		CHECK(Values(fixture) == values);
+
+		// Not while the game plays, like every controller edit.
+		fixture.Call("play.start", Json{ { "paused", true } });
+		fixture.Fail("animation.renameState", Json{ { "controller", ControllerPath }, { "name", "Run" }, { "newName", "Walk" } }, ErrorCode::WrongPlayMode);
+		fixture.Call("play.stop");
+	}
+
 	TEST_CASE("Editor: animation.addState with unique numbers a name that is taken, like Unity's clip drops")
 	{
 		Tests::EditorFixture fixture;

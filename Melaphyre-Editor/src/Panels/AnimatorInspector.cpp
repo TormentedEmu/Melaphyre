@@ -49,6 +49,15 @@ namespace Melaphyre {
 			return { "Greater", "Less" };
 		}
 
+		// `text` without the spaces and tabs around it (a name typed with a stray space is not another name).
+		std::string_view TrimSpaces(std::string_view text)
+		{
+			const size_t first = text.find_first_not_of(" \t");
+			if (first == std::string_view::npos)
+				return {};
+			return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+		}
+
 		// The type of the parameter called `name` ("" when there is none).
 		std::string ParameterType(const Json& parameters, const std::string& name)
 		{
@@ -164,6 +173,63 @@ namespace Melaphyre {
 		// A drag whose widget went away (the selection changed) is sent as it was.
 		if (m_DragFrame != ImGui::GetFrameCount())
 			FlushHeldEdit();
+		// A name's field that was not drawn cannot see its typing end. With its controller's lists drawn, the
+		// state or parameter is gone (removed or renamed by a command meanwhile): there is nothing to rename.
+		// Otherwise the Inspector was hidden: what was typed is the new name, as when the field is left.
+		const int frame = ImGui::GetFrameCount();
+		if (m_Rename && m_Rename->Frame != frame)
+		{
+			if (m_ListsHandle == m_Rename->Handle && m_ListsFrame == frame)
+				m_Rename.reset();
+			else
+				CommitRename();
+		}
+	}
+
+	void AnimatorInspector::DrawName(NameKind kind, AssetHandle handle, const std::string& name, float width)
+	{
+		const std::string path = fmt::format("Controller/{}/{}/Name", kind == NameKind::State ? "States" : "Parameters", name);
+		if (m_Rename && m_Rename->Kind == kind && m_Rename->Handle == handle && m_Rename->Name == name)
+		{
+			m_Rename->Frame = ImGui::GetFrameCount();
+			ImGui::SetNextItemWidth(width);
+			if (m_Rename->Focus)
+			{
+				ImGui::SetKeyboardFocusHere();
+				m_Rename->Focus = false;
+			}
+			const bool entered = ImGui::InputText("##rename", &m_Rename->Buffer, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+			RecordItem(path);
+			// Escape deactivates the field (restoring its text) in the same call.
+			const bool cancelled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+			if (cancelled)
+				m_Rename.reset();
+			else if (entered || ImGui::IsItemDeactivated())
+				CommitRename();
+			return;
+		}
+		// An item of the column's width, so a double click anywhere on the name starts the rename; the text is
+		// drawn over it (a name may hold "##", which a label would cut).
+		ImGui::Selectable("##name", false, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(width, ImGui::GetFrameHeight()));
+		RecordItem(path);
+		const ImVec2 min = ImGui::GetItemRectMin();
+		const ImVec2 max = ImGui::GetItemRectMax();
+		ImGui::GetWindowDrawList()->AddText(ImVec2(min.x, min.y + (max.y - min.y - ImGui::GetFontSize()) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), Widgets::Ellipsize(name, width).c_str());
+		ImGui::SetItemTooltip("%s\nDouble-click to rename", name.c_str());
+		if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+			m_Rename = Rename{ kind, handle, name, name, true, ImGui::GetFrameCount() };
+	}
+
+	void AnimatorInspector::CommitRename()
+	{
+		if (!m_Rename)
+			return;
+		const Rename rename = std::move(*m_Rename);
+		m_Rename.reset();
+		const std::string newName(TrimSpaces(rename.Buffer));
+		if (newName.empty() || newName == rename.Name)
+			return;
+		m_UI.Enqueue(rename.Kind == NameKind::State ? "animation.renameState" : "animation.renameParameter", Json{ { "controller", HandleText(rename.Handle) }, { "name", rename.Name }, { "newName", newName } });
 	}
 
 	void AnimatorInspector::HoldDragEdit(AssetHandle handle, Json sections)
@@ -463,6 +529,8 @@ namespace Melaphyre {
 				values[key] = section;
 		}
 		const bool editable = !m_UI.GetEditor().IsPlaying();
+		m_ListsHandle = handle;
+		m_ListsFrame = ImGui::GetFrameCount();
 		ImGui::BeginDisabled(!editable);
 		// Each section has its own ID scope: their rows are numbered from 0.
 		ImGui::PushID("Parameters");
@@ -491,9 +559,11 @@ namespace Melaphyre {
 			ImGui::PushID(static_cast<int>(i));
 			const std::string name = parameter.value("Name", std::string());
 			const std::string type = parameter.value("Type", std::string("Float"));
+			// The name's column ends where the type begins.
+			const float typeStart = ImGui::GetContentRegionAvail().x * 0.35f;
+			DrawName(NameKind::Parameter, handle, name, std::max(typeStart - ImGui::GetCursorPosX() - ImGui::GetStyle().ItemSpacing.x, ImGui::GetFontSize() * 2.0f));
+			ImGui::SameLine(typeStart);
 			ImGui::AlignTextToFramePadding();
-			ImGui::Text("%s", name.c_str());
-			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.35f);
 			ImGui::TextDisabled("%s", type.c_str());
 			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.6f);
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x);
@@ -564,12 +634,13 @@ namespace Melaphyre {
 			ImGui::PushID(static_cast<int>(i));
 			const std::string name = state.value("Name", std::string());
 			const bool isDefault = name == defaultState;
+			// The name's column ends where the clip begins.
+			const float clipStart = ImGui::GetContentRegionAvail().x * 0.4f;
 			if (Widgets::IconButton("default", isDefault ? Icons::Success : Icons::AnimationClip, isDefault, isDefault ? "The state the Animator starts in" : "Make it the state the Animator starts in") && !isDefault)
 				SubmitSections(handle, Json{ { "DefaultState", name } });
 			ImGui::SameLine();
-			ImGui::AlignTextToFramePadding();
-			ImGui::Text("%s", name.c_str());
-			ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
+			DrawName(NameKind::State, handle, name, std::max(clipStart - ImGui::GetCursorPosX() - ImGui::GetStyle().ItemSpacing.x, ImGui::GetFontSize() * 2.0f));
+			ImGui::SameLine(clipStart);
 			Json edited = states;
 			// Clips go back as handles; AssetInfo objects of the other states are accepted too.
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);

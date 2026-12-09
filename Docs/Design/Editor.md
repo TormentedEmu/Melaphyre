@@ -2181,6 +2181,12 @@ browser):
   pressed; releasing assigns it (the tooltip names the slot), one Ctrl+Z each; the scene is not marked as
   changed while hovering. Select several assets in the Project browser and drag them together onto a row:
   one Ctrl+Z undoes all.
+- Controller names (reported by hand: a state's name was plain text and could not be changed): select a
+  `.controller`, double-click a state's name in its States list: the name becomes a text field with its
+  text selected. Type a name and press Enter, or click anywhere else: the state has the new name, and so
+  have the default state mark and the transitions that named it; one Ctrl+Z puts the old name back. Escape
+  keeps the name. Typing another state's name shows a notice and changes nothing. Parameter names work the
+  same way (their conditions follow).
 - Animator controller: right-click in the Project browser (content and folder tree) and use Assets ▸
   Create: each offers Animator Controller, which appears in rename mode and selected (the Inspector shows it,
   also after the name is typed). Select an animated model in the

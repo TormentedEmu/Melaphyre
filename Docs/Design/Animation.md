@@ -386,7 +386,13 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   the project, speed, loop, add, remove) and transitions (crossfade, exit time, conditions whose modes
   follow the parameter's type, add, remove); every change is one of the commands below (a drag is held
   while it lasts and sent once when it ends: one write, one undo entry), and the view reads the file
-  again when its asset version changes (undo, redo, external edits). A graph editor is out of scope.
+  again when its asset version changes (undo, redo, external edits). A parameter's or a state's name is
+  renamed in place: a double click turns it into a text field with the name selected; Enter, a click
+  elsewhere or anything else that ends the typing renames it (`renameState`, `renameParameter`; the
+  spaces around the text are left out; an empty or unchanged text changes nothing; a name in use is
+  refused with a notice), Escape keeps the name. A field whose row went away while it was typed into
+  (the state removed by a command) is dropped; one whose Inspector was hidden renames. A graph editor
+  is out of scope.
 - Drops (Unity's, `AssetDropModel`; Editor.md §14.1): a model's animation clips are listed under
   Contents in its Inspector and can be dragged out. A clip dropped on a Hierarchy row, or on a mesh in the
   Scene view (which hands it to the nearest Animator at or above the picked renderer, an imported
@@ -406,8 +412,12 @@ entity was destroyed) stops with a warning. The returned `Tween` has `Stop()`, `
   `getController`, `setController`
   (replaces whole sections: `Parameters`, `States`, `DefaultState`, `Transitions`; `getController`'s
   output goes back unchanged), `addState` (`unique` numbers a taken name; the result names the state),
-  `removeState` (and its transitions), `addParameter`,
+  `removeState` (and its transitions), `renameState` (the default state and both ends of its
+  transitions follow; the result counts them), `addParameter`,
   `removeParameter` (its conditions, and transitions left with no condition and no exit time),
+  `renameParameter` (its conditions and the states whose speed it scales follow), both renames refusing a
+  name in use (`AlreadyExists`) and answering the name it already has without a write; scripts that name
+  a state or a parameter are text the editor does not follow,
   `addTransition`, `removeTransition`; edits that `Normalize` would repair (unknown states or
   parameters, invalid condition modes, Int defaults that are not whole) fail with `InvalidValue`
   instead. Play mode: `play`, `setParameter`, `getState`. Edit mode: `preview`.

@@ -693,8 +693,10 @@ public headers; `Physics/Jolt/*` is private to the module.
   to the asset system (`PhysicsSystem::SetMeshColliderProvider`, `InvalidateMeshCollider` on
   reload); non-convex meshes only on static and kinematic bodies (convex hull elsewhere).
 - **Editor**: `ColliderWireframes.h` builds collider outlines from component data (solid,
-  trigger, invalid) for the renderer's debug-line pass; `JointWireframes.h` adds joint anchors, axes
-  and limit arcs.
+  trigger, invalid) for the renderer's debug-line pass, for the whole scene or for one entity and what
+  is below it (the editor's selection); `JointWireframes.h` adds joint anchors, axes and limit arcs.
+  `PhysicsSetup.h` lists what an entity's physics components will do that is rarely meant (a Rigidbody
+  nothing can touch, components a Character Controller ignores) for the Inspector's notes.
 - **Joints** ([`Design/Joints.md`](Design/Joints.md)): `FixedJoint`, `HingeJoint` (limits, velocity
   motor, position spring), `SliderJoint` (limits, motor), `DistanceJoint` (range, soft spring),
   `PointJoint` and `SwingTwistJoint` components connect their entity's rigidbody to `ConnectedBody` or

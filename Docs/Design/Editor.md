@@ -1047,7 +1047,17 @@ transform).
 
 - Collapse arrow state is view state (per component type, `EditorState.yaml`).
 - The enable checkbox appears only if the component reflects a bool field named `Enabled`
-  (generic, reflection-driven; none of the 1.0 components do except script entries).
+  (generic, reflection-driven; none of the 1.0 components do except script entries). A script entry
+  whose box is unticked is titled "Player (Script, disabled)" in the disabled text colour
+  (`InspectorModel::GetScriptTitle`): a script that does not run says so without a look at its checkbox.
+- **Setup notes**: with one entity inspected, a card starts with a warning line (wrapped, in the warning
+  colour) for each thing about that component that the simulation accepts and that is rarely meant
+  (`GetPhysicsSetupNotes`, `Physics/PhysicsSetup.h`): a Rigidbody without a solid collider on its entity or
+  its active children ("nothing can touch this body", and for a dynamic body with gravity "gravity pulls it
+  through the floor"), a Character Controller next to a Rigidbody or colliders (they are ignored), a mesh
+  collider that is replaced by its convex hull. The notes are worked out once per frame from the components
+  and follow every edit; several inspected entities show none. Reported by hand: a Rigidbody added to the
+  empty parent of a model fell through the floor without a word anywhere.
 - `?` opens the documentation anchor for the component (`Docs/Components.md#light` when that doc
   exists, otherwise hidden).
 - ⋮ / right-click menu: Reset (`component.reset`), Remove Component (`component.remove`; disabled
@@ -1069,6 +1079,7 @@ transform).
 | Entity | object field: icon + name in a frame, drop target `MP_ENTITIES` (single), ◎ button opens a searchable picker; click pings the entity | `None` clears |
 | Asset | object field filtered by `FieldInfo::AssetType`: thumbnail, name, drop target `MP_ASSETS` of matching type, ◎ picker listing assets of that type with search | type mismatch shows a red outline during the drag |
 | Array | header with element count field, reorderable rows (drag handle), +/- buttons | `component.setField` with `Materials/1` pointers. An array of assets takes `MP_ASSETS` on its first line, the row's label included: the assets of the element type are appended (the others left out; none of them: a red outline), which is how an empty list, such as a new renderer's materials, is filled by dragging |
+| Array of three Bools (`FieldPresentation::AxisToggles`: `glm::bvec3`, the Rigidbody's Freeze Position and Freeze Rotation) | three checkboxes labelled X, Y and Z on one row (`FieldDrawer::DrawAxisToggles`), never the list with +/- buttons: the value always has three elements | per-axis MixedValue; a click sends that axis only (`FreezeRotation/1`), so several targets keep the axes they differ in |
 | Map | key/value table | script properties |
 
 **Number fields type on a click**, like Unity's: `EditorUI::ConfigureImGui` sets
@@ -1684,6 +1695,13 @@ Grid, icons, colliders, camera frustums, selection outline and debug lines are r
 to its `SceneRenderer`. The camera preview inset renders the selected camera with a second, low
 resolution `SceneRenderer`.
 
+The **selection's colliders** are always outlined (`ColliderGizmos::AddSelection`, Unity's collider
+gizmos): the colliders and Character Controllers of the selected entities and of everything below them, in
+the colours of the scene-wide outlines (`ColliderWireColors`: solid green, trigger blue, skipped red), each
+entity once however the selection nests, in edit and play mode. That is how a capsule is sized against its
+model. The "Collider outlines" toggle draws the same lines for every entity of the scene instead (off by
+default); with it on, the selection adds none of its own.
+
 ---
 
 ## 16. Game view
@@ -2181,6 +2199,15 @@ browser):
   pressed; releasing assigns it (the tooltip names the slot), one Ctrl+Z each; the scene is not marked as
   changed while hovering. Select several assets in the Project browser and drag them together onto a row:
   one Ctrl+Z undoes all.
+- A character set up by hand (reported: a Rigidbody on a model's parent fell through the floor and nothing
+  said why): make an empty entity over a platform, put an animated model under it and add a Rigidbody to the
+  empty: its card says that nothing can touch the body and that gravity pulls it through the floor. Freeze
+  Position and Freeze Rotation are X, Y and Z checkboxes on one row each. Remove the Rigidbody and add a
+  Character Controller: a green capsule appears in the Scene view while the entity is selected; type Height
+  1.8, Radius 0.3 and Center Y 0.9 and it encloses the model. Attach the player script of
+  ScriptingAPI.md ("Gravity, floors and jumping"), press Play, click into the Game view: the character
+  lands, walks with WASD, turns to face where it goes and jumps with Space. Untick the script's box: its
+  title says "(Script, disabled)" and the character no longer moves.
 - Controller names (reported by hand: a state's name was plain text and could not be changed): select a
   `.controller`, double-click a state's name in its States list: the name becomes a text field with its
   text selected. Type a name and press Enter, or click anywhere else: the state has the new name, and so

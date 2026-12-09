@@ -200,3 +200,13 @@ python Scripts/melaphyre.py call editor.quit save=none force=true --project buil
   says. Then write the harness test from the state that made it fail (a regression test must fail without
   the fix).
 - In Git Bash an entity path such as `/Casual/Body` is rewritten to a Windows path: use names or ids.
+
+## Telling people what their setup will do
+
+A setup the engine accepts and that is rarely meant (a Rigidbody without a collider falls through the
+floor) must be said where the person looks while setting it up: the component's card. The Inspector draws
+`GetPhysicsSetupNotes(entity)` under each card's header (`InspectorPanel::DrawSetupNotes`,
+`GetShownSetupNotes()` for tests). Add a rule there (engine side, next to the code that decides it, with a
+test against the simulation) rather than a special case in the panel. The Scene view outlines the
+selection's colliders (`ColliderGizmos::AddSelection`); bool vectors draw as X, Y and Z checkboxes
+(`FieldPresentation::AxisToggles`, rectangles `Rigidbody/FreezeRotation/Y`).

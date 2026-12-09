@@ -5,17 +5,23 @@
 #include "Renderer/SceneRendererTestUtils.h"
 
 #include "Editor/ViewportService.h"
+#include "Viewport/ColliderGizmos.h"
 #include "Viewport/EditorViewportService.h"
 
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Renderer/DebugDraw.h"
 #include "Melaphyre/Renderer/Renderer.h"
+#include "Melaphyre/Renderer/SceneRenderer.h"
+#include "Melaphyre/Scene/Scene.h"
 
 #include <spdlog/fmt/fmt.h>
 #include <stb_image.h>
 
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
+#include <string>
 #include <vector>
 
 // view.* and the GUI-only editor.* commands through the command registry with the scene-renderer
@@ -227,6 +233,57 @@ TEST_SUITE("GPU")
 		const CommandError noCamera = fixture.Fail("view.screenshot", Json{ { "width", 64 }, { "height", 64 } }, ErrorCode::GpuUnavailable);
 		CHECK(noCamera.Message.find("primary camera") != std::string::npos);
 		CHECK(fixture.Call("view.screenshot", Json{ { "view", "scene" }, { "width", 64 }, { "height", 64 }, { "returnData", false } })["width"] == 64);
+	}
+
+	TEST_CASE("GPU editor viewport: the Scene view outlines the selection's colliders, and never twice")
+	{
+		Tests::GpuTestScope scope;
+		Tests::EditorFixture fixture(true, "Empty");
+		ScopedViewport viewport(fixture);
+		// A character controller to size against its model, and a crate somewhere else.
+		const std::string player = fixture.CreateEntity(Json{ { "name", "Player" }, { "components", Json{ { "CharacterController", Json::object() } } } });
+		const std::string crate = fixture.CreateEntity(Json{ { "name", "Crate" }, { "preset", "Cube" }, { "position", Json::array({ 5, 0, 0 }) } });
+		Scene& scene = fixture.GetEditor().GetEditScene();
+		const auto outlined = [&](std::initializer_list<std::string> ids) {
+			std::vector<UUID> selection;
+			for (const std::string& id : ids)
+				selection.push_back(UUID(std::stoull(id)));
+			DebugDrawList lines;
+			return static_cast<uint32_t>(ColliderGizmos::AddSelection(scene, selection, lines));
+		};
+		const auto drawn = [&]() {
+			const Result<SceneRendererStats> stats = viewport.Get().RenderStats(ViewportKind::Scene);
+			REQUIRE(stats.IsOk());
+			return stats->DebugLines;
+		};
+		REQUIRE(outlined({ player }) > 0);
+		REQUIRE(outlined({ crate }) == 12);
+
+		// Nothing selected: no outlines (the scene-wide outlines are off by default).
+		REQUIRE_FALSE(viewport.Get().GetSceneViewOptions().Colliders);
+		const uint32_t base = drawn();
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ player }) } });
+		CHECK(drawn() == base + outlined({ player }));
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ player, crate }) } });
+		CHECK(drawn() == base + outlined({ player, crate }));
+
+		// With every collider outlined already, the selection adds none of its own: the same lines whatever is
+		// selected. (The scene-wide lines come from the engine's collider line provider, which a windowed or
+		// headless engine installs with its renderer; this process renders without it.)
+		fixture.Call("view.setOptions", Json{ { "colliders", true } });
+		const uint32_t everything = drawn();
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ crate }) } });
+		CHECK(drawn() == everything);
+		fixture.Call("editor.select", Json{ { "entities", Json::array() } });
+		CHECK(drawn() == everything);
+		fixture.Call("view.setOptions", Json{ { "colliders", false } });
+		CHECK(drawn() == base);
+
+		// The outlines follow the selection while the game plays.
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ crate }) } });
+		fixture.Call("play.start", Json{ { "paused", true } });
+		CHECK(drawn() == base + 12);
+		fixture.Call("play.stop");
 	}
 
 	TEST_CASE("GPU editor viewport: view.getStats reports the instanced draws of repeated objects")

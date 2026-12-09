@@ -344,7 +344,7 @@ namespace Melaphyre {
 		ImGui::SameLine();
 		StripToggle("gizmos", Icons::Gizmos, options.Gizmos, "Transform and orientation gizmos");
 		ImGui::SameLine();
-		StripToggle("colliders", Icons::Physics, options.Colliders, "Collider outlines");
+		StripToggle("colliders", Icons::Physics, options.Colliders, "Collider outlines of every entity (the selection's are always shown)");
 		ImGui::SameLine();
 		StripToggle("navigation", Icons::Navigation, options.Navigation, "Baked navmeshes and agent paths");
 		ImGui::SameLine();

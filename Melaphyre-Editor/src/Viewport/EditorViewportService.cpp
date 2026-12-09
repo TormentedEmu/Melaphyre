@@ -1,6 +1,7 @@
 #include "EditorViewportService.h"
 
 #include "Editor/EditorContext.h"
+#include "Viewport/ColliderGizmos.h"
 #include "Viewport/ParticleGizmos.h"
 #include "Viewport/SkeletonGizmos.h"
 
@@ -244,6 +245,9 @@ namespace Melaphyre {
 	{
 		DebugDrawList& lines = renderer.GetDebugDrawList();
 		const float aspect = static_cast<float>(m_Editor.GetGameViewSize().x) / static_cast<float>(m_Editor.GetGameViewSize().y);
+		// The selection's colliders are always outlined; with the scene-wide outlines on they already are.
+		if (!m_SceneOptions.Colliders)
+			ColliderGizmos::AddSelection(scene, m_Editor.GetSelection().Get().Entities, lines);
 		for (UUID id : m_Editor.GetSelection().Get().Entities)
 		{
 			Entity entity = scene.GetEntityByUUID(id);

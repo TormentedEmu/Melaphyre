@@ -125,6 +125,7 @@ Other build notes:
 | `PhysicsSystem.h/.cpp` | Global init/shutdown (static facade, §4) | `.cpp` only |
 | `PhysicsScene.h/.cpp` | `ISceneSystem` per running scene, public scene API (§5, §11, §13) — pimpl `struct PhysicsSceneData` | `.cpp` only |
 | `ColliderGeometry.h/.cpp` | Effective collider dimensions from component + world scale, wireframe line generation (§7.3, §17). Pure math, unit-testable without Jolt | no |
+| `PhysicsSetup.h/.cpp` | `GetPhysicsSetupNotes`: what an entity's physics components will do that is rarely meant (§17.1), for editors | no |
 | `Jolt/JoltUtils.h` | glm ↔ Jolt conversions | yes |
 | `Jolt/JoltLayers.h/.cpp` | Object-layer encoding, `BroadPhaseLayerInterface`, `ObjectVsBroadPhaseLayerFilter`, `ObjectLayerPairFilter` | yes |
 | `Jolt/JoltBodyRecord.h` | `BodyRecord`, `ColliderSlot` (per-body data reachable from `Body::GetUserData()`) | yes |
@@ -1167,9 +1168,30 @@ void AppendCharacterController(const CharacterControllerComponent& controller, c
 - Non-convex mesh: unique triangle edges of the source mesh (cache the edge list per mesh asset).
   Convex mesh: faces of the cached `ConvexHullShape` (`GetNumFaces`, `GetFaceVertices`,
   `GetPoint(i) + GetCenterOfMass()`), so the outline matches the simulated hull (≤ 256 vertices).
-- The editor colours lines (solid: green; trigger: lighter green; failed/skipped collider: red) and
-  submits them to the renderer's debug-line pass; Physics never includes Renderer (module map).
+- The editor colours lines (`ColliderWireColors`: solid green, trigger blue, failed/skipped collider red)
+  and submits them to the renderer's debug-line pass; Physics never includes Renderer (module map).
 - In play mode the world matrices already contain interpolated poses.
+- `AppendSceneColliderWireframes` outlines every active entity (the Scene view's "Collider outlines"
+  toggle); `AppendSubtreeColliderWireframes(root)` one entity and what is below it, skipping inactive
+  branches: the editor always draws that for its selection (`ColliderGizmos`), which is how a collider or a
+  Character Controller is sized against its model.
+
+### 17.1 Setup notes
+
+`GetPhysicsSetupNotes(entity)` (`PhysicsSetup.h`, no Jolt) lists what the simulation accepts on one entity
+and what is rarely meant, each with the component it is about and a sentence for the person setting it up.
+The rules are the simulation's own (§6: `PlanOwner`, `BuildShape`), read from the components, so the notes
+are right before the scene runs:
+
+| Component | When | Why it matters |
+|---|---|---|
+| Rigidbody | no solid collider on its entity or its active descendants, down to the next Rigidbody or Character Controller (trigger colliders do not count) | the body gets an `EmptyShape`: nothing can touch it; a dynamic one with gravity (and Y not frozen) falls without end |
+| CharacterController | a Rigidbody or a collider on the same entity | they are ignored (the runtime warns once, `CharacterExtraComponents`) |
+| MeshCollider | not convex, and a trigger or part of a dynamic body | its convex hull is used (the runtime warns once, `NonConvexMesh`) |
+
+The editor's Inspector shows them on the component's card (Docs/Design/Editor.md §13.2). The simulation
+itself stays quiet about a Rigidbody without colliders: bodies held by joints and debris that only falls
+are made that way on purpose, and a warning per entity would bury real ones.
 
 ## 18. Platform and compiler notes
 

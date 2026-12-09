@@ -66,6 +66,28 @@ namespace Melaphyre {
 		}
 	}
 
+	void AppendSubtreeColliderWireframes(Entity root, ColliderWireframes& out, uint32_t segments)
+	{
+		if (!root.IsValid() || !root.IsActiveInHierarchy())
+			return;
+
+		const Scene& scene = *root.GetScene();
+		const entt::registry& registry = scene.GetRegistry();
+		std::vector<Entity> stack = { root };
+		for (size_t visited = 0; !stack.empty() && visited <= scene.GetEntityCount(); visited++)
+		{
+			const Entity entity = stack.back();
+			stack.pop_back();
+			AppendColliderWireframes(entity, out, segments);
+			for (UUID id : registry.get<RelationshipComponent>(entity.GetHandle()).Children)
+			{
+				const Entity child = scene.GetEntityByUUID(id);
+				if (child && registry.get<EntityInfoComponent>(child.GetHandle()).Active)
+					stack.push_back(child);
+			}
+		}
+	}
+
 	void AppendSceneColliderWireframes(Scene& scene, ColliderWireframes& out, uint32_t segments)
 	{
 		MP_PROFILE_FUNCTION();

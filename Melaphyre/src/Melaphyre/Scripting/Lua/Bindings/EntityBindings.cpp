@@ -171,6 +171,66 @@ namespace Melaphyre {
 			return list;
 		}
 
+		// The first child of `parent` with the name, in sibling order.
+		Entity FindChildNamed(Entity parent, std::string_view name)
+		{
+			const Scene& scene = *parent.GetScene();
+			for (UUID id : scene.GetRegistry().get<RelationshipComponent>(parent.GetHandle()).Children)
+			{
+				const Entity child = scene.GetEntityByUUID(id);
+				if (child && child.GetName() == name)
+					return child;
+			}
+			return Entity();
+		}
+
+		LuaEntityRef FindChild(const ScriptEntity& self, std::string_view path, sol::this_state state)
+		{
+			Entity current = Resolve(state, self, "Entity:FindChild");
+			// "Model/Armature": each name is a child of the one before it.
+			for (size_t start = 0; start <= path.size();)
+			{
+				const size_t slash = path.find('/', start);
+				const std::string_view name = path.substr(start, slash == std::string_view::npos ? std::string_view::npos : slash - start);
+				current = FindChildNamed(current, name);
+				if (!current)
+					return LuaEntityRef{ entt::null };
+				if (slash == std::string_view::npos)
+					break;
+				start = slash + 1;
+			}
+			return LuaEntityRef{ current.GetHandle() };
+		}
+
+		LuaEntityRef FindDescendant(const ScriptEntity& self, std::string_view name, sol::this_state state)
+		{
+			const Entity root = Resolve(state, self, "Entity:FindDescendant");
+			const Scene& scene = *root.GetScene();
+			const entt::registry& registry = scene.GetRegistry();
+			// Level by level, so the nearest entity with the name wins.
+			std::vector<entt::entity> level = { root.GetHandle() };
+			std::vector<entt::entity> next;
+			for (size_t visited = 0; !level.empty() && visited <= scene.GetEntityCount();)
+			{
+				next.clear();
+				for (entt::entity parent : level)
+				{
+					for (UUID id : registry.get<RelationshipComponent>(parent).Children)
+					{
+						const Entity child = scene.GetEntityByUUID(id);
+						if (!child)
+							continue;
+						if (child.GetName() == name)
+							return LuaEntityRef{ child.GetHandle() };
+						next.push_back(child.GetHandle());
+						visited++;
+					}
+				}
+				level.swap(next);
+			}
+			return LuaEntityRef{ entt::null };
+		}
+
 		ScriptTransform GetTransform(const ScriptEntity& self, sol::this_state state)
 		{
 			Entity entity = Resolve(state, self, "Entity.transform");
@@ -187,6 +247,56 @@ namespace Melaphyre {
 				PushComponentProxy(state, entity.GetHandle(), type);
 			else
 				lua_pushnil(state);
+			return sol::stack_count(1);
+		}
+
+		sol::stack_count GetComponentInChildren(const ScriptEntity& self, std::string_view name, sol::optional<bool> includeInactive, sol::this_state state)
+		{
+			const Entity root = Resolve(state, self, "Entity:GetComponentInChildren");
+			const uint32_t type = RequireComponentType(state, name);
+			const ComponentInfo& info = *ComponentRegistry::GetAll()[type];
+			const Scene& scene = *root.GetScene();
+			const entt::registry& registry = scene.GetRegistry();
+			const bool inactive = includeInactive.value_or(false);
+			// The entity itself, then its descendants in hierarchy order (a child's subtree before the next child).
+			std::vector<entt::entity> stack = { root.GetHandle() };
+			for (size_t visited = 0; !stack.empty() && visited <= scene.GetEntityCount(); visited++)
+			{
+				const entt::entity entity = stack.back();
+				stack.pop_back();
+				if (info.Has(registry, entity))
+				{
+					PushComponentProxy(state, entity, type);
+					return sol::stack_count(1);
+				}
+				const std::vector<UUID>& children = registry.get<RelationshipComponent>(entity).Children;
+				for (auto it = children.rbegin(); it != children.rend(); ++it)
+				{
+					const Entity child = scene.GetEntityByUUID(*it);
+					if (child && (inactive || child.IsActive()))
+						stack.push_back(child.GetHandle());
+				}
+			}
+			lua_pushnil(state);
+			return sol::stack_count(1);
+		}
+
+		sol::stack_count GetComponentInParent(const ScriptEntity& self, std::string_view name, sol::this_state state)
+		{
+			Entity current = Resolve(state, self, "Entity:GetComponentInParent");
+			const uint32_t type = RequireComponentType(state, name);
+			const ComponentInfo& info = *ComponentRegistry::GetAll()[type];
+			const Scene& scene = *current.GetScene();
+			for (size_t depth = 0; current && depth <= scene.GetEntityCount(); depth++)
+			{
+				if (info.Has(scene.GetRegistry(), current.GetHandle()))
+				{
+					PushComponentProxy(state, current.GetHandle(), type);
+					return sol::stack_count(1);
+				}
+				current = current.GetParent();
+			}
+			lua_pushnil(state);
 			return sol::stack_count(1);
 		}
 
@@ -423,8 +533,12 @@ namespace Melaphyre {
 		entity.Property("transform", "Transform", "The entity's transform (position, rotation and scale, world and local).", &GetTransform);
 		entity.Method("SetParent", "(parent: Entity|nil, keepWorldTransform?: boolean)", "Moves the entity under parent (nil: root) as its last child; keepWorldTransform defaults to true.", &SetParent);
 		entity.Method("GetChildren", "(): Entity[]", "The children in order, as a new array.", &GetChildren);
+		entity.Method("FindChild", "(path: string): Entity|nil", "The child with that name, or the entity at a path of names below this one (\"Model/Armature\": Armature under the child Model); nil when there is none. The first child with a name wins.", &FindChild);
+		entity.Method("FindDescendant", "(name: string): Entity|nil", "The nearest entity below this one with that name, however deep (children before grandchildren), or nil.", &FindDescendant);
 		entity.Method("CompareTag", "(tag: string): boolean", "True when the entity's tag is tag.", &CompareTag);
 		entity.Method("GetComponent", "(name: string): any", "The component named name (\"Light\", \"Rigidbody\", ...) as a proxy with camelCase fields, or nil if the entity has none.", &GetComponent);
+		entity.Method("GetComponentInChildren", "(name: string, includeInactive?: boolean): any", "The component of the entity itself or, failing that, of the first entity below it that has one (in hierarchy order), or nil: a model's Animator from the entity that moves it. Inactive children and what is below them are skipped unless includeInactive is true.", &GetComponentInChildren);
+		entity.Method("GetComponentInParent", "(name: string): any", "The component of the entity itself or, failing that, of its nearest parent that has one, or nil: the Rigidbody a collider belongs to.", &GetComponentInParent);
 		entity.Method("AddComponent", "(name: string): any", "Adds the component (or returns the existing one) and returns its proxy.", &AddComponent);
 		entity.Method("HasComponent", "(name: string): boolean", "True when the entity has the component.", &HasComponent);
 		entity.Method("RemoveComponent", "(name: string)", "Removes the component (Transform cannot be removed).", &RemoveComponent);

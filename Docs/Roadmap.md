@@ -442,6 +442,19 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   `Translate`'s default space, the entity's own: `Docs/ScriptingAPI.md` has a "Moving and turning" section
   now, and `LookAt`'s description says what it takes.
 
+- 2026-12-09 — The same project, next step: gravity. A Rigidbody added to the model's empty parent fell
+  through the floor and nothing said why (a body without a collider is legal, and the editor was silent).
+  Now the Inspector notes on the component's card what the simulation will do that is rarely meant
+  (`GetPhysicsSetupNotes`: a Rigidbody nothing can touch, what a Character Controller ignores, a mesh
+  collider replaced by its hull), the Scene view always outlines the selection's colliders (a capsule can
+  be sized against its model without the scene-wide toggle), Freeze Position and Freeze Rotation are X, Y
+  and Z checkboxes instead of a three-element list with add and remove buttons
+  (`FieldPresentation::AxisToggles`; `boolean[]` in Lua), a disabled script's card says so, and Lua finds
+  things below and above an entity (`Entity:FindChild`, `FindDescendant`, `GetComponentInChildren`,
+  `GetComponentInParent`: the model's Animator from the entity that moves it). `Docs/ScriptingAPI.md` has
+  "Gravity, floors and jumping": which component moves what, and two whole player behaviours (Character
+  Controller, Rigidbody) that the Lua tests run word for word.
+
 ## Known gaps
 
 - Picking (editor views): blended (`Blend`) objects write no pick ID (only the depth prepass does), so clicks and

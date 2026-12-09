@@ -165,6 +165,10 @@ Add...**, Ctrl+Shift+A), type `rigid` and press Enter. The **Rigidbody** makes t
 object: when the game runs, it falls, hits the floor and tumbles. Its Mass, Linear Damping and other
 settings are in the Inspector.
 
+A Rigidbody collides with what its **colliders** say: the crate's Box Collider here. On an entity without
+one (an empty, an imported model) the Inspector warns that nothing can touch the body: it would fall
+through the floor. While an entity is selected, the Scene view outlines its colliders in green.
+
 ### Add a Lua script
 
 Scripts give entities behaviour. Make one that lets the crate hop when you press Space:
@@ -318,7 +322,9 @@ go in `OnPeerConnected` and `OnPeerDisconnected`: [ScriptingAPI.md, "Multiplayer
 
 ## 7. Where to go next
 
-- [ScriptingAPI.md](ScriptingAPI.md): every Lua function, property and callback, with examples.
+- [ScriptingAPI.md](ScriptingAPI.md): every Lua function, property and callback, with examples. For a
+  character you steer, start with its sections "Moving and turning" and "Gravity, floors and jumping"
+  (which component to use, and a whole player script that walks, falls and jumps).
 - [Architecture.md](Architecture.md): how the engine is organised, its modules and file formats.
 - [EditorCommands.md](EditorCommands.md): the editor's more than 100 commands, which the `melaphyre` CLI, batch
   files and AI agents (through MCP) use to drive the editor.

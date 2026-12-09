@@ -993,6 +993,16 @@ function Entity:SetParent(parent, keepWorldTransform) end
 ---@return Entity[]
 function Entity:GetChildren() end
 
+---The child with that name, or the entity at a path of names below this one ("Model/Armature": Armature under the child Model); nil when there is none. The first child with a name wins.
+---@param path string
+---@return Entity|nil
+function Entity:FindChild(path) end
+
+---The nearest entity below this one with that name, however deep (children before grandchildren), or nil.
+---@param name string
+---@return Entity|nil
+function Entity:FindDescendant(name) end
+
 ---True when the entity's tag is tag.
 ---@param tag string
 ---@return boolean
@@ -1045,6 +1055,17 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "NetworkIdentity"): NetworkIdentity|nil
 ---@overload fun(self: Entity, name: "NetworkTransform"): NetworkTransform|nil
 function Entity:GetComponent(name) end
+
+---The component of the entity itself or, failing that, of the first entity below it that has one (in hierarchy order), or nil: a model's Animator from the entity that moves it. Inactive children and what is below them are skipped unless includeInactive is true.
+---@param name string
+---@param includeInactive? boolean
+---@return any
+function Entity:GetComponentInChildren(name, includeInactive) end
+
+---The component of the entity itself or, failing that, of its nearest parent that has one, or nil: the Rigidbody a collider belongs to.
+---@param name string
+---@return any
+function Entity:GetComponentInParent(name) end
 
 ---Adds the component (or returns the existing one) and returns its proxy.
 ---@param name string
@@ -1419,8 +1440,8 @@ function LODGroup:RecalculateBounds() end
 ---@field isKinematic boolean Moved by its transform, not by forces.
 ---@field interpolate boolean Smooths rendering between physics steps.
 ---@field continuousCollision boolean Prevents fast bodies from passing through thin colliders.
----@field freezePosition any[] Locks movement along X, Y, Z.
----@field freezeRotation any[] Locks rotation about X, Y, Z.
+---@field freezePosition boolean[] Locks movement along X, Y, Z.
+---@field freezeRotation boolean[] Locks rotation about X, Y, Z.
 local Rigidbody = {}
 
 ---Adds a force (mode: Force, Acceleration, Impulse or VelocityChange; default Force).

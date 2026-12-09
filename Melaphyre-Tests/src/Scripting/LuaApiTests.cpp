@@ -12,6 +12,9 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <string>
+#include <string_view>
+#include <utility>
 
 using namespace Melaphyre;
 using namespace Melaphyre::Tests;
@@ -220,6 +223,42 @@ TEST_SUITE("Scripting")
 		Result<std::string> reference = LuaApiDocWriter::ReplaceGeneratedRegion(Normalize(*committedReference), LuaApiDocWriter::WriteReference(context->GetApiRegistry()));
 		REQUIRE(reference.IsOk());
 		REQUIRE(FileSystem::WriteTextAtomic(ReferenceFile, *reference).IsOk());
+	}
+
+	TEST_CASE("Scripting: the documented player recipes are the scripts the Lua tests run")
+	{
+		// Docs/ScriptingAPI.md ("Gravity, floors and jumping") shows two whole behaviours; the copies under
+		// Lua/Scripts/Recipes are what Physics/CharacterRecipes.test.lua drives, so the document cannot rot.
+		Result<std::string> document = FileSystem::ReadText(ReferenceFile);
+		REQUIRE(document.IsOk());
+		const std::string text = Normalize(*document);
+		const std::pair<const char*, const char*> recipes[] = {
+			{ "-- Player: walks with the Move action, falls, jumps and turns to face where it goes.\n", "ControllerPlayer.lua" },
+			{ "-- Player: a dynamic Rigidbody driven by its velocity.\n", "RigidbodyPlayer.lua" },
+		};
+		constexpr std::string_view Fence = "```lua\n";
+		// The code from its first statement on: the comment above it differs (the copy says what it is a copy of).
+		const auto body = [](const std::string& source) {
+			const size_t start = source.find("local Player = {}");
+			return start == std::string::npos ? std::string() : source.substr(start);
+		};
+		for (const std::pair<const char*, const char*>& recipe : recipes)
+		{
+			// Named locals: lambdas (CAPTURE) cannot capture structured bindings on every compiler.
+			const std::string firstLine = recipe.first;
+			const std::string file = recipe.second;
+			CAPTURE(file);
+			const size_t start = text.find(std::string(Fence) + firstLine);
+			REQUIRE(start != std::string::npos);
+			const size_t codeStart = start + Fence.size();
+			const size_t end = text.find("```", codeStart);
+			REQUIRE(end != std::string::npos);
+			Result<std::string> script = FileSystem::ReadText(std::filesystem::path(MP_TEST_LUA_DIR) / "Scripts" / "Recipes" / file);
+			REQUIRE(script.IsOk());
+			const std::string documented = body(text.substr(codeStart, end - codeStart));
+			REQUIRE_FALSE(documented.empty());
+			CHECK(documented == body(Normalize(*script)));
+		}
 	}
 
 	TEST_CASE("Scripting: the generated region of a document is replaced, the rest kept")

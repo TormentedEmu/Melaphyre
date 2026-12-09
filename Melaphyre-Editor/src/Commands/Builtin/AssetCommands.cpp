@@ -321,7 +321,8 @@ namespace Melaphyre::BuiltinCommands {
 		{
 			const std::string name = LuaIdentifier(stem);
 			return fmt::format(
-				"-- {0}: a behaviour. Attach it with lua.attach; see the write-lua-scripts skill and Docs/ScriptingAPI.md.\n"
+				"-- {0}: a behaviour. Attach it to an entity (drag this file onto it, or lua.attach); Docs/ScriptingAPI.md\n"
+				"-- describes the callbacks and everything scripts can call.\n"
 				"local {1} = {{}}\n\n"
 				"{1}.Properties = {{\n"
 				"\tspeed = 5.0,\n"

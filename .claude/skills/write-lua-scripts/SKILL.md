@@ -131,6 +131,35 @@ end
   then instantiate it again (instances placed before keep their pose until animated), or parent the
   model under the moving entity turned 180 degrees about Y.
 
+## Gravity, floors and jumping
+
+`Docs/ScriptingAPI.md` ("Gravity, floors and jumping") has the table of which component moves what and two
+whole player behaviours; `Melaphyre-Tests/Lua/Scripts/Recipes/` holds the same scripts, run by the tests.
+
+- A character: a **CharacterController** on the entity that moves (Height, Radius, Center Y = half the
+  height for a model whose origin is at its feet), the model as a child, no Rigidbody. The script adds
+  gravity itself and calls `Move` once a frame, also while standing still (`IsGrounded()` is about the last
+  `Move`):
+
+  ```lua
+  if self.controller:IsGrounded() then
+  	self.verticalSpeed = -2                                   -- keeps the feet on the ground
+  	if InputActions.WasPressedThisFrame("Jump") then
+  		self.verticalSpeed = Mathf.Sqrt(2 * -Physics.gravity.y * self.jumpHeight)
+  	end
+  else
+  	self.verticalSpeed = self.verticalSpeed + Physics.gravity.y * dt
+  end
+  local flags = self.controller:Move((direction * self.speed + Vec3(0, self.verticalSpeed, 0)) * dt, dt)
+  if flags & 2 ~= 0 and self.verticalSpeed > 0 then self.verticalSpeed = 0 end   -- bumped its head
+  ```
+
+- A physics body: a **Rigidbody** needs a collider on its entity or a child, or it falls through every
+  floor. Drive it in `OnFixedUpdate` with `SetVelocity`/`AddForce`, never with `transform:Translate` (a
+  teleport); a character built this way freezes rotation X, Y and Z and has a frictionless capsule.
+- The model's Animator from the entity that moves it: `self.entity:GetComponentInChildren("Animator")`;
+  entities below by name: `self.entity:FindChild("Model/Armature")`, `self.entity:FindDescendant("Hand.R")`.
+
 ## Physics, camera, materials, sound and scenes
 
 ```lua

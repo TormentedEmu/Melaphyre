@@ -775,6 +775,37 @@ TEST_SUITE("Editor")
 		harness.SweepMouse();
 	}
 
+	TEST_CASE("Editor UI harness: a script's card says when it is disabled, and its checkbox switches it")
+	{
+		CHECK(InspectorModel::GetScriptTitle("Player", true) == "Player (Script)");
+		CHECK(InspectorModel::GetScriptTitle("Player", false) == "Player (Script, disabled)");
+		CHECK(InspectorModel::GetScriptTitle("", false) == " (Script, disabled)");
+
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.WriteAsset("Assets/Scripts/Player.lua", "local Player = {}\nPlayer.Properties = { speed = 5.0 }\nreturn Player\n");
+		const std::string player = fixture.CreateEntity(Json{ { "name", "Player" } });
+		fixture.Call("lua.attach", Json{ { "entities", Json::array({ player }) }, { "script", "Assets/Scripts/Player.lua" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ player }) } });
+		EditorUiHarness harness(fixture);
+		harness.Frame(3);
+		InspectorPanel& inspector = GetPanel<InspectorPanel>(harness, "Inspector");
+		const auto enabled = [&]() { return fixture.Component(player, "Script")["Scripts"][0]["Enabled"].get<bool>(); };
+		REQUIRE(enabled());
+		REQUIRE(inspector.GetRowRect("Scripts/0/Enabled"));
+		const size_t entries = fixture.GetEditor().GetUndo().GetHistory().size();
+		harness.Click(Center(*inspector.GetRowRect("Scripts/0/Enabled")));
+		harness.Frame(2);
+		CHECK_FALSE(enabled());
+		CHECK(fixture.GetEditor().GetUndo().GetHistory().size() == entries + 1);
+		// The card stays, with its properties, and the box ticks it again.
+		CHECK(inspector.GetRowRect("Scripts/0/speed"));
+		harness.Frame(20);
+		harness.Click(Center(*inspector.GetRowRect("Scripts/0/Enabled")));
+		harness.Frame(2);
+		CHECK(enabled());
+		harness.SweepMouse();
+	}
+
 	TEST_CASE("Editor UI harness: script properties: an unbounded Int drags, array elements are added and edited")
 	{
 		Tests::EditorFixture fixture(true, "Empty");

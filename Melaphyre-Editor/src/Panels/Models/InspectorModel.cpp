@@ -271,6 +271,11 @@ namespace Melaphyre {
 		return info.Category.empty() ? std::string_view("General") : std::string_view(info.Category);
 	}
 
+	std::string InspectorModel::GetScriptTitle(std::string_view name, bool enabled)
+	{
+		return fmt::format("{} ({})", name, enabled ? "Script" : "Script, disabled");
+	}
+
 	bool InspectorModel::HasEverywhere(const ComponentInfo& info, std::span<const Entity> entities)
 	{
 		bool any = false;

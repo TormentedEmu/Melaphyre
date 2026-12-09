@@ -195,6 +195,8 @@ namespace Melaphyre {
 		p.OverlayMeshVS = LoadShader(shaders, "OverlayMesh", nvrhi::ShaderType::Vertex, {}, complete);
 		p.SelectionMaskPS = LoadShader(shaders, "SelectionMask", nvrhi::ShaderType::Pixel, {}, complete);
 		p.WireframePS = LoadShader(shaders, "Wireframe", nvrhi::ShaderType::Pixel, {}, complete);
+		p.OverlayPickVS = LoadShader(shaders, "OverlayPick", nvrhi::ShaderType::Vertex, {}, complete);
+		p.OverlayPickPS = LoadShader(shaders, "OverlayPick", nvrhi::ShaderType::Pixel, {}, complete);
 		p.OutlinePS = LoadShader(shaders, "Outline", nvrhi::ShaderType::Pixel, {}, complete);
 		p.GridVS = LoadShader(shaders, "Grid", nvrhi::ShaderType::Vertex, {}, complete);
 		p.GridPS = LoadShader(shaders, "Grid", nvrhi::ShaderType::Pixel, {}, complete);
@@ -430,7 +432,10 @@ namespace Melaphyre {
 			if (t.SelectionMask)
 				t.MaskFramebuffer = CreateFramebuffer(nvrhiDevice, t.SelectionMask, t.Depth);
 			if (t.EntityID)
+			{
 				t.EntityIDFramebuffer = CreateFramebuffer(nvrhiDevice, t.EntityID, nullptr);
+				t.EntityIDDepthFramebuffer = CreateFramebuffer(nvrhiDevice, t.EntityID, t.Depth);
+			}
 
 			// Ambient occlusion.
 			const uint32_t aoDepthMips = t.AODepth->getDesc().mipLevels;
@@ -518,7 +523,7 @@ namespace Melaphyre {
 				p.BlitLayout);
 
 			bool framebuffers = t.PrepassFramebuffer && t.ForwardFramebuffer && t.LDRFramebuffer && t.OutputFramebuffer && t.OutputDepthFramebuffer && t.AOTermFramebuffer && t.AOPongFramebuffer && t.AmbientOcclusionFramebuffer;
-			framebuffers = framebuffers && (!t.SelectionMask || (t.MaskFramebuffer && t.OutlineSet)) && (!t.EntityID || t.EntityIDFramebuffer);
+			framebuffers = framebuffers && (!t.SelectionMask || (t.MaskFramebuffer && t.OutlineSet)) && (!t.EntityID || (t.EntityIDFramebuffer && t.EntityIDDepthFramebuffer));
 			for (uint32_t mip = 0; mip < aoDepthMips; mip++)
 				framebuffers = framebuffers && t.AODepthFramebuffers[mip] && t.AODepthSets[mip];
 			for (uint32_t mip = 0; mip < t.BloomMips; mip++)
@@ -671,6 +676,19 @@ namespace Melaphyre {
 		return rendered;
 	}
 
+	void SceneRenderer::ClearTargets()
+	{
+		// NVRHI's clears keep no reference to their texture, and these frames draw nothing into it: without the
+		// state calls (which do), a resize right after one destroyed images the GPU still used.
+		m_CommandList->setTextureState(m_Targets->Output, nvrhi::AllSubresources, nvrhi::ResourceStates::CopyDest);
+		m_CommandList->clearTextureFloat(m_Targets->Output, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
+		if (m_Targets->EntityID)
+		{
+			m_CommandList->setTextureState(m_Targets->EntityID, nvrhi::AllSubresources, nvrhi::ResourceStates::CopyDest);
+			m_CommandList->clearTextureUInt(m_Targets->EntityID, nvrhi::AllSubresources, 0);
+		}
+	}
+
 	void SceneRenderer::ClearOutput()
 	{
 		if (!m_Ready || m_Specification.Width == 0 || m_Specification.Height == 0 || !EnsureTargets())
@@ -678,9 +696,7 @@ namespace Melaphyre {
 		GraphicsDevice& device = m_Context->GetDevice();
 		const bool recorded = RunGpuWork(device, "SceneRenderer::ClearOutput", [&]() {
 			m_CommandList->open();
-			m_CommandList->clearTextureFloat(m_Targets->Output, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
-			if (m_Targets->EntityID)
-				m_CommandList->clearTextureUInt(m_Targets->EntityID, nvrhi::AllSubresources, 0);
+			ClearTargets();
 			m_CommandList->close();
 		});
 		if (recorded)
@@ -713,9 +729,7 @@ namespace Melaphyre {
 			m_CommandList->open();
 			m_CommandList->beginMarker(m_Specification.DebugName.c_str());
 			const bool timed = gpu && gpu->BeginPass(m_CommandList, m_ProfilePass->Gpu);
-			m_CommandList->clearTextureFloat(m_Targets->Output, nvrhi::AllSubresources, nvrhi::Color(0.0f, 0.0f, 0.0f, 1.0f));
-			if (m_Targets->EntityID)
-				m_CommandList->clearTextureUInt(m_Targets->EntityID, nvrhi::AllSubresources, 0);
+			ClearTargets();
 			m_Renderer2D->Upload(m_CommandList);
 			m_Renderer2D->RenderUI(m_CommandList, m_Targets->OutputFramebuffer);
 			if (timed)
@@ -754,6 +768,7 @@ namespace Melaphyre {
 		sceneSettings.CollectEditorItems = options.Icons || options.CameraFrustums || options.LightGizmos;
 		sceneSettings.LODBias = Renderer::GetRenderSettings().LODBias;
 		sceneSettings.MaximumLODLevel = Renderer::GetRenderSettings().MaximumLODLevel;
+		sceneSettings.MaterialOverrides = options.MaterialOverrides;
 		if (m_Skinning)
 			m_Skinning->BeginFrame();
 		m_RenderScene.Extract(scene, camera, resources, sceneSettings, m_Skinning.get());
@@ -812,8 +827,10 @@ namespace Melaphyre {
 				m_Skinning->Record(m_CommandList, m_RenderScene.GetSkinMatrices(), m_RenderScene.GetSkinningJobs());
 			ShadowPass();
 			PrepassPass();
+			OverridePickPass();
 			IconPickPass(options);
-			PickCopyPass();
+			if (options.ServePicks)
+				PickCopyPass();
 			AmbientOcclusionPass();
 			ForwardPass();
 			SkyboxPass();
@@ -834,9 +851,9 @@ namespace Melaphyre {
 		device.ExecuteCommandList(m_CommandList);
 		SubmitPicks();
 		// Moved out first: a callback may render again, which refills the list.
-		std::vector<PickCallback> rejected;
+		std::vector<PickResultCallback> rejected;
 		rejected.swap(m_RejectedPicks);
-		for (PickCallback& callback : rejected)
+		for (PickResultCallback& callback : rejected)
 			callback(std::nullopt);
 
 		m_DebugDrawList.Clear();
@@ -937,12 +954,31 @@ namespace Melaphyre {
 	{
 		if (!callback)
 			return;
+		auto entityOnly = [callback = std::move(callback)](std::optional<PickResult> result) { callback(result ? std::optional<UUID>(result->Entity) : std::nullopt); };
+		RequestPickResult(x, y, std::move(entityOnly));
+	}
+
+	void SceneRenderer::RequestPickResult(uint32_t x, uint32_t y, PickResultCallback callback)
+	{
+		if (!callback)
+			return;
 		if (!m_Ready || !m_Specification.EditorView)
 		{
 			callback(std::nullopt);
 			return;
 		}
 		m_PendingPicks.push_back({ x, y, std::move(callback) });
+	}
+
+	std::optional<PickResult> SceneRenderer::ResolvePick(uint32_t pickID, std::span<const UUID> table, std::span<const uint32_t> submeshes)
+	{
+		if (pickID == 0 || pickID > table.size())
+			return std::nullopt;
+		PickResult result;
+		result.Entity = table[pickID - 1];
+		if (pickID <= submeshes.size() && submeshes[pickID - 1] != RenderScene::NoPickSubmesh)
+			result.Submesh = submeshes[pickID - 1];
+		return result;
 	}
 
 	uint32_t SceneRenderer::GetPendingPickCount() const
@@ -981,6 +1017,8 @@ namespace Melaphyre {
 			m_Context->GetDevice().RecordTransferToHostBarrier(m_CommandList);
 			const std::span<const UUID> table = m_RenderScene.GetPickTable();
 			free->PickTable.assign(table.begin(), table.end());
+			const std::span<const uint32_t> submeshes = m_RenderScene.GetPickSubmeshes();
+			free->PickSubmeshes.assign(submeshes.begin(), submeshes.end());
 			free->Callback = std::move(request.Callback);
 			free->InFlight = true;
 			free->Submitted = false;
@@ -1029,18 +1067,22 @@ namespace Melaphyre {
 			});
 			if (!finished)
 				continue;
-			std::optional<UUID> entity;
-			if (pickID != 0 && pickID <= slot.PickTable.size())
-				entity = slot.PickTable[pickID - 1];
-			PickCallback callback = std::move(slot.Callback);
+			const std::optional<PickResult> result = ResolvePick(pickID, slot.PickTable, slot.PickSubmeshes);
+			PickResultCallback callback = std::move(slot.Callback);
 			slot.Callback = nullptr;
 			slot.InFlight = false;
 			slot.Submitted = false;
-			callback(entity);
+			callback(result);
 		}
 	}
 
 	std::optional<UUID> SceneRenderer::PickEntity(uint32_t x, uint32_t y)
+	{
+		const std::optional<PickResult> result = PickAt(x, y);
+		return result ? std::optional<UUID>(result->Entity) : std::nullopt;
+	}
+
+	std::optional<PickResult> SceneRenderer::PickAt(uint32_t x, uint32_t y)
 	{
 		if (!m_Ready || !m_Targets || !m_Targets->EntityID || x >= m_Targets->Width || y >= m_Targets->Height)
 			return std::nullopt;
@@ -1049,10 +1091,7 @@ namespace Melaphyre {
 			return std::nullopt;
 		uint32_t pickID = 0;
 		std::memcpy(&pickID, readback->Pixels.data(), sizeof(pickID));
-		const std::span<const UUID> table = m_RenderScene.GetPickTable();
-		if (pickID == 0 || pickID > table.size())
-			return std::nullopt;
-		return table[pickID - 1];
+		return ResolvePick(pickID, m_RenderScene.GetPickTable(), m_RenderScene.GetPickSubmeshes());
 	}
 
 }

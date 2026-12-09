@@ -310,7 +310,13 @@ Notes for ImGui 1.93.1:
   session; on close the entry has before == after and is dropped (§6.4). No special casing.
 - `LiveEditOnInputScalar` is off by default **[V]**: a number typed into a drag field (a click without
   moving the mouse starts it, see "Number fields type on a click" in §13.2) applies on Enter, Tab or focus
-  loss, so typed numbers create exactly one entry.
+  loss, so typed numbers create exactly one entry. The colour picker turns it on for its channels
+  (`FieldDrawer::DrawColor`): a press outside closes the picker before it draws again
+  (`EditorUI::SetClickThroughPopup`), so a typed number must apply as it is typed. Its edits stay in the
+  picker's one merge session. Escape puts the channel's text back, rounded to three decimals: the picker
+  restores that channel's exact value from when its typing started instead (with one target the session then
+  ends where it began and is dropped; with several it gives them all the first one's colour, as every
+  picker edit does).
 - Text fields push `ImGuiItemFlags_LiveEditOnInputText = false` so names and string fields apply
   once on validation. This is also what `ImGuiItemFlags_MixedValue` requires for reliable
   multi-object editing (imgui.h comment on MixedValue) **[V]**. The Project browser's rename field keeps
@@ -976,8 +982,9 @@ Inactive entities use `TextDisabled`; prefab instances `PrefabText`.
 
 **Multi-selection** uses ImGui's multi-select **[V]** (`BeginMultiSelect`, `SetNextItemSelectionUserData`,
 `EndMultiSelect`) with `ImGuiMultiSelectFlags_ClearOnEscape | ClearOnClickVoid | BoxSelect1d` and
-the default `SelectOnAuto` (select on mouse down for unselected items, on release for selected
-ones, so a selection can be dragged). The selection user data is the row index; requests
+`ImGuiMultiSelectFlags_SelectOnClickRelease` (select on release, for unselected items too, so a selection
+or a single row can be dragged without changing what is selected; as built the panel decides its plain
+clicks on release itself, see Interactions). The selection user data is the row index; requests
 (`SetAll`, `SetRange` over row indices) are applied to a copy of the selection and committed with
 `editor.select` immediately. When clipping, `clipper.IncludeItemByIndex(ms->RangeSrcItem)` keeps the
 range source submitted (imgui.h clipper comments) **[V]**.
@@ -986,7 +993,7 @@ range source submitted (imgui.h clipper comments) **[V]**.
 
 | Input | Result |
 |-------|--------|
-| Click / Ctrl+click / Shift+click / Ctrl+A | select / toggle / range / all |
+| Click / Ctrl+click / Shift+click / Ctrl+A | select / toggle / range / all. A plain click selects when the button goes up, selected row or not (Unity's Hierarchy): a press that becomes a drag selects nothing, so the Inspector stays on the selected entity while another row is dragged onto one of its entity fields. Ctrl and Shift act on the press. The held row shows as selected meanwhile |
 | Double-click | frame the entity in the Scene view (`view.frame`) |
 | F2 (Windows/Linux), Enter (macOS), or slow second click (`GetItemClickedCountWithSingleClickDelay()` **[V]**) | inline rename; Enter or focus loss commits (`entity.rename`), Escape cancels |
 | Delete (Cmd+Backspace on macOS) | `entity.destroy` on selection roots |
@@ -1001,10 +1008,12 @@ camera pivot> }` and selects the result; Unity places new objects at the Scene v
 is selected, else only that row. Drop zones per row: top quarter = insert before, bottom quarter =
 insert after, middle = make child; the empty area below the tree = move to root end. Accepted with
 `AcceptBeforeDelivery | AcceptNoDrawDefaultRect` to draw our own insertion line and to show
-"Cannot parent an entity to its own child" in red (validated against the model before delivery).
-Delivery: `entity.setParent { entities, parent, siblingIndex, keepWorldTransform: true }`. Assets
-dropped on rows: Prefab/Model → `prefab.instantiate` under the row; Lua script → `lua.attach`;
-Material → `material.assign`; on empty space → instantiate at root.
+"Cannot parent an entity to itself or its own child" in red (validated against the model before
+delivery; the label goes through the drop feedback of §14.1). Delivery: `entity.setParent { entities,
+parent, siblingIndex, keepWorldTransform: true }`. Assets use the same zones: on a row's middle half
+the row's entity takes them (Audio Source, Animator, material, script) or new entities become its
+children; between rows new entities go to that place; below the rows they become roots. What each
+asset does is the shared drop model's (§14.1).
 
 The selection change from the Scene view auto-expands ancestors and scrolls the active row into
 view (`SetScrollHereY` while drawing that row; with clipping, `clipper.IncludeItemByIndex`).
@@ -1054,19 +1063,20 @@ transform).
 | Float | `DragFloat`, speed = `Step` or `max(abs(v) * 0.01, 0.01)` | format `%.3f`, `AlwaysClamp` |
 | Vec2/3/4 | per-component `DragFloat` with coloured X/Y/Z/W labels (`AxisX/Y/Z`); when the value column cannot give each number the width of `-1234.567` (the default Inspector width, three numbers), they move to a line of their own under the label, across both columns (`InspectorModel::GetVectorFieldLayout`, `Widgets::BeginFullRow`), like Unity's narrow Inspector | per-axis MixedValue and `setField` pointer |
 | Quat | Euler degrees, per component | continuity via Euler hints (§13.2.1) |
-| Color3/Color4 | `ColorEdit3/4` with `ImGuiColorEditFlags_Float`; `HDR` when the field metadata says so | one merge session per picker popup |
+| Color3/Color4 | a `ColorButton` swatch as wide as the field that opens `ColorPicker3/4` in a popup (`ImGuiColorEditFlags_Float`; `HDR` when the field metadata says so); a click on the swatch closes an open picker. The popup lets a left press outside it through (`EditorUI::SetClickThroughPopup`, also with the picker's own options popup on top of it): the picker closes and the press still does what it was aimed at, as with Unity's Color window. A Project browser tile starts its drag, a Hierarchy row or an object in the Scene view is selected, a click on empty Scene view or Hierarchy space clears the selection (the Inspector then leaves the material), a toolbar button acts | one merge session per picker popup |
 | Enum | `BeginCombo` over `EnumNames` | |
 | String | `InputText(std::string*)` from `imgui_stdlib` **[V]** | LiveEdit off |
 | Entity | object field: icon + name in a frame, drop target `MP_ENTITIES` (single), ◎ button opens a searchable picker; click pings the entity | `None` clears |
 | Asset | object field filtered by `FieldInfo::AssetType`: thumbnail, name, drop target `MP_ASSETS` of matching type, ◎ picker listing assets of that type with search | type mismatch shows a red outline during the drag |
-| Array | header with element count field, reorderable rows (drag handle), +/- buttons | `component.setField` with `Materials/1` pointers |
+| Array | header with element count field, reorderable rows (drag handle), +/- buttons | `component.setField` with `Materials/1` pointers. An array of assets takes `MP_ASSETS` on its first line, the row's label included: the assets of the element type are appended (the others left out; none of them: a red outline), which is how an empty list, such as a new renderer's materials, is filled by dragging |
 | Map | key/value table | script properties |
 
 **Number fields type on a click**, like Unity's: `EditorUI::ConfigureImGui` sets
 `io.ConfigDragClickToInputText`, so a click that does not move the mouse turns any drag field (vector
 components, colour picker channels, every panel's numbers) into text input with its value selected; Enter,
 Tab or a click elsewhere applies the typed number as one command (one undo step), Escape cancels, and
-dragging still scrubs. Value sliders are `Widgets::SliderField` (a slider plus such a number field; the
+dragging still scrubs. A colour picker's channels apply as they are typed, inside the picker's one undo
+step (§5.3); Escape there restores the channel's exact value, Tab keeps it and moves on. Value sliders are `Widgets::SliderField` (a slider plus such a number field; the
 slider rounds to the number's format and takes no text; typed numbers are clamped to the slider's range
 only with `ImGuiSliderFlags_AlwaysClamp`, which callers whose real range is wider than the slider leave out),
 and float text fields
@@ -1131,7 +1141,7 @@ RPC results use the canonical `QuatToEulerDegrees` (no hints) so they are determ
 |-------|-----------|
 | Material | every PBR field (Architecture §5 `Material` keys), texture slots as asset fields with thumbnails, preview (sphere/cube/plane, drag to rotate) rendered by the renderer's preview utility; edits through `material.set` (merge sessions per widget); materials that are model sub-assets are read-only with "Create editable copy" (`material.create` from values) |
 | Texture2D / EnvironmentMap | preview with channel toggles and mip slider; import settings (sRGB, mipmaps, filter, wrap, max size) edited on a pending copy with **Apply**/**Revert** (`asset.setImportSettings`); EnvironmentMap adds "Use as Sky" (`hdri.apply`) |
-| Model | import settings (scale, tangents, materials) with Apply/Revert; sub-asset list (meshes, materials, textures) selectable; "Instantiate" |
+| Model | "Instantiate"; Contents: the sub-assets (meshes, materials, textures, skeletons, animation clips), each a drag source (`MP_ASSETS`) for the Scene view and the Hierarchy (§14.1); import settings with Apply/Revert |
 | AudioClip | format info, load type (decompressed/streamed, Architecture §4.10), play/stop preview through `AudioEngine` preview voice |
 | LuaScript | read-only monospace preview (first 500 lines), Open in External Editor, `lua.check` result inline |
 | Font | sample text at 3 sizes |
@@ -1165,11 +1175,17 @@ items request thumbnails. Multi-select uses `BeginMultiSelect` with `BoxSelect2d
 | Delete (Cmd+Backspace) | confirmation prompt, then `asset.delete` (undoable through the stash, §6.2) |
 | Backspace / Alt+↑ | parent folder |
 | Ctrl+F | focus search |
-| Right-click | Create ▸ (Folder, Scene, Material, Unlit Material, Surface Shader, Lua Script, Animator Controller; every Create menu lists `ProjectBrowserModel::GetCreateKinds()`, and each item is one `asset.create`, renamed inline once it appears), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
+| Right-click | Create ▸ (Folder, Scene, Material, Unlit Material, Surface Shader, Lua Script, Animator Controller; every Create menu lists `ProjectBrowserModel::GetCreateKinds()`, and each item is one `asset.create`; the new asset is selected and renamed inline once it appears, so the Inspector shows it while it is named, and it stays selected under the new name), Open, Rename, Duplicate, Delete, Reimport, Copy Path, Show in Explorer/Finder/File Manager (`Platform::RevealInFileBrowser`), Properties (selects) |
 | Right-click a folder in the tree | shows the folder (like a click, which also ends a search) and offers Create ▸ in it (the new asset starts in rename mode), Rename (inline in the tree; a shown folder stays shown under its new name), Delete (the confirmation prompt), Copy Path, Show in Explorer; Assets itself is never renamed or deleted |
 | Right-click the tree's empty area | the content's empty-area menu: Create ▸ in the shown folder (Assets while searching), Show in Explorer, Refresh |
 
-Drag sources: assets → `MP_ASSETS`; folders → `MP_FOLDERS`. Drop targets: folders and breadcrumb
+Drag sources: assets → `MP_ASSETS`; folders → `MP_FOLDERS`. A plain press selects nothing until the
+release, on a selected entry or not (Unity's Project window; Ctrl and Shift act on the press): a click
+without moving selects that entry alone, a drag carries the selection the entry is part of, or the entry
+alone, and leaves the selection as it was. The Inspector so stays on the selected entity while a material,
+a controller or a clip is dragged onto one of its fields (§13.2), like the Hierarchy. The held entry shows
+as selected meanwhile. The drag's tooltip shows the entry and, under it, what the
+target under the mouse would do (§14.1). Drop targets: folders and breadcrumb
 items accept `MP_ASSETS`/`MP_FOLDERS` (`asset.move`); the content area accepts `MP_ENTITIES`
 (Unity behaviour: dragging an entity into the Project creates a prefab → `prefab.create`). OS file
 drops on the window import into the current folder (`asset.import`).
@@ -1364,7 +1380,7 @@ delivery (entities can disappear mid-drag during play).
 | Type | Bytes | Sources | Targets |
 |------|-------|---------|---------|
 | `MP_ENTITIES` | `uint64_t SceneGeneration` then `uint64_t` UUIDs (count = (size − 8) / 8) | Hierarchy rows | Hierarchy (reparent/reorder), Project content (create prefab), Entity object fields (first ID), Scene view (none) |
-| `MP_ASSETS` | `uint64_t` asset handles | Project browser, asset object fields | Scene view, Hierarchy, Inspector asset fields and empty area, Project folders/breadcrumbs (move) |
+| `MP_ASSETS` | `uint64_t` asset handles | Project browser (the selection), a model's Contents in the Inspector | Scene view, Hierarchy (§14.1), Inspector asset fields and empty area, Project folders/breadcrumbs (move) |
 | `MP_FOLDERS` | UTF-8 project-relative paths separated by `'\0'` | Project folder tree and grid | Project folders/breadcrumbs (move) |
 | `_COL3F` / `_COL4F` | ImGui standard float colors **[V]** | ImGui color buttons | color fields |
 
@@ -1374,6 +1390,50 @@ drag started in edit mode cannot be delivered into the runtime scene. Encoding/d
 
 Escape cancels a drag (ImGui 1.92.5) **[V]**. Targets use `AcceptBeforeDelivery` to preview validity
 and only act on `payload->IsDelivery()`.
+
+### 14.1 Asset drops (Scene view and Hierarchy)
+
+One definition of what dropping assets does: `AssetDropModel` (`Panels/Models`, no ImGui). The panels
+describe where the drop is (`AssetDropTarget`: the entity under the cursor or the row, the Animator
+entity, the material slot under the cursor, the parent, place and position of new entities) and the
+modifiers (`AssetDropContext`); `AssetDropModel::Plan` returns the commands, one label line per asset
+that drops (Actions), why the others do not (Refusals) and the material preview. Several assets in one
+drop build on each other (a second audio clip sets the Audio Source the first added, a second animation
+clip becomes another state of the controller the first created; new entities between rows follow one
+another in the label's order) and run as one atomic `editor.batch`
+(one undo entry, nothing left behind when a step fails; names escaped with
+`JsonUtils::EscapeBatchReferences`); a single command runs as itself. Failures are notified like every
+queued command's. Plans are made every frame while assets hover; what they look up on disk (existing
+folders, a free controller name) is asked once per drag (`AssetDropLookups`, `EditorUI::GetDropLookups`,
+emptied when the drag ends or the scene changes), and the drop itself plans against the disk as it is: a
+file another program writes during the drag can make the label name a path the drop then numbers.
+
+| Asset | On an entity (Hierarchy row, Scene view pick) | Between rows / below the rows | Scene view, nothing under the cursor |
+|-------|-----------------------------------------------|-------------------------------|---------------------------------------|
+| Prefab, Model | `prefab.instantiate` as the row's child (Scene view: at the point) | there (`parent`, `siblingIndex`) / a root | at the point |
+| StaticMesh | an entity with a MeshRenderer, as the row's child | there / a root | at the point |
+| Material | `material.assign` to its MeshRenderer or SkinnedMeshRenderer: the Hierarchy every slot; the Scene view the slot under the cursor, every slot with Alt (one slot: no choice); previewed while hovering (§15.6) | refused | refused |
+| LuaScript | `lua.attach` | refused | refused |
+| AudioClip | `component.set` of its Audio Source's clip, or `component.add` of one playing it | a new entity named after the clip with an Audio Source | the same, at the point |
+| AnimatorController | `component.set` of its Animator's controller, or `component.add` of an Animator with it | refused | refused |
+| AnimationClip | its Animator's controller: `animation.addState` (`unique`: "Walk 1" when "Walk" is taken; the controller is never replaced). Without one: `animation.createController` named after the entity next to the clip's model (else in the Create menus' folder, else Assets) under a free name, the clip as its default state, and `component.add`/`set` of the Animator; refused in play mode | refused | refused |
+| EnvironmentMap | Scene view: `hdri.apply` (the scene's Sky Light) | refused | `hdri.apply` |
+| other types | refused ("Wood (Texture2D) cannot be dropped here") | refused | refused |
+
+The Scene view picks renderers, so controllers and clips go to the nearest entity with an Animator at or
+above the picked one (an imported character's root), else to the picked entity; the Hierarchy uses the row.
+
+**Feedback.** Drop targets call `EditorUI::SetDropFeedback` every frame a payload hovers them, and drag
+sources (Project browser tiles, a model's contents in the Inspector, Hierarchy rows) draw it in their
+tooltip under their own line (`EditorUI::DrawDropFeedback`: an accent arrow per action, a red cross per
+refusal), so one label shows whatever is dragged where ("Add an Audio Source playing tone to Cube",
+"Assign Red to slot 1 (Right), Alt: every slot", "Create Cube.controller with state Walk and add an
+Animator to Cube"). A target's own `SetTooltip` would not do: a source drawn later in the frame replaces
+the tooltip. Feedback set in the last frame still shows, for targets drawn after the source.
+
+**Refused drops** draw no accent: a Hierarchy row or line in the error colour, the Scene view outlined in
+it (once the pick under the cursor answered); releasing there does nothing, adds no undo entry and posts
+no notification.
 
 ---
 
@@ -1578,18 +1638,44 @@ state, and the header carries a patent notice for the cube design **[V]**.
 
 ### 15.6 Drag and drop into the view
 
-While an `MP_ASSETS` payload hovers the viewport, a placement point is computed from the depth
-buffer under the cursor (async readback; falls back to the y = 0 plane, then 10 m in front of the
-camera) and previewed as a ghost marker.
+What each asset does is the shared drop model's (§14.1, `SceneViewPanel::PlanAssetDrop`). New entities
+land at `ComputePlacementPoint`: on the y = 0 plane under the cursor within reach, else under the cursor
+at the pivot's depth, else 10 m in front of the camera.
 
-| Payload asset | Delivery |
-|---------------|----------|
-| Prefab, Model | `prefab.instantiate { position: point }`, selects the result |
-| StaticMesh | `entity.create { preset: Empty, components: { MeshRenderer: { Mesh } }, position }` |
-| Material | `material.assign` to the entity under the cursor (all slots; Alt = slot 0 only) |
-| EnvironmentMap / HDR texture | `hdri.apply { asset }` (Sky Light of the scene) |
-| LuaScript | `lua.attach` to the entity under the cursor |
-| AudioClip | the clip of the entity under the cursor's AudioSource (`component.set`; `component.add` with the clip when it has none), or a new AudioSource entity at the point |
+**The entity under the cursor.** While assets that need an entity hover the view, the panel asks the Scene
+view's renderer for an asynchronous pick under the cursor (`SceneRenderer::RequestPickResult`; `HoverPick`
+keeps one in flight, asks again when the cursor moves or what a pick depends on changes, and drops answers
+of a hover that ended). A pick depends on the scene's edits, the camera, the view's size, the icons (they
+take picks; the DPI scale sizes them), the game's frame while it plays (play mode shows no preview), a
+standing animation preview's time and Alt. The answer comes a frame or two later; until the first one nothing is
+claimed. On release the drop uses that answer when it is of the release point and of all that, so it does
+what the label and the preview said. Otherwise (the cursor moved in the last frames, the answer is still on
+its way, the camera or the scene changed) it picks there at once in the view as it shows, preview included
+(`EditorViewportService::PickAsShown`), so it does what the screen shows, except where a previewed object
+keeps its own faces (below). A playing animation preview
+does not count: the hover would pick again every frame for as long as it plays, so its label can lag behind
+the pose. `view.pick` and `view.getStats` render the Scene view's renderer without the preview and leave the
+hover's waiting pick to the view's own next frame (`SceneRendererOptions::ServePicks`). Picks name the
+**material slot** too: the render scene gives every draw item (one per submesh) its
+own pick ID (`RenderScene::GetPickSubmeshes`, `PickResult::Submesh`; `view.pick` reports it as `slot`).
+
+**Slot rule.** A material dropped on a renderer with several slots goes to the slot under the cursor; with
+Alt held at the release, to every slot (Unity). One slot needs no choice. The Hierarchy knows no slot: every
+slot. "Every slot" is one per submesh of the mesh and every slot the renderer lists beyond them
+(`material.assign` without `slot`).
+
+**Material preview.** While a material hovers a renderer, the Scene view draws that renderer with the
+dragged material in the slot or slots the drop would use (`EditorViewportService::SetMaterialPreview`, a
+`MaterialOverride` the Scene view's own frames pass to `SceneRendererOptions::MaterialOverrides`; the render
+scene substitutes it while extracting draw items, the scene does not change). The picks under the cursor come
+from those frames, so overridden renderers write their pick IDs with their geometry (`OverridePickPass`),
+where the preview's faces or their own material's show: a blended or cut-out preview keeps its object as the
+target, and so does a one-sided preview on a two-sided card seen from behind: the preview hides the card and
+the screen shows what is behind it, while the label and the release stay on the card. Render-only: no command, no component change, no
+undo entry, no dirty flag, never in a save; the Game view, camera previews, captures (`view.screenshot`),
+`view.pick`, `view.getStats` and play mode never see it (the panel shows none while playing). It ends when the
+cursor leaves the object or the view, the drag is cancelled (Escape) or released elsewhere, the view stops
+being drawn (`OnNotDrawn`, the panel's destructor), and at the drop, where the real assignment takes over.
 
 ### 15.7 Overlays
 
@@ -1962,6 +2048,13 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - default layout node tree after frame 1;
 - Hierarchy: click/Ctrl/Shift selection, drag A onto B (reparent), drag between rows (reorder),
   drag onto own child (rejected), F2 rename + Enter, Delete;
+- asset drops on Hierarchy rows from the Project browser and a model's contents (`AssetDropUiTests.cpp`):
+  an audio clip adds an Audio Source or sets its clip, a controller an Animator or its controller, a
+  material reaches a SkinnedMeshRenderer, an animation clip makes `<entity>.controller` or a new state of
+  the Animator's controller; below the rows an audio clip makes an entity named after it, between rows a
+  sibling in that place; refused drops (a controller on empty space, a material on an entity without a
+  renderer or between rows) leave no undo entry and no notification; several assets are one undo entry; the
+  label by the cursor (`EditorUI::GetDropFeedback`) says what each does;
 - Inspector: drag a float over 10 frames → one undo entry; Escape during the drag → no entry;
   MixedValue display with two entities; Add Component popup search + Enter;
 - Project browser: rename, create material, drag asset onto folder; the folder tree's menus (Create in a
@@ -1996,7 +2089,43 @@ render nothing (no GPU); picking uses a fake ID source. Scenarios:
 - Gizmo drag: drag the X handle 100 px → entity moved along +X only; one undo entry.
 - Marquee selection over three of five cubes.
 - Thumbnails: material and model thumbnails are produced without validation messages.
-- Drag a material onto a cube → assigned.
+- Drag a material onto a cube → assigned; onto the second quad of a two-slot panel → that slot only, every
+  slot with Alt; onto an imported skinned character → its SkinnedMeshRenderer (`AssetDropUiTests.cpp`).
+- With the Inspector's colour picker still open after a colour change, drag the material from the Project
+  browser onto a cube → assigned (the press on the tile used to only close the picker); without the GPU, the
+  same onto a Hierarchy row, also with the picker's options popup open, a press on another row selects it,
+  and a click on the swatch closes the picker. A number typed into R stays when the press that closes the
+  picker lands on a Hierarchy row, the Scene view, the Project browser (a drop on a cube) or the Inspector,
+  also typed one character a frame (the last edit held back); Escape after typing restores the exact value
+  and leaves no undo entry; Tab keeps the typed number and Escape in the next channel leaves it.
+  Combos, list pickers and menus keep the press that closes them; a tool popup inside another popup is
+  dismiss-only too. Several assets dropped between rows land in the label's order (`AssetDropUiTests.cpp`,
+  `EditorModelTests.cpp`). A `view.pick` during a drag leaves the hover's pick to the view's next frame.
+- An asset made from a Create menu is selected at once (the Inspector shows a new material while its name is
+  typed) and stays the selection under the typed name; a new folder leaves the Inspector alone
+  (`AssetDropUiTests.cpp`).
+- Drags onto the unlocked Inspector of the selected entity (`AssetDropUiTests.cpp`): a press on a Project
+  browser tile or a Hierarchy row selects nothing, so a material lands on the empty Materials list's line
+  or label (appended), on an element's field (replaced) and a controller on the Animator's field, an asset of another
+  type is refused by the list without an undo entry, and a Hierarchy row lands on a joint's Connected Body;
+  the entity stays selected; a click without a drag selects on release; a release the row never saw is
+  forgotten.
+- The release uses the hover's pick: with Alt, a material over a two-slot panel whose right quad is blended
+  goes to every slot from the right quad, which a pick of the scene's own materials sees through; while the
+  game runs, a body that fell away from the cursor after the label named it gets nothing (the release picks
+  again); an edit in the release's frame makes it pick the view as shown, preview included, so the panel still
+  gets every slot; the label settles while an animation preview plays; a camera change with the cursor still
+  makes the release pick again; a release over a two-sided card its one-sided preview hides goes to the card.
+  The hover pick's version changes with the camera, the view's size, the icons and their DPI scale, the
+  scene, the game's frame, a standing animation preview's time and Alt (`EditorModelTests.cpp`).
+  An overridden renderer is picked where the override's faces or its own show, not where neither does, and a
+  mirrored object by its faces toward the camera (`GpuSceneRendererTests.cpp`); `view.pick` and
+  `view.getStats` never see the preview (`ViewportCommandTests.cpp`).
+- Hover a material over a cube: drawn with it (pixels), cleared when the cursor leaves, on Escape, on a
+  release elsewhere and when the view hides; no undo entry, the scene and a save during the hover unchanged;
+  none in play mode.
+- Scene view drops of controllers and clips reach the Animator above the picked mesh; an audio clip over
+  nothing makes an entity named after it; a controller over nothing is refused without an undo entry.
 - Drag an audio clip onto a cube with an AudioSource → its clip; onto one without → a new AudioSource
   playing it (UI harness with the GPU viewport service, `EditorViewportUiTests.cpp`).
 
@@ -2014,15 +2143,47 @@ browser):
 - Inspector: click a Scale number once without moving the mouse: its value is selected, typing replaces
   it, Enter or Tab applies it (one Ctrl+Z undoes it), Escape restores it; dragging still scrubs. Type a
   number and click another entity in the Hierarchy: the first entity gets the number. The same in Project
-  Settings, Preferences, the Animator inspector and a colour picker's channels.
+  Settings, Preferences and the Animator inspector. A colour picker's channels apply as you type (Escape
+  restores them): type a number into R and, with the picker open, click a Hierarchy row, the Scene view, the
+  Project browser (dragging the material onto a cube) or another Inspector row: the colour keeps it.
 - Project browser: right-click a folder in the tree: the menu creates a folder, script, material or scene
   inside that folder, renames it in the tree, deletes it after asking; right-clicking below the tree's
   folders creates in the shown folder.
 - Component menu: select an imported animated model in the scene (it already has an Animator) and open
   Component ▸ Animation: Animator is checked and greyed out, and its tooltip says the entity already has
   it. Select it together with an entity without one: the item adds an Animator to that entity only.
+- Asset drops (§14.1): drag an audio clip from the Project browser onto a Hierarchy row without an Audio
+  Source (one is added, playing it), onto one with (its clip changes) and below the rows (a new entity named
+  after the clip); drag an animator controller onto a row (an Animator with it) and onto empty space
+  (refused: red, nothing happens). Select an imported animated model in the Project browser, drag one of the
+  clips listed under Contents in the Inspector onto a cube's row (`Cube.controller` appears next to the
+  model, the cube gets an Animator; one Ctrl+Z removes both) and onto your character's row (a new state of
+  its controller). Each time the tooltip by the cursor says what will happen.
+- Material drop after a colour change (the reported case): make a cube with 3D Object ▸ Cube and a material
+  with Assets ▸ Create ▸ Material, change its colour in the Inspector's picker and, leaving the picker open,
+  drag the material from the Project browser onto the cube in the Scene view: the picker closes, the drag
+  starts at once and the cube takes the material (one Ctrl+Z). The press on the tile used to only close the
+  picker (an open ImGui popup leaves every other window unhoverable), so no drag started: nothing at all
+  happened, without a message. With the picker open, a press elsewhere also acts: on a Hierarchy row it
+  selects that entity, on empty Scene view space it clears the selection; a click on the swatch only closes
+  the picker; with the picker's options open (right click in it) the drag still starts.
+- Drags onto the Inspector (reported by hand: the press selected the dragged thing, so the Inspector left
+  the entity before the drag reached its field): select a new cube, then, without locking the Inspector,
+  drag a material from the Project browser onto its Materials label or the "0 elements" beside it (appended),
+  another onto that element's field (replaced) and an animator controller onto an Animator's Controller
+  field; select an entity with a joint and drag another Hierarchy row onto its Connected Body. The cube and
+  the jointed entity stay selected throughout; a click without moving still selects the tile or the row.
+- Play mode: start the game with a falling body in view, hold a material over it until the label names it,
+  keep the mouse still while it falls away and release: nothing is assigned (the release picks again).
+- Material drops in the Scene view: drag a material over a cube, then over a multi-material model and your
+  animated character: each shows the material while hovered (only the slot under the cursor on the
+  multi-material model; holding Alt shows every slot) and goes back when the cursor leaves or Escape is
+  pressed; releasing assigns it (the tooltip names the slot), one Ctrl+Z each; the scene is not marked as
+  changed while hovering. Select several assets in the Project browser and drag them together onto a row:
+  one Ctrl+Z undoes all.
 - Animator controller: right-click in the Project browser (content and folder tree) and use Assets ▸
-  Create: each offers Animator Controller, which appears in rename mode. Select an animated model in the
+  Create: each offers Animator Controller, which appears in rename mode and selected (the Inspector shows it,
+  also after the name is typed). Select an animated model in the
   scene: its Animator card offers Create Controller, which makes `<model>.controller` next to the model
   with one state per clip, assigns it, pings it in the Project browser, and the card's preview plays the
   states at once; one Ctrl+Z removes the controller and the assignment.

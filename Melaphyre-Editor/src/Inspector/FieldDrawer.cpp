@@ -94,6 +94,52 @@ namespace Melaphyre {
 			return DefaultValue(field.ElementType, field);
 		}
 
+		// Assets dropped on the first line of an asset list, its label included, are appended (Unity's array
+		// header): the way to fill an empty list, such as the materials of a new renderer, by dragging. Those of
+		// another type are left out; with none of the list's type the line is outlined as refused.
+		std::optional<FieldEdit> AcceptAssetsOnArrayLine(const FieldInfo& field, const ValueArray& elements, ImRect line)
+		{
+			if (!ImGui::IsDragDropActive())
+				return std::nullopt;
+			// The label is in the property table's first column: the table's background channel is clipped to the
+			// whole table, so the target and its outline reach it (Widgets::BeginFullRow).
+			const ImGuiTable* table = ImGui::GetCurrentTable();
+			const bool spansLabel = table && table->ColumnsCount > 1;
+			if (spansLabel)
+			{
+				line.Min.x = std::min(line.Min.x, table->Columns[0].WorkMinX);
+				ImGui::TablePushBackgroundChannel();
+			}
+			std::optional<FieldEdit> edit;
+			if (ImGui::BeginDragDropTargetCustom(line, ImGui::GetID("append")))
+			{
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
+				{
+					const std::optional<std::vector<UUID>> dropped = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize));
+					const AssetManagerBase* assets = AssetManager::GetActiveRef().get();
+					ValueArray longer(elements.begin(), elements.end());
+					if (dropped && assets)
+					{
+						for (UUID handle : *dropped)
+						{
+							if (field.AssetFilter == AssetType::None || assets->GetAssetType(handle) == field.AssetFilter)
+								longer.push_back(Value::Asset(handle, field.AssetFilter));
+						}
+					}
+					const bool valid = longer.size() > elements.size();
+					// The outline clears the line's text by a few pixels.
+					const float inset = 3.0f * ImGui::GetStyle().FontScaleDpi;
+					ImGui::GetWindowDrawList()->AddRect(ImVec2(line.Min.x - inset, line.Min.y), line.Max, Theme::ToU32(valid ? Theme::Accent : Theme::Error), ImGui::GetStyle().FrameRounding, 2.0f);
+					if (valid && payload->IsDelivery())
+						edit = FieldEdit{ {}, ValueJson::ToWire(Value::Array(std::move(longer)), &field), {} };
+				}
+				ImGui::EndDragDropTarget();
+			}
+			if (spansLabel)
+				ImGui::TablePopBackgroundChannel();
+			return edit;
+		}
+
 		// A new record for an empty record list: curve and gradient keys at time 0 with a neutral value; other
 		// records start empty, so the setter fills in its own defaults.
 		Value DefaultRecord(const FieldInfo& field)
@@ -268,32 +314,6 @@ namespace Melaphyre {
 				case 2: return Theme::AxisZ;
 				default: return s_W;
 			}
-		}
-
-		const char* IconForAsset(AssetType type)
-		{
-			switch (type)
-			{
-				case AssetType::Scene: return Icons::Scene;
-				case AssetType::Prefab: return Icons::Prefab;
-				case AssetType::Model: return Icons::Model;
-				case AssetType::StaticMesh: return Icons::Mesh;
-				case AssetType::Material: return Icons::Material;
-				case AssetType::Texture2D: return Icons::Texture;
-				case AssetType::EnvironmentMap: return Icons::Hdri;
-				case AssetType::AudioClip: return Icons::AudioClip;
-				case AssetType::LuaScript: return Icons::LuaScript;
-				case AssetType::Font: return Icons::Font;
-				case AssetType::PluginAssembly: return Icons::Plugin;
-				case AssetType::Skeleton: return Icons::Skeleton;
-				case AssetType::AnimationClip: return Icons::AnimationClip;
-				case AssetType::AnimatorController: return Icons::AnimatorController;
-				case AssetType::Sprite: return Icons::Sprite;
-				case AssetType::SurfaceShader: return Icons::SurfaceShader;
-				case AssetType::NavMesh: return Icons::Navigation;
-				case AssetType::None: return Icons::File;
-			}
-			return Icons::File;
 		}
 
 		// The frame of an object field: icon, text and an optional red outline.
@@ -581,12 +601,29 @@ namespace Melaphyre {
 			flags |= ImGuiColorEditFlags_NoAlpha;
 
 		// A swatch as wide as the field (Unity's colour bar); the picker opens in a popup, and one merge
-		// session covers the popup's whole life.
+		// session covers the popup's whole life. Like Unity's Color window it does not hold the mouse: a press
+		// elsewhere closes it and still does what it was aimed at (EditorUI::SetClickThroughPopup), such as
+		// dragging the material just coloured from the Project browser.
+		const ImGuiID pickerId = ImGui::GetID("##picker");
+		// Open in the last frame (its session lasts until it closes): a click on the swatch then closes it, as
+		// before the press reached the swatch, instead of opening it again.
+		const bool wasOpen = m_Sessions.contains(pickerId);
 		const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight());
-		if (ImGui::ColorButton("##swatch", ImVec4(color.r, color.g, color.b, alpha ? color.a : 1.0f), flags | ImGuiColorEditFlags_AlphaPreviewHalf, size))
+		const bool clicked = ImGui::ColorButton("##swatch", ImVec4(color.r, color.g, color.b, alpha ? color.a : 1.0f), flags | ImGuiColorEditFlags_AlphaPreviewHalf, size);
+		if (ImGui::IsItemActivated())
+			m_ClosingSwatch = wasOpen ? pickerId : 0;
+		if (clicked && m_ClosingSwatch == pickerId)
 		{
-			m_Sessions[ImGui::GetID("##picker")] = Session{ m_UI.BeginMergeSession(), ImGui::GetFrameCount() };
+			m_ClosingSwatch = 0;
+		}
+		else if (clicked)
+		{
+			m_Sessions[pickerId] = Session{ m_UI.BeginMergeSession(), ImGui::GetFrameCount() };
 			ImGui::OpenPopup("##picker");
+		}
+		else if (m_ClosingSwatch == pickerId && !ImGui::IsItemActive())
+		{
+			m_ClosingSwatch = 0; // released elsewhere
 		}
 		if (mixed)
 		{
@@ -594,11 +631,48 @@ namespace Melaphyre {
 			const ImVec2 textSize = ImGui::CalcTextSize("-");
 			ImGui::GetWindowDrawList()->AddText(ImVec2(min.x + (size.x - textSize.x) * 0.5f, min.y + (size.y - textSize.y) * 0.5f), Theme::ToU32(Theme::Text), "-");
 		}
-		const ImGuiID pickerId = ImGui::GetID("##picker");
 		bool changed = false;
 		if (ImGui::BeginPopup("##picker"))
 		{
+			m_UI.SetClickThroughPopup(pickerId);
+			// A number typed into a channel applies as it is typed (one undo entry with the picker's other edits):
+			// the press that closes the picker reaches its target before the picker draws again, so the field never
+			// sees the deactivation that would apply it otherwise.
+			const glm::vec4 shown = color;
+			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputScalar, true);
 			changed = alpha ? ImGui::ColorPicker4("##edit", &color.x, flags | ImGuiColorEditFlags_AlphaBar) : ImGui::ColorPicker3("##edit", &color.x, flags);
+			ImGui::PopItemFlag();
+			// Escape puts the channel's text from before its typing back, three decimals, which would round the
+			// value: that channel's exact value comes back instead (for one target the picker's session, ending where
+			// it began, then leaves no undo entry). Each channel's typing is its own (Tab moves to the next one,
+			// which keeps what was typed before); other channels are left as they are.
+			const ImGuiContext& g = *ImGui::GetCurrentContext();
+			const int frame = ImGui::GetFrameCount();
+			const bool typing = g.TempInputId != 0 && g.TempInputId == g.ActiveId && g.ActiveIdWindow == ImGui::GetCurrentWindow();
+			if (typing)
+			{
+				if (!m_PickerTyping || m_PickerTyping->Picker != pickerId || m_PickerTyping->Field != g.ActiveId)
+					m_PickerTyping = PickerTyping{ pickerId, g.ActiveId, shown, frame };
+				m_PickerTyping->LastFrame = frame;
+			}
+			else if (m_PickerTyping && m_PickerTyping->Picker == pickerId)
+			{
+				// Escape ended the typing in this frame (it clears the active item; a click would take it).
+				if (m_PickerTyping->LastFrame == frame - 1 && g.ActiveId == 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+				{
+					// The reverted channel shows the original rounded to the channel's three decimals.
+					for (int channel = 0; channel < (alpha ? 4 : 3); channel++)
+					{
+						const float original = m_PickerTyping->Original[channel];
+						if (color[channel] != original && std::abs(color[channel] - original) <= 0.0005f + 1e-6f * std::abs(original))
+						{
+							color[channel] = original;
+							changed = true;
+						}
+					}
+				}
+				m_PickerTyping.reset();
+			}
 			ImGui::EndPopup();
 		}
 		std::string key;
@@ -608,6 +682,8 @@ namespace Melaphyre {
 			key = session->second.Key;
 			if (!ImGui::IsPopupOpen("##picker"))
 			{
+				if (m_PickerTyping && m_PickerTyping->Picker == pickerId)
+					m_PickerTyping.reset();
 				m_UI.EndMergeSession(key);
 				m_Sessions.erase(session);
 			}
@@ -768,7 +844,7 @@ namespace Melaphyre {
 		std::optional<FieldEdit> edit;
 		const float pickerWidth = ImGui::GetFrameHeight();
 		const float width = std::max(ImGui::GetContentRegionAvail().x - pickerWidth - ImGui::GetStyle().ItemInnerSpacing.x, 40.0f);
-		if (ObjectFieldFrame("##object", IconForAsset(metadata ? metadata->Type : expected), text, missing, width, thumbnail) && metadata)
+		if (ObjectFieldFrame("##object", Widgets::AssetIcon(metadata ? metadata->Type : expected), text, missing, width, thumbnail) && metadata)
 			m_UI.PingAsset(handle);
 		if (ImGui::BeginDragDropTarget())
 		{
@@ -814,7 +890,7 @@ namespace Melaphyre {
 							continue;
 						const std::string label = info->IsSubAsset() ? fmt::format("{} ({})", info->Name, info->Path) : (info->Path.empty() ? info->Name : info->Path);
 						if (m_PickerFilter.empty() || ContainsIgnoreCase(label, m_PickerFilter))
-							m_PickerItems.push_back({ static_cast<uint64_t>(candidate), fmt::format("{}  {}", IconForAsset(info->Type), label) });
+							m_PickerItems.push_back({ static_cast<uint64_t>(candidate), fmt::format("{}  {}", Widgets::AssetIcon(info->Type), label) });
 					}
 				}
 			}
@@ -852,6 +928,8 @@ namespace Melaphyre {
 		elementField.Max = field.Max;
 		elementField.Step = field.Step;
 		std::optional<FieldEdit> edit;
+		const ImVec2 headerMin = ImGui::GetCursorScreenPos();
+		const ImRect header(headerMin, ImVec2(headerMin.x + ImGui::GetContentRegionAvail().x, headerMin.y + ImGui::GetFrameHeight()));
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("%zu element%s", elements.size(), elements.size() == 1 ? "" : "s");
 		if (!readOnly)
@@ -869,6 +947,11 @@ namespace Melaphyre {
 			{
 				ValueArray shorter(elements.begin(), elements.end() - 1);
 				edit = FieldEdit{ {}, ValueJson::ToWire(Value::Array(std::move(shorter)), &field), {} };
+			}
+			if (field.ElementType == ValueType::Asset)
+			{
+				if (std::optional<FieldEdit> dropped = AcceptAssetsOnArrayLine(field, elements, header))
+					edit = std::move(dropped);
 			}
 		}
 		for (size_t i = 0; i < elements.size() && i < 1024; i++)

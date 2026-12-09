@@ -507,16 +507,25 @@ namespace Melaphyre::BuiltinCommands {
 					.Property("speed", Schema::Number().Range(0.0, 100.0).Default(1.0))
 					.Property("loop", Schema::Boolean().Default(true))
 					.Property("speedParameter", Schema::String())
-					.Property("default", Schema::Boolean().Default(false).Description("Make it the state the Animator starts in.")))
-			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()))
+					.Property("default", Schema::Boolean().Default(false).Description("Make it the state the Animator starts in."))
+					.Property("unique", Schema::Boolean().Default(false).Description("When a state has the name, number it (\"Walk 1\", \"Walk 2\", ...) instead of failing, as a clip dropped on an Animator does.")))
+			.Result(Schema::Object().Required("controller", Schema::Ref("AssetInfo")).Required("values", Schema::Object().AnyProperties()).Required("state", Schema::String().Description("The new state's name.")))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
 			.Errors({ ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ReadOnly, ErrorCode::InvalidFile, ErrorCode::InvalidValue, ErrorCode::AlreadyExists, ErrorCode::IoError, ErrorCode::ImportFailed })
+			.Example("Add a clip as a state, numbered when the name is taken", Json::parse(R"({"controller":"Assets/Animation/Hero.controller","name":"Walk","clip":"Assets/Models/Hero.glb#Animation:Walk","unique":true})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
-			return EditController(context, params["controller"], [&](AnimatorControllerData& data, Json&) -> std::optional<CommandError> {
-				const std::string name = context.GetString("name");
+			return EditController(context, params["controller"], [&](AnimatorControllerData& data, Json& extra) -> std::optional<CommandError> {
+				std::string name = context.GetString("name");
 				if (data.FindState(name))
-					return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("The controller already has a state '{}'", name));
+				{
+					if (!context.GetBool("unique"))
+						return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("The controller already has a state '{}'", name), "Pass \"unique\": true to add it under a free name.");
+					const std::string base = name;
+					for (size_t number = 1; data.FindState(name); number++)
+						name = fmt::format("{} {}", base, number);
+				}
+				extra["state"] = name;
 				AnimatorState state;
 				state.Name = name;
 				state.Speed = static_cast<float>(context.GetNumber("speed"));

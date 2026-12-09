@@ -417,8 +417,28 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   A second review: captures the engine writes are always loadable (one validation for reader and writer),
   analysis memory follows the samples, C# markers allocate nothing.
 
+- 2026-12-09 — Asset drops and first-use fixes (`feature/asset-drops`; `Docs/Design/Editor.md` §13.3, §14.1,
+  §25.5), from a person's first session with the windowed editor on a project of their own (an FBX character,
+  a platform, one material). Reported: a material dragged onto an object in the Scene view did nothing (the
+  Inspector's colour picker was still open, and an open ImGui popup spends the press that starts the drag on
+  closing itself; the picker now lets it through), and animator controllers could not be made or added (the
+  Create menus offer them, Add Component shows what is already there). Built around them: one drop model for
+  the Hierarchy and the Scene view (materials per slot with a preview, also on skinned meshes, controllers,
+  clips, audio clips, scripts, several assets as one undo entry, a label by the cursor) and submesh picking.
+  Found by repeating those steps with real mouse input on a copy of that project: a press in the Project
+  browser or the Hierarchy selected at once, so nothing could be dragged onto a field of the selected entity's
+  Inspector (plain clicks now select on release), a new renderer's empty Materials list had nowhere to drop a
+  material (asset lists take drops on their first line), and a new asset had to be clicked twice before the
+  Inspector showed it (it is selected when made). Headless UI tests pass input to the same code but begin
+  from the state a test sets up: check reported editor bugs in the window, from the user's steps.
+
 ## Known gaps
 
+- Picking (editor views): blended (`Blend`) objects write no pick ID (only the depth prepass does), so clicks and
+  drops that need the entity under the cursor go through them. A renderer drawn with a material override (the
+  Scene view's drag preview) is picked by its geometry, also where its own masked material cuts holes: a
+  material dropped over such a hole goes to that renderer, as the label and the preview said, not to what shows
+  through the hole.
 - Instancing (`Docs/Design/Instancing.md` §9): culling and batching run on the CPU per instance (no GPU
   culling or indirect draws); one instance record per submesh of a renderer; skinned renderers are never
   batched (each has its own skinned vertex buffers); blended objects batch only with their neighbours in

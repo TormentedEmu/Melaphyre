@@ -5,6 +5,7 @@
 
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Math/Geometry.h"
+#include "Melaphyre/Renderer/RenderScene.h"
 
 #include <nvrhi/nvrhi.h>
 
@@ -71,6 +72,13 @@ namespace Melaphyre {
 		// icon position. Hierarchy order; inactive entities are skipped.
 		std::vector<UUID> FindEntitiesInRect(Scene& scene, const glm::vec2& min, const glm::vec2& max) const;
 
+		// The material a drop would assign, drawn by the Scene view in place of the renderer's own (Unity's
+		// material drag preview). Render-only: the scene, its saves and undo never see it, and neither do the
+		// Game view, camera previews, captures, view.pick, view.getStats or play mode. The Scene view panel sets it
+		// while a material hovers an object and clears it when the drag leaves, ends or drops.
+		void SetMaterialPreview(std::optional<MaterialOverride> preview) { m_MaterialPreview = preview; }
+		const std::optional<MaterialOverride>& GetMaterialPreview() const { return m_MaterialPreview; }
+
 		// --- IViewportService --------------------------------------------------------------------
 		Result<ViewportImage> Capture(const ViewportCaptureRequest& request) override;
 		SceneCameraState GetSceneCamera() const override;
@@ -82,7 +90,10 @@ namespace Melaphyre {
 		void SetSceneViewOptions(const SceneViewOptions& options) override;
 		const GameViewResolution& GetGameResolution() const override { return m_GameResolution; }
 		void SetGameResolution(const GameViewResolution& resolution) override;
-		Result<std::optional<UUID>> Pick(ViewportKind view, const glm::vec2& pixel) override;
+		Result<std::optional<ViewportPick>> Pick(ViewportKind view, const glm::vec2& pixel) override;
+		// The Scene view as it shows now, the material preview included (what a drop's release sees; Pick and
+		// view.pick render the scene as it is).
+		Result<std::optional<ViewportPick>> PickAsShown(const glm::vec2& pixel);
 		Result<SceneRendererStats> RenderStats(ViewportKind view) override;
 		glm::uvec2 GetViewSize(ViewportKind view) const override;
 	private:
@@ -94,7 +105,9 @@ namespace Melaphyre {
 		void AddSelectionGizmos(Scene& scene, SceneRenderer& renderer) const;
 		// The canvases' screens and the selected UI elements' rects where the Scene view draws the canvases.
 		void AddUIGizmos(Scene& scene, SceneRenderer& renderer) const;
-		bool RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame);
+		// `preview`: with the material drag preview (the interactive Scene view's frames only).
+		bool RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame, bool preview = false);
+		Result<std::optional<ViewportPick>> PickView(ViewportKind view, const glm::vec2& pixel, bool preview);
 		bool RenderGame(SceneRenderer& renderer, glm::uvec2 size, const ViewportFrame& frame);
 		SceneRenderer* EnsureRenderer(Scope<SceneRenderer>& renderer, const char* name);
 	private:
@@ -110,6 +123,7 @@ namespace Melaphyre {
 		Scope<SceneRenderer> m_SceneCapture;
 		Scope<SceneRenderer> m_GameCapture;
 		glm::uvec2 m_SceneViewSize = glm::uvec2(1280, 720);
+		std::optional<MaterialOverride> m_MaterialPreview;
 		ViewportFrame m_LastFrame;
 		uint64_t m_RenderCount = 0;
 	};

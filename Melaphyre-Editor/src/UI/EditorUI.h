@@ -40,6 +40,8 @@ namespace Melaphyre {
 	class LayoutManager;
 	class ProjectBrowserPanel;
 	class ProjectLauncherPanel;
+	struct AssetDropLookups;
+	struct AssetDropPlan;
 	class ThumbnailCache;
 
 	// What the window system gives the editor UI; the windowed editor implements it on the ImGui layer
@@ -163,6 +165,31 @@ namespace Melaphyre {
 		// Where the Create menus put new assets: the Project browser's folder, Assets while it searches.
 		std::string GetAssetCreateFolder() const;
 
+		// What dropping the dragged payload where the mouse is would do (Docs/Design/Editor.md §14.1): drop
+		// targets set it in every frame a payload hovers them, drag sources show it in their tooltip under their
+		// own line (DrawDropFeedback), so every target words its drops the same way, wherever the drag started.
+		struct DropFeedback
+		{
+			std::string Actions;  // what releasing there does, one line per action
+			std::string Refusals; // what cannot be dropped there and why, one line each
+
+			bool CanDrop() const { return !Actions.empty(); }
+		};
+		void SetDropFeedback(DropFeedback feedback);
+		// The feedback set in this frame or the last one (a target drawn after the source sets it a frame
+		// late); nullopt when no target took the payload.
+		std::optional<DropFeedback> GetDropFeedback() const;
+		// The feedback in a drag source's tooltip, between BeginDragDropSource and EndDragDropSource.
+		void DrawDropFeedback() const;
+		// An asset drop's label (its actions and refusals) as the feedback.
+		void SetDropFeedback(const AssetDropPlan& plan);
+		// What drop plans looked up on disk during this drag (AssetDropContext::Lookups): emptied when no drag runs or
+		// the scene changes.
+		AssetDropLookups* GetDropLookups() { return m_DropLookups.get(); }
+		// Queues what an asset drop does: one command, or one atomic batch (one undo entry); nothing when it
+		// cannot drop. Failures are notified like every queued command's.
+		void EnqueueDrop(const AssetDropPlan& plan);
+
 		// Changes when the active scene object changes (Play/Stop, scene open): drag payloads from another
 		// scene are refused.
 		uint64_t GetSceneGeneration() const { return m_SceneGeneration; }
@@ -264,6 +291,13 @@ namespace Melaphyre {
 		bool IsCursorCapturedBy(CursorClient client) const;
 		bool IsCursorCaptured() const { return m_CursorClients != 0; }
 
+		// A popup that stands for one of Unity's tool windows (the Inspector's colour picker): a left press
+		// outside it closes it and still reaches what it was aimed at, so a Project browser tile pressed with
+		// the picker open starts its drag. ImGui spends such a press on closing the popup (an open popup
+		// leaves every other window unhoverable), which made the first drag after a colour change do nothing
+		// at all. Mark the popup in every frame it is open (by the ID OpenPopup and BeginPopup use).
+		void SetClickThroughPopup(ImGuiID popup);
+
 		// --- IEditorUiService -------------------------------------------------------------------------
 		Result<ViewportImage> CaptureWindow() override;
 		Result<void> OpenWindow(std::string_view window, bool focus) override;
@@ -292,6 +326,8 @@ namespace Melaphyre {
 		void TrackSceneGeneration();
 		// Called before anything draws: see SetCursorCapture.
 		void ClaimCapturedMouse();
+		// Called before anything draws: see SetClickThroughPopup.
+		void PassClickThroughPopup();
 		// The dock layout of the loaded project (`force`: also when ImGui saw no change).
 		void SaveLayout(bool force);
 		// A modal is up (a prompt, the file dialog, About, a panel's modal popup): global shortcuts wait.
@@ -357,6 +393,10 @@ namespace Melaphyre {
 		std::filesystem::path m_LoadedProject;
 		float m_StateSaveTimer = 0.0f;
 
+		DropFeedback m_DropFeedback;
+		Scope<AssetDropLookups> m_DropLookups;
+		uint64_t m_DropLookupsVersion = 0; // the undo and state versions they were made at
+		int m_DropFeedbackFrame = -1; // the ImGui frame that set it
 		UUID m_PingEntity = 0;
 		UUID m_PingAsset = 0;
 		double m_PingTime = -10.0;
@@ -394,6 +434,9 @@ namespace Melaphyre {
 		uint64_t m_ImportProgressStart = 0;
 		bool m_ImportsRunning = false;
 		uint32_t m_CursorClients = 0; // a bit per CursorClient holding the capture
+		// SetClickThroughPopup's popups: marked this frame, and those of the last frame (read before anything draws).
+		std::vector<ImGuiID> m_ClickThroughMarked;
+		std::vector<ImGuiID> m_ClickThroughPopups;
 	};
 
 }

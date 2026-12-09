@@ -67,9 +67,9 @@ TEST_SUITE("Renderer")
 	TEST_CASE("Shaders: every manifest entry is embedded")
 	{
 		const std::span<const ShaderTableEntry> engine = GetEngineShaderTable();
-		// ImGui and mips (6) plus the scene renderer's 59 permutations (with the skinning shader and the
-		// unlit shading model's 3), the 2D renderer's 4 and the particle renderer's 2.
-		CHECK(engine.size() == 71);
+		// ImGui and mips (6) plus the scene renderer's 61 permutations (with the skinning shader, the unlit
+		// shading model's 3 and the editor's override picking), the 2D renderer's 4 and the particle renderer's 2.
+		CHECK(engine.size() == 73);
 		CHECK(Contains(engine, "ForwardPBR", nvrhi::ShaderType::Pixel, "MP_SHADING_MODEL=1"));
 		CHECK(Contains(engine, "ForwardPBR", nvrhi::ShaderType::Pixel, "MP_ALPHA_MODE=1,MP_SHADING_MODEL=1"));
 		CHECK(Contains(engine, "ForwardPBR", nvrhi::ShaderType::Pixel, "MP_ALPHA_MODE=2,MP_SHADING_MODEL=1"));
@@ -87,6 +87,8 @@ TEST_SUITE("Renderer")
 		CHECK(Contains(engine, "Skinning", nvrhi::ShaderType::Compute, ""));
 		CHECK(Contains(engine, "Text", nvrhi::ShaderType::Vertex, "MP_WORLD_SPACE=1"));
 		CHECK(Contains(engine, "Icon", nvrhi::ShaderType::Pixel, "MP_WRITE_PICK_ID=1"));
+		CHECK(Contains(engine, "OverlayPick", nvrhi::ShaderType::Vertex, ""));
+		CHECK(Contains(engine, "OverlayPick", nvrhi::ShaderType::Pixel, ""));
 		CHECK(Contains(engine, "Sprite", nvrhi::ShaderType::Vertex, ""));
 		CHECK(Contains(engine, "Sprite", nvrhi::ShaderType::Pixel, ""));
 		CHECK(Contains(engine, "UI", nvrhi::ShaderType::Vertex, ""));

@@ -278,7 +278,7 @@ namespace Melaphyre {
 		}
 	}
 
-	bool EditorViewportService::RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame)
+	bool EditorViewportService::RenderScene(SceneRenderer& renderer, glm::uvec2 size, bool overlays, const ViewportFrame& frame, bool preview)
 	{
 		if (!IsValidSize(size))
 			return false;
@@ -290,7 +290,14 @@ namespace Melaphyre {
 			AddSelectionGizmos(scene, renderer);
 			AddUIGizmos(scene, renderer);
 		}
-		const SceneRendererOptions options = MakeSceneOptions(overlays, frame);
+		SceneRendererOptions options = MakeSceneOptions(overlays, frame);
+		// The material drag preview: the frames the Scene view shows, never while the game plays (view.pick and
+		// view.getStats render the scene as it is).
+		if (preview && m_MaterialPreview && !m_Editor.IsPlaying())
+			options.MaterialOverrides = std::span<const MaterialOverride>(&*m_MaterialPreview, 1);
+		// Only the Scene view's own frames answer the picks it asked for: a render for a command shows the scene
+		// without the preview the hover's picks are about.
+		options.ServePicks = preview;
 		m_RenderCount++;
 		renderer.Render(scene, m_Camera.GetRenderCamera(), options);
 		return renderer.GetOutputTexture() != nullptr;
@@ -313,7 +320,7 @@ namespace Melaphyre {
 		if (!renderer || !IsValidSize(size))
 			return nullptr;
 		m_SceneViewSize = size;
-		RenderScene(*renderer, size, true, frame);
+		RenderScene(*renderer, size, true, frame, true);
 		return renderer->GetOutputTexture();
 	}
 
@@ -512,7 +519,17 @@ namespace Melaphyre {
 		m_Editor.SetGameViewSize(size.x, size.y);
 	}
 
-	Result<std::optional<UUID>> EditorViewportService::Pick(ViewportKind view, const glm::vec2& pixel)
+	Result<std::optional<ViewportPick>> EditorViewportService::Pick(ViewportKind view, const glm::vec2& pixel)
+	{
+		return PickView(view, pixel, false);
+	}
+
+	Result<std::optional<ViewportPick>> EditorViewportService::PickAsShown(const glm::vec2& pixel)
+	{
+		return PickView(ViewportKind::Scene, pixel, true);
+	}
+
+	Result<std::optional<ViewportPick>> EditorViewportService::PickView(ViewportKind view, const glm::vec2& pixel, bool preview)
 	{
 		const glm::uvec2 size = GetViewSize(view);
 		if (!(pixel.x >= 0.0f && pixel.y >= 0.0f && pixel.x < static_cast<float>(size.x) && pixel.y < static_cast<float>(size.y)))
@@ -521,13 +538,13 @@ namespace Melaphyre {
 		if (!renderer)
 			return Error("the scene renderer is not available (no GPU device)");
 		// Render now, so the pick sees the current state.
-		const bool rendered = view == ViewportKind::Scene ? RenderScene(*renderer, size, true, m_LastFrame) : RenderGame(*renderer, size, m_LastFrame);
+		const bool rendered = view == ViewportKind::Scene ? RenderScene(*renderer, size, true, m_LastFrame, preview) : RenderGame(*renderer, size, m_LastFrame);
 		if (!rendered && view == ViewportKind::Game)
 			return Error("the scene has no active primary camera");
-		std::optional<UUID> picked = renderer->PickEntity(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y));
-		if (picked && !m_Editor.GetActiveScene().GetEntityByUUID(*picked))
-			picked.reset();
-		return picked;
+		const std::optional<PickResult> picked = renderer->PickAt(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y));
+		if (!picked || !m_Editor.GetActiveScene().GetEntityByUUID(picked->Entity))
+			return std::optional<ViewportPick>();
+		return std::optional<ViewportPick>(ViewportPick{ picked->Entity, picked->Submesh });
 	}
 
 	Result<SceneRendererStats> EditorViewportService::RenderStats(ViewportKind view)

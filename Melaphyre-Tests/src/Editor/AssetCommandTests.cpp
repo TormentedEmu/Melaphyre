@@ -5,6 +5,9 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Scene.h"
 
 #include <algorithm>
 #include <string>
@@ -327,6 +330,35 @@ TEST_SUITE("Editor")
 		fixture.Call("editor.undo", Json{ { "steps", 7 } });
 		CHECK(fixture.Call("entity.find", Json{ { "name", "Enemy*" } })["total"] == 1);
 		CHECK(fixture.Component(enemy, "Rigidbody")["Mass"] == 5);
+	}
+
+	TEST_CASE("Editor: prefab.instantiate puts an instance at a place among its parent's children")
+	{
+		Tests::EditorFixture fixture;
+		const std::string crate = fixture.CreateEntity(Json{ { "name", "Crate" }, { "preset", "Cube" } });
+		fixture.Call("prefab.create", Json{ { "entity", crate }, { "path", "Assets/Prefabs/Crate" } });
+		const std::string shelf = fixture.CreateEntity(Json{ { "name", "Shelf" } });
+		fixture.CreateEntity(Json{ { "name", "A" }, { "parent", shelf } });
+		fixture.CreateEntity(Json{ { "name", "B" }, { "parent", shelf } });
+		auto childNames = [&fixture, &shelf]() {
+			const Scene& scene = fixture.GetEditor().GetEditScene();
+			const Entity holder = scene.GetEntityByUUID(UUID(std::stoull(shelf)));
+			REQUIRE(holder);
+			std::vector<std::string> names;
+			for (UUID child : holder.GetComponent<RelationshipComponent>().Children)
+				names.push_back(scene.GetEntityByUUID(child).GetName());
+			return names;
+		};
+
+		fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Prefabs/Crate.prefab" }, { "parent", shelf }, { "siblingIndex", 1 }, { "name", "Middle" } });
+		CHECK(childNames() == std::vector<std::string>{ "A", "Middle", "B" });
+		fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Prefabs/Crate.prefab" }, { "parent", shelf }, { "siblingIndex", 0 }, { "name", "First" } });
+		CHECK(childNames() == std::vector<std::string>{ "First", "A", "Middle", "B" });
+		// Past the end: last.
+		fixture.Call("prefab.instantiate", Json{ { "prefab", "Assets/Prefabs/Crate.prefab" }, { "parent", shelf }, { "siblingIndex", 99 }, { "name", "Last" } });
+		CHECK(childNames() == std::vector<std::string>{ "First", "A", "Middle", "B", "Last" });
+		fixture.Call("editor.undo", Json{ { "steps", 3 } });
+		CHECK(childNames() == std::vector<std::string>{ "A", "B" });
 	}
 
 	TEST_CASE("Editor: models instantiate into entities with mesh renderers")

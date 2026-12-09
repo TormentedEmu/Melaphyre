@@ -910,7 +910,21 @@ Per SceneRenderer per frame:
    `CastShadows` (ties: entity order). Spot: top 16 by score get atlas tiles. Point: top 4 get cubes.
 6. **Shadow casters**: per cascade (light-space box), per spot frustum, per point sphere + face
    frustum; only `CastShadows` renderers.
-7. **Pick table** (editor): `PickID = index + 1` into a per-frame-slot `std::vector<UUID>`.
+7. **Pick table** (editor): `PickID = index + 1` into a per-frame-slot `std::vector<UUID>`, with a
+   parallel list of submeshes: every draw item (one per submesh) has an entry of its own, so a pick names
+   the material slot under the pixel too (`PickResult`, `RequestPickResult`, `PickAt`); icons have
+   entries without a submesh. Asynchronous picks wait for the next frame with
+   `SceneRendererOptions::ServePicks` (the default): the editor's renders of a view for a command
+   (`view.pick`, `view.getStats`) leave them to the view's own frames, which draw what they asked about.
+8. **Material overrides** (`SceneRendererOptions::MaterialOverrides`, the editor's material drag preview):
+   a renderer whose entity is listed draws the given material in one slot or in every submesh's, for this
+   frame only; the depth, shadow, colour and outline passes see the substituted material, the scene is not
+   changed. Picking keeps the renderer's geometry: after the prepass, `OverridePickPass` draws the overridden
+   items' pick IDs (`OverlayPick` shaders, depth-tested against the prepass, no depth write; a face is culled
+   only when neither the override nor the renderer's own material (`DrawItem::OwnMaterial`) is two-sided), so a
+   blended or cut-out override (which leaves the prepass or cuts holes into it) or a one-sided override on a
+   two-sided renderer seen from behind never takes the pick away. Holes of the renderer's own masked material
+   are picked there too.
 
 Containers are members reused every frame (`clear()` keeps capacity).
 
@@ -923,6 +937,7 @@ Containers are members reused every frame (`clear()` keeps capacity).
 | 0 | Uploads | View/Frame CBs, light/shadow buffers, overlay buffers | — | outside render passes |
 | 1 | Shadows | cascade array, spot atlas, point cubes | meshes, masked materials | depth `GreaterEqual`, write on, no colour |
 | 2 | Prepass | `SceneDepth`, `PrepassNormal`, `EntityID` | materials (mask) | depth `GreaterEqual`, write on |
+| 2a | Override pick (editor) | `EntityID` | `SceneDepth` | depth `GreaterEqual`, write off, back faces culled unless the override or the own material is two-sided; `OverlayPick` |
 | 2b | Icon pick (editor) | `EntityID` | icon atlas | no depth, discard α < 0.5 |
 | 3 | Picking copy (editor) | staging 1×1 | `EntityID` | copy |
 | 4 | GTAO | `AmbientOcclusion` | `SceneDepth`, `PrepassNormal` | full-screen |

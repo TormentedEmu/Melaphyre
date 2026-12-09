@@ -80,6 +80,9 @@ namespace Melaphyre {
 			return false;
 		if (pass == BatchPass::Forward)
 			return a.Material == b.Material;
+		// The editor's override picking culls by the own material too (SceneRenderer::OverridePickPass).
+		if ((a.OwnMaterial && a.OwnMaterial->DoubleSided) != (b.OwnMaterial && b.OwnMaterial->DoubleSided))
+			return false;
 		const bool masked = IsMasked(*a.Material, pass);
 		if (masked != IsMasked(*b.Material, pass))
 			return false;
@@ -102,6 +105,7 @@ namespace Melaphyre {
 		m_Shadow.clear();
 		m_ShadowViews.clear();
 		m_Outline.clear();
+		m_OverridePick.clear();
 		m_SelectedBatchCount = 0;
 		m_ShadowCasters.clear();
 	}
@@ -236,6 +240,16 @@ namespace Melaphyre {
 		m_SelectedBatchCount = static_cast<uint32_t>(m_Outline.size());
 		Sort(items, children, BatchPass::Outline, m_Sorted);
 		EmitSorted(items, m_Sorted, BatchPass::Outline, m_Outline);
+	}
+
+	void InstanceBatcher::BuildOverridePick(std::span<const DrawItem> items, std::span<const uint32_t> overridden)
+	{
+		MP_PROFILE_FUNCTION();
+
+		// Each instance writes its own pick ID: the depth prepass's batches, which also split on the own material's
+		// sidedness (OverridePickPass culls a face only where neither material is two-sided).
+		Sort(items, overridden, BatchPass::Depth, m_Sorted);
+		EmitSorted(items, m_Sorted, BatchPass::Depth, m_OverridePick);
 	}
 
 }

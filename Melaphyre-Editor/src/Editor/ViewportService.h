@@ -37,6 +37,13 @@ namespace Melaphyre {
 		std::vector<uint8_t> Png; // an encoded PNG file
 	};
 
+	// What is drawn at a pixel of a view: the entity and, for a mesh, the material slot (submesh) there.
+	struct ViewportPick
+	{
+		UUID Entity = 0;
+		std::optional<uint32_t> Slot;
+	};
+
 	// The Scene view's editor camera.
 	struct SceneCameraState
 	{
@@ -140,8 +147,9 @@ namespace Melaphyre {
 		virtual const GameViewResolution& GetGameResolution() const = 0;
 		virtual void SetGameResolution(const GameViewResolution& resolution) = 0;
 
-		// The entity drawn at a pixel of a view at its current size (top-left origin); nullopt for none.
-		virtual Result<std::optional<UUID>> Pick(ViewportKind view, const glm::vec2& pixel) = 0;
+		// The entity drawn at a pixel of a view at its current size (top-left origin) and, for a mesh, the
+		// material slot (submesh) drawn there; nullopt for none.
+		virtual Result<std::optional<ViewportPick>> Pick(ViewportKind view, const glm::vec2& pixel) = 0;
 		// Renders a view now at its current size and returns that frame's statistics (draw calls, instanced
 		// batches, triangles; Docs/Design/Instancing.md §6).
 		virtual Result<SceneRendererStats> RenderStats(ViewportKind view) = 0;

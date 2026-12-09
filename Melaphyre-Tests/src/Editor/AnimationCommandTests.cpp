@@ -143,6 +143,27 @@ TEST_SUITE("Editor")
 		CHECK_FALSE(FileSystem::Exists(fixture.GetProjectDirectory() / "Assets" / "Animation" / "Rig.controller"));
 	}
 
+	TEST_CASE("Editor: animation.addState with unique numbers a name that is taken, like Unity's clip drops")
+	{
+		Tests::EditorFixture fixture;
+		AddCharacter(fixture);
+		CreateController(fixture); // Idle, Bend
+		const Json bend = Json{ { "controller", ControllerPath }, { "name", "Bend" }, { "clip", "Assets/Models/skinned.gltf#Animation:Bend" }, { "unique", true } };
+		CHECK(fixture.Call("animation.addState", bend)["state"] == "Bend 1");
+		CHECK(fixture.Call("animation.addState", bend)["state"] == "Bend 2");
+		Json slide = bend;
+		slide["name"] = "Slide";
+		CHECK(fixture.Call("animation.addState", slide)["state"] == "Slide");
+		CHECK(Names(Values(fixture)["States"]) == std::vector<std::string>{ "Idle", "Bend", "Bend 1", "Bend 2", "Slide" });
+		CHECK(Values(fixture)["DefaultState"] == "Idle");
+		// Without it a taken name is refused, as before.
+		Json taken = bend;
+		taken.erase("unique");
+		fixture.Fail("animation.addState", taken, ErrorCode::AlreadyExists);
+		fixture.Call("editor.undo");
+		CHECK(Names(Values(fixture)["States"]) == std::vector<std::string>{ "Idle", "Bend", "Bend 1", "Bend 2" });
+	}
+
 	TEST_CASE("Editor: asset.create makes animator controllers through animation.createController, as one undo entry")
 	{
 		Tests::EditorFixture fixture;

@@ -1057,11 +1057,46 @@ namespace Melaphyre {
 				if (ImGui::Button(fmt::format("{}  Instantiate", Icons::Prefab).c_str()))
 					GetUI().Enqueue("prefab.instantiate", Json{ { "prefab", std::to_string(static_cast<uint64_t>(handle)) }, { "select", true } });
 				ImGui::Spacing();
+				if (metadata->Type == AssetType::Model)
+					DrawModelContents(handle);
 				DrawImportSettings(handle);
 				break;
 			default: DrawImportSettings(handle); break;
 		}
 		ImGui::PopID();
+	}
+
+	void InspectorPanel::DrawModelContents(AssetHandle handle)
+	{
+		const AssetRecord* record = AssetManager::GetActive().GetRegistry().FindRecord(handle);
+		if (!record || record->SubAssets.empty())
+			return;
+		if (!ImGui::CollapsingHeader(fmt::format("Contents ({})###Contents", record->SubAssets.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+			return;
+		ImGui::PushID("Contents");
+		for (const SubAssetEntry& entry : record->SubAssets)
+		{
+			ImGui::PushID(entry.Key.c_str());
+			const char* icon = Widgets::AssetIcon(entry.Type);
+			ImGui::Selectable(fmt::format("{}  {}", icon, entry.Name).c_str());
+			RecordItemRect(Hash::FNV1a64(fmt::format("Contents/{}", entry.Name)));
+			// Unity drags a model's clips and meshes out of the model: onto an entity, or into the scene.
+			if (ImGui::BeginDragDropSource())
+			{
+				const std::vector<uint8_t> payload = DragDropPayloads::EncodeAssets(std::vector<UUID>{ UUID(entry.Handle) });
+				ImGui::SetDragDropPayload(DragDropPayloads::Assets, payload.data(), payload.size());
+				ImGui::Text("%s  %s", icon, entry.Name.c_str());
+				GetUI().DrawDropFeedback();
+				ImGui::EndDragDropSource();
+			}
+			else
+			{
+				ImGui::SetItemTooltip("%s %s: drag it onto an entity or into the Scene view", std::string(AssetTypeToString(entry.Type)).c_str(), entry.Name.c_str());
+			}
+			ImGui::PopID();
+		}
+		ImGui::PopID();
+		ImGui::Spacing();
 	}
 
 	void InspectorPanel::DrawMaterial(AssetHandle handle)

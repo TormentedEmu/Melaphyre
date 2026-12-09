@@ -45,7 +45,7 @@ namespace Melaphyre {
 
 		// The screen rectangle of a row or button drawn in the last frame (tests): "Name", "Lock",
 		// "AddComponent", "Transform/Translation", "Scripts/0/speed", "Material/Roughness",
-		// "Import/MaxSize", "Import/Apply", "Import/Revert", the open Add Component popup's
+		// "Import/MaxSize", "Import/Apply", "Import/Revert", a model's "Contents/<sub-asset name>", the open Add Component popup's
 		// "AddComponent/<component>" and "AddComponent/Heading/<category>"; nullopt when it was not drawn.
 		std::optional<std::pair<ImVec2, ImVec2>> GetRowRect(std::string_view path) const;
 		// The Animator card's Create Controller tooltip shown in the last frame (tests).
@@ -81,6 +81,9 @@ namespace Melaphyre {
 		void DrawMaterialParameters(AssetHandle handle, const MaterialProperties& properties, bool readOnly);
 		void DrawSurfaceShader(AssetHandle handle);
 		void DrawImportSettings(AssetHandle handle);
+		// A model's sub-assets (clips, meshes, materials, ...), each a drag source for the Scene view and the
+		// Hierarchy (rows "Contents/<name>").
+		void DrawModelContents(AssetHandle handle);
 		void DrawScriptAsset(AssetHandle handle);
 		// Reads the import settings; `keepPending` rebases the user's pending changes onto them.
 		void LoadImportSettings(AssetHandle handle, bool keepPending);

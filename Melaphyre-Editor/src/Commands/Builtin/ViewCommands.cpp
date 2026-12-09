@@ -329,13 +329,15 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "view.pick", "Pick an entity")
-			.Summary("Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left); null for none.")
+			.Summary("Returns the entity drawn at a pixel of the Scene or Game view (at the view's current size, from the top left) and its material slot there; null for none.")
 			.Description("Lights, cameras and audio sources are pickable by their icons in the Scene view. Use view.screenshot to see the view first.")
 			.Params(Schema::Object()
 					.Property("view", Schema::Enum({ "scene", "game" }).Default("scene"))
 					.Required("x", Schema::Number().Minimum(0))
 					.Required("y", Schema::Number().Minimum(0)))
-			.Result(Schema::Object().Required("entity", Definition("EntityInfo").Nullable()))
+			.Result(Schema::Object()
+					.Required("entity", Definition("EntityInfo").Nullable())
+					.Required("slot", Schema::Integer().Nullable().Description("The material slot (submesh) of the entity's renderer drawn there, as material.assign's `slot`; null for icons and nothing.")))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::RequiresViewport)
 			.Errors({ ErrorCode::ViewUnavailable, ErrorCode::GpuUnavailable, ErrorCode::InvalidValue })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
@@ -348,11 +350,12 @@ namespace Melaphyre::BuiltinCommands {
 			const glm::uvec2 size = viewport->GetViewSize(kind);
 			if (pixel.x >= static_cast<float>(size.x) || pixel.y >= static_cast<float>(size.y))
 				return CommandError::Make(ErrorCode::InvalidValue, fmt::format("({}, {}) is outside the {} view ({} x {} pixels)", pixel.x, pixel.y, view, size.x, size.y)).WithData("width", size.x).WithData("height", size.y);
-			Result<std::optional<UUID>> picked = viewport->Pick(kind, pixel);
+			Result<std::optional<ViewportPick>> picked = viewport->Pick(kind, pixel);
 			if (picked.IsError())
 				return CommandError::Make(ErrorCode::GpuUnavailable, fmt::format("view.pick: {}", picked.GetError()));
-			Entity entity = *picked ? context.GetScene().GetEntityByUUID(**picked) : Entity();
-			return Json{ { "entity", entity ? CommandContext::EntityInfo(entity) : Json(nullptr) } };
+			Entity entity = *picked ? context.GetScene().GetEntityByUUID((*picked)->Entity) : Entity();
+			const bool slot = entity && (*picked)->Slot.has_value();
+			return Json{ { "entity", entity ? CommandContext::EntityInfo(entity) : Json(nullptr) }, { "slot", slot ? Json(*(*picked)->Slot) : Json(nullptr) } };
 		});
 
 		CommandBuilder(registry, "view.getStats", "Get rendering statistics")

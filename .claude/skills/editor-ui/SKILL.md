@@ -72,10 +72,48 @@ step, enum names, asset filter, flags) and returns a `FieldEdit { Pointer, Value
 `lua.setProperty` or `material.set`. For a new value type: add a `Draw<Type>` branch in `DrawValue`, use
 `MixedScope` for multi-selection, `TrackSession()` after continuous widgets, and test it through the
 harness (see the float drag case). Prefer reflection metadata over per-component code.
+A widget that opens a popup people leave open while they work elsewhere (the colour picker) calls
+`EditorUI::SetClickThroughPopup(id)` in every frame it is open: ImGui spends a press outside a popup on
+closing it, so the first drag or click after it did nothing. Push `ImGuiItemFlags_LiveEditOnInputScalar` for
+its fields: the popup closes before it draws again, so a typed number must apply as it is typed. Then
+Escape re-applies the text from before the typing, rounded: restore the exact value yourself, per field, as
+`FieldDrawer::DrawColor` does.
 A widget too wide for the value column can take a row of its own across both columns
 (`Widgets::BeginFullRow` / `EndFullRow`, only for the row's own value: vectors do it when their numbers
 would be cut, `InspectorModel::GetVectorFieldLayout`); check values like -1234.567 at the default
 Inspector width.
+
+## Drag and drop
+
+- Payloads hold IDs only (`UI/DragDropPayloads.h`); targets accept with `AcceptBeforeDelivery |
+  AcceptNoDrawDefaultRect`, draw their own marker (accent when the drop does something, `Theme::Error` when it
+  is refused) and act only on `payload->IsDelivery()`. A refused drop does nothing on release: no command, no
+  undo entry, no notification.
+- What dropping **assets** does is `Panels/Models/AssetDropModel` (Docs/Design/Editor.md §14.1), shared by the
+  Scene view and the Hierarchy: describe the target (`DescribeEntity`, `FindAnimatorEntity`, slot under the
+  cursor) and the context, `Plan`, then `ui.SetDropFeedback(plan)` while hovering and `ui.EnqueueDrop(plan)`
+  on delivery (one command, or one atomic `editor.batch`: one undo entry). A new kind of drop goes into the
+  model with a pure test in `EditorModelTests.cpp`, never into one panel.
+- The label by the cursor: targets call `EditorUI::SetDropFeedback` each frame they are hovered, drag sources
+  call `EditorUI::DrawDropFeedback()` inside `BeginDragDropSource` (the Project browser, a model's Contents
+  in the Inspector, Hierarchy rows). Never `SetTooltip` from a target: a source drawn later in the frame
+  replaces that tooltip.
+- A plain press on a Hierarchy row or a Project browser entry is decided on release, selected or not: a press
+  that selects at once collapses a multi-selection before a drag can carry it, and swaps the Inspector away from
+  the entity whose field the drag is heading for. Test drags onto Inspector fields with the target entity
+  selected and the Inspector unlocked, as people do (`AssetDropUiTests.cpp`).
+- Scene view drops find the entity under the cursor with asynchronous picks (`RequestPickResult`, a frame or
+  two late, through `Panels/Models/HoverPick`); on release they use that answer when it is of the release
+  point and the current scene, camera and game frame (what the label and the preview showed), else pick
+  there in the view as shown (`PickAsShown`, blocking, with the preview). In edit mode keep terms that change
+  every frame without end (a playing animation preview) out of the hover's version: it would pick again
+  every frame for as long as that runs. Play mode shows no preview and counts its game frame; a camera
+  glide's quarter second is fine. The
+  material preview is render-only state in the viewport service (`SetMaterialPreview`), ended in
+  `OnNotDrawn` and whenever no payload hovers the view.
+- Tests drive real drags: press on a Project browser tile (`GetEntryRect`) or an Inspector row, move in steps,
+  read `GetDropFeedback()` while holding, release (with modifiers) or press Escape (`AssetDropUiTests.cpp`'s
+  `HeldDrag`). GPU tests wait for picks with `gpu.GetDevice().WaitIdle()` between frames, in bounded loops.
 
 ## Add a shortcut or menu item
 

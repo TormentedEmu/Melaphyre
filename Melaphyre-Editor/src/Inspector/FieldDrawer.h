@@ -5,6 +5,7 @@
 #include "Melaphyre/Reflection/Reflection.h"
 #include "Melaphyre/Reflection/Value.h"
 
+#include <glm/glm.hpp>
 #include <imgui.h>
 
 #include <cstdint>
@@ -73,6 +74,16 @@ namespace Melaphyre {
 			uint64_t ID = 0; // entity UUID or asset handle
 			std::string Label;
 		};
+
+		// The colour picker channel being typed into (DrawColor): its item, the colour from when its typing
+		// started and the last frame it was typing.
+		struct PickerTyping
+		{
+			ImGuiID Picker = 0;
+			ImGuiID Field = 0;
+			glm::vec4 Original = glm::vec4(0.0f);
+			int LastFrame = 0;
+		};
 	private:
 		std::optional<FieldEdit> DrawScalar(const FieldInfo& field, std::span<const Value> values);
 		// `rowValue`: the value of a DrawRow row, which may put its numbers on a line of their own.
@@ -95,6 +106,9 @@ namespace Melaphyre {
 	private:
 		EditorUI& m_UI;
 		std::unordered_map<ImGuiID, Session> m_Sessions;
+		// The picker whose swatch was pressed while it was open (DrawColor): its release only closes it.
+		ImGuiID m_ClosingSwatch = 0;
+		std::optional<PickerTyping> m_PickerTyping;
 		std::pair<ImVec2, ImVec2> m_LastRowRect;
 		// Set by DrawRow for the DrawValue call of its own value; nested values see it cleared.
 		bool m_RowValuePending = false;

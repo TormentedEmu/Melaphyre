@@ -195,6 +195,16 @@ namespace Melaphyre {
 		m_Instances.BuildTransparent(items, m_RenderScene.GetTransparentBackToFront(), m_ParticleDepths);
 		PrepareShadowViews();
 		PrepareOutline(scene, options);
+		m_OverridePickItems.clear();
+		if (m_Targets->EntityID)
+		{
+			for (uint32_t index : m_RenderScene.GetOverriddenItems())
+			{
+				if (items[index].Visible)
+					m_OverridePickItems.push_back(index);
+			}
+		}
+		m_Instances.BuildOverridePick(items, m_OverridePickItems);
 
 		// The buffers grow to the frame's needs; binding sets that reference them are rebuilt.
 		const nvrhi::IBuffer* instanceBuffer = m_InstanceBuffer;
@@ -460,6 +470,50 @@ namespace Melaphyre {
 			SetMeshBuffers(state, *item.Mesh, false);
 			m_CommandList->setGraphicsState(state);
 			DrawInstances(batch);
+		}
+	}
+
+	void SceneRenderer::OverridePickPass()
+	{
+		const Targets& t = *m_Targets;
+		const std::span<const DrawBatch> batches = m_Instances.GetOverridePickBatches();
+		if (!t.EntityIDDepthFramebuffer || batches.empty())
+			return;
+		static const RenderPassId s_Pass("Override Picking", ProfileCategory::Editor);
+		const RenderPassScope passScope(m_CommandList, s_Pass, GetGpuProfiler());
+		const Pipelines& p = *m_Pipelines;
+		const std::span<const DrawItem> items = m_RenderScene.GetDrawItems();
+		const nvrhi::Viewport viewport = GetFramebufferViewport(t.EntityIDDepthFramebuffer);
+		for (const DrawBatch& batch : batches)
+		{
+			const DrawItem& item = items[batch.Item];
+			PipelineKey key;
+			key.VertexShader = p.OverlayPickVS;
+			key.PixelShader = p.OverlayPickPS;
+			key.InputLayout = m_Context->GetInputLayout(VertexLayout::PositionOnly);
+			key.BindingLayouts[0] = p.OverlayMeshLayout;
+			// The faces the override shows and the renderer's own: a preview that hides faces (a one-sided material
+			// on a two-sided card seen from behind) keeps them as the target, so a drop does what the label said.
+			// Faces neither shows stay culled.
+			const bool doubleSided = item.Material->DoubleSided || (item.OwnMaterial && item.OwnMaterial->DoubleSided);
+			key.Cull = doubleSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
+			key.FrontCounterClockwise = !item.FrontFaceMirrored;
+			// Against the prepass depth, without writing it: what is in front keeps its pixels, and the transform
+			// matches the prepass bit for bit, so an opaque override's own surface passes.
+			key.Depth = DepthMode::TestOnly;
+			key.ColorFormats[0] = EntityIDFormat;
+			key.DepthFormat = DepthFormat;
+			nvrhi::IGraphicsPipeline* pipeline = m_Context->GetPipelines().Get(key);
+			if (!pipeline)
+				continue;
+			nvrhi::GraphicsState state;
+			state.setPipeline(pipeline).setFramebuffer(t.EntityIDDepthFramebuffer).addBindingSet(m_OverlayViewSet);
+			state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Positions).setSlot(0));
+			state.setIndexBuffer(nvrhi::IndexBufferBinding().setBuffer(item.Mesh->Indices).setFormat(item.Mesh->IndexFormat));
+			state.viewport.addViewportAndScissorRect(viewport);
+			m_CommandList->setGraphicsState(state);
+			Interop::OverlayDrawConstants constants = {};
+			DrawOverlayInstances(batch, constants);
 		}
 	}
 

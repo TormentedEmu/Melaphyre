@@ -234,6 +234,32 @@ namespace Melaphyre::Widgets {
 		return changed;
 	}
 
+	const char* AssetIcon(AssetType type)
+	{
+		switch (type)
+		{
+			case AssetType::Scene: return Icons::Scene;
+			case AssetType::Prefab: return Icons::Prefab;
+			case AssetType::Model: return Icons::Model;
+			case AssetType::StaticMesh: return Icons::Mesh;
+			case AssetType::Material: return Icons::Material;
+			case AssetType::Texture2D: return Icons::Texture;
+			case AssetType::EnvironmentMap: return Icons::Hdri;
+			case AssetType::AudioClip: return Icons::AudioClip;
+			case AssetType::LuaScript: return Icons::LuaScript;
+			case AssetType::Font: return Icons::Font;
+			case AssetType::PluginAssembly: return Icons::Plugin;
+			case AssetType::Skeleton: return Icons::Skeleton;
+			case AssetType::AnimationClip: return Icons::AnimationClip;
+			case AssetType::AnimatorController: return Icons::AnimatorController;
+			case AssetType::Sprite: return Icons::Sprite;
+			case AssetType::SurfaceShader: return Icons::SurfaceShader;
+			case AssetType::NavMesh: return Icons::Navigation;
+			case AssetType::None: return Icons::File;
+		}
+		return Icons::File;
+	}
+
 	void IconText(const char* icon, std::string_view text, const ImVec4& iconColor)
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, iconColor);

@@ -350,7 +350,9 @@ changes.
 - **NVRHI clears do not keep their texture alive**: `clearTextureFloat`/`clearDepthStencilTexture`
   record no reference, so a texture released right after a clear may be destroyed while the GPU
   still uses it. Draws (framebuffers), binding sets, copies, `writeTexture` and `setTextureState`
-  do hold references; keep the handle or call `setTextureState` first.
+  do hold references; keep the handle or call `setTextureState` first. (A `SceneRenderer` frame without a
+  camera only clears its targets: resizing the editor's Game view of such a scene destroyed images in use
+  until `ClearTargets` set their states.)
 - **A closed NVRHI command list must be executed**: one that was opened and closed but never
   executed keeps its command buffer in a reference cycle; `vkDestroyDevice` then reports a leaked
   `VkCommandBuffer` and `VkCommandPool` (`VUID-vkDestroyDevice-device-05137`).
@@ -859,3 +861,24 @@ changes.
 - **`editor.batch` reads `${` in every string parameter** as a reference to an earlier step (and `$${` as a
   literal `${`): a batch built from names in files or entities fails, or changes the names, when one holds
   them. Pass such parameters through `JsonUtils::EscapeBatchReferences`.
+- **A drop target's `ImGui::SetTooltip` is replaced by the drag source's tooltip when the source draws later in
+  the frame** (a tooltip begun inside a drag hides the one before it): the Scene view and the Hierarchy draw
+  before the Project browser, so a label they set that way never showed for its drags. Targets report what a
+  drop would do with `EditorUI::SetDropFeedback`, and sources draw it in their own tooltip (`DrawDropFeedback`).
+- **A press that selects breaks the drag that follows it**: the Project browser selected the pressed tile at
+  once, so dragging several selected assets dragged one, and dragging an asset towards a field of the selected
+  entity swapped the Inspector to the asset before the drag got there (the same with Hierarchy rows and entity
+  fields). Decide every plain press on release, unless it became a drag, which selects nothing (the Hierarchy
+  and the Project browser do; Ctrl and Shift still act on the press), and forget a pending press whose release
+  the item never saw.
+- **An open ImGui popup makes every other window unhoverable, so a press outside it only closes it**: with the
+  Inspector's colour picker open, pressing a Project browser tile closed the picker and started no drag (a
+  material dragged onto a cube right after a colour change did nothing at all, without a message). A popup
+  that stands for a tool window marks itself with `EditorUI::SetClickThroughPopup` every frame it is open:
+  the press then closes it (and popups it opened) before anything draws and reaches its target, so it also
+  selects or clears the selection where it lands. Menus and list pickers keep ImGui's dismiss-only press, and
+  so does a marked popup opened inside another popup. Such a popup's fields must apply what is typed as it is
+  typed (`ImGuiItemFlags_LiveEditOnInputScalar`, off by default in ImGui 1.93): the popup never draws again to
+  see its field deactivate, so a number typed into the colour picker's R was lost. With live edit, Escape
+  re-applies the field's text from before the typing, rounded to its format: keep each field's exact value
+  from when its typing starts and put that back (`FieldDrawer::DrawColor`).

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Panels/EditorPanel.h"
+#include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/HierarchyModel.h"
 
 #include "Commands/Json.h"
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -44,10 +46,14 @@ namespace Melaphyre {
 		void Select(const std::vector<UUID>& entities, std::string_view mode = "replace");
 		void DrawRow(const Scene& scene, size_t index);
 		void HandleClick(size_t index);
+		// Drops on a row and between rows (Docs/Design/Editor.md §13.1), and below the rows.
 		void DrawRowDropTarget(const Scene& scene, const HierarchyRow& row);
+		void DrawEmptyAreaDropTarget(const Scene& scene);
+		// What dropping assets there does (AssetDropModel, shared with the Scene view).
+		// `delivery`: the drop itself, planned against the disk as it is (hovering uses the drag's lookups).
+		AssetDropPlan PlanAssetDrop(std::span<const UUID> assets, const AssetDropTarget& target, bool delivery = false);
 		// The create items, then the entity items when `target` exists.
 		void DrawContextMenu(const Scene& scene, UUID target);
-		void HandleAssetDrop(const std::vector<UUID>& assets, UUID parent);
 		void MoveEntities(const Scene& scene, const std::vector<UUID>& entities, UUID parent, std::optional<size_t> siblingIndex);
 		void BeginRename(UUID id, const std::string& name);
 	private:
@@ -61,7 +67,8 @@ namespace Melaphyre {
 		UUID m_RenameId = 0;
 		std::string m_RenameBuffer;
 		bool m_RenameFocus = false;
-		UUID m_PendingClickRelease = 0; // a selected row clicked without modifiers: select it alone on release
+		// The row pressed without modifiers: selected alone on release, unless the press became a drag.
+		UUID m_PendingClickRelease = 0;
 		UUID m_LastSelectionActive = 0;
 		uint64_t m_LastSelectionVersion = ~0ull;
 		UUID m_LastPinged = 0;

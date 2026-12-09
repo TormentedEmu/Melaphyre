@@ -1,5 +1,6 @@
 // Mesh overlays of the editor (Docs/Design/SceneRenderer.md §16.4, §16.6): MaskPS writes the selection
-// mask value (Color.x, blended with Max), WireframePS a constant colour. Draws are instanced like the
+// mask value (Color.x, blended with Max), WireframePS a constant colour, PickVS/PickPS the instance's pick ID
+// (renderers drawn with a material override are picked by their geometry, whatever the override's coverage). Draws are instanced like the
 // scene passes (Docs/Design/Instancing.md §3), and the vertex transform matches the prepass bit for bit
 // (`precise`), so depth tests against the scene depth are exact.
 
@@ -34,4 +35,26 @@ float MaskPS(VSOutput input) : SV_Target0
 float4 WireframePS(VSOutput input) : SV_Target0
 {
 	return g_Overlay.Color;
+}
+
+struct PickVSOutput
+{
+	float4 Position : SV_Position;
+	[[vk::location(0)]] nointerpolation uint PickID : PICKID;
+};
+
+PickVSOutput PickVS([[vk::location(0)]] float3 position : POSITION, uint instanceID : SV_InstanceID)
+{
+	const InstanceData instance = LoadInstance(LoadInstanceIndex(g_Overlay.FirstInstance, instanceID));
+	precise float3 world = InstanceWorldPosition(instance, position);
+	precise float4 clip = mul(g_View.ViewProjection, float4(world, 1.0));
+	PickVSOutput output;
+	output.Position = clip;
+	output.PickID = instance.PickID;
+	return output;
+}
+
+uint PickPS(PickVSOutput input) : SV_Target0
+{
+	return input.PickID;
 }

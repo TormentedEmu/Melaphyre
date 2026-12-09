@@ -295,7 +295,7 @@ Messages name the failing thing; hints say what to do next (agents use them to s
 | 1007 | Unsupported | not available in this build, mode or platform | `reason` |
 | 1101 | EntityNotFound | entity reference resolves to nothing | `ref`, `suggestions` |
 | 1102 | ComponentTypeNotFound | unknown component type name | `component`, `suggestions` |
-| 1103 | ComponentMissing | entity lacks the component | `entity`, `component` |
+| 1103 | ComponentMissing | entity lacks the component | `entity`, `component`; `components` when any of several would do (material.assign: MeshRenderer, SkinnedMeshRenderer) |
 | 1104 | FieldNotFound | unknown field, script property, setting or import key | `field`, `suggestions` |
 | 1105 | AssetNotFound | asset reference resolves to nothing | `ref`, `suggestions` |
 | 1106 | NotFound | other names: task, layout, window, method, tag, layer, HDRI id, file | `kind`, `name`, `suggestions` |
@@ -491,14 +491,14 @@ changes nothing.
 | `material.create` | `path: ProjectPath`, `values?: Json` (Architecture §5 keys), `overwrite?: boolean = false` | `AssetInfo` | U \* | AlreadyExists, FieldNotFound, InvalidValue |
 | `material.get` | `material: AssetRef` | `{ material: AssetInfo, values: Json, readOnly }` | R I \* | AssetNotFound, TypeMismatch |
 | `material.set` | `material: AssetRef`, `values: Json` | `{ values: Json }` | U I \* | ReadOnly (built-in, model sub-asset), FieldNotFound, InvalidValue, TypeMismatch |
-| `material.assign` | `entities: EntityRef[1..]`, `material: AssetRef`, `slot?: integer[0..]` (default all slots) | `{ updated }` | U I \* | ComponentMissing (MeshRenderer), InvalidValue (slot) |
+| `material.assign` | `entities: EntityRef[1..]`, `material: AssetRef`, `slot?: integer[0..255]` (one material slot = submesh; default every slot: one per submesh of the mesh and every listed slot) | `{ updated }` | U I \* | ComponentMissing (neither MeshRenderer nor SkinnedMeshRenderer), InvalidParams (a slot past 255) |
 
 ### 5.8 `prefab`
 
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
 | `prefab.create` | `entity: EntityRef`, `path: ProjectPath`, `replaceWithInstance?: boolean = true`, `overwrite?: boolean = false` | `{ prefab: AssetInfo, instance: EntityInfo \| null }` | U E | AlreadyExists |
-| `prefab.instantiate` | `prefab: AssetRef` (Prefab or Model), `parent?: EntityRef`, `name?: string`, `position?: Vec3`, `rotation?: Euler`, `scale?: Vec3`, `select?: boolean = false` | `EntityInfo & { prefab: AssetInfo }` | U \* | AssetNotFound, TypeMismatch |
+| `prefab.instantiate` | `prefab: AssetRef` (Prefab or Model), `parent?: EntityRef`, `siblingIndex?: integer[0..]` (place among the parent's children or the roots; default last), `name?: string`, `position?: Vec3`, `rotation?: Euler`, `scale?: Vec3`, `select?: boolean = false` | `EntityInfo & { prefab: AssetInfo }` | U \* | AssetNotFound, TypeMismatch |
 | `prefab.apply` | `instance: EntityRef` (instance root) | `{ prefab: AssetInfo }` | U E | NotAllowed (not an instance root), IoError |
 | `prefab.revert` | `instance: EntityRef` | `EntityInfo` (instance UUIDs kept by `SourceEntity` mapping) | U \* | NotAllowed |
 | `prefab.unpack` | `instance: EntityRef` | `EntityInfo` | U \* | NotAllowed |
@@ -572,7 +572,7 @@ Game view focus routing (Editor.md §16.2) and works headless.
 | `view.frame` | `entities?: EntityRef[]` (default: selection) | `SceneCamera` | \* | EntityNotFound |
 | `view.setOptions` | `grid?`, `icons?`, `colliders?`, `wireframe?`, `lighting?`, `gizmos?`, `cameraPreview?: boolean`, `shading?: "lit"\|"unlit"\|"wireframe"\|"litWireframe"` | `{ options: Json }` | I \* | — |
 | `view.setGameResolution` | `width?: integer[16..8192]`, `height?: integer[16..8192]`, `aspect?: "free"\|"16:9"\|"16:10"\|"21:9"\|"4:3"\|"5:4"\|"9:16"` | `{ width, height, aspect }` | I \* | — |
-| `view.pick` | `view?: "scene"\|"game" = "scene"`, `x: number`, `y: number` (pixels of that view's render size) | `{ entity: EntityInfo \| null }` | R A P \* | GpuUnavailable |
+| `view.pick` | `view?: "scene"\|"game" = "scene"`, `x: number`, `y: number` (pixels of that view's render size) | `{ entity: EntityInfo \| null, slot: integer \| null }` (the material slot drawn there; null for icons) | R A P \* | GpuUnavailable |
 
 `game` renders the active scene's primary camera at the Game view resolution (default 1280×720 in
 headless mode), in edit mode too; `scene` renders the editor camera; `editor` captures the whole

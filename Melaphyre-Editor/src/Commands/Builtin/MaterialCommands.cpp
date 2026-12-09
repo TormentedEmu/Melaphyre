@@ -5,10 +5,15 @@
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/EditorAssetManager.h"
+#include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Scene/Scene.h"
 
 #include <spdlog/fmt/fmt.h>
+
+#include <algorithm>
+#include <optional>
+#include <vector>
 
 namespace Melaphyre::BuiltinCommands {
 
@@ -50,6 +55,26 @@ namespace Melaphyre::BuiltinCommands {
 			if (!material)
 				return CommandError::Make(ErrorCode::ImportFailed, fmt::format("Material {} could not be loaded (see the log)", target.Handle));
 			return material->GetProperties();
+		}
+
+		// One slot (the list grows to it), or every slot: one per submesh of the mesh and every slot listed
+		// beyond them, at least the first. The renderer's material drag preview replaces the same slots.
+		void AssignMaterial(std::vector<AssetHandle>& materials, AssetHandle mesh, AssetHandle material, std::optional<size_t> slot)
+		{
+			if (slot)
+			{
+				if (materials.size() <= *slot)
+					materials.resize(*slot + 1, AssetHandle(0));
+				materials[*slot] = material;
+				return;
+			}
+			size_t count = std::max<size_t>(materials.size(), 1);
+			if (static_cast<uint64_t>(mesh) != 0)
+			{
+				if (const Ref<StaticMesh> loaded = AssetManager::GetAsset<StaticMesh>(mesh))
+					count = std::max(count, loaded->GetSubmeshes().size());
+			}
+			materials.assign(count, material);
 		}
 
 		Schema MaterialValuesParam()
@@ -141,15 +166,19 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "material.assign", "Assign a material")
-			.Summary("Assigns a material to the MeshRenderer of entities (one slot, or every slot).")
+			.Summary("Assigns a material to the renderers of entities (MeshRenderer and SkinnedMeshRenderer): one slot, or every slot.")
+			.Description("A renderer has one material slot per submesh of its mesh. Without `slot` the material goes to every slot: one per submesh "
+						 "of the mesh, and every slot the renderer lists beyond them (at least the first). An entity with both renderers gets it in both. "
+						 "view.pick reports the slot drawn at a pixel.")
 			.Params(Schema::Object()
 					.Required("entities", Schema::Array(Schema::Ref("EntityRef")).MinItems(1).MaxItems(10000))
 					.Required("material", Schema::Ref("AssetRef"))
-					.Property("slot", Schema::Integer().Range(0, 255).Description("Submesh slot (default: every slot, at least the first).")))
+					.Property("slot", Schema::Integer().Range(0, MaxMaterialSlots - 1).Description("Material slot (submesh) index (default: every slot).")))
 			.Result(Schema::Object().Required("updated", Schema::Integer()).Property("transient", Schema::Boolean()))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent)
 			.Errors({ ErrorCode::EntityNotFound, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::ComponentMissing })
 			.Example("Paint the floor", Json::parse(R"({"entities":["Floor"],"material":"Assets/Materials/Floor.mat"})"))
+			.Example("The second submesh of an imported character", Json::parse(R"({"entities":["Body"],"material":"Assets/Materials/Cloth.mat","slot":1})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Expected<std::vector<Entity>> entities = context.ResolveEntities(params["entities"]);
 			if (!entities)
@@ -159,28 +188,20 @@ namespace Melaphyre::BuiltinCommands {
 				return material.GetError();
 			for (const Entity& entity : *entities)
 			{
-				if (!entity.HasComponent<MeshRendererComponent>())
-					return CommandError::Make(ErrorCode::ComponentMissing, fmt::format("Entity '{}' has no MeshRenderer", entity.GetName()), "Create renderable entities with entity.create {\"preset\": \"Cube\"} or add a MeshRenderer.")
+				if (!entity.HasComponent<MeshRendererComponent>() && !entity.HasComponent<SkinnedMeshRendererComponent>())
+					return CommandError::Make(ErrorCode::ComponentMissing, fmt::format("Entity '{}' has no MeshRenderer or SkinnedMeshRenderer", entity.GetName()), "Create renderable entities with entity.create {\"preset\": \"Cube\"} or add a MeshRenderer.")
 						.WithData("entity", CommandContext::EntityInfo(entity))
-						.WithData("component", "MeshRenderer");
+						.WithData("component", "MeshRenderer")
+						.WithData("components", Json::array({ "MeshRenderer", "SkinnedMeshRenderer" }));
 			}
+			const std::optional<size_t> slot = context.Has("slot") ? std::optional<size_t>(static_cast<size_t>(context.GetInteger("slot"))) : std::nullopt;
 			for (Entity entity : *entities)
 			{
 				context.Touch(entity);
-				std::vector<AssetHandle>& materials = entity.GetComponent<MeshRendererComponent>().Materials;
-				if (context.Has("slot"))
-				{
-					const size_t slot = static_cast<size_t>(context.GetInteger("slot"));
-					if (materials.size() <= slot)
-						materials.resize(slot + 1, 0);
-					materials[slot] = *material;
-				}
-				else
-				{
-					if (materials.empty())
-						materials.resize(1);
-					std::fill(materials.begin(), materials.end(), *material);
-				}
+				if (MeshRendererComponent* renderer = entity.TryGetComponent<MeshRendererComponent>())
+					AssignMaterial(renderer->Materials, renderer->Mesh, *material, slot);
+				if (SkinnedMeshRendererComponent* renderer = entity.TryGetComponent<SkinnedMeshRendererComponent>())
+					AssignMaterial(renderer->Materials, renderer->Mesh, *material, slot);
 			}
 			return context.Finish(Json{ { "updated", entities->size() } });
 		});

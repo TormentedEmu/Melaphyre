@@ -272,6 +272,19 @@ def write_gltf() -> None:
                                                                           "spot": {"innerConeAngle": 0.2, "outerConeAngle": 0.6}}]}})
     write_json("hierarchy.gltf", document)
 
+    # Two material slots: one mesh "Panel" of two quads facing +Z with a gap between them, the left one
+    # (x from -1 to -0.05) drawn with "Left" (red), the right one (x from 0.05 to 1) with "Right" (blue).
+    b = Builder()
+    primitives = []
+    for slot, x in enumerate((-1.0, 0.05)):
+        positions = [x, -0.5, 0, x + 0.95, -0.5, 0, x + 0.95, 0.5, 0, x, 0.5, 0]
+        primitives.append({"attributes": {"POSITION": b.accessor(positions, FLOAT, "VEC3", minmax=True), "NORMAL": b.accessor(QUAD_NORMALS, FLOAT, "VEC3")},
+                           "indices": b.accessor(QUAD_INDICES, UBYTE, "SCALAR"), "material": slot})
+    materials = [{"name": "Left", "pbrMetallicRoughness": {"baseColorFactor": [1, 0, 0, 1]}},
+                 {"name": "Right", "pbrMetallicRoughness": {"baseColorFactor": [0, 0, 1, 1]}}]
+    write_json("two_materials.gltf", b.document(scene=0, scenes=[{"nodes": [0]}], nodes=[{"mesh": 0, "name": "Panel"}],
+                                                meshes=[{"name": "Panel", "primitives": primitives}], materials=materials))
+
     # Indexed without normals: flat normals (two triangles folded at 90 degrees share an edge).
     b = Builder()
     positions = [0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 1, 0]

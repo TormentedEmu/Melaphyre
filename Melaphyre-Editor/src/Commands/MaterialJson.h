@@ -10,6 +10,10 @@ namespace Melaphyre {
 
 	class CommandContext;
 
+	// The most material slots material.assign gives a renderer (`slot` is below it; a mistyped slot cannot grow
+	// a renderer's list without bound); a mesh has one per submesh, and drops on a slot past it take every slot.
+	inline constexpr uint32_t MaxMaterialSlots = 256;
+
 	// Material properties (.mat files) through the same field machinery as components: the keys are
 	// the .mat keys (ShadingModel, BaseColor, Roughness, BaseColorMap, Shader, ...), values use the
 	// component conventions. "Parameters" (an object of the surface shader's property values) is handled

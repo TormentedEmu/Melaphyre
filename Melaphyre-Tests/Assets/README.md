@@ -100,7 +100,7 @@ again after editing it and commit its output). They are Melaphyre's own test dat
   named `.png` (both refused by the importer). JPEG files are written by the tests with `stb_image_write`.
 - `glTF/`: small `.gltf` files with embedded buffers for accessor types, quantization, sparse accessors,
   topologies, two UV sets, image URI forms, node matrices, cameras and lights, material factors and
-  extensions, plus malformed files (invalid JSON, wrong GLB magic, truncated GLB, out-of-bounds accessors and
+  extensions, a mesh with two material slots side by side, plus malformed files (invalid JSON, wrong GLB magic, truncated GLB, out-of-bounds accessors and
   indices, a node cycle, a huge element count, misaligned data, a missing buffer, an unsupported required
   extension) that must fail with an error and never crash.
 - `FBX/`: ASCII FBX 7.4 files: a 2 x 4 x 6 m box authored Z-up in centimetres, a bar skinned to two

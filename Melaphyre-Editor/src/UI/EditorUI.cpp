@@ -12,6 +12,7 @@
 #include "Panels/HierarchyPanel.h"
 #include "Panels/InspectorPanel.h"
 #include "Panels/LightingPanel.h"
+#include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/HierarchyModel.h"
 #include "Panels/Models/InspectorModel.h"
 #include "Panels/Models/ProjectBrowserModel.h"
@@ -129,7 +130,7 @@ namespace Melaphyre {
 	}
 
 	EditorUI::EditorUI(EditorContext& editor, CommandRegistry& commands, EditorViewportService* viewports, IEditorUiHost& host, EditorFonts fonts, std::filesystem::path preferencesFile)
-		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile)), m_ComponentMenuPresence(CreateScope<ComponentPresenceCache>())
+		: m_Editor(editor), m_Commands(commands), m_Viewports(viewports), m_Host(host), m_Fonts(fonts), m_PreferencesFile(std::move(preferencesFile)), m_DropLookups(CreateScope<AssetDropLookups>()), m_ComponentMenuPresence(CreateScope<ComponentPresenceCache>())
 	{
 		ConfigureImGui(ImGui::GetIO());
 		m_Preferences = EditorPreferences::Load(m_PreferencesFile);
@@ -401,6 +402,49 @@ namespace Melaphyre {
 	void EditorUI::SelectAssets(const std::vector<UUID>& assets)
 	{
 		Run("editor.select", Json{ { "assets", IdArray(assets) } });
+	}
+
+	void EditorUI::SetDropFeedback(DropFeedback feedback)
+	{
+		m_DropFeedback = std::move(feedback);
+		m_DropFeedbackFrame = ImGui::GetFrameCount();
+	}
+
+	std::optional<EditorUI::DropFeedback> EditorUI::GetDropFeedback() const
+	{
+		if (m_DropFeedbackFrame < 0 || ImGui::GetFrameCount() - m_DropFeedbackFrame > 1)
+			return std::nullopt;
+		return m_DropFeedback;
+	}
+
+	void EditorUI::DrawDropFeedback() const
+	{
+		const std::optional<DropFeedback> feedback = GetDropFeedback();
+		if (!feedback || (feedback->Actions.empty() && feedback->Refusals.empty()))
+			return;
+		ImGui::Separator();
+		// One row per line: an arrow before what happens, a cross before what cannot.
+		auto lines = [](std::string_view text, const char* icon, const ImVec4& color) {
+			while (!text.empty())
+			{
+				const size_t end = text.find('\n');
+				Widgets::IconText(icon, text.substr(0, end), color);
+				text = end == std::string_view::npos ? std::string_view() : text.substr(end + 1);
+			}
+		};
+		lines(feedback->Actions, Icons::ChevronRight, Theme::Accent);
+		lines(feedback->Refusals, Icons::Error, Theme::Error);
+	}
+
+	void EditorUI::SetDropFeedback(const AssetDropPlan& plan)
+	{
+		SetDropFeedback(DropFeedback{ plan.GetActionsText(), plan.GetRefusalsText() });
+	}
+
+	void EditorUI::EnqueueDrop(const AssetDropPlan& plan)
+	{
+		if (std::optional<AssetDropCommand> command = plan.ToCommand())
+			Enqueue(std::move(command->Name), std::move(command->Params));
 	}
 
 	void EditorUI::PingEntity(UUID entity)
@@ -1022,6 +1066,44 @@ namespace Melaphyre {
 			ImGui::SetKeyOwner(key, owner);
 	}
 
+	void EditorUI::SetClickThroughPopup(ImGuiID popup)
+	{
+		if (std::find(m_ClickThroughMarked.begin(), m_ClickThroughMarked.end(), popup) == m_ClickThroughMarked.end())
+			m_ClickThroughMarked.push_back(popup);
+	}
+
+	void EditorUI::PassClickThroughPopup()
+	{
+		m_ClickThroughPopups.swap(m_ClickThroughMarked);
+		m_ClickThroughMarked.clear();
+		ImGuiContext& g = *ImGui::GetCurrentContext();
+		// Not while a capture owns the mouse buttons (ClaimCapturedMouse); a press nobody owns, as ImGui's own
+		// click-to-focus asks.
+		if (g.OpenPopupStack.empty() || m_CursorClients != 0 || !ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner))
+			return;
+		// A marked popup at the bottom of the stack with only popups it opened above it (the colour picker's
+		// options): the press closes them all. A marked popup inside another popup (a menu) leaves that one's
+		// dismiss-only press alone.
+		const ImGuiID bottom = g.OpenPopupStack[0].PopupId;
+		if (std::find(m_ClickThroughPopups.begin(), m_ClickThroughPopups.end(), bottom) == m_ClickThroughPopups.end())
+			return;
+		for (int level = 1; level < g.OpenPopupStack.Size; level++)
+		{
+			ImGuiWindow* opener = g.OpenPopupStack[0].Window;
+			ImGuiWindow* window = g.OpenPopupStack[level].Window;
+			if (!opener || !window || !ImGui::IsWindowWithinBeginStackOf(window, opener))
+				return;
+		}
+		// A press in a popup (the picker itself, a menu) or on no window keeps ImGui's own handling.
+		ImGuiWindow* hovered = g.HoveredWindow;
+		if (!hovered || (hovered->RootWindow->Flags & ImGuiWindowFlags_Popup) != 0)
+			return;
+		// What ImGui does at the end of the frame (StartMouseMovingWindow), done before anything draws:
+		// focusing the window under the mouse closes the popups over it, so its items are hoverable again and
+		// take the press in this frame.
+		ImGui::FocusWindow(hovered, ImGuiFocusRequestFlags_UnlessBelowModal);
+	}
+
 	void EditorUI::SaveAll()
 	{
 		SaveProjectState();
@@ -1155,7 +1237,15 @@ namespace Melaphyre {
 		ImGuizmo::BeginFrame();
 		ImGuizmo::SetImGuiContext(ImGui::GetCurrentContext());
 		ClaimCapturedMouse();
+		PassClickThroughPopup();
 		TrackSceneGeneration();
+		// Drop plans ask the disk once per drag (AssetDropContext::Lookups) until the scene changes.
+		const uint64_t lookupsVersion = m_Editor.GetUndo().GetVersion() * 1099511628211ull ^ m_Editor.GetStateVersion();
+		if (!ImGui::GetDragDropPayload() || lookupsVersion != m_DropLookupsVersion)
+		{
+			*m_DropLookups = AssetDropLookups();
+			m_DropLookupsVersion = lookupsVersion;
+		}
 		if (!m_Editor.HasProject())
 		{
 			m_Launcher->Draw();

@@ -56,7 +56,7 @@ namespace {
 		const GameViewResolution& GetGameResolution() const override { return Resolution; }
 		void SetGameResolution(const GameViewResolution& resolution) override { Resolution = resolution; }
 
-		Result<std::optional<UUID>> Pick([[maybe_unused]] ViewportKind view, [[maybe_unused]] const glm::vec2& pixel) override { return Picked; }
+		Result<std::optional<ViewportPick>> Pick([[maybe_unused]] ViewportKind view, [[maybe_unused]] const glm::vec2& pixel) override { return Picked; }
 		Result<SceneRendererStats> RenderStats([[maybe_unused]] ViewportKind view) override { return Stats; }
 		glm::uvec2 GetViewSize([[maybe_unused]] ViewportKind view) const override { return glm::uvec2(1280, 720); }
 
@@ -67,7 +67,7 @@ namespace {
 		bool FramedAnimated = false;
 		SceneViewOptions Options;
 		GameViewResolution Resolution;
-		std::optional<UUID> Picked;
+		std::optional<ViewportPick> Picked;
 	};
 
 	class FakeHttp : public IHttpClient

@@ -14,6 +14,8 @@ namespace Melaphyre {
 	// What the draws of a pass must share to become one instanced draw (Docs/Design/Instancing.md §4).
 	enum class BatchPass : uint8_t
 	{
+		// Depth and Shadow also compare the own material's sidedness under a material override (the editor's drag
+		// preview; its override pick culls by it).
 		Depth = 0, // depth prepass: mesh, submesh, cull mode, winding; the material only for masked items
 		Forward,   // opaque and transparent colour: mesh, submesh, material, winding
 		Shadow,    // shadow maps: mesh, submesh, cull mode, winding; the material for masked and blended items
@@ -71,6 +73,9 @@ namespace Melaphyre {
 		uint32_t BuildShadowView(std::span<const DrawItem> items, const Frustum& frustum, const glm::vec3* sphereCenter, float sphereRadius);
 		// Selection outline: selected items and their descendants' items (two mask values: separate batches).
 		void BuildOutline(std::span<const DrawItem> items, std::span<const uint32_t> selected, std::span<const uint32_t> children);
+		// The editor's picking of items drawn with a material override (their geometry writes their pick IDs, culled
+		// only where neither the override nor their own material is two-sided).
+		void BuildOverridePick(std::span<const DrawItem> items, std::span<const uint32_t> overridden);
 
 		bool IsInstancing() const { return m_MaxInstances > 1; }
 		std::span<const Interop::InstanceData> GetInstances() const { return m_Instances; }
@@ -82,6 +87,7 @@ namespace Melaphyre {
 		std::span<const DrawBatch> GetShadowBatches(uint32_t view) const;
 		std::span<const DrawBatch> GetSelectedBatches() const { return std::span<const DrawBatch>(m_Outline).first(m_SelectedBatchCount); }
 		std::span<const DrawBatch> GetChildBatches() const { return std::span<const DrawBatch>(m_Outline).subspan(m_SelectedBatchCount); }
+		std::span<const DrawBatch> GetOverridePickBatches() const { return m_OverridePick; }
 	private:
 		struct ShadowView
 		{
@@ -107,6 +113,7 @@ namespace Melaphyre {
 		std::vector<ShadowView> m_ShadowViews;
 		std::vector<DrawBatch> m_Outline;
 		uint32_t m_SelectedBatchCount = 0;
+		std::vector<DrawBatch> m_OverridePick;
 
 		// Sorting scratch.
 		std::vector<uint64_t> m_Keys;

@@ -174,6 +174,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Params(Schema::Object()
 					.Required("prefab", Schema::Ref("AssetRef").Description("A .prefab asset or a model (.glb/.gltf)."))
 					.Property("parent", Schema::Ref("EntityRef"))
+					.Property("siblingIndex", Schema::Integer().Minimum(0).Description("The instance's place among its parent's children (or the roots); past the end: last. Default: last."))
 					.Property("name", Schema::String().MinLength(1).MaxLength(256))
 					.Property("position", Schema::Ref("Vec3"))
 					.Property("rotation", Schema::Ref("Vec3").Description("Euler degrees."))
@@ -219,6 +220,8 @@ namespace Melaphyre::BuiltinCommands {
 			if (!root.IsValid())
 				return CommandError::Make(ErrorCode::InternalError, "The scene rejected the new entities");
 			context.MarkCreatedSubtree(root);
+			if (context.Has("siblingIndex"))
+				static_cast<void>(scene.SetSiblingIndex(root, static_cast<size_t>(context.GetInteger("siblingIndex"))));
 			if (context.Has("name"))
 				root.SetName(context.GetString("name"));
 			TransformComponent& transform = root.GetTransform();

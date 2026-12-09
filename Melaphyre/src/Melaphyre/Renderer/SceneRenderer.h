@@ -119,6 +119,13 @@ namespace Melaphyre {
 		bool LightGizmos = false;       // light ranges and cones
 		bool Wireframe = false;         // needs the GPU's fillModeNonSolid
 		std::span<const UUID> Selection;
+		// Materials drawn in place of renderers' own in this frame only (the editor's material drag preview);
+		// every pass sees them, the scene is not changed.
+		std::span<const MaterialOverride> MaterialOverrides;
+		// Whether this frame answers the asynchronous picks waiting for it (RequestPick, RequestPickResult, also those
+		// outside the view, answered with nothing). The editor's renders of a view for a command (view.pick,
+		// view.getStats) leave them to the view's own frames, which draw what the picks were asked about.
+		bool ServePicks = true;
 		float ContentScale = 1.0f;      // DPI scale of overlays and screen-space text
 		RenderDebugView DebugView = RenderDebugView::None;
 		// Time for shaders and auto-exposure adaptation.
@@ -150,6 +157,16 @@ namespace Melaphyre {
 	};
 
 	using PickCallback = std::function<void(std::optional<UUID> entity)>;
+
+	// What a pick found at a pixel: the entity and, where a mesh is drawn, its submesh (the renderer's
+	// material slot); icons have no submesh.
+	struct PickResult
+	{
+		UUID Entity = 0;
+		std::optional<uint32_t> Submesh;
+	};
+
+	using PickResultCallback = std::function<void(std::optional<PickResult> result)>;
 
 	// Renders a scene into an offscreen image (Docs/Design/SceneRenderer.md): one per viewport (Scene
 	// view, Game view, camera previews, the runtime, headless screenshots). Forward PBR in linear HDR with
@@ -211,14 +228,19 @@ namespace Melaphyre {
 		static Result<std::vector<uint8_t>> EncodePNG(std::span<const uint8_t> rgba, uint32_t width, uint32_t height);
 
 		// --- Picking (EditorView) ---
-		// Requests the entity at a pixel of the next Render(); the callback runs once the GPU finished
-		// (a later Render() or PollPicks()), without stalling. Background or an invalid pixel: nullopt.
+		// Requests the entity at a pixel of the next Render() that serves picks (SceneRendererOptions::ServePicks);
+		// the callback runs once the GPU finished (a later Render() or PollPicks()), without stalling. Background or
+		// an invalid pixel: nullopt.
 		// The UUID may name an entity destroyed since: check it against the scene.
 		void RequestPick(uint32_t x, uint32_t y, PickCallback callback);
+		// RequestPick with the submesh (material slot) drawn at the pixel.
+		void RequestPickResult(uint32_t x, uint32_t y, PickResultCallback callback);
 		// Delivers finished pick results (Render() calls it too).
 		void PollPicks();
 		// The entity at a pixel of the last Render(). Blocking (waits for the GPU).
 		std::optional<UUID> PickEntity(uint32_t x, uint32_t y);
+		// PickEntity with the submesh (material slot) drawn at the pixel.
+		std::optional<PickResult> PickAt(uint32_t x, uint32_t y);
 		uint32_t GetPendingPickCount() const;
 
 		const SceneRendererStats& GetStats() const { return m_Stats; }
@@ -233,7 +255,8 @@ namespace Melaphyre {
 			nvrhi::StagingTextureHandle Staging;
 			nvrhi::EventQueryHandle Query;
 			std::vector<UUID> PickTable;
-			PickCallback Callback;
+			std::vector<uint32_t> PickSubmeshes;
+			PickResultCallback Callback;
 			bool InFlight = false;
 			bool Submitted = false;
 		};
@@ -241,8 +264,10 @@ namespace Melaphyre {
 		{
 			uint32_t X = 0;
 			uint32_t Y = 0;
-			PickCallback Callback;
+			PickResultCallback Callback;
 		};
+		// The pick table entry of a pick ID read from the entity-ID target (0: nothing).
+		static std::optional<PickResult> ResolvePick(uint32_t pickID, std::span<const UUID> table, std::span<const uint32_t> submeshes);
 		struct CachedText
 		{
 			std::string Text;
@@ -269,6 +294,8 @@ namespace Melaphyre {
 		void ReleaseTargets();
 		bool RenderInternal(Scene& scene, const RenderCamera& camera, const SceneRendererOptions& options);
 		void ClearOutput();
+		// Records clears of the output and entity-ID targets that keep them alive until the GPU ran them.
+		void ClearTargets();
 		// The camera-less frame: black with the screen canvases; false when there are none.
 		bool RenderCanvasesOnly(Scene& scene, const SceneRendererOptions& options);
 
@@ -295,6 +322,10 @@ namespace Melaphyre {
 		// Draws the batches of one shadow view (InstanceBatcher::BuildShadowView).
 		void DrawShadowCasters(nvrhi::IFramebuffer* framebuffer, const nvrhi::Viewport& viewport, const glm::mat4& viewProjection, bool mirrored, uint32_t view);
 		void PrepassPass();
+		// Renderers drawn with a material override write their pick IDs with their own geometry: a blended or
+		// cut-out override must not take the pick from under the cursor (the editor previews dragged materials
+		// and picks the object under them from the same frames).
+		void OverridePickPass();
 		void IconPickPass(const SceneRendererOptions& options);
 		void PickCopyPass();
 		void AmbientOcclusionPass();
@@ -385,6 +416,7 @@ namespace Melaphyre {
 		std::vector<float> m_ParticleDepths;
 		std::vector<uint32_t> m_OutlineSelected;
 		std::vector<uint32_t> m_OutlineChildren;
+		std::vector<uint32_t> m_OverridePickItems; // visible overridden items (editor views)
 		RenderCamera m_Camera;
 		Interop::ViewConstants m_ViewConstants = {};
 		ShadowMath::CascadeSet m_Cascades;
@@ -406,7 +438,7 @@ namespace Melaphyre {
 
 		std::vector<PickSlot> m_PickSlots;
 		std::deque<PendingPick> m_PendingPicks;
-		std::vector<PickCallback> m_RejectedPicks;
+		std::vector<PickResultCallback> m_RejectedPicks;
 
 		// Shadow-map framebuffers (the maps belong to the RendererContext).
 		std::array<nvrhi::FramebufferHandle, ShadowMath::CascadeCount> m_CascadeFramebuffers;

@@ -293,6 +293,20 @@ parameter buffer and binding set. Materials therefore update in place: no reassi
   `asset.create` makes `SurfaceShader` assets (`content`, or `template` `Surface`/`Empty`), `asset.write`
   rewrites them and returns the compile result, and `asset.info` reports a shader's properties and
   errors. Agents author shaders with `asset.create` → `asset.info` (errors) → `asset.write` → materials.
+  `material.assign` sets the material of MeshRenderers and SkinnedMeshRenderers (an imported character's
+  meshes): `slot` sets one material slot (submesh), growing the list to it; without it every slot, which
+  is one per submesh of the mesh plus every slot the renderer lists beyond them. `view.pick` reports the
+  slot drawn at a pixel.
+- **Drops** (Editor.md §14.1, §15.6): a material dropped on an entity's Hierarchy row goes to every slot of
+  its renderer; dropped in the Scene view it goes to the slot under the cursor (picks name the submesh), every
+  slot with Alt. While it hovers an object the Scene view draws the object with it in those slots: a
+  per-frame `MaterialOverride` (entity, material, slot or every slot) that only the Scene view's own render
+  passes (`SceneRendererOptions::MaterialOverrides`); `RenderScene::Extract` uses it in place of the
+  renderer's material, so the depth, shadow, colour and outline passes agree. Picking keeps the renderer's own
+  geometry (`SceneRenderer::OverridePickPass` writes the overridden items' pick IDs, depth-tested, after the
+  prepass), so a blended or cut-out preview never takes the object from under the cursor. Nothing is written:
+  no command, undo entry, dirty flag or saved file holds it, and the Game view, captures and play mode
+  never see it.
 
 ## 7. Scripting
 
@@ -352,8 +366,14 @@ their own cache already keys on the engine sources, dxc's arguments and the code
   an Unlit caster casts; a custom surface's pixels (albedo from a parameter, emission, masked alpha in
   the colour pass, the prepass and the shadow map); a broken shader draws magenta; a hot-reloaded shader
   changes the pixels without reassigning the material; picking through a masked custom surface.
-- Editor: the material and shader commands through the registry (with undo/redo), `asset.create`
-  templates compile, the Inspector's parameter rows in the UI harness, thumbnails of each model.
+- Editor: the material and shader commands through the registry (with undo/redo; `material.assign` on a
+  SkinnedMeshRenderer and on every submesh's slot), `asset.create` templates compile, the Inspector's
+  parameter rows in the UI harness, thumbnails of each model, Scene view material drops (slot, Alt, skinned
+  meshes) and the hover preview (pixels, cleared on leave, Escape, release elsewhere and a hidden view, never
+  in a save or in play mode, a blended or cut-out preview keeping its target; `AssetDropUiTests.cpp`).
+- Renderer: material overrides replace one slot or every submesh's for one frame, picks name the submesh, and
+  an overridden renderer stays pickable under a blended or cut-out override (`SceneRendererCpuTests.cpp`,
+  `GpuSceneRendererTests.cpp`).
 - Scripting: Lua `Material` members and the `MeshRenderer` methods (Lua tests and the API coverage), a C#
   plugin test calling the methods.
 - Export: an exported project contains the compiled shader and its verification run, without a

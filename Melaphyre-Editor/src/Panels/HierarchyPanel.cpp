@@ -1,6 +1,7 @@
 #include "HierarchyPanel.h"
 
 #include "Editor/EditorContext.h"
+#include "Panels/Models/AssetDropModel.h"
 #include "Panels/Models/ProjectBrowserModel.h"
 #include "Viewport/EditorViewportService.h"
 #include "UI/DragDropPayloads.h"
@@ -61,6 +62,26 @@ namespace Melaphyre {
 			Inside,
 			After
 		};
+
+		// Where a drop lands: an accent outline (on a row) or line (between rows) when it does something, the
+		// error colour when it is refused.
+		void DrawDropMarker(DropZone zone, ImVec2 min, ImVec2 max, float indent, bool valid)
+		{
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			const ImU32 color = Theme::ToU32(valid ? Theme::Accent : Theme::Error);
+			if (zone == DropZone::Inside)
+			{
+				drawList->AddRect(min, max, color, 2.0f, 1.5f);
+				return;
+			}
+			const float y = zone == DropZone::Before ? min.y : max.y;
+			drawList->AddLine(ImVec2(min.x + indent, y), ImVec2(max.x, y), color, 2.0f);
+		}
+
+		bool IsEntityCreation(const AssetDropCommand& command)
+		{
+			return command.Name == "prefab.instantiate" || command.Name == "entity.create";
+		}
 
 	}
 
@@ -138,6 +159,9 @@ namespace Melaphyre {
 			m_Scene = &scene;
 			m_RenameId = 0;
 		}
+		// A release no row saw (it scrolled away, the scene changed) ends a pending click.
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			m_PendingClickRelease = 0;
 
 		// Toolbar: create menu and search.
 		Widgets::BeginPanelToolbar("toolbar", Theme::PanelToolbarHeight * ImGui::GetStyle().FontScaleDpi);
@@ -241,16 +265,7 @@ namespace Melaphyre {
 				Select({});
 			if (ImGui::BeginDragDropTarget())
 			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Entities))
-				{
-					if (std::optional<std::vector<UUID>> entities = DragDropPayloads::DecodeEntities(payload->Data, static_cast<size_t>(payload->DataSize), GetUI().GetSceneGeneration()))
-						MoveEntities(scene, *entities, 0, std::nullopt);
-				}
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets))
-				{
-					if (std::optional<std::vector<UUID>> assets = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize)))
-						HandleAssetDrop(*assets, 0);
-				}
+				DrawEmptyAreaDropTarget(scene);
 				ImGui::EndDragDropTarget();
 			}
 			// The empty area's own menu: only the Create items (new roots), whatever is selected.
@@ -302,7 +317,8 @@ namespace Melaphyre {
 		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_NavLeftJumpsToParent;
 		if (!row.HasChildren || m_Model.IsFiltered())
 			flags |= ImGuiTreeNodeFlags_Leaf;
-		if (selected || (GetUI().GetPingedEntity() == row.ID && GetUI().IsPingActive()))
+		// A row held down, not yet selected (HandleClick), shows like a selected one: it is what a drag would carry.
+		if (selected || m_PendingClickRelease == row.ID || (GetUI().GetPingedEntity() == row.ID && GetUI().IsPingActive()))
 			flags |= ImGuiTreeNodeFlags_Selected;
 		ImGui::SetNextItemOpen(row.Expanded);
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
@@ -358,6 +374,7 @@ namespace Melaphyre {
 			const std::vector<uint8_t> payload = DragDropPayloads::EncodeEntities(GetUI().GetSceneGeneration(), dragged);
 			ImGui::SetDragDropPayload(DragDropPayloads::Entities, payload.data(), payload.size());
 			ImGui::Text("%s  %s", Icons::Entity, dragged.size() == 1 ? row.Name.c_str() : fmt::format("{} entities", dragged.size()).c_str());
+			GetUI().DrawDropFeedback();
 			ImGui::EndDragDropSource();
 		}
 		DrawRowDropTarget(scene, row);
@@ -434,22 +451,23 @@ namespace Melaphyre {
 				}
 				Select(range);
 			}
-			else if (!selected)
-			{
-				Select({ row.ID });
-				m_Anchor = row.ID;
-			}
 			else
 			{
-				// A selected row: decided on release, so the selection can be dragged.
+				// A plain click is decided on release (Unity's Hierarchy does the same): until then the press
+				// may become a drag, of the selection when the row is part of it or of the row alone, which
+				// selects nothing. The Inspector so keeps showing the selected entity while another one is
+				// dragged onto one of its fields.
 				m_PendingClickRelease = row.ID;
-				m_Anchor = row.ID;
 			}
 		}
 		if (m_PendingClickRelease == row.ID && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
 		{
-			if (ImGui::IsItemHovered() && !ImGui::GetDragDropPayload() && selection.Entities.size() > 1)
-				Select({ row.ID });
+			if (ImGui::IsItemHovered() && !ImGui::GetDragDropPayload())
+			{
+				if (!selected || selection.Entities.size() > 1)
+					Select({ row.ID });
+				m_Anchor = row.ID;
+			}
 			m_PendingClickRelease = 0;
 		}
 	}
@@ -470,25 +488,24 @@ namespace Melaphyre {
 			else if (mouseY > max.y - height * 0.25f)
 				zone = DropZone::After;
 		}
-		ImDrawList* drawList = ImGui::GetWindowDrawList();
 		const float indent = static_cast<float>(row.Depth) * ImGui::GetStyle().IndentSpacing;
+		const Entity target = scene.GetEntityByUUID(row.ID);
+		const UUID parent = zone == DropZone::Inside ? row.ID : (target ? target.GetComponent<RelationshipComponent>().Parent : UUID(0));
 
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Entities, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
 		{
 			const std::optional<std::vector<UUID>> entities = DragDropPayloads::DecodeEntities(payload->Data, static_cast<size_t>(payload->DataSize), GetUI().GetSceneGeneration());
-			const Entity target = scene.GetEntityByUUID(row.ID);
-			const UUID parent = zone == DropZone::Inside ? row.ID : (target ? target.GetComponent<RelationshipComponent>().Parent : UUID(0));
 			const bool valid = entities && HierarchyModel::CanParent(scene, *entities, parent);
-			const ImU32 color = Theme::ToU32(valid ? Theme::Accent : Theme::Error);
-			if (zone == DropZone::Inside)
-				drawList->AddRect(min, max, color, 2.0f, 1.5f);
+			DrawDropMarker(zone, min, max, indent, valid);
+			if (valid)
+			{
+				const char* where = zone == DropZone::Inside ? "under" : (zone == DropZone::Before ? "before" : "after");
+				GetUI().SetDropFeedback(EditorUI::DropFeedback{ fmt::format("Move {} {}", where, row.Name), {} });
+			}
 			else
 			{
-				const float y = zone == DropZone::Before ? min.y : max.y;
-				drawList->AddLine(ImVec2(min.x + indent, y), ImVec2(max.x, y), color, 2.0f);
+				GetUI().SetDropFeedback(EditorUI::DropFeedback{ {}, "Cannot parent an entity to itself or its own child" });
 			}
-			if (!valid)
-				ImGui::SetTooltip("Cannot parent an entity to itself or its own child");
 			if (valid && payload->IsDelivery())
 			{
 				// entity.setParent counts the siblings that stay (the moved entities leave their places first).
@@ -503,12 +520,85 @@ namespace Melaphyre {
 				}
 			}
 		}
-		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets, ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
+		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
 		{
 			if (std::optional<std::vector<UUID>> assets = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize)))
-				HandleAssetDrop(*assets, row.ID);
+			{
+				// On the row: its entity takes what needs one (components, materials, scripts), new entities become
+				// its children. Between rows: new entities in that place, nothing for what needs an entity (Unity).
+				AssetDropTarget dropTarget;
+				dropTarget.Parent = parent;
+				if (const Entity parentEntity = static_cast<uint64_t>(parent) != 0 ? scene.GetEntityByUUID(parent) : Entity())
+					dropTarget.ParentName = parentEntity.GetName();
+				if (zone == DropZone::Inside && target)
+					dropTarget.Entity = AssetDropModel::DescribeEntity(AssetManager::GetActive(), target);
+				else if (zone != DropZone::Inside && target)
+					dropTarget.SiblingIndex = scene.GetSiblingIndex(target) + (zone == DropZone::After ? 1 : 0);
+				const AssetDropPlan plan = PlanAssetDrop(*assets, dropTarget, payload->IsDelivery());
+				DrawDropMarker(zone, min, max, indent, plan.CanDrop());
+				GetUI().SetDropFeedback(plan);
+				if (payload->IsDelivery())
+				{
+					GetUI().EnqueueDrop(plan);
+					// New children show at once.
+					if (zone == DropZone::Inside && std::any_of(plan.Commands.begin(), plan.Commands.end(), IsEntityCreation))
+					{
+						m_Expanded.insert(row.ID);
+						m_Signature = ~0ull;
+					}
+				}
+			}
 		}
 		ImGui::EndDragDropTarget();
+	}
+
+	void HierarchyPanel::DrawEmptyAreaDropTarget(const Scene& scene)
+	{
+		const ImVec2 min = ImGui::GetItemRectMin();
+		const ImVec2 max = ImGui::GetItemRectMax();
+		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Entities, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
+		{
+			const std::optional<std::vector<UUID>> entities = DragDropPayloads::DecodeEntities(payload->Data, static_cast<size_t>(payload->DataSize), GetUI().GetSceneGeneration());
+			const bool valid = entities && HierarchyModel::CanParent(scene, *entities, 0);
+			DrawDropMarker(DropZone::Inside, min, max, 0.0f, valid);
+			if (valid)
+				GetUI().SetDropFeedback(EditorUI::DropFeedback{ "Move to the end of the scene's roots", {} });
+			else
+				GetUI().SetDropFeedback(EditorUI::DropFeedback{ {}, "The dragged entities left the scene" });
+			if (valid && payload->IsDelivery())
+				MoveEntities(scene, *entities, 0, std::nullopt);
+		}
+		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(DragDropPayloads::Assets, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
+		{
+			if (std::optional<std::vector<UUID>> assets = DragDropPayloads::DecodeAssets(payload->Data, static_cast<size_t>(payload->DataSize)))
+			{
+				// New roots: prefabs keep their own position, new entities start at the origin (Unity).
+				const AssetDropPlan plan = PlanAssetDrop(*assets, AssetDropTarget(), payload->IsDelivery());
+				DrawDropMarker(DropZone::Inside, min, max, 0.0f, plan.CanDrop());
+				GetUI().SetDropFeedback(plan);
+				if (payload->IsDelivery())
+					GetUI().EnqueueDrop(plan);
+			}
+		}
+	}
+
+	AssetDropPlan HierarchyPanel::PlanAssetDrop(std::span<const UUID> assets, const AssetDropTarget& target, bool delivery)
+	{
+		AssetManagerBase& manager = AssetManager::GetActive();
+		std::vector<DropAsset> dropped;
+		dropped.reserve(assets.size());
+		for (UUID asset : assets)
+			dropped.push_back(AssetDropModel::DescribeAsset(manager, asset));
+		EditorContext& editor = GetUI().GetEditor();
+		AssetDropContext context;
+		context.Surface = AssetDropSurface::Hierarchy;
+		context.Alt = ImGui::GetIO().KeyAlt;
+		context.Playing = editor.IsPlaying();
+		context.ProjectDirectory = editor.GetProjectDirectory();
+		context.CreateFolder = GetUI().GetAssetCreateFolder();
+		// Hovering asks the disk once per drag; the drop itself acts on the disk as it is.
+		context.Lookups = delivery ? nullptr : GetUI().GetDropLookups();
+		return AssetDropModel::Plan(dropped, target, context);
 	}
 
 	void HierarchyPanel::MoveEntities(const Scene& scene, const std::vector<UUID>& entities, UUID parent, std::optional<size_t> siblingIndex)
@@ -519,46 +609,6 @@ namespace Melaphyre {
 		if (siblingIndex)
 			params["siblingIndex"] = *siblingIndex;
 		GetUI().Enqueue("entity.setParent", std::move(params));
-	}
-
-	void HierarchyPanel::HandleAssetDrop(const std::vector<UUID>& assets, UUID parent)
-	{
-		for (UUID asset : assets)
-		{
-			const std::string reference = IdText(asset);
-			switch (AssetManager::GetAssetType(asset))
-			{
-				case AssetType::Prefab:
-				case AssetType::Model:
-				{
-					Json params = Json{ { "prefab", reference }, { "select", true } };
-					if (parent != 0)
-						params["parent"] = IdText(parent);
-					GetUI().Enqueue("prefab.instantiate", std::move(params));
-					break;
-				}
-				case AssetType::LuaScript:
-					if (parent != 0)
-						GetUI().Enqueue("lua.attach", Json{ { "entities", Json::array({ IdText(parent) }) }, { "script", reference } });
-					break;
-				case AssetType::Material:
-					if (parent != 0)
-						GetUI().Enqueue("material.assign", Json{ { "entities", Json::array({ IdText(parent) }) }, { "material", reference } });
-					break;
-				case AssetType::StaticMesh:
-				{
-					// Mesh names come from model files: they may be empty or hold '/', which entity names cannot.
-					const std::optional<AssetMetadata> metadata = AssetManager::GetActive().GetMetadata(asset);
-					const std::string name = HierarchyModel::MakeEntityName(metadata ? std::string_view(metadata->Name) : std::string_view(), "Mesh");
-					Json params = Json{ { "preset", "Empty" }, { "name", name }, { "components", Json{ { "MeshRenderer", Json{ { "Mesh", reference } } } } }, { "select", true } };
-					if (parent != 0)
-						params["parent"] = IdText(parent);
-					GetUI().Enqueue("entity.create", std::move(params));
-					break;
-				}
-				default: break;
-			}
-		}
 	}
 
 	void HierarchyPanel::DrawContextMenu(const Scene& scene, UUID target)

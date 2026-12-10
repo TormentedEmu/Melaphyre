@@ -1292,6 +1292,7 @@ function Camera.ScreenToWorldPoint(screenPoint, camera) end
 ---@field translation Vec3 Position (Translation).
 ---@field rotation Vec3 Euler angles in degrees (X, then Y, then Z about the parent's axes).
 ---@field scale Vec3 Scale (Scale).
+---@field entity Entity The entity the component belongs to. (read-only)
 local TransformComponent = {}
 
 ---Renders the scene; the active primary camera with the highest depth drives the Game view.
@@ -1305,6 +1306,7 @@ local TransformComponent = {}
 ---@field clearMode "Skybox"|"SolidColor" Clear Mode (ClearMode).
 ---@field backgroundColor Color Background Color (BackgroundColor).
 ---@field depth integer Among primary cameras, the highest depth renders the Game view.
+---@field entity Entity The entity the component belongs to. (read-only)
 local CameraComponent = {}
 
 ---A directional, point or spot light.
@@ -1319,6 +1321,7 @@ local CameraComponent = {}
 ---@field shadowSoftness number Light size for soft (PCSS) shadows. Range [0, 100].
 ---@field shadowBias number Shadow Bias (ShadowBias). Range [0, 1].
 ---@field shadowNormalBias number Shadow Normal Bias (ShadowNormalBias). Range [0, 1].
+---@field entity Entity The entity the component belongs to. (read-only)
 local Light = {}
 
 ---Draws a mesh with one material per submesh.
@@ -1327,6 +1330,7 @@ local Light = {}
 ---@field materials (Material|nil)[] Materials (Materials).
 ---@field castShadows boolean Cast Shadows (CastShadows).
 ---@field receiveShadows boolean Receive Shadows (ReceiveShadows).
+---@field entity Entity The entity the component belongs to. (read-only)
 local MeshRenderer = {}
 
 ---Sets a surface shader property on this renderer's own material instance (made on first use) of every slot whose shader declares it; nil resets it to the default. Play mode only.
@@ -1377,6 +1381,7 @@ function MeshRenderer:SetMaterial(slot, material) end
 ---@field bones (Entity|nil)[] The entity of each skeleton joint, in the skeleton's order.
 ---@field castShadows boolean Cast Shadows (CastShadows).
 ---@field receiveShadows boolean Receive Shadows (ReceiveShadows).
+---@field entity Entity The entity the component belongs to. (read-only)
 local SkinnedMeshRenderer = {}
 
 ---Image-based lighting and skybox from an HDR environment.
@@ -1386,6 +1391,7 @@ local SkinnedMeshRenderer = {}
 ---@field rotation number Rotation about +Y in degrees. Range [-360, 360].
 ---@field showSkybox boolean Show Skybox (ShowSkybox).
 ---@field skyboxBlur number Skybox Blur (SkyboxBlur). Range [0, 1].
+---@field entity Entity The entity the component belongs to. (read-only)
 local SkyLight = {}
 
 ---Exposure, tonemapping, bloom, ambient occlusion and anti-aliasing.
@@ -1401,6 +1407,7 @@ local SkyLight = {}
 ---@field ssaoIntensity number SSAO Intensity (SSAOIntensity). Range [0, 4].
 ---@field fxaaEnabled boolean FXAA Enabled (FXAAEnabled).
 ---@field gamma number Gamma (Gamma). Range [1, 3].
+---@field entity Entity The entity the component belongs to. (read-only)
 local PostProcess = {}
 
 ---Draws a 2D sprite in the entity's XY plane, sorted by layer and order.
@@ -1413,6 +1420,7 @@ local PostProcess = {}
 ---@field size Vec2 World size of a sliced sprite.
 ---@field sortingLayer integer Lower layers draw first. Range [-32768, 32767].
 ---@field orderInLayer integer Within a layer, lower orders draw first. Range [-32768, 32767].
+---@field entity Entity The entity the component belongs to. (read-only)
 local SpriteRenderer = {}
 
 ---Shows one level of detail of an object at a time, chosen by its size on screen.
@@ -1421,6 +1429,7 @@ local SpriteRenderer = {}
 ---@field localReferencePoint Vec3 The object's centre in the entity's space (RecalculateBounds sets it).
 ---@field size number The object's largest extent in the entity's space (RecalculateBounds sets it). Range [0.0001, 1000000].
 ---@field forceLOD integer -1: chosen by size on screen; else always this level (past the last: none). Range [-1, 8].
+---@field entity Entity The entity the component belongs to. (read-only)
 local LODGroup = {}
 
 ---The level the main camera shows now (-1: none, the group is culled, an enclosing group hides it, or there is no main camera).
@@ -1442,6 +1451,7 @@ function LODGroup:RecalculateBounds() end
 ---@field continuousCollision boolean Prevents fast bodies from passing through thin colliders.
 ---@field freezePosition boolean[] Locks movement along X, Y, Z.
 ---@field freezeRotation boolean[] Locks rotation about X, Y, Z.
+---@field entity Entity The entity the component belongs to. (read-only)
 local Rigidbody = {}
 
 ---Adds a force (mode: Force, Acceleration, Impulse or VelocityChange; default Force).
@@ -1501,6 +1511,7 @@ function Rigidbody:IsSleeping() end
 ---@field isTrigger boolean Reports overlaps instead of colliding.
 ---@field friction number Friction (Friction). Range [0, 10].
 ---@field restitution number Bounciness. Range [0, 1].
+---@field entity Entity The entity the component belongs to. (read-only)
 local BoxCollider = {}
 
 ---A sphere-shaped collider.
@@ -1510,6 +1521,7 @@ local BoxCollider = {}
 ---@field isTrigger boolean Reports overlaps instead of colliding.
 ---@field friction number Friction (Friction). Range [0, 10].
 ---@field restitution number Bounciness. Range [0, 1].
+---@field entity Entity The entity the component belongs to. (read-only)
 local SphereCollider = {}
 
 ---A capsule-shaped collider along local Y.
@@ -1520,6 +1532,7 @@ local SphereCollider = {}
 ---@field isTrigger boolean Reports overlaps instead of colliding.
 ---@field friction number Friction (Friction). Range [0, 10].
 ---@field restitution number Bounciness. Range [0, 1].
+---@field entity Entity The entity the component belongs to. (read-only)
 local CapsuleCollider = {}
 
 ---A collider built from a mesh.
@@ -1529,6 +1542,7 @@ local CapsuleCollider = {}
 ---@field isTrigger boolean Is Trigger (IsTrigger).
 ---@field friction number Friction (Friction). Range [0, 10].
 ---@field restitution number Restitution (Restitution). Range [0, 1].
+---@field entity Entity The entity the component belongs to. (read-only)
 local MeshCollider = {}
 
 ---A capsule character moved by scripts that slides along walls and climbs steps.
@@ -1539,6 +1553,7 @@ local MeshCollider = {}
 ---@field slopeLimit number Steepest walkable slope in degrees. Range [0, 90].
 ---@field center Vec3 Center (Center).
 ---@field rideMovingGround boolean Move carries the character along with the ground it stands on (lifts, moving platforms, turntables). Off: scripts do it.
+---@field entity Entity The entity the component belongs to. (read-only)
 local CharacterController = {}
 
 ---Moves the character now, sliding along walls and climbing steps, and along with moving ground (rideMovingGround); returns collision flags (Sides 1, Above 2, Below 4).
@@ -1568,6 +1583,7 @@ function CharacterController:GetGroundVelocity() end
 ---@field breakForce number Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000].
 ---@field breakTorque number Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000].
 ---@field enableCollision boolean Whether the two bodies still collide with each other.
+---@field entity Entity The entity the component belongs to. (read-only)
 local FixedJoint = {}
 
 ---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
@@ -1603,6 +1619,7 @@ function FixedJoint:GetTorque() end
 ---@field springFrequency number Hertz. Range [0, 1000].
 ---@field springDamping number 1 = critically damped. Range [0, 100].
 ---@field frictionTorque number Newton metres resisting rotation. Range [0, 1000000000].
+---@field entity Entity The entity the component belongs to. (read-only)
 local HingeJoint = {}
 
 ---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
@@ -1638,6 +1655,7 @@ function HingeJoint:GetAngle() end
 ---@field motorTargetVelocity number Metres per second. Range [-1000000000, 1000000000].
 ---@field motorMaxForce number Newtons. Range [0, 1000000000].
 ---@field frictionForce number Newtons resisting movement. Range [0, 1000000000].
+---@field entity Entity The entity the component belongs to. (read-only)
 local SliderJoint = {}
 
 ---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
@@ -1669,6 +1687,7 @@ function SliderJoint:GetPosition() end
 ---@field maxDistance number Metres; negative = the distance when the joint starts. Range [-1, 1000000000].
 ---@field springFrequency number Hertz; 0 = rigid limits. Range [0, 1000].
 ---@field springDamping number Spring Damping (SpringDamping). Range [0, 100].
+---@field entity Entity The entity the component belongs to. (read-only)
 local DistanceJoint = {}
 
 ---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
@@ -1696,6 +1715,7 @@ function DistanceJoint:GetDistance() end
 ---@field breakForce number Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000].
 ---@field breakTorque number Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000].
 ---@field enableCollision boolean Whether the two bodies still collide with each other.
+---@field entity Entity The entity the component belongs to. (read-only)
 local PointJoint = {}
 
 ---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
@@ -1726,6 +1746,7 @@ function PointJoint:GetTorque() end
 ---@field twistMinAngle number Degrees about TwistAxis. Range [-180, 180].
 ---@field twistMaxAngle number Twist Max Angle (TwistMaxAngle). Range [-180, 180].
 ---@field frictionTorque number Newton metres resisting rotation. Range [0, 1000000000].
+---@field entity Entity The entity the component belongs to. (read-only)
 local SwingTwistJoint = {}
 
 ---Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step).
@@ -1752,6 +1773,7 @@ function SwingTwistJoint:GetTorque() end
 ---@field stepHeight number Highest step agents climb. Range [0, 50].
 ---@field voxelSize number 0 = AgentRadius / 3; smaller follows walls closely and bakes slower. Range [0, 10].
 ---@field minRegionArea number Islands smaller than this (square metres) are dropped. Range [0, 10000].
+---@field entity Entity The entity the component belongs to. (read-only)
 local NavMeshSurface = {}
 
 ---Walks its entity along paths on the scene's navmesh, steering around other agents.
@@ -1772,6 +1794,7 @@ local NavMeshSurface = {}
 ---@field remainingDistance number Along the path to the destination (infinite without one). (read-only)
 ---@field velocity Vec3 Metres per second. (read-only)
 ---@field destination Vec3 The navmesh point the agent walks to. (read-only)
+---@field entity Entity The entity the component belongs to. (read-only)
 local NavMeshAgent = {}
 
 ---Walks to the navmesh point nearest the destination; false when it is off the navmesh.
@@ -1800,6 +1823,7 @@ function NavMeshAgent:Warp(position) end
 ---@field rolloff "Logarithmic"|"Linear" Rolloff (Rolloff).
 ---@field dopplerLevel number Pitch shift from relative motion; 0 disables it. Range [0, 5].
 ---@field outputBus string The mixer bus it plays on (Project Settings > Audio): Music, Effects, Voice, UI, ...; empty = Master.
+---@field entity Entity The entity the component belongs to. (read-only)
 local AudioSource = {}
 
 ---Plays the clip from the start (resumes a paused source).
@@ -1834,6 +1858,7 @@ function AudioSource:SetTime(Seconds) end
 ---The position the scene is heard from.
 ---@class AudioListener : Component
 ---@field volume number Volume (Volume). Range [0, 10].
+---@field entity Entity The entity the component belongs to. (read-only)
 local AudioListener = {}
 
 ---Plays an animator controller (states, parameters and crossfades) on the entity's bones.
@@ -1842,6 +1867,7 @@ local AudioListener = {}
 ---@field speed number Multiplies the speed of every state. Range [0, 100].
 ---@field rootMotion "Off"|"Apply"|"Manual" Off: the root bone keeps its motion. Apply: the motion moves the entity (or its CharacterController). Manual: scripts read it with GetDeltaPosition/GetDeltaRotation.
 ---@field updateMode "Normal"|"UnscaledTime" UnscaledTime keeps animating while the time scale is 0.
+---@field entity Entity The entity the component belongs to. (read-only)
 local Animator = {}
 
 ---Switches to a state at once, at NormalizedTime (default 0).
@@ -1992,6 +2018,7 @@ function Animator:GetDeltaRotation() end
 ---@field sortMode "ByDistance"|"OldestInFront"|"YoungestInFront" Draw order of alpha-blended particles (additive ones need none).
 ---@field lengthScale number Stretched billboards: length = size x Length Scale + speed x Speed Scale. Range [0, 1000].
 ---@field speedScale number Stretched billboards: seconds of motion added to the length. Range [0, 1000].
+---@field entity Entity The entity the component belongs to. (read-only)
 local ParticleSystem = {}
 
 ---Starts the system (from the beginning when stopped) or resumes it when paused.
@@ -2038,6 +2065,7 @@ function ParticleSystem:IsAlive() end
 ---Lua behaviours attached to the entity.
 ---@class Script : Component
 ---@field scripts any[] Scripts (Scripts). Read-only from scripts: use Entity:AddScript and behaviour:SetEnabled. (read-only)
+---@field entity Entity The entity the component belongs to. (read-only)
 local Script = {}
 
 ---The root of a screen-space UI, laid out at the screen's size and scaled from a reference resolution.
@@ -2049,6 +2077,7 @@ local Script = {}
 ---@field matchWidthOrHeight number 0 follows the screen's width, 1 its height. Range [0, 1].
 ---@field scaleFactor number ConstantPixelSize: screen pixels per canvas unit. Range [0.001, 1000].
 ---@field firstSelected Entity|nil Focused when keyboard or gamepad navigation starts with nothing focused (empty: the first selectable).
+---@field entity Entity The entity the component belongs to. (read-only)
 local Canvas = {}
 
 ---Screen pixels per canvas unit at the current screen size, or nil for a nested or inactive canvas.
@@ -2068,6 +2097,7 @@ function Canvas:GetSize() end
 ---@field sizeDelta Vec2 The size minus the anchors' size: the size itself when the anchors meet.
 ---@field rotation number Degrees, clockwise, about the pivot.
 ---@field scale Vec2 About the pivot; the layout ignores it.
+---@field entity Entity The entity the component belongs to. (read-only)
 local RectTransform = {}
 
 ---The element's screen rectangle (x, y, width, height in pixels from the top-left; the bounding box when rotated), or nil when it is not part of an active canvas.
@@ -2092,11 +2122,13 @@ function RectTransform:ContainsScreenPoint(point) end
 ---@field fillAmount number Fill Amount (FillAmount). Range [0, 1].
 ---@field fillClockwise boolean Radial: the fill turns clockwise.
 ---@field raycastTarget boolean Receives the pointer and blocks it from what is below.
+---@field entity Entity The entity the component belongs to. (read-only)
 local Image = {}
 
 ---Clips the element's children to its rect.
 ---@class RectMask : Component
 ---@field padding Vec4 Inset of the clip rect: left, top, right, bottom.
+---@field entity Entity The entity the component belongs to. (read-only)
 local RectMask = {}
 
 ---Sends Click when pressed and released over it, or submitted while focused.
@@ -2114,6 +2146,7 @@ local RectMask = {}
 ---@field selectOnDown Entity|nil Explicit navigation.
 ---@field selectOnLeft Entity|nil Explicit navigation.
 ---@field selectOnRight Entity|nil Explicit navigation.
+---@field entity Entity The entity the component belongs to. (read-only)
 local Button = {}
 
 ---An on/off switch: a click or submit flips IsOn and sends ValueChanged.
@@ -2133,6 +2166,7 @@ local Button = {}
 ---@field selectOnRight Entity|nil Explicit navigation.
 ---@field isOn boolean Is On (IsOn).
 ---@field graphic Entity|nil Shown while on (the checkmark).
+---@field entity Entity The entity the component belongs to. (read-only)
 local Toggle = {}
 
 ---Turns the toggle on or off without sending ValueChanged.
@@ -2161,6 +2195,7 @@ function Toggle:SetIsOnWithoutNotify(isOn) end
 ---@field direction "LeftToRight"|"RightToLeft"|"BottomToTop"|"TopToBottom" Direction (Direction).
 ---@field fillRect Entity|nil Its anchors stretch from the start edge to the value.
 ---@field handleRect Entity|nil Its anchors sit at the value.
+---@field entity Entity The entity the component belongs to. (read-only)
 local Slider = {}
 
 ---Sets the value (clamped) without sending ValueChanged.
@@ -2176,6 +2211,7 @@ function Slider:SetValueWithoutNotify(value) end
 ---@field inertia boolean The content keeps moving after a drag, slowing down.
 ---@field decelerationRate number Share of the speed kept per second. Range [0, 1].
 ---@field scrollSensitivity number Wheel notches times 40 canvas units. Range [-100, 100].
+---@field entity Entity The entity the component belongs to. (read-only)
 local ScrollRect = {}
 
 ---Where the content is scrolled to: (0, 0) at the left and top, (1, 1) at the right and bottom.
@@ -2196,6 +2232,7 @@ function ScrollRect:SetNormalizedPosition(position) end
 ---@field childForceExpandWidth boolean Free width is shared out among the children.
 ---@field childForceExpandHeight boolean Free height is shared out among the children.
 ---@field reverseArrangement boolean The last child comes first.
+---@field entity Entity The entity the component belongs to. (read-only)
 local HorizontalLayoutGroup = {}
 
 ---Places its children in a column.
@@ -2208,6 +2245,7 @@ local HorizontalLayoutGroup = {}
 ---@field childForceExpandWidth boolean Free width is shared out among the children.
 ---@field childForceExpandHeight boolean Free height is shared out among the children.
 ---@field reverseArrangement boolean The last child comes first.
+---@field entity Entity The entity the component belongs to. (read-only)
 local VerticalLayoutGroup = {}
 
 ---Places its children in a grid of equal cells.
@@ -2220,6 +2258,7 @@ local VerticalLayoutGroup = {}
 ---@field childAlignment "UpperLeft"|"UpperCenter"|"UpperRight"|"MiddleLeft"|"MiddleCenter"|"MiddleRight"|"LowerLeft"|"LowerCenter"|"LowerRight" Child Alignment (ChildAlignment).
 ---@field constraint "Flexible"|"FixedColumnCount"|"FixedRowCount" Flexible: as many columns as fit.
 ---@field constraintCount integer Constraint Count (ConstraintCount). Range [1, 10000].
+---@field entity Entity The entity the component belongs to. (read-only)
 local GridLayoutGroup = {}
 
 ---Overrides the sizes a layout group gives this element.
@@ -2228,6 +2267,7 @@ local GridLayoutGroup = {}
 ---@field minSize Vec2 Negative: unset (0).
 ---@field preferredSize Vec2 Negative: unset (the element's own size).
 ---@field flexibleSize Vec2 Share of the free space; negative: unset (0).
+---@field entity Entity The entity the component belongs to. (read-only)
 local LayoutElement = {}
 
 ---Draws text on screen, in the world or, with a Rect Transform, inside a UI element.
@@ -2242,6 +2282,7 @@ local LayoutElement = {}
 ---@field alignment "Left"|"Center"|"Right" Aligns each line inside the text block (UI text: inside the rect); it never moves a screen text's block (Anchor does).
 ---@field verticalAlignment "Top"|"Middle"|"Bottom" UI text: where the lines sit in the rect.
 ---@field wrap boolean UI text: break lines at the rect's width.
+---@field entity Entity The entity the component belongs to. (read-only)
 local TextRenderer = {}
 
 ---Makes the entity networked: the server spawns it on clients (or binds it when the scene holds it) and decides who owns it.
@@ -2250,6 +2291,7 @@ local TextRenderer = {}
 ---@field owner integer The peer that speaks for it; 0 = the server. (read-only)
 ---@field destroyWithOwner boolean The server destroys it when its owner disconnects (else the server takes it over).
 ---@field replicateActive boolean Snapshots carry its active state.
+---@field entity Entity The entity the component belongs to. (read-only)
 local NetworkIdentity = {}
 
 ---Whether this side owns the networked entity (its owner is the local peer; a server owns what no client does).
@@ -2284,6 +2326,7 @@ function NetworkIdentity:SetOwner(Peer) end
 ---@field syncRotation boolean Sync Rotation (SyncRotation).
 ---@field syncScale boolean Sync Scale (SyncScale).
 ---@field interpolate boolean Clients blend between snapshots, Network.InterpolationDelay behind the server; off: they jump to each one.
+---@field entity Entity The entity the component belongs to. (read-only)
 local NetworkTransform = {}
 
 ---A script instance (self in the lifecycle callbacks): the class table returned by the script, with its Properties copied into fields.

@@ -13,6 +13,8 @@
 #include "Melaphyre/Scene/Scene.h"
 
 #include <glm/gtc/epsilon.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <string>
@@ -131,6 +133,151 @@ TEST_SUITE("Animation")
 		REQUIRE(bar != description.Nodes.end());
 		CHECK(bar->Skin == 0);
 		CHECK(bar->Mesh == import.GetHandle("Mesh0"));
+	}
+
+	TEST_CASE("glTF import: FlipFacing turns meshes, skeletons, nodes and clips half a turn about +Y")
+	{
+		const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+		const auto turned = [&turn](const glm::vec3& vector) { return glm::vec3(turn * glm::vec4(vector, 0.0f)); };
+		const auto same = [](const glm::mat4& a, const glm::mat4& b) {
+			for (int column = 0; column < 4; column++)
+			{
+				if (!Near(a[column], b[column], 1e-4f))
+					return false;
+			}
+			return true;
+		};
+		const auto matrix = [](const ModelNode& node) { return glm::translate(glm::mat4(1.0f), node.Translation) * glm::mat4_cast(node.Rotation) * glm::scale(glm::mat4(1.0f), node.Scale); };
+
+		for (const std::filesystem::path& file : { GetSyntheticGltf("skinned.gltf"), GetSyntheticGltf("quantized.gltf"), GetSyntheticGltf("hierarchy.gltf"), GetKhronosModel("NegativeScaleTest/glTF-Binary/NegativeScaleTest.glb"),
+				 GetKhronosModel("NormalTangentMirrorTest/glTF-Binary/NormalTangentMirrorTest.glb"), GetSampleModel("UAL1_Standard.glb") })
+		{
+			INFO(FileSystem::ToUTF8(file));
+			if (!FileSystem::Exists(file))
+				continue;
+			DirectImport import(file);
+			REQUIRE(import.UpdateSubAssets().IsOk());
+			DirectImport flipped(file);
+			flipped.GetSettings().Set("FlipFacing", Value::Bool(true));
+			REQUIRE(flipped.UpdateSubAssets().IsOk());
+
+			size_t wrong = 0;
+			size_t compared = 0;
+			for (const SubAssetEntry& entry : import.GetSubAssets())
+			{
+				if (entry.Type == AssetType::StaticMesh)
+				{
+					const Ref<StaticMesh> original = import.ImportAs<StaticMesh>(entry.Key);
+					REQUIRE(original);
+					const MeshData& a = original->GetMeshData();
+					const Ref<StaticMesh> mirrored = flipped.ImportAs<StaticMesh>(entry.Key);
+					REQUIRE(mirrored);
+					const MeshData& b = mirrored->GetMeshData();
+					REQUIRE(a.Positions.size() == b.Positions.size());
+					CHECK(a.Indices == b.Indices);
+					for (size_t i = 0; i < a.Positions.size(); i++)
+					{
+						compared++;
+						wrong += Near(turned(a.Positions[i]), b.Positions[i], 1e-4f) && Near(turned(a.Normals[i]), b.Normals[i], 1e-3f) ? 0 : 1;
+					}
+				}
+				else if (entry.Type == AssetType::Skeleton)
+				{
+					const Ref<Skeleton> original = import.ImportAs<Skeleton>(entry.Key);
+					REQUIRE(original);
+					const std::vector<SkeletonJoint>& a = original->GetJoints();
+					const Ref<Skeleton> mirrored = flipped.ImportAs<Skeleton>(entry.Key);
+					REQUIRE(mirrored);
+					const std::vector<SkeletonJoint>& b = mirrored->GetJoints();
+					for (size_t i = 0; i < a.size(); i++)
+					{
+						compared++;
+						wrong += same(turn * a[i].InverseBindMatrix * glm::transpose(turn), b[i].InverseBindMatrix) && Near(turned(a[i].Translation), b[i].Translation, 1e-4f) ? 0 : 1;
+					}
+				}
+				else if (entry.Type == AssetType::AnimationClip)
+				{
+					const Ref<AnimationClip> original = import.ImportAs<AnimationClip>(entry.Key);
+					REQUIRE(original);
+					const std::vector<AnimationChannel>& a = original->GetChannels();
+					const Ref<AnimationClip> mirrored = flipped.ImportAs<AnimationClip>(entry.Key);
+					REQUIRE(mirrored);
+					const std::vector<AnimationChannel>& b = mirrored->GetChannels();
+					REQUIRE(a.size() == b.size());
+					for (size_t c = 0; c < a.size(); c++)
+					{
+						for (size_t i = 0; i < a[c].Values.size(); i++)
+						{
+							const glm::vec4& value = a[c].Values[i];
+							glm::vec4 expected = value;
+							if (a[c].Property == AnimationProperty::Translation)
+								expected = glm::vec4(turned(glm::vec3(value)), value.w);
+							else if (a[c].Property == AnimationProperty::Rotation && a[c].Interpolation != AnimationInterpolation::CubicSpline)
+							{
+								const glm::quat rotation(value.w, value.x, value.y, value.z);
+								const glm::quat about = glm::quat_cast(turn);
+								const glm::quat result = about * rotation * glm::inverse(about);
+								expected = glm::vec4(result.x, result.y, result.z, result.w);
+							}
+							else if (a[c].Property == AnimationProperty::Rotation)
+								continue;
+							compared++;
+							wrong += Near(expected, b[c].Values[i], 1e-4f) ? 0 : 1;
+						}
+					}
+				}
+			}
+			const Ref<Model> model = import.ImportAs<Model>();
+			REQUIRE(model);
+			const std::vector<ModelNode>& a = model->GetDescription().Nodes;
+			const Ref<Model> flippedModel = flipped.ImportAs<Model>();
+			REQUIRE(flippedModel);
+			const std::vector<ModelNode>& b = flippedModel->GetDescription().Nodes;
+			REQUIRE(a.size() == b.size());
+			for (size_t i = 0; i < a.size(); i++)
+			{
+				compared++;
+				wrong += same(turn * matrix(a[i]) * glm::transpose(turn), matrix(b[i])) ? 0 : 1;
+			}
+			CHECK(compared > 0);
+			CHECK(wrong == 0);
+		}
+	}
+
+	TEST_CASE("glTF import: cameras and lights of a flipped model still look where they did relative to it")
+	{
+		const auto worldForward = [](const std::vector<ModelNode>& nodes, size_t index) {
+			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+			for (int32_t i = static_cast<int32_t>(index); i >= 0; i = nodes[static_cast<size_t>(i)].Parent)
+				rotation = nodes[static_cast<size_t>(i)].Rotation * rotation;
+			return rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+		};
+		DirectImport import(GetSyntheticGltf("hierarchy.gltf"));
+		DirectImport flipped(GetSyntheticGltf("hierarchy.gltf"));
+		for (DirectImport* file : { &import, &flipped })
+		{
+			file->GetSettings().Set("ImportCameras", Value::Bool(true));
+			file->GetSettings().Set("ImportLights", Value::Bool(true));
+		}
+		flipped.GetSettings().Set("FlipFacing", Value::Bool(true));
+		REQUIRE(import.UpdateSubAssets().IsOk());
+		REQUIRE(flipped.UpdateSubAssets().IsOk());
+		const Ref<Model> model = import.ImportAs<Model>();
+		REQUIRE(model);
+		const std::vector<ModelNode>& a = model->GetDescription().Nodes;
+		const Ref<Model> flippedModel = flipped.ImportAs<Model>();
+		REQUIRE(flippedModel);
+		const std::vector<ModelNode>& b = flippedModel->GetDescription().Nodes;
+		size_t found = 0;
+		for (size_t i = 0; i < a.size(); i++)
+		{
+			if ((!a[i].Camera && !a[i].Light) || a[i].Mesh != 0 || !a[i].Children.empty())
+				continue;
+			found++;
+			const glm::vec3 forward = worldForward(a, i);
+			CHECK(Near(worldForward(b, i), glm::vec3(-forward.x, forward.y, -forward.z), 1e-4f));
+		}
+		CHECK(found > 0);
 	}
 
 	TEST_CASE("glTF animations: channels, interpolation, timing and root motion")

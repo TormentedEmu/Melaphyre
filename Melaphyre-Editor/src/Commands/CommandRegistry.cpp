@@ -13,6 +13,56 @@ namespace Melaphyre {
 
 	namespace {
 
+		// What a command acts on is called `entity`, `entities` or `instance`, and `asset` or `assets`,
+		// whichever reads best for it; who calls several of them in a row mixes them up. Parameters with one of
+		// those names that the command does not have, given where it has another, renamed (and one reference
+		// put into a list, or taken out of a list of one); nullopt when there is nothing to rename.
+		std::optional<Json> AdaptReferenceNames(const Json& schema, const Json& params)
+		{
+			static const std::vector<std::vector<std::string>> s_Synonyms = { { "entity", "entities", "instance" }, { "asset", "assets" } };
+			const auto properties = schema.find("properties");
+			if (properties == schema.end())
+				return std::nullopt;
+			std::optional<Json> adapted;
+			for (const std::vector<std::string>& names : s_Synonyms)
+			{
+				std::vector<std::string> given;
+				std::vector<std::string> wanted;
+				bool complete = false; // one of the command's own names is given
+				for (const std::string& name : names)
+				{
+					const bool known = properties->contains(name);
+					if (params.contains(name))
+					{
+						complete = complete || known;
+						if (!known)
+							given.push_back(name);
+					}
+					else if (known)
+						wanted.push_back(name);
+				}
+				if (complete || given.size() != 1 || wanted.size() != 1)
+					continue;
+				Json value = params[given.front()];
+				const Json& property = (*properties)[wanted.front()];
+				const bool wantsList = property.value("type", Json()) == "array";
+				if (wantsList && !value.is_array())
+					value = Json::array({ std::move(value) });
+				else if (!wantsList && value.is_array())
+				{
+					if (value.size() != 1)
+						continue;
+					Json only = value.front();
+					value = std::move(only);
+				}
+				if (!adapted)
+					adapted = params;
+				adapted->erase(given.front());
+				(*adapted)[wanted.front()] = std::move(value);
+			}
+			return adapted;
+		}
+
 		bool IsLowerCamelSegment(std::string_view segment)
 		{
 			if (segment.empty() || segment.front() < 'a' || segment.front() > 'z')
@@ -207,6 +257,9 @@ namespace Melaphyre {
 		if (!arguments.is_object())
 			return CommandError::Make(ErrorCode::InvalidParams, fmt::format("{}: the parameters must be a JSON object, got {}", specification.Name, arguments.type_name()), "Pass named parameters, for example {\"entity\": \"Player\"}.");
 
+		// The names the command does not know may be those its siblings use for the same thing.
+		if (std::optional<Json> adapted = AdaptReferenceNames(specification.Params.ToJson(), arguments))
+			return Run(entry, *adapted, options);
 		if (std::optional<CommandError> invalid = ValidateParams(specification, arguments))
 			return *invalid;
 

@@ -224,6 +224,21 @@ describe("Components", function()
 		expect(transform.scale):toEqual(Vec3(2, 3, 4))
 	end)
 
+	it("know the entity they belong to", function()
+		-- Inactive: none of them does anything.
+		local entity = Make("Owner")
+		entity.active = false
+		for _, name in ipairs({ "Animator", "AudioListener", "AudioSource", "BoxCollider", "Button", "Camera", "Canvas", "CapsuleCollider",
+			"CharacterController", "DistanceJoint", "FixedJoint", "GridLayoutGroup", "HingeJoint", "HorizontalLayoutGroup", "Image", "LODGroup",
+			"LayoutElement", "Light", "MeshCollider", "MeshRenderer", "NavMeshAgent", "NavMeshSurface", "NetworkIdentity", "NetworkTransform",
+			"ParticleSystem", "PointJoint", "PostProcess", "RectMask", "RectTransform", "Rigidbody", "Script", "ScrollRect",
+			"SkinnedMeshRenderer", "SkyLight", "Slider", "SliderJoint", "SphereCollider", "SpriteRenderer", "SwingTwistJoint",
+			"TextRenderer", "Toggle", "Transform", "VerticalLayoutGroup" }) do
+			local component = entity:GetComponent(name) or entity:AddComponent(name)
+			expect(component.entity):toBe(entity)
+		end
+	end)
+
 	it("read and write every field of every component, converting values", function()
 		local entity = Make("Everything")
 		for _, name in ipairs({ "Camera", "Light", "MeshRenderer", "SkyLight", "PostProcess", "TextRenderer", "AudioSource", "AudioListener" }) do

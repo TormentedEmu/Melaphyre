@@ -7,7 +7,7 @@ Every editor operation is a command (`family.action`) with a JSON Schema for its
 
 Conventions: ids and handles are decimal strings; vectors are arrays; rotations are Euler degrees; colors are `[r, g, b, a]` or `"#RRGGBB"`; enums are names; component fields keep their PascalCase names. Mutating commands in play mode act on the play-mode copy and return `"transient": true`. Errors carry `data.name` and usually `data.hint`.
 
-Parameter names: `path` is where something new is made or written (`material.create`, `asset.write`, `scene.save`, `prefab.create`); something that exists is referenced by a parameter named after its kind: `asset` (`asset.info`, `asset.read`, `asset.duplicate`), `material` (`material.set`, `material.assign`), `prefab`, `script`, `entity` or `entities`, `component`. Where a command aims at either an entity or a place, `target` is an entity and `point` a world position (`entity.lookAt`).
+Parameter names: `path` is where something new is made or written (`material.create`, `asset.write`, `scene.save`, `prefab.create`); something that exists is referenced by a parameter named after its kind: `asset` (`asset.info`, `asset.read`, `asset.duplicate`), `material` (`material.set`, `material.assign`), `prefab`, `script`, `entity` or `entities`, `component`. `entity`, `entities` and `instance` (and `asset` and `assets`) may be used for one another where a command has only one of them. Where a command aims at either an entity or a place, `target` is an entity and `point` a world position (`entity.lookAt`).
 
 Flags: **undoable** (one undo entry, `editor.undo`), **readOnly**, **destructive**, **idempotent**, **requiresProject**, **network** (uses the internet), **nonTransactional** (switches project, scene or play state: not allowed inside an atomic `editor.batch`), **requiresViewport** (needs the scene renderer). Mode: **any**, **editOnly** (fails in play mode), **playOnly**.
 
@@ -7581,6 +7581,9 @@ Result:
     "transient": {
       "type": "boolean"
     },
+    "ended": {
+      "$ref": "#/$defs/PlayEnd"
+    },
     "stopping": {
       "type": "boolean",
       "description": "play.stop while the game was stopped in the Lua debugger: play ends as soon as the stopped scripts have ended (before the next command runs)."
@@ -7642,6 +7645,9 @@ Result:
     },
     "transient": {
       "type": "boolean"
+    },
+    "ended": {
+      "$ref": "#/$defs/PlayEnd"
     },
     "stopping": {
       "type": "boolean",
@@ -7762,6 +7768,9 @@ Result:
     "transient": {
       "type": "boolean"
     },
+    "ended": {
+      "$ref": "#/$defs/PlayEnd"
+    },
     "stopping": {
       "type": "boolean",
       "description": "play.stop while the game was stopped in the Lua debugger: play ends as soon as the stopped scripts have ended (before the next command runs)."
@@ -7827,6 +7836,9 @@ Result:
     "transient": {
       "type": "boolean"
     },
+    "ended": {
+      "$ref": "#/$defs/PlayEnd"
+    },
     "stopping": {
       "type": "boolean",
       "description": "play.stop while the game was stopped in the Lua debugger: play ends as soon as the stopped scripts have ended (before the next command runs)."
@@ -7848,7 +7860,7 @@ Errors: `WrongPlayMode` (and `InvalidParams`).
 
 **Run until.** Runs frames back to back (fixed step) until N frames, N seconds of game time, or a Lua condition is true.
 
-`until` is a Lua expression evaluated in the playing scene after each frame, e.g. `Scene.FindEntityByName("Ball").transform.position.y < 0`; its last value is returned. The editor stays paused afterwards when it was paused before. Stops early when play mode ends (Application.Quit). `timeoutSeconds` bounds the game time.
+`until` is a Lua expression evaluated in the playing scene after each frame, e.g. `Scene.FindEntityByName("Ball").transform.position.y < 0`; its last value is returned. The editor stays paused afterwards when it was paused before. Stops early when play mode ends (`ended` says how: Application.Quit and its exit code). `timeoutSeconds` bounds the game time.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -7876,6 +7888,9 @@ Result:
     },
     "value": {
       "description": "The last value of `until`."
+    },
+    "ended": {
+      "$ref": "#/$defs/PlayEnd"
     }
   },
   "required": [
@@ -11410,8 +11425,9 @@ A Canvas fills the screen (1920 x 1080 reference resolution, scaled with the scr
 | `kind` | "Canvas" \| "Panel" \| "Image" \| "Text" \| "Button" \| "Toggle" \| "Slider" \| "ScrollView" | yes |  |  |
 | `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
 | `name` | string [1..256] |  |  | Default: the kind's name. |
-| `text` | string [..65536] |  |  | Text, Button, Toggle: the label. |
-| `sprite` | AssetRef |  |  | Image: a Sprite asset (default: a white rectangle). |
+| `text` | string [..65536] |  |  | Text, Button, Toggle: the label; "" for a Button or Toggle without one. |
+| `sprite` | AssetRef |  |  | Image, Button, Panel: a Sprite asset (its borders are kept on Buttons and Panels). |
+| `texture` | AssetRef |  |  | Image, Button, Panel: a whole Texture2D, instead of a sprite. |
 | `minValue` | number |  | `0` | Slider. |
 | `maxValue` | number |  | `1` | Slider. |
 | `value` | number |  |  | Slider: default minValue (clamped to the range). |
@@ -11457,6 +11473,12 @@ Example — A Play button in the scene's canvas:
 
 ```json
 {"kind":"Button","text":"Play","select":true}
+```
+
+Example — An icon button without a label:
+
+```json
+{"kind":"Button","text":"","texture":"Assets/UI/Pause.png"}
 ```
 
 Example — A volume slider in a panel:
@@ -12651,6 +12673,39 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
 }
 ```
 
+### PlayEnd
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "reason": {
+      "type": "string",
+      "enum": [
+        "quit",
+        "stopped"
+      ],
+      "description": "quit: the game called Application.Quit."
+    },
+    "exitCode": {
+      "type": "integer",
+      "description": "Application.Quit's argument (0: success)."
+    },
+    "time": {
+      "type": "number",
+      "description": "Game time at the end."
+    }
+  },
+  "required": [
+    "reason",
+    "exitCode",
+    "time"
+  ],
+  "additionalProperties": false,
+  "description": "How play mode ended, when it did."
+}
+```
+
 ### PlayState
 
 ```json
@@ -12684,6 +12739,9 @@ Parameters and results refer to these with `$ref` (`#/$defs/<Name>`); MCP tool s
     },
     "transient": {
       "type": "boolean"
+    },
+    "ended": {
+      "$ref": "#/$defs/PlayEnd"
     },
     "stopping": {
       "type": "boolean",

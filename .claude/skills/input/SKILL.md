@@ -16,7 +16,7 @@ Contract: `Docs/Architecture.md` §4.1 (raw input, injection) and §4.22 (action
 | `Input/InputControl.*` | Control paths (`Keyboard/W`, `Mouse/Delta`, `Gamepad/LeftStick`), reading, display names |
 | `Input/InputActionSettings.*` | Maps → actions → bindings; defaults; validation; `Value` reader/writer (project file, JSON) |
 | `Input/InputActionSet.*` | Compiled actions: per-frame values, map flags, overrides, interactive rebinding |
-| `Input/InputBindingOverrides.*` | The player's overrides (`<user data>/Prefs/<project>.input.yaml`) |
+| `Input/InputBindingOverrides.*` | The player's overrides (`<user data>/Prefs/<project>.input.yaml`; the editor's in `Prefs/Editor/`) |
 | `Input/InputActionSystem.*` | `ISceneSystem` "Input" (order -300): one set per running scene, updated in `OnBeginFrame` |
 | `Scripting/Lua/Bindings/InputActionBindings.cpp`, `InputBindings.cpp` | Lua `InputActions`, `Input.GetAxis` |
 | `Plugins/PluginEngineFunctions.cpp`, `Melaphyre-ScriptCore/Source/InputActions.cs` | C# |

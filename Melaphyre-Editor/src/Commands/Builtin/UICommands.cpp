@@ -148,8 +148,9 @@ namespace Melaphyre {
 						.Required("kind", Schema::Enum(KindNames()))
 						.Property("parent", Schema::Ref("EntityRef"))
 						.Property("name", Schema::String().MinLength(1).MaxLength(256).Description("Default: the kind's name."))
-						.Property("text", Schema::String().MaxLength(65536).Description("Text, Button, Toggle: the label."))
-						.Property("sprite", Schema::Ref("AssetRef").Description("Image: a Sprite asset (default: a white rectangle)."))
+						.Property("text", Schema::String().MaxLength(65536).Description("Text, Button, Toggle: the label; \"\" for a Button or Toggle without one."))
+						.Property("sprite", Schema::Ref("AssetRef").Description("Image, Button, Panel: a Sprite asset (its borders are kept on Buttons and Panels)."))
+						.Property("texture", Schema::Ref("AssetRef").Description("Image, Button, Panel: a whole Texture2D, instead of a sprite."))
 						.Property("minValue", Schema::Number().Default(0).Description("Slider."))
 						.Property("maxValue", Schema::Number().Default(1).Description("Slider."))
 						.Property("value", Schema::Number().Description("Slider: default minValue (clamped to the range)."))
@@ -165,6 +166,7 @@ namespace Melaphyre {
 				.Flags(CommandFlags::Undoable)
 				.Errors({ ErrorCode::EntityNotFound, ErrorCode::AssetNotFound, ErrorCode::TypeMismatch, ErrorCode::InvalidValue })
 				.Example("A Play button in the scene's canvas", Json::parse(R"({"kind":"Button","text":"Play","select":true})"))
+				.Example("An icon button without a label", Json::parse(R"({"kind":"Button","text":"","texture":"Assets/UI/Pause.png"})"))
 				.Example("A volume slider in a panel", Json::parse(R"({"kind":"Slider","parent":"/Canvas/Menu","name":"Volume","minValue":0,"maxValue":1,"value":0.8})"))
 				.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 				Scene& scene = context.GetScene();
@@ -179,13 +181,22 @@ namespace Melaphyre {
 					if (options.Name.find('/') != std::string::npos)
 						return CommandError::Make(ErrorCode::InvalidValue, fmt::format("'{}' contains '/', which separates names in entity paths", options.Name)).WithData("field", "name");
 				}
-				options.Text = context.GetString("text");
-				if (context.Has("sprite"))
+				if (context.Has("text"))
+					options.Text = context.GetString("text");
+				if (context.Has("sprite") && context.Has("texture"))
+					return CommandError::Make(ErrorCode::InvalidValue, "Pass a sprite or a texture, not both").WithData("field", "texture");
+				const bool takesPicture = *kind == UIElementKind::Image || *kind == UIElementKind::Button || *kind == UIElementKind::Panel;
+				for (const char* key : { "sprite", "texture" })
 				{
-					Expected<AssetHandle> sprite = context.ResolveAsset(params["sprite"], AssetType::Sprite);
-					if (!sprite)
-						return sprite.GetError();
-					options.Sprite = *sprite;
+					if (!context.Has(key))
+						continue;
+					if (!takesPicture)
+						return CommandError::Make(ErrorCode::InvalidValue, fmt::format("a {} has no {}", UIFactory::GetKindName(*kind), key), "Images, Buttons and Panels have one.").WithData("field", key);
+					const bool isSprite = std::string_view(key) == "sprite";
+					Expected<AssetHandle> picture = context.ResolveAsset(params[key], isSprite ? AssetType::Sprite : AssetType::Texture2D);
+					if (!picture)
+						return picture.GetError();
+					(isSprite ? options.Sprite : options.Texture) = *picture;
 				}
 				options.MinValue = static_cast<float>(context.GetNumber("minValue"));
 				options.MaxValue = static_cast<float>(context.GetNumber("maxValue"));

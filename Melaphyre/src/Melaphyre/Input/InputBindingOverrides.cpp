@@ -20,6 +20,7 @@ namespace Melaphyre {
 		struct OverrideStore
 		{
 			std::optional<std::filesystem::path> FileOverride;
+			bool IsEditor = false;
 			std::filesystem::path LoadedFile; // the file Entries came from
 			OverrideMap Entries;
 			bool Loaded = false;
@@ -174,7 +175,16 @@ namespace Melaphyre {
 			return {};
 		const Ref<Project>& project = Project::GetActive();
 		const std::string name = SanitizeProjectName(project ? project->GetSettings().Name : std::string("Default"));
-		return *directory / "Prefs" / (name + ".input.yaml");
+		const std::filesystem::path folder = *directory / "Prefs";
+		return (store.IsEditor ? folder / "Editor" : folder) / (name + ".input.yaml");
+	}
+
+	void InputBindingOverrides::SetEditor(bool isEditor)
+	{
+		if (GetStore().IsEditor == isEditor)
+			return;
+		GetStore().IsEditor = isEditor;
+		Reload();
 	}
 
 	std::string InputBindingOverrides::MakeKey(std::string_view map, std::string_view action, uint32_t slot)

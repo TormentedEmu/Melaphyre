@@ -153,7 +153,8 @@ scene: each scene starts with the settings' `Enabled` values.
 
 The player's rebound controls: a map from `"<Map>/<Action>/<slot>"` (slots from 0) to a canonical control
 path and the project control the slot had when it was rebound, shared by every scene of the process and saved
-after every change to `<user data>/Prefs/<project>.input.yaml` (next to the Prefs; `FileVersion` 2, written
+after every change to `<user data>/Prefs/<project>.input.yaml` (in the editor `Prefs/Editor/<project>.input.yaml`: controls
+rebound while testing are not the player's; next to the Prefs; `FileVersion` 2, written
 atomically):
 
 ```yaml

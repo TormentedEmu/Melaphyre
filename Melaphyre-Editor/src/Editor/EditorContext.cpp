@@ -16,6 +16,7 @@
 #include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Engine/Engine.h"
 #include "Melaphyre/Engine/EngineProfiling.h"
+#include "Melaphyre/Input/InputBindingOverrides.h"
 #include "Melaphyre/Networking/NetworkSystem.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Project/Project.h"
@@ -91,7 +92,9 @@ namespace Melaphyre {
 	EditorContext::EditorContext(EditorMode mode)
 		: m_Mode(mode), m_EditScene(CreateRef<Scene>("Untitled"))
 	{
+		// Play mode has saved data (Prefs, rebound controls) of its own, apart from the player's.
 		ScriptEngine::SetEditor(true);
+		InputBindingOverrides::SetEditor(true);
 		s_LiveContexts++;
 		ConnectScriptQuitHandler();
 		s_UIHostOwner = this;
@@ -117,18 +120,23 @@ namespace Melaphyre {
 		if (s_UIHostOwner == this)
 			s_UIHostOwner = nullptr;
 		if (--s_LiveContexts == 0)
+		{
 			ScriptEngine::SetEditor(false);
+			InputBindingOverrides::SetEditor(false);
+		}
 		m_Debugger.reset();
 	}
 
 	void EditorContext::ConnectScriptQuitHandler()
 	{
-		// Application.Quit() in play mode stops playing, like in Unity's editor (the exit code only
-		// matters to the runtime player). The request is handled after the frame: stopping would
+		// Application.Quit() in play mode stops playing, like in Unity's editor (play.wait reports the exit
+		// code). The request is handled after the frame: stopping would
 		// destroy the scene the script is running in.
-		auto onQuit = [this](int32_t) {
-			if (IsPlaying())
-				m_StopRequestedByScript = true;
+		auto onQuit = [this](int32_t exitCode) {
+			if (!IsPlaying())
+				return;
+			m_StopRequestedByScript = true;
+			m_QuitExitCode = exitCode;
 		};
 		ScriptEngine::SetQuitHandler(onQuit);
 		s_QuitHandlerOwner = this;
@@ -491,6 +499,7 @@ namespace Melaphyre {
 		m_PlayInput.Reset();
 		m_PlayFrame = 0;
 		m_StopRequestedByScript = false;
+		m_PlayEnd.reset();
 		m_PlayState = simulate ? PlayState::Simulating : PlayState::Playing;
 		m_PendingSceneLoad.reset();
 		// Scripts may read Screen.width or request the cursor from their first callbacks.
@@ -526,6 +535,7 @@ namespace Melaphyre {
 		if (m_StoppingPlay)
 			return std::nullopt;
 		m_StoppingPlay = true;
+		m_PlayEnd = PlayEnd{ .Quit = m_StopRequestedByScript, .ExitCode = m_StopRequestedByScript ? m_QuitExitCode : 0, .Time = GetPlayTime() };
 
 		{
 			ScopedGameInput input(m_PlayInput.GetState());

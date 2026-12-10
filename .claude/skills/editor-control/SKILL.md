@@ -187,7 +187,8 @@ play.stop                                       // the edit scene is exactly as 
   `inputActions.state`, enable maps or run an interactive rebind with `inputActions.control {rebind:
   {action, slot}}` (then inject the new key and step), and set a player override with
   `inputActions.override {action, slot, path}`.
-- `Application.Quit()` in a script stops play mode. Simulate mode (`"mode": "simulate"`) runs
+- `Application.Quit(code)` in a script stops play mode; `play.wait` and `play.step` then answer with `ended`
+  (`reason`, `exitCode`, `time`). Simulate mode (`"mode": "simulate"`) runs
   physics without scripts.
 - Script errors do not stop the game: they are logged with file:line and a traceback; read them with
   `log.read {"levels": ["error"]}` after each run. To see why a script misbehaves, stop it at a line and
@@ -195,7 +196,9 @@ play.stop                                       // the edit scene is exactly as 
   stepping (the `lua-debugging` skill).
 - `play.step`/`play.wait` run frames back to back (fixed steps, nothing rendered) as fast as the game
   simulates; long waits on big games are much faster with a Release editor
-  (`python Scripts/build.py --config Release`; the CLI uses the newest build, or `MELAPHYRE_CLI`).
+  (`python Scripts/build.py --config Release`; `Scripts/melaphyre.py` and the MCP server take the Release
+  build when it is as new as the newest, else the newest: `MELAPHYRE_CONFIG=Release` or `MELAPHYRE_CLI`
+  choose one; `editor.info.buildConfiguration` says which answers).
 
 ### Multiplayer in Play mode
 

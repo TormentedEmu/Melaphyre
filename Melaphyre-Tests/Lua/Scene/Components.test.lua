@@ -17,6 +17,23 @@ describe("Components", function()
 		end
 	end)
 
+	it("know the entity they belong to", function()
+		local entity = Scene.CreateEntity("Owner")
+		for _, name in ipairs(Test.ComponentNames()) do
+			local component = entity:GetComponent(name) or entity:AddComponent(name)
+			expect(component.entity):toBe(entity)
+			expect(function() component.entity = entity end):toFail("read-only")
+			for field in pairs(component) do
+				expect(field ~= "entity"):toBe(true)
+			end
+		end
+		local light = entity:GetComponent("Light")
+		expect(light.entity.name):toBe("Owner")
+		expect(function() return light.entiti end):toFail("did you mean 'entity'")
+		entity:RemoveComponent("Light")
+		expect(function() return light.entity end):toFail("was removed")
+	end)
+
 	it("convert values to the field types", function()
 		local entity = Scene.CreateEntity("Lamp")
 		local light = entity:AddComponent("Light")

@@ -387,7 +387,6 @@ TEST_SUITE("Physics")
 		Entity character = CreateCharacter(world, glm::vec3(0.0f, 1.05f, 0.0f));
 		world.Start();
 		PhysicsScene& physics = world.GetPhysics();
-		Walker walker{ physics, character };
 		float x = 0.0f;
 		auto frame = [&](const glm::vec3& motion) {
 			x += 2.0f * FixedStep;

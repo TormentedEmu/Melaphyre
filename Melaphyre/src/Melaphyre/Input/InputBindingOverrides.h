@@ -44,6 +44,9 @@ namespace Melaphyre {
 		// reloads when another project becomes active).
 		static void SetFile(std::optional<std::filesystem::path> file);
 		static std::filesystem::path GetFile();
+		// In the editor the per-project default is in Prefs/Editor, apart from the player's: controls rebound
+		// while testing a game are not the ones somebody plays it with.
+		static void SetEditor(bool isEditor);
 
 		static std::string MakeKey(std::string_view map, std::string_view action, uint32_t slot);
 

@@ -170,6 +170,19 @@ namespace Melaphyre::BuiltinCommands {
 
 	}
 
+	namespace {
+
+		// Adds how play ended to the result of a command that ran frames.
+		void AppendPlayEnd(const EditorContext& editor, Json& result)
+		{
+			if (editor.IsPlaying() || !editor.GetPlayEnd())
+				return;
+			const EditorContext::PlayEnd& end = *editor.GetPlayEnd();
+			result["ended"] = Json{ { "reason", end.Quit ? "quit" : "stopped" }, { "exitCode", end.ExitCode }, { "time", JsonUtils::Number(end.Time) } };
+		}
+
+	}
+
 	void RegisterPlayCommands(CommandRegistry& registry)
 	{
 		CommandBuilder(registry, "play.start", "Enter play mode")
@@ -227,7 +240,9 @@ namespace Melaphyre::BuiltinCommands {
 			.Example("One second of game time", Json{ { "frames", 60 } })
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
 			context.GetEditor().StepFrames(static_cast<uint32_t>(context.GetInteger("frames")));
-			return PlayStateResult(context);
+			Json result = PlayStateResult(context);
+			AppendPlayEnd(context.GetEditor(), result);
+			return result;
 		});
 
 		CommandBuilder(registry, "play.state", "Play state")
@@ -251,7 +266,7 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "play.wait", "Run until")
 			.Summary("Runs frames back to back (fixed step) until N frames, N seconds of game time, or a Lua condition is true.")
-			.Description("`until` is a Lua expression evaluated in the playing scene after each frame, e.g. `Scene.FindEntityByName(\"Ball\").transform.position.y < 0`; its last value is returned. The editor stays paused afterwards when it was paused before. Stops early when play mode ends (Application.Quit). `timeoutSeconds` bounds the game time.")
+			.Description("`until` is a Lua expression evaluated in the playing scene after each frame, e.g. `Scene.FindEntityByName(\"Ball\").transform.position.y < 0`; its last value is returned. The editor stays paused afterwards when it was paused before. Stops early when play mode ends (`ended` says how: Application.Quit and its exit code). `timeoutSeconds` bounds the game time.")
 			.Params(Schema::Object()
 					.Property("frames", Schema::Integer().Range(1, static_cast<double>(MaxWaitFrames)))
 					.Property("seconds", Schema::Number().Range(0, 3600).Description("Game time."))
@@ -261,7 +276,8 @@ namespace Melaphyre::BuiltinCommands {
 					.Required("satisfied", Schema::Boolean())
 					.Required("frames", Schema::Integer().Description("Frames run by this call."))
 					.Required("time", Schema::Number().Description("Game time at the end."))
-					.Property("value", Schema::Any().Description("The last value of `until`.")))
+					.Property("value", Schema::Any().Description("The last value of `until`."))
+					.Property("ended", Schema::Ref("PlayEnd")))
 			.Flags(CommandFlags::NonTransactional)
 			.PlayMode(PlayModePolicy::PlayOnly)
 			.Errors({ ErrorCode::WrongPlayMode, ErrorCode::LuaError, ErrorCode::LuaTimeout, ErrorCode::Unsupported })
@@ -338,9 +354,11 @@ namespace Melaphyre::BuiltinCommands {
 			}
 			if (params.contains("frames") && code.empty() && !params.contains("seconds"))
 				satisfied = frames == static_cast<uint64_t>(context.GetInteger("frames"));
-			Json result = Json{ { "satisfied", satisfied }, { "frames", frames }, { "time", JsonUtils::Number(editor.GetPlayTime()) } };
+			const bool ended = !editor.IsPlaying() && editor.GetPlayEnd();
+			Json result = Json{ { "satisfied", satisfied }, { "frames", frames }, { "time", JsonUtils::Number(ended ? editor.GetPlayEnd()->Time : editor.GetPlayTime()) } };
 			if (!code.empty())
 				result["value"] = std::move(value);
+			AppendPlayEnd(editor, result);
 			return result;
 		});
 	}

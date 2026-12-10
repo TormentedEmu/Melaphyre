@@ -53,6 +53,28 @@ namespace {
 
 TEST_SUITE("Editor")
 {
+	TEST_CASE("Editor: entity, entities and instance (asset and assets) stand for one another where a command has one of them")
+	{
+		Tests::EditorFixture fixture;
+		const std::string crate = fixture.CreateEntity(Json::parse(R"({"name":"Crate","preset":"Cube"})"));
+		// A command that takes a list, given one; and one that takes one, given a list of one.
+		fixture.Call("component.add", Json{ { "entity", "Crate" }, { "component", "Rigidbody" } });
+		CHECK(fixture.Component("Crate", "Rigidbody")["Mass"] == 1);
+		CHECK(fixture.Call("component.get", Json{ { "entities", Json::array({ "Crate" }) }, { "component", "Rigidbody" } })["values"]["Mass"] == 1);
+		fixture.Call("prefab.create", Json{ { "entities", Json::array({ "Crate" }) }, { "path", "Assets/Crate" } });
+		CHECK(fixture.Call("prefab.info", Json{ { "instance", "Crate" } })["modified"] == false);
+		fixture.Call("prefab.apply", Json{ { "entity", "Crate" } });
+		fixture.Call("asset.reimport", Json{ { "asset", "Assets/Crate.prefab" } });
+		CHECK(fixture.Call("asset.info", Json{ { "assets", Json::array({ "Assets/Crate.prefab" }) } })["type"] == "Prefab");
+
+		// Not when it would not be clear: several for one, or both names.
+		fixture.CreateEntity(Json{ { "name", "Other" } });
+		fixture.Fail("component.get", Json{ { "entities", Json::array({ "Crate", "Other" }) }, { "component", "Rigidbody" } }, ErrorCode::InvalidParams);
+		fixture.Fail("component.add", Json{ { "entity", "Crate" }, { "entities", Json::array({ "Other" }) }, { "component", "Light" } }, ErrorCode::InvalidParams);
+		const CommandError unknown = fixture.Fail("component.get", Json{ { "enttiy", "Crate" }, { "component", "Rigidbody" } }, ErrorCode::InvalidParams);
+		CHECK(unknown.Message.find("entity") != std::string::npos);
+	}
+
 	TEST_CASE("Editor: JSON helpers parse with depth limits and dump invalid UTF-8 safely")
 	{
 		CHECK(JsonUtils::Parse("{\"a\": [1, 2, {\"b\": null}]}").IsOk());

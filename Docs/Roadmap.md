@@ -473,6 +473,13 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   (its instances' links went stale), name and place (they became the applied instance's: new instances
   appeared there); an instance of another prefab inside a prefab stays linked to its own; reverting keeps
   entity IDs; `prefab.info` lists the overrides. In Super Jump's level, changing one coin now changes all 42.
+- 2026-12-10 — Phase 5, small things that cost time: every component has `.entity` in Lua; glTF models have
+  the Flip Facing import setting (their front is +Z by their standard); `ui.create` makes buttons without a
+  label and takes a texture; `play.wait` and `play.step` say how play ended, with `Application.Quit`'s code;
+  the editor's Play mode has saved data of its own (Prefs, rebound controls: a test run had put its time on
+  the player's title screen; what earlier runs in the editor saved stays with the player's); `entity`,
+  `entities` and `instance` (`asset`, `assets`) stand for one another in commands; `Scripts/melaphyre.py`
+  prefers a Release editor built from the same sources.
 
 ## Known gaps
 

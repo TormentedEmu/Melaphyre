@@ -34,7 +34,7 @@ complete example: `Projects/AnimationDemo` (third-person character, controllers,
 **Animate a character in a project** (editor commands, see the `editor-control` skill):
 
 1. `asset.import` a glTF/GLB or an FBX with skins and animations (FBX: every take is a clip; set the import
-   setting `FlipFacing` when a character faces -Z after import, as Blender exports for Unity do). Clips are sub-assets: reference them by name
+   setting `FlipFacing`, on either kind, when a character walks backwards: glTF's front is +Z, the engine's -Z). Clips are sub-assets: reference them by name
    (`Assets/Models/Hero.glb#Animation:Walk`); results report the stable key (`#Animation3`). Import
    settings: `ImportSkins`, `ImportAnimations`, `RootMotionNode` (default: the top-most joint of the
    first animated skin). Morph targets are not imported (an info note says so).

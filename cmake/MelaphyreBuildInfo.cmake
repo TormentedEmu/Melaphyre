@@ -1,5 +1,5 @@
-# Build identity (Docs/Architecture.md §3): the engine version, the git commit and a digest of the
-# engine sources' uncommitted changes, captured on every build rather than at configure time, so the
+# Build identity (Docs/Architecture.md §3): the engine version, a digest of the engine's sources in the
+# git commit and one of their uncommitted changes, captured on every build rather than at configure time, so the
 # editor and the runtime built from the same sources report the same identity and a stale build does
 # not.
 

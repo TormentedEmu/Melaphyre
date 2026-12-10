@@ -67,7 +67,7 @@ TEST_SUITE("Runtime")
 		if (info.HasRevision())
 		{
 			CHECK(info.Commit.size() == 40);
-			CHECK(info.Identity.substr(info.Version.size() + 1, 12) == info.Commit.substr(0, 12));
+			CHECK(info.Identity.substr(info.Version.size() + 1, 12).find_first_not_of("0123456789abcdef") == std::string_view::npos);
 			CHECK(info.Dirty == !info.ChangesDigest.empty());
 			if (info.Dirty)
 				CHECK(info.Identity.ends_with(".dirty." + std::string(info.ChangesDigest)));

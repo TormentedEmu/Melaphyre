@@ -63,7 +63,7 @@ namespace Melaphyre::BuiltinCommands {
 				.Required("sizeBytes", Schema::Integer())
 				.Required("durationSeconds", Schema::Number())
 				.Required("configuration", Schema::Enum({ "Dist", "Release", "Debug" }))
-				.Required("identity", Schema::String().Description("The build identity of the shipped runtime: the editor's own (version+commit[.dirty.digest])."))
+				.Required("identity", Schema::String().Description("The build identity of the shipped runtime: the editor's own (version+sources[.dirty.digest])."))
 				.Required("fileCount", Schema::Integer())
 				.Required("plugins", Schema::Array(Schema::String()))
 				.Required("verification", verification.Nullable());

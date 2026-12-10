@@ -91,11 +91,13 @@ run from anywhere.
 - Build identity: every build runs `cmake/GenerateBuildInfo.cmake` (target `Melaphyre-BuildInfo`,
   `cmake/MelaphyreBuildInfo.cmake`), which writes `generated/<Config>/Melaphyre/Core/BuildIdentity.h`
   only when the identity changed (an unchanged identity rebuilds nothing; a changed one recompiles
-  `Core/BuildInfo.cpp` and relinks). Identity = `<version>+<commit, 12 digits>`, plus
+  `Core/BuildInfo.cpp` and relinks). Identity = `<version>+<sources, 12 digits>`, plus
   `.dirty.<12 digits of a SHA-256>` of the uncommitted changes (tracked diff and untracked files with
   their contents) under the folders the editor and runtime are built from (`CMakeLists.txt`,
   `CMakePresets.json`, `cmake/`, `Melaphyre/`, `Melaphyre-Editor/`, `Melaphyre-Runtime/`,
-  `Melaphyre-ScriptCore/`; docs, projects, tests and scripts do not count). The configuration is not
+  `Melaphyre-ScriptCore/`; docs, projects, tests and scripts do not count). `<sources>` is a SHA-256 of
+  those folders' git tree hashes, so a commit that leaves them alone keeps the identity (the header's
+  commit is then the one it was first written for, and nothing is rebuilt). The configuration is not
   part of it: a Debug editor and a Dist runtime from the same sources match. Without git (not found
   at configure time, or not a git checkout) the identity is `<version>+unknown`: such builds match
   each other by version only, and the exporter warns. `GetBuildInfo()` (`Core/BuildInfo.h`) exposes

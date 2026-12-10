@@ -161,7 +161,7 @@ namespace Melaphyre::BuiltinCommands {
 			.Description("The first call of a session: it tells whether a project is open (`project` is null otherwise), which scene is open and whether the scene renderer is available for `view.*` commands.")
 			.Result(Schema::Object()
 					.Required("editorVersion", Schema::String())
-					.Required("buildIdentity", Schema::String().Description("version+commit[.dirty.digest] of the sources this editor was built from; exports need a runtime with the same identity."))
+					.Required("buildIdentity", Schema::String().Description("version+sources[.dirty.digest] of the sources this editor was built from; exports need a runtime with the same identity."))
 					.Required("buildConfiguration", Schema::Enum({ "Debug", "Release", "Dist" }))
 					.Required("protocolVersion", Schema::Integer())
 					.Required("mode", Schema::Enum({ "gui", "headless" }))

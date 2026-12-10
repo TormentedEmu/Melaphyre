@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <string_view>
 
 namespace Melaphyre {
 
@@ -37,6 +38,13 @@ namespace Melaphyre {
 		// The hostfxr library in use and the ScriptCore assembly (empty before the first Start()).
 		static const std::filesystem::path& GetHostFxrPath();
 		static const std::filesystem::path& GetScriptCoreAssembly();
+
+		// A .NET runtime shipped with a game (GameExporter's BundleDotNet) lies in this folder next to its
+		// ScriptCore, laid out like an installation (host/fxr, shared); it is then the one that is used.
+		static constexpr std::string_view BundledRuntimeFolder = "Runtime";
+		// The hostfxr library that runs plugins with this ScriptCore: the bundled runtime's, else the one
+		// DOTNET_ROOT or the installation gives. Fails when there is none, or without .NET support.
+		static Result<std::filesystem::path> FindHostFxr(const std::filesystem::path& scriptCoreAssembly);
 
 		// Calls ScriptCore's Initialize entry point again with these tables and returns its status
 		// (Interop::InitializeOk, InitializeFailed or InitializeVersionMismatch). A rejected handshake

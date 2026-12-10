@@ -119,6 +119,8 @@ namespace Melaphyre {
 				return Icons::Mesh;
 			if (name == "SkyLight")
 				return Icons::Sky;
+			if (name == "Fog")
+				return Icons::Fog;
 			if (name == "PostProcess")
 				return Icons::PostProcess;
 			if (name == "AudioSource" || name == "AudioListener")
@@ -1477,7 +1479,17 @@ namespace Melaphyre {
 		{
 			const CommandResult check = GetUI().Execute("lua.check", Json{ { "script", std::to_string(static_cast<uint64_t>(handle)) } });
 			if (check.IsOk())
-				GetUI().GetEditor().GetNotifications().Post({ check.GetValue().value("ok", false) ? NotificationSeverity::Success : NotificationSeverity::Warning, "Lua check", JsonUtils::Dump(check.GetValue()).substr(0, 300), 0.0f, {}, false });
+			{
+				std::string problems;
+				for (const char* list : { "errors", "warnings" })
+				{
+					const Json entries = check.GetValue().value(list, Json::array());
+					for (const Json& entry : entries)
+						problems += fmt::format("{}{}:{}: {}", problems.empty() ? "" : "\n", AssetPath::GetFileName(metadata->Path), entry.value("line", 0), entry.value("message", std::string()));
+				}
+				const NotificationSeverity severity = problems.empty() ? NotificationSeverity::Success : NotificationSeverity::Warning;
+				GetUI().GetEditor().GetNotifications().Post({ severity, "Lua check", problems.empty() ? std::string("No problems found.") : problems.substr(0, 600), 0.0f, {}, false });
+			}
 		}
 		// The preview follows the file: its modification time is checked twice a second.
 		bool reload = m_ScriptPreviewAsset != handle;

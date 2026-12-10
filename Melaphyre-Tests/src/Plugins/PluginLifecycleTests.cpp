@@ -2,8 +2,10 @@
 #include "Input/InputTestUtils.h"
 #include "Plugins/DotNetTestEnvironment.h"
 #include "Scripting/ScriptingTestUtils.h"
+#include "TestUtils.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/SceneAsset.h"
 #include "Melaphyre/Audio/AudioMixer.h"
 #include "Melaphyre/Core/Input.h"
 #include "Melaphyre/Core/KeyCodes.h"
@@ -21,6 +23,8 @@
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Prefab.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
+#include "Melaphyre/Scripting/ScriptPrefs.h"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -455,6 +459,130 @@ namespace Melaphyre::Tests {
 				CHECK_FALSE(AudioMixer::IsSoloed(bus));
 			}
 			scene.OnRuntimeStop();
+		}
+
+		TEST_CASE("DotNet: plugins query the scene, its hierarchy, tags and activation")
+		{
+			ScopedTestPlugin plugin;
+			Scene scene("Queries");
+			Entity root = scene.CreateEntity("Root");
+			root.GetTransform().Translation = glm::vec3(10.0f, 0.0f, 0.0f);
+			Entity arm = scene.CreateEntity("Arm", root);
+			arm.GetTransform().Translation = glm::vec3(0.0f, 1.0f, 0.0f);
+			arm.AddComponent<LightComponent>();
+			Entity hand = scene.CreateEntity("Hand", arm);
+			hand.GetTransform().Translation = glm::vec3(0.0f, 0.0f, -2.0f);
+			hand.AddComponent<RigidbodyComponent>().IsKinematic = true;
+			Entity lamp = scene.CreateEntity("Lamp");
+			lamp.AddComponent<LightComponent>();
+			lamp.GetComponent<EntityInfoComponent>().Tag = "Enemy";
+			scene.CreateEntity("Guard", root).GetComponent<EntityInfoComponent>().Tag = "Enemy";
+			scene.OnRuntimeStart();
+
+			const nlohmann::json report = CallValue("TestPlugin.SceneQueries");
+			INFO("Report: " << report.dump());
+			using Json = nlohmann::json;
+			CHECK(report["scene"] == "Queries");
+			CHECK(report["roots"] == Json::array({ "Root", "Lamp" }));
+			CHECK(report["enemies"] == Json::array({ "Guard", "Lamp" })); // hierarchy order
+			CHECK(report["lights"] == Json::array({ "Arm", "Lamp" }));
+			CHECK(report["none"] == 0);
+			CHECK(report["badComponent"].get<std::string>().find("there is no component named 'Nonsense'") != std::string::npos);
+			CHECK(report["children"] == Json::array({ "Arm", "Guard" }));
+			CHECK(report["parent"] == "Arm");
+			for (const char* yes : { "rootHasNoParent", "noChild", "descendant", "noDescendant", "noneBelow", "renamed", "inactiveSkipped", "keptPlace", "detached", "turned" })
+			{
+				CAPTURE(yes);
+				CHECK(report[yes] == true);
+			}
+			CHECK(report["lightBelow"] == "Arm");
+			CHECK(report["lightAbove"] == "Arm");
+			CHECK(report["tag"] == "Enemy");
+			CHECK(report["layer"] == 7);
+			CHECK(report["badLayer"].get<std::string>().find("layer must be 0 to 31") != std::string::npos);
+			CHECK(report["handActive"] == true);
+			CHECK(report["handActiveInHierarchy"] == false);
+			CHECK(report["inactiveFound"] == "Claw");
+			const auto vector = [&report](const char* key) { return glm::vec3(report[key][0].get<float>(), report[key][1].get<float>(), report[key][2].get<float>()); };
+			const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::distance(a, b) < 1e-3f; };
+			// Attached without keeping its place: the local position it had as a root is the one it has now.
+			CHECK(near(vector("localAfterAttach"), glm::vec3(10.0f, 1.0f, -2.0f)));
+			CHECK(near(vector("worldAfterAttach"), glm::vec3(20.0f, 2.0f, -2.0f)));
+			CHECK(near(vector("localPosition"), glm::vec3(1.0f, 2.0f, 3.0f)));
+			CHECK(near(vector("localScale"), glm::vec3(2.0f)));
+			CHECK(near(vector("forward"), glm::vec3(-1.0f, 0.0f, 0.0f)));
+			CHECK_FALSE(report["cycle"].is_null());
+			CHECK(report["goneTag"].get<std::string>().find("does not exist") != std::string::npos);
+			CHECK(report["goneParent"].get<std::string>().find("does not exist") != std::string::npos);
+			CHECK(hand.GetName() == "Claw");
+			CHECK(hand.GetComponent<EntityInfoComponent>().Layer == 7);
+			CHECK(arm.IsActive());
+			scene.OnRuntimeStop();
+		}
+
+		TEST_CASE("DotNet: plugins instantiate prefabs, load scenes and keep preferences")
+		{
+			ScopedTestPlugin plugin;
+			Scene scene("Spawning");
+			Entity root = scene.CreateEntity("Root");
+			root.GetTransform().Translation = glm::vec3(1.0f, 0.0f, 0.0f);
+			Entity crate = scene.CreateEntity("Crate");
+			const AssetHandle handle = AssetManager::AddMemoryAsset(Prefab::CreateFromEntity(crate));
+			scene.DestroyEntity(crate);
+			scene.OnRuntimeStart();
+
+			const std::string id = std::to_string(static_cast<uint64_t>(handle));
+			const nlohmann::json report = CallValue("TestPlugin.Instantiate", nlohmann::json::array({ id }));
+			INFO("Report: " << report.dump());
+			CHECK(report["Plain"] == "Crate");
+			CHECK(report["PlainParent"].is_null());
+			CHECK(report["Parent"] == "Root");
+			CHECK(report["Local"] == nlohmann::json::array({ 4.0, 5.0, 6.0 }));
+			CHECK(report["Forward"][2].get<double>() == doctest::Approx(1.0).epsilon(0.001));
+			CHECK(report["Missing"].get<std::string>().find("Assets/Nothing.prefab") != std::string::npos);
+			CHECK(report["BadParent"].get<std::string>().find("the entity 12345 does not exist") != std::string::npos);
+			CHECK(scene.FindEntitiesWithTag("Untagged").size() >= 3);
+
+			// Without a host that switches scenes, Load says so; with one, the request arrives.
+			PluginCallResult refused = Call("TestPlugin.LoadScene", nlohmann::json::array({ "Level2" }));
+			CHECK_FALSE(refused.Succeeded);
+			CHECK(refused.Error.find("no scene host is installed") != std::string::npos);
+			std::vector<SceneLoadRequest> requests;
+			const auto accept = [&requests](const SceneLoadRequest& request) -> Result<void> {
+				requests.push_back(request);
+				return {};
+			};
+			ScriptEngine::SetSceneLoadHandler(accept);
+			const AssetHandle level = AssetManager::AddMemoryAsset(CreateRef<SceneAsset>("Level2.scene", "Assets/Scenes/Level2.scene"));
+			CHECK(Call("TestPlugin.LoadScene", nlohmann::json::array({ std::to_string(static_cast<uint64_t>(level)) })).Succeeded);
+			REQUIRE(requests.size() == 1);
+			CHECK(requests[0].Scene == level);
+			const PluginCallResult missing = Call("TestPlugin.LoadScene", nlohmann::json::array({ "Nowhere" }));
+			CHECK(missing.Error.find("there is no scene 'Nowhere'") != std::string::npos);
+			const PluginCallResult wrong = Call("TestPlugin.LoadScene", nlohmann::json::array({ id }));
+			CHECK(wrong.Error.find("is not a scene") != std::string::npos);
+			ScriptEngine::SetSceneLoadHandler(nullptr);
+
+			TemporaryDirectory directory("MelaphyrePluginPrefs");
+			const std::filesystem::path previous = ScriptEngine::GetPrefs().GetFile();
+			ScriptEngine::GetPrefs().Bind(directory / "Prefs.yaml");
+			const nlohmann::json prefs = CallValue("TestPlugin.Prefs");
+			INFO("Prefs: " << prefs.dump());
+			CHECK(prefs["missing"] == "nobody");
+			CHECK(prefs["name"] == "Ada");
+			CHECK(prefs["best"] == 12.5);
+			CHECK(prefs["done"] == true);
+			CHECK(prefs["otherType"] == -1.0);
+			CHECK(prefs["hasName"] == true);
+			CHECK(prefs["deleted"] == true);
+			CHECK_FALSE(prefs["longKey"].is_null());
+			CHECK(ScriptEngine::GetPrefs().GetNumber("Plugin.Best") == 12.5); // Lua reads the same store
+			ScriptEngine::GetPrefs().DeleteAll();
+			ScriptEngine::GetPrefs().Bind(previous);
+
+			scene.OnRuntimeStop();
+			AssetManager::GetActive().RemoveMemoryAsset(handle);
+			AssetManager::GetActive().RemoveMemoryAsset(level);
 		}
 
 		TEST_CASE("DotNet: plugins query the navmesh and steer NavMeshAgents")

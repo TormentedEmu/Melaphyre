@@ -15,7 +15,7 @@ Contract: `Docs/Architecture.md` §4.12. Design: `Docs/Design/CSharpPlugins.md`.
 | Runtime host (nethost → hostfxr → `load_assembly_and_get_function_pointer`) | `Plugins/DotNetHost.*` |
 | Interop ABI (two blittable function tables, `InteropVersion`) | `Plugins/PluginInterop.h` ⇄ `Source/Interop/InteropTypes.cs` |
 | Engine functions plugins call | `Plugins/NativeApi.*` |
-| Engine services by name (`InvokeEngineJson`: `InputActions.*`, …) | `Plugins/PluginEngineFunctions.*` ⇄ `Source/InputActions.cs` |
+| Engine services by name (`InvokeEngineJson`: `InputActions.*`, `Scene.*`, `Entity.*`, `Prefs.*`, …) | `Plugins/PluginEngineFunctions.*`, `PluginSceneFunctions.*` (arguments: `PluginArguments.*`) ⇄ `Source/InputActions.cs`, `Scene.cs`, … through `Interop/EngineFunctions.cs` |
 | Discover / build / load / hot reload, context scene | `Plugins/PluginManager.*`, `Plugins/PluginBuilder.*` |
 | Editor commands + script functions | `Plugins/PluginRegistry.*` (the command layer reads it) |
 | Scene lifecycle forwarding (`ISceneSystem`, order −50) | `Plugins/PluginSystem.*` |
@@ -68,8 +68,11 @@ namespace Spawner
 }
 ```
 
-API: `Scene.CreateEntity/FindEntityByName`; `Entity` (`ID`, `IsValid`, `Name`, world `Position`/`Rotation`,
-`Destroy`, `Has/Add/Get/RemoveComponent`); `ComponentProxy` (`Get<T>(field)`, `Set`, `SetFields`,
+API: `Scene` (`Name`, `RootEntities`, `CreateEntity`, `FindEntityByName`, `FindEntitiesWithTag`,
+`FindEntitiesWithComponent`, `Instantiate(prefab, position?, rotation?, parent?)`, `Load(scene)`); `Entity` (`ID`,
+`IsValid`, `Name`, `Tag`, `Layer`, `IsActive`, `IsActiveInHierarchy`, `Parent`, `SetParent`, `Children`, `FindChild`,
+`FindDescendant`, world `Position`/`Rotation`, `LocalPosition`/`LocalRotation`/`LocalScale`, `Forward`/`Right`/`Up`,
+`Destroy`, `Has/Add/Get/RemoveComponent`, `GetComponentInChildren/InParent`); `Prefs` (the store Lua's `Prefs` uses); `ComponentProxy` (`Get<T>(field)`, `Set`, `SetFields`,
 `GetFields`, `Invoke(method, args)`, fields by their serialized PascalCase names, enums by name, rotations
 of `Transform` as Euler degrees); `Input.GetKey/GetKeyDown/GetKeyUp(Key)`; `Time.Elapsed/DeltaTime/
 FixedDeltaTime`; `Physics.Raycast(..., out RaycastHit)`; `Network` (`StartServer`, `StartHost`, `Connect`,
@@ -106,6 +109,7 @@ Rules the runtime enforces (each breaks with a clear exception or log line):
   --artifacts-path Library/PluginBuild/<Name> -p:MelaphyreDotNetDirectory=<bin>/DotNet` (no `bin/`/`obj/`
   in the plugin folder) and loads `<Name>.dll`. Runtime-mode projects (exported games) load the prebuilt
   `Library/Plugins/<Name>/<Name>.dll` without building.
+- Players need the .NET 10+ runtime, unless the game was exported with `bundleDotNet` (about 80 MB more).
 - The .NET runtime starts only when a project has plugins. Without one (no runtime, no .NET support in
   the build) the engine logs **one** error and runs on.
 - `EngineLayer::OnUpdate` → `PluginManager::Update()` checks source fingerprints once a second while no

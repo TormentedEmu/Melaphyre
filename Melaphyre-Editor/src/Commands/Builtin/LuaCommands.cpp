@@ -1,5 +1,6 @@
 #include "Commands/Builtin/BuiltinCommands.h"
 
+#include "Commands/LuaSourceCheck.h"
 #include "Editor/UndoSystem.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
@@ -257,6 +258,22 @@ namespace Melaphyre::BuiltinCommands {
 		return results;
 	}
 
+	namespace {
+
+		// lua.check's warnings, from the API as it is bound.
+		Json SourceWarnings(CommandContext& context, std::string_view source)
+		{
+			Json warnings = Json::array();
+			LuaContext* lua = context.GetEditor().GetEditScripts().GetLuaContext();
+			if (!lua)
+				return warnings;
+			for (const LuaSourceWarning& warning : LuaSourceCheck::Check(source, lua->GetApiRegistry()))
+				warnings.push_back(Json{ { "line", warning.Line }, { "message", warning.Message } });
+			return warnings;
+		}
+
+	}
+
 	void RegisterLuaCommands(CommandRegistry& registry)
 	{
 		CommandBuilder(registry, "lua.exec", "Run Lua")
@@ -310,16 +327,20 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "lua.check", "Check Lua")
-			.Summary("Checks a script asset or a code string: syntax, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares.")
+			.Summary("Checks a script asset or a code string: syntax, its use of the engine's API, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares.")
 			.Description("A script is a behaviour when it returns a table with Properties or lifecycle methods (OnStart, OnUpdate, ...), and a module for `require` "
 						 "otherwise: a table of functions, or any other value (a function, a number, nothing). Modules are fine (`ok`); only behaviours make sense on "
-						 "entities, and lua.attach refuses scripts that return no table (`attachable: false`).")
+						 "entities, and lua.attach refuses scripts that return no table (`attachable: false`). "
+						 "`warnings` are uses of the engine's API that will fail when they run: misspelled members of namespaces and of objects whose type is plain from the "
+						 "script (`Mathf.Flor`, `self.entity:GetComponent(\"Rigidbody\"):AddForse(...)`), unknown component names, a dot where a colon belongs, writes to "
+						 "read-only members. They do not change `ok`, and a script without any can still fail.")
 			.Params(Schema::Object()
 					.Property("script", Schema::Ref("AssetRef"))
 					.Property("code", Schema::String().MaxLength(1024 * 1024)))
 			.Result(Schema::Object()
 					.Required("ok", Schema::Boolean())
 					.Required("errors", Schema::Array(Schema::Object().Required("line", Schema::Integer()).Required("message", Schema::String())))
+					.Property("warnings", Schema::Array(Schema::Object().Required("line", Schema::Integer()).Required("message", Schema::String())).Description("Uses of the engine's API that will fail; sources with a syntax error have none."))
 					.Property("className", Schema::String())
 					.Property("kind", Schema::Enum({ "behaviour", "module" }).Description("Scripts that load: what they are."))
 					.Property("returns", Schema::String().Description("The Lua type the script's top level returns (\"table\", \"function\", \"nil\", ...)."))
@@ -337,7 +358,8 @@ namespace Melaphyre::BuiltinCommands {
 			{
 				if (std::optional<ScriptError> error = ScriptDefinitionCache::CheckSyntax(context.GetString("code"), "code"))
 					errors.push_back(Json{ { "line", error->Line }, { "message", error->Message } });
-				return Json{ { "ok", errors.empty() }, { "errors", std::move(errors) } };
+				Json warnings = errors.empty() ? SourceWarnings(context, context.GetString("code")) : Json::array();
+				return Json{ { "ok", errors.empty() }, { "errors", std::move(errors) }, { "warnings", std::move(warnings) } };
 			}
 			Expected<AssetHandle> script = ResolveScript(context, params["script"]);
 			if (!script)
@@ -357,7 +379,7 @@ namespace Melaphyre::BuiltinCommands {
 			const bool valueModule = info->IsValueModule();
 			if (info->LoadError && !valueModule)
 				errors.push_back(Json{ { "line", info->LoadError->Line }, { "message", info->LoadError->Message } });
-			Json result = Json{ { "ok", errors.empty() }, { "errors", std::move(errors) }, { "className", info->ClassName } };
+			Json result = Json{ { "ok", errors.empty() }, { "errors", std::move(errors) }, { "warnings", SourceWarnings(context, source->Source) }, { "className", info->ClassName } };
 			if (!info->LoadError || valueModule)
 			{
 				result["kind"] = info->Kind == ScriptKind::Behaviour ? "behaviour" : "module";

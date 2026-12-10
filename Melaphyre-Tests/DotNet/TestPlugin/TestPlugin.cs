@@ -67,6 +67,14 @@ namespace TestPlugin
 			ScriptBridge.Register("TestPlugin.AudioMixer", "Reads and changes the audio buses, then restores them.", _ => UseAudioMixer());
 			ScriptBridge.Register("TestPlugin.Navigation", "Queries the navmesh and sends the named agent to (4, 0, 7).", UseNavigation);
 			ScriptBridge.Register("TestPlugin.AgentState", "NavMesh.GetAgent of the named entity.", AgentState);
+			ScriptBridge.Register("TestPlugin.SceneQueries", "Queries and changes the entities of the active scene.", _ => UseSceneQueries());
+			ScriptBridge.Register("TestPlugin.Instantiate", "Scene.Instantiate(prefab) below the entity named Root, and its failures.", UseInstantiate);
+			ScriptBridge.Register("TestPlugin.LoadScene", "Scene.Load(scene).", arguments =>
+			{
+				Scene.Load(arguments[0].GetString() ?? string.Empty);
+				return null;
+			});
+			ScriptBridge.Register("TestPlugin.Prefs", "Stores, reads and removes preferences.", _ => UsePrefs());
 			ScriptBridge.Register("TestPlugin.InputRebind", "The rebind's result; then removes every override.", _ => FinishRebind());
 			ScriptBridge.Register("TestPlugin.Profile", "Uses the profiler's markers and state.", _ => UseProfiler());
 			ScriptBridge.Register("TestPlugin.LeaveSampleOpen", "Begins a sample in every OnUpdate from now on without ending it.", _ =>
@@ -214,6 +222,117 @@ namespace TestPlugin
 			{
 				report["connect"] = exception.Message;
 			}
+			return report;
+		}
+
+		private static string? Failure(Action action)
+		{
+			try
+			{
+				action();
+				return null;
+			}
+			catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+			{
+				return exception.Message;
+			}
+		}
+
+		private static object UseSceneQueries()
+		{
+			var report = new Dictionary<string, object?>();
+			report["scene"] = Scene.Name;
+			report["roots"] = Scene.RootEntities.Select(entity => entity.Name).ToArray();
+			report["enemies"] = Scene.FindEntitiesWithTag("Enemy").Select(entity => entity.Name).ToArray();
+			report["lights"] = Scene.FindEntitiesWithComponent("Light").Select(entity => entity.Name).ToArray();
+			report["none"] = Scene.FindEntitiesWithTag("Nobody").Count;
+			report["badComponent"] = Failure(() => Scene.FindEntitiesWithComponent("Nonsense"));
+
+			Entity root = Scene.FindEntityByName("Root") ?? throw new InvalidOperationException("no Root");
+			Entity hand = root.FindChild("Arm/Hand") ?? throw new InvalidOperationException("no hand");
+			report["children"] = root.Children.Select(entity => entity.Name).ToArray();
+			report["parent"] = hand.Parent?.Name;
+			report["rootHasNoParent"] = root.Parent is null;
+			report["noChild"] = root.FindChild("Arm/Foot") is null;
+			report["descendant"] = root.FindDescendant("Hand") == hand;
+			report["noDescendant"] = root.FindDescendant("Foot") is null;
+			report["lightBelow"] = root.GetComponentInChildren("Light")?.Entity.Name;
+			report["lightAbove"] = hand.GetComponentInParent("Light")?.Entity.Name;
+			report["noneBelow"] = hand.GetComponentInChildren("Camera") is null;
+
+			hand.Name = "Claw";
+			hand.Tag = "Enemy";
+			hand.Layer = 7;
+			report["renamed"] = Scene.FindEntityByName("Claw") == hand;
+			report["tag"] = hand.Tag;
+			report["layer"] = hand.Layer;
+			report["badLayer"] = Failure(() => hand.Layer = 32);
+
+			Entity arm = hand.Parent ?? throw new InvalidOperationException("no arm");
+			arm.IsActive = false;
+			report["handActive"] = hand.IsActive;
+			report["handActiveInHierarchy"] = hand.IsActiveInHierarchy;
+			report["inactiveSkipped"] = root.GetComponentInChildren("Rigidbody") is null;
+			report["inactiveFound"] = root.GetComponentInChildren("Rigidbody", includeInactive: true)?.Entity.Name;
+			arm.IsActive = true;
+
+			// Reparenting keeps the world position unless told otherwise.
+			Vector3 before = hand.Position;
+			hand.Parent = null;
+			report["keptPlace"] = (hand.Position - before).Length() < 0.001f;
+			report["detached"] = hand.Parent is null;
+			hand.SetParent(arm, keepWorldTransform: false);
+			report["localAfterAttach"] = hand.LocalPosition;
+			report["worldAfterAttach"] = hand.Position;
+			hand.LocalPosition = new Vector3(1, 2, 3);
+			hand.LocalRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+			hand.LocalScale = new Vector3(2);
+			report["localPosition"] = hand.LocalPosition;
+			report["localScale"] = hand.LocalScale;
+			report["turned"] = Math.Abs(Quaternion.Dot(hand.LocalRotation, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2))) > 0.999f;
+			report["forward"] = hand.Forward;
+			report["cycle"] = Failure(() => root.Parent = hand);
+
+			Entity gone = Scene.CreateEntity("Gone");
+			gone.Destroy();
+			report["goneTag"] = Failure(() => _ = gone.Tag);
+			report["goneParent"] = Failure(() => hand.Parent = gone);
+			return report;
+		}
+
+		private static object UseInstantiate(JsonElement[] arguments)
+		{
+			string prefab = arguments[0].GetString() ?? string.Empty;
+			Entity root = Scene.FindEntityByName("Root") ?? throw new InvalidOperationException("no Root");
+			Entity plain = Scene.Instantiate(prefab);
+			Entity placed = Scene.Instantiate(prefab, new Vector3(4, 5, 6), Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI), root);
+			return new
+			{
+				Plain = plain.Name,
+				PlainParent = plain.Parent?.Name,
+				Local = placed.LocalPosition,
+				placed.Forward,
+				Parent = placed.Parent?.Name,
+				Missing = Failure(() => Scene.Instantiate("Assets/Nothing.prefab")),
+				BadParent = Failure(() => Scene.Instantiate(prefab, parent: new Entity(12345)))
+			};
+		}
+
+		private static object UsePrefs()
+		{
+			var report = new Dictionary<string, object?>();
+			report["missing"] = Prefs.GetString("Plugin.Name", "nobody");
+			Prefs.SetString("Plugin.Name", "Ada");
+			Prefs.SetNumber("Plugin.Best", 12.5);
+			Prefs.SetBool("Plugin.Done", true);
+			report["name"] = Prefs.GetString("Plugin.Name");
+			report["best"] = Prefs.GetNumber("Plugin.Best");
+			report["done"] = Prefs.GetBool("Plugin.Done");
+			report["otherType"] = Prefs.GetNumber("Plugin.Name", -1.0);
+			report["hasName"] = Prefs.HasKey("Plugin.Name");
+			Prefs.DeleteKey("Plugin.Name");
+			report["deleted"] = !Prefs.HasKey("Plugin.Name");
+			report["longKey"] = Failure(() => Prefs.SetBool(new string('k', 300), true));
 			return report;
 		}
 

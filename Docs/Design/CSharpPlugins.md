@@ -131,7 +131,9 @@ never reach native frames (it would terminate the process).
   (readonly struct wrapping the ID: `Name`, `IsValid`, `Position`, `Rotation`, `Destroy()`,
   `HasComponent(string)`, `AddComponent(string)`, `GetComponent(string)` → `ComponentProxy` with
   `Get<T>(field)`/`Set(field, value)` over JSON (System.Text.Json), `Invoke(method, args)`);
-  `Scene` (`CreateEntity`, `FindEntityByName`); `Input` (`GetKey`, `GetKeyDown`, `GetKeyUp`, a
+  `Scene` (`CreateEntity`, `FindEntityByName`, `FindEntitiesWithTag`, `FindEntitiesWithComponent`, `RootEntities`,
+  `Instantiate`, `Load`); `Entity` also has what Lua's has: `Tag`, `Layer`, `IsActive`, `Parent`, `Children`,
+  `FindChild`, local transforms (through `InvokeEngineJson`: `PluginSceneFunctions.cpp`); `Prefs`; `Input` (`GetKey`, `GetKeyDown`, `GetKeyUp`, a
   `Key` enum mirroring KeyCodes.h); `Time`; `Physics.Raycast`; `Vector3`/`Quaternion` (use
   `System.Numerics`).
 - Extension points: `EditorCommands.Register(string name, string description, string
@@ -162,8 +164,11 @@ never reach native frames (it would terminate the process).
 - Lua: `Plugins.Call(name, ...)` converts arguments to JSON, calls `InvokeHandler`, converts the
   JSON result back to Lua values; unknown names raise a Lua error.
 - Export: copy `DotNet/` (ScriptCore + runtimeconfig) and `Library/Plugins/*` into the game folder;
-  at start the runtime checks for a .NET runtime and reports clearly if missing (framework-dependent
-  deployment; self-contained bundling is a known gap).
+  at start the runtime checks for a .NET runtime and reports clearly if missing. Players install .NET
+  themselves, unless the export bundles it (`ExportOptions::BundleDotNet`, `build.export`'s `bundleDotNet`, about
+  80 MB): the version that runs the plugins on the exporting machine (its `host/fxr/<v>` and
+  `shared/Microsoft.NETCore.App/<v>`) goes to `DotNet/Runtime/`, laid out like an installation, and `DotNetHost`
+  gives that folder to nethost and hostfxr as the root when it exists (nothing else is looked at then).
 
 ## 7. Tests
 
@@ -208,7 +213,7 @@ against the sections above, with the reason:
   `ProfilerSetEnabled` (main thread only), Profiler.md §10; version 2 added `NativeApi::InvokeNetworkJson` and
   `ManagedApi::OnNetworkEvent` for `Melaphyre.Network`, Networking.md §8.2; version 3 added
   `NativeApi::InvokeEngineJson`, one generic entry for engine services called by name
-  (`"InputActions.IsPressed"`, `"AudioMixer.SetVolume"`, `"NavMesh.FindPath"`, `Plugins/PluginEngineFunctions.cpp`), so new
+  (`"InputActions.IsPressed"`, `"AudioMixer.SetVolume"`, `"NavMesh.FindPath"`, `"Scene.Instantiate"`, `"Entity.SetParent"`, `Plugins/PluginEngineFunctions.cpp`), so new
   services need no ABI change, and `ManagedApi::OnEngineEvent(name, dataJson)`, its counterpart for engine
   events sent to every plugin (`"JointBreak"` → `Plugin.OnJointBreak`, `PluginPhysicsBridge.h`); the host
   refuses a managed table with any entry missing, `DotNetHost::IsValidManagedApi`): `CreateEntity`, `Add/RemoveComponent` and the registration functions take

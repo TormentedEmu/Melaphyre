@@ -86,11 +86,6 @@ namespace Melaphyre
 
 		private static Vector3 ReadVector(JsonElement value) => new(value[0].GetSingle(), value[1].GetSingle(), value[2].GetSingle());
 
-		private static JsonElement Invoke(string function, params object?[] arguments)
-		{
-			string result = Native.InvokeEngineJson($"NavMesh.{function}", JsonSerializer.Serialize(arguments, MelaphyreJson.Current));
-			using JsonDocument document = JsonDocument.Parse(string.IsNullOrEmpty(result) ? "null" : result);
-			return document.RootElement.Clone();
-		}
+		private static JsonElement Invoke(string function, params object?[] arguments) => EngineFunctions.Invoke($"NavMesh.{function}", arguments);
 	}
 }

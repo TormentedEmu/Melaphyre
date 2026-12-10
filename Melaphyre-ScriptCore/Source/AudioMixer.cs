@@ -78,11 +78,6 @@ namespace Melaphyre
 			return Math.Clamp(20.0f * MathF.Log10(linear), MinVolume, MaxVolume);
 		}
 
-		private static JsonElement Invoke(string function, params object?[] arguments)
-		{
-			string result = Native.InvokeEngineJson($"AudioMixer.{function}", JsonSerializer.Serialize(arguments, MelaphyreJson.Current));
-			using JsonDocument document = JsonDocument.Parse(string.IsNullOrEmpty(result) ? "null" : result);
-			return document.RootElement.Clone();
-		}
+		private static JsonElement Invoke(string function, params object?[] arguments) => EngineFunctions.Invoke($"AudioMixer.{function}", arguments);
 	}
 }

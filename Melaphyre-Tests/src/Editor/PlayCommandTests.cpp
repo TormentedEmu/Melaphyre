@@ -316,6 +316,57 @@ return Quitter
 		fixture.Call("play.stop");
 	}
 
+	TEST_CASE("Editor: lua.check warns about uses of the engine's API that cannot work")
+	{
+		Tests::EditorFixture fixture;
+		// The messages of a script's warnings, as "line: message".
+		const auto check = [&fixture](const std::string& code) {
+			const Json result = fixture.Call("lua.check", Json{ { "code", code } });
+			CHECK(result["ok"] == true);
+			std::vector<std::string> lines;
+			for (const Json& warning : result["warnings"])
+				lines.push_back(fmt::format("{}: {}", warning["line"].get<int>(), warning["message"].get<std::string>()));
+			return lines;
+		};
+		using Lines = std::vector<std::string>;
+
+		// Namespaces, value types and enums.
+		CHECK(check("local x = Mathf.Flor(1.5)") == Lines{ "1: Mathf has no member 'Flor' (did you mean 'Floor' or 'Log'?)" });
+		CHECK(check("print(Vec3(1, 2, 3).lenght)") == Lines{ "1: Vec3 has no member 'lenght'" });
+		CHECK(check("return Input.GetKey(Key.Spce)").front().starts_with("1: Key has no member 'Spce'"));
+		CHECK(check("local e = Scene:FindEntityByName('A')") == Lines{ "1: Scene.FindEntityByName is a function: call it with a dot, Scene.FindEntityByName(...)" });
+		CHECK(check("Time.deltaTime = 0") == Lines{ "1: Time.deltaTime is read-only" });
+		CHECK(check("Time.timeScale = 0\nlocal t = Time.deltaTime == 0").empty());
+		// A script's own names hide the engine's.
+		CHECK(check("local Mathf = {}\nMathf.Flor = 1").empty());
+		CHECK(check("local function f(Input) return Input.whatever end").empty());
+		CHECK(check("return { Input = 1, Key = Key.Space }").empty());
+
+		// Component names.
+		CHECK(check("local M = {}\nfunction M:OnStart()\n\tself.entity:GetComponent('RigidBody')\nend\nreturn M") == Lines{ "3: there is no component 'RigidBody' (did you mean 'Rigidbody'?)" });
+		CHECK(check("local M = {}\nfunction M:OnStart(e, n)\n\te:GetComponent('RigidBody')\n\tself.entity:GetComponent(n)\n\tself.entity:HasComponent('Light')\nend").empty()); // e may be anything
+
+		// Objects whose type is plain from the script.
+		const std::string body = "local M = {}\nfunction M:OnStart()\n\tself.body = self.entity:GetComponent(\"Rigidbody\")\n\tlocal light = Scene.FindEntityByName('Lamp'):GetComponent('Light')\n";
+		CHECK(check(body + "\tlight.intensty = 2\nend") == Lines{ "5: Light has no member 'intensty' (did you mean 'intensity'?)" });
+		CHECK(check(body + "\tself.body:AddForse(Vec3.up)\nend\nfunction M:OnUpdate()\n\tself.body.AddForce(Vec3.up)\nend") == Lines{ "5: Rigidbody has no member 'AddForse' (did you mean 'AddForce'?)", "8: Rigidbody.AddForce is a method: call it with a colon, Rigidbody:AddForce(...)" });
+		CHECK(check("local M = {}\nfunction M:OnUpdate()\n\tlocal p = self.transform.positon\n\tself.entity.transform.position.w = 1\nend") == Lines{ "3: Transform has no member 'positon' (did you mean 'position'?)", "4: Vec3 has no member 'w' (did you mean 'x' or 'y'?)" });
+		// A name with several types, or fields a table was made with, says nothing.
+		CHECK(check(body + "\tlight = {}\n\tlight.intensty = 2\nend").empty());
+		CHECK(check("local light = Camera.main:GetComponent('Light')\nfor _, light in ipairs({}) do light.anything = 1 end").empty());
+		CHECK(check("local M = {}\nfunction M.New(e) return setmetatable({ entity = e }, M) end\nfunction M:Go() return self.entity.anything end").empty());
+		CHECK(check("local x = Vec3(1, 2, 3) * 2\nprint(x.anything)").empty()); // an expression, not only a call
+		CHECK(check("-- Mathf.Flor()\nlocal s = \"Mathf.Flor\" .. [[ Mathf.Flor ]] --[==[ Mathf.Flor ]==]").empty());
+
+		// A syntax error is all that is said; scripts are checked too.
+		CHECK(fixture.Call("lua.check", Json{ { "code", "local = Mathf.Flor" } })["warnings"].empty());
+		fixture.WriteAsset("Assets/Scripts/Typo.lua", "local Typo = {}\nfunction Typo:OnUpdate(dt)\n\tself.angle = Mathf.Lerpp(0, 1, dt)\nend\nreturn Typo\n");
+		const Json script = fixture.Call("lua.check", Json{ { "script", "Assets/Scripts/Typo.lua" } });
+		CHECK(script["ok"] == true);
+		REQUIRE(script["warnings"].size() == 1);
+		CHECK(script["warnings"][0]["line"] == 3);
+	}
+
 	TEST_CASE("Editor: lua.check, attach, setProperty and detach")
 	{
 		Tests::EditorFixture fixture;

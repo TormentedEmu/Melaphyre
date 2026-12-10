@@ -246,7 +246,9 @@ def run_sample_games(context: Context) -> Optional[bool]:
         return False
     ok = True
     for name, project, arguments in SAMPLE_GAMES:
-        command = [str(runtime), "--project", str(project), *arguments, "--vk-validation"]
+        command = [str(runtime), "--project", str(project), *arguments]
+        if "--no-graphics" not in arguments:
+            command.append("--vk-validation")
         if not has_dotnet_support(context):
             command.append("--no-plugins")
         code, output = run_captured(command, context.bin_dir, timeout=900)

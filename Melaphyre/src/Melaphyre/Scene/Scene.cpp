@@ -23,39 +23,6 @@ namespace Melaphyre {
 			return ProfileCategoryFromName(system).value_or(ProfileCategory::Other);
 		}
 
-		// Replaces every entity reference in `value` that `mapping` knows (nested arrays and maps
-		// included, for example script properties).
-		bool RemapEntityReferences(Value& value, const std::unordered_map<UUID, UUID>& mapping)
-		{
-			switch (value.GetType())
-			{
-				case ValueType::Entity:
-				{
-					auto it = mapping.find(value.GetEntity());
-					if (it == mapping.end())
-						return false;
-					value = Value::Entity(it->second);
-					return true;
-				}
-				case ValueType::Array:
-				{
-					bool changed = false;
-					for (Value& element : value.GetArray())
-						changed |= RemapEntityReferences(element, mapping);
-					return changed;
-				}
-				case ValueType::Map:
-				{
-					bool changed = false;
-					for (auto& [key, element] : value.GetMap())
-						changed |= RemapEntityReferences(element, mapping);
-					return changed;
-				}
-				default:
-					return false;
-			}
-		}
-
 		bool IsStructuralComponent(const ComponentInfo& info)
 		{
 			// Identity and hierarchy are rebuilt by the copy itself, never copied field by field.
@@ -272,6 +239,37 @@ namespace Melaphyre {
 		m_PendingDestroySet.clear();
 	}
 
+	bool Scene::RemapEntityReferences(Value& value, const std::unordered_map<UUID, UUID>& mapping)
+	{
+		switch (value.GetType())
+		{
+			case ValueType::Entity:
+			{
+				auto it = mapping.find(value.GetEntity());
+				if (it == mapping.end())
+					return false;
+				value = Value::Entity(it->second);
+				return true;
+			}
+			case ValueType::Array:
+			{
+				bool changed = false;
+				for (Value& element : value.GetArray())
+					changed |= RemapEntityReferences(element, mapping);
+				return changed;
+			}
+			case ValueType::Map:
+			{
+				bool changed = false;
+				for (auto& [key, element] : value.GetMap())
+					changed |= RemapEntityReferences(element, mapping);
+				return changed;
+			}
+			default:
+				return false;
+		}
+	}
+
 	Entity Scene::DuplicateEntity(Entity entity)
 	{
 		if (!IsValid(entity))
@@ -293,8 +291,16 @@ namespace Melaphyre {
 		if (!source.IsValid(sourceRoot))
 			return {};
 
-		std::unordered_map<UUID, UUID> mapping;
-		Entity copy = CopySubtree(source, sourceRoot, parent, std::nullopt, mapping);
+		std::unordered_map<UUID, UUID> ids;
+		return CopyEntityFrom(source, sourceRoot, parent, ids);
+	}
+
+	Entity Scene::CopyEntityFrom(const Scene& source, Entity sourceRoot, Entity parent, std::unordered_map<UUID, UUID>& ids)
+	{
+		if (!source.IsValid(sourceRoot))
+			return {};
+
+		Entity copy = CopySubtree(source, sourceRoot, parent, std::nullopt, ids);
 		NotifySubtreeAdded(copy);
 		return copy;
 	}
@@ -340,17 +346,27 @@ namespace Melaphyre {
 			return {};
 		}
 
+		prefab.UpdateNestedInstances();
 		std::unordered_map<UUID, UUID> mapping;
 		Entity root = CopySubtree(*prefab.GetScene(), sourceRoot, parent, std::nullopt, mapping);
 		if (!root)
 			return {};
 
-		for (const auto& [sourceUUID, copyUUID] : mapping)
+		std::vector<Entity> sources = { sourceRoot };
+		while (!sources.empty())
 		{
-			Entity copy = GetEntityByUUID(copyUUID);
-			PrefabInstanceComponent& instance = m_Registry.emplace_or_replace<PrefabInstanceComponent>(copy.GetHandle());
+			const Entity source = sources.back();
+			sources.pop_back();
+			PrefabInstanceComponent& instance = m_Registry.emplace_or_replace<PrefabInstanceComponent>(GetEntityByUUID(mapping.at(source.GetUUID())).GetHandle());
 			instance.Prefab = prefab.GetHandle();
-			instance.SourceEntity = sourceUUID;
+			instance.SourceEntity = source.GetUUID();
+			instance.Overrides.clear();
+			for (Entity child : source.GetChildren())
+			{
+				// An instance of another prefab inside this one stays that prefab's.
+				if (!child.HasComponent<PrefabInstanceComponent>())
+					sources.push_back(child);
+			}
 		}
 
 		TransformComponent& transform = root.GetTransform();
@@ -382,8 +398,8 @@ namespace Melaphyre {
 		copies.reserve(sourceEntities.size());
 		for (Entity sourceEntity : sourceEntities)
 		{
-			const UUID uuid;
-			mapping.emplace(sourceEntity.GetUUID(), uuid);
+			const UUID uuid = mapping.try_emplace(sourceEntity.GetUUID(), UUID()).first->second;
+			MP_CORE_ASSERT(!m_EntityMap.contains(uuid), "The UUID chosen for a copied entity is taken");
 			Entity copy(m_Registry.create(), this);
 			m_Registry.emplace<IDComponent>(copy.GetHandle(), uuid);
 			m_EntityMap.emplace(uuid, copy.GetHandle());

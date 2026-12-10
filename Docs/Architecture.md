@@ -319,7 +319,9 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 - Prefabs (`Prefab` asset): a serialized entity subtree. `Scene::Instantiate(prefab,
   position, rotation, parent)` creates new UUIDs and **remaps every Entity-typed field inside
   the subtree** to the new copies. Instances carry `PrefabInstanceComponent { Prefab,
-  SourceEntity }` so the editor can "Select prefab", "Apply" and "Revert" (whole-instance).
+  SourceEntity, Overrides }`: they follow their prefab (an apply, a changed file, a scene loaded later)
+  except for the values that are their own, which scene files record
+  ([`Design/Prefabs.md`](Design/Prefabs.md), `Scene/PrefabInstance.h`).
 
 #### Update order (runtime, per frame — Unity-compatible)
 
@@ -381,7 +383,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `LayoutElementComponent` | `IgnoreLayout`, `MinSize/PreferredSize/FlexibleSize: (-1,-1)` (negative = unset) | Sizes a layout group gives the element |
 | `NetworkIdentityComponent` | `NetworkId: 0`, `Owner: 0` (read-only: set while a session runs), `DestroyWithOwner: true`, `ReplicateActive: true` | Makes an entity networked: spawned (`Network.Spawn`) or, placed in the scene, bound when a server starts; methods `IsOwner`, `SendToServer`, `SendToClients`, `SendToOwner`, `SetOwner` (§4.19) |
 | `NetworkTransformComponent` | `SyncPosition: true`, `SyncRotation: true`, `SyncScale: false`, `Interpolate: true` | Replicates the local transform from the server; clients interpolate `InterpolationDelay` behind (§4.19) |
-| `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID` | Hidden; links instances to their prefab |
+| `PrefabInstanceComponent` | `Prefab: Asset<Prefab>`, `SourceEntity: UUID`, `Overrides: string[]` | Hidden; links instances to their prefab, and what they have of their own |
 | `WorldTransformComponent` | `Matrix: mat4` | Hidden, runtime only |
 
 Adding a component is covered by the `add-component` skill: struct, registration,

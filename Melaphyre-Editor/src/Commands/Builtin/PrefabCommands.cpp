@@ -8,43 +8,39 @@
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scene/Prefab.h"
+#include "Melaphyre/Scene/PrefabInstance.h"
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scene/SceneSerializer.h"
+#include "Melaphyre/UI/UIComponents.h"
 
 #include <spdlog/fmt/fmt.h>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 #include <unordered_map>
 
 namespace Melaphyre::BuiltinCommands {
 
 	namespace {
 
-		// Pairs the entities of two subtrees with the same shape (a copy and its original).
-		void MapSubtrees(Entity source, Entity copy, std::vector<std::pair<Entity, Entity>>& pairs)
+		// The entity, then everything below it, parents first; nothing below an entity `stop` is true for.
+		template<typename Stop>
+		std::vector<Entity> CollectSubtree(Entity root, Stop&& stop)
 		{
-			pairs.emplace_back(source, copy);
-			const std::vector<Entity> sourceChildren = source.GetChildren();
-			const std::vector<Entity> copyChildren = copy.GetChildren();
-			for (size_t i = 0; i < sourceChildren.size() && i < copyChildren.size(); i++)
-				MapSubtrees(sourceChildren[i], copyChildren[i], pairs);
-		}
-
-		// The outermost entity of the prefab instance `entity` belongs to.
-		Entity FindInstanceRoot(Entity entity)
-		{
-			const PrefabInstanceComponent* instance = entity.TryGetComponent<PrefabInstanceComponent>();
-			if (!instance)
-				return {};
-			Entity root = entity;
-			for (Entity parent = entity.GetParent(); parent.IsValid(); parent = parent.GetParent())
+			std::vector<Entity> entities;
+			std::vector<Entity> stack = { root };
+			while (!stack.empty())
 			{
-				const PrefabInstanceComponent* parentInstance = parent.TryGetComponent<PrefabInstanceComponent>();
-				if (!parentInstance || parentInstance->Prefab != instance->Prefab)
-					break;
-				root = parent;
+				Entity entity = stack.back();
+				stack.pop_back();
+				if (entity != root && stop(entity))
+					continue;
+				entities.push_back(entity);
+				const std::vector<Entity> children = entity.GetChildren();
+				stack.insert(stack.end(), children.rbegin(), children.rend());
 			}
-			return root;
+			return entities;
 		}
 
 		Expected<Entity> RequireInstanceRoot(CommandContext& context, const Json& reference)
@@ -52,36 +48,75 @@ namespace Melaphyre::BuiltinCommands {
 			Expected<Entity> entity = context.ResolveEntity(reference);
 			if (!entity)
 				return entity;
-			Entity root = FindInstanceRoot(*entity);
+			Entity root = PrefabInstance::FindRoot(*entity);
 			if (!root.IsValid())
 				return CommandError::Make(ErrorCode::NotAllowed, fmt::format("'{}' is not part of a prefab instance", entity->GetName()), "Create one with prefab.instantiate, or make a prefab with prefab.create.").WithData("reason", "not a prefab instance");
 			return root;
+		}
+
+		// The prefab of an instance, loaded; null when it is gone or broken.
+		Ref<Prefab> LoadInstancePrefab(Entity root)
+		{
+			Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(root.GetComponent<PrefabInstanceComponent>().Prefab);
+			if (!prefab || !prefab->GetRootEntity())
+				return nullptr;
+			prefab->UpdateNestedInstances();
+			return prefab;
 		}
 
 		// Writes a prefab built from a scene subtree; returns the handle and pairs (scene entity, prefab entity).
 		struct WrittenPrefab
 		{
 			AssetHandle Handle = 0;
-			std::vector<std::pair<Entity, Entity>> Pairs;
-			Ref<Scene> PrefabScene;
+			std::vector<std::pair<Entity, UUID>> Pairs;
 		};
 
-		Expected<WrittenPrefab> WritePrefab(CommandContext& context, Entity root, const std::string& path)
+		// `applied`: the instance of the prefab at `path` that is written back to it. The prefab's entities
+		// then keep their IDs, which its instances in every scene name, and its root keeps its name and place:
+		// those an instance has are its own.
+		Expected<WrittenPrefab> WritePrefab(CommandContext& context, Entity root, const std::string& path, const PrefabInstance* applied)
 		{
-			WrittenPrefab written;
-			written.PrefabScene = CreateRef<Scene>(AssetPath::GetStem(path));
-			Entity copy = written.PrefabScene->CopyEntityFrom(*root.GetScene(), root);
+			std::unordered_map<UUID, UUID> ids;
+			if (applied)
+			{
+				for (const auto& [entity, source] : applied->GetPairs())
+					ids.emplace(entity.GetUUID(), source.GetUUID());
+			}
+			const Ref<Scene> prefabScene = CreateRef<Scene>(AssetPath::GetStem(path));
+			Entity copy = prefabScene->CopyEntityFrom(*root.GetScene(), root, Entity(), ids);
 			if (!copy.IsValid())
 				return CommandError::Make(ErrorCode::InternalError, fmt::format("'{}' could not be copied into a prefab", root.GetName()));
-			MapSubtrees(root, copy, written.Pairs);
-			// A prefab does not nest other prefabs' links.
-			for (const auto& [source, prefabEntity] : written.Pairs)
+
+			// The prefab's own entities carry no link; instances of other prefabs inside it keep theirs.
+			const PrefabInstanceComponent* link = root.TryGetComponent<PrefabInstanceComponent>();
+			const AssetHandle own = link ? link->Prefab : AssetHandle(0);
+			const auto isOtherInstance = [own](Entity entity) {
+				const PrefabInstanceComponent* instance = entity.TryGetComponent<PrefabInstanceComponent>();
+				return instance && instance->Prefab != own;
+			};
+			WrittenPrefab written;
+			for (Entity entity : CollectSubtree(root, isOtherInstance))
 			{
+				const UUID id = ids.at(entity.GetUUID());
+				written.Pairs.emplace_back(entity, id);
+				Entity prefabEntity = prefabScene->GetEntityByUUID(id);
 				if (prefabEntity.HasComponent<PrefabInstanceComponent>())
-					written.PrefabScene->GetRegistry().remove<PrefabInstanceComponent>(prefabEntity.GetHandle());
+					prefabEntity.RemoveComponent<PrefabInstanceComponent>();
+			}
+			PrefabInstance::RecordAll(*prefabScene);
+
+			if (applied)
+			{
+				const Entity before = applied->GetPairs().front().second;
+				copy.SetName(before.GetName());
+				const glm::vec3 scale = copy.GetTransform().Scale;
+				copy.GetTransform() = before.GetTransform();
+				copy.GetTransform().Scale = scale;
+				if (copy.HasComponent<RectTransformComponent>() && before.HasComponent<RectTransformComponent>())
+					copy.GetComponent<RectTransformComponent>() = before.GetComponent<RectTransformComponent>();
 			}
 
-			const std::string text = SceneSerializer::SerializePrefab(Prefab(written.PrefabScene));
+			const std::string text = SceneSerializer::SerializePrefab(Prefab(prefabScene));
 			const std::filesystem::path file = AssetPath::ToAbsolute(context.GetEditor().GetProjectDirectory(), path);
 			context.TouchNewFolders(path);
 			context.TouchFile(path);
@@ -110,14 +145,21 @@ namespace Melaphyre::BuiltinCommands {
 
 		void LinkInstance(CommandContext& context, const WrittenPrefab& prefab)
 		{
-			for (const auto& [instance, prefabEntity] : prefab.Pairs)
+			for (const auto& [instance, source] : prefab.Pairs)
 			{
 				Entity target = instance;
 				context.Touch(target);
 				PrefabInstanceComponent& link = target.AddOrReplaceComponent<PrefabInstanceComponent>();
 				link.Prefab = prefab.Handle;
-				link.SourceEntity = prefabEntity.GetUUID();
+				link.SourceEntity = source;
+				link.Overrides.clear();
 			}
+		}
+
+		void MarkCreated(CommandContext& context, const PrefabUpdate& update)
+		{
+			for (Entity created : update.Created)
+				context.MarkCreatedSubtree(created);
 		}
 
 		Expected<glm::vec3> ReadVector(const Json& json, std::string_view name)
@@ -139,6 +181,7 @@ namespace Melaphyre::BuiltinCommands {
 	{
 		CommandBuilder(registry, "prefab.create", "Create a prefab")
 			.Summary("Saves an entity and its descendants as a .prefab asset; by default the entity becomes an instance of it.")
+			.Description("Instances of other prefabs among the descendants stay instances of those prefabs, inside the new one.")
 			.Params(Schema::Object()
 					.Required("entity", Schema::Ref("EntityRef"))
 					.Required("path", Schema::Ref("ProjectPath").Description("e.g. \"Assets/Prefabs/Enemy.prefab\" (the extension is added when missing)."))
@@ -161,7 +204,7 @@ namespace Melaphyre::BuiltinCommands {
 				path += ".prefab";
 			if (FileSystem::Exists(AssetPath::ToAbsolute(context.GetEditor().GetProjectDirectory(), path)) && !context.GetBool("overwrite"))
 				return CommandError::Make(ErrorCode::AlreadyExists, fmt::format("'{}' already exists", path), "Pass \"overwrite\": true, or apply instance changes with prefab.apply.").WithData("path", path);
-			Expected<WrittenPrefab> prefab = WritePrefab(context, *entity, path);
+			Expected<WrittenPrefab> prefab = WritePrefab(context, *entity, path, nullptr);
 			if (!prefab)
 				return prefab.GetError();
 			if (context.GetBool("replaceWithInstance"))
@@ -247,10 +290,11 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "prefab.apply", "Apply instance to prefab")
-			.Summary("Writes a prefab instance (the whole subtree) back to its .prefab file.")
-			.Description("Whole-instance apply: the prefab becomes a copy of the instance. Other instances in the open scene are not updated (instantiate them again, or prefab.revert them).")
+			.Summary("Writes a prefab instance (the whole subtree) back to its .prefab file and updates the prefab's other instances.")
+			.Description("The prefab becomes a copy of the instance, except for the instance's own name, position and rotation. The other instances in the open scene follow at once, "
+						 "those in other scenes when they are opened or loaded; each keeps the values it has of its own (prefab.info lists them).")
 			.Params(Schema::Object().Required("instance", Schema::Ref("EntityRef").Description("Any entity of the instance.")))
-			.Result(Schema::Object().Required("prefab", Schema::Ref("AssetInfo")))
+			.Result(Schema::Object().Required("prefab", Schema::Ref("AssetInfo")).Required("updatedInstances", Schema::Integer().Description("Other instances in the open scene that changed.")))
 			.Flags(CommandFlags::Undoable | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
 			.Errors({ ErrorCode::EntityNotFound, ErrorCode::NotAllowed, ErrorCode::IoError })
@@ -264,16 +308,48 @@ namespace Melaphyre::BuiltinCommands {
 				return CommandError::Make(ErrorCode::AssetNotFound, fmt::format("The prefab {} of '{}' no longer exists", handle, root->GetName()));
 			// A copy: the record may change while the prefab is re-imported.
 			const std::string prefabPath = record->Path;
-			Expected<WrittenPrefab> prefab = WritePrefab(context, *root, prefabPath);
-			if (!prefab)
-				return prefab.GetError();
-			LinkInstance(context, *prefab);
-			return Json{ { "prefab", context.AssetInfo(prefab->Handle) } };
+
+			// What each other instance has of its own, against the prefab as it was.
+			const Ref<Prefab> before = LoadInstancePrefab(*root);
+			std::optional<PrefabInstance> applied;
+			std::vector<std::pair<UUID, PrefabOverrides>> others;
+			if (before)
+			{
+				applied.emplace(*root, before);
+				for (Entity other : PrefabInstance::FindRoots(context.GetScene(), handle))
+				{
+					const PrefabInstance instance(other, before);
+					if (other != *root && instance.IsLinked())
+						others.emplace_back(other.GetUUID(), instance.CollectOverrides());
+				}
+			}
+
+			Expected<WrittenPrefab> written = WritePrefab(context, *root, prefabPath, applied ? &*applied : nullptr);
+			if (!written)
+				return written.GetError();
+			LinkInstance(context, *written);
+
+			int64_t updated = 0;
+			if (const Ref<Prefab> prefab = LoadInstancePrefab(*root))
+			{
+				for (const auto& [id, overrides] : others)
+				{
+					const Entity other = context.GetScene().GetEntityByUUID(id);
+					if (!other || PrefabInstance::FindRoot(other) != other)
+						continue;
+					context.TouchSubtree(other);
+					const PrefabUpdate update = PrefabInstance(other, prefab).Update(overrides);
+					MarkCreated(context, update);
+					updated += update.Changed ? 1 : 0;
+				}
+			}
+			context.GetEditor().ForgetChangedPrefabs(handle);
+			return Json{ { "prefab", context.AssetInfo(written->Handle) }, { "updatedInstances", updated } };
 		});
 
 		CommandBuilder(registry, "prefab.revert", "Revert instance")
-			.Summary("Replaces a prefab instance with a fresh copy of its prefab, keeping its parent, place, name and root transform.")
-			.Description("The instance's entities are recreated: their ids change (the result has the new root id).")
+			.Summary("Makes a prefab instance equal to its prefab again, keeping its parent, place, name, position and rotation.")
+			.Description("The instance's entities keep their ids. Entities added to it are deleted; instances of other prefabs inside it are made again.")
 			.Params(Schema::Object().Required("instance", Schema::Ref("EntityRef")))
 			.Result(Schema::Object().Required("id", Schema::String()).Required("name", Schema::String()).Required("path", Schema::String()).Property("transient", Schema::Boolean()))
 			.Flags(CommandFlags::Undoable)
@@ -282,24 +358,12 @@ namespace Melaphyre::BuiltinCommands {
 			Expected<Entity> root = RequireInstanceRoot(context, params["instance"]);
 			if (!root)
 				return root.GetError();
-			Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(root->GetComponent<PrefabInstanceComponent>().Prefab);
+			const Ref<Prefab> prefab = LoadInstancePrefab(*root);
 			if (!prefab)
 				return CommandError::Make(ErrorCode::AssetNotFound, fmt::format("The prefab of '{}' could not be loaded", root->GetName()));
-			Scene& scene = context.GetScene();
-			const Entity parent = root->GetParent();
-			const size_t index = scene.GetSiblingIndex(*root);
-			const TransformComponent transform = root->GetTransform();
-			const std::string name = root->GetName();
 			context.TouchSubtree(*root);
-			scene.DestroyEntity(*root);
-			Entity copy = scene.Instantiate(*prefab, std::nullopt, std::nullopt, parent);
-			if (!copy.IsValid())
-				return CommandError::Make(ErrorCode::InternalError, "The prefab could not be instantiated");
-			context.MarkCreatedSubtree(copy);
-			copy.GetTransform() = transform;
-			copy.SetName(name);
-			static_cast<void>(scene.SetSiblingIndex(copy, index));
-			return context.Finish(CommandContext::EntityInfo(copy));
+			MarkCreated(context, PrefabInstance(*root, prefab).Revert());
+			return context.Finish(CommandContext::EntityInfo(*root));
 		});
 
 		CommandBuilder(registry, "prefab.unpack", "Unpack instance")
@@ -313,73 +377,77 @@ namespace Melaphyre::BuiltinCommands {
 			if (!root)
 				return root.GetError();
 			const AssetHandle prefab = root->GetComponent<PrefabInstanceComponent>().Prefab;
-			std::vector<Entity> stack = { *root };
-			while (!stack.empty())
+			// Instances inside this one, of other prefabs or the same, stay linked.
+			const auto isOtherInstance = [](Entity entity) { return entity.HasComponent<PrefabInstanceComponent>() && PrefabInstance::FindRoot(entity) == entity; };
+			for (Entity entity : CollectSubtree(*root, isOtherInstance))
 			{
-				Entity entity = stack.back();
-				stack.pop_back();
-				if (const PrefabInstanceComponent* link = entity.TryGetComponent<PrefabInstanceComponent>(); link && link->Prefab == prefab)
-				{
-					context.Touch(entity);
-					entity.RemoveComponent<PrefabInstanceComponent>();
-				}
-				for (const Entity& child : entity.GetChildren())
-					stack.push_back(child);
+				const PrefabInstanceComponent* link = entity.TryGetComponent<PrefabInstanceComponent>();
+				if (!link || link->Prefab != prefab)
+					continue;
+				context.Touch(entity);
+				entity.RemoveComponent<PrefabInstanceComponent>();
 			}
 			return context.Finish(CommandContext::EntityInfo(*root));
 		});
 
 		CommandBuilder(registry, "prefab.info", "Prefab instance information")
-			.Summary("Returns the prefab an entity belongs to, the instance root and whether the instance differs from the prefab.")
+			.Summary("Returns the prefab an entity belongs to, the instance root and what the instance has of its own.")
 			.Params(Schema::Object().Required("entity", Schema::Ref("EntityRef")))
 			.Result(Schema::Object()
 					.Required("prefab", Schema::Ref("AssetInfo").Nullable())
 					.Required("root", Schema::Ref("EntityInfo"))
 					.Required("sourceEntity", Schema::String())
-					.Required("modified", Schema::Boolean().Description("The instance (except its root's transform and name) differs from the prefab.")))
+					.Required("modified", Schema::Boolean().Description("The instance (except its root's name, position and rotation) differs from the prefab."))
+					.Required("overrides", Schema::Array(Schema::Object().Required("entity", Schema::Ref("EntityInfo")).Required("path", Schema::String())).Description("Values that stay when the prefab changes: \"SphereCollider/Radius\", \"Script/Scripts/0/Properties/speed\"; \"+Light\" is a component the instance added, \"-Light\" one it removed, \"Relationship/Parent\" another parent."))
+					.Required("added", Schema::Array(Schema::Ref("EntityInfo")).Description("Entities in the instance that are not the prefab's (of other prefabs' instances, the roots)."))
+					.Required("removed", Schema::Array(Schema::String()).Description("Names of the prefab's entities the instance deleted.")))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent)
 			.Errors({ ErrorCode::EntityNotFound, ErrorCode::NotAllowed })
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
 			Expected<Entity> entity = context.ResolveEntity(params["entity"]);
 			if (!entity)
 				return entity.GetError();
-			Entity root = FindInstanceRoot(*entity);
+			Entity root = PrefabInstance::FindRoot(*entity);
 			if (!root.IsValid())
 				return CommandError::Make(ErrorCode::NotAllowed, fmt::format("'{}' is not part of a prefab instance", entity->GetName())).WithData("reason", "not a prefab instance");
 			const PrefabInstanceComponent& link = entity->GetComponent<PrefabInstanceComponent>();
+			Json overridesJson = Json::array();
+			Json added = Json::array();
+			std::vector<std::string> removed;
 			bool modified = true;
-			if (Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(link.Prefab))
+			if (const Ref<Prefab> prefab = LoadInstancePrefab(root))
 			{
-				std::vector<std::pair<Entity, Entity>> pairs;
-				MapSubtrees(root, prefab->GetRootEntity(), pairs);
-				size_t instanceCount = 0;
-				for (std::vector<Entity> stack = { root }; !stack.empty();)
+				const PrefabInstance instance(root, prefab);
+				const PrefabOverrides overrides = instance.CollectOverrides();
+				for (const auto& [pairEntity, source] : instance.GetPairs())
 				{
-					Entity current = stack.back();
-					stack.pop_back();
-					instanceCount++;
-					for (const Entity& child : current.GetChildren())
-						stack.push_back(child);
+					const auto paths = overrides.Paths.find(source.GetUUID());
+					if (paths == overrides.Paths.end())
+						continue;
+					for (const std::string& path : paths->second)
+						overridesJson.push_back(Json{ { "entity", CommandContext::EntityInfo(pairEntity) }, { "path", path } });
 				}
-				modified = instanceCount != prefab->GetScene()->GetEntityCount();
-				for (size_t i = 0; i < pairs.size() && !modified; i++)
+				const std::vector<Entity> sources = prefab->GetScene()->GetEntitiesInHierarchyOrder();
+				for (Entity other : instance.GetOthers())
 				{
-					Json instance = ValueJson::EntityComponentsToWire(pairs[i].first);
-					Json source = ValueJson::EntityComponentsToWire(pairs[i].second);
-					instance.erase("PrefabInstance");
-					source.erase("PrefabInstance");
-					if (i == 0)
-					{
-							// The root's place and name are the instance's own.
-						instance.erase("Transform");
-						source.erase("Transform");
-						instance["EntityInfo"].erase("Name");
-						source["EntityInfo"].erase("Name");
-					}
-					modified = instance != source;
+					// The instances the prefab itself contains are not the instance's doing.
+					const PrefabInstanceComponent* otherLink = other.TryGetComponent<PrefabInstanceComponent>();
+					const auto isSame = [&](Entity source) {
+						const PrefabInstanceComponent* sourceLink = source.TryGetComponent<PrefabInstanceComponent>();
+						return sourceLink && sourceLink->Prefab == otherLink->Prefab && sourceLink->SourceEntity == otherLink->SourceEntity && source.GetName() == other.GetName();
+					};
+					if (!otherLink || std::ranges::none_of(sources, isSame))
+						added.push_back(CommandContext::EntityInfo(other));
 				}
+				for (UUID id : overrides.Removed)
+					removed.push_back(prefab->GetScene()->GetEntityByUUID(id).GetName());
+				std::sort(removed.begin(), removed.end());
+				modified = !overrides.IsEmpty() || !overrides.Own.empty() || !added.empty();
 			}
-			return Json{ { "prefab", context.AssetInfo(link.Prefab) }, { "root", CommandContext::EntityInfo(root) }, { "sourceEntity", std::to_string(static_cast<uint64_t>(link.SourceEntity)) }, { "modified", modified } };
+			// Null for a prefab that was deleted.
+			const Json prefabInfo = AssetManager::GetActive().GetMetadata(link.Prefab) ? context.AssetInfo(link.Prefab) : Json(nullptr);
+			return Json{ { "prefab", prefabInfo }, { "root", CommandContext::EntityInfo(root) }, { "sourceEntity", std::to_string(static_cast<uint64_t>(link.SourceEntity)) }, { "modified", modified },
+				{ "overrides", std::move(overridesJson) }, { "added", std::move(added) }, { "removed", std::move(removed) } };
 		});
 	}
 

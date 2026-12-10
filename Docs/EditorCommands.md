@@ -7899,18 +7899,18 @@ Example — Wait for the ball to fall below 0:
 
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
-| `prefab.apply` | Writes a prefab instance (the whole subtree) back to its .prefab file. | undoable, requiresProject | editOnly |
+| `prefab.apply` | Writes a prefab instance (the whole subtree) back to its .prefab file and updates the prefab's other instances. | undoable, requiresProject | editOnly |
 | `prefab.create` | Saves an entity and its descendants as a .prefab asset; by default the entity becomes an instance of it. | undoable, requiresProject | editOnly |
-| `prefab.info` | Returns the prefab an entity belongs to, the instance root and whether the instance differs from the prefab. | readOnly, idempotent | any |
+| `prefab.info` | Returns the prefab an entity belongs to, the instance root and what the instance has of its own. | readOnly, idempotent | any |
 | `prefab.instantiate` | Creates entities from a prefab (linked instance) or a model (glTF: one entity per node with meshes and materials). | undoable | any |
-| `prefab.revert` | Replaces a prefab instance with a fresh copy of its prefab, keeping its parent, place, name and root transform. | undoable | any |
+| `prefab.revert` | Makes a prefab instance equal to its prefab again, keeping its parent, place, name, position and rotation. | undoable | any |
 | `prefab.unpack` | Turns a prefab instance into plain entities (removes the prefab link). | undoable | any |
 
 ### prefab.apply
 
-**Apply instance to prefab.** Writes a prefab instance (the whole subtree) back to its .prefab file.
+**Apply instance to prefab.** Writes a prefab instance (the whole subtree) back to its .prefab file and updates the prefab's other instances.
 
-Whole-instance apply: the prefab becomes a copy of the instance. Other instances in the open scene are not updated (instantiate them again, or prefab.revert them).
+The prefab becomes a copy of the instance, except for the instance's own name, position and rotation. The other instances in the open scene follow at once, those in other scenes when they are opened or loaded; each keeps the values it has of its own (prefab.info lists them).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -7924,10 +7924,15 @@ Result:
   "properties": {
     "prefab": {
       "$ref": "#/$defs/AssetInfo"
+    },
+    "updatedInstances": {
+      "type": "integer",
+      "description": "Other instances in the open scene that changed."
     }
   },
   "required": [
-    "prefab"
+    "prefab",
+    "updatedInstances"
   ],
   "additionalProperties": false
 }
@@ -7938,6 +7943,8 @@ Errors: `EntityNotFound`, `NotAllowed`, `IoError` (and `InvalidParams`).
 ### prefab.create
 
 **Create a prefab.** Saves an entity and its descendants as a .prefab asset; by default the entity becomes an instance of it.
+
+Instances of other prefabs among the descendants stay instances of those prefabs, inside the new one.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -7984,7 +7991,7 @@ Example — Turn the enemy into a prefab:
 
 ### prefab.info
 
-**Prefab instance information.** Returns the prefab an entity belongs to, the instance root and whether the instance differs from the prefab.
+**Prefab instance information.** Returns the prefab an entity belongs to, the instance root and what the instance has of its own.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -8014,14 +8021,51 @@ Result:
     },
     "modified": {
       "type": "boolean",
-      "description": "The instance (except its root's transform and name) differs from the prefab."
+      "description": "The instance (except its root's name, position and rotation) differs from the prefab."
+    },
+    "overrides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "$ref": "#/$defs/EntityInfo"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Values that stay when the prefab changes: \"SphereCollider/Radius\", \"Script/Scripts/0/Properties/speed\"; \"+Light\" is a component the instance added, \"-Light\" one it removed, \"Relationship/Parent\" another parent."
+    },
+    "added": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityInfo"
+      },
+      "description": "Entities in the instance that are not the prefab's (of other prefabs' instances, the roots)."
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Names of the prefab's entities the instance deleted."
     }
   },
   "required": [
     "prefab",
     "root",
     "sourceEntity",
-    "modified"
+    "modified",
+    "overrides",
+    "added",
+    "removed"
   ],
   "additionalProperties": false
 }
@@ -8086,9 +8130,9 @@ Example — Spawn an enemy:
 
 ### prefab.revert
 
-**Revert instance.** Replaces a prefab instance with a fresh copy of its prefab, keeping its parent, place, name and root transform.
+**Revert instance.** Makes a prefab instance equal to its prefab again, keeping its parent, place, name, position and rotation.
 
-The instance's entities are recreated: their ids change (the result has the new root id).
+The instance's entities keep their ids. Entities added to it are deleted; instances of other prefabs inside it are made again.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|

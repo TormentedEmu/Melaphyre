@@ -17,6 +17,30 @@ namespace Melaphyre {
 			return Value::Array(std::move(children));
 		}
 
+		Value GetOverrides(const PrefabInstanceComponent& component)
+		{
+			ValueArray paths;
+			for (const std::string& path : component.Overrides)
+				paths.push_back(Value::String(path));
+			return Value::Array(std::move(paths));
+		}
+
+		Result<void> SetOverrides(PrefabInstanceComponent& component, const Value& value)
+		{
+			if (value.GetType() != ValueType::Array)
+				return Error("expected a list of paths");
+			std::vector<std::string> paths;
+			for (const Value& element : value.GetArray())
+			{
+				Result<std::string> path = element.ToString();
+				if (path.IsError())
+					return Error(path.GetError());
+				paths.push_back(std::move(*path));
+			}
+			component.Overrides = std::move(paths);
+			return {};
+		}
+
 		Result<void> SetChildren(RelationshipComponent& component, const Value& value)
 		{
 			if (value.GetType() != ValueType::Array)
@@ -124,6 +148,7 @@ namespace Melaphyre {
 			builder.Flags(ComponentFlags::Hidden);
 			builder.Field("Prefab", &PrefabInstanceComponent::Prefab).Asset(AssetType::Prefab).ReadOnly();
 			builder.Field("SourceEntity", &PrefabInstanceComponent::SourceEntity).Entity().ReadOnly();
+			builder.Property("Overrides", ValueType::Array, GetOverrides, SetOverrides).ReadOnly();
 			builder.Register();
 		}
 	}

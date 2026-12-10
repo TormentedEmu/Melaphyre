@@ -21,8 +21,13 @@ namespace Melaphyre {
 
 		Entity GetRootEntity() const;
 		const Ref<Scene>& GetScene() const { return m_Scene; }
+
+		// Brings the instances of other prefabs inside this one up to date with those prefabs (it keeps
+		// what it was saved with until somebody uses it).
+		void UpdateNestedInstances() const;
 	private:
 		Ref<Scene> m_Scene;
+		mutable bool m_UpdatingNested = false; // a prefab that contains itself, through others
 	};
 
 }

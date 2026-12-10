@@ -744,6 +744,10 @@ namespace Melaphyre {
 			editor.OnProjectSettingsChanged();
 		}
 
+		// Restored prefab files: the entry restored their instances too. (In play mode it is the edit
+		// scene's instances that wait, which this did not touch.)
+		if (!files.empty() && !editor.IsPlaying())
+			editor.ForgetChangedPrefabs();
 		editor.GetSelection().Set(undo ? entry.SelectionBefore : entry.SelectionAfter);
 		editor.GetSelection().Prune(editor.GetActiveScene());
 		editor.BumpStateVersion();

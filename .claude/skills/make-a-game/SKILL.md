@@ -286,7 +286,8 @@ prefab.create {"entity": "Player", "path": "Assets/Prefabs/Player.prefab", "repl
 - [ ] Plan written; every rule has a test sequence.
 - [ ] Every script passes `lua.check`; the log has no warnings or errors after a full play-through.
 - [ ] Controls, scoring, win and lose verified with `input.sequence` + `entity.get` / `lua.exec`.
-- [ ] Repeated things are prefabs; materials are assets, not per-entity tweaks.
+- [ ] Repeated things are prefabs; materials are assets, not per-entity tweaks. To change them all, change one
+      instance and `prefab.apply` it.
 - [ ] Scenes saved; start scene set; README explains the controls.
 - [ ] `build.export` passed with evidence: the report's start scene loaded, `framesRun` = `frames`, the
       game's own log lines in `verification.log`.

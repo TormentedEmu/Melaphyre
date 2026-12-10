@@ -39,6 +39,8 @@
 #include "Melaphyre/Renderer/Renderer.h"
 #include "Melaphyre/Renderer/SurfaceShaderImporter.h"
 #include "Melaphyre/Scene/ComponentRegistration.h"
+#include "Melaphyre/Scene/Prefab.h"
+#include "Melaphyre/Scene/PrefabInstance.h"
 #include "Melaphyre/Scripting/AssetScriptProvider.h"
 #include "Melaphyre/Scripting/MaterialMethods.h"
 #include "Melaphyre/Scripting/ScriptEngine.h"
@@ -296,6 +298,8 @@ namespace Melaphyre {
 			ScriptEngine::SetAssetProvider(s_ScriptAssets);
 		}
 
+		PrefabInstance::SetPrefabProvider([](AssetHandle handle) { return AssetManager::GetAsset<Prefab>(handle); });
+
 		// The project's assets last: every module has registered its importers by now.
 		if (Result<void> assets = OpenProjectAssets(); assets.IsError())
 			return Error("the project's assets could not be opened: {}", assets.GetError());
@@ -329,6 +333,7 @@ namespace Melaphyre {
 		AssetManager::SetActive(nullptr);
 		VirtualFileSystem::UnmountAll();
 		ScriptEngine::SetAssetProvider(nullptr);
+		PrefabInstance::SetPrefabProvider(nullptr);
 		s_ScriptAssets.reset();
 		ScriptEngine::Shutdown();
 

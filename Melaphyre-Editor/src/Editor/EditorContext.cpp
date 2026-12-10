@@ -20,6 +20,8 @@
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/Prefab.h"
+#include "Melaphyre/Scene/PrefabInstance.h"
 #include "Melaphyre/Scene/Scene.h"
 #include "Melaphyre/Scene/SceneSerializer.h"
 #include "Melaphyre/Scripting/Debug/LuaDebugger.h"
@@ -104,6 +106,8 @@ namespace Melaphyre {
 		if (IsPlaying())
 			static_cast<void>(StopPlay());
 		CloseProject();
+		if (const Ref<AssetManagerBase> assets = m_ListenedAssets.lock())
+			assets->RemoveListener(m_AssetListener);
 		m_EditScripts.reset();
 		if (s_QuitHandlerOwner == this)
 		{
@@ -156,6 +160,7 @@ namespace Melaphyre {
 			CloseProject();
 			return failure;
 		}
+		ListenToAssets();
 		if (Result<void> library = FileSystem::CreateDirectories(m_Project->GetLibraryDirectory()); library.IsError())
 			MP_WARN("{}", library.GetError());
 		LoadProjectPlugins();
@@ -238,6 +243,7 @@ namespace Melaphyre {
 			PluginManager::LoadProjectPlugins();
 		if (Result<void> assets = Engine::OpenProjectAssets(); assets.IsError())
 			MP_ERROR("Cannot reset the asset manager: {}", assets.GetError());
+		ListenToAssets();
 		m_StateVersion++;
 	}
 
@@ -322,6 +328,7 @@ namespace Melaphyre {
 		m_ScenePath = std::move(path);
 		m_SceneHandle = handle;
 		m_EditUndo.Clear();
+		m_ChangedPrefabs.clear();
 		m_SceneDirtyOverride = false; // a restored recovery file sets it again afterwards
 		m_Selection.Clear();
 		m_AnimationPreview.reset(); // it poses an entity of the previous scene
@@ -375,6 +382,8 @@ namespace Melaphyre {
 		for (const std::string& warning : warnings)
 			MP_WARN("{}: {}", metadata->Path, warning);
 		(*scene)->SetName(AssetPath::GetStem(metadata->Path));
+		if (const size_t updated = PrefabInstance::UpdateAll(**scene); updated > 0)
+			MP_INFO("{}: {} prefab instance(s) updated: their prefabs changed since the scene was saved", metadata->Path, updated);
 		ReplaceEditScene(*scene, metadata->Path, sceneHandle);
 		m_SceneDirtyOverride = false;
 		MP_INFO("Opened scene '{}'", metadata->Path);
@@ -401,6 +410,8 @@ namespace Melaphyre {
 		if (AssetPath::GetExtension(target) != ".scene")
 			target += ".scene";
 
+		UpdateChangedPrefabs();
+		PrefabInstance::RecordAll(*m_EditScene);
 		m_EditScene->SetName(AssetPath::GetStem(target));
 		const std::filesystem::path file = ProjectFile(GetProjectDirectory(), target);
 		if (Result<void> folder = FileSystem::CreateDirectories(file.parent_path()); folder.IsError())
@@ -469,6 +480,7 @@ namespace Melaphyre {
 		if (IsPlaying())
 			return CommandError::Make(ErrorCode::WrongPlayMode, "The editor is already in play mode", "Call play.stop first.").WithData("state", std::string(PlayStateName(*this)));
 
+		UpdateChangedPrefabs();
 		m_EditUndo.CloseAllMergeSessions();
 		m_SelectionBeforePlay = m_Selection.Get();
 		m_AnimationPreview.reset();
@@ -641,6 +653,7 @@ namespace Melaphyre {
 		}
 		if (!m_RuntimeScene)
 		{
+			UpdateChangedPrefabs();
 			m_EditScene->OnUpdateEditor(timestep);
 			if (m_AnimationPreview && m_AnimationPreview->Playing)
 				m_AnimationPreview->Time += std::max(timestep.GetSeconds(), 0.0f);
@@ -837,6 +850,7 @@ namespace Melaphyre {
 				m_RuntimeScene->OnRuntimeStop();
 		}
 		(*loaded)->SetName(AssetPath::GetStem(metadata->Path));
+		static_cast<void>(PrefabInstance::UpdateAll(**loaded));
 		m_RuntimeScene = *loaded;
 		m_RuntimeScene->SetFixedTimestep(m_Project->GetSettings().Physics.FixedTimestep);
 		m_PlayUndo.Clear();
@@ -906,6 +920,7 @@ namespace Melaphyre {
 			MP_ERROR("Cannot write a recovery file: {}", created.GetError());
 			return;
 		}
+		PrefabInstance::RecordAll(*m_EditScene);
 		if (Result<void> saved = SceneSerializer::SaveToFile(*m_EditScene, folder / (stem + ".scene")); saved.IsError())
 		{
 			MP_ERROR("Cannot write a recovery file: {}", saved.GetError());
@@ -973,12 +988,84 @@ namespace Melaphyre {
 			if (Result<AssetHandle> resolved = AssetManager::GetActive().ResolveReference(file.Scene, AssetType::Scene); resolved.IsOk())
 				handle = *resolved;
 		}
+		static_cast<void>(PrefabInstance::UpdateAll(**scene));
 		(*scene)->SetName(file.Scene.empty() ? std::string("Untitled") : AssetPath::GetStem(file.Scene));
 		ReplaceEditScene(*scene, handle ? file.Scene : std::string(), handle);
 		// The restored changes are not saved yet.
 		m_SceneDirtyOverride = true;
 		DeleteRecoveryFile(file);
 		return std::nullopt;
+	}
+
+	void EditorContext::ListenToAssets()
+	{
+		if (const Ref<AssetManagerBase> previous = m_ListenedAssets.lock())
+			previous->RemoveListener(m_AssetListener);
+		const Ref<AssetManagerBase>& assets = AssetManager::GetActiveRef();
+		m_ListenedAssets = assets;
+		m_ChangedPrefabs.clear();
+		if (!assets)
+			return;
+		const auto onEvent = [this](AssetEvent event, AssetHandle handle) {
+			if (event != AssetEvent::Reloaded)
+				return;
+			const Ref<AssetManagerBase> manager = m_ListenedAssets.lock();
+			Ref<Prefab> before = manager ? std::dynamic_pointer_cast<Prefab>(manager->GetReplacedAsset()) : nullptr;
+			// Re-imported again before the scene was updated: the instances still are as before the first.
+			const bool known = std::ranges::any_of(m_ChangedPrefabs, [handle](const auto& change) { return change.first == handle; });
+			if (before && !known)
+				m_ChangedPrefabs.emplace_back(handle, std::move(before));
+		};
+		m_AssetListener = assets->AddListener(onEvent);
+	}
+
+	void EditorContext::UpdateChangedPrefabs()
+	{
+		if (m_ChangedPrefabs.empty() || IsPlaying() || m_EditUndo.HasOpenTransaction())
+			return;
+		MP_PROFILE_FUNCTION();
+
+		const std::vector<std::pair<AssetHandle, Ref<Prefab>>> changes = std::exchange(m_ChangedPrefabs, {});
+		for (const auto& [handle, before] : changes)
+		{
+			const Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(handle);
+			const std::vector<Entity> roots = PrefabInstance::FindRoots(*m_EditScene, handle);
+			if (roots.empty() || !prefab || !prefab->GetRootEntity() || !before->GetRootEntity())
+				continue;
+			UndoTransaction& transaction = m_EditUndo.Begin("Update prefab instances", CommandOptions(), m_Selection.Get());
+			for (Entity root : roots)
+			{
+				// An instance inside another one that was updated may be gone.
+				if (!root.IsValid())
+					continue;
+				const PrefabInstance instance(root, before);
+				PrefabInstance updated(root, prefab);
+				// A file replaced by another prefab: its instances keep what they have.
+				if (!instance.IsLinked() || !updated.IsLinked())
+					continue;
+				transaction.TouchEntitySubtree(*m_EditScene, root.GetUUID());
+				for (Entity created : updated.Update(instance.CollectOverrides()).Created)
+				{
+					std::vector<Entity> stack = { created };
+					while (!stack.empty())
+					{
+						const Entity entity = stack.back();
+						stack.pop_back();
+						transaction.MarkCreated(entity.GetUUID());
+						const std::vector<Entity> children = entity.GetChildren();
+						stack.insert(stack.end(), children.begin(), children.end());
+					}
+				}
+			}
+			m_EditUndo.Commit(*this);
+		}
+		m_Selection.Prune(*m_EditScene);
+		m_StateVersion++;
+	}
+
+	void EditorContext::ForgetChangedPrefabs(AssetHandle prefab)
+	{
+		std::erase_if(m_ChangedPrefabs, [prefab](const auto& change) { return prefab == 0 || change.first == prefab; });
 	}
 
 	void EditorContext::DeleteRecoveryFile(const RecoveryFile& file)

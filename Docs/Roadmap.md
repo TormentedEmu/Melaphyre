@@ -466,8 +466,20 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   interpolated body at half that velocity, because the transform showed the previous step there; it shows
   the simulated pose now.
 
+- 2026-12-10 — Phases 3 and 4: prefab instances follow their prefab (`Docs/Design/Prefabs.md`). Applying an
+  instance updates the others in the open scene in the same undo step, a prefab file changed outside the
+  editor does too, and scenes catch up when they are opened or loaded; each instance keeps the values it has
+  of its own, which scene files record (`PrefabInstance.Overrides`). Applying keeps the prefab's entity IDs
+  (its instances' links went stale), name and place (they became the applied instance's: new instances
+  appeared there); an instance of another prefab inside a prefab stays linked to its own; reverting keeps
+  entity IDs; `prefab.info` lists the overrides. In Super Jump's level, changing one coin now changes all 42.
+
 ## Known gaps
 
+- Prefabs (`Docs/Design/Prefabs.md` §6): whole instances are applied and reverted (no single value); the
+  Inspector does not mark overridden fields; no variants and no editing of a prefab in a scene of its own; a
+  change an outer prefab makes to the instances of other prefabs inside it reaches only new and reverted
+  instances of it.
 - Physics: scripts' `OnUpdate` and `OnLateUpdate` see interpolated bodies where the last frame drew them, so a
   camera that follows one is a frame behind. Interpolating before `OnUpdate` (Unity) would fix it; it changes
   the poses games read by a frame, and GameplayDemo's "the chain swings" check, which compares two moments of
@@ -698,8 +710,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Remote control: no asynchronous commands, `session.cancel`, progress notifications or MCP
   `notifications/cancelled` (`Docs/Design/RemoteControl.md` §6.7, §9.8): long commands
   (`play.wait`, `hdri.download`) hold the main thread up to their limits.
-- Remote control: `lua.exec` in edit mode snapshots every entity for its undo step (O(scene));
-  `prefab.revert` recreates the instance (entity ids change).
+- Remote control: `lua.exec` in edit mode snapshots every entity for its undo step (O(scene)).
 - Remote control, needs a `Scene` API: in play mode a destroy is deferred to the end of the frame, so
   undo/rollback before the next frame cannot cancel it (a pending entity already counts as gone);
   `entity.duplicate`/`entity.paste` of several roots remap references only within each root (one

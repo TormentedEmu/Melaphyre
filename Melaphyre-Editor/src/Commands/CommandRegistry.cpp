@@ -168,7 +168,11 @@ namespace Melaphyre {
 		// Application.Quit() called by game code the command ran: play mode ends after the
 		// command (and its undo step) finished, not one frame later.
 		if (m_Depth == 1)
+		{
 			m_Editor->HandleScriptStopRequest();
+			// A prefab the command wrote as a file: the next command sees its instances updated.
+			m_Editor->UpdateChangedPrefabs();
+		}
 
 		const CommandSpec& specification = entry->Specification;
 		if (options.Source == CommandSource::Remote || options.Source == CommandSource::Batch)

@@ -869,7 +869,7 @@ binding overrides and interactive rebinding; §4.22), `Debug` (`Log`, `LogWarnin
 values, `Translate`, `Rotate`, `LookAt`, point/direction conversions), components (every reflected
 field generically, camelCase, plus `MethodInfo` methods), `Coroutine` waits with
 `self:StartCoroutine`, `Application` (`isEditor`, `platform`, `isPlaying`, `Quit` →
-`ScriptEngine::SetQuitHandler`), `Prefs` (persistent key/value store per project in the user data
+`ScriptEngine::SetQuitHandler`), `Prefs` (persistent key/value store per project, the editor's Play mode apart from the player's, in the user data
 directory), `print` and `require`. Entity and asset IDs are decimal strings (64-bit IDs do not fit
 Lua numbers exactly). Built-in binding files also cover the modules Scripting depends on:
 
@@ -1503,7 +1503,7 @@ players can rebind controls and scripts work with keyboards and gamepads alike.
   it in `OnBeginFrame` from `Input::GetActiveState()`.
 - `InputBindingOverrides`: the player's overrides, `Map/Action/slot` → path (and the slot's project control
   when it was rebound: a slot holding another control ignores it), shared by every scene, saved after each
-  change to `<user data>/Prefs/<project>.input.yaml` and reloaded when the project changes; bad entries are
+  change to `<user data>/Prefs/<project>.input.yaml` (the editor: `Prefs/Editor/`) and reloaded when the project changes; bad entries are
   skipped, files that cannot be read or are newer are never overwritten, unparseable ones are kept as
   `.corrupt`; test runs of the player and the unit tests use temporary files.
 - Lua `InputActions` (and `Input.GetAxis`), C# `Melaphyre.InputActions` (through `InvokeEngineJson`),

@@ -300,7 +300,9 @@ namespace Melaphyre {
 			return {};
 		const Ref<Project>& project = Project::GetActive();
 		const std::string name = SanitizeFileName(project ? project->GetSettings().Name : std::string("Default"));
-		return *directory / "Prefs" / (name + ".prefs.yaml");
+		const std::filesystem::path folder = *directory / "Prefs";
+		// Play mode tests a game; the records somebody set playing it are not the editor's to change.
+		return (data.IsEditor ? folder / "Editor" : folder) / (name + ".prefs.yaml");
 	}
 
 	ScriptDefinitionCache& ScriptEngine::GetDefinitions()

@@ -44,6 +44,21 @@ namespace Melaphyre {
 			return image;
 		}
 
+		bool HasPicture(const UIElementOptions& options)
+		{
+			return options.Sprite != 0 || options.Texture != 0;
+		}
+
+		// The element's own picture in its own colours, else a built-in sprite in `color`. Sliced: a sprite
+		// with borders keeps them, others are drawn whole.
+		ImageComponent& AddPicture(Entity entity, const UIElementOptions& options, AssetHandle sprite, const glm::vec4& color)
+		{
+			const bool own = HasPicture(options);
+			ImageComponent& image = AddImage(entity, own ? options.Sprite : sprite, own ? glm::vec4(1.0f) : color, ImageType::Sliced);
+			image.Texture = options.Texture;
+			return image;
+		}
+
 		TextRendererComponent& AddText(Entity entity, const std::string& text, float size, TextAlignment alignment)
 		{
 			TextRendererComponent& component = entity.AddComponent<TextRendererComponent>();
@@ -83,11 +98,14 @@ namespace Melaphyre {
 		{
 			Entity button = scene.CreateEntity(NameOr(options, "Button"), parent);
 			AddRect(button, glm::vec2(0.5f), glm::vec2(0.5f), glm::vec2(0.5f), glm::vec2(0.0f), glm::vec2(320.0f, 72.0f));
-			AddImage(button, BuiltinAssets::RoundedRect, AccentColor, ImageType::Sliced);
+			AddPicture(button, options, BuiltinAssets::RoundedRect, AccentColor);
 			StyleSelectable(button.AddComponent<ButtonComponent>());
-			Entity label = scene.CreateEntity("Label", button);
-			AddStretchedRect(label, 8.0f);
-			AddText(label, options.Text.empty() ? "Button" : options.Text, 32.0f, TextAlignment::Center);
+			if (const std::string text = options.Text.value_or("Button"); !text.empty())
+			{
+				Entity label = scene.CreateEntity("Label", button);
+				AddStretchedRect(label, 8.0f);
+				AddText(label, text, 32.0f, TextAlignment::Center);
+			}
 			return button;
 		}
 
@@ -101,9 +119,12 @@ namespace Melaphyre {
 			Entity checkmark = scene.CreateEntity("Checkmark", box);
 			AddStretchedRect(checkmark, 6.0f);
 			AddImage(checkmark, BuiltinAssets::Checkmark, AccentColor).RaycastTarget = false;
-			Entity label = scene.CreateEntity("Label", toggle);
-			AddRect(label, glm::vec2(0.0f), glm::vec2(1.0f), glm::vec2(0.0f, 0.5f), glm::vec2(64.0f, 0.0f), glm::vec2(-64.0f, 0.0f));
-			AddText(label, options.Text.empty() ? "Toggle" : options.Text, 30.0f, TextAlignment::Left);
+			if (const std::string text = options.Text.value_or("Toggle"); !text.empty())
+			{
+				Entity label = scene.CreateEntity("Label", toggle);
+				AddRect(label, glm::vec2(0.0f), glm::vec2(1.0f), glm::vec2(0.0f, 0.5f), glm::vec2(64.0f, 0.0f), glm::vec2(-64.0f, 0.0f));
+				AddText(label, text, 30.0f, TextAlignment::Left);
+			}
 
 			ToggleComponent& component = toggle.AddComponent<ToggleComponent>();
 			StyleSelectable(component);
@@ -209,21 +230,23 @@ namespace Melaphyre {
 			{
 				Entity panel = scene.CreateEntity(NameOr(options, "Panel"), parent);
 				AddStretchedRect(panel);
-				AddImage(panel, BuiltinAssets::RoundedRect, SurfaceColor, ImageType::Sliced);
+				AddPicture(panel, options, BuiltinAssets::RoundedRect, SurfaceColor);
 				return panel;
 			}
 			case UIElementKind::Image:
 			{
 				Entity image = scene.CreateEntity(NameOr(options, "Image"), parent);
 				AddRect(image, glm::vec2(0.5f), glm::vec2(0.5f), glm::vec2(0.5f), glm::vec2(0.0f), glm::vec2(100.0f));
-				AddImage(image, options.Sprite, glm::vec4(1.0f)).PreserveAspect = static_cast<uint64_t>(options.Sprite) != 0;
+				ImageComponent& picture = AddPicture(image, options, AssetHandle(0), glm::vec4(1.0f));
+				picture.Type = ImageType::Simple;
+				picture.PreserveAspect = HasPicture(options);
 				return image;
 			}
 			case UIElementKind::Text:
 			{
 				Entity text = scene.CreateEntity(NameOr(options, "Text"), parent);
 				AddRect(text, glm::vec2(0.5f), glm::vec2(0.5f), glm::vec2(0.5f), glm::vec2(0.0f), glm::vec2(400.0f, 80.0f));
-				AddText(text, options.Text.empty() ? "New Text" : options.Text, 36.0f, TextAlignment::Center);
+				AddText(text, options.Text.value_or("New Text"), 36.0f, TextAlignment::Center);
 				return text;
 			}
 			case UIElementKind::Button: return CreateButton(scene, parent, options);

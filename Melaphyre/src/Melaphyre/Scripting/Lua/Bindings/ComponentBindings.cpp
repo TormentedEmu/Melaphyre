@@ -75,8 +75,12 @@ namespace Melaphyre {
 			return names;
 		}
 
-		// Looks the key up in the members table (upvalue 1): pushes the method and returns -1, or
-		// returns the field index.
+		constexpr std::string_view EntityKey = "entity"; // every component has it; pairs() lists the data fields only
+		constexpr int MethodMember = -1;
+		constexpr int EntityMember = -2;
+
+		// Looks the key up in the members table (upvalue 1): pushes the method and returns MethodMember, or
+		// returns the field index or EntityMember.
 		int LookupMember(lua_State* L, const ComponentInfo& info, int keyIndex)
 		{
 			if (lua_type(L, keyIndex) != LUA_TSTRING)
@@ -84,11 +88,18 @@ namespace Melaphyre {
 			lua_pushvalue(L, keyIndex);
 			const int type = lua_rawget(L, lua_upvalueindex(1));
 			if (type == LUA_TFUNCTION)
-				return -1;
+				return MethodMember;
 			if (type != LUA_TNUMBER)
 			{
 				const std::string_view key = LuaStringView(L, keyIndex);
-				ScriptRaise(L, "{} has no member '{}'{}", info.Name, key, LuaBinding::Suggest(key, MemberNames(L, lua_upvalueindex(1))));
+				if (key == EntityKey)
+				{
+					lua_pop(L, 1);
+					return EntityMember;
+				}
+				std::vector<std::string> names = MemberNames(L, lua_upvalueindex(1));
+				names.emplace_back(EntityKey);
+				ScriptRaise(L, "{} has no member '{}'{}", info.Name, key, LuaBinding::Suggest(key, names));
 			}
 			const int field = static_cast<int>(lua_tointeger(L, -1));
 			lua_pop(L, 1);
@@ -112,10 +123,19 @@ namespace Melaphyre {
 			const ComponentInfo& info = InfoOf(static_cast<uint32_t>(lua_tointeger(L, lua_upvalueindex(4))));
 			const ComponentProxy& proxy = CheckProxy(L, 1, lua_upvalueindex(2), info.Name);
 			const int field = LookupMember(L, info, 2);
-			if (field < 0)
-				return 1; // a method: called with ':'
+			if (field == MethodMember)
+				return 1; // called with ':'
 			Scene* scene = nullptr;
 			const void* component = ResolveComponent(L, proxy, info, scene);
+			if (field == EntityMember)
+			{
+				// Its coverage id follows the fields'.
+				RecordFieldCoverage(L, static_cast<int>(info.Fields.size()), 1);
+				LuaValueType entityType;
+				entityType.Type = ValueType::Entity;
+				LuaValue::Push(L, Value::Entity(Entity(proxy.Handle, scene).GetUUID()), entityType);
+				return 1;
+			}
 			RecordFieldCoverage(L, field, 1);
 			const FieldInfo& fieldInfo = info.Fields[static_cast<size_t>(field)];
 			LuaValue::Push(L, fieldInfo.Get(component), LuaValueType::Of(fieldInfo));
@@ -129,8 +149,10 @@ namespace Melaphyre {
 			const ComponentProxy& proxy = CheckProxy(L, 1, lua_upvalueindex(2), info.Name);
 			const int field = LookupMember(L, info, 2);
 			const std::string_view key = LuaStringView(L, 2);
-			if (field < 0)
+			if (field == MethodMember)
 				ScriptRaise(L, "{}.{} is a method and cannot be assigned", info.Name, key);
+			if (field == EntityMember)
+				ScriptRaise(L, "{}.{} is read-only", info.Name, key);
 			const FieldInfo& fieldInfo = info.Fields[static_cast<size_t>(field)];
 			if (IsReadOnly(info, fieldInfo))
 				ScriptRaise(L, "{}.{} is read-only", info.Name, key);
@@ -294,6 +316,9 @@ namespace Melaphyre {
 					lua_rawseti(L, coverage, static_cast<lua_Integer>(2 * i + 2));
 				}
 			}
+			const size_t entityMember = binder.RecordMember(typeName, std::string(EntityKey), LuaApiKind::Property, {}, "Entity", "The entity the component belongs to.", true);
+			lua_pushinteger(L, static_cast<lua_Integer>(registry.GetMembers()[entityMember].CoverageId));
+			lua_rawseti(L, coverage, static_cast<lua_Integer>(2 * info.Fields.size() + 1));
 			for (size_t i = 0; i < info.Methods.size(); i++)
 			{
 				const MethodInfo& method = info.Methods[i];

@@ -6,6 +6,7 @@ Importer:
   Version: 2
 Settings:
   ImportScale: 1
+  FlipFacing: false
   Tangents: ImportOrGenerate
   ImportMaterials: true
   ImportCameras: false

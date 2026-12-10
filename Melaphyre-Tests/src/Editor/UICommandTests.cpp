@@ -187,6 +187,39 @@ TEST_SUITE("Editor")
 		CHECK(fixture.Component("/Canvas/Button/Label", "TextRenderer")["Text"] == "Play");
 	}
 
+	TEST_CASE("Editor: ui.create makes buttons without a label, and images, buttons and panels with a picture")
+	{
+		Tests::EditorFixture fixture(true, "Empty");
+		fixture.Call("ui.create", Json{ { "kind", "Button" }, { "text", "" }, { "name", "Bare" } });
+		CHECK(fixture.Call("entity.get", Json{ { "entity", "/Canvas/Bare" } })["children"].empty());
+		fixture.Call("ui.create", Json{ { "kind", "Toggle" }, { "text", "" }, { "name", "Switch" } });
+		CHECK(fixture.Call("entity.get", Json{ { "entity", "/Canvas/Switch" } })["children"].size() == 1); // the box
+		fixture.Call("ui.create", Json{ { "kind", "Text" }, { "text", "" }, { "name", "Empty" } });
+		CHECK(fixture.Component("/Canvas/Empty", "TextRenderer")["Text"] == "");
+		// Without the parameter: the defaults.
+		fixture.Call("ui.create", Json{ { "kind", "Button" }, { "name", "Default" } });
+		CHECK(fixture.Component("/Canvas/Default/Label", "TextRenderer")["Text"] == "Button");
+		CHECK(fixture.Component("/Canvas/Default", "Image")["Sprite"] == "Builtin/RoundedRect");
+
+		fixture.Call("ui.create", Json{ { "kind", "Button" }, { "name", "Icon" }, { "text", "" }, { "texture", "Builtin/White" } });
+		Json image = fixture.Component("/Canvas/Icon", "Image");
+		CHECK(image["Texture"] == "Builtin/White");
+		CHECK(image["Sprite"].is_null());
+		CHECK(image["Color"] == Json::array({ 1, 1, 1, 1 }));
+		fixture.Call("ui.create", Json{ { "kind", "Panel" }, { "name", "Round" }, { "sprite", "Builtin/Circle" } });
+		image = fixture.Component("/Canvas/Round", "Image");
+		CHECK(image["Sprite"] == "Builtin/Circle");
+		CHECK(image["Type"] == "Sliced");
+		fixture.Call("ui.create", Json{ { "kind", "Image" }, { "name", "Picture" }, { "texture", "Builtin/White" } });
+		image = fixture.Component("/Canvas/Picture", "Image");
+		CHECK(image["Texture"] == "Builtin/White");
+		CHECK(image["PreserveAspect"] == true);
+
+		fixture.Fail("ui.create", Json{ { "kind", "Image" }, { "texture", "Builtin/White" }, { "sprite", "Builtin/Circle" } }, ErrorCode::InvalidValue);
+		fixture.Fail("ui.create", Json{ { "kind", "Image" }, { "texture", "Builtin/Circle" } }, ErrorCode::TypeMismatch);
+		fixture.Fail("ui.create", Json{ { "kind", "Slider" }, { "texture", "Builtin/White" } }, ErrorCode::InvalidValue);
+	}
+
 	TEST_CASE("Editor: ui.setAnchors and ui.setRect edit rects like the Inspector, at the Game view's resolution")
 	{
 		Tests::EditorFixture fixture(true, "Empty");

@@ -99,7 +99,7 @@ light.type = "Spot"                                          -- enums are names
 
 -- Saving between runs.
 Prefs.SetNumber("bestScore", math.max(score, Prefs.GetNumber("bestScore", 0)))
-Prefs.Save()
+Prefs.Save()                       -- Play mode in the editor has Prefs of its own, apart from the player's
 
 -- Shared code.
 local Utils = require("Scripts.Utils")                       -- Assets/Scripts/Utils.lua

@@ -1249,7 +1249,8 @@ The repository root `.mcp.json` (project scope; Claude Code asks the user to app
 ```
 
 - `Scripts/melaphyre.py` finds the newest built CLI (`build/*/bin/*/melaphyre[.exe]` by
-  modification time, or `MELAPHYRE_CLI`), runs it with inherited stdio through
+  modification time; the Release one when it has the same build identity; `MELAPHYRE_CONFIG` or
+  `MELAPHYRE_CLI` choose), runs it with inherited stdio through
   `subprocess.call` (on Windows `os.exec*` spawns a new process and returns, which would look like
   the server exiting), forwards the exit code, and prints a build hint on stderr when no CLI exists.
   It never writes to stdout.

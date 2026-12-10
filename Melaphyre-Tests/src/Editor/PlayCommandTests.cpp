@@ -5,7 +5,9 @@
 
 #include "Melaphyre/Audio/AudioEngine.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Input/InputBindingOverrides.h"
 #include "Melaphyre/Scene/Scene.h"
+#include "Melaphyre/Scripting/ScriptEngine.h"
 
 #include <cstdint>
 #include <vector>
@@ -189,6 +191,58 @@ TEST_SUITE("Editor")
 		CHECK(fixture.Call("play.start", Json{ { "mode", "simulate" }, { "paused", true } })["state"] == "simulatingPaused");
 		fixture.Fail("lua.exec", Json{ { "code", "return 1" }, { "context", "play" } }, ErrorCode::Unsupported);
 		fixture.Call("play.stop");
+	}
+
+	TEST_CASE("Editor: play.wait and play.step say how play mode ended")
+	{
+		Tests::EditorFixture fixture;
+		fixture.WriteAsset("Assets/Scripts/Quitter.lua", R"lua(local Quitter = {}
+function Quitter:OnUpdate() if Time.frameCount >= 5 then Application.Quit(3) end end
+return Quitter
+)lua");
+		fixture.CreateEntity(Json{ { "name", "Quitter" } });
+		fixture.Call("lua.attach", Json::parse(R"({"entities":["Quitter"],"script":"Assets/Scripts/Quitter.lua"})"));
+
+		fixture.Call("play.start", Json{ { "paused", true } });
+		CHECK_FALSE(fixture.Call("play.wait", Json{ { "frames", 2 } }).contains("ended"));
+		const Json waited = fixture.Call("play.wait", Json{ { "frames", 60 } });
+		CHECK(waited["satisfied"] == false);
+		REQUIRE(waited.contains("ended"));
+		CHECK(waited["ended"]["reason"] == "quit");
+		CHECK(waited["ended"]["exitCode"] == 3);
+		// The game's time when it ended, not the edit mode's 0.
+		CHECK(waited["time"].get<double>() == doctest::Approx(5.0 / 60.0));
+		CHECK(waited["ended"]["time"] == waited["time"]);
+
+		fixture.Call("play.start", Json{ { "paused", true } });
+		CHECK_FALSE(fixture.GetEditor().GetPlayEnd());
+		const Json stepped = fixture.Call("play.step", Json{ { "frames", 60 } });
+		CHECK(stepped["state"] == "edit");
+		CHECK(stepped["ended"]["exitCode"] == 3);
+
+		// Stopped by somebody.
+		fixture.Call("play.start", Json{ { "paused", true } });
+		fixture.Call("play.stop");
+		REQUIRE(fixture.GetEditor().GetPlayEnd());
+		CHECK_FALSE(fixture.GetEditor().GetPlayEnd()->Quit);
+		CHECK(fixture.GetEditor().GetPlayEnd()->ExitCode == 0);
+	}
+
+	TEST_CASE("Editor: play mode's saved data is the editor's own")
+	{
+		// Only the paths: nothing is loaded or saved.
+		const std::filesystem::path previous = InputBindingOverrides::GetFile();
+		InputBindingOverrides::SetFile(std::nullopt);
+		{
+			Tests::EditorFixture fixture;
+			CHECK(ScriptEngine::GetPrefsFile().parent_path().filename() == "Editor");
+			CHECK(InputBindingOverrides::GetFile().parent_path().filename() == "Editor");
+			CHECK(InputBindingOverrides::GetFile().parent_path() == ScriptEngine::GetPrefsFile().parent_path());
+		}
+		// A player of the same project.
+		CHECK(ScriptEngine::GetPrefsFile().parent_path().filename() == "Prefs");
+		CHECK(InputBindingOverrides::GetFile().parent_path().filename() == "Prefs");
+		InputBindingOverrides::SetFile(previous);
 	}
 
 	TEST_CASE("Editor: sounds follow game time in play.wait, play.step and running play mode")

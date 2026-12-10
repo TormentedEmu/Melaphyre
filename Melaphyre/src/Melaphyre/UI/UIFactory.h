@@ -29,8 +29,11 @@ namespace Melaphyre {
 	struct UIElementOptions
 	{
 		std::string Name;            // empty: the kind's name
-		std::string Text;            // Text, Button, Toggle: the label (empty: a default)
-		AssetHandle Sprite = 0;      // Image: its sprite (0: a white rectangle)
+		// Text, Button, Toggle: the label; none: a default. A Button or Toggle with an empty one has none.
+		std::optional<std::string> Text;
+		// Image, Button, Panel: the picture, a sprite or a whole texture (neither: the kind's own look).
+		AssetHandle Sprite = 0;
+		AssetHandle Texture = 0;
 		float MinValue = 0.0f;       // Slider
 		float MaxValue = 1.0f;
 		float Value = 0.0f;

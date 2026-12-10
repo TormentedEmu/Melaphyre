@@ -136,11 +136,13 @@ namespace Melaphyre {
 			return entity;
 		}
 
-		std::string ToText(lua_State* L, const sol::optional<std::string>& text, std::string_view what)
+		std::optional<std::string> ToText(lua_State* L, const sol::optional<std::string>& text, std::string_view what)
 		{
-			if (text && !Unicode::IsValidUTF8(*text))
+			if (!text)
+				return std::nullopt;
+			if (!Unicode::IsValidUTF8(*text))
 				ScriptRaise(L, "{}: the text is not valid UTF-8", what);
-			return text.value_or(std::string());
+			return *text;
 		}
 
 		float ToFinite(lua_State* L, double value, std::string_view what, std::string_view argument)

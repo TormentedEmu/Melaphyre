@@ -900,7 +900,9 @@ struct ModelDescription
   order). Nodes outside the selected scene are not instantiated (their meshes remain sub-assets).
 - `has_matrix` nodes: decompose with `Math::DecomposeTransform`; failure (shear) → warning, use the
   polar-decomposition rotation and the column lengths as scale. TRS nodes copy T/R/S directly
-  (`translation` × `ImportScale`).
+  (`translation` × `ImportScale`). `FlipFacing` turns the whole file half a turn about +Y, positions,
+  directions, bind matrices, node transforms and clips alike (not the root nodes: clips animate them, and a
+  mesh used by itself has none).
 - A node referenced by several parents cannot happen (cgltf rejects it during pointer fix-up,
   cgltf.h:6752–6762 **[V]**).
 - Mesh instancing: several nodes may reference one mesh; they share the sub-asset.

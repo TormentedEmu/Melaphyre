@@ -34,6 +34,7 @@ ui.setRect {"entities": ["Health Panel"], "x": 32, "y": 32, "width": 520, "heigh
 ui.create {"kind": "Image", "parent": "Health Panel", "name": "Health Bar", "sprite": "Builtin/Square"}
 component.set {"entities": ["Health Bar"], "component": "Image", "values": {"Type": "Filled", "FillMethod": "Horizontal", "FillAmount": 1}}
 ui.create {"kind": "Button", "parent": "Menu", "name": "Play Button", "text": "Play"}
+ui.create {"kind": "Button", "parent": "HUD", "name": "Pause", "text": "", "texture": "Assets/UI/Pause.png"}  // a picture, no label
 component.add {"entities": ["Menu"], "component": "VerticalLayoutGroup", "values": {"Padding": [40, 40, 40, 40], "Spacing": 24, "ControlChildWidth": true, "ControlChildHeight": true, "ChildForceExpandWidth": true}}
 component.set {"entities": ["Menu Canvas"], "component": "Canvas", "values": {"FirstSelected": "Play Button"}}
 entity.setActive {"entities": ["Settings Panel"], "active": false}             // screens shown by scripts

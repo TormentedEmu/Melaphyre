@@ -35,6 +35,7 @@ namespace Melaphyre {
 		struct GltfSettings
 		{
 			float ImportScale = 1.0f;
+			bool FlipFacing = false;
 			bool GenerateTangents = false; // Tangents: Generate
 			bool ImportMaterials = true;
 			bool ImportCameras = false;
@@ -51,6 +52,7 @@ namespace Melaphyre {
 			{
 				GltfSettings result;
 				result.ImportScale = static_cast<float>(settings.GetFloat("ImportScale", 1.0));
+				result.FlipFacing = settings.GetBool("FlipFacing", false);
 				result.GenerateTangents = settings.GetString("Tangents", "ImportOrGenerate") == "Generate";
 				result.ImportMaterials = settings.GetBool("ImportMaterials", true);
 				result.ImportCameras = settings.GetBool("ImportCameras", false);
@@ -74,6 +76,31 @@ namespace Melaphyre {
 				return options;
 			}
 		};
+
+		// FlipFacing turns the whole file half a turn about +Y: every position, direction and transform in it,
+		// rather than its root nodes, which clips animate, scripts rotate and a mesh used by itself has none of.
+		glm::vec3 TurnAround(const glm::vec3& vector)
+		{
+			return glm::vec3(-vector.x, vector.y, -vector.z);
+		}
+
+		// The rotation that does in the turned frame what `rotation` does in the file's: R * rotation * R^-1.
+		glm::quat TurnAround(const glm::quat& rotation)
+		{
+			return glm::quat(rotation.w, -rotation.x, rotation.y, -rotation.z);
+		}
+
+		glm::mat4 TurnAround(const glm::mat4& matrix)
+		{
+			constexpr float Sign[4] = { -1.0f, 1.0f, -1.0f, 1.0f };
+			glm::mat4 result(1.0f);
+			for (int column = 0; column < 4; column++)
+			{
+				for (int row = 0; row < 4; row++)
+					result[column][row] = matrix[column][row] * Sign[column] * Sign[row];
+			}
+			return result;
+		}
 
 		AssetHandle FindHandle(const std::vector<SubAssetEntry>& entries, std::string_view key)
 		{
@@ -385,7 +412,7 @@ namespace Melaphyre {
 							return Error("POSITION contains NaN or infinite values");
 						part.Positions = ToVectors<glm::vec3>(*values);
 						for (glm::vec3& position : part.Positions)
-							position *= context.Settings->ImportScale;
+							position = (context.Settings->FlipFacing ? TurnAround(position) : position) * context.Settings->ImportScale;
 						break;
 					}
 					case cgltf_attribute_type_normal:
@@ -394,6 +421,11 @@ namespace Melaphyre {
 						if (values.IsError())
 							return Error("NORMAL: {}", values.GetError());
 						part.Normals = ToVectors<glm::vec3>(*values);
+						if (context.Settings->FlipFacing)
+						{
+							for (glm::vec3& normal : part.Normals)
+								normal = TurnAround(normal);
+						}
 						hasNormals = true;
 						break;
 					}
@@ -403,6 +435,11 @@ namespace Melaphyre {
 						if (values.IsError())
 							return Error("TANGENT: {}", values.GetError());
 						part.Tangents = ToVectors<glm::vec4>(*values);
+						if (context.Settings->FlipFacing)
+						{
+							for (glm::vec4& tangent : part.Tangents)
+								tangent = glm::vec4(TurnAround(glm::vec3(tangent)), tangent.w);
+						}
 						hasTangents = true;
 						break;
 					}
@@ -838,6 +875,11 @@ namespace Melaphyre {
 					node.Scale = glm::vec3(source.scale[0], source.scale[1], source.scale[2]);
 			}
 			node.Translation *= settings.ImportScale;
+			if (settings.FlipFacing)
+			{
+				node.Translation = TurnAround(node.Translation);
+				node.Rotation = TurnAround(node.Rotation);
+			}
 			if (!Math::IsFinite(node.Translation) || !Math::IsFinite(node.Scale))
 			{
 				context.Warn("node {} \"{}\": non-finite transform replaced by identity", index, node.Name);
@@ -970,6 +1012,8 @@ namespace Melaphyre {
 					joint.InverseBindMatrix = glm::make_mat4(&inverseBind[j * 16]);
 					// Positions are scaled by ImportScale: S * IBM * S^-1 scales the translation only.
 					joint.InverseBindMatrix[3] = glm::vec4(glm::vec3(joint.InverseBindMatrix[3]) * settings.ImportScale, joint.InverseBindMatrix[3].w);
+					if (settings.FlipFacing)
+						joint.InverseBindMatrix = TurnAround(joint.InverseBindMatrix);
 				}
 			}
 			return std::static_pointer_cast<Asset>(CreateRef<Skeleton>(std::move(joints), name));
@@ -1053,6 +1097,9 @@ namespace Melaphyre {
 						return Error("key {} has a zero rotation quaternion", i / valuesPerKey);
 					converted /= length;
 				}
+				// Translations, and x, y, z, w of rotations: both change the signs of x and z.
+				if (settings.FlipFacing && property != AnimationProperty::Scale)
+					converted = glm::vec4(-converted.x, converted.y, -converted.z, converted.w);
 				channel.Values[i] = converted;
 			}
 			return channel;
@@ -1256,6 +1303,14 @@ namespace Melaphyre {
 					node.Camera = ConvertCamera(*source->camera);
 				if (settings.ImportLights && source->light)
 					node.Light = ConvertLight(*source->light, settings.LightIntensityScale);
+				// Cameras and lights look along their own -Z, which turned around with everything else.
+				if (settings.FlipFacing && (node.Camera || node.Light))
+				{
+					if (!source->mesh && source->children_count == 0)
+						node.Rotation = node.Rotation * glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+					else
+						context.Warn("node {} \"{}\": its camera or light looks backwards (FlipFacing cannot turn it without the mesh or the nodes on it)", sourceIndex, node.Name);
+				}
 				instancing = instancing || source->has_mesh_gpu_instancing;
 
 				const uint32_t nodeIndex = static_cast<uint32_t>(description.Nodes.size());
@@ -1359,6 +1414,8 @@ namespace Melaphyre {
 		static const ImportSettingsSchema s_Schema = [] {
 			ImportSettingsSchema schema;
 			schema.push_back(ImportSettingInfo::MakeFloat("ImportScale", 1.0, 1e-4, 1e4, "Scales positions and node translations"));
+			schema.push_back(ImportSettingInfo::MakeBool("FlipFacing", false,
+				"Turn the model 180 degrees about +Y: glTF models face +Z, and the engine's forward is -Z"));
 			schema.push_back(ImportSettingInfo::MakeChoice("Tangents", "ImportOrGenerate", { "ImportOrGenerate", "Generate" }, "Use the file's tangents when present, or always generate MikkTSpace tangents"));
 			schema.push_back(ImportSettingInfo::MakeBool("ImportMaterials", true, "Import materials (otherwise meshes use the default material)"));
 			schema.push_back(ImportSettingInfo::MakeBool("ImportCameras", false, "Create camera components"));

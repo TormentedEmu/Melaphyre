@@ -201,6 +201,14 @@ namespace Melaphyre {
 		// mode stopped. The registry calls it after each top-level command.
 		bool HandleScriptStopRequest();
 		bool IsScriptStopRequested() const { return m_StopRequestedByScript && IsPlaying(); }
+		// How the last play session ended; nullopt while playing and before the first.
+		struct PlayEnd
+		{
+			bool Quit = false;    // the game called Application.Quit (otherwise it was stopped)
+			int32_t ExitCode = 0; // its argument
+			double Time = 0.0;    // game time
+		};
+		const std::optional<PlayEnd>& GetPlayEnd() const { return m_PlayEnd; }
 		// The scene a Scene.Load call asked for, switched to after the current frame (0: none).
 		AssetHandle GetPendingSceneLoad() const { return m_PendingSceneLoad ? m_PendingSceneLoad->Scene : AssetHandle(0); }
 
@@ -350,6 +358,8 @@ namespace Melaphyre {
 		uint64_t m_PlayFrame = 0;
 		PlayInput m_PlayInput;
 		bool m_StopRequestedByScript = false;
+		int32_t m_QuitExitCode = 0; // of the Application.Quit() that requested it
+		std::optional<PlayEnd> m_PlayEnd;
 		std::optional<SceneLoadRequest> m_PendingSceneLoad;
 		bool m_StopRequestedByDebugger = false; // play.stop while scripts were on the stack
 		bool m_StoppingPlay = false;

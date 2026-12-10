@@ -144,7 +144,8 @@ per scene; names are case-exact on every platform, and a wrong case gets a "did 
   raises "attempt to use a destroyed entity"; `entity.isValid` tells first.
 - **Components** are reached by name: `entity:GetComponent("Light")` gives a proxy with the
   component's fields in camelCase (`intensity`, `fieldOfView`, `ssaoEnabled`) and its methods
-  (`source:Play()`). Enums read and write as names. `entity.transform` is the Unity-style
+  (`source:Play()`). Enums read and write as names. `component.entity` is the entity it belongs to
+  (`light.entity.transform`). `entity.transform` is the Unity-style
   `Transform` (world and local values); `entity:GetComponent("Transform")` is the raw component
   (`translation`, `rotation` as Euler degrees, `scale`), documented as `TransformComponent`.
   `Script` component data is read-only from scripts: use `entity:AddScript` and `SetEnabled`.
@@ -229,8 +230,8 @@ return Player
   ```
 
   `transform:RotateAround(point, Vec3.up, degrees)` orbits it about a point instead.
-- **A model that walks backwards.** Forward is -Z. Many character models (FBX files made for Unity among
-  them) have their front on +Z, so `Quat.LookRotation(direction)` shows their back. Tick **Flip Facing** in
+- **A model that walks backwards.** Forward is -Z. Many character models (glTF files by their standard, and FBX
+  files made for Unity) have their front on +Z, so `Quat.LookRotation(direction)` shows their back. Tick **Flip Facing** in
   the model's import settings (select the model in the Project browser) and drag the model into the scene
   again: instances placed before keep the pose they were made with until they are animated. Or keep the
   model as a child of the entity that the script moves, turned 180 degrees about Y.
@@ -1224,6 +1225,7 @@ Position, rotation and scale relative to the parent.
 | `translation` | property | `Vec3` | Position (Translation). |
 | `rotation` | property | `Vec3` | Euler angles in degrees (X, then Y, then Z about the parent's axes). |
 | `scale` | property | `Vec3` | Scale (Scale). |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### CameraComponent (component)
 
@@ -1240,6 +1242,7 @@ Renders the scene; the active primary camera with the highest depth drives the G
 | `clearMode` | property | `"Skybox"\|"SolidColor"` | Clear Mode (ClearMode). |
 | `backgroundColor` | property | `Color` | Background Color (BackgroundColor). |
 | `depth` | property | `integer` | Among primary cameras, the highest depth renders the Game view. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### Light (component)
 
@@ -1257,6 +1260,7 @@ A directional, point or spot light.
 | `shadowSoftness` | property | `number` | Light size for soft (PCSS) shadows. Range [0, 100]. |
 | `shadowBias` | property | `number` | Shadow Bias (ShadowBias). Range [0, 1]. |
 | `shadowNormalBias` | property | `number` | Shadow Normal Bias (ShadowNormalBias). Range [0, 1]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### MeshRenderer (component)
 
@@ -1268,6 +1272,7 @@ Draws a mesh with one material per submesh.
 | `materials` | property | `(Material\|nil)[]` | Materials (Materials). |
 | `castShadows` | property | `boolean` | Cast Shadows (CastShadows). |
 | `receiveShadows` | property | `boolean` | Receive Shadows (ReceiveShadows). |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `SetMaterialParameter` | method | `MeshRenderer:SetMaterialParameter(Name: string, Value: any)` | Sets a surface shader property on this renderer's own material instance (made on first use) of every slot whose shader declares it; nil resets it to the default. Play mode only. |
 | `GetMaterialFloat` | method | `MeshRenderer:GetMaterialFloat(Name: string): number` | The value of a float surface shader property (the first slot that declares it). |
 | `GetMaterialVector` | method | `MeshRenderer:GetMaterialVector(Name: string): Vec4` | A float, float2, float3, float4 or color surface shader property as a Vec4 (missing components 0). |
@@ -1289,6 +1294,7 @@ Draws a mesh deformed by bones: each skeleton joint's entity moves the vertices 
 | `bones` | property | `(Entity\|nil)[]` | The entity of each skeleton joint, in the skeleton's order. |
 | `castShadows` | property | `boolean` | Cast Shadows (CastShadows). |
 | `receiveShadows` | property | `boolean` | Receive Shadows (ReceiveShadows). |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### SkyLight (component)
 
@@ -1301,6 +1307,7 @@ Image-based lighting and skybox from an HDR environment.
 | `rotation` | property | `number` | Rotation about +Y in degrees. Range [-360, 360]. |
 | `showSkybox` | property | `boolean` | Show Skybox (ShowSkybox). |
 | `skyboxBlur` | property | `number` | Skybox Blur (SkyboxBlur). Range [0, 1]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### PostProcess (component)
 
@@ -1319,6 +1326,7 @@ Exposure, tonemapping, bloom, ambient occlusion and anti-aliasing.
 | `ssaoIntensity` | property | `number` | SSAO Intensity (SSAOIntensity). Range [0, 4]. |
 | `fxaaEnabled` | property | `boolean` | FXAA Enabled (FXAAEnabled). |
 | `gamma` | property | `number` | Gamma (Gamma). Range [1, 3]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### SpriteRenderer (component)
 
@@ -1334,6 +1342,7 @@ Draws a 2D sprite in the entity's XY plane, sorted by layer and order.
 | `size` | property | `Vec2` | World size of a sliced sprite. |
 | `sortingLayer` | property | `integer` | Lower layers draw first. Range [-32768, 32767]. |
 | `orderInLayer` | property | `integer` | Within a layer, lower orders draw first. Range [-32768, 32767]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### LODGroup (component)
 
@@ -1345,6 +1354,7 @@ Shows one level of detail of an object at a time, chosen by its size on screen.
 | `localReferencePoint` | property | `Vec3` | The object's centre in the entity's space (RecalculateBounds sets it). |
 | `size` | property | `number` | The object's largest extent in the entity's space (RecalculateBounds sets it). Range [0.0001, 1000000]. |
 | `forceLOD` | property | `integer` | -1: chosen by size on screen; else always this level (past the last: none). Range [-1, 8]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `GetCurrentLOD` | method | `LODGroup:GetCurrentLOD(): integer` | The level the main camera shows now (-1: none, the group is culled, an enclosing group hides it, or there is no main camera). |
 | `RecalculateBounds` | method | `LODGroup:RecalculateBounds(): boolean` | Sets Size and LocalReferencePoint from the bounds of every level's meshes; false when no renderer has a mesh. |
 
@@ -1363,6 +1373,7 @@ Simulates the entity as a dynamic or kinematic body.
 | `continuousCollision` | property | `boolean` | Prevents fast bodies from passing through thin colliders. |
 | `freezePosition` | property | `boolean[]` | Locks movement along X, Y, Z. |
 | `freezeRotation` | property | `boolean[]` | Locks rotation about X, Y, Z. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `AddForce` | method | `Rigidbody:AddForce(force: Vec3, mode: string)` | Adds a force (mode: Force, Acceleration, Impulse or VelocityChange; default Force). |
 | `AddForceAtPosition` | method | `Rigidbody:AddForceAtPosition(force: Vec3, position: Vec3, mode: string)` | Adds a force at a world position, which also adds torque. |
 | `AddTorque` | method | `Rigidbody:AddTorque(torque: Vec3, mode: string)` | Adds a torque (mode: Force, Acceleration, Impulse or VelocityChange; default Force). |
@@ -1387,6 +1398,7 @@ A box-shaped collider.
 | `isTrigger` | property | `boolean` | Reports overlaps instead of colliding. |
 | `friction` | property | `number` | Friction (Friction). Range [0, 10]. |
 | `restitution` | property | `number` | Bounciness. Range [0, 1]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### SphereCollider (component)
 
@@ -1399,6 +1411,7 @@ A sphere-shaped collider.
 | `isTrigger` | property | `boolean` | Reports overlaps instead of colliding. |
 | `friction` | property | `number` | Friction (Friction). Range [0, 10]. |
 | `restitution` | property | `number` | Bounciness. Range [0, 1]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### CapsuleCollider (component)
 
@@ -1412,6 +1425,7 @@ A capsule-shaped collider along local Y.
 | `isTrigger` | property | `boolean` | Reports overlaps instead of colliding. |
 | `friction` | property | `number` | Friction (Friction). Range [0, 10]. |
 | `restitution` | property | `number` | Bounciness. Range [0, 1]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### MeshCollider (component)
 
@@ -1424,6 +1438,7 @@ A collider built from a mesh.
 | `isTrigger` | property | `boolean` | Is Trigger (IsTrigger). |
 | `friction` | property | `number` | Friction (Friction). Range [0, 10]. |
 | `restitution` | property | `number` | Restitution (Restitution). Range [0, 1]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### CharacterController (component)
 
@@ -1437,6 +1452,7 @@ A capsule character moved by scripts that slides along walls and climbs steps.
 | `slopeLimit` | property | `number` | Steepest walkable slope in degrees. Range [0, 90]. |
 | `center` | property | `Vec3` | Center (Center). |
 | `rideMovingGround` | property | `boolean` | Move carries the character along with the ground it stands on (lifts, moving platforms, turntables). Off: scripts do it. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `Move` | method | `CharacterController:Move(motion: Vec3, deltaTime: number): integer` | Moves the character now, sliding along walls and climbing steps, and along with moving ground (rideMovingGround); returns collision flags (Sides 1, Above 2, Below 4). |
 | `IsGrounded` | method | `CharacterController:IsGrounded(): boolean` | Whether the last Move ended on walkable ground. |
 | `GetVelocity` | method | `CharacterController:GetVelocity(): Vec3` | The velocity of the last Move (m/s), relative to the ground the character rides. |
@@ -1455,6 +1471,7 @@ Glues this rigidbody to another one (or to the world).
 | `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
 | `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
 | `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `IsConnected` | method | `FixedJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
 | `GetForce` | method | `FixedJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
 | `GetTorque` | method | `FixedJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
@@ -1484,6 +1501,7 @@ Lets this rigidbody rotate about one axis only: doors, wheels, levers.
 | `springFrequency` | property | `number` | Hertz. Range [0, 1000]. |
 | `springDamping` | property | `number` | 1 = critically damped. Range [0, 100]. |
 | `frictionTorque` | property | `number` | Newton metres resisting rotation. Range [0, 1000000000]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `IsConnected` | method | `HingeJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
 | `GetForce` | method | `HingeJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
 | `GetTorque` | method | `HingeJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
@@ -1510,6 +1528,7 @@ Lets this rigidbody move along one axis only: drawers, pistons, elevators.
 | `motorTargetVelocity` | property | `number` | Metres per second. Range [-1000000000, 1000000000]. |
 | `motorMaxForce` | property | `number` | Newtons. Range [0, 1000000000]. |
 | `frictionForce` | property | `number` | Newtons resisting movement. Range [0, 1000000000]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `IsConnected` | method | `SliderJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
 | `GetForce` | method | `SliderJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
 | `GetTorque` | method | `SliderJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
@@ -1532,6 +1551,7 @@ Keeps the anchors of two bodies within a distance range: ropes, chains, rods, sp
 | `maxDistance` | property | `number` | Metres; negative = the distance when the joint starts. Range [-1, 1000000000]. |
 | `springFrequency` | property | `number` | Hertz; 0 = rigid limits. Range [0, 1000]. |
 | `springDamping` | property | `number` | Spring Damping (SpringDamping). Range [0, 100]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `IsConnected` | method | `DistanceJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
 | `GetForce` | method | `DistanceJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
 | `GetTorque` | method | `DistanceJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
@@ -1550,6 +1570,7 @@ A ball and socket: the anchors stay together, any rotation.
 | `breakForce` | property | `number` | Newtons that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
 | `breakTorque` | property | `number` | Newton metres that break the joint; 0 = unbreakable. Range [0, 1000000000]. |
 | `enableCollision` | property | `boolean` | Whether the two bodies still collide with each other. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `IsConnected` | method | `PointJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
 | `GetForce` | method | `PointJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
 | `GetTorque` | method | `PointJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
@@ -1574,6 +1595,7 @@ Limits rotation to a cone and a twist range: shoulders, hips and other ragdoll j
 | `twistMinAngle` | property | `number` | Degrees about TwistAxis. Range [-180, 180]. |
 | `twistMaxAngle` | property | `number` | Twist Max Angle (TwistMaxAngle). Range [-180, 180]. |
 | `frictionTorque` | property | `number` | Newton metres resisting rotation. Range [0, 1000000000]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `IsConnected` | method | `SwingTwistJoint:IsConnected(): boolean` | Whether the joint acts: both bodies are simulated (false while its entity has no body, its connected entity is inactive, or before the first physics step). |
 | `GetForce` | method | `SwingTwistJoint:GetForce(): number` | The force (N) the joint applied in the last physics step: what BreakForce is compared with. |
 | `GetTorque` | method | `SwingTwistJoint:GetTorque(): number` | The torque (N m) the joint applied in the last physics step: what BreakTorque is compared with. |
@@ -1594,6 +1616,7 @@ Bakes where agents can walk from the scene's static geometry (navigation.bake, o
 | `stepHeight` | property | `number` | Highest step agents climb. Range [0, 50]. |
 | `voxelSize` | property | `number` | 0 = AgentRadius / 3; smaller follows walls closely and bakes slower. Range [0, 10]. |
 | `minRegionArea` | property | `number` | Islands smaller than this (square metres) are dropped. Range [0, 10000]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### NavMeshAgent (component)
 
@@ -1617,6 +1640,7 @@ Walks its entity along paths on the scene's navmesh, steering around other agent
 | `remainingDistance` | property (read-only) | `number` | Along the path to the destination (infinite without one). |
 | `velocity` | property (read-only) | `Vec3` | Metres per second. |
 | `destination` | property (read-only) | `Vec3` | The navmesh point the agent walks to. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `SetDestination` | method | `NavMeshAgent:SetDestination(destination: Vec3): boolean` | Walks to the navmesh point nearest the destination; false when it is off the navmesh. |
 | `Stop` | method | `NavMeshAgent:Stop()` | Drops the path and halts (set isStopped to pause and keep it). |
 | `Warp` | method | `NavMeshAgent:Warp(position: Vec3): boolean` | Moves the agent to the navmesh point nearest the position without walking; false when it is off the navmesh. |
@@ -1638,6 +1662,7 @@ Plays an audio clip, in 3D or 2D.
 | `rolloff` | property | `"Logarithmic"\|"Linear"` | Rolloff (Rolloff). |
 | `dopplerLevel` | property | `number` | Pitch shift from relative motion; 0 disables it. Range [0, 5]. |
 | `outputBus` | property | `string` | The mixer bus it plays on (Project Settings > Audio): Music, Effects, Voice, UI, ...; empty = Master. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `Play` | method | `AudioSource:Play()` | Plays the clip from the start (resumes a paused source). |
 | `Pause` | method | `AudioSource:Pause()` | Pauses the clip and the source's one-shots. |
 | `UnPause` | method | `AudioSource:UnPause()` | Resumes a paused source. |
@@ -1654,6 +1679,7 @@ The position the scene is heard from.
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `volume` | property | `number` | Volume (Volume). Range [0, 10]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### Animator (component)
 
@@ -1665,6 +1691,7 @@ Plays an animator controller (states, parameters and crossfades) on the entity's
 | `speed` | property | `number` | Multiplies the speed of every state. Range [0, 100]. |
 | `rootMotion` | property | `"Off"\|"Apply"\|"Manual"` | Off: the root bone keeps its motion. Apply: the motion moves the entity (or its CharacterController). Manual: scripts read it with GetDeltaPosition/GetDeltaRotation. |
 | `updateMode` | property | `"Normal"\|"UnscaledTime"` | UnscaledTime keeps animating while the time scale is 0. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `Play` | method | `Animator:Play(State: string, NormalizedTime: number)` | Switches to a state at once, at NormalizedTime (default 0). |
 | `CrossFade` | method | `Animator:CrossFade(State: string, Duration: number, NormalizedTime: number)` | Blends to a state over Duration seconds, starting it at NormalizedTime (default 0). |
 | `SetFloat` | method | `Animator:SetFloat(Name: string, Value: number)` | Sets a Float parameter. |
@@ -1749,6 +1776,7 @@ Emits, simulates and draws particles (fire, smoke, sparks, magic).
 | `sortMode` | property | `"ByDistance"\|"OldestInFront"\|"YoungestInFront"` | Draw order of alpha-blended particles (additive ones need none). |
 | `lengthScale` | property | `number` | Stretched billboards: length = size x Length Scale + speed x Speed Scale. Range [0, 1000]. |
 | `speedScale` | property | `number` | Stretched billboards: seconds of motion added to the length. Range [0, 1000]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `Play` | method | `ParticleSystem:Play()` | Starts the system (from the beginning when stopped) or resumes it when paused. |
 | `Pause` | method | `ParticleSystem:Pause()` | Freezes the system and its particles until Play. |
 | `Stop` | method | `ParticleSystem:Stop(Clear: boolean)` | Stops emitting; live particles finish their lives unless Clear is true. |
@@ -1768,6 +1796,7 @@ Lua behaviours attached to the entity.
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `scripts` | property (read-only) | `any[]` | Scripts (Scripts). Read-only from scripts: use Entity:AddScript and behaviour:SetEnabled. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### Canvas (component)
 
@@ -1782,6 +1811,7 @@ The root of a screen-space UI, laid out at the screen's size and scaled from a r
 | `matchWidthOrHeight` | property | `number` | 0 follows the screen's width, 1 its height. Range [0, 1]. |
 | `scaleFactor` | property | `number` | ConstantPixelSize: screen pixels per canvas unit. Range [0.001, 1000]. |
 | `firstSelected` | property | `Entity\|nil` | Focused when keyboard or gamepad navigation starts with nothing focused (empty: the first selectable). |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `GetScaleFactor` | method | `Canvas:GetScaleFactor(): number` | Screen pixels per canvas unit at the current screen size, or nil for a nested or inactive canvas. |
 | `GetSize` | method | `Canvas:GetSize(): Vec2` | The canvas's size in canvas units at the current screen size, or nil for a nested or inactive canvas. |
 
@@ -1798,6 +1828,7 @@ Places a UI element in its parent's rect with anchors, a pivot, a position and a
 | `sizeDelta` | property | `Vec2` | The size minus the anchors' size: the size itself when the anchors meet. |
 | `rotation` | property | `number` | Degrees, clockwise, about the pivot. |
 | `scale` | property | `Vec2` | About the pivot; the layout ignores it. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `GetScreenRect` | method | `RectTransform:GetScreenRect(): Vec4` | The element's screen rectangle (x, y, width, height in pixels from the top-left; the bounding box when rotated), or nil when it is not part of an active canvas. |
 | `ContainsScreenPoint` | method | `RectTransform:ContainsScreenPoint(point: Vec2): boolean` | Whether a screen point (pixels, like Input.mousePosition) lies inside the element's rect and its masks. |
 
@@ -1818,6 +1849,7 @@ Draws a sprite, a texture or a solid colour in the element's rect.
 | `fillAmount` | property | `number` | Fill Amount (FillAmount). Range [0, 1]. |
 | `fillClockwise` | property | `boolean` | Radial: the fill turns clockwise. |
 | `raycastTarget` | property | `boolean` | Receives the pointer and blocks it from what is below. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### RectMask (component)
 
@@ -1826,6 +1858,7 @@ Clips the element's children to its rect.
 | Member | Kind | Signature or type | Description |
 |--------|------|-------------------|-------------|
 | `padding` | property | `Vec4` | Inset of the clip rect: left, top, right, bottom. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### Button (component)
 
@@ -1846,6 +1879,7 @@ Sends Click when pressed and released over it, or submitted while focused.
 | `selectOnDown` | property | `Entity\|nil` | Explicit navigation. |
 | `selectOnLeft` | property | `Entity\|nil` | Explicit navigation. |
 | `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### Toggle (component)
 
@@ -1868,6 +1902,7 @@ An on/off switch: a click or submit flips IsOn and sends ValueChanged.
 | `selectOnRight` | property | `Entity\|nil` | Explicit navigation. |
 | `isOn` | property | `boolean` | Is On (IsOn). |
 | `graphic` | property | `Entity\|nil` | Shown while on (the checkmark). |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `SetIsOnWithoutNotify` | method | `Toggle:SetIsOnWithoutNotify(isOn: boolean)` | Turns the toggle on or off without sending ValueChanged. |
 
 ### Slider (component)
@@ -1896,6 +1931,7 @@ A value between two limits, set by dragging, clicking or the arrow keys; sends V
 | `direction` | property | `"LeftToRight"\|"RightToLeft"\|"BottomToTop"\|"TopToBottom"` | Direction (Direction). |
 | `fillRect` | property | `Entity\|nil` | Its anchors stretch from the start edge to the value. |
 | `handleRect` | property | `Entity\|nil` | Its anchors sit at the value. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `SetValueWithoutNotify` | method | `Slider:SetValueWithoutNotify(value: number)` | Sets the value (clamped) without sending ValueChanged. |
 
 ### ScrollRect (component)
@@ -1911,6 +1947,7 @@ Scrolls its Content inside its Viewport by dragging and the mouse wheel.
 | `inertia` | property | `boolean` | The content keeps moving after a drag, slowing down. |
 | `decelerationRate` | property | `number` | Share of the speed kept per second. Range [0, 1]. |
 | `scrollSensitivity` | property | `number` | Wheel notches times 40 canvas units. Range [-100, 100]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `GetNormalizedPosition` | method | `ScrollRect:GetNormalizedPosition(): Vec2` | Where the content is scrolled to: (0, 0) at the left and top, (1, 1) at the right and bottom. |
 | `SetNormalizedPosition` | method | `ScrollRect:SetNormalizedPosition(position: Vec2)` | Scrolls the content to a normalized position (0 to 1 per axis; clamped). |
 
@@ -1928,6 +1965,7 @@ Places its children in a row.
 | `childForceExpandWidth` | property | `boolean` | Free width is shared out among the children. |
 | `childForceExpandHeight` | property | `boolean` | Free height is shared out among the children. |
 | `reverseArrangement` | property | `boolean` | The last child comes first. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### VerticalLayoutGroup (component)
 
@@ -1943,6 +1981,7 @@ Places its children in a column.
 | `childForceExpandWidth` | property | `boolean` | Free width is shared out among the children. |
 | `childForceExpandHeight` | property | `boolean` | Free height is shared out among the children. |
 | `reverseArrangement` | property | `boolean` | The last child comes first. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### GridLayoutGroup (component)
 
@@ -1958,6 +1997,7 @@ Places its children in a grid of equal cells.
 | `childAlignment` | property | `"UpperLeft"\|"UpperCenter"\|"UpperRight"\|"MiddleLeft"\|"MiddleCenter"\|"MiddleRight"\|"LowerLeft"\|"LowerCenter"\|"LowerRight"` | Child Alignment (ChildAlignment). |
 | `constraint` | property | `"Flexible"\|"FixedColumnCount"\|"FixedRowCount"` | Flexible: as many columns as fit. |
 | `constraintCount` | property | `integer` | Constraint Count (ConstraintCount). Range [1, 10000]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### LayoutElement (component)
 
@@ -1969,6 +2009,7 @@ Overrides the sizes a layout group gives this element.
 | `minSize` | property | `Vec2` | Negative: unset (0). |
 | `preferredSize` | property | `Vec2` | Negative: unset (the element's own size). |
 | `flexibleSize` | property | `Vec2` | Share of the free space; negative: unset (0). |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### TextRenderer (component)
 
@@ -1986,6 +2027,7 @@ Draws text on screen, in the world or, with a Rect Transform, inside a UI elemen
 | `alignment` | property | `"Left"\|"Center"\|"Right"` | Aligns each line inside the text block (UI text: inside the rect); it never moves a screen text's block (Anchor does). |
 | `verticalAlignment` | property | `"Top"\|"Middle"\|"Bottom"` | UI text: where the lines sit in the rect. |
 | `wrap` | property | `boolean` | UI text: break lines at the rect's width. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### NetworkIdentity (component)
 
@@ -1997,6 +2039,7 @@ Makes the entity networked: the server spawns it on clients (or binds it when th
 | `owner` | property (read-only) | `integer` | The peer that speaks for it; 0 = the server. |
 | `destroyWithOwner` | property | `boolean` | The server destroys it when its owner disconnects (else the server takes it over). |
 | `replicateActive` | property | `boolean` | Snapshots carry its active state. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 | `IsOwner` | method | `NetworkIdentity:IsOwner(): boolean` | Whether this side owns the networked entity (its owner is the local peer; a server owns what no client does). |
 | `SendToServer` | method | `NetworkIdentity:SendToServer(Name: string, Data: any, Reliable: boolean)` | Clients: sends a message to this entity's scripts on the server (OnNetworkEntityMessage). Only the owner may; Reliable defaults to true. |
 | `SendToClients` | method | `NetworkIdentity:SendToClients(Name: string, Data: any, Reliable: boolean)` | Servers: sends a message to this entity's scripts on every client, a host's own client too (OnNetworkEntityMessage). |
@@ -2013,6 +2056,7 @@ Replicates the local transform of a networked entity from the server to the clie
 | `syncRotation` | property | `boolean` | Sync Rotation (SyncRotation). |
 | `syncScale` | property | `boolean` | Sync Scale (SyncScale). |
 | `interpolate` | property | `boolean` | Clients blend between snapshots, Network.InterpolationDelay behind the server; off: they jump to each one. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### Behaviour (class)
 

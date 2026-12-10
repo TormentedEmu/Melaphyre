@@ -94,6 +94,7 @@ namespace Melaphyre {
 		const std::string& GetAssetPathPrefix() const { return m_AssetPrefix; }
 	protected:
 		void OnImported(const AssetRecord& record, const ImportContext& context) override;
+		void OnImportDefaultsChanged(const ImportDefaults& previous) override;
 		Result<AssetHandle> ResolveUnregisteredPath(std::string_view path) const override;
 	private:
 		struct ReadMetaResult

@@ -433,6 +433,98 @@ namespace Melaphyre::BuiltinCommands {
 			return list;
 		}
 
+		// `settings` with the patch merged in: the importer's own names and valid values only.
+		Expected<ImportSettings> MergeImportSettings(const AssetImporter& importer, ImportSettings settings, const Json& patch)
+		{
+			const ImportSettingsSchema& schema = importer.GetSettingsSchema();
+			std::vector<std::string> names;
+			for (const ImportSettingInfo& setting : schema)
+				names.push_back(setting.Name);
+			for (const auto& [name, json] : patch.items())
+			{
+				const auto setting = std::find_if(schema.begin(), schema.end(), [&](const ImportSettingInfo& info) { return info.Name == name; });
+				if (setting == schema.end())
+				{
+					const std::vector<std::string> close = Suggestions::Find(name, names, 2);
+					return CommandError::Make(ErrorCode::FieldNotFound, fmt::format("The {} importer has no setting '{}'", importer.GetName(), name), close.empty() ? fmt::format("Settings: {}", Suggestions::Join(names)) : fmt::format("Did you mean {}?", Suggestions::Join(close)))
+						.WithData("field", name)
+						.WithData("suggestions", close);
+				}
+				if (json.is_null())
+				{
+					settings.Set(setting->Name, setting->Default);
+					continue;
+				}
+				Result<Value> value = ValueFromJson(JsonUtils::ToEngine(json));
+				if (value.IsError())
+					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{}: {}", name, value.GetError())).WithData("field", name);
+				bool valid = true;
+				switch (setting->Kind)
+				{
+					case ImportSettingKind::Bool: valid = json.is_boolean(); break;
+					case ImportSettingKind::Int:
+					case ImportSettingKind::Float: valid = json.is_number() && json.get<double>() >= setting->Min && json.get<double>() <= setting->Max; break;
+					case ImportSettingKind::Choice: valid = json.is_string() && std::find(setting->Choices.begin(), setting->Choices.end(), json.get<std::string>()) != setting->Choices.end(); break;
+					case ImportSettingKind::String: valid = json.is_string(); break;
+					case ImportSettingKind::StringList: valid = json.is_array() && std::all_of(json.begin(), json.end(), [](const Json& element) { return element.is_string(); }); break;
+					case ImportSettingKind::AssetMap: valid = json.is_object(); break;
+				}
+				if (!valid)
+					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{}: {} is not valid here", name, JsonUtils::Dump(json)), setting->Choices.empty() ? setting->Description : fmt::format("Choices: {}", Suggestions::Join(setting->Choices)))
+						.WithData("field", name);
+				settings.Set(setting->Name, std::move(*value));
+			}
+			return settings;
+		}
+
+		// The imported files asset.setImportSettings changes: one asset, a list of them, or the files below a
+		// folder whose importer has every named setting.
+		Expected<std::vector<AssetHandle>> FindImportSettingsTargets(CommandContext& context, const Json& params)
+		{
+			const AssetRegistry& registry = AssetManager::GetActive().GetRegistry();
+			std::vector<AssetHandle> handles;
+			if (params.contains("folder"))
+			{
+				const std::string folder = params["folder"].get<std::string>();
+				Expected<std::string> path = context.ResolveProjectPath(folder);
+				if (!path)
+					return path.GetError();
+				if (!FileSystem::IsDirectory(Absolute(context, *path)))
+					return CommandError::Make(ErrorCode::NotFound, fmt::format("'{}' is not a folder", *path)).WithData("path", *path);
+				for (const AssetRecord* record : registry.GetRecords())
+				{
+					if (!record->Path.starts_with(*path + "/"))
+						continue;
+					const AssetImporter* importer = AssetImporterRegistry::FindForFile(record->Path, record->Type);
+					const auto hasSetting = [&](const std::string& name) {
+						const ImportSettingsSchema& schema = importer->GetSettingsSchema();
+						return std::any_of(schema.begin(), schema.end(), [&](const ImportSettingInfo& info) { return info.Name == name; });
+					};
+					bool all = importer != nullptr;
+					for (auto it = params["settings"].begin(); all && it != params["settings"].end(); ++it)
+						all = hasSetting(it.key());
+					if (all)
+						handles.push_back(record->Handle);
+				}
+				if (handles.empty())
+					return CommandError::Make(ErrorCode::AssetNotFound, fmt::format("No asset below '{}' has these import settings", *path), "asset.getImportSettings lists an asset's settings.").WithData("path", *path);
+				return handles;
+			}
+			const Json references = params.contains("assets") ? params["assets"] : Json::array({ params["asset"] });
+			for (const Json& reference : references)
+			{
+				Expected<FileTarget> target = ResolveFileTarget(context, reference);
+				if (!target)
+					return target.GetError();
+				const AssetRecord* record = target->Handle ? registry.FindRecord(target->Handle) : nullptr;
+				if (!record || !AssetImporterRegistry::FindForFile(record->Path, record->Type))
+					return CommandError::Make(ErrorCode::AssetNotFound, fmt::format("'{}' is not an imported asset", target->Path));
+				if (std::find(handles.begin(), handles.end(), record->Handle) == handles.end())
+					handles.push_back(record->Handle);
+			}
+			return handles;
+		}
+
 	}
 
 	void RegisterAssetCommands(CommandRegistry& registry)
@@ -1117,67 +1209,55 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "asset.setImportSettings", "Change import settings")
-			.Summary("Changes an asset's import settings (merge patch, PascalCase names from asset.getImportSettings) and re-imports it.")
-			.Params(Schema::Object().Required("asset", Schema::Ref("AssetRef")).Required("settings", Schema::Object().AnyProperties().MinProperties(1)))
-			.Result(Schema::Object().Required("importSettings", Schema::Object().AnyProperties()))
+			.Summary("Changes the import settings of an asset, of several or of a folder's (merge patch, PascalCase names from asset.getImportSettings) and re-imports them.")
+			.Description("Name exactly one of `asset`, `assets` or `folder`. `folder` takes every asset below it whose importer has all the named settings, and leaves the others alone; `assets` fails when one of them lacks a setting. Nothing changes unless every value is valid for every asset.")
+			.Params(Schema::Object()
+					.Property("asset", Schema::Ref("AssetRef"))
+					.Property("assets", Schema::Array(Schema::Ref("AssetRef")).MinItems(1).MaxItems(1000))
+					.Property("folder", Schema::Ref("ProjectPath").Description("A folder below Assets, for example Assets/Textures."))
+					.Required("settings", Schema::Object().AnyProperties().MinProperties(1)))
+			.Result(Schema::Object()
+					.Required("importSettings", Schema::Object().AnyProperties().Description("The settings of the asset, or of the first of several."))
+					.Required("updated", Schema::Array(Schema::String()).Description("The files changed.")))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.PlayMode(PlayModePolicy::EditOnly)
-			.Errors({ ErrorCode::AssetNotFound, ErrorCode::FieldNotFound, ErrorCode::InvalidValue, ErrorCode::ImportFailed })
+			.Errors({ ErrorCode::InvalidParams, ErrorCode::AssetNotFound, ErrorCode::NotFound, ErrorCode::FieldNotFound, ErrorCode::InvalidValue, ErrorCode::ImportFailed })
 			.Example("A texture as a normal map", Json::parse(R"({"asset":"Assets/Textures/Bricks_N.png","settings":{"Usage":"Normal"}})"))
+			.Example("Compress every texture of a folder", Json::parse(R"({"folder":"Assets/Textures","settings":{"Compression":"Normal"}})"))
 			.Handler([](CommandContext& context, const Json& params) -> CommandResult {
-			Expected<FileTarget> target = ResolveFileTarget(context, params["asset"]);
-			if (!target)
-				return target.GetError();
+			if (static_cast<int>(params.contains("asset")) + static_cast<int>(params.contains("assets")) + static_cast<int>(params.contains("folder")) != 1)
+				return CommandError::Make(ErrorCode::InvalidParams, "Name exactly one of asset, assets and folder");
 			EditorAssetManager* assets = Assets(context);
-			const AssetRecord* record = target->Handle && assets ? assets->GetRegistry().FindRecord(target->Handle) : nullptr;
-			const AssetImporter* importer = record ? AssetImporterRegistry::FindForFile(record->Path, record->Type) : nullptr;
-			if (!record || !importer)
-				return CommandError::Make(ErrorCode::AssetNotFound, fmt::format("'{}' is not an imported asset", target->Path));
+			if (!assets)
+				return CommandError::Make(ErrorCode::Unsupported, "The project's assets are read-only");
+			Expected<std::vector<AssetHandle>> handles = FindImportSettingsTargets(context, params);
+			if (!handles)
+				return handles.GetError();
 
-			const ImportSettingsSchema& schema = importer->GetSettingsSchema();
-			std::vector<std::string> names;
-			for (const ImportSettingInfo& setting : schema)
-				names.push_back(setting.Name);
-			ImportSettings settings = record->Settings;
-			for (const auto& [name, json] : params["settings"].items())
+			std::vector<ImportSettings> changed;
+			for (AssetHandle handle : *handles)
 			{
-				const auto setting = std::find_if(schema.begin(), schema.end(), [&](const ImportSettingInfo& info) { return info.Name == name; });
-				if (setting == schema.end())
+				const AssetRecord* record = assets->GetRegistry().FindRecord(handle);
+				const AssetImporter* importer = AssetImporterRegistry::FindForFile(record->Path, record->Type);
+				Expected<ImportSettings> merged = MergeImportSettings(*importer, record->Settings, params["settings"]);
+				if (!merged)
 				{
-					const std::vector<std::string> close = Suggestions::Find(name, names, 2);
-					return CommandError::Make(ErrorCode::FieldNotFound, fmt::format("The {} importer has no setting '{}'", importer->GetName(), name), close.empty() ? fmt::format("Settings: {}", Suggestions::Join(names)) : fmt::format("Did you mean {}?", Suggestions::Join(close)))
-						.WithData("field", name)
-						.WithData("suggestions", close);
+					CommandError error = merged.GetError();
+					return error.WithData("path", record->Path);
 				}
-				if (json.is_null())
-				{
-					settings.Set(setting->Name, setting->Default);
-					continue;
-				}
-				Result<Value> value = ValueFromJson(JsonUtils::ToEngine(json));
-				if (value.IsError())
-					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{}: {}", name, value.GetError())).WithData("field", name);
-				bool valid = true;
-				switch (setting->Kind)
-				{
-					case ImportSettingKind::Bool: valid = json.is_boolean(); break;
-					case ImportSettingKind::Int:
-					case ImportSettingKind::Float: valid = json.is_number() && json.get<double>() >= setting->Min && json.get<double>() <= setting->Max; break;
-					case ImportSettingKind::Choice: valid = json.is_string() && std::find(setting->Choices.begin(), setting->Choices.end(), json.get<std::string>()) != setting->Choices.end(); break;
-					case ImportSettingKind::String: valid = json.is_string(); break;
-					case ImportSettingKind::StringList: valid = json.is_array() && std::all_of(json.begin(), json.end(), [](const Json& element) { return element.is_string(); }); break;
-					case ImportSettingKind::AssetMap: valid = json.is_object(); break;
-				}
-				if (!valid)
-					return CommandError::Make(ErrorCode::InvalidValue, fmt::format("{}: {} is not valid here", name, JsonUtils::Dump(json)), setting->Choices.empty() ? setting->Description : fmt::format("Choices: {}", Suggestions::Join(setting->Choices)))
-						.WithData("field", name);
-				settings.Set(setting->Name, std::move(*value));
+				changed.push_back(std::move(*merged));
 			}
-			context.TouchImportSettings(record->Handle);
-			const AssetHandle handle = record->Handle;
-			if (Result<void> applied = assets->SetImportSettings(handle, std::move(settings)); applied.IsError())
-				return CommandError::Make(ErrorCode::ImportFailed, applied.GetError());
-			return Json{ { "importSettings", ImportSettingsJson(assets->GetRegistry().FindRecord(handle)->Settings) } };
+
+			Json updated = Json::array();
+			for (size_t i = 0; i < changed.size(); i++)
+			{
+				const AssetHandle handle = (*handles)[i];
+				context.TouchImportSettings(handle);
+				if (Result<void> applied = assets->SetImportSettings(handle, std::move(changed[i])); applied.IsError())
+					return CommandError::Make(ErrorCode::ImportFailed, applied.GetError());
+				updated.push_back(assets->GetRegistry().FindRecord(handle)->Path);
+			}
+			return Json{ { "importSettings", ImportSettingsJson(assets->GetRegistry().FindRecord(handles->front())->Settings) }, { "updated", std::move(updated) } };
 		});
 
 		CommandBuilder(registry, "asset.dependencies", "Asset usages")

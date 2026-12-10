@@ -17,6 +17,7 @@ namespace Melaphyre {
 		AssetType GetAssetType() const override { return AssetType::Model; }
 		std::vector<std::string> GetExtensions() const override { return { ".gltf", ".glb" }; }
 		const ImportSettingsSchema& GetSettingsSchema() const override;
+		void ApplyDefaults(ImportSettings& settings, const ImportDefaults& defaults) const override;
 
 		bool UsesImportCache() const override { return true; }
 		bool SupportsBackgroundImport() const override { return true; }

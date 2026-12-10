@@ -51,6 +51,7 @@ namespace {
 		assets.push_back(CreateRef<Sprite>(sprite, "Hero_1"));
 
 		DirectImport skinned(GetSyntheticGltf("skinned.gltf"));
+		skinned.GetSettings().Set("LODLevels", Value::Int(2));
 		REQUIRE(skinned.UpdateSubAssets().IsOk());
 		assets.push_back(skinned.ImportAs<Model>());
 		assets.push_back(skinned.ImportAs<StaticMesh>("Mesh0"));

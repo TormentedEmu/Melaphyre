@@ -13,6 +13,7 @@
 #include "Melaphyre/Core/Version.h"
 #include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Engine/VerificationReport.h"
+#include "Melaphyre/Plugins/DotNetHost.h"
 #include "Melaphyre/Plugins/PluginBuilder.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Renderer/SurfaceShaderImporter.h"
@@ -21,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <optional>
 #include <system_error>
 #include <unordered_set>
@@ -31,6 +33,7 @@ namespace Melaphyre {
 
 		constexpr std::string_view ResourcesFolderName = "Resources";
 		constexpr std::string_view EditorResourcesFolderName = "Editor";
+		constexpr std::string_view ScriptingResourcesFolderName = "Scripting";
 		constexpr std::string_view DotNetFolderName = "DotNet";
 		constexpr std::string_view PluginBuildConfiguration = "Release";
 		// Marker version 2 adds the runtime's build identity.
@@ -453,10 +456,12 @@ namespace Melaphyre {
 
 			Result<void> CopyResources()
 			{
-				auto skipEditor = [](const std::filesystem::path& relative, bool isDirectory) {
-					return isDirectory && relative == EditorResourcesFolderName;
+				// What only people writing games use stays behind: the editor's own resources, the Lua annotations
+				// and notes about files. Licences go along.
+				auto skip = [](const std::filesystem::path& relative, bool isDirectory) {
+					return isDirectory ? relative == EditorResourcesFolderName || relative == ScriptingResourcesFolderName : relative.extension() == ".md";
 				};
-				return CopyTree(m_Runtime / ResourcesFolderName, m_Output / ResourcesFolderName, skipEditor);
+				return CopyTree(m_Runtime / ResourcesFolderName, m_Output / ResourcesFolderName, skip);
 			}
 
 			Result<void> CopyProject()
@@ -477,11 +482,25 @@ namespace Melaphyre {
 					specification.AssetDirectory = m_Project.GetSettings().AssetDirectory;
 					specification.WatchFiles = false;
 					m_Assets = CreateScope<EditorAssetManager>(specification);
+					m_Assets->SetImportDefaults(m_Project.GetSettings().Assets);
 					const AssetScanResult scan = m_Assets->Scan();
 					if (scan.Failed > 0)
 						MP_WARN("Export: {} file(s) of '{}' could not be registered and are not in the game's asset registry (see the log)", scan.Failed, m_Project.GetSettings().Name);
 				}
 				return m_Assets.get();
+			}
+
+			// Counts what the archive grew by towards a file of Assets/.
+			void AddExportedBytes(const std::string& path, AssetType type, uint64_t bytes)
+			{
+				auto [position, added] = m_ExportedAssets.try_emplace(path);
+				ExportedAsset& asset = position->second;
+				if (added)
+				{
+					asset.Path = path;
+					asset.Type = type;
+				}
+				asset.Bytes += bytes;
 			}
 
 			// Game/Assets.mpak (Docs/Design/AssetPipeline.md §5.1): the registry, the cooked artifact of every
@@ -525,8 +544,10 @@ namespace Melaphyre {
 							continue;
 						}
 						const std::string entry = fmt::format("{}/{:016x}.mpa", RuntimeAssetManager::CookedFolderName, static_cast<uint64_t>(handle));
+						const uint64_t before = writer.GetStoredBytes();
 						if (Result<void> added = writer.Add(entry, *artifact, true); added.IsError())
 							return Fail(ExportErrorKind::IoError, added.GetError(), file);
+						AddExportedBytes(record->Path, record->Type, writer.GetStoredBytes() - before);
 						m_Report.CookedAssets++;
 					}
 					if (complete)
@@ -541,8 +562,10 @@ namespace Melaphyre {
 					if (bytes.IsError())
 						return Fail(ExportErrorKind::IoError, bytes.GetError(), cached);
 					const std::string entry = AssetPath::ToGenericUTF8(SurfaceShaderImporter::GetCachePath(m_Game, handle).lexically_relative(m_Game));
+					const uint64_t before = writer.GetStoredBytes();
 					if (Result<void> added = writer.Add(entry, bytes->GetSpan(), true); added.IsError())
 						return Fail(ExportErrorKind::IoError, added.GetError(), cached);
+					AddExportedBytes(path, AssetType::SurfaceShader, writer.GetStoredBytes() - before);
 				}
 
 				// The files of Assets/ (a game may read any of them by path), without .meta files.
@@ -562,8 +585,11 @@ namespace Melaphyre {
 					Result<ScopedBuffer> bytes = FileSystem::ReadBinary(it->path());
 					if (bytes.IsError())
 						return Fail(ExportErrorKind::IoError, bytes.GetError(), it->path());
+					const uint64_t before = writer.GetStoredBytes();
 					if (Result<void> added = writer.Add(path, bytes->GetSpan(), IsWorthCompressing(path)); added.IsError())
 						return Fail(ExportErrorKind::IoError, added.GetError(), it->path());
+					const AssetRecord* record = assets.GetRegistry().FindByExactPath(path);
+					AddExportedBytes(path, record ? record->Type : AssetType::None, writer.GetStoredBytes() - before);
 					m_Report.ArchivedFiles++;
 				}
 				if (error)
@@ -571,6 +597,10 @@ namespace Melaphyre {
 				if (Result<void> finished = writer.Finish(); finished.IsError())
 					return Fail(ExportErrorKind::IoError, finished.GetError(), file);
 				m_Report.ArchiveBytes = writer.GetStoredBytes();
+				for (auto& [path, asset] : m_ExportedAssets)
+					m_Report.Assets.push_back(std::move(asset));
+				// The map's order (paths) decides between equal sizes.
+				std::stable_sort(m_Report.Assets.begin(), m_Report.Assets.end(), [](const ExportedAsset& a, const ExportedAsset& b) { return a.Bytes > b.Bytes; });
 				MP_INFO("Export: {} ({} files, {} cooked assets, {} bytes from {})", FileSystem::ToUTF8(file), m_Report.ArchivedFiles, m_Report.CookedAssets, writer.GetStoredBytes(), writer.GetOriginalBytes());
 				return {};
 			}
@@ -642,6 +672,13 @@ namespace Melaphyre {
 						return Fail(ExportErrorKind::BuildFailed, fmt::format("the plugin '{}' could not be built: {}", plugin.Name, build.GetError()), plugin.ProjectFile);
 					if (!build->Succeeded)
 						return Fail(ExportErrorKind::BuildFailed, fmt::format("the plugin '{}' did not build:\n{}", plugin.Name, build->Errors), plugin.ProjectFile, build->Log);
+					// Players have no use for debug symbols; the other configurations keep them, so that a crash's
+					// stack trace names its lines.
+					if (m_Options.Configuration == ExportConfiguration::Dist)
+					{
+						if (Result<void> removed = RemoveDebugSymbols(settings.OutputDirectory); removed.IsError())
+							return removed;
+					}
 					m_Report.Plugins.push_back(plugin.Name);
 				}
 
@@ -650,6 +687,58 @@ namespace Melaphyre {
 					if (Result<void> copied = Copy(m_Runtime / DotNetFolderName / file, m_Output / DotNetFolderName / file); copied.IsError())
 						return copied;
 				}
+				return m_Options.BundleDotNet ? BundleDotNet() : Result<void>();
+			}
+
+			// The .NET runtime the plugins run with on this machine, laid out like its installation, where the
+			// game looks first (DotNetHost).
+			Result<void> BundleDotNet()
+			{
+				Result<std::filesystem::path> hostFxr = DotNetHost::FindHostFxr(m_Runtime / DotNetFolderName / DotNetFiles[0]);
+				if (hostFxr.IsError())
+					return Fail(ExportErrorKind::BuildFailed, fmt::format("the .NET runtime cannot be bundled: {}", hostFxr.GetError()));
+				// <root>/host/fxr/<version>/hostfxr.dll; the framework of the same version is the one it picks.
+				const std::filesystem::path versionFolder = hostFxr->parent_path();
+				const std::filesystem::path root = versionFolder.parent_path().parent_path().parent_path();
+				const std::filesystem::path fxr = std::filesystem::path("host") / "fxr" / versionFolder.filename();
+				const std::filesystem::path framework = std::filesystem::path("shared") / "Microsoft.NETCore.App" / versionFolder.filename();
+				if (!FileSystem::IsDirectory(root / framework))
+					return Fail(ExportErrorKind::BuildFailed, fmt::format("the .NET runtime cannot be bundled: '{}' has no {} (an incomplete installation?)", root, FileSystem::ToUTF8(framework)), root);
+				const std::filesystem::path target = m_Output / DotNetFolderName / DotNetHost::BundledRuntimeFolder;
+				for (const std::filesystem::path& folder : { fxr, framework })
+				{
+					if (Result<void> copied = CopyTree(root / folder, target / folder, nullptr); copied.IsError())
+						return copied;
+				}
+				// Its licence (MIT) travels with it, where the installation has the files.
+				for (const char* file : { "LICENSE.txt", "ThirdPartyNotices.txt" })
+				{
+					if (!FileSystem::Exists(root / file))
+						continue;
+					if (Result<void> copied = Copy(root / file, target / file); copied.IsError())
+						return copied;
+				}
+				m_Report.DotNetVersion = FileSystem::ToUTF8(versionFolder.filename());
+				MP_INFO("Export: the .NET runtime {} goes along", m_Report.DotNetVersion);
+				return {};
+			}
+
+			Result<void> RemoveDebugSymbols(const std::filesystem::path& directory)
+			{
+				std::error_code error;
+				std::vector<std::filesystem::path> symbols;
+				for (std::filesystem::recursive_directory_iterator it(directory, error); !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error))
+				{
+					if (it->path().extension() == ".pdb")
+						symbols.push_back(it->path());
+				}
+				for (const std::filesystem::path& file : symbols)
+				{
+					if (!error)
+						std::filesystem::remove(file, error);
+				}
+				if (error)
+					return Fail(ExportErrorKind::IoError, fmt::format("cannot remove the debug symbols from '{}': {}", directory, error.message()), directory);
 				return {};
 			}
 
@@ -751,6 +840,7 @@ namespace Melaphyre {
 			std::filesystem::path m_Game;
 			std::vector<PluginProject> m_Plugins;
 			std::vector<std::pair<AssetHandle, std::string>> m_Shaders; // surface shaders: handle, project path
+			std::map<std::string, ExportedAsset> m_ExportedAssets;       // by path
 			ExportReport m_Report;
 		};
 

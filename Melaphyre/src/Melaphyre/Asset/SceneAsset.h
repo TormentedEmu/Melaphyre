@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -29,6 +30,10 @@ namespace Melaphyre {
 		const std::filesystem::path& GetFilePath() const { return m_FilePath; }
 		const std::string& GetAssetPath() const { return m_AssetPath; }
 		Result<Ref<Scene>> Load(const IAssetReferenceResolver* resolver, std::vector<std::string>* warnings = nullptr) const;
+
+		// The scene asset whose file has the name ("Level2" for Assets/Scenes/Level2.scene) in the active asset
+		// manager; fails when there is none, or several.
+		static Result<AssetHandle> FindByName(std::string_view name);
 	private:
 		std::filesystem::path m_FilePath;
 		std::string m_AssetPath;

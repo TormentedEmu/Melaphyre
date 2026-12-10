@@ -248,12 +248,13 @@ namespace Melaphyre {
 			}
 			else if (expectedType != AssetType::None && type != expectedType)
 			{
-				// "Assets/Models/Box.glb" for a mesh field: the file's only sub-asset of that type.
+				// "Assets/Models/Box.glb" for a mesh field: the file's only sub-asset of that type. Variants
+				// ("Mesh0@LOD1", "Texture0@Linear") stand behind the sub-asset they vary.
 				const SubAssetEntry* only = nullptr;
 				size_t count = 0;
 				for (const SubAssetEntry& entry : record->SubAssets)
 				{
-					if (entry.Type == expectedType)
+					if (entry.Type == expectedType && entry.Key.find('@') == std::string::npos)
 					{
 						only = &entry;
 						count++;
@@ -417,6 +418,7 @@ namespace Melaphyre {
 		context.Settings.Normalize(importer.GetSettingsSchema(), &warnings);
 		for (const std::string& warning : warnings)
 			context.Warn("{}", warning);
+		importer.ApplyDefaults(context.Settings, m_ImportDefaults);
 		context.SubAssets = record.SubAssets;
 		context.SubAssetKey = std::string(subAssetKey);
 		context.Handles = IsReadOnly() ? nullptr : &m_Handles;
@@ -443,6 +445,19 @@ namespace Melaphyre {
 
 	void AssetManagerBase::OnImported(const AssetRecord&, const ImportContext&)
 	{
+	}
+
+	void AssetManagerBase::OnImportDefaultsChanged(const ImportDefaults&)
+	{
+	}
+
+	void AssetManagerBase::SetImportDefaults(const ImportDefaults& defaults)
+	{
+		if (m_ImportDefaults == defaults)
+			return;
+		const ImportDefaults previous = m_ImportDefaults;
+		m_ImportDefaults = defaults;
+		OnImportDefaultsChanged(previous);
 	}
 
 	Ref<Asset> AssetManagerBase::LoadCookedAsset(AssetHandle, const AssetImporter&, ImportContext&, AssetType)

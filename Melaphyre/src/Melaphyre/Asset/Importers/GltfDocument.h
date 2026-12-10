@@ -2,6 +2,7 @@
 
 #include "Melaphyre/Asset/AssetMetadata.h"
 #include "Melaphyre/Asset/Importers/AssetImporter.h"
+#include "Melaphyre/Asset/Importers/ModelMeshSettings.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Result.h"
 
@@ -25,6 +26,7 @@ namespace Melaphyre {
 		bool ImportMaterials = true;
 		bool ImportSkins = true;
 		bool ImportAnimations = true;
+		ModelMeshSettings Meshes; // their generated levels of detail
 	};
 
 	// A parsed glTF 2.0 / GLB file with its buffers loaded and validated (Docs/Design/Assets.md
@@ -61,7 +63,7 @@ namespace Melaphyre {
 		Result<std::vector<uint8_t>> ReadImage(const cgltf_texture& texture, std::vector<ImportFileRecord>& files) const;
 
 		// The sub-asset table of the file's current structure (Docs/Design/Assets.md §6): one Mesh<i>
-		// per mesh, Material<i> per material, Texture<t> per texture in the colour space of its first
+		// per mesh (and Mesh<i>@LOD<n> per generated level), Material<i> per material, Texture<t> per texture in the colour space of its first
 		// use, Texture<t>@sRGB / @Linear for textures used both ways, Skeleton<i> per skin and
 		// Animation<i> per animation (Docs/Design/Animation.md §3); materials, skins and animations only
 		// when `options` asks for them. Handles are left 0.

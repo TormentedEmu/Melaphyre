@@ -39,6 +39,7 @@ fresh clone builds offline and reproducibly. Only the files the engine needs wer
 | [Recast & Detour](https://github.com/recastnavigation/recastnavigation) | v1.6.0 | `6dc1667f5803` | Zlib | Navmesh baking (Recast), queries and crowds (Detour, DetourCrowd) of the navigation module |
 | [zstd](https://github.com/facebook/zstd) | v1.6.0 | `f51e6be603b4` | BSD-3-Clause (or GPL-2.0) | Compression of package archives (exported games' `Assets.mpak`) |
 | [bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) | master | `b9438627eef7` | MIT or Unlicense | BC7 (bc7enc), BC4/BC5 (rgbcx) texture compression at import, and the CPU decoders of the no-BC fallback (bc7decomp, rgbcx) |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) | v1.3 | `9e1f07b159d3` | MIT | Mesh simplification at import: triangle budgets and generated levels of detail |
 
 Fonts and other data live outside `vendor/`:
 
@@ -108,6 +109,9 @@ Fonts and other data live outside `vendor/`:
   Melaphyre's build glue (single-threaded, optimized in every configuration). zstd's own copy of xxHash is
   namespaced (`XXH_NAMESPACE=ZSTD_`), so it does not clash with `vendor/xxhash`. Reviewed for the archive
   reader: only the one-shot `ZSTD_compress`/`ZSTD_decompress` and `ZSTD_getFrameContentSize` are used.
+- **meshoptimizer**: `meshoptimizer.h`, `simplifier.cpp`, `vcacheoptimizer.cpp`, `allocator.cpp` and
+  `LICENSE.md` of release v1.3, unchanged; `meshoptimizer/CMakeLists.txt` is ours and compiles it with
+  optimizations in Debug too.
 - **bc7enc_rdo**: `bc7enc.cpp/.h`, `bc7decomp.cpp/.h`, `rgbcx.cpp/.h`, `rgbcx_table4.h` and `LICENSE` of
   commit `b9438627eef73a1157e84201b6fa6eb2ffd6d9f0` (2026-07-31); nothing else (the RDO encoder, ERT,
   `bc7e.ispc` and its `ispc.exe`, the command-line tool, lodepng, miniz, `rgbcx_table4_small.h`). Upstream

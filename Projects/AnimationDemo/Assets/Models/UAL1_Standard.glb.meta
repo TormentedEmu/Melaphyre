@@ -15,10 +15,14 @@ Settings:
   TextureMaxSize: 8192
   TextureAnisotropy: 8
   TextureCompression: None
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
   MaterialRemaps: {}
   ImportSkins: true
   ImportAnimations: true
   RootMotionNode: ""
+  VerticalRootMotion: Keep
 SubAssets:
   - {Key: Animation0, Name: "A_TPose", Type: AnimationClip, Handle: 3949875604890797313}
   - {Key: Animation1, Name: "Crouch_Fwd_Loop", Type: AnimationClip, Handle: 7568461015520507568}

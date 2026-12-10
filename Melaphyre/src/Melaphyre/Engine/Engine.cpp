@@ -423,6 +423,7 @@ namespace Melaphyre {
 			Result<Ref<RuntimeAssetManager>> manager = RuntimeAssetManager::Open(directory);
 			if (manager.IsError())
 				return Error(manager.GetError());
+			(*manager)->SetImportDefaults(project->GetSettings().Assets);
 			AssetManager::SetActive(*manager);
 			ConnectAssetEvents();
 			return {};
@@ -432,6 +433,7 @@ namespace Melaphyre {
 		assets.ProjectDirectory = directory;
 		assets.AssetDirectory = project->GetSettings().AssetDirectory;
 		Ref<EditorAssetManager> manager = CreateRef<EditorAssetManager>(assets);
+		manager->SetImportDefaults(project->GetSettings().Assets);
 		manager->Scan();
 		manager->SetImportThreads(s_Specification.AssetImportThreads);
 		AssetManager::SetActive(manager);

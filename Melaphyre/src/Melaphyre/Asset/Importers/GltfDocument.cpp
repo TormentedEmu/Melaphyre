@@ -364,9 +364,8 @@ namespace Melaphyre {
 
 		for (cgltf_size i = 0; i < data.meshes_count; i++)
 		{
-			const std::string key = fmt::format("Mesh{}", i);
 			const std::string name = DecodeName(data.meshes[i].name);
-			entries.push_back({ key, name.empty() ? key : name, AssetType::StaticMesh, 0 });
+			options.Meshes.AddEntries(entries, i, name.empty() ? ModelMeshSettings::MakeKey(i) : name);
 		}
 
 		if (options.ImportMaterials)

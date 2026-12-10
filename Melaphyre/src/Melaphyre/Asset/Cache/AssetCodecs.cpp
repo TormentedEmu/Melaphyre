@@ -398,6 +398,7 @@ namespace Melaphyre {
 				WriteQuat(out, node.Rotation);
 				WriteVec3(out, node.Scale);
 				WriteHandle(out, node.Mesh);
+				WriteArray(out, node.LODMeshes, WriteHandle);
 				WriteArray(out, node.Materials, WriteHandle);
 				out.WriteI32(node.Skin);
 				out.WriteBool(node.Camera.has_value());
@@ -479,7 +480,7 @@ namespace Melaphyre {
 		{
 			const std::string name = reader.ReadString();
 			ModelDescription description;
-			const uint32_t nodeCount = reader.ReadCount(4 + 4 + 4 + 40 + 8 + 4 + 4 + 2, MaxNodes);
+			const uint32_t nodeCount = reader.ReadCount(4 + 4 + 4 + 40 + 8 + 4 + 4 + 4 + 2, MaxNodes);
 			description.Nodes.reserve(nodeCount);
 			for (uint32_t n = 0; n < nodeCount && reader.IsOk(); n++)
 			{
@@ -491,6 +492,7 @@ namespace Melaphyre {
 				node.Rotation = ReadQuat(reader);
 				node.Scale = ReadVec3(reader);
 				node.Mesh = ReadHandle(reader);
+				node.LODMeshes = ReadArray<AssetHandle>(reader, 8, ReadHandle);
 				node.Materials = ReadArray<AssetHandle>(reader, 8, ReadHandle);
 				node.Skin = reader.ReadI32();
 				if (reader.ReadBool())

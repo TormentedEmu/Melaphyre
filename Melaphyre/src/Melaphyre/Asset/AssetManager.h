@@ -178,6 +178,11 @@ namespace Melaphyre {
 		uint64_t AddListener(AssetEventCallback callback);
 		void RemoveListener(uint64_t id);
 
+		// What the project decides for the textures it imports; a change imports the loaded assets it affects
+		// again (editor).
+		void SetImportDefaults(const ImportDefaults& defaults);
+		const ImportDefaults& GetImportDefaults() const { return m_ImportDefaults; }
+
 		// Once per frame on the main thread: processes file changes (editor) and drops the per-frame
 		// import cache.
 		virtual void Update();
@@ -198,6 +203,7 @@ namespace Melaphyre {
 
 		// Hooks for the editor manager.
 		virtual void OnImported(const AssetRecord& record, const ImportContext& context);
+		virtual void OnImportDefaultsChanged(const ImportDefaults& previous);
 		virtual Result<AssetHandle> ResolveUnregisteredPath(std::string_view path) const;
 		// Exported games: the asset's cooked artifact (Docs/Design/AssetPipeline.md §5.4), or nullptr to
 		// import it from its source.
@@ -261,6 +267,7 @@ namespace Melaphyre {
 		std::unordered_map<AssetHandle, uint64_t> m_ReportedTypeMismatches;
 		std::unordered_map<AssetHandle, Ref<Asset>> m_MemoryAssets;
 		AssetHandleGenerator m_Handles;
+		ImportDefaults m_ImportDefaults;
 		ImportCache m_ImportCache;
 		FileHashMemo m_FileHashes;
 		Ref<ImportArtifactCache> m_ArtifactCache; // the project's Library/ImportCache (editor only)

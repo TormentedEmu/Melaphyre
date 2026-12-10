@@ -58,6 +58,7 @@ namespace Melaphyre {
 		glm::quat Rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 		glm::vec3 Scale = glm::vec3(1.0f);
 		AssetHandle Mesh = 0;                // a StaticMesh sub-asset; 0 = none
+		std::vector<AssetHandle> LODMeshes;  // Mesh's generated levels of detail, the most detailed first
 		std::vector<AssetHandle> Materials;  // one per submesh of Mesh (0 = default material)
 		int32_t Skin = -1;                   // index into ModelDescription::Skins when Mesh is skinned
 		std::optional<ModelCamera> Camera;   // only with the ImportCameras setting

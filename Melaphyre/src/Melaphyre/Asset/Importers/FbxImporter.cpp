@@ -4,6 +4,8 @@
 #include "Melaphyre/Asset/AnimationClip.h"
 #include "Melaphyre/Asset/AssetPath.h"
 #include "Melaphyre/Asset/Importers/ImageDecoding.h"
+#include "Melaphyre/Asset/Importers/ModelMeshSettings.h"
+#include "Melaphyre/Asset/Importers/RootMotionSettings.h"
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Asset/Mesh/MeshData.h"
 #include "Melaphyre/Asset/Mesh/TangentGenerator.h"
@@ -63,6 +65,8 @@ namespace Melaphyre {
 			TextureCompressionQuality TextureCompression = TextureCompressionQuality::None;
 			uint32_t TextureMaxSize = 8192;
 			uint32_t TextureAnisotropy = 8;
+			ModelMeshSettings Meshes;
+			RootMotionSettings RootMotion;
 
 			static FbxSettings From(const ImportSettings& settings)
 			{
@@ -77,6 +81,8 @@ namespace Melaphyre {
 				result.TextureCompression = TextureCompressionQualityFromString(settings.GetString("TextureCompression", "None"));
 				result.TextureMaxSize = static_cast<uint32_t>(std::clamp<int64_t>(settings.GetInt("TextureMaxSize", 8192), 32, 16384));
 				result.TextureAnisotropy = static_cast<uint32_t>(std::clamp<int64_t>(settings.GetInt("TextureAnisotropy", 8), 1, 16));
+				result.Meshes = ModelMeshSettings::From(settings);
+				result.RootMotion = RootMotionSettings::From(settings);
 				return result;
 			}
 		};
@@ -365,10 +371,11 @@ namespace Melaphyre {
 			}
 		}
 
-		Result<Ref<Asset>> ImportMesh(ImportContext& context, const FbxScene& scene, const FbxSettings& settings, size_t index)
+		Result<Ref<Asset>> ImportMesh(ImportContext& context, const FbxScene& scene, const FbxSettings& settings, const ModelMeshSettings::MeshKey& key)
 		{
 			MP_PROFILE_FUNCTION();
 
+			const size_t index = key.Mesh;
 			const ufbx_scene& fbx = *scene.Scene;
 			if (index >= fbx.meshes.count)
 				return Error("mesh {} does not exist", index);
@@ -428,25 +435,25 @@ namespace Melaphyre {
 					for (uint32_t t = 0; t < triangles * 3; t++)
 					{
 						const uint32_t corner = triangle[mesh.reversed_winding ? t - t % 3 + 2 - t % 3 : t];
-						CornerKey key;
-						key.Position = mesh.vertex_position.indices.data[corner];
-						key.Normal = mesh.vertex_normal.exists ? mesh.vertex_normal.indices.data[corner] : 0;
-						key.UV = mesh.vertex_uv.exists ? mesh.vertex_uv.indices.data[corner] : 0;
-						key.Color = mesh.vertex_color.exists ? mesh.vertex_color.indices.data[corner] : 0;
-						const auto [found, inserted] = welded.try_emplace(key, static_cast<uint32_t>(part.Positions.size()));
+						CornerKey cornerKey;
+						cornerKey.Position = mesh.vertex_position.indices.data[corner];
+						cornerKey.Normal = mesh.vertex_normal.exists ? mesh.vertex_normal.indices.data[corner] : 0;
+						cornerKey.UV = mesh.vertex_uv.exists ? mesh.vertex_uv.indices.data[corner] : 0;
+						cornerKey.Color = mesh.vertex_color.exists ? mesh.vertex_color.indices.data[corner] : 0;
+						const auto [found, inserted] = welded.try_emplace(cornerKey, static_cast<uint32_t>(part.Positions.size()));
 						if (inserted)
 						{
-							const glm::vec3 position = glm::vec3(toNode * glm::vec4(ToVec3(mesh.vertex_position.values.data[key.Position]), 1.0f)) * settings.ImportScale;
+							const glm::vec3 position = glm::vec3(toNode * glm::vec4(ToVec3(mesh.vertex_position.values.data[cornerKey.Position]), 1.0f)) * settings.ImportScale;
 							if (!IsFinite(position))
 								return Error("mesh \"{}\" has a position that is not finite", name);
 							part.Positions.push_back(position);
-							glm::vec3 normal = mesh.vertex_normal.exists ? normalMatrix * ToVec3(mesh.vertex_normal.values.data[key.Normal]) : glm::vec3(0.0f, 1.0f, 0.0f);
+							glm::vec3 normal = mesh.vertex_normal.exists ? normalMatrix * ToVec3(mesh.vertex_normal.values.data[cornerKey.Normal]) : glm::vec3(0.0f, 1.0f, 0.0f);
 							const float length = glm::length(normal);
 							part.Normals.push_back(std::isfinite(length) && length > 1e-12f ? normal / length : glm::vec3(0.0f, 1.0f, 0.0f));
 							if (mesh.vertex_uv.exists)
 							{
 								// FBX UVs start at the bottom-left, the engine's (glTF's) at the top-left.
-								const ufbx_vec2 uv = mesh.vertex_uv.values.data[key.UV];
+								const ufbx_vec2 uv = mesh.vertex_uv.values.data[cornerKey.UV];
 								const glm::vec2 value(ToFloat(uv.x), 1.0f - ToFloat(uv.y));
 								if (!std::isfinite(value.x) || !std::isfinite(value.y))
 									return Error("mesh \"{}\" has a texture coordinate that is not finite", name);
@@ -454,7 +461,7 @@ namespace Melaphyre {
 							}
 							if (mesh.vertex_color.exists)
 							{
-								const ufbx_vec4 color = mesh.vertex_color.values.data[key.Color];
+								const ufbx_vec4 color = mesh.vertex_color.values.data[cornerKey.Color];
 								const glm::vec4 value(ToFloat(color.x), ToFloat(color.y), ToFloat(color.z), ToFloat(color.w));
 								if (!IsFinite(value))
 									return Error("mesh \"{}\" has a vertex colour that is not finite", name);
@@ -507,6 +514,7 @@ namespace Melaphyre {
 			data.ComputeBounds();
 			if (data.IsSkinned())
 				data.ComputeJointBounds();
+			data = settings.Meshes.Reduce(std::move(data), key.Level, name, context);
 			if (Result<void> valid = data.Validate(); valid.IsError())
 				return Error("mesh \"{}\" is invalid: {}", name, valid.GetError());
 			return std::static_pointer_cast<Asset>(CreateRef<StaticMesh>(std::move(data), name));
@@ -691,6 +699,11 @@ namespace Melaphyre {
 			if (channels.empty())
 				return Error("animation \"{}\" animates no node of the model", name);
 
+			if (rootMotion && rootTranslation != AnimationClip::NoChannel)
+			{
+				const glm::mat3 parentToModel = rootMotion->parent ? glm::mat3(ToMat4(rootMotion->parent->node_to_world)) : glm::mat3(1.0f);
+				settings.RootMotion.Apply(channels[static_cast<size_t>(rootTranslation)], parentToModel, ToVec3(rootMotion->local_transform.translation) * settings.ImportScale);
+			}
 			Ref<AnimationClip> clip = CreateRef<AnimationClip>(std::move(channels), name);
 			if (rootMotion)
 			{
@@ -849,7 +862,8 @@ namespace Melaphyre {
 					return Error("node \"{}\": {}", node.Name, read.GetError());
 				if (const ufbx_mesh* mesh = source->mesh)
 				{
-					node.Mesh = FindHandle(context.SubAssets, fmt::format("Mesh{}", mesh->typed_id));
+					node.Mesh = FindHandle(context.SubAssets, ModelMeshSettings::MakeKey(mesh->typed_id));
+					node.LODMeshes = settings.Meshes.FindLevels(context.SubAssets, mesh->typed_id);
 					const size_t slots = std::max<size_t>(mesh->material_parts.count, 1);
 					for (size_t slot = 0; slot < slots; slot++)
 					{
@@ -911,15 +925,22 @@ namespace Melaphyre {
 			schema.push_back(ImportSettingInfo::MakeBool("ImportSkins", true, "Import skins: skeletons and skinned meshes (otherwise skinned meshes import as static meshes)"));
 			schema.push_back(ImportSettingInfo::MakeBool("ImportAnimations", true, "Import animation clips (every take, baked to linear keys)"));
 			schema.push_back(ImportSettingInfo::MakeString("RootMotionNode", "", "Node whose motion is the clips' root motion (empty: the root joint of the first skin)"));
+			RootMotionSettings::AddToSchema(schema);
 			schema.push_back(ImportSettingInfo::MakeInt("AnimationSampleRate", 30, 1, 240, "Keys per second of the baked clips"));
 			ImportSettingInfo maxSize = ImportSettingInfo::MakeInt("TextureMaxSize", 8192, 32, 16384, "Larger textures are downsampled");
 			maxSize.PowerOfTwo = true;
 			schema.push_back(std::move(maxSize));
 			schema.push_back(ImportSettingInfo::MakeInt("TextureAnisotropy", 8, 1, 16, "Anisotropic filtering of the textures"));
-			schema.push_back(ImportSettingInfo::MakeChoice("TextureCompression", "None", { "None", "Fast", "Normal", "High" }, "Block compression of the textures (BC7 colour and data, BC5 normal maps)"));
+			schema.push_back(ImportSettingInfo::MakeChoice("TextureCompression", std::string(ImportDefaults::ProjectChoice), { std::string(ImportDefaults::ProjectChoice), "None", "Fast", "Normal", "High" }, "Block compression of the textures (BC7 colour and data, BC5 normal maps). Project: the project's own choice (Project Settings, Assets)"));
+			ModelMeshSettings::AddToSchema(schema);
 			return schema;
 		}();
 		return s_Schema;
+	}
+
+	void FbxImporter::ApplyDefaults(ImportSettings& settings, const ImportDefaults& defaults) const
+	{
+		defaults.ApplyToTextures(settings, "TextureCompression", "TextureMaxSize", true);
 	}
 
 	Result<void> FbxImporter::UpdateSubAssets(ImportContext& context) const
@@ -938,7 +959,7 @@ namespace Melaphyre {
 		{
 			const ufbx_mesh& mesh = *data.meshes.data[i];
 			const std::string name = mesh.name.length > 0 ? ToString(mesh.name) : (mesh.instances.count > 0 ? ObjectName(mesh.instances.data[0]->name, "Mesh", i) : fmt::format("Mesh{}", i));
-			entries.push_back({ fmt::format("Mesh{}", i), name, AssetType::StaticMesh, 0 });
+			settings.Meshes.AddEntries(entries, i, name);
 		}
 		if (settings.ImportMaterials)
 		{
@@ -996,8 +1017,8 @@ namespace Melaphyre {
 		const std::string_view key = context.SubAssetKey;
 		if (key.empty())
 			return ImportModel(context, scene, settings);
-		if (std::optional<size_t> index = ParseKeyIndex(key, "Mesh"))
-			return ImportMesh(context, scene, settings, *index);
+		if (std::optional<ModelMeshSettings::MeshKey> mesh = settings.Meshes.ParseKey(key))
+			return ImportMesh(context, scene, settings, *mesh);
 		if (std::optional<size_t> index = ParseKeyIndex(key, "Material"))
 			return ImportMaterial(context, scene, *index);
 		if (std::optional<size_t> index = ParseKeyIndex(key, "Texture"))

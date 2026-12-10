@@ -237,11 +237,20 @@ encoder is 20–50 times slower, which would make Debug imports and the test sui
 
 ### 4.2 Settings and formats
 
-`Compression: None | Fast | Normal | High` on textures, and `TextureCompression` with the same values
-on glTF and FBX models (for their textures). **Default `None`**: compression is lossy and a per-asset
-decision (pixel art, UI and sprites look worse), existing projects keep their exact look, and the
-engine's test images compare exact pixels. `ReadWrite` textures are never compressed (scripts read
-their pixels).
+`Compression: Project | None | Fast | Normal | High` on textures, and `TextureCompression` with the same
+values on glTF and FBX models (for their textures). **Default `Project`**: what the project's
+`Assets.TextureCompression` says (Project Settings ▸ Assets, the `.mproj` file), with two exceptions that
+stay uncompressed, textures with the `Point` filter (pixel art would blur) and `ReadWrite` textures (scripts
+read their pixels; they are never compressed). A project that says nothing compresses nothing, so projects
+made before the setting keep their exact look; the editor's new projects say `Fast`, which costs a quarter
+of `Normal`'s time for a third of a decibel (§8.2). `Assets.MaxTextureSize` caps every texture's own
+maximum size.
+
+`ImportDefaults` (`Asset/Importers/ImportDefaults`) holds both. `AssetManagerBase::MakeImportContext` applies
+them to a copy of the record's settings (`AssetImporter::ApplyDefaults`), so cache keys and cooked artifacts name
+the values really used, and the `.meta` files keep saying `Project`. Changing the project's setting imports
+the loaded textures it affects again. An exported game applies the same settings from its project file, or its
+cooked artifacts would look stale.
 
 | Usage | Source | Format |
 |-------|--------|--------|
@@ -303,7 +312,9 @@ limit are skipped instead of downsampled. Tests force the CPU branch with
 `Assets.mpak` holds `AssetRegistry.yaml`, every file of `Assets/` that a game may read (without
 `.meta` files), `Cooked/<handle>.mpa` artifacts and `Library/ShaderCache/<handle>.mpshader` (compiled
 surface shaders, `Docs/Design/Materials.md` §8; the archive is mounted at the game folder, so that path
-is where the importer looks). Sources whose every asset is cooked (textures,
+is where the importer looks). What only people who write games use stays behind: the editor's resources, the
+Lua annotations, the `.md` notes, and (Dist) the plugins' debug symbols. The export reports what each file of
+`Assets/` takes in the archive (`ExportReport::Assets`, `build.export`'s `assets`). Sources whose every asset is cooked (textures,
 models, fonts, environment maps) are left out; scenes, scripts, materials, audio and unknown files
 are kept.
 
@@ -496,3 +507,28 @@ skeleton and one take, and its glTF twin for comparison, takes about 1 s.
 ## 9. Limits and known gaps
 
 Listed in `Docs/Roadmap.md` *Known gaps* when they remain open.
+
+## 10. Reducing meshes (meshoptimizer)
+
+Generated and scanned models often arrive with hundreds of thousands of triangles. Three settings of glTF
+and FBX models reduce them at import, so nobody needs a modelling tool for it:
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `MaxTriangles` | 0 (no limit) | A mesh with more triangles is simplified to about this many |
+| `LODLevels` | 0 | Simplified versions generated of each mesh, up to 7 |
+| `LODReduction` | 0.5 | The part of the triangles each of those levels keeps of the level before it |
+
+`MeshSimplifier` (`Asset/Mesh`) runs **meshoptimizer**'s simplifier (MIT; `simplifier.cpp` and two helpers of
+release 1.3, compiled with optimizations in every configuration) over each submesh, with normals, UVs and colours
+in the error metric; every submesh gives up the same share. Vertices are only removed, never moved, so skin
+weights, tangents and UVs stay valid and skinned meshes work as they are. When seams keep the result more than
+a tenth above its target, a second run may collapse triangles across them; what stays above after that is
+reported as a warning. The triangle count decides, not an error limit.
+
+Levels are sub-assets: `Mesh<i>@LOD<n>`, named `<name>_LOD<n>`, next to `Mesh<i>`, which keeps its key and
+handle, so turning levels on breaks no reference; a reference to the file where a mesh is expected still means
+its only mesh. Placing a model gives each node whose mesh has levels one child per level (`<name>_LOD0`, ...) with
+the node's renderer, and so a LOD group (`Instancing.md` §5; children named that way have always made one).
+Nodes that already name levels of their own keep those. Instances placed before the setting changed stay as
+they are.

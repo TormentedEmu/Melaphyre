@@ -103,10 +103,25 @@ Design: `Docs/Design/AssetPipeline.md` §2. Code: `Asset/Cache/` (`ImportPipelin
 ## Texture compression
 
 `Docs/Design/AssetPipeline.md` §4; `Asset/Texture/TextureCompression.*` (vendored bc7enc_rdo, optimized in
-Debug too). `Compression: None | Fast | Normal | High` on textures (glTF: `TextureCompression`) makes
+Debug too). `Compression: Project | None | Fast | Normal | High` on textures (models: `TextureCompression`;
+`Project`, the default, follows Project Settings ▸ Assets) makes
 `ImageDecoding::CreateTexture` build CPU mips and store BC7/BC5/BC4 blocks (`MipLevels > 1`,
 `GetMipData(level)`; `GetPixels()` is level 0). `ReadWrite` textures never compress. Code that reads
 `Texture2D` pixels must check `IsBlockCompressedFormat(format)` (decode with `TextureCompression::Decompress`).
+
+A setting that follows the project is resolved in `AssetImporter::ApplyDefaults` (called by
+`MakeImportContext` for every import), never inside `Import`: cache keys must hold the value used.
+Importers run directly (`DirectImport` in tests) see `Project` and treat it as `None`.
+
+## Meshes: triangle budgets and generated LODs
+
+`Docs/Design/AssetPipeline.md` §10; `Asset/Mesh/MeshSimplifier`, `Asset/Importers/ModelMeshSettings` (vendored
+meshoptimizer). Models (glTF, FBX): `MaxTriangles` simplifies each mesh, `LODLevels`/`LODReduction` add
+`Mesh<i>@LOD<n>` sub-assets, and placing the model makes LOD groups of them. Several files at once:
+
+```json
+asset.setImportSettings {"folder": "Assets/Models", "settings": {"MaxTriangles": 20000, "LODLevels": 2}}
+```
 
 ## Background imports
 

@@ -31,7 +31,7 @@ namespace Melaphyre {
 
 	namespace {
 
-		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Tags and Layers", "Scenes" };
+		constexpr const char* Categories[] = { "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Assets", "Tags and Layers", "Scenes" };
 
 		constexpr const char* ActionTypes[] = { "Button", "Value", "Vector2" };
 
@@ -225,7 +225,8 @@ namespace Melaphyre {
 			case 4: DrawInput(settings); break;
 			case 5: DrawAudio(settings); break;
 			case 6: DrawRendering(settings); break;
-			case 7: DrawTagsAndLayers(settings); break;
+			case 7: DrawAssets(settings); break;
+			case 8: DrawTagsAndLayers(settings); break;
 			default: DrawScenes(settings); break;
 		}
 		ImGui::EndDisabled();
@@ -944,6 +945,40 @@ namespace Melaphyre {
 		if (ImGui::InputInt("##maximumLODLevel", &level, 1, 1))
 			Patch(Json{ { "Rendering", Json{ { "MaximumLODLevel", std::min(std::max(level, 0), static_cast<int>(RenderingSettings::MaxLODLevel)) } } } });
 		ImGui::PopItemFlag();
+		Widgets::EndProperties();
+	}
+
+	void ProjectSettingsPanel::DrawAssets(const Json& settings)
+	{
+		const Json assets = settings.value("Assets", Json::object());
+		ImGui::TextDisabled("What every texture of the project follows, textures inside models too. A change imports them again.");
+		if (!Widgets::BeginProperties("assets"))
+			return;
+		constexpr const char* qualities[] = { "None", "Fast", "Normal", "High" };
+		const std::string compression = JsonUtils::GetString(assets, "TextureCompression").value_or("None");
+		Widgets::PropertyLabel("Texture Compression", "Block compression of the textures whose own setting is Project: a quarter of the memory and faster to draw, slightly lossy. Fast, Normal and High trade import time for quality");
+		const bool compressionOpen = ImGui::BeginCombo("##textureCompression", compression.c_str());
+		RecordItem("textureCompression");
+		if (compressionOpen)
+		{
+			for (const char* quality : qualities)
+			{
+				if (ImGui::Selectable(quality, compression == quality) && compression != quality)
+					Patch(Json{ { "Assets", Json{ { "TextureCompression", quality } } } });
+			}
+			ImGui::EndCombo();
+		}
+		const int64_t maxSize = JsonUtils::GetInteger(assets, "MaxTextureSize").value_or(ImportDefaults::MaxTextureSizeLimit);
+		Widgets::PropertyLabel("Max Texture Size", "No texture is imported larger than this, whatever its own maximum size");
+		if (ImGui::BeginCombo("##maxTextureSize", std::to_string(maxSize).c_str()))
+		{
+			for (uint32_t size = ImportDefaults::MinTextureSize; size <= ImportDefaults::MaxTextureSizeLimit; size *= 2)
+			{
+				if (ImGui::Selectable(std::to_string(size).c_str(), maxSize == size) && maxSize != size)
+					Patch(Json{ { "Assets", Json{ { "MaxTextureSize", size } } } });
+			}
+			ImGui::EndCombo();
+		}
 		Widgets::EndProperties();
 	}
 

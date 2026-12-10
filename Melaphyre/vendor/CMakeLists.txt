@@ -298,6 +298,10 @@ add_subdirectory(zstd)
 # Its own directory: the target is optimized in every configuration (see bc7enc_rdo/CMakeLists.txt).
 add_subdirectory(bc7enc_rdo)
 
+# --- meshoptimizer: mesh simplification -------------------------------------------------------------
+# Its own directory: optimized in every configuration (see meshoptimizer/CMakeLists.txt).
+add_subdirectory(meshoptimizer)
+
 # --- ENet: reliable UDP for the networking module ------------------------------------------------
 # Built here rather than through its own CMakeLists.txt, which probes the system with
 # check_function_exists at every configure. unix.c compiles to nothing on Windows and win32.c to

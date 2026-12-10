@@ -4,6 +4,7 @@
 #include "Melaphyre/Asset/AssetHandleGenerator.h"
 #include "Melaphyre/Asset/AssetMetadata.h"
 #include "Melaphyre/Asset/ImportSettings.h"
+#include "Melaphyre/Asset/Importers/ImportDefaults.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Buffer.h"
 #include "Melaphyre/Core/Result.h"
@@ -149,6 +150,9 @@ namespace Melaphyre {
 		// rather than found under Assets/ (plugin assemblies).
 		virtual std::vector<std::string> GetExtensions() const = 0;
 		virtual const ImportSettingsSchema& GetSettingsSchema() const;
+		// Resolves the settings that follow the project (a texture's compression). Called for every import,
+		// after the settings match the schema.
+		virtual void ApplyDefaults(ImportSettings& settings, const ImportDefaults& defaults) const;
 
 		// Results may be kept in the project's import cache (Docs/Design/AssetPipeline.md §2): the importer
 		// reads every file through ImportContext::ReadFile and produces types with a codec (AssetCodecs).

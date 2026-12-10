@@ -7,6 +7,8 @@
 #include "Melaphyre/Asset/Importers/GltfAccessors.h"
 #include "Melaphyre/Asset/Importers/GltfDocument.h"
 #include "Melaphyre/Asset/Importers/ImageDecoding.h"
+#include "Melaphyre/Asset/Importers/ModelMeshSettings.h"
+#include "Melaphyre/Asset/Importers/RootMotionSettings.h"
 #include "Melaphyre/Asset/Material.h"
 #include "Melaphyre/Asset/Mesh/MeshProcessing.h"
 #include "Melaphyre/Asset/Mesh/TangentGenerator.h"
@@ -47,6 +49,8 @@ namespace Melaphyre {
 			bool ImportSkins = true;
 			bool ImportAnimations = true;
 			std::string RootMotionNode; // empty: the root joint of the animated skin
+			ModelMeshSettings Meshes;
+			RootMotionSettings RootMotion;
 
 			static GltfSettings From(const ImportSettings& settings)
 			{
@@ -64,6 +68,8 @@ namespace Melaphyre {
 				result.ImportSkins = settings.GetBool("ImportSkins", true);
 				result.ImportAnimations = settings.GetBool("ImportAnimations", true);
 				result.RootMotionNode = settings.GetString("RootMotionNode", "");
+				result.Meshes = ModelMeshSettings::From(settings);
+				result.RootMotion = RootMotionSettings::From(settings);
 				return result;
 			}
 
@@ -73,6 +79,7 @@ namespace Melaphyre {
 				options.ImportMaterials = ImportMaterials;
 				options.ImportSkins = ImportSkins;
 				options.ImportAnimations = ImportAnimations;
+				options.Meshes = Meshes;
 				return options;
 			}
 		};
@@ -546,8 +553,9 @@ namespace Melaphyre {
 			return {};
 		}
 
-		Result<Ref<Asset>> ImportMesh(ImportContext& context, const GltfDocument& document, const GltfSettings& settings, size_t index)
+		Result<Ref<Asset>> ImportMesh(ImportContext& context, const GltfDocument& document, const GltfSettings& settings, const ModelMeshSettings::MeshKey& key)
 		{
+			const size_t index = key.Mesh;
 			const cgltf_data& data = document.GetData();
 			if (index >= data.meshes_count)
 				return Error("mesh {} does not exist", index);
@@ -615,6 +623,7 @@ namespace Melaphyre {
 			if (result.Submeshes.empty())
 				return Error("mesh {} \"{}\" has no triangle primitives", index, name);
 			result.ComputeJointBounds();
+			result = settings.Meshes.Reduce(std::move(result), key.Level, name, context);
 			if (Result<void> valid = result.Validate(); valid.IsError())
 				return Error("mesh {} \"{}\": {}", index, name, valid.GetError());
 			return std::static_pointer_cast<Asset>(CreateRef<StaticMesh>(std::move(result), name));
@@ -1182,6 +1191,33 @@ namespace Melaphyre {
 			return nullptr;
 		}
 
+		// The rotation and scale from a node's parent to the model, in the rest pose.
+		glm::mat3 ParentToModel(const cgltf_node& node, const GltfSettings& settings)
+		{
+			glm::mat3 result(1.0f);
+			for (const cgltf_node* parent = node.parent; parent; parent = parent->parent)
+			{
+				glm::mat4 local;
+				cgltf_node_transform_local(parent, glm::value_ptr(local));
+				result = glm::mat3(local) * result;
+			}
+			if (settings.FlipFacing)
+			{
+				const glm::mat3 turn(glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+				result = turn * result * turn;
+			}
+			return result;
+		}
+
+		// A node's local translation in the rest pose, as its clips' keys give it.
+		glm::vec3 RestTranslation(const cgltf_node& node, const GltfSettings& settings)
+		{
+			glm::mat4 local;
+			cgltf_node_transform_local(&node, glm::value_ptr(local));
+			const glm::vec3 translation = glm::vec3(local[3]) * settings.ImportScale;
+			return settings.FlipFacing ? TurnAround(translation) : translation;
+		}
+
 		Result<Ref<Asset>> ImportAnimation(ImportContext& context, const GltfDocument& document, const GltfSettings& settings, size_t index)
 		{
 			const cgltf_data& data = document.GetData();
@@ -1252,6 +1288,8 @@ namespace Melaphyre {
 			if (channels.empty())
 				return Error("animation {} \"{}\" has no usable channels", index, name);
 
+			if (rootMotionNode && rootTranslation != AnimationClip::NoChannel)
+				settings.RootMotion.Apply(channels[static_cast<size_t>(rootTranslation)], ParentToModel(*rootMotionNode, settings), RestTranslation(*rootMotionNode, settings));
 			Ref<AnimationClip> clip = CreateRef<AnimationClip>(std::move(channels), name);
 			if (rootMotionNode)
 			{
@@ -1289,8 +1327,9 @@ namespace Melaphyre {
 				SetTransform(node, *source, settings, context, sourceIndex);
 				if (source->mesh)
 				{
-					const std::string key = fmt::format("Mesh{}", cgltf_mesh_index(&data, source->mesh));
-					node.Mesh = FindHandle(context.SubAssets, key);
+					const size_t mesh = cgltf_mesh_index(&data, source->mesh);
+					node.Mesh = FindHandle(context.SubAssets, ModelMeshSettings::MakeKey(mesh));
+					node.LODMeshes = settings.Meshes.FindLevels(context.SubAssets, mesh);
 					if (source->skin && settings.ImportSkins)
 						node.Skin = static_cast<int32_t>(cgltf_skin_index(&data, source->skin));
 					for (cgltf_size p = 0; p < source->mesh->primitives_count; p++)
@@ -1425,14 +1464,21 @@ namespace Melaphyre {
 			maxSize.PowerOfTwo = true;
 			schema.push_back(std::move(maxSize));
 			schema.push_back(ImportSettingInfo::MakeInt("TextureAnisotropy", 8, 1, 16, "Anisotropic filtering of the textures"));
-			schema.push_back(ImportSettingInfo::MakeChoice("TextureCompression", "None", { "None", "Fast", "Normal", "High" }, "Block compression of the textures (BC7 colour and data, BC5 normal maps)"));
+			schema.push_back(ImportSettingInfo::MakeChoice("TextureCompression", std::string(ImportDefaults::ProjectChoice), { std::string(ImportDefaults::ProjectChoice), "None", "Fast", "Normal", "High" }, "Block compression of the textures (BC7 colour and data, BC5 normal maps). Project: the project's own choice (Project Settings, Assets)"));
+			ModelMeshSettings::AddToSchema(schema);
 			schema.push_back(ImportSettingInfo::MakeAssetMap("MaterialRemaps", "Material<i> -> material asset used instead (after Extract Material)"));
 			schema.push_back(ImportSettingInfo::MakeBool("ImportSkins", true, "Import skins: skeletons and skinned meshes (otherwise skinned meshes import as static meshes)"));
 			schema.push_back(ImportSettingInfo::MakeBool("ImportAnimations", true, "Import animation clips"));
 			schema.push_back(ImportSettingInfo::MakeString("RootMotionNode", "", "Node whose motion is the clips' root motion (empty: the root joint of the animated skin)"));
+			RootMotionSettings::AddToSchema(schema);
 			return schema;
 		}();
 		return s_Schema;
+	}
+
+	void GltfImporter::ApplyDefaults(ImportSettings& settings, const ImportDefaults& defaults) const
+	{
+		defaults.ApplyToTextures(settings, "TextureCompression", "TextureMaxSize", true);
 	}
 
 	Result<void> GltfImporter::UpdateSubAssets(ImportContext& context) const
@@ -1518,8 +1564,8 @@ namespace Melaphyre {
 			return ImportModel(context, **document, settings);
 
 		std::string_view variant;
-		if (std::optional<size_t> index = ParseKeyIndex(key, "Mesh"))
-			return ImportMesh(context, **document, settings, *index);
+		if (std::optional<ModelMeshSettings::MeshKey> mesh = settings.Meshes.ParseKey(key))
+			return ImportMesh(context, **document, settings, *mesh);
 		if (std::optional<size_t> index = ParseKeyIndex(key, "Material"))
 			return ImportMaterial(context, **document, *index);
 		if (std::optional<size_t> index = ParseKeyIndex(key, "Texture", &variant))

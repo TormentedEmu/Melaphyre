@@ -925,6 +925,25 @@ namespace Melaphyre {
 		}
 	}
 
+	void EditorAssetManager::OnImportDefaultsChanged(const ImportDefaults& previous)
+	{
+		std::vector<AssetHandle> changed;
+		for (const AssetRecord* record : m_Registry.GetRecords())
+		{
+			const AssetImporter* importer = AssetImporterRegistry::FindForFile(record->Path, record->Type);
+			if (!importer)
+				continue;
+			ImportSettings before = record->Settings;
+			ImportSettings after = record->Settings;
+			importer->ApplyDefaults(before, previous);
+			importer->ApplyDefaults(after, GetImportDefaults());
+			if (before != after)
+				changed.push_back(record->Handle);
+		}
+		for (AssetHandle handle : changed)
+			ReimportRecord(handle, false);
+	}
+
 	void EditorAssetManager::ReimportRecord(AssetHandle handle, bool refreshSubAssets)
 	{
 		MP_PROFILE_FUNCTION();

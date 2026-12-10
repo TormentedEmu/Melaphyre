@@ -16,7 +16,7 @@ namespace Melaphyre {
 
 		// The vendored libraries whose output importers store (part of every key: an upgrade invalidates
 		// the artifacts it may change). Update with Melaphyre/vendor/README.md.
-		constexpr std::string_view ImportLibraries = "stb 6b5799bae8a1, cgltf 1.15, ufbx 0.24.0, bc7enc_rdo b9438627eef7, MikkTSpace 3e895b49d05e";
+		constexpr std::string_view ImportLibraries = "stb 6b5799bae8a1, cgltf 1.15, ufbx 0.24.0, bc7enc_rdo b9438627eef7, meshoptimizer 1.3, MikkTSpace 3e895b49d05e";
 
 		// The dependencies an artifact can record: every file read (or looked for) through the context,
 		// with the hash of the bytes the import used, inside the project. nullopt when one is not.

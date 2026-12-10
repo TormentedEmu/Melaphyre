@@ -65,7 +65,10 @@ namespace Melaphyre::BuiltinCommands {
 				.Required("configuration", Schema::Enum({ "Dist", "Release", "Debug" }))
 				.Required("identity", Schema::String().Description("The build identity of the shipped runtime: the editor's own (version+sources[.dirty.digest])."))
 				.Required("fileCount", Schema::Integer())
+				.Required("archiveBytes", Schema::Integer().Description("The game's asset archive (Game/Assets.mpak), part of sizeBytes."))
+				.Required("assets", Schema::Object().Required("largest", Schema::Array(Schema::Object().Required("path", Schema::String()).Required("type", Schema::String()).Required("bytes", Schema::Integer())).Description("The files of Assets/ that take the most of the archive, compressed, at most 20.")).Required("byType", Schema::Array(Schema::Object().Required("type", Schema::String()).Required("files", Schema::Integer()).Required("bytes", Schema::Integer())).Description("Every kind of asset, the largest first (Other: files that are no assets).")).Description("What takes the space: where to start making the game smaller (asset.setImportSettings: Compression, MaxSize, MaxTriangles)."))
 				.Required("plugins", Schema::Array(Schema::String()))
+				.Required("dotNet", Schema::String().Nullable().Description("The version of the .NET runtime shipped with the plugins (bundleDotNet); null: players need it installed."))
 				.Required("verification", verification.Nullable());
 		}
 

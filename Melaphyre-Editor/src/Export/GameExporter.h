@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Melaphyre/Asset/Asset.h"
 #include "Melaphyre/Core/Result.h"
 #include "Melaphyre/Engine/VerificationReport.h"
 
@@ -40,6 +41,8 @@ namespace Melaphyre {
 		std::filesystem::path RuntimeDirectory;
 		// Empties the folder of a previous export first (never a folder without the marker).
 		bool Clean = false;
+		// Ships the .NET runtime with a game that has C# plugins (about 80 MB), so players need not install it.
+		bool BundleDotNet = false;
 		// Runs the exported game headless for VerifyFrames frames afterwards.
 		bool Verify = true;
 		uint32_t VerifyFrames = 120; // 1 to GameExporter::MaxVerifyFrames
@@ -87,6 +90,14 @@ namespace Melaphyre {
 		std::vector<std::string> Problems;        // why it failed; empty when Passed
 	};
 
+	// What one file of Assets/ takes in an exported game's archive: its cooked assets, or the file itself.
+	struct ExportedAsset
+	{
+		std::string Path;
+		AssetType Type = AssetType::None; // None: a file that is no asset
+		uint64_t Bytes = 0;               // stored in the archive (compressed)
+	};
+
 	struct ExportReport
 	{
 		std::filesystem::path Executable;
@@ -100,7 +111,9 @@ namespace Melaphyre {
 		uint64_t ArchivedFiles = 0;
 		uint64_t CookedAssets = 0;
 		uint64_t ArchiveBytes = 0;
+		std::vector<ExportedAsset> Assets; // every file of Assets/ in the archive, the largest first
 		std::vector<std::string> Plugins; // built and shipped C# plugins
+		std::string DotNetVersion;        // the .NET runtime shipped with them; empty: players install it
 		// Empty when ExportOptions::Verify is off. A failed verification is part of a successful export:
 		// callers report it (build.export: BuildVerificationFailed with the exit code and the log).
 		std::optional<ExportVerification> Verification;

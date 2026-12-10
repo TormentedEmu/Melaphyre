@@ -15,10 +15,14 @@ Settings:
   TextureMaxSize: 8192
   TextureAnisotropy: 8
   TextureCompression: None
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
   MaterialRemaps: {}
   ImportSkins: true
   ImportAnimations: true
   RootMotionNode: ""
+  VerticalRootMotion: Keep
 SubAssets:
   - {Key: Animation0, Name: "Bend", Type: AnimationClip, Handle: 8903432594952840434}
   - {Key: Animation1, Name: "Cubic", Type: AnimationClip, Handle: 6937630778907218958}

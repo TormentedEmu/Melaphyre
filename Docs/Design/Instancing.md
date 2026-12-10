@@ -485,8 +485,8 @@ entity changes the hierarchy, and the cached hierarchy order of 40,000 or 200,00
 - **Duplicating instance data per pass** (no index list) was rejected: four shadow cascades would copy
   every record four more times (16 MB per frame at 50,000 objects instead of about 1.2 MB of indices).
 - **Batching non-adjacent transparent items** would reorder blending; only neighbours share a draw.
-- **LOD: no cross-fade** (§5.6) and **no automatic LOD generation** at import: models bring their own
-  `_LOD<n>` meshes. Generating simplified levels (meshoptimizer) is a Roadmap Known gap.
+- **LOD: no cross-fade** (§5.6). Models bring their own `_LOD<n>` meshes, or their `LODLevels` import
+  setting generates them (`AssetPipeline.md` §10).
 - **LOD's CPU cost** (§7): selection runs per group and view on the main thread, and hidden levels are still
   entities in the hierarchy walk (two array reads each). Parallel selection or GPU-driven LOD with indirect
   draws would remove what remains; neither pays at these sizes.

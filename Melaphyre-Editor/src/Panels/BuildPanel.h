@@ -45,6 +45,7 @@ namespace Melaphyre {
 		std::map<std::filesystem::path, std::string> m_ChosenOutputs; // per project, this session
 		std::string m_OutputDirectory;
 		int m_Configuration = 0; // Dist, Release
+		bool m_BundleDotNet = false;
 		bool m_Clean = false;
 		bool m_Verify = true;
 		int m_VerifyFrames = 120;

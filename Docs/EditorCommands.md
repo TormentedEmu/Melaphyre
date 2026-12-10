@@ -1815,7 +1815,7 @@ Result:
     },
     "identity": {
       "type": "string",
-      "description": "The build identity of the shipped runtime: the editor's own (version+commit[.dirty.digest])."
+      "description": "The build identity of the shipped runtime: the editor's own (version+sources[.dirty.digest])."
     },
     "fileCount": {
       "type": "integer"
@@ -3335,7 +3335,7 @@ Result:
     },
     "buildIdentity": {
       "type": "string",
-      "description": "version+commit[.dirty.digest] of the sources this editor was built from; exports need a runtime with the same identity."
+      "description": "version+sources[.dirty.digest] of the sources this editor was built from; exports need a runtime with the same identity."
     },
     "buildConfiguration": {
       "type": "string",

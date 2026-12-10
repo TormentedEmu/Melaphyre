@@ -23,6 +23,10 @@ target_compile_definitions(Melaphyre-Tests PRIVATE MP_TESTS_ASSETS_DIR="${CMAKE_
 target_compile_definitions(Melaphyre-Tests PRIVATE
 	MP_TEST_LUA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Lua"
 	MP_SOURCE_DIR="${MP_ROOT_DIR}")
+# The build identity test runs its generator (cmake/GenerateBuildInfo.cmake) over a git repository it makes.
+target_compile_definitions(Melaphyre-Tests PRIVATE
+	MP_TEST_CMAKE_EXECUTABLE="${CMAKE_COMMAND}"
+	MP_TEST_GIT_EXECUTABLE="$<$<BOOL:${GIT_FOUND}>:${GIT_EXECUTABLE}>")
 add_dependencies(Melaphyre-Tests Melaphyre-EngineResources)
 # The runtime and export tests run the game player as a process.
 add_dependencies(Melaphyre-Tests Melaphyre-Runtime)

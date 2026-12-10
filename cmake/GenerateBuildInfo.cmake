@@ -4,10 +4,13 @@
 # Inputs: MP_SOURCE_DIR (the repository), MP_OUTPUT (the header), MP_VERSION (the engine version),
 # MP_GIT_EXECUTABLE (empty when git was not found at configure time).
 #
-# The identity is "<version>+<commit, 12 digits>" for a clean checkout and
-# "<version>+<commit>.dirty.<12 digits of a SHA-256 of the changes>" when the engine's sources differ
-# from the commit (tracked changes, staged or not, and untracked files with their contents). Without
-# git, or outside a git checkout, it is "<version>+unknown": such builds cannot be told apart.
+# The identity is "<version>+<sources, 12 digits>" for a clean checkout and
+# "<version>+<sources>.dirty.<12 digits of a SHA-256 of the changes>" when the engine's sources differ
+# from the commit (tracked changes, staged or not, and untracked files with their contents). <sources>
+# is a SHA-256 of the engine folders' git tree hashes, so it names what they contain: two commits
+# between which no engine file changed have the same identity. (Not the last commit that touched those
+# folders: a shallow clone does not have it.) Without git, or outside a git checkout, the identity is
+# "<version>+unknown": such builds cannot be told apart.
 cmake_minimum_required(VERSION 3.28)
 
 foreach(variable MP_SOURCE_DIR MP_OUTPUT MP_VERSION)
@@ -21,6 +24,7 @@ endforeach()
 set(engine_sources CMakeLists.txt CMakePresets.json cmake Melaphyre Melaphyre-Editor Melaphyre-Runtime Melaphyre-ScriptCore)
 
 set(commit "")
+set(sources "")
 set(digest "")
 if(NOT "${MP_GIT_EXECUTABLE}" STREQUAL "" AND EXISTS "${MP_GIT_EXECUTABLE}")
 	# --no-optional-locks: never take the index lock (a git command running at the same time keeps working).
@@ -33,6 +37,14 @@ if(NOT "${MP_GIT_EXECUTABLE}" STREQUAL "" AND EXISTS "${MP_GIT_EXECUTABLE}")
 		ERROR_QUIET
 		OUTPUT_STRIP_TRAILING_WHITESPACE)
 	if(head_result EQUAL 0 AND head MATCHES "^[0-9a-f]+$")
+		# One line per folder or file: "<mode> <type> <hash>\t<path>".
+		execute_process(
+			COMMAND ${git} ls-tree HEAD -- ${engine_sources}
+			WORKING_DIRECTORY "${MP_SOURCE_DIR}"
+			RESULT_VARIABLE tree_result
+			OUTPUT_VARIABLE tree
+			ERROR_QUIET
+			OUTPUT_STRIP_TRAILING_WHITESPACE)
 		execute_process(
 			COMMAND ${git} diff HEAD --no-ext-diff --no-color --binary -- ${engine_sources}
 			WORKING_DIRECTORY "${MP_SOURCE_DIR}"
@@ -47,8 +59,9 @@ if(NOT "${MP_GIT_EXECUTABLE}" STREQUAL "" AND EXISTS "${MP_GIT_EXECUTABLE}")
 			ERROR_QUIET
 			OUTPUT_STRIP_TRAILING_WHITESPACE)
 		# A failed query leaves the identity unknown rather than wrongly clean.
-		if(diff_result EQUAL 0 AND untracked_result EQUAL 0)
+		if(tree_result EQUAL 0 AND diff_result EQUAL 0 AND untracked_result EQUAL 0)
 			set(commit "${head}")
+			string(SHA256 sources "${tree}")
 			# Untracked files count with their contents: a new source file changes the build too.
 			string(REPLACE "\n" ";" untracked_files "${untracked}")
 			foreach(file IN LISTS untracked_files)
@@ -73,8 +86,8 @@ if(commit STREQUAL "")
 	set(identity "${MP_VERSION}+unknown")
 	set(dirty "false")
 else()
-	string(SUBSTRING "${commit}" 0 12 short_commit)
-	set(identity "${MP_VERSION}+${short_commit}")
+	string(SUBSTRING "${sources}" 0 12 short_sources)
+	set(identity "${MP_VERSION}+${short_sources}")
 	set(dirty "false")
 	if(NOT digest STREQUAL "")
 		string(APPEND identity ".dirty.${digest}")
@@ -98,12 +111,16 @@ namespace Melaphyre::BuildIdentity {
 }
 ")
 
-# Rewritten only when the identity changed: an unchanged header rebuilds nothing.
+# Rewritten only when more than the commit changed: a commit that leaves the engine's sources alone
+# rebuilds nothing, and the one already named has the same sources.
 set(previous "")
 if(EXISTS "${MP_OUTPUT}")
 	file(READ "${MP_OUTPUT}" previous)
 endif()
-if(NOT previous STREQUAL content)
+set(commit_line "Commit = \"[0-9a-f]*\"")
+string(REGEX REPLACE "${commit_line}" "" previous_sources "${previous}")
+string(REGEX REPLACE "${commit_line}" "" content_sources "${content}")
+if(NOT previous_sources STREQUAL content_sources)
 	get_filename_component(output_directory "${MP_OUTPUT}" DIRECTORY)
 	file(MAKE_DIRECTORY "${output_directory}")
 	file(WRITE "${MP_OUTPUT}" "${content}")

@@ -191,8 +191,8 @@ gh run view --log-failed                            # the failing steps' output
   or `~/.local/state/Melaphyre/Logs` (Linux), `~/Library/Logs/Melaphyre` (macOS); `--log-file <path>`
   picks the file.
 - Build identity: every build refreshes `build/<preset>/generated/<Config>/Melaphyre/Core/BuildIdentity.h`
-  (version + git commit + digest of uncommitted engine changes); `Melaphyre-Runtime --version` prints
-  it. An export refuses a runtime whose identity differs from the editor's: rebuild the stale one
+  (version + digest of the committed engine sources + digest of uncommitted engine changes; commits that
+  change nothing in them keep it); `Melaphyre-Runtime --version` prints it. An export refuses a runtime whose identity differs from the editor's: rebuild the stale one
   (`python Scripts/build.py --config Dist --target Melaphyre-Runtime`, or the editor).
 
 ## Common problems

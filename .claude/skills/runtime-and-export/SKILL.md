@@ -64,8 +64,9 @@ $B/Melaphyre-Runtime ... --headless --frames 300 --verify-report report.json --l
   exits 2). Dist builds print nothing to the console: their log file is the only output.
 - `--version` prints `{"product","version","commit","dirty","identity","configuration"}` on one line
   (no log, no files). The identity (`GetBuildInfo().Identity`, Architecture §3) is
-  `<version>+<commit12>[.dirty.<digest12>]`, or `<version>+unknown` when git was unavailable at build
-  time; the editor's must equal the runtime's for an export.
+  `<version>+<sources12>[.dirty.<digest12>]` (a digest of the engine folders' contents: commits that
+  change nothing in them keep it), or `<version>+unknown` when git was unavailable at build time; the
+  editor's must equal the runtime's for an export.
 - `--verify-report <path>` writes `Engine/VerificationReport.h`'s JSON when the run ends: build, game,
   start scene (reference, loaded, name), frames run, requested frames, script faults, engine errors,
   runtime failures, validation, quit, exit code. Missing report = the run proved nothing.

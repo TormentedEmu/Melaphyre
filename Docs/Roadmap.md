@@ -455,6 +455,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   "Gravity, floors and jumping": which component moves what, and two whole player behaviours (Character
   Controller, Rigidbody) that the Lua tests run word for word.
 
+- 2026-12-10 — Findings from building a tutorial platformer (Super Jump), phase 1: the build identity names
+  the engine's sources instead of the commit (`cmake/GenerateBuildInfo.cmake` hashes the engine folders'
+  git tree hashes). A commit that changed one file under `Scripts/` had made the editor and the game player
+  strangers to each other, and both had to be rebuilt before a game could be exported.
+
 ## Known gaps
 
 - Picking (editor views): blended (`Blend`) objects write no pick ID (only the depth prepass does), so clicks and

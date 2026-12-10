@@ -735,8 +735,12 @@ changes.
 - **dxc reports one error once per program**: a shader compiles to 15 programs, so every message comes 15
   times; diagnostics are deduplicated, and a run whose lines were all duplicates must not fall back to "no
   location found" (raw text). dxc on Windows ends lines with `\r\n`.
-- **Headless runs draw nothing, so they import no shaders**: a broken surface shader only fails a test run
-  when something loads it. Self-tests and export tests `Assets.Load` their shaders.
+- **Headless runs draw only where there is a GPU**: without one they draw nothing and import no shaders, so
+  a broken surface shader only fails a test run when something loads it. Self-tests and export tests
+  `Assets.Load` their shaders.
+- **A long headless test run is slow on a software GPU**: it draws every frame, and lavapipe took most of a second
+  for each of Super Jump's (a 25 s run became half an hour). A self-test about gameplay passes
+  `--no-graphics`, which excludes `--vk-validation`.
 - **Windows treats a zero file time as "unchanged"**: `last_write_time(path, file_time_type())` succeeds and
   changes nothing (FILETIME 0). Tests that mark a file's time set a real one (an hour back).
 - **yaml-cpp reads a `Null:` or `~:` key as a null node**, not the string "Null": map keys from user files

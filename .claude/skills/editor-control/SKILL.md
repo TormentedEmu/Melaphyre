@@ -89,6 +89,7 @@ material.create {"path": "Assets/Materials/Wood.mat", "values": {"BaseColor": "#
 material.assign {"entities": ["Crate"], "material": "Assets/Materials/Wood.mat"}
 prefab.create {"entity": "Crate", "path": "Assets/Prefabs/Crate.prefab"}
 prefab.instantiate {"prefab": "Assets/Prefabs/Crate.prefab", "position": [2, 5, 0]}
+prefab.apply {"instance": "Crate"}              // change one, then: every instance follows, except its own values
 project.setSettings {"settings": {"Player": {"Width": 800, "Height": 600}, "Tags": ["Untagged", "Enemy"]}}
 hdri.apply {"id": "kloofendal_48d_partly_cloudy_puresky"}   // Poly Haven sky (downloads with curl)
 ```

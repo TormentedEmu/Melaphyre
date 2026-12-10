@@ -499,14 +499,13 @@ changes nothing.
 |---------|-----------|--------|-------|--------|
 | `prefab.create` | `entity: EntityRef`, `path: ProjectPath`, `replaceWithInstance?: boolean = true`, `overwrite?: boolean = false` | `{ prefab: AssetInfo, instance: EntityInfo \| null }` | U E | AlreadyExists |
 | `prefab.instantiate` | `prefab: AssetRef` (Prefab or Model), `parent?: EntityRef`, `siblingIndex?: integer[0..]` (place among the parent's children or the roots; default last), `name?: string`, `position?: Vec3`, `rotation?: Euler`, `scale?: Vec3`, `select?: boolean = false` | `EntityInfo & { prefab: AssetInfo }` | U \* | AssetNotFound, TypeMismatch |
-| `prefab.apply` | `instance: EntityRef` (instance root) | `{ prefab: AssetInfo }` | U E | NotAllowed (not an instance root), IoError |
-| `prefab.revert` | `instance: EntityRef` | `EntityInfo` (instance UUIDs kept by `SourceEntity` mapping) | U \* | NotAllowed |
+| `prefab.apply` | `instance: EntityRef` | `{ prefab: AssetInfo, updatedInstances }` | U E | NotAllowed (not an instance root), IoError |
+| `prefab.revert` | `instance: EntityRef` | `EntityInfo` (entity UUIDs kept) | U \* | NotAllowed |
 | `prefab.unpack` | `instance: EntityRef` | `EntityInfo` | U \* | NotAllowed |
-| `prefab.info` | `entity: EntityRef` | `{ prefab: AssetInfo, root: EntityInfo, sourceEntity, modified }` | R I \* | NotAllowed (not in an instance) |
+| `prefab.info` | `entity: EntityRef` | `{ prefab: AssetInfo, root: EntityInfo, sourceEntity, modified, overrides: [{ entity, path }], added, removed }` | R I \* | NotAllowed (not in an instance) |
 
-Apply and revert are whole-instance (Architecture §4.5); applying does not rewrite other instances
-of the prefab in the open scene (no override tracking in 1.0); `prefab.info.modified` tells whether
-an instance differs from its prefab.
+Apply and revert are whole-instance. Applying updates the prefab's other instances, except for the values
+they have of their own, which `prefab.info.overrides` lists ([Prefabs.md](Prefabs.md)).
 
 ### 5.9 `lua`
 

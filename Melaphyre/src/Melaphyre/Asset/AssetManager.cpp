@@ -466,12 +466,15 @@ namespace Melaphyre {
 	void AssetManagerBase::ReplaceLoadedAsset(AssetHandle handle, Ref<Asset> asset)
 	{
 		asset->SetHandle(handle);
-		m_Loaded[handle] = { std::move(asset), AssetState::Loaded };
+		LoadedAsset& loaded = m_Loaded[handle];
+		m_ReplacedAsset = std::move(loaded.Object);
+		loaded = { std::move(asset), AssetState::Loaded };
 		m_Versions[handle]++;
 		m_Generation++;
 		// A re-imported asset may have another type: mismatches are reported again.
 		m_ReportedTypeMismatches.erase(handle);
 		Notify(AssetEvent::Reloaded, handle);
+		m_ReplacedAsset = nullptr;
 	}
 
 	bool AssetManagerBase::IsFirstTypeMismatch(AssetHandle handle, AssetType expected)

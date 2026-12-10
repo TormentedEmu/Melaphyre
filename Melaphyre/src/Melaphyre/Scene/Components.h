@@ -425,6 +425,9 @@ namespace Melaphyre {
 	{
 		AssetHandle Prefab = 0;
 		UUID SourceEntity = 0; // the entity in the prefab this one was instantiated from
+		// What this entity has of its own, as the scene file recorded it (PrefabInstance.h; refreshed when
+		// the scene is saved, not while it is edited). "*": not recorded, everything.
+		std::vector<std::string> Overrides = { "*" };
 	};
 
 }

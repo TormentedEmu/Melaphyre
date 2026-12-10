@@ -828,6 +828,11 @@ changes.
   recorded as a frame of its own
   (flag `nested`); the outer one continues around it and is published when it ends. Never assume one open
   frame, and keep scope begin/end strictly nested per thread (use `ProfileScope`).
+- **A prefab instance is compared with the prefab it last matched, never with the new one**: after a prefab
+  changed, a value that differs may be the instance's own or just old. `prefab.apply` collects overrides before
+  it writes, and a re-import takes the old asset from `AssetManagerBase::GetReplacedAsset()` while the
+  `Reloaded` event runs (`Docs/Design/Prefabs.md`). Undo restores instances and file together, so it must not
+  update them again (`EditorContext::ForgetChangedPrefabs`).
 - **doctest cannot print `std::string_view` or `Ref<T>` everywhere**: `CHECK(view == "x")` needs `<ostream>`
   (MSVC fails in `__msvc_string_view.hpp`) and `REQUIRE(ref)` on a `shared_ptr<const T>` fails to compile;
   compare `std::string(view)` and `ref.get() != nullptr`.

@@ -58,12 +58,18 @@ namespace Melaphyre {
 		// places the copy right after the original among its siblings.
 		Entity DuplicateEntity(Entity entity);
 		// Copies the prefab's root and descendants into this scene (fresh UUIDs, remapped references)
-		// and records the prefab link on every created entity.
+		// and records the prefab link on every created entity, except those of prefabs inside it, which
+		// keep the link to their own.
 		Entity Instantiate(const Prefab& prefab, std::optional<glm::vec3> position = std::nullopt, std::optional<glm::quat> rotation = std::nullopt);
 		Entity Instantiate(const Prefab& prefab, std::optional<glm::vec3> position, std::optional<glm::quat> rotation, Entity parent);
 		// Copies an entity and its descendants from another scene (fresh UUIDs, remapped references).
 		Entity CopyEntityFrom(const Scene& source, Entity sourceRoot);
 		Entity CopyEntityFrom(const Scene& source, Entity sourceRoot, Entity parent);
+		// The same with chosen UUIDs for the entities `ids` knows; it maps every copied entity afterwards.
+		Entity CopyEntityFrom(const Scene& source, Entity sourceRoot, Entity parent, std::unordered_map<UUID, UUID>& ids);
+		// Replaces every entity reference in `value` that `mapping` knows (nested arrays and maps included,
+		// for example script properties); whether there was one.
+		static bool RemapEntityReferences(Value& value, const std::unordered_map<UUID, UUID>& mapping);
 
 		bool IsValid(Entity entity) const;
 		bool IsPendingDestroy(Entity entity) const;

@@ -1,6 +1,9 @@
 #include "mppch.h"
 #include "Prefab.h"
 
+#include "Melaphyre/Scene/Components.h"
+#include "Melaphyre/Scene/PrefabInstance.h"
+
 namespace Melaphyre {
 
 	Prefab::Prefab(Ref<Scene> scene, AssetHandle handle)
@@ -30,6 +33,15 @@ namespace Melaphyre {
 	{
 		const std::vector<UUID>& roots = m_Scene->GetRootEntities();
 		return roots.empty() ? Entity() : m_Scene->GetEntityByUUID(roots.front());
+	}
+
+	void Prefab::UpdateNestedInstances() const
+	{
+		if (m_UpdatingNested || m_Scene->GetRegistry().view<PrefabInstanceComponent>().empty())
+			return;
+		m_UpdatingNested = true;
+		static_cast<void>(PrefabInstance::UpdateAll(*m_Scene));
+		m_UpdatingNested = false;
 	}
 
 }

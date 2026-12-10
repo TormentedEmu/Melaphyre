@@ -19,6 +19,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,12 +27,14 @@
 
 namespace Melaphyre {
 
+	class AssetManagerBase;
 	class EditorAssetManager;
 	class EditorDebugger;
 	struct DebugRunResult;
 	class IEditorUiService;
 	class IHttpClient;
 	class IViewportService;
+	class Prefab;
 	class Project;
 	class Scene;
 	class ScriptSystem;
@@ -299,7 +302,16 @@ namespace Melaphyre {
 		// can cache derived data.
 		uint64_t GetStateVersion() const { return m_StateVersion; }
 		void BumpStateVersion() { m_StateVersion++; }
+
+		// --- Prefabs ----------------------------------------------------------------------------
+		// Updates the edit scene's instances of prefabs that were re-imported (edited outside the editor,
+		// written by asset.write), as one undo step. Waits while the game plays or a command runs.
+		void UpdateChangedPrefabs();
+		// Forgets the re-imports waiting for that, of one prefab or all: whoever caused them has brought
+		// the scene up to date (prefab.apply, undo).
+		void ForgetChangedPrefabs(AssetHandle prefab = 0);
 	private:
+		void ListenToAssets();
 		void ReplaceEditScene(Ref<Scene> scene, std::string path, AssetHandle handle);
 		void RunPlayFrame(float deltaTime);
 		void ConnectScriptQuitHandler();
@@ -323,6 +335,11 @@ namespace Melaphyre {
 		std::string m_ScenePath;
 		AssetHandle m_SceneHandle = 0;
 		bool m_SceneDirtyOverride = false; // changes without undo entries (a restored recovery file)
+
+		// Re-imported prefabs whose instances in the edit scene are not updated yet, as they were before.
+		std::vector<std::pair<AssetHandle, Ref<Prefab>>> m_ChangedPrefabs;
+		std::weak_ptr<AssetManagerBase> m_ListenedAssets;
+		uint64_t m_AssetListener = 0;
 
 		EditorSelection m_Selection;
 		SelectionState m_SelectionBeforePlay;

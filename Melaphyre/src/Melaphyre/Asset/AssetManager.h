@@ -170,6 +170,10 @@ namespace Melaphyre {
 		// AssetEvent::Reloaded.
 		void MarkAssetModified(AssetHandle handle);
 
+		// While listeners hear AssetEvent::Reloaded of a re-imported asset: the object it replaces (null for
+		// other events).
+		const Ref<Asset>& GetReplacedAsset() const { return m_ReplacedAsset; }
+
 		// Subscribes to asset events; returns an id for RemoveListener.
 		uint64_t AddListener(AssetEventCallback callback);
 		void RemoveListener(uint64_t id);
@@ -272,6 +276,7 @@ namespace Melaphyre {
 		uint64_t m_ImportsCompleted = 0;
 		uint64_t m_ImportsFailed = 0;
 		std::vector<std::pair<uint64_t, AssetEventCallback>> m_Listeners;
+		Ref<Asset> m_ReplacedAsset;
 		uint64_t m_NextListenerID = 1;
 		uint64_t m_Generation = 0;
 	};

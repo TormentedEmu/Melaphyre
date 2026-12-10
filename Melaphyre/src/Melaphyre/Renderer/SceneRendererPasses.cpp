@@ -98,6 +98,18 @@ namespace Melaphyre {
 		view.EnvironmentRotation = skyLight && std::isfinite(skyLight->Rotation) ? glm::radians(skyLight->Rotation) : 0.0f;
 		view.PrefilteredMipCount = environment ? static_cast<float>(environment->Lighting.PrefilteredMipCount) : 1.0f;
 		view.SkyboxBlur = skyLight && std::isfinite(skyLight->SkyboxBlur) ? std::clamp(skyLight->SkyboxBlur, 0.0f, 1.0f) : 0.0f;
+		if (const FogComponent* fog = m_RenderScene.GetFog())
+		{
+			const auto number = [](float value, float minimum, float maximum) { return std::isfinite(value) ? std::clamp(value, minimum, maximum) : minimum; };
+			for (int channel = 0; channel < 3; channel++)
+				view.FogColor[channel] = ColorSpace::SrgbToLinear(number(fog->Color[channel], 0.0f, 1.0f)) * number(fog->Intensity, 0.0f, 1000.0f);
+			view.FogDensity = number(fog->Density, 0.0f, 10.0f);
+			view.FogHeight = number(fog->Height, -1.0e6f, 1.0e6f);
+			view.FogHeightFalloff = number(fog->HeightFalloff, 0.0f, 10.0f);
+			view.FogStartDistance = number(fog->StartDistance, 0.0f, 1.0e6f);
+			view.FogMaxOpacity = number(fog->MaxOpacity, 0.0f, 1.0f);
+			view.FogSkyOpacity = number(fog->SkyOpacity, 0.0f, 1.0f);
+		}
 		view.AOIntensity = std::isfinite(m_PostProcess.SSAOIntensity) ? std::max(m_PostProcess.SSAOIntensity, 0.0f) : 1.0f;
 
 		// max, then min: the camera's far clip may be closer than twice its near clip.

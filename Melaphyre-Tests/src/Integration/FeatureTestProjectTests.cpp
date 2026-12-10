@@ -5,13 +5,16 @@
 
 #include "Export/GameExporter.h"
 #include "Melaphyre/Core/FileSystem.h"
+#include "Melaphyre/Plugins/DotNetHost.h"
 #include "Melaphyre/Project/Project.h"
 #include "Melaphyre/Reflection/Reflection.h"
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <set>
 #include <string>
+#include <vector>
 
 // The FeatureTest project (Projects/FeatureTest, Docs/Architecture.md §6): every user-facing component
 // appears in its scene, and the exported game passes its own tests. Running the project itself
@@ -84,13 +87,23 @@ TEST_SUITE("FeatureTest")
 		options.Configuration = ExportConfiguration::Debug;
 		options.RuntimeDirectory = GetRuntimeExecutable().parent_path();
 		options.VerifyFrames = 60;
+		// The plugin runs on the .NET runtime that came with the game.
+		options.BundleDotNet = true;
 		ExportFailure failure;
 		Result<ExportReport> report = GameExporter::Export(**project, options, &failure);
 		REQUIRE_MESSAGE(report.IsOk(), (report.IsOk() ? std::string() : report.GetError() + "\n" + failure.Log));
 		CHECK(report->Plugins == std::vector<std::string>{ "FeatureTestPlugin" });
 		CHECK(FileSystem::Exists(output / "FeatureTest" / "DotNet" / "Melaphyre.ScriptCore.dll"));
 		CHECK(FileSystem::Exists(output / "FeatureTest" / "Game" / "Library" / "Plugins" / "FeatureTestPlugin" / "FeatureTestPlugin.dll"));
+		REQUIRE_FALSE(report->DotNetVersion.empty());
+		const std::filesystem::path bundled = output / "FeatureTest" / "DotNet" / DotNetHost::BundledRuntimeFolder;
+		CHECK(FileSystem::IsDirectory(bundled / "shared" / "Microsoft.NETCore.App" / report->DotNetVersion));
+		CHECK(FileSystem::IsDirectory(bundled / "host" / "fxr" / report->DotNetVersion));
 		REQUIRE(report->Verification.has_value());
+		REQUIRE(report->Verification->Run.Log.has_value());
+		const std::vector<std::string>& log = *report->Verification->Run.Log;
+		const auto usesBundle = [&bundled](const std::string& line) { return line.find("C# plugin host started") != std::string::npos && line.find(FileSystem::ToUTF8(bundled / "host")) != std::string::npos; };
+		CHECK(std::any_of(log.begin(), log.end(), usesBundle));
 		INFO(JoinLines(report->Verification->Run.Output));
 		INFO(JoinLines(report->Verification->Problems));
 		CHECK(report->Verification->Passed);

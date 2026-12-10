@@ -1326,6 +1326,7 @@ namespace Melaphyre {
 			item("Point Light", "PointLight");
 			item("Spot Light", "SpotLight");
 			item("Sky Light", "SkyLight");
+			item("Fog", "Fog");
 			ImGui::EndMenu();
 		}
 		item("Camera", "Camera");

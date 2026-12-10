@@ -140,6 +140,10 @@ namespace Melaphyre {
 		return s_Empty;
 	}
 
+	void AssetImporter::ApplyDefaults(ImportSettings&, const ImportDefaults&) const
+	{
+	}
+
 	Result<void> AssetImporter::UpdateSubAssets(ImportContext& context) const
 	{
 		context.SubAssets.clear();

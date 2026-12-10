@@ -683,7 +683,7 @@ Errors: `EntityNotFound`, `ComponentMissing`, `InvalidValue`, `WrongPlayMode` (a
 | `asset.read` | Reads a project file (a script, scene, material, data file) as UTF-8 text or base64. | readOnly, idempotent, requiresProject | any |
 | `asset.reimport` | Imports assets again from their files (after outside changes or for a fresh import). | idempotent, requiresProject, nonTransactional | editOnly |
 | `asset.rename` | Renames a file or folder in place (the extension is kept when the new name has none); handles and references stay valid. | undoable, requiresProject | editOnly |
-| `asset.setImportSettings` | Changes an asset's import settings (merge patch, PascalCase names from asset.getImportSettings) and re-imports it. | undoable, idempotent, requiresProject | editOnly |
+| `asset.setImportSettings` | Changes the import settings of an asset, of several or of a folder's (merge patch, PascalCase names from asset.getImportSettings) and re-imports them. | undoable, idempotent, requiresProject | editOnly |
 | `asset.waitForImports` | Waits until every background import has finished and its asset is swapped in, so scripts and agents read consistent state; returns the final status and whether it timed out. | readOnly, idempotent | any |
 | `asset.write` | Writes a text or binary file in the project (a Lua script, a JSON data file, ...), registering or re-importing it. | undoable, idempotent, requiresProject | editOnly |
 
@@ -1438,11 +1438,15 @@ Errors: `AssetNotFound`, `AlreadyExists`, `InvalidValue`, `ReadOnly` (and `Inval
 
 ### asset.setImportSettings
 
-**Change import settings.** Changes an asset's import settings (merge patch, PascalCase names from asset.getImportSettings) and re-imports it.
+**Change import settings.** Changes the import settings of an asset, of several or of a folder's (merge patch, PascalCase names from asset.getImportSettings) and re-imports them.
+
+Name exactly one of `asset`, `assets` or `folder`. `folder` takes every asset below it whose importer has all the named settings, and leaves the others alone; `assets` fails when one of them lacks a setting. Nothing changes unless every value is valid for every asset.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `asset` | AssetRef | yes |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `asset` | AssetRef |  |  | Asset handle as a decimal string, a project-relative path ("Assets/Materials/Wood.mat", sub-asset "Assets/Models/Crate.glb#Mesh0") or a built-in ("Builtin/Cube"). |
+| `assets` | AssetRef[] [1..1000] |  |  |  |
+| `folder` | ProjectPath |  |  | A folder below Assets, for example Assets/Textures. |
 | `settings` | object | yes |  |  |
 
 Result:
@@ -1452,22 +1456,37 @@ Result:
   "type": "object",
   "properties": {
     "importSettings": {
-      "type": "object"
+      "type": "object",
+      "description": "The settings of the asset, or of the first of several."
+    },
+    "updated": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The files changed."
     }
   },
   "required": [
-    "importSettings"
+    "importSettings",
+    "updated"
   ],
   "additionalProperties": false
 }
 ```
 
-Errors: `AssetNotFound`, `FieldNotFound`, `InvalidValue`, `ImportFailed` (and `InvalidParams`).
+Errors: `InvalidParams`, `AssetNotFound`, `NotFound`, `FieldNotFound`, `InvalidValue`, `ImportFailed` (and `InvalidParams`).
 
 Example — A texture as a normal map:
 
 ```json
 {"asset":"Assets/Textures/Bricks_N.png","settings":{"Usage":"Normal"}}
+```
+
+Example — Compress every texture of a folder:
+
+```json
+{"folder":"Assets/Textures","settings":{"Compression":"Normal"}}
 ```
 
 ### asset.waitForImports
@@ -1783,6 +1802,7 @@ Errors: `NotFound`, `InvalidValue` (and `InvalidParams`).
 | `outputDir` | string [1..4096] | yes |  | Absolute folder for the game, outside the project: missing, empty, or an earlier export (it holds .melaphyre-export). |
 | `configuration` | "Dist" \| "Release" |  | `"Dist"` | The engine build to ship: Dist (optimized, logs to file only) or Release. |
 | `clean` | boolean |  | `false` | Empty an earlier export's folder first (never a folder without .melaphyre-export). |
+| `bundleDotNet` | boolean |  | `false` | Ship the .NET runtime with a game that has C# plugins (about 80 MB), so players need not install it. |
 | `verify` | boolean |  | `true` | Run the exported game headless afterwards. |
 | `verifyFrames` | integer [1..10000] |  | `120` | Frames of the verification run. |
 | `runtimeDirectory` | string [1..4096] |  |  | An engine build folder holding Melaphyre-Runtime to ship instead of the configuration's build next to the editor (custom engine builds); absolute. |
@@ -1820,11 +1840,81 @@ Result:
     "fileCount": {
       "type": "integer"
     },
+    "archiveBytes": {
+      "type": "integer",
+      "description": "The game's asset archive (Game/Assets.mpak), part of sizeBytes."
+    },
+    "assets": {
+      "type": "object",
+      "properties": {
+        "largest": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "type",
+              "bytes"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The files of Assets/ that take the most of the archive, compressed, at most 20."
+        },
+        "byType": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "files": {
+                "type": "integer"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "files",
+              "bytes"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Every kind of asset, the largest first (Other: files that are no assets)."
+        }
+      },
+      "required": [
+        "largest",
+        "byType"
+      ],
+      "additionalProperties": false,
+      "description": "What takes the space: where to start making the game smaller (asset.setImportSettings: Compression, MaxSize, MaxTriangles)."
+    },
     "plugins": {
       "type": "array",
       "items": {
         "type": "string"
       }
+    },
+    "dotNet": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The version of the .NET runtime shipped with the plugins (bundleDotNet); null: players need it installed."
     },
     "verification": {
       "type": [
@@ -1904,7 +1994,10 @@ Result:
     "configuration",
     "identity",
     "fileCount",
+    "archiveBytes",
+    "assets",
     "plugins",
+    "dotNet",
     "verification"
   ],
   "additionalProperties": false
@@ -3874,7 +3967,7 @@ Primitives get a MeshRenderer with the built-in mesh and a collider (Cube: BoxCo
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `name` | string [1..256] |  |  | Entity name. Default: the preset's name. |
-| `preset` | string (21 names) |  | `"Empty"` |  |
+| `preset` | string (22 names) |  | `"Empty"` |  |
 | `parent` | EntityRef |  |  | Entity id as a decimal string (e.g. "1795385630925148461"), an absolute hierarchy path ("/Level/Player") or a unique entity name. |
 | `siblingIndex` | integer [0..] |  |  |  |
 | `position` | Vec3 |  |  | Local position. Default [0, 0, 0]. |
@@ -6032,7 +6125,7 @@ Example — New errors since sequence 120:
 |---|---|---|---|
 | `lua.api` | Returns the Lua scripting API as LuaLS annotations (all, or one class/namespace such as Input or Rigidbody). | readOnly, idempotent | any |
 | `lua.attach` | Adds a Lua behaviour to entities (adding the Script component when missing), with property values. | undoable | any |
-| `lua.check` | Checks a script asset or a code string: syntax, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares. | readOnly, idempotent | any |
+| `lua.check` | Checks a script asset or a code string: syntax, its use of the engine's API, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares. | readOnly, idempotent | any |
 | `lua.detach` | Removes a Lua behaviour from entities. | undoable, destructive | any |
 | `lua.exec` | Runs Lua code with the scripting API and returns its results (and what it printed). | undoable | any |
 | `lua.setProperty` | Sets one property value of a behaviour on entities (stored in the scene; while playing, also on the live instance). | undoable, idempotent | any |
@@ -6114,9 +6207,9 @@ Example — A player controller:
 
 ### lua.check
 
-**Check Lua.** Checks a script asset or a code string: syntax, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares.
+**Check Lua.** Checks a script asset or a code string: syntax, its use of the engine's API, and for scripts whether the file loads, what it is (a behaviour or a module) and which properties it declares.
 
-A script is a behaviour when it returns a table with Properties or lifecycle methods (OnStart, OnUpdate, ...), and a module for `require` otherwise: a table of functions, or any other value (a function, a number, nothing). Modules are fine (`ok`); only behaviours make sense on entities, and lua.attach refuses scripts that return no table (`attachable: false`).
+A script is a behaviour when it returns a table with Properties or lifecycle methods (OnStart, OnUpdate, ...), and a module for `require` otherwise: a table of functions, or any other value (a function, a number, nothing). Modules are fine (`ok`); only behaviours make sense on entities, and lua.attach refuses scripts that return no table (`attachable: false`). `warnings` are uses of the engine's API that will fail when they run: misspelled members of namespaces and of objects whose type is plain from the script (`Mathf.Flor`, `self.entity:GetComponent("Rigidbody"):AddForse(...)`), unknown component names, a dot where a colon belongs, writes to read-only members. They do not change `ok`, and a script without any can still fail.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -6150,6 +6243,26 @@ Result:
         ],
         "additionalProperties": false
       }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Uses of the engine's API that will fail; sources with a syntax error have none."
     },
     "className": {
       "type": "string"
@@ -10592,7 +10705,7 @@ Result:
 | Command | Summary | Flags | Mode |
 |---|---|---|---|
 | `project.create` | Creates a project folder from a template and opens it. | nonTransactional | editOnly |
-| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
+| `project.getSettings` | Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Assets, Tags) as stored in the .mproj file. | readOnly, idempotent, requiresProject | any |
 | `project.info` | Returns the open project's name, folder, start scene, open scene, asset count and recovery files. | readOnly, idempotent, requiresProject | any |
 | `project.open` | Opens a project (its folder or .mproj file) and its start scene. | nonTransactional | editOnly |
 | `project.recover` | Lists, restores or discards the recovery files a forced quit left in Library/Recovery. | requiresProject, nonTransactional | editOnly |
@@ -10604,13 +10717,13 @@ Result:
 
 **Create a project.** Creates a project folder from a template and opens it.
 
-The folder must be new or empty. Templates: `3DStarter` (default) has `Assets/Scenes/Main.scene` with a camera, a directional light, a sky light and post-processing; `Empty` has an empty main scene. Either way the main scene is the start scene and is opened. A `.gitignore` excludes `Library/`.
+The folder must be new or empty. Templates: `3DStarter` (default) has `Assets/Scenes/Main.scene` with a camera, a directional light, a sky light and post-processing; `3DPlatformer` a small level to play, with scripts to build on (`PlatformerCharacter.lua` moves any character with a CharacterController); `Empty` has an empty main scene. Either way the main scene is the start scene and is opened. A `.gitignore` excludes `Library/`.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | string [1..] | yes |  | Project folder: absolute, or relative to the editor's working directory. |
 | `name` | string [1..128] |  |  | Project name. Default: the folder name. |
-| `template` | "3DStarter" \| "Empty" |  | `"3DStarter"` |  |
+| `template` | "Empty" \| "3DStarter" \| "3DPlatformer" |  | `"3DStarter"` |  |
 | `unsavedChanges` | "error" \| "save" \| "discard" |  | `"error"` | What to do when the open scene has unsaved changes: fail with UnsavedChanges (default), save them first, or discard them. |
 
 Result:
@@ -10694,13 +10807,13 @@ Example — A new 3D project:
 
 ### project.getSettings
 
-**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file.
+**Get project settings.** Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Assets, Tags) as stored in the .mproj file.
 
-Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs when no script sets `Application.targetFrameRate` (0 = unpaced). `Physics.Layers`: the 32 layer names ("" = unused); `Physics.IgnoredCollisions`: the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{"Maps": [{"Name", "Enabled", "Actions": [{"Name", "Type": "Button"|"Value"|"Vector2", "Bindings": [{"Path": "Keyboard/Space"} or {"Composite": "Axis", "Negative", "Positive"} or {"Composite": "Vector2", "Up", "Down", "Left", "Right"}, optional "Modifier", "DeadZone", "Scale"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time. `Rendering`: `Instancing`, `LODBias` (0.01 to 100), `MaximumLODLevel` (0 to 7).
+Keys are PascalCase like the file. `Player.HeadlessFrameRate` paces headless runs when no script sets `Application.targetFrameRate` (0 = unpaced). `Physics.Layers`: the 32 layer names ("" = unused); `Physics.IgnoredCollisions`: the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4); `BindAddress` is the IPv4 address servers listen on, times are in seconds and sizes in bytes. `Input` holds the input action maps (Docs/Design/InputActions.md): `{"Maps": [{"Name", "Enabled", "Actions": [{"Name", "Type": "Button"|"Value"|"Vector2", "Bindings": [{"Path": "Keyboard/Space"} or {"Composite": "Axis", "Negative", "Positive"} or {"Composite": "Vector2", "Up", "Down", "Left", "Right"}, optional "Modifier", "DeadZone", "Scale"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time. `Rendering`: `Instancing`, `LODBias` (0.01 to 100), `MaximumLODLevel` (0 to 7). `Assets` holds what every imported texture follows: `TextureCompression` (None, Fast, Normal, High: textures whose own Compression is Project) and `MaxTextureSize` (a power of two, 32 to 16384).
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Input" \| "Audio" \| "Rendering" \| "Tags" |  |  | Only this section. |
+| `section` | "Project" \| "Player" \| "Physics" \| "Scripting" \| "Network" \| "Input" \| "Audio" \| "Rendering" \| "Assets" \| "Tags" |  |  | Only this section. |
 
 Result:
 
@@ -11014,7 +11127,7 @@ Errors: `IoError`, `InvalidValue` (and `InvalidParams`).
 
 **Change project settings.** Changes project settings with a JSON merge patch and saves the .mproj file.
 
-RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Project": {"Version": "1.2.0"}, "Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play); `Rendering` applies at once.
+RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{"Project": {"Version": "1.2.0"}, "Player": {"Width": 800, "Height": 600}, "Physics": {"Gravity": [0, -20, 0]}, "Tags": ["Untagged", "Player", "Enemy"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play); `Rendering` applies at once; `Assets` imports the textures it affects again.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|

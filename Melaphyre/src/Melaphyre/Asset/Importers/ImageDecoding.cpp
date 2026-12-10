@@ -2,6 +2,7 @@
 #include "ImageDecoding.h"
 
 #include "Melaphyre/Asset/ColorSpace.h"
+#include "Melaphyre/Asset/Importers/ImportDefaults.h"
 
 #include <glm/gtc/packing.hpp>
 #include <stb_image.h>
@@ -159,8 +160,8 @@ namespace Melaphyre {
 			maxSize.PowerOfTwo = true;
 			schema.push_back(std::move(maxSize));
 			schema.push_back(ImportSettingInfo::MakeBool("ReadWrite", false, "Keep the pixels in memory after the GPU upload"));
-			schema.push_back(ImportSettingInfo::MakeChoice("Compression", "None", { "None", "Fast", "Normal", "High" },
-				"Block compression at import: BC7 for colour and data, BC5 for normal maps, BC4 for one channel (smaller, faster to sample, slightly lossy). Fast/Normal/High trade import time for quality. ReadWrite textures stay uncompressed"));
+			schema.push_back(ImportSettingInfo::MakeChoice("Compression", std::string(ImportDefaults::ProjectChoice), { std::string(ImportDefaults::ProjectChoice), "None", "Fast", "Normal", "High" },
+				"Block compression at import: BC7 for colour and data, BC5 for normal maps, BC4 for one channel (smaller, faster to sample, slightly lossy). Project: the project's own choice (Project Settings, Assets), except with the Point filter. Fast/Normal/High trade import time for quality. ReadWrite textures stay uncompressed"));
 			return schema;
 		}();
 		return s_Schema;

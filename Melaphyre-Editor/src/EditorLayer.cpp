@@ -111,7 +111,7 @@ namespace Melaphyre {
 			std::error_code error;
 			const std::filesystem::path directory = std::filesystem::absolute(m_Options.NewProject, error);
 			const std::string name = m_Options.Name.empty() ? FileSystem::ToUTF8(directory.filename()) : m_Options.Name;
-			if (std::optional<CommandError> created = m_Editor->CreateProject(directory, name, m_Options.Template == "Empty" ? ProjectTemplate::Empty : ProjectTemplate::Starter3D))
+			if (std::optional<CommandError> created = m_Editor->CreateProject(directory, name, ProjectTemplateFromString(m_Options.Template).value_or(ProjectTemplate::Starter3D)))
 			{
 				MP_CRITICAL("Cannot create the project: {}", created->Message);
 				Shutdown(EditorExitCode::ProjectError, false, "project error");

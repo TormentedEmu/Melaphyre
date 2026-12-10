@@ -1,0 +1,72 @@
+FileVersion: 2
+Prefab: MovingPlatform
+Entities:
+  - Entity: 13386576981220864759
+    EntityInfo:
+      Name: MovingPlatform
+      Tag: Platform
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [11001090415012987464]
+    Transform:
+      Translation: [6, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.05
+      UseGravity: false
+      IsKinematic: true
+      Interpolate: false
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [3.4, 1.2, 3.4]
+      Center: [0, -0.6, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 6289423758128519095
+          Enabled: true
+          Properties:
+            offset: [6, 0, 0]
+            duration: 3.0
+            pause: 0.6
+  - Entity: 11001090415012987464
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13386576981220864759
+      Children: [587674811113953946]
+    Transform:
+      Translation: [0, -1.25, 0]
+      Rotation: [0, 0, 0]
+      Scale: [5, 5, 5]
+  - Entity: 587674811113953946
+    EntityInfo:
+      Name: platform_wood
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11001090415012987464
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1476605516838960291
+      Materials: [5567526360715879376]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

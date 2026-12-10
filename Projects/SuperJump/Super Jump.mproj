@@ -1,0 +1,122 @@
+FileVersion: 1
+Project:
+  Name: Super Jump
+  Version: 1.0.0
+  StartScene: Assets/Scenes/MainMenu.scene
+  AssetDirectory: Assets
+Player:
+  WindowTitle: Super Jump
+  Width: 1280
+  Height: 720
+  Fullscreen: false
+  VSync: true
+  Resizable: true
+  HeadlessFrameRate: 60
+Physics:
+  Gravity: [0, -9.81, 0]
+  FixedTimestep: 0.016666668
+  Layers:
+    0: Default
+    1: TransparentFX
+    2: Ignore Raycast
+    4: Water
+    5: UI
+  IgnoredCollisions:
+    []
+Scripting:
+  MemoryLimitMB: 512
+  InstructionBudget: 250000000
+  DefinitionBudget: 10000000
+Network:
+  Port: 7777
+  BindAddress: 127.0.0.1
+  MaxClients: 16
+  TickRate: 60
+  SendRate: 30
+  InterpolationDelay: 0.1
+  Timeout: 10
+  MaxMessageSize: 16384
+  MaxMessagesPerSecond: 240
+Input:
+  Maps:
+    - Name: Player
+      Enabled: true
+      Actions:
+        - Name: Move
+          Type: Vector2
+          Bindings:
+            - Composite: Vector2
+              Up: Keyboard/W
+              Down: Keyboard/S
+              Left: Keyboard/A
+              Right: Keyboard/D
+            - Composite: Vector2
+              Up: Keyboard/Up
+              Down: Keyboard/Down
+              Left: Keyboard/Left
+              Right: Keyboard/Right
+            - Path: Gamepad/LeftStick
+              DeadZone: 0.125
+        - Name: Look
+          Type: Vector2
+          Bindings:
+            - Path: Mouse/Delta
+            - Path: Gamepad/RightStick
+              DeadZone: 0.125
+        - Name: Jump
+          Type: Button
+          Bindings:
+            - Path: Keyboard/Space
+            - Path: Gamepad/A
+        - Name: Fire
+          Type: Button
+          Bindings:
+            - Path: Mouse/Left
+            - Path: Gamepad/RightTrigger
+        - Name: Horizontal
+          Type: Value
+          Bindings:
+            - Composite: Axis
+              Negative: Keyboard/A
+              Positive: Keyboard/D
+            - Composite: Axis
+              Negative: Keyboard/Left
+              Positive: Keyboard/Right
+            - Path: Gamepad/LeftX
+        - Name: Vertical
+          Type: Value
+          Bindings:
+            - Composite: Axis
+              Negative: Keyboard/S
+              Positive: Keyboard/W
+            - Composite: Axis
+              Negative: Keyboard/Down
+              Positive: Keyboard/Up
+            - Path: Gamepad/LeftY
+        - Name: Pause
+          Type: Button
+          Bindings:
+            - Path: Keyboard/Escape
+            - Path: Keyboard/P
+            - Path: Gamepad/Start
+Audio:
+  Buses:
+    - Name: Master
+      Volume: 0.0
+    - Name: Music
+      Parent: Master
+      Volume: 0.0
+    - Name: Effects
+      Parent: Master
+      Volume: 0.0
+    - Name: Voice
+      Parent: Master
+      Volume: 0.0
+    - Name: UI
+      Parent: Master
+      Volume: 0.0
+Rendering:
+  Instancing: true
+  LODBias: 1
+  MaximumLODLevel: 0
+Tags: [Untagged, MainCamera, Player, EditorOnly, Respawn, Finish, GameController, Hazard, Platform]

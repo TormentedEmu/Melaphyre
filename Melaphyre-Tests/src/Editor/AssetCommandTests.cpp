@@ -3,6 +3,7 @@
 #include "Editor/EditorTestUtils.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/Texture2D.h"
 #include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Scene/Components.h"
@@ -10,6 +11,7 @@
 #include "Melaphyre/Scene/Scene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -371,5 +373,76 @@ TEST_SUITE("Editor")
 		CHECK(fixture.Call("entity.find", Json{ { "component", "MeshRenderer" } })["total"].get<int>() >= 1);
 		fixture.Call("editor.undo");
 		CHECK(fixture.Call("entity.find", Json{ { "component", "MeshRenderer" } })["total"] == 0);
+	}
+
+	TEST_CASE("Editor: asset.setImportSettings changes several assets or a folder's at once")
+	{
+		Tests::EditorFixture fixture;
+		const std::filesystem::path images = std::filesystem::path(MP_TESTS_ASSETS_DIR) / "Synthetic" / "Images";
+		for (const char* name : { "Assets/Art/A.png", "Assets/Art/Deep/B.png", "Assets/Other/C.png" })
+		{
+			std::filesystem::create_directories(File(fixture, name).parent_path());
+			std::filesystem::copy_file(images / "rgba8.png", File(fixture, name));
+		}
+		fixture.WriteAsset("Assets/Art/Notes.lua", Script);
+		fixture.Call("project.refresh");
+		const auto compression = [&](const char* path) { return fixture.Call("asset.getImportSettings", Json{ { "asset", path } })["importSettings"]["Compression"].get<std::string>(); };
+		CHECK(compression("Assets/Art/A.png") == "Project");
+
+		// A folder: everything below it that has the settings; scripts have none.
+		Json result = fixture.Call("asset.setImportSettings", Json::parse(R"({"folder":"Assets/Art","settings":{"Compression":"High"}})"));
+		CHECK(result["updated"] == Json::array({ "Assets/Art/A.png", "Assets/Art/Deep/B.png" }));
+		CHECK(result["importSettings"]["Compression"] == "High");
+		CHECK(compression("Assets/Art/Deep/B.png") == "High");
+		CHECK(compression("Assets/Other/C.png") == "Project");
+		fixture.Call("editor.undo"); // all of them, one step
+		CHECK(compression("Assets/Art/A.png") == "Project");
+		CHECK(compression("Assets/Art/Deep/B.png") == "Project");
+
+		// A list, each asset once.
+		result = fixture.Call("asset.setImportSettings", Json::parse(R"({"assets":["Assets/Art/A.png","Assets/Other/C.png","Assets/Art/A.png"],"settings":{"MaxSize":256}})"));
+		CHECK(result["updated"] == Json::array({ "Assets/Art/A.png", "Assets/Other/C.png" }));
+		// One bad value or asset changes none of them.
+		fixture.Fail("asset.setImportSettings", Json::parse(R"({"assets":["Assets/Art/A.png","Assets/Other/C.png"],"settings":{"MaxSize":512,"Filter":"Blurry"}})"), ErrorCode::InvalidValue);
+		CHECK(fixture.Call("asset.getImportSettings", Json{ { "asset", "Assets/Art/A.png" } })["importSettings"]["MaxSize"] == 256);
+		const CommandError missing = fixture.Fail("asset.setImportSettings", Json::parse(R"({"assets":["Assets/Art/A.png","Assets/Art/Notes.lua"],"settings":{"MaxSize":512}})"), ErrorCode::FieldNotFound);
+		CHECK(missing.Data["path"] == "Assets/Art/Notes.lua");
+		CHECK(fixture.Call("asset.getImportSettings", Json{ { "asset", "Assets/Art/A.png" } })["importSettings"]["MaxSize"] == 256);
+
+		fixture.Fail("asset.setImportSettings", Json::parse(R"({"folder":"Assets/Nowhere","settings":{"MaxSize":512}})"), ErrorCode::NotFound);
+		fixture.Fail("asset.setImportSettings", Json::parse(R"({"folder":"Assets/Scenes","settings":{"MaxSize":512}})"), ErrorCode::AssetNotFound);
+		fixture.Fail("asset.setImportSettings", Json::parse(R"({"settings":{"MaxSize":512}})"), ErrorCode::InvalidParams);
+		fixture.Fail("asset.setImportSettings", Json::parse(R"({"asset":"Assets/Art/A.png","folder":"Assets/Art","settings":{"MaxSize":512}})"), ErrorCode::InvalidParams);
+	}
+
+	TEST_CASE("Editor: the project's Assets settings decide how its textures are imported")
+	{
+		Tests::EditorFixture fixture;
+		// New projects compress; a project file without the section (older ones) does not.
+		CHECK(fixture.Call("project.getSettings", Json{ { "section", "Assets" } })["settings"]["Assets"] == Json::parse(R"({"TextureCompression":"Fast","MaxTextureSize":16384})"));
+		std::filesystem::create_directories(File(fixture, "Assets/Art"));
+		std::filesystem::copy_file(std::filesystem::path(MP_TESTS_ASSETS_DIR) / "Synthetic" / "Images" / "gradient64.png", File(fixture, "Assets/Art/A.png"));
+		fixture.Call("project.refresh");
+		const auto format = [&] {
+			AssetManagerBase& assets = AssetManager::GetActive();
+			const AssetManagerBase::ScopedSynchronousImports synchronous(assets);
+			const Ref<Texture2D> texture = assets.GetAsset<Texture2D>(*assets.ResolveReference("Assets/Art/A.png"));
+			REQUIRE(texture);
+			return texture->GetFormat();
+		};
+		CHECK(format() == TextureFormat::BC7_SRGB);
+		const auto settle = [] { CHECK(AssetManager::GetActive().WaitForImports(std::chrono::seconds(30))); };
+		fixture.Call("project.setSettings", Json::parse(R"({"settings":{"Assets":{"TextureCompression":"None"}}})"));
+		settle();
+		CHECK(format() == TextureFormat::RGBA8_SRGB);
+		fixture.Call("editor.undo");
+		settle();
+		CHECK(format() == TextureFormat::BC7_SRGB);
+
+		fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Assets":{"TextureCompression":"Best"}}})"), ErrorCode::InvalidValue);
+		fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Assets":{"MaxTextureSize":1000}}})"), ErrorCode::InvalidValue);
+		fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Assets":{"MaxTextureSize":8589934592}}})"), ErrorCode::InvalidValue);
+		fixture.Fail("project.setSettings", Json::parse(R"({"settings":{"Assets":{"MaxSize":512}}})"), ErrorCode::FieldNotFound);
+		CHECK(format() == TextureFormat::BC7_SRGB);
 	}
 }

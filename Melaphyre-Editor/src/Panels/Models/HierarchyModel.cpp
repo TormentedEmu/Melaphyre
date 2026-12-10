@@ -27,6 +27,8 @@ namespace Melaphyre {
 				return light->Type == LightType::Directional ? HierarchyIcon::Sun : HierarchyIcon::Light;
 			if (entity.HasComponent<SkyLightComponent>())
 				return HierarchyIcon::Sky;
+			if (entity.HasComponent<FogComponent>())
+				return HierarchyIcon::Fog;
 			if (entity.HasComponent<PostProcessComponent>())
 				return HierarchyIcon::PostProcess;
 			if (entity.HasComponent<AudioSourceComponent>() || entity.HasComponent<AudioListenerComponent>())

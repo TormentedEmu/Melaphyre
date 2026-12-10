@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "Melaphyre/Asset/Mesh/MeshProcessing.h"
+#include "Melaphyre/Asset/Mesh/MeshSimplifier.h"
 #include "Melaphyre/Asset/Mesh/PrimitiveMeshes.h"
 #include "Melaphyre/Asset/Mesh/TangentGenerator.h"
 
@@ -303,5 +304,68 @@ TEST_SUITE("Asset")
 		invalid = mesh;
 		invalid.Normals.pop_back();
 		CHECK(invalid.Validate().IsError());
+	}
+
+	TEST_CASE("MeshSimplifier: fewer triangles, the same shape, submeshes and attributes")
+	{
+		const MeshData sphere = PrimitiveMeshes::CreateSphere();
+		const MeshData torus = PrimitiveMeshes::CreateTorus();
+		MeshData mesh;
+		MeshProcessing::AppendPart(mesh, sphere, "Sphere", 11);
+		MeshProcessing::AppendPart(mesh, torus, "Torus", 12);
+		MeshProcessing::AppendPart(mesh, MeshData(), "Failed", 13);
+		mesh.ComputeBounds();
+		const uint32_t triangles = mesh.GetTriangleCount();
+
+		const MeshData half = MeshSimplifier::Simplify(mesh, triangles / 2);
+		CHECK(half.Validate().IsOk());
+		CHECK(half.GetTriangleCount() <= triangles / 2);
+		CHECK(half.GetTriangleCount() > triangles / 3);
+		CHECK(half.GetVertexCount() < mesh.GetVertexCount());
+		CHECK(Near(half.Bounds.Min, mesh.Bounds.Min, 0.05f));
+		CHECK(Near(half.Bounds.Max, mesh.Bounds.Max, 0.05f));
+		REQUIRE(half.Submeshes.size() == 3);
+		for (size_t s = 0; s < 3; s++)
+		{
+			CAPTURE(s);
+			CHECK(half.Submeshes[s].Name == mesh.Submeshes[s].Name);
+			CHECK(half.Submeshes[s].DefaultMaterial == mesh.Submeshes[s].DefaultMaterial);
+			// Each one gives up its share.
+			CHECK(half.Submeshes[s].IndexCount <= mesh.Submeshes[s].IndexCount / 2 + 3);
+		}
+		// Every vertex left is one of the sphere's: on its surface, with its normal.
+		for (uint32_t v = 0; v < half.Submeshes[0].VertexCount; v++)
+			CHECK(Near(half.Normals[v], glm::normalize(half.Positions[v]), 1e-3f));
+
+		// The same input gives the same output; enough triangles change nothing.
+		CHECK(MeshSimplifier::Simplify(mesh, triangles / 2).Indices == half.Indices);
+		CHECK(MeshSimplifier::Simplify(mesh, triangles).Indices == mesh.Indices);
+		CHECK(MeshSimplifier::Simplify(MeshData(), 10).Indices.empty());
+		// No shape disappears however few are asked for.
+		const MeshData least = MeshSimplifier::Simplify(mesh, 1);
+		CHECK(least.Validate().IsOk());
+		CHECK(least.Submeshes[0].IndexCount >= 3);
+		CHECK(least.Submeshes[1].IndexCount >= 3);
+	}
+
+	TEST_CASE("MeshSimplifier: skinned meshes keep their vertices' joints and weights")
+	{
+		MeshData part = PrimitiveMeshes::CreateCapsule();
+		for (const glm::vec3& position : part.Positions)
+		{
+			part.Joints.push_back(glm::u16vec4(position.y > 0.0f ? 1 : 0, 0, 0, 0));
+			part.Weights.push_back(glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+		}
+		MeshData mesh;
+		MeshProcessing::AppendPart(mesh, part, "Body", 0);
+		mesh.ComputeJointBounds();
+
+		const MeshData reduced = MeshSimplifier::Simplify(mesh, mesh.GetTriangleCount() / 4);
+		CHECK(reduced.Validate().IsOk());
+		CHECK(reduced.GetTriangleCount() <= mesh.GetTriangleCount() / 4);
+		REQUIRE(reduced.Joints.size() == reduced.Positions.size());
+		CHECK(reduced.GetJointCount() == 2);
+		for (size_t v = 0; v < reduced.Positions.size(); v++)
+			CHECK(reduced.Joints[v].x == (reduced.Positions[v].y > 0.0f ? 1 : 0));
 	}
 }

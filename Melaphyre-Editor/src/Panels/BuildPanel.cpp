@@ -68,7 +68,7 @@ namespace Melaphyre {
 	{
 		// Also from the menu and Ctrl+B while the window is closed: the folder must be this project's.
 		SyncProject();
-		Json params = Json{ { "outputDir", m_OutputDirectory }, { "configuration", m_Configuration == 0 ? "Dist" : "Release" }, { "clean", m_Clean }, { "verify", m_Verify }, { "verifyFrames", m_VerifyFrames } };
+		Json params = Json{ { "outputDir", m_OutputDirectory }, { "configuration", m_Configuration == 0 ? "Dist" : "Release" }, { "clean", m_Clean }, { "bundleDotNet", m_BundleDotNet }, { "verify", m_Verify }, { "verifyFrames", m_VerifyFrames } };
 		// The registry answers for commands it does not know yet with a clear error, shown below.
 		const CommandResult result = GetUI().Execute("build.export", params);
 		m_LastResult = Json();
@@ -125,6 +125,8 @@ namespace Melaphyre {
 			ImGui::Combo("##configuration", &m_Configuration, "Dist\0Release\0");
 			Widgets::PropertyLabel("Clean Output Folder", "Empty an earlier export first");
 			ImGui::Checkbox("##clean", &m_Clean);
+			Widgets::PropertyLabel("Bundle .NET Runtime", "For games with C# plugins: ship the runtime (about 80 MB), so players need not install it");
+			ImGui::Checkbox("##bundleDotNet", &m_BundleDotNet);
 			Widgets::PropertyLabel("Verify After Build", "Run the game headless and report failures");
 			ImGui::Checkbox("##verify", &m_Verify);
 			Widgets::PropertyLabel("Verification Frames");
@@ -174,6 +176,15 @@ namespace Melaphyre {
 			Widgets::SectionTitle("Last Build");
 			ImGui::TextColored(Theme::Success, "%s Exported %s", Icons::Success, m_LastResult.value("executable", std::string()).c_str());
 			ImGui::TextDisabled("%.1f MB, %d files, %.1f s", static_cast<double>(m_LastResult.value("sizeBytes", 0ull)) / (1024.0 * 1024.0), m_LastResult.value("fileCount", 0), m_LastResult.value("durationSeconds", 0.0));
+			if (const Json* assets = JsonUtils::Find(m_LastResult, "assets"); assets && assets->contains("largest"))
+			{
+				if (ImGui::TreeNode("Largest assets"))
+				{
+					for (const Json& asset : (*assets)["largest"])
+						ImGui::Text("%8.2f MB  %s", static_cast<double>(asset.value("bytes", 0ull)) / (1024.0 * 1024.0), asset.value("path", std::string()).c_str());
+					ImGui::TreePop();
+				}
+			}
 			if (ImGui::Button(fmt::format("{}  Show in Explorer", Icons::External).c_str()))
 			{
 				if (Result<void> revealed = Platform::RevealInFileBrowser(FileSystem::FromUTF8(m_LastResult.value("executable", std::string()))); revealed.IsError())

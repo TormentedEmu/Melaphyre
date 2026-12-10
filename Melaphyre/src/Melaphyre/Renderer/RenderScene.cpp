@@ -144,6 +144,7 @@ namespace Melaphyre {
 		m_SkinningJobs.clear();
 		m_HasSkyLight = false;
 		m_HasPostProcess = false;
+		m_HasFog = false;
 		m_LastMesh = {};
 		m_LastMaterial = {};
 		m_Stats = {};
@@ -181,6 +182,7 @@ namespace Melaphyre {
 		const auto* infos = registry.storage<EntityInfoComponent>();
 		const auto* skyLights = registry.storage<SkyLightComponent>();
 		const auto* postProcesses = registry.storage<PostProcessComponent>();
+		const auto* fogs = registry.storage<FogComponent>();
 		const auto* transforms = registry.storage<WorldTransformComponent>();
 		const auto* meshRenderers = registry.storage<MeshRendererComponent>();
 		const auto* skinnedRenderers = registry.storage<SkinnedMeshRendererComponent>();
@@ -219,6 +221,7 @@ namespace Melaphyre {
 			};
 			stamp(skyLights);
 			stamp(postProcesses);
+			stamp(fogs);
 			stamp(lights);
 			stamp(texts);
 			stamp(sprites);
@@ -291,6 +294,11 @@ namespace Melaphyre {
 			{
 				m_PostProcess = *postProcess;
 				m_HasPostProcess = true;
+			}
+			if (const FogComponent* fog = TryGet(fogs, handle); fog && !m_HasFog)
+			{
+				m_Fog = *fog;
+				m_HasFog = true;
 			}
 
 			if (!transform)

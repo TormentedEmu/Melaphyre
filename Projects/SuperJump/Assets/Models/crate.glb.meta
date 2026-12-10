@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 2296101930364084603
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "crate_mat", Type: Material, Handle: 6299145263194403100}
+  - {Key: Mesh0, Name: "crate", Type: StaticMesh, Handle: 8701582282588256738}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 8650062113643407823}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 5475296661996514599}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 3312818948885607613}

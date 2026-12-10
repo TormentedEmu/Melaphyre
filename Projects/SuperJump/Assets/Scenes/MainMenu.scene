@@ -1,0 +1,439 @@
+FileVersion: 2
+Scene: MainMenu
+Entities:
+  - Entity: 6160064546230742133
+    EntityInfo:
+      Name: Main Camera
+      Tag: MainCamera
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 1, 10]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Camera:
+      Primary: true
+      Projection: Perspective
+      FieldOfView: 60
+      OrthographicSize: 5
+      NearClip: 0.1
+      FarClip: 1000
+      ClearMode: Skybox
+      BackgroundColor: [0.19, 0.3, 0.47, 1]
+      Depth: 0
+    AudioListener:
+      Volume: 1
+  - Entity: 786010675858869746
+    EntityInfo:
+      Name: Directional Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [-50, -30, 0]
+      Scale: [1, 1, 1]
+    Light:
+      Type: Directional
+      Color: [1, 1, 1]
+      Intensity: 1
+      Range: 10
+      InnerConeAngle: 25
+      OuterConeAngle: 35
+      CastShadows: true
+      ShadowSoftness: 1
+      ShadowBias: 0.002
+      ShadowNormalBias: 0.02
+  - Entity: 18310197868888557492
+    EntityInfo:
+      Name: Sky Light
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLight:
+      Environment: 96
+      Intensity: 1
+      Rotation: 0
+      ShowSkybox: true
+      SkyboxBlur: 0
+  - Entity: 11577887738246493880
+    EntityInfo:
+      Name: Post-processing
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PostProcess:
+      Exposure: 0
+      AutoExposure: false
+      Tonemapper: ACES
+      BloomEnabled: true
+      BloomIntensity: 0.04
+      BloomThreshold: 1
+      SSAOEnabled: true
+      SSAORadius: 0.5
+      SSAOIntensity: 1
+      FXAAEnabled: true
+      Gamma: 2.2
+  - Entity: 15682536884852310589
+    EntityInfo:
+      Name: Menu Canvas
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [7950725707610198172, 15412337351297661700, 4500051206108044796, 18386808572573019283, 7724000508760837851, 16937769110464462193]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    AudioSource:
+      Clip: 6982655679198617685
+      Volume: 0.35
+      Pitch: 1
+      Loop: true
+      PlayOnAwake: true
+      Spatial: false
+      MinDistance: 1
+      MaxDistance: 50
+      Rolloff: Logarithmic
+      DopplerLevel: 1
+      OutputBus: Music
+    Script:
+      Scripts:
+        - Script: !asset 1710572765182551837
+          Enabled: true
+          Properties:
+            firstLevel: Level1
+            playButton: !entity 4500051206108044796
+            quitButton: !entity 18386808572573019283
+            logo: !entity 15412337351297661700
+            bestText: !entity 9037610130725947208
+            clickSound: !asset 7252546432513419784
+    Canvas:
+      SortOrder: 0
+      ScaleMode: ScaleWithScreenSize
+      ReferenceResolution: [1920, 1080]
+      ScreenMatchMode: MatchWidthOrHeight
+      MatchWidthOrHeight: 0.5
+      ScaleFactor: 1
+      FirstSelected: 0
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [-0, -0]
+      Rotation: 0
+      Scale: [1, 1]
+  - Entity: 7950725707610198172
+    EntityInfo:
+      Name: Background
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15682536884852310589
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 0]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 0
+      Texture: 2253153020951566138
+      Color: [1, 1, 1, 1]
+      Type: Simple
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: false
+  - Entity: 15412337351297661700
+    EntityInfo:
+      Name: Logo
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15682536884852310589
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0]
+      AnchorMax: [0.5, 0]
+      Pivot: [0.5, 0]
+      AnchoredPosition: [0, 60]
+      SizeDelta: [640, 397]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 0
+      Texture: 7255574301293518750
+      Color: [1, 1, 1, 1]
+      Type: Simple
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: false
+  - Entity: 4500051206108044796
+    EntityInfo:
+      Name: Play Button
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15682536884852310589
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 40]
+      SizeDelta: [360, 170]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 0
+      Texture: 3913653320913449982
+      Color: [1, 1, 1, 1]
+      Type: Simple
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+    Button:
+      Interactable: true
+      TargetGraphic: 0
+      NormalColor: [0.84, 0.84, 0.84, 1]
+      HighlightedColor: [1, 1, 1, 1]
+      PressedColor: [0.65, 0.65, 0.65, 1]
+      SelectedColor: [1, 1, 1, 1]
+      DisabledColor: [0.78, 0.78, 0.78, 0.5]
+      FadeDuration: 0.1
+      Navigation: Vertical
+      SelectOnUp: 0
+      SelectOnDown: 0
+      SelectOnLeft: 0
+      SelectOnRight: 0
+  - Entity: 18386808572573019283
+    EntityInfo:
+      Name: Quit Button
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15682536884852310589
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 220]
+      SizeDelta: [280, 140]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 0
+      Texture: 8809152490659417898
+      Color: [1, 1, 1, 1]
+      Type: Simple
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: true
+    Button:
+      Interactable: true
+      TargetGraphic: 0
+      NormalColor: [0.84, 0.84, 0.84, 1]
+      HighlightedColor: [1, 1, 1, 1]
+      PressedColor: [0.65, 0.65, 0.65, 1]
+      SelectedColor: [1, 1, 1, 1]
+      DisabledColor: [0.78, 0.78, 0.78, 0.5]
+      FadeDuration: 0.1
+      Navigation: Vertical
+      SelectOnUp: 0
+      SelectOnDown: 0
+      SelectOnLeft: 0
+      SelectOnRight: 0
+  - Entity: 7724000508760837851
+    EntityInfo:
+      Name: Best Pill
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15682536884852310589
+      Children: [9037610130725947208]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 1]
+      AnchorMax: [0.5, 1]
+      Pivot: [0.5, 1]
+      AnchoredPosition: [0, -36]
+      SizeDelta: [620, 96]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.04, 0.08, 0.24, 0.8]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: false
+  - Entity: 9037610130725947208
+    EntityInfo:
+      Name: Best Text
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7724000508760837851
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 0]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: Reach the golden ring!
+      Font: 0
+      FontSize: 40
+      Color: [1, 1, 1, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Center
+      VerticalAlignment: Middle
+      Wrap: false
+  - Entity: 16937769110464462193
+    EntityInfo:
+      Name: Help Pill
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15682536884852310589
+      Children: [14722245136465960880]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 345]
+      SizeDelta: [1160, 60]
+      Rotation: 0
+      Scale: [1, 1]
+    Image:
+      Sprite: 49
+      Texture: 0
+      Color: [0.04, 0.08, 0.24, 0.7]
+      Type: Sliced
+      PreserveAspect: false
+      FillCenter: true
+      FillMethod: Horizontal
+      FillOrigin: Left
+      FillAmount: 1
+      FillClockwise: true
+      RaycastTarget: false
+  - Entity: 14722245136465960880
+    EntityInfo:
+      Name: Help Text
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16937769110464462193
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    RectTransform:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      Pivot: [0.5, 0.5]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 0]
+      Rotation: 0
+      Scale: [1, 1]
+    TextRenderer:
+      Text: "Move: WASD / arrows / left stick     Jump: Space / A     Pause: Esc / Start"
+      Font: 0
+      FontSize: 30
+      Color: [1, 1, 1, 1]
+      Space: Screen
+      Anchor: TopLeft
+      Offset: [0, 0]
+      Alignment: Center
+      VerticalAlignment: Middle
+      Wrap: false
+EntityCount: 13

@@ -1,0 +1,367 @@
+FileVersion: 2
+Prefab: Player
+Entities:
+  - Entity: 12279014655058385670
+    EntityInfo:
+      Name: Player
+      Tag: Player
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [14567387559623311966]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CharacterController:
+      Height: 1.6
+      Radius: 0.3
+      StepHeight: 0.3
+      SlopeLimit: 50
+      Center: [0, 0.8, 0]
+    Script:
+      Scripts:
+        - Script: !asset 6783407167454648005
+          Enabled: true
+          Properties:
+            jumpSound: !asset 4261668658424062266
+            landSound: !asset 5097881353934609399
+  - Entity: 14567387559623311966
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12279014655058385670
+      Children: [4947308162872751143]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 180, 0]
+      Scale: [1, 1, 1]
+    Animator:
+      Controller: 4717931319901773559
+      Speed: 1
+      RootMotion: Off
+      UpdateMode: Normal
+  - Entity: 4947308162872751143
+    EntityInfo:
+      Name: heroine
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14567387559623311966
+      Children: [13192167536197415763, 12315213501585355129]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 13192167536197415763
+    EntityInfo:
+      Name: heroine_mesh
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4947308162872751143
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    SkinnedMeshRenderer:
+      Mesh: 4791403880920935720
+      Skeleton: 3730215403933117908
+      Materials: [2008739203122854843]
+      Bones: [12315213501585355129, 11892151518145286484, 16170455878966471228, 653300562051908024, 9528005571572656549, 18309838940207376880, 5626087858163655269, 8223782089990229871, 17393294453139052138, 3767010977279894593, 10413884969981564105, 9741369917460636657, 6684979578622503947, 3043709200375714137, 1335942785792038844, 9134999969947761416, 7522081979282873106, 6801852356981355860, 12027832022908207797, 11909109453578652475, 3229812734595519156, 10523868057270749068]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 12315213501585355129
+    EntityInfo:
+      Name: Root
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 4947308162872751143
+      Children: [11892151518145286484]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 11892151518145286484
+    EntityInfo:
+      Name: Hips
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12315213501585355129
+      Children: [16170455878966471228, 1335942785792038844, 12027832022908207797]
+    Transform:
+      Translation: [0, 0.8, -0.040458687]
+      Rotation: [13.464672, 4.151531e-06, 9.939876e-07]
+      Scale: [1, 0.99999994, 1]
+  - Entity: 16170455878966471228
+    EntityInfo:
+      Name: Spine
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11892151518145286484
+      Children: [653300562051908024]
+    Transform:
+      Translation: [9.9266994e-17, 0.1316176, -1.6763806e-08]
+      Rotation: [-13.224874, 4.6657947e-06, -2.0996983e-06]
+      Scale: [1, 1, 1]
+  - Entity: 653300562051908024
+    EntityInfo:
+      Name: Chest
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16170455878966471228
+      Children: [9528005571572656549, 5626087858163655269, 10413884969981564105]
+    Transform:
+      Translation: [9.9266994e-17, 0.12000097, -9.313226e-10]
+      Rotation: [-6.286121, 2.7708984e-06, -1.3162484e-06]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 9528005571572656549
+    EntityInfo:
+      Name: Neck
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 653300562051908024
+      Children: [18309838940207376880]
+    Transform:
+      Translation: [6.543785e-16, 0.1287161, -1.8626451e-09]
+      Rotation: [6.0463233, -1.20212435e-05, -1.5266663e-13]
+      Scale: [1, 1, 0.99999994]
+  - Entity: 18309838940207376880
+    EntityInfo:
+      Name: Head
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9528005571572656549
+      Children: []
+    Transform:
+      Translation: [5.505618e-25, 0.06879997, 3.8742343e-11]
+      Rotation: [-4.2688688e-07, 8.14222e-13, 3.0332144e-21]
+      Scale: [1, 1, 1]
+  - Entity: 5626087858163655269
+    EntityInfo:
+      Name: Shoulder_L
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 653300562051908024
+      Children: [8223782089990229871]
+    Transform:
+      Translation: [0.0352, 0.0889387, -0.0042132903]
+      Rotation: [-7.4243073, 5.895732, -102.86047]
+      Scale: [1, 0.99999994, 0.99999994]
+  - Entity: 8223782089990229871
+    EntityInfo:
+      Name: UpperArm_L
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 5626087858163655269
+      Children: [17393294453139052138]
+    Transform:
+      Translation: [-7.0735325e-08, 0.10174693, 1.8626451e-09]
+      Rotation: [9.76102, 3.4096513, -34.00498]
+      Scale: [1, 1, 0.9999999]
+  - Entity: 17393294453139052138
+    EntityInfo:
+      Name: LowerArm_L
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8223782089990229871
+      Children: [3767010977279894593]
+    Transform:
+      Translation: [-1.2178832e-08, 0.1867534, 0]
+      Rotation: [3.2016508e-06, -1.3582567e-06, 4.3105483e-06]
+      Scale: [1, 1, 1.0000001]
+  - Entity: 3767010977279894593
+    EntityInfo:
+      Name: Hand_L
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17393294453139052138
+      Children: []
+    Transform:
+      Translation: [3.4478975e-10, 0.18675339, 1.1641532e-09]
+      Rotation: [-3.553832e-05, 6.1810706e-06, 0.00014878658]
+      Scale: [1, 1.0000001, 1]
+  - Entity: 10413884969981564105
+    EntityInfo:
+      Name: Shoulder_R
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 653300562051908024
+      Children: [9741369917460636657]
+    Transform:
+      Translation: [-0.0352, 0.0889387, -0.004213305]
+      Rotation: [-7.42433, -5.8957267, 102.86046]
+      Scale: [0.9999999, 0.9999999, 1]
+  - Entity: 9741369917460636657
+    EntityInfo:
+      Name: UpperArm_R
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10413884969981564105
+      Children: [6684979578622503947]
+    Transform:
+      Translation: [7.496198e-08, 0.10174696, 6.519258e-09]
+      Rotation: [9.761016, -3.409651, 34.004974]
+      Scale: [0.99999994, 1, 1]
+  - Entity: 6684979578622503947
+    EntityInfo:
+      Name: LowerArm_R
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9741369917460636657
+      Children: [3043709200375714137]
+    Transform:
+      Translation: [2.7011934e-08, 0.18675345, -9.313226e-10]
+      Rotation: [2.0277125e-06, 1.8993701e-06, 7.056674e-07]
+      Scale: [0.99999994, 0.99999994, 0.9999999]
+  - Entity: 3043709200375714137
+    EntityInfo:
+      Name: Hand_R
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6684979578622503947
+      Children: []
+    Transform:
+      Translation: [-3.4478975e-10, 0.18675345, 7.916242e-09]
+      Rotation: [-3.5004716e-05, -6.396438e-06, -0.00015316112]
+      Scale: [0.99999994, 0.99999994, 0.99999994]
+  - Entity: 1335942785792038844
+    EntityInfo:
+      Name: UpperLeg_L
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11892151518145286484
+      Children: [9134999969947761416]
+    Transform:
+      Translation: [0.0860865, -0.0074613667, 0.03755177]
+      Rotation: [15.638844, -0.725723, -176.96721]
+      Scale: [0.99999994, 0.9999999, 0.9999979]
+  - Entity: 9134999969947761416
+    EntityInfo:
+      Name: LowerLeg_L
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1335942785792038844
+      Children: [7522081979282873106]
+    Transform:
+      Translation: [-9.615489e-09, 0.3399521, 8.731149e-10]
+      Rotation: [-3.2241707, 0.054095864, 1.4123474]
+      Scale: [1, 0.99999994, 0.9999999]
+  - Entity: 7522081979282873106
+    EntityInfo:
+      Name: Foot_L
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9134999969947761416
+      Children: [6801852356981355860]
+    Transform:
+      Translation: [1.6410624e-09, 0.34031898, -1.891749e-10]
+      Rotation: [63.06164, -12.208353, -4.7549343]
+      Scale: [0.9999999, 1, 1]
+  - Entity: 6801852356981355860
+    EntityInfo:
+      Name: Toes_L
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7522081979282873106
+      Children: []
+    Transform:
+      Translation: [2.4187568e-08, 0.15000317, 1.8626451e-09]
+      Rotation: [27.51263, 5.3632646, -10.173878]
+      Scale: [1, 1, 0.9999999]
+  - Entity: 12027832022908207797
+    EntityInfo:
+      Name: UpperLeg_R
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11892151518145286484
+      Children: [11909109453578652475]
+    Transform:
+      Translation: [-0.0860865, -0.0074613662, 0.03755176]
+      Rotation: [15.638842, 0.7257416, 176.96721]
+      Scale: [0.9999999, 0.9999999, 0.99999803]
+  - Entity: 11909109453578652475
+    EntityInfo:
+      Name: LowerLeg_R
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12027832022908207797
+      Children: [3229812734595519156]
+    Transform:
+      Translation: [-6.4195853e-09, 0.33995205, -1.6880222e-09]
+      Rotation: [-3.2241697, -0.054104708, -1.4123472]
+      Scale: [0.99999994, 0.99999994, 0.9999999]
+  - Entity: 3229812734595519156
+    EntityInfo:
+      Name: Foot_R
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11909109453578652475
+      Children: [10523868057270749068]
+    Transform:
+      Translation: [-2.5721028e-09, 0.34031898, 5.675247e-10]
+      Rotation: [63.061634, 12.208353, 4.754933]
+      Scale: [0.99999994, 1, 1]
+  - Entity: 10523868057270749068
+    EntityInfo:
+      Name: Toes_R
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3229812734595519156
+      Children: []
+    Transform:
+      Translation: [-6.8992394e-09, 0.15000317, 7.450581e-09]
+      Rotation: [27.512634, -5.363265, 10.173878]
+      Scale: [1, 1, 0.99999994]
+EntityCount: 26

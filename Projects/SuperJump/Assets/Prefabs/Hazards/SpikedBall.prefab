@@ -1,0 +1,98 @@
+FileVersion: 2
+Prefab: SpikedBall
+Entities:
+  - Entity: 1171706654153684382
+    EntityInfo:
+      Name: SpikedBall
+      Tag: Hazard
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [5609509870175024782, 139942177079014976]
+    Transform:
+      Translation: [-1, 6, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 5125737783454199860
+          Enabled: true
+          Properties:
+            angle: 50.0
+            period: 3.2
+  - Entity: 5609509870175024782
+    EntityInfo:
+      Name: Chain
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1171706654153684382
+      Children: []
+    Transform:
+      Translation: [0, -2.1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.12, 2.1, 0.12]
+    MeshRenderer:
+      Mesh: 5
+      Materials: [7417411394307110237]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 139942177079014976
+    EntityInfo:
+      Name: Ball
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1171706654153684382
+      Children: [13611204381117972566]
+    Transform:
+      Translation: [0, -4.6, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SphereCollider:
+      Radius: 0.85
+      Center: [0, 0, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 7338565359096220646
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 13611204381117972566
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 139942177079014976
+      Children: [16045703007553930434]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [2.4, 2.4, 2.4]
+  - Entity: 16045703007553930434
+    EntityInfo:
+      Name: spiked_ball
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13611204381117972566
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 2944992672641312119
+      Materials: [2656260865308436761]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 5

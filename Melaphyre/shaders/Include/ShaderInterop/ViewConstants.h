@@ -52,7 +52,16 @@ MP_INTEROP_BEGIN
 		float4 CascadeTexelWorldSize;      // 752
 		float4 CascadeDepthRange;          // 768: world depth covered by cascade i
 		float4 ShadowMapParams;            // 784: cascade resolution, 1 / cascade resolution, spot tile resolution, point resolution
-	}; // 800
+		// Fog (Include/Fog.hlsli); FogDensity 0: none.
+		float3 FogColor;                   // 800: linear radiance
+		float FogDensity;                  // 812: per metre, at and below FogHeight
+		float FogHeight;                   // 816: world Y
+		float FogHeightFalloff;            // 820: per metre above FogHeight; 0: as dense everywhere
+		float FogStartDistance;            // 824
+		float FogMaxOpacity;               // 828
+		float FogSkyOpacity;               // 832: how much of the fog covers the skybox
+		float3 FogPadding;                 // 836
+	}; // 848
 
 MP_INTEROP_END
 

@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 6160253719817791345
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "bounce_pad_mat", Type: Material, Handle: 8613225283111992278}
+  - {Key: Mesh0, Name: "bounce_pad", Type: StaticMesh, Handle: 2938168553416534528}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 7307506534505773618}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 4312935251463256475}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 6514828672860932179}

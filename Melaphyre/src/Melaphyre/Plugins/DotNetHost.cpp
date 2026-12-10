@@ -132,14 +132,20 @@ namespace Melaphyre {
 			return function != nullptr;
 		}
 
-		// Finds hostfxr through nethost (app-local, DOTNET_ROOT, the registered or default install
-		// location) and resolves its functions; done once per process.
-		Result<void> LoadHostFxr(const std::filesystem::path& assembly)
+		// The runtime that came with the game, or an empty path.
+		std::filesystem::path FindBundledRuntime(const std::filesystem::path& scriptCoreAssembly)
 		{
-			if (s_HostFxr.InitializeForRuntimeConfig)
-				return {};
+			const std::filesystem::path directory = scriptCoreAssembly.parent_path() / DotNetHost::BundledRuntimeFolder;
+			return FileSystem::IsDirectory(directory) ? directory : std::filesystem::path();
+		}
 
-			get_hostfxr_parameters parameters{ sizeof(get_hostfxr_parameters), assembly.c_str(), nullptr };
+		// Finds hostfxr through nethost (bundled, app-local, DOTNET_ROOT, the registered or default install
+		// location).
+		Result<std::filesystem::path> LocateHostFxr(const std::filesystem::path& assembly)
+		{
+			const std::filesystem::path bundled = FindBundledRuntime(assembly);
+			// With a root, nethost looks nowhere else.
+			get_hostfxr_parameters parameters{ sizeof(get_hostfxr_parameters), bundled.empty() ? assembly.c_str() : nullptr, bundled.empty() ? nullptr : bundled.c_str() };
 			std::vector<char_t> buffer(1024);
 			size_t size = buffer.size();
 			int32_t result = get_hostfxr_path(buffer.data(), &size, &parameters);
@@ -148,10 +154,23 @@ namespace Melaphyre {
 				buffer.resize(size);
 				result = get_hostfxr_path(buffer.data(), &size, &parameters);
 			}
+			if (result != 0 && !bundled.empty())
+				return Error("the .NET runtime in '{}' is incomplete: hostfxr was not found ({}). Export the game again", bundled, FormatHostError("get_hostfxr_path", result));
 			if (result != 0)
 				return Error("the .NET runtime is not installed: hostfxr was not found ({}). Install the .NET 10 runtime or newer, or set DOTNET_ROOT", FormatHostError("get_hostfxr_path", result));
+			return std::filesystem::path(buffer.data());
+		}
 
-			const std::filesystem::path path(buffer.data());
+		// Resolves hostfxr's functions; done once per process.
+		Result<void> LoadHostFxr(const std::filesystem::path& assembly)
+		{
+			if (s_HostFxr.InitializeForRuntimeConfig)
+				return {};
+
+			Result<std::filesystem::path> located = LocateHostFxr(assembly);
+			if (located.IsError())
+				return Error(located.GetError());
+			const std::filesystem::path& path = *located;
 			Result<Platform::SharedLibraryHandle> library = Platform::LoadSharedLibrary(path);
 			if (library.IsError())
 				return Error("the .NET host library could not be loaded: {}", library.GetError());
@@ -176,7 +195,10 @@ namespace Melaphyre {
 			ScopedErrorWriter errors;
 
 			hostfxr_handle context = nullptr;
-			const int32_t initialized = s_HostFxr.InitializeForRuntimeConfig(runtimeConfig.c_str(), nullptr, &context);
+			// The framework comes from the same root as hostfxr.
+			const std::filesystem::path bundled = FindBundledRuntime(assembly);
+			const hostfxr_initialize_parameters parameters{ sizeof(hostfxr_initialize_parameters), nullptr, bundled.c_str() };
+			const int32_t initialized = s_HostFxr.InitializeForRuntimeConfig(runtimeConfig.c_str(), bundled.empty() ? nullptr : &parameters, &context);
 			// 1 and 2: the runtime already runs and the configuration is compatible with it.
 			if (initialized < 0 || initialized > 2 || !context)
 			{
@@ -270,6 +292,19 @@ namespace Melaphyre {
 #else
 		static_cast<void>(nativeApi);
 		return Error("this engine was built without C# plugin support (no .NET SDK at build time, or MP_ENABLE_DOTNET=OFF)");
+#endif
+	}
+
+	Result<std::filesystem::path> DotNetHost::FindHostFxr(const std::filesystem::path& scriptCoreAssembly)
+	{
+#if defined(MP_HAS_DOTNET)
+		std::error_code error;
+		const std::filesystem::path assembly = std::filesystem::absolute(scriptCoreAssembly, error);
+		if (error)
+			return Error("'{}': {}", scriptCoreAssembly, error.message());
+		return LocateHostFxr(assembly);
+#else
+		return Error("this engine was built without C# plugin support ('{}' cannot run)", scriptCoreAssembly);
 #endif
 	}
 

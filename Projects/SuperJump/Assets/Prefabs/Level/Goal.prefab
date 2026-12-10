@@ -1,0 +1,226 @@
+FileVersion: 2
+Prefab: Goal
+Entities:
+  - Entity: 13299258668460639110
+    EntityInfo:
+      Name: Goal
+      Tag: Finish
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [6031588112228721670, 13001176276854070749, 4581967199656728249]
+    Transform:
+      Translation: [2, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [2.4, 3.4, 1.6]
+      Center: [0, 1.7, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 3243311982626161918
+          Enabled: true
+          Properties:
+            ring: !entity 6031588112228721670
+            effect: !entity 4581967199656728249
+  - Entity: 6031588112228721670
+    EntityInfo:
+      Name: Ring
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13299258668460639110
+      Children: [16457317623324145159]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [4.2, 4.2, 4.2]
+  - Entity: 16457317623324145159
+    EntityInfo:
+      Name: goal_ring
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6031588112228721670
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 5570210439747853820
+      Materials: [2947933384956476276]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 13001176276854070749
+    EntityInfo:
+      Name: Sparkles
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13299258668460639110
+      Children: []
+    Transform:
+      Translation: [0, 2.1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystem:
+      Duration: 5
+      Looping: true
+      Prewarm: false
+      StartDelay: [0, 0]
+      StartLifetime: [1.2, 2.2]
+      StartSpeed: [0.2, 0.7]
+      StartSize: [0.08, 0.2]
+      StartRotation: [0, 0]
+      StartColor: [1, 0.9, 0.4, 1]
+      RandomStartColor: false
+      StartColor2: [1, 1, 1, 1]
+      GravityModifier: 0
+      SimulationSpace: World
+      SimulationSpeed: 1
+      UpdateMode: Normal
+      PlayOnAwake: true
+      MaxParticles: 80
+      Seed: 0
+      StopAction: None
+      RateOverTime: 16
+      RateOverDistance: 0
+      Bursts: []
+      Shape: Sphere
+      ShapeEmitFrom: Volume
+      ShapeRadius: 1.3
+      ShapeAngle: 25
+      ShapeArc: 360
+      ShapeBoxSize: [1, 1, 1]
+      ShapeRandomizeDirection: 0
+      VelocityOverLifetimeEnabled: false
+      VelocityOverLifetimeLinear: [0, 0, 0]
+      VelocityOverLifetimeSpace: Local
+      VelocityOverLifetimeDrag: 0
+      ColorOverLifetimeEnabled: true
+      ColorOverLifetime:
+        - Time: 0.0
+          Color: [1, 1, 1, 0]
+        - Time: 0.2
+          Color: [1, 1, 1, 1]
+        - Time: 1.0
+          Color: [1, 0.8, 0.3, 0]
+      SizeOverLifetimeEnabled: false
+      SizeOverLifetime:
+        - Time: 0.0
+          Value: 1.0
+        - Time: 1.0
+          Value: 0.0
+      RotationOverLifetimeEnabled: false
+      RotationOverLifetime: [45, 45]
+      NoiseEnabled: false
+      NoiseStrength: 1
+      NoiseFrequency: 0.5
+      NoiseScrollSpeed: 0
+      TextureSheetEnabled: false
+      TextureSheetStartFrame: 0
+      TextureSheetFrameCount: 0
+      TextureSheetTimeMode: Lifetime
+      TextureSheetCycles: 1
+      TextureSheetFPS: 30
+      TextureSheetRandomStartFrame: false
+      RenderMode: Billboard
+      Texture: 43
+      BlendMode: Additive
+      Intensity: 3
+      SortMode: ByDistance
+      LengthScale: 2
+      SpeedScale: 0
+  - Entity: 4581967199656728249
+    EntityInfo:
+      Name: Burst
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 13299258668460639110
+      Children: []
+    Transform:
+      Translation: [0, 2.1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystem:
+      Duration: 1.5
+      Looping: false
+      Prewarm: false
+      StartDelay: [0, 0]
+      StartLifetime: [1, 1.8]
+      StartSpeed: [4, 9]
+      StartSize: [0.15, 0.35]
+      StartRotation: [0, 0]
+      StartColor: [1, 0.85, 0.3, 1]
+      RandomStartColor: true
+      StartColor2: [1, 1, 0.9, 1]
+      GravityModifier: 0.7
+      SimulationSpace: World
+      SimulationSpeed: 1
+      UpdateMode: Normal
+      PlayOnAwake: false
+      MaxParticles: 200
+      Seed: 0
+      StopAction: None
+      RateOverTime: 0
+      RateOverDistance: 0
+      Bursts:
+        - Time: 0.0
+          Count: 120
+          Cycles: 1
+          Interval: 0.01
+          Probability: 1.0
+      Shape: Sphere
+      ShapeEmitFrom: Volume
+      ShapeRadius: 0.8
+      ShapeAngle: 25
+      ShapeArc: 360
+      ShapeBoxSize: [1, 1, 1]
+      ShapeRandomizeDirection: 0
+      VelocityOverLifetimeEnabled: false
+      VelocityOverLifetimeLinear: [0, 0, 0]
+      VelocityOverLifetimeSpace: Local
+      VelocityOverLifetimeDrag: 0
+      ColorOverLifetimeEnabled: true
+      ColorOverLifetime:
+        - Time: 0.0
+          Color: [1, 1, 1, 1]
+        - Time: 1.0
+          Color: [1, 0.7, 0.2, 0]
+      SizeOverLifetimeEnabled: true
+      SizeOverLifetime:
+        - Time: 0.0
+          Value: 1.0
+        - Time: 1.0
+          Value: 0.15
+      RotationOverLifetimeEnabled: false
+      RotationOverLifetime: [45, 45]
+      NoiseEnabled: false
+      NoiseStrength: 1
+      NoiseFrequency: 0.5
+      NoiseScrollSpeed: 0
+      TextureSheetEnabled: false
+      TextureSheetStartFrame: 0
+      TextureSheetFrameCount: 0
+      TextureSheetTimeMode: Lifetime
+      TextureSheetCycles: 1
+      TextureSheetFPS: 30
+      TextureSheetRandomStartFrame: false
+      RenderMode: Billboard
+      Texture: 43
+      BlendMode: Additive
+      Intensity: 4
+      SortMode: ByDistance
+      LengthScale: 2
+      SpeedScale: 0
+EntityCount: 5

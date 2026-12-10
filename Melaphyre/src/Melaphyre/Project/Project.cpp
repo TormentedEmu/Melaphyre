@@ -313,6 +313,11 @@ namespace Melaphyre {
 		out << YAML::Key << "MaximumLODLevel" << YAML::Value << rendering.MaximumLODLevel;
 		out << YAML::EndMap;
 
+		out << YAML::Key << "Assets" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << "TextureCompression" << YAML::Value << std::string(TextureCompressionQualityToString(settings.Assets.TextureCompression));
+		out << YAML::Key << "MaxTextureSize" << YAML::Value << settings.Assets.MaxTextureSize;
+		out << YAML::EndMap;
+
 		out << YAML::Key << "Tags" << YAML::Value << YAML::Flow << settings.Tags;
 		out << YAML::EndMap;
 
@@ -492,6 +497,22 @@ namespace Melaphyre {
 						return Error(read.GetError());
 				}
 				if (Result<void> valid = target.Validate(); valid.IsError())
+					return Error(valid.GetError());
+			}
+
+			if (const YAML::Node assets = root["Assets"]; assets && assets.IsMap())
+			{
+				std::string compression(TextureCompressionQualityToString(settings.Assets.TextureCompression));
+				for (Result<void> read : { ReadScalar(assets, "TextureCompression", compression, "Assets"),
+						 ReadScalar(assets, "MaxTextureSize", settings.Assets.MaxTextureSize, "Assets") })
+				{
+					if (read.IsError())
+						return Error(read.GetError());
+				}
+				settings.Assets.TextureCompression = TextureCompressionQualityFromString(compression);
+				if (TextureCompressionQualityToString(settings.Assets.TextureCompression) != compression)
+					return Error("Assets.TextureCompression must be None, Fast, Normal or High (got '{}')", compression);
+				if (Result<void> valid = settings.Assets.Validate(); valid.IsError())
 					return Error(valid.GetError());
 			}
 

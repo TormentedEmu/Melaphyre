@@ -20,7 +20,7 @@ complete example: `Projects/AnimationDemo` (third-person character, controllers,
 | `Animation/AnimationSampler.*`, `AnimationPose.h` | Sampling, quaternion blending (shortest arc), yaw extraction |
 | `Animation/AnimatorStateMachine.*` | The state machine alone (no scene; unit-tested in `AnimationLogicTests.cpp`) |
 | `Animation/AnimationSystem.*` | `ISceneSystem` "Animation" (order 200, after scripts): binding, evaluation, write defaults, root motion, the API of the component methods |
-| `Animation/AnimationPreview.*` | Edit-mode pose (world matrices only) and the name-path resolver |
+| `Animation/AnimationPreview.*` | Edit-mode pose (world matrices only): the preview, and every other Animator's default state at its first frame; the name-path resolver |
 | `Animation/AnimationComponentRegistration.cpp` | Animator fields and `MethodInfo`s (Lua, C# `ComponentProxy.Invoke`, RPC) |
 | `Renderer/SkinnedMeshCache.*`, `shaders/Scene/Skinning.hlsl` | Compute pre-skinning (one per `SceneRenderer`) |
 | `Renderer/RenderScene.cpp` | Joint matrices, posed bounds from `MeshData::JointBounds` |

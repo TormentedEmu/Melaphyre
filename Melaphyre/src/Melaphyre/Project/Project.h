@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Melaphyre/Asset/Importers/ImportDefaults.h"
 #include "Melaphyre/Audio/AudioMixerSettings.h"
 #include "Melaphyre/Core/Base.h"
 #include "Melaphyre/Core/Result.h"
@@ -133,6 +134,9 @@ namespace Melaphyre {
 		// The mixer's buses (Docs/Design/AudioMixer.md): a project without an Audio section gets the defaults.
 		AudioMixerSettings Audio = AudioMixerSettings::MakeDefault();
 		RenderingSettings Rendering;
+		// The textures' import defaults (Docs/Design/AssetPipeline.md §4.2): a project without an Assets section
+		// leaves its textures as they are.
+		ImportDefaults Assets;
 		std::vector<std::string> Tags = { "Untagged", "MainCamera", "Player", "EditorOnly", "Respawn", "Finish", "GameController" };
 	};
 

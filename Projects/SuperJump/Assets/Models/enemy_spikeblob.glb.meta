@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 2174698078295749976
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "enemy_spikeblob_mat", Type: Material, Handle: 5033636341019461726}
+  - {Key: Mesh0, Name: "enemy_spikeblob", Type: StaticMesh, Handle: 3922796664148318330}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 7305647686718741111}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 5507230514805466456}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 4752438593949855782}

@@ -124,11 +124,6 @@ namespace Melaphyre
 			}
 		}
 
-		private static JsonElement Invoke(string function, params object?[] arguments)
-		{
-			string result = Native.InvokeEngineJson($"InputActions.{function}", JsonSerializer.Serialize(arguments, MelaphyreJson.Current));
-			using JsonDocument document = JsonDocument.Parse(string.IsNullOrEmpty(result) ? "null" : result);
-			return document.RootElement.Clone();
-		}
+		private static JsonElement Invoke(string function, params object?[] arguments) => EngineFunctions.Invoke($"InputActions.{function}", arguments);
 	}
 }

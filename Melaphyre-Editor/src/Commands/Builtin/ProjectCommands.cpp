@@ -101,6 +101,8 @@ namespace Melaphyre::BuiltinCommands {
 			json["Rendering"] = Json{ { "Instancing", settings.Rendering.Instancing },
 				{ "LODBias", JsonUtils::Number(settings.Rendering.LODBias) },
 				{ "MaximumLODLevel", settings.Rendering.MaximumLODLevel } };
+			json["Assets"] = Json{ { "TextureCompression", std::string(TextureCompressionQualityToString(settings.Assets.TextureCompression)) },
+				{ "MaxTextureSize", settings.Assets.MaxTextureSize } };
 			json["Tags"] = settings.Tags;
 			return json;
 		}
@@ -142,7 +144,7 @@ namespace Melaphyre::BuiltinCommands {
 		// Reads the whole settings document (current settings with the patch merged in).
 		Expected<ProjectSettings> SettingsFromJson(CommandContext& context, const Json& json, const ProjectSettings& current)
 		{
-			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Tags" }))
+			if (std::optional<CommandError> keys = CheckKeys(json, "", { "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Assets", "Tags" }))
 				return *keys;
 			ProjectSettings settings = current;
 
@@ -311,6 +313,18 @@ namespace Melaphyre::BuiltinCommands {
 				return BadValue("Rendering.MaximumLODLevel", fmt::format("expected a whole number from 0 (every level) to {}", RenderingSettings::MaxLODLevel));
 			settings.Rendering.MaximumLODLevel = static_cast<uint32_t>(*level);
 
+			const Json& assets = Member(json, "Assets");
+			if (std::optional<CommandError> keys = CheckKeys(assets, "Assets", { "TextureCompression", "MaxTextureSize" }))
+				return *keys;
+			const std::string compression = JsonUtils::GetString(assets, "TextureCompression").value_or(std::string());
+			settings.Assets.TextureCompression = TextureCompressionQualityFromString(compression);
+			if (TextureCompressionQualityToString(settings.Assets.TextureCompression) != compression)
+				return BadValue("Assets.TextureCompression", "expected None, Fast, Normal or High");
+			const std::optional<int64_t> textureSize = JsonUtils::GetInteger(assets, "MaxTextureSize");
+			settings.Assets.MaxTextureSize = textureSize && *textureSize > 0 && *textureSize <= ImportDefaults::MaxTextureSizeLimit ? static_cast<uint32_t>(*textureSize) : 0;
+			if (settings.Assets.Validate().IsError())
+				return BadValue("Assets.MaxTextureSize", fmt::format("expected a power of two from {} to {}", ImportDefaults::MinTextureSize, ImportDefaults::MaxTextureSizeLimit));
+
 			const Json& tags = Member(json, "Tags");
 			if (!tags.is_array())
 				return BadValue("Tags", "expected an array of tag names");
@@ -355,11 +369,11 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "project.create", "Create a project")
 			.Summary("Creates a project folder from a template and opens it.")
-			.Description("The folder must be new or empty. Templates: `3DStarter` (default) has `Assets/Scenes/Main.scene` with a camera, a directional light, a sky light and post-processing; `Empty` has an empty main scene. Either way the main scene is the start scene and is opened. A `.gitignore` excludes `Library/`.")
+			.Description("The folder must be new or empty. Templates: `3DStarter` (default) has `Assets/Scenes/Main.scene` with a camera, a directional light, a sky light and post-processing; `3DPlatformer` a small level to play, with scripts to build on (`PlatformerCharacter.lua` moves any character with a CharacterController); `Empty` has an empty main scene. Either way the main scene is the start scene and is opened. A `.gitignore` excludes `Library/`.")
 			.Params(Schema::Object()
 					.Required("path", Schema::String().MinLength(1).Description("Project folder: absolute, or relative to the editor's working directory."))
 					.Property("name", Schema::String().MinLength(1).MaxLength(128).Description("Project name. Default: the folder name."))
-					.Property("template", Schema::Enum({ "3DStarter", "Empty" }).Default("3DStarter"))
+					.Property("template", Schema::Enum(GetProjectTemplateNames()).Default("3DStarter"))
 					.Property("unsavedChanges", UnsavedChangesParam()))
 			.Result(ProjectInfoSchema())
 			.Flags(CommandFlags::NonTransactional)
@@ -377,7 +391,7 @@ namespace Melaphyre::BuiltinCommands {
 			std::string name = context.GetString("name");
 			if (name.empty())
 				name = FileSystem::ToUTF8(directory.filename());
-			const ProjectTemplate projectTemplate = context.GetString("template") == "Empty" ? ProjectTemplate::Empty : ProjectTemplate::Starter3D;
+			const ProjectTemplate projectTemplate = ProjectTemplateFromString(context.GetString("template")).value_or(ProjectTemplate::Starter3D);
 			if (std::optional<CommandError> created = editor.CreateProject(directory, name, projectTemplate))
 				return *created;
 			return ProjectInfo(context);
@@ -424,9 +438,9 @@ namespace Melaphyre::BuiltinCommands {
 		});
 
 		CommandBuilder(registry, "project.getSettings", "Get project settings")
-			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Tags) as stored in the .mproj file.")
-			.Description("Keys are PascalCase like the file. `Project.Version` is the game's own version (`Application.version`). `Player.HeadlessFrameRate` paces headless runs when no script sets `Application.targetFrameRate` (0 = unpaced). `Physics.Layers`: the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions`: the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4): `Port`, `BindAddress` (the IPv4 address servers listen on), `MaxClients`, `TickRate`, `SendRate`, `InterpolationDelay` (seconds), `Timeout` (seconds), `MaxMessageSize` (bytes), `MaxMessagesPerSecond` (per client). `Input` holds the input action maps (Docs/Design/InputActions.md): `{\"Maps\": [{\"Name\", \"Enabled\", \"Actions\": [{\"Name\", \"Type\": \"Button\"|\"Value\"|\"Vector2\", \"Bindings\": [{\"Path\": \"Keyboard/Space\"} or {\"Composite\": \"Axis\", \"Negative\", \"Positive\"} or {\"Composite\": \"Vector2\", \"Up\", \"Down\", \"Left\", \"Right\"}, optional \"Modifier\", \"DeadZone\", \"Scale\"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time. `Rendering`: `Instancing`, `LODBias` (0.01 to 100), `MaximumLODLevel` (0 to 7).")
-			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Tags" }).Description("Only this section.")))
+			.Summary("Returns the project settings (Project, Player, Physics, Scripting, Network, Input, Audio, Rendering, Assets, Tags) as stored in the .mproj file.")
+			.Description("Keys are PascalCase like the file. `Player.HeadlessFrameRate` paces headless runs when no script sets `Application.targetFrameRate` (0 = unpaced). `Physics.Layers`: the 32 layer names (\"\" = unused); `Physics.IgnoredCollisions`: the layer pairs that do not collide. `Scripting` holds the limits of the game's Lua states: `MemoryLimitMB` per state, `InstructionBudget` per engine-to-Lua call, `DefinitionBudget` for a script file's top level (0 = unlimited; 0 for `DefinitionBudget` = the instruction budget). `Network` holds the defaults and limits of multiplayer sessions (Docs/Design/Networking.md §8.4); `BindAddress` is the IPv4 address servers listen on, times are in seconds and sizes in bytes. `Input` holds the input action maps (Docs/Design/InputActions.md): `{\"Maps\": [{\"Name\", \"Enabled\", \"Actions\": [{\"Name\", \"Type\": \"Button\"|\"Value\"|\"Vector2\", \"Bindings\": [{\"Path\": \"Keyboard/Space\"} or {\"Composite\": \"Axis\", \"Negative\", \"Positive\"} or {\"Composite\": \"Vector2\", \"Up\", \"Down\", \"Left\", \"Right\"}, optional \"Modifier\", \"DeadZone\", \"Scale\"]}]}]}`; the inputActions.* commands edit one action at a time. `Audio` holds the mixer's buses (Docs/Design/AudioMixer.md); the audio.* commands edit one bus at a time. `Rendering`: `Instancing`, `LODBias` (0.01 to 100), `MaximumLODLevel` (0 to 7). `Assets` holds what every imported texture follows: `TextureCompression` (None, Fast, Normal, High: textures whose own Compression is Project) and `MaxTextureSize` (a power of two, 32 to 16384).")
+			.Params(Schema::Object().Property("section", Schema::Enum({ "Project", "Player", "Physics", "Scripting", "Network", "Input", "Audio", "Rendering", "Assets", "Tags" }).Description("Only this section.")))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::ReadOnly | CommandFlags::Idempotent | CommandFlags::RequiresProject)
 			.Handler([](CommandContext& context, const Json&) -> CommandResult {
@@ -435,7 +449,7 @@ namespace Melaphyre::BuiltinCommands {
 
 		CommandBuilder(registry, "project.setSettings", "Change project settings")
 			.Summary("Changes project settings with a JSON merge patch and saves the .mproj file.")
-			.Description("RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{\"Project\": {\"Version\": \"1.2.0\"}, \"Player\": {\"Width\": 800, \"Height\": 600}, \"Physics\": {\"Gravity\": [0, -20, 0]}, \"Tags\": [\"Untagged\", \"Player\", \"Enemy\"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play); `Rendering` applies at once.")
+			.Description("RFC 7386 merge patch: objects merge, arrays replace, null removes (and so restores the default where one exists). Example: `{\"Project\": {\"Version\": \"1.2.0\"}, \"Player\": {\"Width\": 800, \"Height\": 600}, \"Physics\": {\"Gravity\": [0, -20, 0]}, \"Tags\": [\"Untagged\", \"Player\", \"Enemy\"]}`. `Project.AssetDirectory` is read-only. `Scripting` limits apply to Lua states created afterwards (the next Play); `Rendering` applies at once; `Assets` imports the textures it affects again.")
 			.Params(Schema::Object().Required("settings", Schema::Object().AnyProperties().MinProperties(1)))
 			.Result(Schema::Object().Required("settings", Schema::Object().AnyProperties()))
 			.Flags(CommandFlags::Undoable | CommandFlags::Idempotent | CommandFlags::RequiresProject)

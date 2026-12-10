@@ -355,4 +355,60 @@ TEST_SUITE("Asset")
 		CHECK(format(1) == TextureFormat::BC4_UNORM);
 		CHECK(format(2) == TextureFormat::BC7_SRGB);
 	}
+
+	TEST_CASE("Texture import: textures set to Project follow the project's compression and size")
+	{
+		TestProject project;
+		project.Copy(GetSyntheticImage("gradient64.png"), "Assets/Follows.png");
+		project.Copy(GetSyntheticImage("gradient64.png"), "Assets/Pixels.png");
+		project.Copy(GetSyntheticImage("gradient64.png"), "Assets/Own.png");
+		Ref<EditorAssetManager> manager = project.CreateManager();
+		manager->Scan();
+		const auto set = [&](const char* path, const char* name, const char* value) {
+			const AssetHandle handle = *manager->ResolveReference(path);
+			ImportSettings settings = manager->GetRegistry().FindRecord(handle)->Settings;
+			settings.Set(name, Value::String(value));
+			REQUIRE(manager->SetImportSettings(handle, settings).IsOk());
+		};
+		set("Assets/Pixels.png", "Filter", "Point");
+		set("Assets/Own.png", "Compression", "None");
+		const auto get = [&](const char* path) {
+			const Ref<Texture2D> texture = manager->GetAsset<Texture2D>(*manager->ResolveReference(path));
+			REQUIRE(texture);
+			return texture;
+		};
+		CHECK(manager->GetRegistry().FindByExactPath("Assets/Follows.png")->Settings.GetString("Compression", "") == "Project");
+		CHECK(get("Assets/Follows.png")->GetFormat() == TextureFormat::RGBA8_SRGB);
+		CHECK(get("Assets/Pixels.png")->GetFormat() == TextureFormat::RGBA8_SRGB);
+		CHECK(get("Assets/Own.png")->GetFormat() == TextureFormat::RGBA8_SRGB);
+
+		// A change imports the loaded textures it affects again, and only those: pixel art and textures that
+		// chose for themselves stay.
+		const uint64_t own = manager->GetAssetVersion(*manager->ResolveReference("Assets/Own.png"));
+		ImportDefaults defaults;
+		defaults.TextureCompression = TextureCompressionQuality::Fast;
+		manager->SetImportDefaults(defaults);
+		CHECK(get("Assets/Follows.png")->GetFormat() == TextureFormat::BC7_SRGB);
+		CHECK(get("Assets/Pixels.png")->GetFormat() == TextureFormat::RGBA8_SRGB);
+		CHECK(get("Assets/Own.png")->GetFormat() == TextureFormat::RGBA8_SRGB);
+		CHECK(manager->GetAssetVersion(*manager->ResolveReference("Assets/Own.png")) == own);
+
+		// The size limit holds for every texture.
+		defaults.MaxTextureSize = 32;
+		manager->SetImportDefaults(defaults);
+		CHECK(get("Assets/Follows.png")->GetWidth() == 32);
+		CHECK(get("Assets/Own.png")->GetWidth() == 32);
+		manager->SetImportDefaults(ImportDefaults());
+		CHECK(get("Assets/Follows.png")->GetFormat() == TextureFormat::RGBA8_SRGB);
+		CHECK(get("Assets/Follows.png")->GetWidth() == 64);
+
+		// The files keep saying "Project".
+		CHECK(project.ReadText("Assets/Follows.png.meta").find("Compression: Project") != std::string::npos);
+
+		ImportDefaults odd;
+		odd.MaxTextureSize = 1000;
+		CHECK(odd.Validate().IsError());
+		odd.MaxTextureSize = 16;
+		CHECK(odd.Validate().IsError());
+	}
 }

@@ -230,9 +230,10 @@ namespace Melaphyre {
 		static constexpr uint32_t NoPickSubmesh = 0xFFFFFFFFu;
 		// The draw items drawn with a material override this frame.
 		std::span<const uint32_t> GetOverriddenItems() const { return m_OverriddenItems; }
-		// The first active sky light and post-process settings in hierarchy order (null: none).
+		// The first active sky light, post-process settings and fog in hierarchy order (null: none).
 		const SkyLightComponent* GetSkyLight() const { return m_HasSkyLight ? &m_SkyLight : nullptr; }
 		const PostProcessComponent* GetPostProcess() const { return m_HasPostProcess ? &m_PostProcess : nullptr; }
+		const FogComponent* GetFog() const { return m_HasFog ? &m_Fog : nullptr; }
 
 		const RenderSceneStats& GetStats() const { return m_Stats; }
 		// How often the LOD groups were flattened (tests check that unrelated changes keep them).
@@ -308,8 +309,10 @@ namespace Melaphyre {
 		std::vector<SkinningJob> m_SkinningJobs;
 		SkyLightComponent m_SkyLight;
 		PostProcessComponent m_PostProcess;
+		FogComponent m_Fog;
 		bool m_HasSkyLight = false;
 		bool m_HasPostProcess = false;
+		bool m_HasFog = false;
 
 		std::vector<uint8_t> m_ActiveNodes; // per hierarchy node: active in the hierarchy
 		// Per entity index (entt::to_entity): the selection's stamp in the high 24 bits and the mark in the low 8:

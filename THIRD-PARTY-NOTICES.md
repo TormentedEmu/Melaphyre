@@ -36,6 +36,7 @@ libraries and `Resources/` (fonts, HDRIs), so keep these notices with a game you
 | [Recast & Detour](https://github.com/recastnavigation/recastnavigation) (Recast, Detour, DetourCrowd) | Zlib | `Melaphyre/vendor/recastnavigation/License.txt` |
 | [zstd](https://github.com/facebook/zstd) (lib/common, compress, decompress) | BSD 3-Clause (or GPLv2; Melaphyre uses it under BSD) | `Melaphyre/vendor/zstd/LICENSE` |
 | [bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) (bc7enc, bc7decomp, rgbcx) | MIT or public domain (Unlicense); Melaphyre uses it under MIT | `Melaphyre/vendor/bc7enc_rdo/LICENSE` |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) (simplifier, vertex cache optimizer) | MIT | `Melaphyre/vendor/meshoptimizer/LICENSE.md` |
 | [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders) (editor only) | Zlib | `Melaphyre/vendor/IconFontCppHeaders/licence.txt` |
 
 ## Fonts and images
@@ -45,7 +46,7 @@ libraries and `Resources/` (fonts, HDRIs), so keep these notices with a game you
 | [Inter](https://github.com/rsms/inter) | SIL Open Font License 1.1 | `Melaphyre/Resources/Fonts/Inter/LICENSE.txt` |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | SIL Open Font License 1.1 | `Melaphyre/Resources/Fonts/JetBrainsMono/OFL.txt` |
 | [Font Awesome Free](https://github.com/FortAwesome/Font-Awesome) (solid icon font, editor only) | SIL Open Font License 1.1 (font) | `Melaphyre-Editor/Resources/Fonts/FontAwesome/LICENSE.txt` |
-| [Poly Haven](https://polyhaven.com) HDRIs | CC0 1.0 (public domain) | `Melaphyre/Resources/HDRI/README.md`, `Projects/Prismfall/Assets/HDRI/Credits.txt` |
+| [Poly Haven](https://polyhaven.com) HDRIs | CC0 1.0 (public domain) | `Melaphyre/Resources/HDRI/README.md`, `Projects/Prismfall/Assets/HDRI/Credits.txt`, `Projects/SuperJump/Assets/HDRI/Credits.txt` |
 
 ## Sample projects and test data
 

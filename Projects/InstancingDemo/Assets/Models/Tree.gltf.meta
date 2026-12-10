@@ -15,10 +15,14 @@ Settings:
   TextureMaxSize: 8192
   TextureAnisotropy: 8
   TextureCompression: None
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
   MaterialRemaps: {}
   ImportSkins: true
   ImportAnimations: true
   RootMotionNode: ""
+  VerticalRootMotion: Keep
 SubAssets:
   - {Key: Material0, Name: "Bark", Type: Material, Handle: 5817973421048118849}
   - {Key: Material1, Name: "Leaves", Type: Material, Handle: 1691098856776050760}

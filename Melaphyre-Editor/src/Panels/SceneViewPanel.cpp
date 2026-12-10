@@ -571,7 +571,7 @@ namespace Melaphyre {
 			glm::vec3 position(0.0f);
 			glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
 			glm::vec3 scale(1.0f);
-			const glm::mat4 activeWorld = scene.GetWorldTransform(activeEntity);
+			const glm::mat4 activeWorld = editor.GetShownWorldTransform(activeEntity);
 			if (!Math::DecomposeTransform(activeWorld, position, rotation, scale))
 				return;
 			// The object's own axes, also for mirrored scales (decomposing folds a mirror into X, which turned
@@ -624,10 +624,10 @@ namespace Melaphyre {
 					continue;
 				GizmoTarget target;
 				target.Entity = id;
-				target.StartWorld = scene.GetWorldTransform(entity);
+				target.StartWorld = editor.GetShownWorldTransform(entity);
 				const UUID parent = entity.GetComponent<RelationshipComponent>().Parent;
 				const Entity parentEntity = parent != 0 ? scene.GetEntityByUUID(parent) : Entity();
-				target.ParentWorld = parentEntity ? scene.GetWorldTransform(parentEntity) : glm::mat4(1.0f);
+				target.ParentWorld = parentEntity ? editor.GetShownWorldTransform(parentEntity) : glm::mat4(1.0f);
 				target.StartLocalScale = entity.GetTransform().Scale;
 				m_GizmoTargets.push_back(target);
 			}

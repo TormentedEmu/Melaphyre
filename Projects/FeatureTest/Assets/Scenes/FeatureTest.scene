@@ -37,6 +37,11 @@ Entities:
     Relationship: { Parent: 0, Children: [] }
     Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
     PostProcess: { Exposure: 0.25, AutoExposure: false, Tonemapper: AgX, BloomEnabled: true, BloomIntensity: 0.05, BloomThreshold: 1, SSAOEnabled: true, SSAORadius: 0.5, SSAOIntensity: 1, FXAAEnabled: true, Gamma: 2.2 }
+  - Entity: 1007
+    EntityInfo: { Name: Fog, Tag: Untagged, Layer: 0, Active: true }
+    Relationship: { Parent: 0, Children: [] }
+    Transform: { Translation: [0, 0, 0], Rotation: [0, 0, 0], Scale: [1, 1, 1] }
+    Fog: { Color: [0.7, 0.75, 0.8], Intensity: 1, Density: 0.005, Height: 0, HeightFalloff: 0.2, StartDistance: 5, MaxOpacity: 0.9, SkyOpacity: 0.5 }
   - Entity: 1010
     EntityInfo: { Name: Ground, Tag: Untagged, Layer: 0, Active: true }
     Relationship: { Parent: 0, Children: [] }

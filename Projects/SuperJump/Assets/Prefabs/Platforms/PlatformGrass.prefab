@@ -1,0 +1,54 @@
+FileVersion: 2
+Prefab: PlatformGrass
+Entities:
+  - Entity: 10732094982723560865
+    EntityInfo:
+      Name: PlatformGrass
+      Tag: Platform
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [1505278955735036152]
+    Transform:
+      Translation: [-12, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [3.7, 3.6, 3.7]
+      Center: [0, -1.8, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 1505278955735036152
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 10732094982723560865
+      Children: [8438826046460822075]
+    Transform:
+      Translation: [0, -3.78, 0]
+      Rotation: [0, 0, 0]
+      Scale: [6, 6, 6]
+  - Entity: 8438826046460822075
+    EntityInfo:
+      Name: platform_grass
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1505278955735036152
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1633177165403806383
+      Materials: [7278393577488043750]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

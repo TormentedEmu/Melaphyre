@@ -122,7 +122,6 @@ namespace Melaphyre {
 		Pose Previous;
 		Pose Current;
 		bool Interpolating = false;
-		std::optional<Pose> Shown; // the local pose its transform showed before this frame's fixed steps
 		bool KeepPrevious = false; // dynamic body placed by MovePosition: interpolate from the old pose
 		bool WriteBack = false;    // kinematic body moved by MovePosition/MoveRotation this step
 		bool ForceWrite = false;   // write the simulated pose after the next step (interpolation switched off)

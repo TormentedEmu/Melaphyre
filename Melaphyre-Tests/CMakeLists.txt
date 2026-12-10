@@ -90,6 +90,12 @@ add_test(NAME "Sample games: Prismfall"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/Prismfall/Prismfall.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
 set_tests_properties("Sample games: Prismfall" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
+# Super Jump has a C# plugin, which it does without in builds without .NET support. Its run through the whole
+# level has no graphics: a software GPU would draw it for half an hour.
+add_test(NAME "Sample games: SuperJump"
+	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/SuperJump/Super Jump.mproj" --test --headless --no-graphics --scene Assets/Scenes/SelfTest.scene ${MP_FEATURETEST_PLUGIN_ARGS}
+	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")
+set_tests_properties("Sample games: SuperJump" PROPERTIES LABELS "SampleGames" TIMEOUT 900)
 add_test(NAME "Sample games: AnimationDemo"
 	COMMAND Melaphyre-Runtime --project "${MP_ROOT_DIR}/Projects/AnimationDemo/AnimationDemo.mproj" --test --headless --scene Assets/Scenes/SelfTest.scene
 	WORKING_DIRECTORY "${MP_OUTPUT_DIR}")

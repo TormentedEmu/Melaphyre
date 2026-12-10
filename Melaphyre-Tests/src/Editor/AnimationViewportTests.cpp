@@ -105,6 +105,55 @@ TEST_SUITE("Editor")
 		CHECK(Near(lines.GetLines()[0].Start, glm::vec3(0.0f, 0.0f, 2.0f)));
 		CHECK(Near(lines.GetLines()[0].End, glm::vec3(0.0f, 1.0f, 2.0f)));
 	}
+
+	TEST_CASE("Editor: characters stand in the first frame of their default state while editing")
+	{
+		Tests::EditorFixture fixture;
+		const std::string character = AddCharacter(fixture);
+		EditorContext& editor = fixture.GetEditor();
+		Scene& scene = editor.GetEditScene();
+		// The default state's clip has Root at the origin; its transform says somewhere else.
+		fixture.Call("component.set", Json::parse(R"({"entities":["Root"],"component":"Transform","values":{"Translation":[5,0,0]}})"));
+		const std::string sword = fixture.CreateEntity(Json{ { "name", "Sword" }, { "parent", "Tip" } });
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ sword }) } });
+		const Entity root = scene.FindEntityByName("Root");
+		const Entity tip = scene.FindEntityByName("Tip");
+		const auto show = [&] {
+			scene.UpdateWorldTransforms();
+			editor.ApplyAnimationPreview(scene);
+		};
+		const auto shown = [&](const char* name) { return glm::vec3(editor.GetShownWorldTransform(scene.FindEntityByName(name))[3]); };
+		show();
+		CHECK(Near(shown("Root"), glm::vec3(0.0f)));
+		CHECK(Near(shown("Sword"), glm::vec3(0.0f, 1.0f, 0.0f))); // what is attached to a bone goes along
+		// Only what is shown: the scene itself stays as it was.
+		CHECK(root.GetTransform().Translation == glm::vec3(5.0f, 0.0f, 0.0f));
+		CHECK(Near(glm::vec3(scene.GetWorldTransform(tip)[3]), glm::vec3(5.0f, 1.0f, 0.0f)));
+
+		// A selected bone stands where its transform says, so it can be edited.
+		fixture.Call("editor.select", Json{ { "entities", Json::array({ "Root" }) } });
+		show();
+		CHECK(Near(shown("Root"), glm::vec3(5.0f, 0.0f, 0.0f)));
+		CHECK(Near(shown("Sword"), glm::vec3(5.0f, 1.0f, 0.0f)));
+		fixture.Call("editor.select", Json{ { "entities", Json::array() } });
+
+		// The preview takes over, and gives back.
+		fixture.Call("animation.preview", Json{ { "entity", character }, { "state", "Bend" }, { "time", 1.0 } });
+		show();
+		CHECK(Near(shown("Root"), glm::vec3(0.0f, 0.0f, 2.0f)));
+		fixture.Call("animation.preview", Json{ { "stop", true } });
+		show();
+		CHECK(Near(shown("Root"), glm::vec3(0.0f)));
+
+		// An inactive character, and one without a controller, keep their stored pose.
+		fixture.Call("entity.setActive", Json{ { "entities", Json::array({ character }) }, { "active", false } });
+		show();
+		CHECK(Near(shown("Root"), glm::vec3(5.0f, 0.0f, 0.0f)));
+		fixture.Call("editor.undo");
+		fixture.Call("component.set", Json{ { "entities", Json::array({ character }) }, { "component", "Animator" }, { "values", Json{ { "Controller", nullptr } } } });
+		show();
+		CHECK(Near(shown("Root"), glm::vec3(5.0f, 0.0f, 0.0f)));
+	}
 }
 
 TEST_SUITE("GPU")

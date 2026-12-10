@@ -408,7 +408,7 @@ return Player
   teleport it: it lands inside walls and is pushed out again, and its fall starts anew. Set its velocity or
   add forces, and do it in `OnFixedUpdate`, which runs once per physics step.
 - The body's own gravity does the falling (Use Gravity); the script only keeps the vertical speed it reads.
-- With **Interpolate** on (the default) the transform shows the body a step behind, smoothly; in
+- With **Interpolate** on (the default) the transform shows the body up to a step behind, smoothly; in
   `OnFixedUpdate` it shows where the body is, so `body:MovePosition(self.transform.position + velocity * dt)`
   goes at that velocity. Keep what the script steers (here `self.facing`) in the script instead of reading it
   back from the transform.
@@ -1307,6 +1307,22 @@ Image-based lighting and skybox from an HDR environment.
 | `rotation` | property | `number` | Rotation about +Y in degrees. Range [-360, 360]. |
 | `showSkybox` | property | `boolean` | Show Skybox (ShowSkybox). |
 | `skyboxBlur` | property | `number` | Skybox Blur (SkyboxBlur). Range [0, 1]. |
+| `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
+
+### Fog (component)
+
+Fog that hides what is far away, thinning out above a height.
+
+| Member | Kind | Signature or type | Description |
+|--------|------|-------------------|-------------|
+| `color` | property | `Color` | Color (Color). |
+| `intensity` | property | `number` | Multiplies the colour, for skies brighter than white. Range [0, 1000]. |
+| `density` | property | `number` | How much fog a metre holds at and below Height: at 0.02, half of what is 35 metres away shows through. Range [0, 10]. |
+| `height` | property | `number` | The world height above which the fog thins out. |
+| `heightFalloff` | property | `number` | How fast the fog thins out above Height, per metre; 0: as dense everywhere. Range [0, 10]. |
+| `startDistance` | property | `number` | Metres in front of the camera without fog. Range [0, 100000]. |
+| `maxOpacity` | property | `number` | Max Opacity (MaxOpacity). Range [0, 1]. |
+| `skyOpacity` | property | `number` | How much of the fog covers the skybox; 0: none. Range [0, 1]. |
 | `entity` | property (read-only) | `Entity` | The entity the component belongs to. |
 
 ### PostProcess (component)

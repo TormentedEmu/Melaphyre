@@ -55,7 +55,7 @@ namespace Melaphyre {
 	public:
 		// The version of every encoding (container body and AssetCodecs); part of every key, so a bump
 		// makes all older artifacts unreachable.
-		static constexpr uint32_t FormatVersion = 3;
+		static constexpr uint32_t FormatVersion = 4;
 		// The version of the code shared by importers (ImageDecoding, TextureCompression, mesh processing,
 		// GltfDocument): bump it when their output changes, or stale artifacts keep hitting.
 		static constexpr uint32_t ImportCodeVersion = 1;

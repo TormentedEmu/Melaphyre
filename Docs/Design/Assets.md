@@ -284,6 +284,7 @@ Ignored files (no `.meta`, never imported): names starting with `.`, `*.meta`, `
 | Kind | Key | Name | One per |
 |------|-----|------|---------|
 | Mesh | `Mesh<i>` | `mesh.name` (JSON-unescaped) or `Mesh<i>` | glTF mesh `i` |
+| Generated level of detail | `Mesh<i>@LOD<n>` | `<mesh's name>_LOD<n>` | mesh and level (`LODLevels`, AssetPipeline.md §10) |
 | Material | `Material<i>` | `material.name` or `Material<i>` | glTF material `i` |
 | Texture | `Texture<t>` | `texture.name` → `image.name` → `Texture<t>` | glTF texture `t` (image + sampler) |
 | Texture (second colour space) | `Texture<t>@Linear` or `Texture<t>@sRGB` | as above | conflicting usage (rare) |

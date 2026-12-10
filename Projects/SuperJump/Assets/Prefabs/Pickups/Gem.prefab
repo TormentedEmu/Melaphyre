@@ -1,0 +1,64 @@
+FileVersion: 2
+Prefab: Gem
+Entities:
+  - Entity: 12581668333482580567
+    EntityInfo:
+      Name: Gem
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [15599077635771192518]
+    Transform:
+      Translation: [-2, 1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SphereCollider:
+      Radius: 0.65
+      Center: [0, 0, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 7847469459510477756
+          Enabled: true
+          Properties:
+            kind: 1
+            spinSpeed: 90.0
+            bobHeight: 0.2
+            sound: !asset 6135132920281148236
+            effect: !asset 2481527197269745954
+  - Entity: 15599077635771192518
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12581668333482580567
+      Children: [557272180209732218]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 557272180209732218
+    EntityInfo:
+      Name: gem
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 15599077635771192518
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 2198609689202052131
+      Materials: [4112627895237668440]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

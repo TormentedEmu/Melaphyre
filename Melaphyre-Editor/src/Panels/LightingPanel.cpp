@@ -89,6 +89,14 @@ namespace Melaphyre {
 			GetUI().ShowWindow("PolyHaven");
 
 		ImGui::Spacing();
+		Widgets::SectionTitle("Fog");
+		const UUID fog = FindFirstActive<FogComponent>(scene);
+		if (fog != 0)
+			DrawComponentFields("Fog", fog);
+		else if (ImGui::Button(fmt::format("{}  Create Fog", Icons::Fog).c_str()))
+			GetUI().Enqueue("entity.create", Json{ { "preset", "Fog" }, { "select", true } });
+
+		ImGui::Spacing();
 		Widgets::SectionTitle("Post-processing");
 		const UUID post = FindFirstActive<PostProcessComponent>(scene);
 		if (post != 0)

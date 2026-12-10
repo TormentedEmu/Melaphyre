@@ -1207,6 +1207,57 @@ namespace Melaphyre {
 		return children;
 	}
 
+	Entity Entity::FindChild(std::string_view path) const
+	{
+		Entity current = *this;
+		while (current)
+		{
+			const size_t slash = path.find('/');
+			const std::string_view name = path.substr(0, slash);
+			Entity found;
+			for (UUID id : current.GetComponent<RelationshipComponent>().Children)
+			{
+				const Entity child = m_Scene->GetEntityByUUID(id);
+				if (child && child.GetName() == name)
+				{
+					found = child;
+					break;
+				}
+			}
+			current = found;
+			if (slash == std::string_view::npos)
+				break;
+			path.remove_prefix(slash + 1);
+		}
+		return current;
+	}
+
+	Entity Entity::FindDescendant(std::string_view name) const
+	{
+		if (!IsValid())
+			return {};
+		std::vector<Entity> level = { *this };
+		for (size_t visited = 0; !level.empty() && visited <= m_Scene->GetEntityCount();)
+		{
+			std::vector<Entity> next;
+			for (const Entity& parent : level)
+			{
+				for (UUID id : parent.GetComponent<RelationshipComponent>().Children)
+				{
+					const Entity child = m_Scene->GetEntityByUUID(id);
+					if (!child)
+						continue;
+					if (child.GetName() == name)
+						return child;
+					next.push_back(child);
+					visited++;
+				}
+			}
+			level = std::move(next);
+		}
+		return {};
+	}
+
 	void ISceneSystem::OnEntityCreated([[maybe_unused]] Entity entity)
 	{
 	}

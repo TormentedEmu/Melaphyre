@@ -171,64 +171,16 @@ namespace Melaphyre {
 			return list;
 		}
 
-		// The first child of `parent` with the name, in sibling order.
-		Entity FindChildNamed(Entity parent, std::string_view name)
-		{
-			const Scene& scene = *parent.GetScene();
-			for (UUID id : scene.GetRegistry().get<RelationshipComponent>(parent.GetHandle()).Children)
-			{
-				const Entity child = scene.GetEntityByUUID(id);
-				if (child && child.GetName() == name)
-					return child;
-			}
-			return Entity();
-		}
-
 		LuaEntityRef FindChild(const ScriptEntity& self, std::string_view path, sol::this_state state)
 		{
-			Entity current = Resolve(state, self, "Entity:FindChild");
-			// "Model/Armature": each name is a child of the one before it.
-			for (size_t start = 0; start <= path.size();)
-			{
-				const size_t slash = path.find('/', start);
-				const std::string_view name = path.substr(start, slash == std::string_view::npos ? std::string_view::npos : slash - start);
-				current = FindChildNamed(current, name);
-				if (!current)
-					return LuaEntityRef{ entt::null };
-				if (slash == std::string_view::npos)
-					break;
-				start = slash + 1;
-			}
-			return LuaEntityRef{ current.GetHandle() };
+			const Entity child = Resolve(state, self, "Entity:FindChild").FindChild(path);
+			return LuaEntityRef{ child ? child.GetHandle() : entt::null };
 		}
 
 		LuaEntityRef FindDescendant(const ScriptEntity& self, std::string_view name, sol::this_state state)
 		{
-			const Entity root = Resolve(state, self, "Entity:FindDescendant");
-			const Scene& scene = *root.GetScene();
-			const entt::registry& registry = scene.GetRegistry();
-			// Level by level, so the nearest entity with the name wins.
-			std::vector<entt::entity> level = { root.GetHandle() };
-			std::vector<entt::entity> next;
-			for (size_t visited = 0; !level.empty() && visited <= scene.GetEntityCount();)
-			{
-				next.clear();
-				for (entt::entity parent : level)
-				{
-					for (UUID id : registry.get<RelationshipComponent>(parent).Children)
-					{
-						const Entity child = scene.GetEntityByUUID(id);
-						if (!child)
-							continue;
-						if (child.GetName() == name)
-							return LuaEntityRef{ child.GetHandle() };
-						next.push_back(child.GetHandle());
-						visited++;
-					}
-				}
-				level.swap(next);
-			}
-			return LuaEntityRef{ entt::null };
+			const Entity descendant = Resolve(state, self, "Entity:FindDescendant").FindDescendant(name);
+			return LuaEntityRef{ descendant ? descendant.GetHandle() : entt::null };
 		}
 
 		ScriptTransform GetTransform(const ScriptEntity& self, sol::this_state state)

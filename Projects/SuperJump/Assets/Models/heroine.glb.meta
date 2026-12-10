@@ -1,0 +1,35 @@
+FileVersion: 1
+Handle: 1306844704957577687
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Animation0, Name: "Run", Type: AnimationClip, Handle: 6668222259879647824}
+  - {Key: Animation1, Name: "Idle", Type: AnimationClip, Handle: 5112864509246708019}
+  - {Key: Animation2, Name: "Jump", Type: AnimationClip, Handle: 8525178223187841741}
+  - {Key: Material0, Name: "heroine_mat", Type: Material, Handle: 2008739203122854843}
+  - {Key: Mesh0, Name: "heroine_mesh", Type: StaticMesh, Handle: 4791403880920935720}
+  - {Key: Skeleton0, Name: "heroine", Type: Skeleton, Handle: 3730215403933117908}
+  - {Key: Texture0, Name: "heroine_normal", Type: Texture2D, Handle: 3643724410620840777}
+  - {Key: Texture1, Name: "heroine_occlusionRoughnessMetallic", Type: Texture2D, Handle: 6809404744746232463}
+  - {Key: Texture2, Name: "heroine_baseColor", Type: Texture2D, Handle: 1333672923986200594}

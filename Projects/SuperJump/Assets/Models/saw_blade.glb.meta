@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 3957085518930640455
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "saw_blade_mat", Type: Material, Handle: 527947934056502539}
+  - {Key: Mesh0, Name: "saw_blade", Type: StaticMesh, Handle: 7600027638259114469}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 427617674935703953}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 5924416402623913963}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 8280257659891118992}

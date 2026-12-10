@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 8682649868327210302
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "gem_mat", Type: Material, Handle: 4112627895237668440}
+  - {Key: Mesh0, Name: "gem", Type: StaticMesh, Handle: 2198609689202052131}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 927553673428145777}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 802854135531303449}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 3705142357878045312}

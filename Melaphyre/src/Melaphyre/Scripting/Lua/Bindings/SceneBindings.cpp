@@ -2,6 +2,7 @@
 #include "Melaphyre/Scripting/Lua/Bindings/LuaBindings.h"
 
 #include "Melaphyre/Asset/AssetManager.h"
+#include "Melaphyre/Asset/SceneAsset.h"
 #include "Melaphyre/Core/Unicode.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Scene/Entity.h"
@@ -107,28 +108,6 @@ namespace Melaphyre {
 			return LuaEntityRef{ entity ? entity.GetHandle() : entt::null };
 		}
 
-		// "Level2" for "Assets/Scenes/Level2.scene" (asset paths use '/').
-		std::string_view FileStem(std::string_view path)
-		{
-			const size_t slash = path.rfind('/');
-			std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
-			const size_t dot = name.rfind('.');
-			return dot == std::string_view::npos || dot == 0 ? name : name.substr(0, dot);
-		}
-
-		// Scene assets whose file name (without the extension) is `name`.
-		std::vector<AssetHandle> FindScenesByName(std::string_view name)
-		{
-			AssetManagerBase& manager = AssetManager::GetActive();
-			std::vector<AssetHandle> scenes;
-			for (AssetHandle handle : manager.GetAllAssets(AssetType::Scene))
-			{
-				if (FileStem(manager.GetReferenceText(handle)) == name)
-					scenes.push_back(handle);
-			}
-			return scenes;
-		}
-
 		// A scene asset from a path, a name ("Level2"), an id or an Asset.
 		AssetHandle ResolveScene(lua_State* L, const sol::stack_object& scene)
 		{
@@ -138,19 +117,10 @@ namespace Melaphyre {
 			if (!handle)
 			{
 				// Not a path or id: a scene name.
-				const std::string_view text = LuaStringView(L, scene.stack_index());
-				const std::vector<AssetHandle> named = FindScenesByName(text);
-				if (named.size() > 1)
-				{
-					std::vector<std::string> paths;
-					for (AssetHandle candidate : named)
-						paths.push_back(fmt::format("'{}'", manager.GetReferenceText(candidate)));
-					std::sort(paths.begin(), paths.end());
-					ScriptRaise(L, "{}: '{}' names several scenes ({}); use the path", what, text, fmt::join(paths, ", "));
-				}
-				if (named.empty())
-					ScriptRaise(L, "{}: there is no scene '{}' (give a path such as \"Assets/Scenes/Level2.scene\" or a scene name)", what, text);
-				handle = named.front();
+				Result<AssetHandle> named = SceneAsset::FindByName(LuaStringView(L, scene.stack_index()));
+				if (named.IsError())
+					ScriptRaise(L, "{}: {}", what, named.GetError());
+				handle = *named;
 			}
 			const AssetType type = manager.GetAssetType(*handle);
 			if (type != AssetType::Scene)

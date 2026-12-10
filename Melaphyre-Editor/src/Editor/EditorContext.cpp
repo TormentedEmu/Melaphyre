@@ -207,6 +207,24 @@ namespace Melaphyre {
 		return std::nullopt;
 	}
 
+	std::vector<std::string> GetProjectTemplateNames()
+	{
+		std::vector<std::string> names;
+		for (const ProjectTemplateInfo& info : ProjectTemplates)
+			names.push_back(info.Name);
+		return names;
+	}
+
+	std::optional<ProjectTemplate> ProjectTemplateFromString(std::string_view name)
+	{
+		for (const ProjectTemplateInfo& info : ProjectTemplates)
+		{
+			if (name == info.Name)
+				return info.Template;
+		}
+		return std::nullopt;
+	}
+
 	std::optional<CommandError> EditorContext::CreateProject(const std::filesystem::path& directory, const std::string& name, ProjectTemplate projectTemplate)
 	{
 		if (std::optional<CommandError> refused = CheckNewProject(directory, name))
@@ -216,15 +234,31 @@ namespace Melaphyre {
 		if (project.IsError())
 			return CommandError::Make(ErrorCode::IoError, fmt::format("Cannot create the project: {}", project.GetError()));
 
-		// The template's scene, saved before the project is opened so it becomes the start scene.
-		Scene scene(AssetPath::GetStem(DefaultScenePath));
-		PopulateScene(scene, projectTemplate == ProjectTemplate::Starter3D ? SceneTemplate::Basic : SceneTemplate::Empty);
-		const std::filesystem::path sceneFile = ProjectFile((*project)->GetProjectDirectory(), DefaultScenePath);
-		if (Result<void> folder = FileSystem::CreateDirectories(sceneFile.parent_path()); folder.IsError())
-			return CommandError::Make(ErrorCode::IoError, folder.GetError());
-		if (Result<void> saved = SceneSerializer::SaveToFile(scene, sceneFile); saved.IsError())
-			return CommandError::Make(ErrorCode::IoError, saved.GetError());
+		// The template's scene, made before the project is opened so it becomes the start scene.
+		if (projectTemplate == ProjectTemplate::Platformer3D)
+		{
+			Result<std::filesystem::path> resources = FileSystem::GetResourcesDirectory();
+			if (resources.IsError())
+				return CommandError::Make(ErrorCode::IoError, resources.GetError());
+			const std::filesystem::path files = *resources / "Editor" / "Templates" / "3DPlatformer";
+			std::error_code error;
+			std::filesystem::copy(files, (*project)->GetProjectDirectory(), std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, error);
+			if (error)
+				return CommandError::Make(ErrorCode::IoError, fmt::format("Cannot copy the template '{}': {}", FileSystem::ToUTF8(files), error.message()));
+		}
+		else
+		{
+			Scene scene(AssetPath::GetStem(DefaultScenePath));
+			PopulateScene(scene, projectTemplate == ProjectTemplate::Starter3D ? SceneTemplate::Basic : SceneTemplate::Empty);
+			const std::filesystem::path sceneFile = ProjectFile((*project)->GetProjectDirectory(), DefaultScenePath);
+			if (Result<void> folder = FileSystem::CreateDirectories(sceneFile.parent_path()); folder.IsError())
+				return CommandError::Make(ErrorCode::IoError, folder.GetError());
+			if (Result<void> saved = SceneSerializer::SaveToFile(scene, sceneFile); saved.IsError())
+				return CommandError::Make(ErrorCode::IoError, saved.GetError());
+		}
 		(*project)->GetSettings().StartScene = std::string(DefaultScenePath);
+		// New projects compress their textures; projects made before this setting keep theirs as they are.
+		(*project)->GetSettings().Assets.TextureCompression = TextureCompressionQuality::Fast;
 		if (Result<void> saved = (*project)->Save(); saved.IsError())
 			return CommandError::Make(ErrorCode::IoError, saved.GetError());
 		// Machine-local caches stay out of version control.
@@ -304,6 +338,7 @@ namespace Melaphyre {
 				AudioMixer::Configure(m_Project->GetSettings().Audio);
 			// The views' quality settings at once (project.setSettings is refused during Play).
 			Engine::ApplyProjectRenderSettings();
+			AssetManager::GetActive().SetImportDefaults(m_Project->GetSettings().Assets);
 		}
 		m_StateVersion++;
 	}
@@ -693,15 +728,37 @@ namespace Melaphyre {
 
 	void EditorContext::ApplyAnimationPreview(Scene& scene)
 	{
-		if (!m_AnimationPreview || IsPlaying() || &scene != m_EditScene.get())
+		if (IsPlaying() || &scene != m_EditScene.get())
 			return;
-		const Entity animator = scene.GetEntityByUUID(m_AnimationPreview->Entity);
-		Result<void> posed = animator ? AnimationPreview::Apply(scene, animator, m_AnimationPreview->State, m_AnimationPreview->Time) : Result<void>(Error("the entity no longer exists"));
+		m_PosedAnimators.clear();
+		const Entity previewed = m_AnimationPreview ? scene.GetEntityByUUID(m_AnimationPreview->Entity) : Entity();
+		// Every character stands as the game will start it, not in its model's bind pose.
+		for (const Entity& animator : AnimationPreview::ApplyDefaultPoses(scene, previewed, m_Selection.Get().Entities))
+			m_PosedAnimators.insert(animator.GetUUID());
+		if (!m_AnimationPreview)
+			return;
+		Result<void> posed = previewed ? AnimationPreview::Apply(scene, previewed, m_AnimationPreview->State, m_AnimationPreview->Time) : Result<void>(Error("the entity no longer exists"));
 		if (posed.IsError())
 		{
 			MP_WARN("Animation preview ended: {}", posed.GetError());
 			m_AnimationPreview.reset();
+			return;
 		}
+		m_PosedAnimators.insert(previewed.GetUUID());
+	}
+
+	glm::mat4 EditorContext::GetShownWorldTransform(Entity entity) const
+	{
+		const Scene& scene = *entity.GetScene();
+		if (!IsPlaying() && &scene == m_EditScene.get() && !m_PosedAnimators.empty())
+		{
+			for (Entity parent = entity.GetParent(); parent; parent = parent.GetParent())
+			{
+				if (m_PosedAnimators.contains(parent.GetUUID()))
+					return entity.GetComponent<WorldTransformComponent>().Matrix;
+			}
+		}
+		return scene.GetWorldTransform(entity);
 	}
 
 	void EditorContext::RunPlayFrame(float deltaTime)

@@ -44,6 +44,7 @@ namespace Melaphyre {
 		void DrawInput(const Json& settings);
 		void DrawAudio(const Json& settings);
 		void DrawRendering(const Json& settings);
+		void DrawAssets(const Json& settings);
 		// A drag field for one number of the Audio page: shows the drag in progress, returns the value to
 		// store when the drag ends with a change.
 		std::optional<float> DragAudioValue(const char* id, const std::string& key, float stored, float speed, float minimum, float maximum, const char* format);

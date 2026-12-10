@@ -1,0 +1,65 @@
+FileVersion: 2
+Prefab: Checkpoint
+Entities:
+  - Entity: 9441051104048302689
+    EntityInfo:
+      Name: Checkpoint
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [6101585772748750075, 18167455690049265658]
+    Transform:
+      Translation: [-3.2, 2.5, -15]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [3, 3, 3]
+      Center: [0, 1.5, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 3521791378950937292
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 6101585772748750075
+    EntityInfo:
+      Name: Pole
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9441051104048302689
+      Children: []
+    Transform:
+      Translation: [0, 0.9, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.1, 1.8, 0.1]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [6106789532779138728]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 18167455690049265658
+    EntityInfo:
+      Name: Flag
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 9441051104048302689
+      Children: []
+    Transform:
+      Translation: [0.4, 1.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 0.5, 0.06]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [821637239361350487]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

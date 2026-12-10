@@ -1,0 +1,54 @@
+FileVersion: 2
+Prefab: PlatformStone
+Entities:
+  - Entity: 7052220506398275009
+    EntityInfo:
+      Name: PlatformStone
+      Tag: Platform
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [2942022529616240066]
+    Transform:
+      Translation: [-6, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [4, 2.1, 4]
+      Center: [0, -1.05, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 2942022529616240066
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 7052220506398275009
+      Children: [13237933135223192875]
+    Transform:
+      Translation: [0, -2.2, 0]
+      Rotation: [0, 0, 0]
+      Scale: [6, 6, 6]
+  - Entity: 13237933135223192875
+    EntityInfo:
+      Name: platform_stone
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2942022529616240066
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 683980427307867315
+      Materials: [7025955615473115663]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

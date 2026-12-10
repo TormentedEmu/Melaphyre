@@ -229,7 +229,7 @@ describe("Components", function()
 		local entity = Make("Owner")
 		entity.active = false
 		for _, name in ipairs({ "Animator", "AudioListener", "AudioSource", "BoxCollider", "Button", "Camera", "Canvas", "CapsuleCollider",
-			"CharacterController", "DistanceJoint", "FixedJoint", "GridLayoutGroup", "HingeJoint", "HorizontalLayoutGroup", "Image", "LODGroup",
+			"CharacterController", "DistanceJoint", "FixedJoint", "Fog", "GridLayoutGroup", "HingeJoint", "HorizontalLayoutGroup", "Image", "LODGroup",
 			"LayoutElement", "Light", "MeshCollider", "MeshRenderer", "NavMeshAgent", "NavMeshSurface", "NetworkIdentity", "NetworkTransform",
 			"ParticleSystem", "PointJoint", "PostProcess", "RectMask", "RectTransform", "Rigidbody", "Script", "ScrollRect",
 			"SkinnedMeshRenderer", "SkyLight", "Slider", "SliderJoint", "SphereCollider", "SpriteRenderer", "SwingTwistJoint",
@@ -241,7 +241,7 @@ describe("Components", function()
 
 	it("read and write every field of every component, converting values", function()
 		local entity = Make("Everything")
-		for _, name in ipairs({ "Camera", "Light", "MeshRenderer", "SkyLight", "PostProcess", "TextRenderer", "AudioSource", "AudioListener" }) do
+		for _, name in ipairs({ "Camera", "Light", "MeshRenderer", "SkyLight", "Fog", "PostProcess", "TextRenderer", "AudioSource", "AudioListener" }) do
 			local component = entity:AddComponent(name)
 			for field, value in pairs(component) do
 				if type(value) ~= "function" then

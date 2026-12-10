@@ -1,0 +1,60 @@
+FileVersion: 2
+Prefab: SpikeTrap
+Entities:
+  - Entity: 16449108411194673800
+    EntityInfo:
+      Name: SpikeTrap
+      Tag: Hazard
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [12349128873215641236]
+    Transform:
+      Translation: [-8, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [1.5, 0.7, 1.5]
+      Center: [0, 0.5, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 7338565359096220646
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 12349128873215641236
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16449108411194673800
+      Children: [17524315477928459150]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [3, 3, 3]
+  - Entity: 17524315477928459150
+    EntityInfo:
+      Name: spike_trap
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12349128873215641236
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 5306202665915215859
+      Materials: [7026173324275975140]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

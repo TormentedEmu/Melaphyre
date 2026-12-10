@@ -69,6 +69,7 @@ target_link_libraries(Melaphyre
 		enet
 		xxhash
 		bc7enc
+		meshoptimizer
 		zstd
 		ufbx
 		recastnavigation)

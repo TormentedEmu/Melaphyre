@@ -7,6 +7,7 @@
 #include <entt/entt.hpp>
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -96,6 +97,10 @@ namespace Melaphyre {
 
 		Entity GetParent() const;
 		std::vector<Entity> GetChildren() const;
+		// The first child with the name, in sibling order; a path ("Model/Armature") names a child of a child.
+		Entity FindChild(std::string_view path) const;
+		// The nearest descendant with the name, level by level.
+		Entity FindDescendant(std::string_view name) const;
 		bool IsActive() const { return GetComponent<EntityInfoComponent>().Active; }
 		// Scene::SetEntityActive: the running systems hear about it at once.
 		void SetActive(bool active) { m_Scene->SetEntityActive(*this, active); }

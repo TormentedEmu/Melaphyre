@@ -258,9 +258,9 @@ namespace Melaphyre {
 				{ "required", Json::array({ "path" }) },
 				{ "additionalProperties", false } },
 			anyObject, false, false, true, false, protocolVersion));
-		tools.push_back(Tool("project_create", "Create a project", "Creates a project folder (template 3DStarter: a scene with camera, light and sky; Empty: an empty scene) and opens it, starting a headless editor when none is connected. Relative paths are relative to the repository root.",
+		tools.push_back(Tool("project_create", "Create a project", "Creates a project folder (template 3DStarter: a scene with camera, light and sky; 3DPlatformer: a small playable level; Empty: an empty scene) and opens it, starting a headless editor when none is connected. Relative paths are relative to the repository root.",
 			Json{ { "type", "object" },
-				{ "properties", Json{ { "path", Json{ { "type", "string" }, { "minLength", 1 } } }, { "name", Json{ { "type", "string" } } }, { "template", Json{ { "type", "string" }, { "enum", Json::array({ "3DStarter", "Empty" }) }, { "default", "3DStarter" } } }, { "gui", Json{ { "type", "boolean" }, { "default", false } } } } },
+				{ "properties", Json{ { "path", Json{ { "type", "string" }, { "minLength", 1 } } }, { "name", Json{ { "type", "string" } } }, { "template", Json{ { "type", "string" }, { "enum", Json::array({ "3DStarter", "3DPlatformer", "Empty" }) }, { "default", "3DStarter" } } }, { "gui", Json{ { "type", "boolean" }, { "default", false } } } } },
 				{ "required", Json::array({ "path" }) },
 				{ "additionalProperties", false } },
 			anyObject, false, false, false, false, protocolVersion));

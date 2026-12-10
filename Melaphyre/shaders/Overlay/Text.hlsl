@@ -17,11 +17,18 @@ Texture2D<float> g_FontAtlas : register(t1, space1);
 SamplerState g_LinearClamp : register(s0, space1);
 [[vk::push_constant]] ConstantBuffer<TextDrawConstants> g_Text;
 
+#if MP_WORLD_SPACE
+	#include "Fog.hlsli"
+#endif
+
 struct VSOutput
 {
 	float4 Position : SV_Position;
 	[[vk::location(0)]] float2 UV : TEXCOORD0;
 	[[vk::location(1)]] float4 Color : COLOR0;
+#if MP_WORLD_SPACE
+	[[vk::location(2)]] float3 WorldPosition : TEXCOORD1;
+#endif
 };
 
 VSOutput MainVS(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
@@ -38,6 +45,7 @@ VSOutput MainVS(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
 	const float4 world = mul(g_Text.World, float4(position.x, -position.y, 0.0, 1.0));
 	output.Position = mul(g_View.ViewProjection, world);
 	output.Color = float4(SrgbToLinear(color.rgb), color.a);
+	output.WorldPosition = world.xyz;
 #else
 	output.Position = float4(position.x * g_View.InvViewportSize.x * 2.0 - 1.0, 1.0 - position.y * g_View.InvViewportSize.y * 2.0, 0.0, 1.0);
 	output.Color = color;
@@ -53,5 +61,9 @@ float4 MainPS(VSOutput input) : SV_Target0
 	const float alpha = smoothstep(edge - width, edge + width, distance);
 	if (input.Color.a * alpha <= 0.0)
 		discard;
+#if MP_WORLD_SPACE
+	return float4(ApplyFog(input.Color.rgb, input.WorldPosition), input.Color.a * alpha);
+#else
 	return float4(input.Color.rgb, input.Color.a * alpha);
+#endif
 }

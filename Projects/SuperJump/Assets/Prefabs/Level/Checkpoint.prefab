@@ -1,0 +1,145 @@
+FileVersion: 2
+Prefab: Checkpoint
+Entities:
+  - Entity: 567349234649946870
+    EntityInfo:
+      Name: Checkpoint
+      Tag: Respawn
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [3998524674782112576, 16158657706649206443]
+    Transform:
+      Translation: [-3, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [3.2, 3, 3.2]
+      Center: [0, 1.5, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 8673152558743785631
+          Enabled: true
+          Properties:
+            flag: !entity 3998524674782112576
+            effect: !entity 16158657706649206443
+  - Entity: 3998524674782112576
+    EntityInfo:
+      Name: Flag
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 567349234649946870
+      Children: [3404544950930874934]
+    Transform:
+      Translation: [-1.3, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [2.5, 2.5, 2.5]
+  - Entity: 3404544950930874934
+    EntityInfo:
+      Name: checkpoint_flag
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 3998524674782112576
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 738875243934232704
+      Materials: [3624292442054408948]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 16158657706649206443
+    EntityInfo:
+      Name: Burst
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 567349234649946870
+      Children: []
+    Transform:
+      Translation: [-1.3, 1.2, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystem:
+      Duration: 1
+      Looping: false
+      Prewarm: false
+      StartDelay: [0, 0]
+      StartLifetime: [0.6, 1.1]
+      StartSpeed: [3, 6]
+      StartSize: [0.12, 0.26]
+      StartRotation: [0, 0]
+      StartColor: [1, 0.35, 0.3, 1]
+      RandomStartColor: true
+      StartColor2: [1, 0.9, 0.4, 1]
+      GravityModifier: 0.8
+      SimulationSpace: World
+      SimulationSpeed: 1
+      UpdateMode: Normal
+      PlayOnAwake: false
+      MaxParticles: 64
+      Seed: 0
+      StopAction: None
+      RateOverTime: 0
+      RateOverDistance: 0
+      Bursts:
+        - Time: 0.0
+          Count: 40
+          Cycles: 1
+          Interval: 0.01
+          Probability: 1.0
+      Shape: Cone
+      ShapeEmitFrom: Volume
+      ShapeRadius: 0.3
+      ShapeAngle: 35
+      ShapeArc: 360
+      ShapeBoxSize: [1, 1, 1]
+      ShapeRandomizeDirection: 0
+      VelocityOverLifetimeEnabled: false
+      VelocityOverLifetimeLinear: [0, 0, 0]
+      VelocityOverLifetimeSpace: Local
+      VelocityOverLifetimeDrag: 0
+      ColorOverLifetimeEnabled: true
+      ColorOverLifetime:
+        - Time: 0.0
+          Color: [1, 1, 1, 1]
+        - Time: 1.0
+          Color: [1, 1, 1, 0]
+      SizeOverLifetimeEnabled: true
+      SizeOverLifetime:
+        - Time: 0.0
+          Value: 1.0
+        - Time: 1.0
+          Value: 0.2
+      RotationOverLifetimeEnabled: false
+      RotationOverLifetime: [45, 45]
+      NoiseEnabled: false
+      NoiseStrength: 1
+      NoiseFrequency: 0.5
+      NoiseScrollSpeed: 0
+      TextureSheetEnabled: false
+      TextureSheetStartFrame: 0
+      TextureSheetFrameCount: 0
+      TextureSheetTimeMode: Lifetime
+      TextureSheetCycles: 1
+      TextureSheetFPS: 30
+      TextureSheetRandomStartFrame: false
+      RenderMode: Billboard
+      Texture: 43
+      BlendMode: Additive
+      Intensity: 3
+      SortMode: ByDistance
+      LengthScale: 2
+      SpeedScale: 0
+EntityCount: 4

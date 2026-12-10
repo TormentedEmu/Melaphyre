@@ -6,6 +6,7 @@
 #include "Melaphyre/Debug/Profiler.h"
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Physics/PhysicsScene.h"
+#include "Melaphyre/Plugins/PluginArguments.h"
 #include "Melaphyre/Plugins/PluginEngineFunctions.h"
 #include "Melaphyre/Plugins/PluginManager.h"
 #include "Melaphyre/Plugins/PluginNetworkBridge.h"
@@ -67,24 +68,6 @@ namespace Melaphyre::Interop {
 			return PluginManager::IsMainThread() ? PluginManager::GetContextScene() : nullptr;
 		}
 
-		// A live entity of the scene (not destroyed, not waiting to be destroyed).
-		Entity FindLiveEntity(Scene& scene, uint64_t id)
-		{
-			if (id == 0)
-				return {};
-			Entity entity = scene.GetEntityByUUID(UUID(id));
-			if (!entity || scene.IsPendingDestroy(entity))
-				return {};
-			return entity;
-		}
-
-		// Components plugins may use: the scriptable ones (not Hidden), as for Lua.
-		const ComponentInfo* FindComponentType(std::string_view name)
-		{
-			const ComponentInfo* info = ComponentRegistry::Find(name);
-			return info && !info->HasFlag(ComponentFlags::Hidden) ? info : nullptr;
-		}
-
 		// Resolves the scene, the entity and (when `componentName` is given) the component type, or
 		// returns the failure status with a message.
 		struct Target
@@ -99,7 +82,7 @@ namespace Melaphyre::Interop {
 			target.TargetScene = ContextScene();
 			if (!target.TargetScene)
 				return Fail(context, writeError, StatusNoScene, "no scene is active (or the call did not come from the main thread)");
-			target.TargetEntity = FindLiveEntity(*target.TargetScene, id);
+			target.TargetEntity = PluginArguments::FindLiveEntity(*target.TargetScene, id);
 			if (!target.TargetEntity)
 				return Fail(context, writeError, StatusInvalidEntity, "the entity {} does not exist", id);
 			if (!componentName)
@@ -107,7 +90,7 @@ namespace Melaphyre::Interop {
 			std::string_view name;
 			if (!TryView(*componentName, name))
 				return Fail(context, writeError, StatusInvalidArgument, "the component name is not a valid string");
-			target.Component = FindComponentType(name);
+			target.Component = PluginArguments::FindComponentType(name);
 			if (!target.Component)
 				return Fail(context, writeError, StatusUnknownComponent, "there is no component named '{}'", name);
 			return StatusOk;
@@ -176,7 +159,7 @@ namespace Melaphyre::Interop {
 			Entity parentEntity;
 			if (parent != 0)
 			{
-				parentEntity = FindLiveEntity(*scene, parent);
+				parentEntity = PluginArguments::FindLiveEntity(*scene, parent);
 				if (!parentEntity)
 				{
 					Write(context, writeError, fmt::format("the parent entity {} does not exist", parent));
@@ -212,7 +195,7 @@ namespace Melaphyre::Interop {
 		{
 			CountCall(NativeApiEntry::IsEntityValid);
 			Scene* scene = ContextScene();
-			return scene && FindLiveEntity(*scene, id) ? StatusOk : StatusFailed;
+			return scene && PluginArguments::FindLiveEntity(*scene, id) ? StatusOk : StatusFailed;
 		}
 
 		int32_t NativeGetEntityName(uint64_t id, void* context, WriteStringFn write)

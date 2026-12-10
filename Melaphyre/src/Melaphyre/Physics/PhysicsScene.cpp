@@ -121,11 +121,6 @@ namespace Melaphyre {
 
 	void PhysicsScene::OnAfterFixedUpdates()
 	{
-		m_Scene->ShowRenderedPoses();
-	}
-
-	void PhysicsScene::OnLateUpdate([[maybe_unused]] Timestep timestep)
-	{
 		m_Scene->Interpolate(m_Scene->SceneRef.GetFixedStepAlpha());
 	}
 

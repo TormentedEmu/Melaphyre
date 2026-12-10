@@ -1,0 +1,72 @@
+FileVersion: 2
+Prefab: SawBlade
+Entities:
+  - Entity: 8401043414030924274
+    EntityInfo:
+      Name: SawBlade
+      Tag: Hazard
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [17143228512958604231]
+    Transform:
+      Translation: [-5, 1.1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [1.9, 1.9, 0.4]
+      Center: [0, 0, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 7338565359096220646
+          Enabled: true
+          Properties:
+            {}
+        - Script: !asset 6289423758128519095
+          Enabled: true
+          Properties:
+            offset: [3, 0, 0]
+            duration: 1.6
+            pause: 0.3
+  - Entity: 17143228512958604231
+    EntityInfo:
+      Name: Blade
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8401043414030924274
+      Children: [12974125549153158514]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [2.6, 2.6, 2.6]
+    Script:
+      Scripts:
+        - Script: !asset 3719065496727176939
+          Enabled: true
+          Properties:
+            degreesPerSecond: [0, 0, 300]
+  - Entity: 12974125549153158514
+    EntityInfo:
+      Name: saw_blade
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17143228512958604231
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 7600027638259114469
+      Materials: [527947934056502539]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

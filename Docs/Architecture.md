@@ -329,10 +329,10 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 2. Pending "Start" calls for scripts created last frame.
 3. Fixed loop (accumulator, `FixedTimestep` default 1/60 s, max 8 steps per frame): scripts
    `OnFixedUpdate` → physics step → contact/trigger callbacks. Transforms of interpolated bodies show
-   their simulated pose meanwhile.
+   their simulated pose meanwhile; after the loop, one interpolated for rendering (if enabled per body).
 4. Scripts `OnUpdate`, then coroutines resume; then Animators (state machines, poses, root motion).
 5. Scripts `OnLateUpdate`.
-6. Transform propagation; physics interpolation for rendering (if enabled per body).
+6. Transform propagation.
 7. Audio listener/source updates.
 8. Deferred destruction and deferred scene loads.
 9. Rendering (outside the scene: the layer calls the `SceneRenderer`).
@@ -355,6 +355,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `SkinnedMeshRendererComponent` | `Mesh: Asset<StaticMesh>` (with joint weights), `Skeleton: Asset<Skeleton>`, `Materials: [Asset<Material>]`, `Bones: [Entity]` (one per skeleton joint), `CastShadows: true`, `ReceiveShadows: true` | GPU-skinned in every pass; its own transform cancels out (glTF); `Docs/Design/Animation.md` |
 | `AnimatorComponent` | `Controller: Asset<AnimatorController>`, `Speed: 1` (0–100), `RootMotion: Off\|Apply\|Manual`, `UpdateMode: Normal\|UnscaledTime` | State machine over the entity's bones; methods `Play`, `CrossFade`, `Set/Get{Float,Integer,Bool}`, `SetTrigger`, `GetBone`, `Attach`, ... (§4.17) |
 | `SkyLightComponent` | `Environment: Asset<EnvironmentMap>` (an HDR texture), `Intensity: 1`, `Rotation: 0` (degrees about Y), `ShowSkybox: true`, `SkyboxBlur: 0` (0–1) | First active one lights the scene (IBL + skybox) |
+| `FogComponent` | `Color: (0.62,0.7,0.78)`, `Intensity: 1`, `Density: 0.02` (per metre), `Height: 0` (world Y), `HeightFalloff: 0.1`, `StartDistance: 0`, `MaxOpacity: 1`, `SkyOpacity: 1` | First active one covers the scene (SceneRenderer.md §14.4) |
 | `PostProcessComponent` | `Exposure: 0` (EV compensation), `AutoExposure: false`, `Tonemapper: ACES\|AgX\|PBRNeutral\|Reinhard\|None`, `BloomEnabled: true`, `BloomIntensity: 0.04`, `BloomThreshold: 1`, `SSAOEnabled: true`, `SSAORadius: 0.5`, `SSAOIntensity: 1`, `FXAAEnabled: true`, `Gamma: 2.2` | First active one applies to every camera |
 | `ParticleSystemComponent` | `Duration: 5`, `Looping: true`, `Prewarm`, `StartDelay`/`StartLifetime: (5,5)`/`StartSpeed: (5,5)`/`StartSize: (1,1)`/`StartRotation` (vec2 ranges: random between x and y), `StartColor`, `RandomStartColor`, `StartColor2`, `GravityModifier`, `SimulationSpace: Local\|World`, `SimulationSpeed`, `UpdateMode`, `PlayOnAwake: true`, `MaxParticles: 1000`, `Seed: 0` (from the entity's ID), `StopAction: None\|Disable\|Destroy`, `ParticleCount` (runtime, read-only); emission (`RateOverTime: 10`, `RateOverDistance`, `Bursts`), shape (`Shape: Cone`, emit from volume or surface, radius, angle, arc, box size, randomize direction), modules (velocity with drag, colour gradient, size curve, rotation, noise, texture sheet), renderer (`RenderMode`, `Texture: Builtin/ParticleTexture`, `BlendMode: Alpha\|Additive`, `Intensity`, `SortMode`, stretch scales) | CPU simulation per entity (§4.20, `Design/Particles.md`); methods `Play`, `Pause`, `Stop(Clear)`, `Restart`, `Clear`, `Emit(Count)`, `Simulate(Seconds)`, `IsPlaying`, `IsPaused`, `IsEmitting`, `IsAlive` |
 | `LODGroupComponent` | `Levels: [{ ScreenRelativeHeight: 0.5, Renderers: [Entity] }]` (the most detailed first, at most 8), `LocalReferencePoint: (0,0,0)`, `Size: 1` (local units), `ForceLOD: -1` | Each view shows the first level whose threshold the group's height on screen (× `Graphics.lodBias`) reaches, none below the last (culled); a level may list nested groups (culled while it is hidden); a renderer two unrelated groups list draws only while both show it; models' `<name>_LOD<n>` nodes make one; methods `GetCurrentLOD`, `RecalculateBounds` (Design/Instancing.md §5) |
@@ -468,11 +469,14 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
   structure-checked, deleted when damaged, trimmed least-recently-used above
   `ImportCacheMaxBytes` (4 GiB); `asset.cache`/`asset.clearCache`.
 - **Texture compression** (`Asset/Texture/TextureCompression`, vendored bc7enc_rdo, `Design/AssetPipeline.md`
-  §4): the `Compression` texture setting (`None` by default, `Fast`, `Normal`, `High`; glTF
-  `TextureCompression`) stores BC7 (sRGB colour, linear data), BC5 (normal maps) or BC4 (model occlusion maps)
+  §4): the `Compression` texture setting (`Project` by default, the project's own choice, or `None`, `Fast`,
+  `Normal`, `High`; models: `TextureCompression`) stores BC7 (sRGB colour, linear data), BC5 (normal maps) or BC4 (model occlusion maps)
   blocks with a CPU-made mip chain (`TextureSpecification::MipLevels`); `ReadWrite` textures stay
   uncompressed. The renderer uploads the blocks, or decodes them to RGBA8 when the GPU has no BC
   support; `ForwardPBR.hlsl` rebuilds normal-map Z from X and Y.
+- **Mesh reduction** (`Asset/Mesh/MeshSimplifier`, `Asset/Importers/ModelMeshSettings`, vendored meshoptimizer,
+  `Design/AssetPipeline.md` §10): the model settings `MaxTriangles` and `LODLevels` simplify meshes at import
+  and generate LOD levels as sub-assets (`Mesh<i>@LOD<n>`), which a placed model shows through LOD groups.
 - **FBX** (`Asset/Importers/FbxImporter`, vendored ufbx, `Design/AssetPipeline.md` §6): `.fbx` files are
   Model assets with `Mesh<i>`, `Material<i>`, `Texture<i>`, `Skeleton<i>` and `Animation<i>` sub-assets
   like glTF: converted to right-handed, +Y up, metres (`FlipFacing` turns them about +Y), skinned meshes in
@@ -602,7 +606,7 @@ Implementation-ready design: [`Design/Assets.md`](Design/Assets.md). Recipe: the
     the frame answers waiting asynchronous picks (`ServePicks`; the editor's renders for commands do not). Each
     `Render()` records and submits its own command list, so several viewports render in one frame.
   - Scene data: `RenderScene` extracts in hierarchy order (inactive subtrees skipped) from the cached
-    world transforms; the first active `SkyLight` and `PostProcess` apply. Colours are sRGB in
+    world transforms; the first active `SkyLight`, `Fog` and `PostProcess` apply. Colours are sRGB in
     components and converted on the CPU; a light's GPU colour is `pi * linear(Color) * Intensity`. Spot
     cone angles are half angles. `ShadowSoftness` scales the light size (sun 0.5 degrees, local lights
     5 cm; 0 = hard 1.5-texel PCF); `ShadowBias` and `ShadowNormalBias` are metres at a 1 cm shadow
@@ -675,8 +679,9 @@ public headers; `Physics/Jolt/*` is private to the module.
   (`PhysicsSettings::CollisionMasks`; `SetLayerCollision` at runtime). A rigidbody's colliders
   use the rigidbody entity's layer.
 - **Stepping**: `OnFixedUpdate` runs after the scripts' (lower order). Dynamic bodies write
-  their pose to the `TransformComponent` after each step; `Interpolate` bodies are written in
-  `OnLateUpdate` interpolated with the scene's fixed-step alpha (one step behind, Unity-like), and show
+  their pose to the `TransformComponent` after each step; `Interpolate` bodies are written after
+  the frame's steps, before the scripts' `OnUpdate`, interpolated with the scene's fixed-step alpha (up
+  to one step behind, Unity-like), and show
   the simulated pose while the fixed steps run (`OnBeforeFixedUpdate`), so a script that adds a step's
   motion to its transform moves at the speed it asked for.
   Editing a dynamic body's transform teleports it (velocity kept); kinematic bodies follow
@@ -975,7 +980,8 @@ CMake with `dotnet build` into `<bin>/<Config>/DotNet/` next to its `runtimeconf
   motion; `Design/Animation.md` §10.1).
 - Engine services without NativeApi entries of their own go through one generic function,
   `InvokeEngineJson("<Service>.<Function>", argumentsJson)` (interop version 3;
-  `Plugins/PluginEngineFunctions`): `InputActions` (§4.22), `AudioMixer` (§4.10), `NavMesh` (§4.23).
+  `Plugins/PluginEngineFunctions`): `InputActions` (§4.22), `AudioMixer` (§4.10), `NavMesh` (§4.23), and `Scene`, `Entity` and `Prefs`
+  (`Plugins/PluginSceneFunctions`: queries, hierarchy, tags, activation, prefabs, scene loading, preferences).
 
 ### 4.13 Project (`Melaphyre/Project`)
 
@@ -1152,7 +1158,7 @@ the tests share it; the UI only runs in the windowed editor.
   command names (cut to 64 bytes) and a count for the status bar. Every serving editor holds `Library/EditorLock` and writes
   `Library/EditorSession.json` (`fileVersion`, `protocolVersion`, `pid`, `host`, `port`, `token`,
   `mode`, `project`, `editorVersion`, `startedAt`; owner-only permissions).
-- **Editor command line**: `--project <dir>` or `--new-project <dir> [--template 3DStarter|Empty]
+- **Editor command line**: `--project <dir>` or `--new-project <dir> [--template 3DStarter|3DPlatformer|Empty]
   [--name N]`, `--headless` (no window; `--no-gpu` skips the device), `--serve` (stay up and serve
   RPC; `--no-rpc` disables it), `--port N`, `--exec <batch.json> [--exec-output <file>]` (exit code
   0 when every step succeeded), `--idle-timeout S`, `--parent-pid P` (exit with the parent),

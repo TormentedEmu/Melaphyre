@@ -15,7 +15,7 @@ this machine (the GPU suite without a Vulkan device, the C# plugin suites withou
 reported as SKIP, not as PASS. The FeatureTest suites run Projects/FeatureTest with the game player
 (`--test --headless --api-coverage`: the exit code is the number of failures) and export it and run
 the exported game. The sample games suite runs the in-game self-tests of the games in Projects/ that
-were made with the editor's tools (Prismfall, AnimationDemo, UIDemo, GameplayDemo, and NetArena's server and client
+were made with the editor's tools (Prismfall, SuperJump, AnimationDemo, UIDemo, GameplayDemo, and NetArena's server and client
 through Melaphyre-Tests' SampleGames suite), so they double as engine regression tests.
 """
 
@@ -46,6 +46,8 @@ FEATURE_TEST_PROJECT = mpbuild.ROOT / "Projects" / "FeatureTest" / "FeatureTest.
 # The exit code of a `--test` run is the number of failures.
 SAMPLE_GAMES = [
     ("Prismfall", mpbuild.ROOT / "Projects" / "Prismfall" / "Prismfall.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
+    # A run through the whole level (some 2,800 frames): without graphics, which a software GPU would draw for half an hour.
+    ("SuperJump", mpbuild.ROOT / "Projects" / "SuperJump" / "Super Jump.mproj", ["--test", "--headless", "--no-graphics", "--scene", "Assets/Scenes/SelfTest.scene"]),
     ("AnimationDemo", mpbuild.ROOT / "Projects" / "AnimationDemo" / "AnimationDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
     ("UIDemo", mpbuild.ROOT / "Projects" / "UIDemo" / "UIDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
     ("EffectsDemo", mpbuild.ROOT / "Projects" / "EffectsDemo" / "EffectsDemo.mproj", ["--test", "--headless", "--scene", "Assets/Scenes/SelfTest.scene"]),
@@ -244,7 +246,10 @@ def run_sample_games(context: Context) -> Optional[bool]:
         return False
     ok = True
     for name, project, arguments in SAMPLE_GAMES:
-        code, output = run_captured([str(runtime), "--project", str(project), *arguments, "--vk-validation"], context.bin_dir, timeout=900)
+        command = [str(runtime), "--project", str(project), *arguments, "--vk-validation"]
+        if not has_dotnet_support(context):
+            command.append("--no-plugins")
+        code, output = run_captured(command, context.bin_dir, timeout=900)
         failures = validation_failures(output)
         if code != 0 or failures:
             print(f"{name} self-test failed: {'exit code ' + str(code) if code != 0 else str(failures[0]) + ' validation message(s)'}", file=sys.stderr)

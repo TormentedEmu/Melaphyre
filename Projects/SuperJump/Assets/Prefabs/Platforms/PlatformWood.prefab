@@ -1,0 +1,54 @@
+FileVersion: 2
+Prefab: PlatformWood
+Entities:
+  - Entity: 6794440474010553251
+    EntityInfo:
+      Name: PlatformWood
+      Tag: Platform
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [1586074065881069525]
+    Transform:
+      Translation: [6, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [3.4, 1.2, 3.4]
+      Center: [0, -0.6, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 1586074065881069525
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 6794440474010553251
+      Children: [14646029461587078358]
+    Transform:
+      Translation: [0, -1.25, 0]
+      Rotation: [0, 0, 0]
+      Scale: [5, 5, 5]
+  - Entity: 14646029461587078358
+    EntityInfo:
+      Name: platform_wood
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1586074065881069525
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1476605516838960291
+      Materials: [5567526360715879376]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

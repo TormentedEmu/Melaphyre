@@ -58,6 +58,7 @@ namespace {
 		Entity sun = scene->CreateEntity("Sun");
 		sun.AddComponent<LightComponent>().Intensity = 3.5f;
 		sun.AddComponent<SkyLightComponent>().Environment = UUID(31);
+		sun.AddComponent<FogComponent>().Density = 0.5f;
 		auto& sprite = sun.AddComponent<SpriteRendererComponent>();
 		sprite.Sprite = UUID(49);
 		sprite.FlipX = true;
@@ -556,6 +557,8 @@ TEST_SUITE("Project")
 		settings.Rendering.Instancing = false;
 		settings.Rendering.LODBias = 0.75f;
 		settings.Rendering.MaximumLODLevel = 2;
+		settings.Assets.TextureCompression = TextureCompressionQuality::High;
+		settings.Assets.MaxTextureSize = 2048;
 
 		const std::string text = ProjectSerializer::Serialize(settings);
 		std::vector<std::string> warnings;
@@ -589,6 +592,8 @@ TEST_SUITE("Project")
 		CHECK_FALSE(loaded->Rendering.Instancing);
 		CHECK(loaded->Rendering.LODBias == 0.75f);
 		CHECK(loaded->Rendering.MaximumLODLevel == 2);
+		CHECK(loaded->Assets.TextureCompression == TextureCompressionQuality::High);
+		CHECK(loaded->Assets.MaxTextureSize == 2048);
 		CHECK(ProjectSerializer::Serialize(*loaded) == text);
 	}
 
@@ -598,6 +603,9 @@ TEST_SUITE("Project")
 		REQUIRE(loaded.IsOk());
 		const ScriptingSettings defaults;
 		CHECK(loaded->Version == "1.0");
+		CHECK(loaded->Assets == ImportDefaults()); // textures stay as they were
+		CHECK(ProjectSerializer::Deserialize("FileVersion: 1\nProject: { Name: Bad }\nAssets: { TextureCompression: Best }\n").IsError());
+		CHECK(ProjectSerializer::Deserialize("FileVersion: 1\nProject: { Name: Bad }\nAssets: { MaxTextureSize: 1000 }\n").IsError());
 		CHECK(loaded->Player.HeadlessFrameRate == 60);
 		CHECK(loaded->Network.Port == 7777);
 		CHECK(loaded->Network.BindAddress == "127.0.0.1");

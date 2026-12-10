@@ -128,6 +128,18 @@ namespace Melaphyre {
 			builder.Register();
 		}
 		{
+			ComponentBuilder<FogComponent> builder("Fog", "Lighting", "Fog that hides what is far away, thinning out above a height.");
+			builder.Field("Color", &FogComponent::Color).Color();
+			builder.Field("Intensity", &FogComponent::Intensity).Range(0.0, 1000.0).Tooltip("Multiplies the colour, for skies brighter than white");
+			builder.Field("Density", &FogComponent::Density).Range(0.0, 10.0).Tooltip("How much fog a metre holds at and below Height: at 0.02, half of what is 35 metres away shows through");
+			builder.Field("Height", &FogComponent::Height).Tooltip("The world height above which the fog thins out");
+			builder.Field("HeightFalloff", &FogComponent::HeightFalloff).Range(0.0, 10.0).Tooltip("How fast the fog thins out above Height, per metre; 0: as dense everywhere");
+			builder.Field("StartDistance", &FogComponent::StartDistance).Range(0.0, 100000.0).Tooltip("Metres in front of the camera without fog");
+			builder.Field("MaxOpacity", &FogComponent::MaxOpacity).Range(0.0, 1.0);
+			builder.Field("SkyOpacity", &FogComponent::SkyOpacity).Range(0.0, 1.0).Tooltip("How much of the fog covers the skybox; 0: none");
+			builder.Register();
+		}
+		{
 			ComponentBuilder<PostProcessComponent> builder("PostProcess", "Rendering", "Exposure, tonemapping, bloom, ambient occlusion and anti-aliasing.");
 			builder.DisplayName("Post Process");
 			builder.Field("Exposure", &PostProcessComponent::Exposure).Range(-16.0, 16.0).Tooltip("Exposure compensation in EV");

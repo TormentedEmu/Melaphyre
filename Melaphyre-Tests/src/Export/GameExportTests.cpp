@@ -118,6 +118,9 @@ return Helper
 			}
 			Write("Resources/Fonts/Inter/Inter.ttf", "font");
 			Write("Resources/Editor/Fonts/Icons.ttf", "editor font");
+			Write("Resources/Scripting/melaphyre.d.lua", "annotations");
+			Write("Resources/HDRI/README.md", "sources");
+			Write("Resources/HDRI/sky.hdr", "sky");
 #if defined(MP_PLATFORM_WINDOWS)
 			Write("helper.dll", "library");
 #elif defined(MP_PLATFORM_MACOS)
@@ -223,12 +226,14 @@ TEST_SUITE("Export")
 		CHECK(defaults->OutputDirectory == FileSystem::FromUTF8(absolute));
 		CHECK(defaults->Configuration == ExportConfiguration::Dist);
 		CHECK_FALSE(defaults->Clean);
+		CHECK_FALSE(defaults->BundleDotNet);
 		CHECK(defaults->Verify);
 		CHECK(defaults->VerifyFrames == 120);
-		Result<ExportOptions> given = ExportJson::ParseOptions(Json{ { "outputDir", absolute }, { "configuration", "Release" }, { "clean", true }, { "verify", false }, { "verifyFrames", 30 } });
+		Result<ExportOptions> given = ExportJson::ParseOptions(Json{ { "outputDir", absolute }, { "configuration", "Release" }, { "clean", true }, { "bundleDotNet", true }, { "verify", false }, { "verifyFrames", 30 } });
 		REQUIRE(given.IsOk());
 		CHECK(given->Configuration == ExportConfiguration::Release);
 		CHECK(given->Clean);
+		CHECK(given->BundleDotNet);
 		CHECK_FALSE(given->Verify);
 		CHECK(given->VerifyFrames == 30);
 		for (const Json& invalid : { Json::array(), Json{ { "outputDir", "relative/folder" } }, Json{ { "outputDir", absolute }, { "configuration", "Debug" } }, Json{ { "outputDir", absolute }, { "verifyFrames", 10001 } }, Json{ { "outputDir", absolute }, { "clean", "yes" } }, Json::object() })
@@ -244,6 +249,8 @@ TEST_SUITE("Export")
 		report.FileCount = 7;
 		report.DurationSeconds = 2.5;
 		report.Plugins = { "Gameplay" };
+		report.ArchiveBytes = 900;
+		report.Assets = { { "Assets/Hero.glb", AssetType::Model, 500 }, { "Assets/A.png", AssetType::Texture2D, 200 }, { "Assets/B.png", AssetType::Texture2D, 100 }, { "Assets/Notes.txt", AssetType::None, 10 } };
 		const Json unverified = ExportJson::Report(report);
 		CHECK(unverified["executable"] == absolute + "/Space Rocks.exe");
 		CHECK(unverified["sizeBytes"] == 1234);
@@ -251,6 +258,12 @@ TEST_SUITE("Export")
 		CHECK(unverified["configuration"] == "Dist");
 		CHECK(unverified["plugins"] == Json::array({ "Gameplay" }));
 		CHECK(unverified["verification"].is_null());
+		CHECK(unverified["archiveBytes"] == 900);
+		CHECK(unverified["dotNet"].is_null());
+		CHECK(unverified["assets"]["largest"].size() == 4);
+		CHECK(unverified["assets"]["largest"][0] == Json{ { "path", "Assets/Hero.glb" }, { "type", "Model" }, { "bytes", 500 } });
+		CHECK(unverified["assets"]["byType"][1] == Json{ { "type", "Texture2D" }, { "files", 2 }, { "bytes", 300 } });
+		CHECK(unverified["assets"]["byType"][2]["type"] == "Other");
 
 		ExportVerification verification;
 		verification.Passed = false;
@@ -316,6 +329,9 @@ TEST_SUITE("Export")
 		CHECK(has(GameExporter::MarkerFileName));
 		CHECK(has("Resources/Fonts/Inter/Inter.ttf"));
 		CHECK_FALSE(has("Resources/Editor/Fonts/Icons.ttf"));
+		CHECK(has("Resources/HDRI/sky.hdr"));
+		CHECK_FALSE(has("Resources/Scripting/melaphyre.d.lua"));
+		CHECK_FALSE(has("Resources/HDRI/README.md"));
 		CHECK_FALSE(has("notes.txt"));
 #if defined(MP_PLATFORM_WINDOWS)
 		CHECK(has("helper.dll"));
@@ -344,6 +360,19 @@ TEST_SUITE("Export")
 		}
 		CHECK(report->ArchivedFiles == (*archive)->GetEntries().size() - 1 - report->CookedAssets);
 		CHECK(report->ArchiveBytes > 0);
+		// What takes the space: every file of Assets/ once, the largest first.
+		REQUIRE(report->Assets.size() >= 4);
+		uint64_t assetBytes = 0;
+		for (size_t i = 0; i < report->Assets.size(); i++)
+		{
+			assetBytes += report->Assets[i].Bytes;
+			CHECK((i == 0 || report->Assets[i - 1].Bytes >= report->Assets[i].Bytes));
+		}
+		CHECK(assetBytes > 0);
+		CHECK(assetBytes < report->ArchiveBytes);
+		const auto scene = std::find_if(report->Assets.begin(), report->Assets.end(), [](const ExportedAsset& asset) { return asset.Path == "Assets/Scenes/Main.scene"; });
+		REQUIRE(scene != report->Assets.end());
+		CHECK(scene->Type == AssetType::Scene);
 		CHECK_FALSE(has("DotNet/Melaphyre.ScriptCore.dll"));
 		for (const std::filesystem::path& file : files)
 		{

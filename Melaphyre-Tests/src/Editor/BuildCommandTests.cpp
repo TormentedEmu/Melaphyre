@@ -68,6 +68,7 @@ TEST_SUITE("Editor")
 		CHECK(verification["report"]["startScene"]["loaded"] == true);
 		CHECK(LogContains(verification["log"], "Starting scene 'Main'"));
 		CHECK(report["sizeBytes"].get<uint64_t>() > 0);
+		CHECK(report["assets"]["largest"][0]["bytes"].get<uint64_t>() > 0);
 
 		// build.run defaults to that export and returns the game's log as well as its output.
 		const Json run = fixture.Call("build.run", Json{ { "args", Json::array({ "--headless", "--frames", "3" }) }, { "wait", true }, { "timeoutSeconds", 300 } });

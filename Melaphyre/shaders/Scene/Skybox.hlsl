@@ -7,6 +7,10 @@
 #define MP_BIND_LIGHTING
 #include "SceneBindings.hlsli"
 #include "CubeMap.hlsli"
+#include "Fog.hlsli"
+
+// The sky is behind all the fog of the scene.
+static const float SkyDistance = 100000.0;
 
 struct VSOutput
 {
@@ -36,5 +40,7 @@ float4 MainPS(VSOutput input) : SV_Target0
 		color = g_PrefilteredEnvironment.SampleLevel(g_LinearClamp, environmentDirection, g_View.SkyboxBlur * (g_View.PrefilteredMipCount - 1.0)).rgb;
 	else
 		color = g_RadianceEnvironment.SampleLevel(g_LinearClamp, environmentDirection, 0.0).rgb;
-	return float4(min(color * g_View.EnvironmentIntensity, 65504.0), 1.0);
+	color *= g_View.EnvironmentIntensity;
+	color = lerp(color, g_View.FogColor, g_View.FogSkyOpacity * FogOpacityAlong(g_View.CameraPosition, direction, SkyDistance));
+	return float4(min(color, 65504.0), 1.0);
 }

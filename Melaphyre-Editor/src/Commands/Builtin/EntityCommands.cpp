@@ -22,7 +22,7 @@ namespace Melaphyre::BuiltinCommands {
 	namespace {
 
 		constexpr std::string_view PresetNames[] = { "Empty", "Cube", "Sphere", "Capsule", "Cylinder", "Plane", "Quad", "Cone", "Torus", "Camera", "DirectionalLight",
-			"PointLight", "SpotLight", "SkyLight", "AudioSource", "AudioListener", "TextScreen", "TextWorld", "PostProcess", "Sprite", "ParticleSystem" };
+			"PointLight", "SpotLight", "SkyLight", "Fog", "AudioSource", "AudioListener", "TextScreen", "TextWorld", "PostProcess", "Sprite", "ParticleSystem" };
 
 		std::string DefaultName(std::string_view preset)
 		{
@@ -87,6 +87,8 @@ namespace Melaphyre::BuiltinCommands {
 				entity.AddComponent<LightComponent>().Type = LightType::Spot;
 			else if (preset == "SkyLight")
 				entity.AddComponent<SkyLightComponent>().Environment = BuiltinAssets::DefaultSky;
+			else if (preset == "Fog")
+				entity.AddComponent<FogComponent>();
 			else if (preset == "AudioSource")
 				entity.AddComponent<AudioSourceComponent>();
 			else if (preset == "AudioListener")

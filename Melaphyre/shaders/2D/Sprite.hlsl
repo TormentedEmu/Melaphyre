@@ -10,11 +10,14 @@ Texture2D<float4> g_Texture : register(t1, space1);
 SamplerState g_Sampler : register(s0, space1);
 [[vk::push_constant]] ConstantBuffer<SpriteDrawConstants> g_Draw;
 
+#include "Fog.hlsli"
+
 struct VSOutput
 {
 	float4 Position : SV_Position;
 	[[vk::location(0)]] float2 UV : TEXCOORD0;
 	[[vk::location(1)]] float4 Color : COLOR0;
+	[[vk::location(2)]] float3 WorldPosition : TEXCOORD1;
 };
 
 VSOutput MainVS(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
@@ -29,6 +32,7 @@ VSOutput MainVS(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
 	output.Position = mul(g_View.ViewProjection, float4(world, 1.0));
 	output.UV = lerp(instance.UVRect.xy, instance.UVRect.zw, corner);
 	output.Color = instance.Color;
+	output.WorldPosition = world;
 	return output;
 }
 
@@ -37,5 +41,5 @@ float4 MainPS(VSOutput input) : SV_Target0
 	const float4 color = g_Texture.Sample(g_Sampler, input.UV) * input.Color;
 	if (color.a <= 0.0)
 		discard;
-	return color;
+	return float4(ApplyFog(color.rgb, input.WorldPosition), color.a);
 }

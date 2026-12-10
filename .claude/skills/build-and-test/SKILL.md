@@ -76,11 +76,11 @@ them; `--windowed` adds windowed `--frames 120` runs), `melaphyre --version`, **
 the exit code is the number of failures; `--no-plugins` in builds without .NET), **FeatureTest export**
 (`Melaphyre-Tests --test-suite=FeatureTest*`: exports the project and runs the export; SKIP without
 .NET support), **Sample games** (`Melaphyre-Runtime --project Projects/Prismfall/Prismfall.mproj --test
---headless --scene Assets/Scenes/SelfTest.scene`, the same for `Projects/AnimationDemo`,
+--headless --scene Assets/Scenes/SelfTest.scene`, the same for `Projects/SuperJump`, `Projects/AnimationDemo`,
 `Projects/UIDemo` and `Projects/EffectsDemo`: the in-game self-tests of the games made with the editor's tools; exit code =
 failures; then `Melaphyre-Tests --test-suite=SampleGames*`, which runs `Projects/NetArena`'s server and
 client self-test as two processes on a reserved port), and the format check. CTest has the same entries
-(`FeatureTest`, `FeatureTest export`, `Sample games: Prismfall`, `Sample games: AnimationDemo`,
+(`FeatureTest`, `FeatureTest export`, `Sample games: Prismfall`, `Sample games: SuperJump`, `Sample games: AnimationDemo`,
 `Sample games: UIDemo`, `Sample games: EffectsDemo`, `Sample games: NetArena`). The unit run excludes the `GPU`, `DotNet`,
 `FeatureTest` and `SampleGames` suites (each has its own entry).
 The unit tests include the `Runtime` and `Export` suites, which start `Melaphyre-Runtime` as a process

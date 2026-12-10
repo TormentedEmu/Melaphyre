@@ -141,14 +141,21 @@ namespace Melaphyre {
 		}
 		ImGui::TextUnformatted("Template");
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::Combo("##template", &m_Template, "Empty\0"
-												"3D Starter (camera, light, sky)\0");
+		if (ImGui::BeginCombo("##template", ProjectTemplates[m_Template].Label))
+		{
+			for (size_t i = 0; i < ProjectTemplates.size(); i++)
+			{
+				if (ImGui::Selectable(ProjectTemplates[i].Label, m_Template == i))
+					m_Template = i;
+			}
+			ImGui::EndCombo();
+		}
 		ImGui::Spacing();
 		ImGui::PushStyleColor(ImGuiCol_Button, Theme::Accent);
 		const std::string validation = m_Name.empty() ? std::string("Enter a name") : FileDialogModel::ValidateFileName(m_Name);
 		ImGui::BeginDisabled(!validation.empty() || m_Location.empty());
 		if (ImGui::Button(fmt::format("{}  Create Project", Icons::Add).c_str(), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f)))
-			CreateProject(m_Location, m_Name, m_Template == 0 ? "Empty" : "3DStarter");
+			CreateProject(m_Location, m_Name, ProjectTemplates[m_Template].Name);
 		ImGui::EndDisabled();
 		ImGui::PopStyleColor();
 		if (!validation.empty() && !m_Name.empty())

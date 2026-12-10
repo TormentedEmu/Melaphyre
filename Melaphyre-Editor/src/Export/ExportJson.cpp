@@ -10,6 +10,7 @@ namespace Melaphyre {
 	namespace {
 
 		constexpr uint32_t DefaultVerifyFrames = 120;
+		constexpr size_t MaxLargestAssets = 20;
 
 		// Absolute paths go out native but with '/' (RemoteControl.md §3.1).
 		std::string PathText(const std::filesystem::path& path)
@@ -25,6 +26,36 @@ namespace Melaphyre {
 			for (const std::string& line : lines)
 				log.push_back(line);
 			return log;
+		}
+
+		// The largest files and the totals of each kind of asset.
+		Json AssetsJson(const std::vector<ExportedAsset>& assets)
+		{
+			const auto typeName = [](AssetType type) { return type == AssetType::None ? std::string("Other") : std::string(AssetTypeToString(type)); };
+			struct Total
+			{
+				std::string Type;
+				uint64_t Files = 0;
+				uint64_t Bytes = 0;
+			};
+			std::vector<Total> totals;
+			Json largest = Json::array();
+			for (const ExportedAsset& asset : assets)
+			{
+				const std::string type = typeName(asset.Type);
+				if (largest.size() < MaxLargestAssets)
+					largest.push_back(Json{ { "path", asset.Path }, { "type", type }, { "bytes", asset.Bytes } });
+				auto total = std::find_if(totals.begin(), totals.end(), [&](const Total& candidate) { return candidate.Type == type; });
+				if (total == totals.end())
+					total = totals.insert(totals.end(), Total{ type, 0, 0 });
+				total->Files++;
+				total->Bytes += asset.Bytes;
+			}
+			std::stable_sort(totals.begin(), totals.end(), [](const Total& a, const Total& b) { return a.Bytes > b.Bytes; });
+			Json byType = Json::array();
+			for (const Total& total : totals)
+				byType.push_back(Json{ { "type", total.Type }, { "files", total.Files }, { "bytes", total.Bytes } });
+			return Json{ { "largest", std::move(largest) }, { "byType", std::move(byType) } };
 		}
 
 		Json VerificationJson(const ExportVerification& verification)
@@ -50,6 +81,7 @@ namespace Melaphyre {
 			.Required("outputDir", Schema::String().MinLength(1).MaxLength(4096).Description("Absolute folder for the game, outside the project: missing, empty, or an earlier export (it holds .melaphyre-export)."))
 			.Property("configuration", Schema::Enum({ "Dist", "Release" }).Default("Dist").Description("The engine build to ship: Dist (optimized, logs to file only) or Release."))
 			.Property("clean", Schema::Boolean().Default(false).Description("Empty an earlier export's folder first (never a folder without .melaphyre-export)."))
+			.Property("bundleDotNet", Schema::Boolean().Default(false).Description("Ship the .NET runtime with a game that has C# plugins (about 80 MB), so players need not install it."))
 			.Property("verify", Schema::Boolean().Default(true).Description("Run the exported game headless afterwards."))
 			.Property("verifyFrames", Schema::Integer().Range(1, GameExporter::MaxVerifyFrames).Default(DefaultVerifyFrames).Description("Frames of the verification run."));
 	}
@@ -79,6 +111,12 @@ namespace Melaphyre {
 			if (!clean->is_boolean())
 				return Error("clean must be a boolean");
 			options.Clean = clean->get<bool>();
+		}
+		if (const Json* bundle = JsonUtils::Find(params, "bundleDotNet"))
+		{
+			if (!bundle->is_boolean())
+				return Error("bundleDotNet must be a boolean");
+			options.BundleDotNet = bundle->get<bool>();
 		}
 		if (const Json* verify = JsonUtils::Find(params, "verify"))
 		{
@@ -111,7 +149,10 @@ namespace Melaphyre {
 		result["configuration"] = std::string(ExportConfigurationToString(report.Configuration));
 		result["identity"] = report.Identity;
 		result["fileCount"] = report.FileCount;
+		result["archiveBytes"] = report.ArchiveBytes;
+		result["assets"] = AssetsJson(report.Assets);
 		result["plugins"] = std::move(plugins);
+		result["dotNet"] = report.DotNetVersion.empty() ? Json(nullptr) : Json(report.DotNetVersion);
 		result["verification"] = report.Verification ? VerificationJson(*report.Verification) : Json(nullptr);
 		return result;
 	}

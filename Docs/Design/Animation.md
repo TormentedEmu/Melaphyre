@@ -261,7 +261,10 @@ since the previous update **in the Animator entity's space**: the horizontal par
 the translation delta and the rotation about local Y (swing-twist decomposition). Loops add the
 end-minus-start motion per wrap. The node itself is pinned to its first-frame horizontal position and
 yaw, so the character stays on the entity. Deltas of blended states are weighted like the pose.
-Vertical motion stays in the pose (jumps animate the body, gravity belongs to the controller).
+Vertical motion stays in the pose (jumps animate the body, gravity belongs to the controller). Clips made to
+lift the character themselves then jump twice in a game whose script lifts it too; the import setting
+`VerticalRootMotion: Drop` (glTF, FBX) keeps the root-motion node at its resting height in every clip of the file
+(`RootMotionSettings`). It is not for rigs whose root joint is the hips, whose crouches need the motion.
 
 - `Apply`: an entity with a `CharacterController` (and a running physics scene) moves through
   `PhysicsScene::MoveCharacter(delta, dt)` (collide and slide); otherwise the local translation moves
@@ -322,13 +325,19 @@ used for frustum culling, shadow-caster culling, the cascade fit and outline sel
 
 ## 9. Edit mode
 
-Animators do not run in edit mode: the Scene and Game views show the stored pose (the imported rest
-pose, or bones the user moved). The Animator's Inspector offers a **preview**: choose a state, play or
+Animators do not run in edit mode, but the Scene and Game views show every active one in the **first frame of
+its controller's default state** (`AnimationPreview::ApplyDefaultPoses`), so characters stand as the game
+will start them instead of with spread arms, and what is attached to a bone is seen in its hand. Animators without a
+controller or clip show the stored pose (the imported rest pose, or bones the user moved), and so does one with
+an animated bone among the selected entities: a bone somebody edits stands where its transform says. Gizmos,
+framing and rectangle selection ask `EditorContext::GetShownWorldTransform` for where things are shown.
+
+The Animator's Inspector offers a **preview**: choose a state, play or
 scrub its time. `AnimationPreview` samples the state's clip and writes the bones' (and their
 descendants') `WorldTransformComponent` matrices after the editor's transform update and calls
 `Invalidate()` on each (the transform update keeps a matrix whose inputs did not change, so without it a
 written matrix would survive) — runtime-only data, so the preview never changes the scene, its undo history
-or its files, and the next frame without the preview restores the stored pose. The preview stops on play, scene change or when its entity goes
+or its files, and the next frame without the preview restores the default pose. The preview stops on play, scene change or when its entity goes
 away. Command: `animation.preview` (§11).
 
 ## 10. Scripting

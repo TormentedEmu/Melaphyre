@@ -1395,6 +1395,24 @@ the near plane, valid with the infinite projection), rotated by `−EnvironmentR
 `SkyboxBlur = 0` samples `g_RadianceEnvironment` mip 0; `> 0` samples `g_PrefilteredEnvironment` at
 `lod = SkyboxBlur × (PrefilteredMipCount − 1)`. Output × `EnvironmentIntensity`.
 
+### 14.4 Fog
+
+`FogComponent`: one fog for the scene, uniform along the ground and thinning out upwards, as exponential
+height fog does elsewhere. Its density is `Density` (per metre) at and below `Height` and
+`Density × e^(−HeightFalloff × (y − Height))` above, so the optical depth of a ray is a closed form: the vertical
+integral between its ends divided by its rise, times its length (`Include/Fog.hlsli`). The opacity
+`1 − e^(−depth)`, at most `MaxOpacity`, blends what is drawn towards `linear(Color) × Intensity` in the HDR target.
+
+- Every world-space pass applies it at the end of its own shading, so blended surfaces fog where they are and no
+  pass needs the depth buffer: surfaces (lit, unlit and user surface shaders), the skybox, sprites, world text
+  and particles (per vertex; additive ones lose light instead of gaining the fog's colour). Overlays, screen
+  text and canvases have none, nor the debug views.
+- `StartDistance` metres in front of the camera are clear. Orthographic cameras measure from their own plane.
+- The sky is a ray of 100 km: with `HeightFalloff` above 0 the fog hides the horizon and leaves the zenith; with 0 it
+  hides the whole sky. `SkyOpacity` says how much of that happens; a solid background colour is left alone.
+- The values travel in `ViewConstants`; they are clamped and NaN becomes the smallest value there, so no scene
+  file can produce one in the image.
+
 ---
 
 ## 15. Post-processing

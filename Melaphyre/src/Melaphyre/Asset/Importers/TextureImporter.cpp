@@ -205,6 +205,13 @@ namespace Melaphyre {
 		return s_Schema;
 	}
 
+	void TextureImporter::ApplyDefaults(ImportSettings& settings, const ImportDefaults& defaults) const
+	{
+		// Pixel art would blur, and pixels kept in memory are never compressed.
+		const TextureImportOptions options = TextureImportOptions::FromSettings(settings);
+		defaults.ApplyToTextures(settings, "Compression", "MaxSize", options.Filter != TextureFilter::Point && !options.ReadWrite);
+	}
+
 	Result<void> TextureImporter::UpdateSubAssets(ImportContext& context) const
 	{
 		MP_PROFILE_FUNCTION();

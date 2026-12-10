@@ -7,6 +7,50 @@
 
 namespace Melaphyre {
 
+	namespace {
+
+		// A node whose mesh has generated levels of detail: a child per level ("<name>_LOD0", ...) takes over
+		// its renderer, which makes the node a LOD group (LODGroupSetup::AddFromChildNames). Files that
+		// name levels of their own keep those.
+		void AddGeneratedLevels(Scene& scene, Entity entity, const ModelNode& node)
+		{
+			if (node.LODMeshes.empty() || LODGroupSetup::ParseLODSuffix(node.Name) >= 0)
+				return;
+			for (const Entity& child : entity.GetChildren())
+			{
+				if (LODGroupSetup::ParseLODSuffix(child.GetName()) >= 0)
+					return;
+			}
+			const bool skinned = entity.HasComponent<SkinnedMeshRendererComponent>();
+			if (!skinned && !entity.HasComponent<MeshRendererComponent>())
+				return;
+
+			std::vector<AssetHandle> meshes = { node.Mesh };
+			meshes.insert(meshes.end(), node.LODMeshes.begin(), node.LODMeshes.end());
+			for (size_t level = 0; level < meshes.size(); level++)
+			{
+				Entity child = scene.CreateEntity(fmt::format("{}_LOD{}", node.Name, level), entity);
+				if (skinned)
+				{
+					SkinnedMeshRendererComponent renderer = entity.GetComponent<SkinnedMeshRendererComponent>();
+					renderer.Mesh = meshes[level];
+					child.AddComponent<SkinnedMeshRendererComponent>(std::move(renderer));
+				}
+				else
+				{
+					MeshRendererComponent renderer = entity.GetComponent<MeshRendererComponent>();
+					renderer.Mesh = meshes[level];
+					child.AddComponent<MeshRendererComponent>(std::move(renderer));
+				}
+			}
+			if (skinned)
+				entity.RemoveComponent<SkinnedMeshRendererComponent>();
+			else
+				entity.RemoveComponent<MeshRendererComponent>();
+		}
+
+	}
+
 	Entity ModelInstantiator::Instantiate(Scene& scene, const Model& model)
 	{
 		return Instantiate(scene, model, Entity());
@@ -84,6 +128,8 @@ namespace Melaphyre {
 				renderer.Bones.push_back(valid ? entities[static_cast<size_t>(joint)].GetUUID() : UUID(0));
 			}
 		}
+		for (size_t i = 0; i < description.Nodes.size(); i++)
+			AddGeneratedLevels(scene, entities[i], description.Nodes[i]);
 		// A model with skins or clips gets an Animator to assign a controller to.
 		if (!description.Skins.empty() || !description.Animations.empty())
 			root.AddComponent<AnimatorComponent>();

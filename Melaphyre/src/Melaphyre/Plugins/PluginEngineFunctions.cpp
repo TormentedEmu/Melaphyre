@@ -6,6 +6,8 @@
 #include "Melaphyre/Math/Math.h"
 #include "Melaphyre/Navigation/NavigationComponents.h"
 #include "Melaphyre/Navigation/NavigationSystem.h"
+#include "Melaphyre/Plugins/PluginArguments.h"
+#include "Melaphyre/Plugins/PluginSceneFunctions.h"
 #include "Melaphyre/Scene/Entity.h"
 #include "Melaphyre/Scene/Scene.h"
 
@@ -19,64 +21,6 @@ namespace Melaphyre {
 
 	namespace {
 
-		// The argument at `index`; null when it is missing or JSON null (the function's default).
-		const nlohmann::json* Argument(const nlohmann::json& arguments, size_t index)
-		{
-			return index < arguments.size() && !arguments[index].is_null() ? &arguments[index] : nullptr;
-		}
-
-		Result<std::string> StringArgument(const nlohmann::json& arguments, size_t index, std::string_view name)
-		{
-			const nlohmann::json* value = Argument(arguments, index);
-			if (!value)
-				return Error("{} is required", name);
-			if (!value->is_string())
-				return Error("{} must be a string", name);
-			return value->get<std::string>();
-		}
-
-		Result<int64_t> IntegerArgument(const nlohmann::json& arguments, size_t index, std::string_view name, int64_t minimum, int64_t maximum)
-		{
-			const nlohmann::json* value = Argument(arguments, index);
-			if (!value)
-				return Error("{} is required", name);
-			if (!value->is_number_integer())
-				return Error("{} must be a whole number", name);
-			const int64_t number = value->is_number_unsigned() && value->get<uint64_t>() > static_cast<uint64_t>(INT64_MAX) ? INT64_MAX : value->get<int64_t>();
-			if (number < minimum || number > maximum)
-				return Error("{} must be {} to {} (got {})", name, minimum, maximum, number);
-			return number;
-		}
-
-		Result<float> FloatArgument(const nlohmann::json& arguments, size_t index, std::string_view name, std::optional<float> fallback = std::nullopt)
-		{
-			const nlohmann::json* value = Argument(arguments, index);
-			if (!value)
-			{
-				if (fallback)
-					return *fallback;
-				return Error("{} is required", name);
-			}
-			if (!value->is_number())
-				return Error("{} must be a number", name);
-			const double number = value->get<double>();
-			if (!std::isfinite(number))
-				return Error("{} must be finite", name);
-			if (!Math::IsFiniteFloat(number))
-				return Error("{} is out of the float range (got {})", name, number);
-			return static_cast<float>(number);
-		}
-
-		Result<bool> BoolArgument(const nlohmann::json& arguments, size_t index, std::string_view name)
-		{
-			const nlohmann::json* value = Argument(arguments, index);
-			if (!value)
-				return Error("{} is required", name);
-			if (!value->is_boolean())
-				return Error("{} must be true or false", name);
-			return value->get<bool>();
-		}
-
 		// --- InputActions -----------------------------------------------------------------------------------
 
 		Result<InputActionSet*> RequireActions(Scene& scene)
@@ -89,7 +33,7 @@ namespace Melaphyre {
 
 		Result<uint32_t> ActionArgument(const InputActionSet& actions, const nlohmann::json& arguments, size_t index)
 		{
-			Result<std::string> name = StringArgument(arguments, index, "action");
+			Result<std::string> name = PluginArguments::StringArgument(arguments, index, "action");
 			if (name.IsError())
 				return Error(name.GetError());
 			std::optional<uint32_t> action = actions.FindAction(*name);
@@ -100,7 +44,7 @@ namespace Melaphyre {
 
 		Result<uint32_t> MapArgument(const InputActionSet& actions, const nlohmann::json& arguments, size_t index)
 		{
-			Result<std::string> name = StringArgument(arguments, index, "map");
+			Result<std::string> name = PluginArguments::StringArgument(arguments, index, "map");
 			if (name.IsError())
 				return Error(name.GetError());
 			std::optional<uint32_t> map = actions.FindMap(*name);
@@ -112,7 +56,7 @@ namespace Melaphyre {
 		Result<uint32_t> SlotArgument(const nlohmann::json& arguments, size_t index)
 		{
 			constexpr int64_t SlotLimit = static_cast<int64_t>(InputActionSettings::MaxBindingsPerAction * InputBindingDefinition::MaxParts) - 1;
-			Result<int64_t> slot = IntegerArgument(arguments, index, "slot", 0, SlotLimit);
+			Result<int64_t> slot = PluginArguments::IntegerArgument(arguments, index, "slot", 0, SlotLimit);
 			if (slot.IsError())
 				return Error(slot.GetError());
 			return static_cast<uint32_t>(*slot);
@@ -225,7 +169,7 @@ namespace Melaphyre {
 			Result<uint32_t> slot = SlotArgument(arguments, 1);
 			if (slot.IsError())
 				return Error(slot.GetError());
-			Result<std::string> path = StringArgument(arguments, 2, "path");
+			Result<std::string> path = PluginArguments::StringArgument(arguments, 2, "path");
 			if (path.IsError())
 				return Error(path.GetError());
 			if (Result<void> set = actions.SetBindingOverride(*action, *slot, *path); set.IsError())
@@ -249,7 +193,7 @@ namespace Melaphyre {
 		Result<nlohmann::json> ResetBindingOverrides(InputActionSet& actions, const nlohmann::json& arguments)
 		{
 			std::optional<uint32_t> target;
-			if (Argument(arguments, 0))
+			if (PluginArguments::Argument(arguments, 0))
 			{
 				Result<uint32_t> action = ActionArgument(actions, arguments, 0);
 				if (action.IsError())
@@ -270,13 +214,13 @@ namespace Melaphyre {
 				return Error(slot.GetError());
 			InputRebindOptions options;
 			// null keeps the default cancel control; "" means none.
-			if (const nlohmann::json* cancel = Argument(arguments, 2))
+			if (const nlohmann::json* cancel = PluginArguments::Argument(arguments, 2))
 			{
 				if (!cancel->is_string())
 					return Error("cancelPath must be a control path or \"\"");
 				options.CancelPath = cancel->get<std::string>();
 			}
-			if (const nlohmann::json* devices = Argument(arguments, 3))
+			if (const nlohmann::json* devices = PluginArguments::Argument(arguments, 3))
 			{
 				if (!devices->is_array() || devices->size() > 3)
 					return Error("devices must be an array of \"Keyboard\", \"Mouse\" or \"Gamepad\"");
@@ -350,7 +294,7 @@ namespace Melaphyre {
 
 		Result<uint32_t> BusArgument(const nlohmann::json& arguments, size_t index)
 		{
-			Result<std::string> name = StringArgument(arguments, index, "bus");
+			Result<std::string> name = PluginArguments::StringArgument(arguments, index, "bus");
 			if (name.IsError())
 				return Error(name.GetError());
 			if (std::optional<uint32_t> bus = AudioMixer::FindBus(*name))
@@ -372,7 +316,7 @@ namespace Melaphyre {
 			}
 			if (function == "HasBus")
 			{
-				Result<std::string> name = StringArgument(arguments, 0, "bus");
+				Result<std::string> name = PluginArguments::StringArgument(arguments, 0, "bus");
 				if (name.IsError())
 					return Error(name.GetError());
 				return nlohmann::json(AudioMixer::FindBus(*name).has_value());
@@ -384,8 +328,8 @@ namespace Melaphyre {
 				return nlohmann::json(AudioMixer::GetVolume(*bus));
 			if (function == "SetVolume")
 			{
-				Result<float> decibels = FloatArgument(arguments, 1, "decibels");
-				Result<float> fade = FloatArgument(arguments, 2, "fadeSeconds", 0.0f);
+				Result<float> decibels = PluginArguments::FloatArgument(arguments, 1, "decibels");
+				Result<float> fade = PluginArguments::FloatArgument(arguments, 2, "fadeSeconds", 0.0f);
 				if (decibels.IsError() || fade.IsError())
 					return Error(decibels.IsError() ? decibels.GetError() : fade.GetError());
 				if (Result<void> set = AudioMixer::SetVolume(*bus, *decibels, *fade); set.IsError())
@@ -398,7 +342,7 @@ namespace Melaphyre {
 				return nlohmann::json(AudioMixer::IsSoloed(*bus));
 			if (function == "SetMuted" || function == "SetSoloed")
 			{
-				Result<bool> value = BoolArgument(arguments, 1, function == "SetMuted" ? "muted" : "soloed");
+				Result<bool> value = PluginArguments::BoolArgument(arguments, 1, function == "SetMuted" ? "muted" : "soloed");
 				if (value.IsError())
 					return Error(value.GetError());
 				if (function == "SetMuted")
@@ -414,10 +358,10 @@ namespace Melaphyre {
 			if (function == "GetEffectParameter" || function == "SetEffectParameter")
 			{
 				const uint32_t count = AudioMixer::GetEffectCount(*bus);
-				Result<int64_t> effect = IntegerArgument(arguments, 1, "effect", 0, std::max<int64_t>(0, static_cast<int64_t>(count) - 1));
+				Result<int64_t> effect = PluginArguments::IntegerArgument(arguments, 1, "effect", 0, std::max<int64_t>(0, static_cast<int64_t>(count) - 1));
 				if (effect.IsError() || count == 0)
 					return Error("bus '{}' has {} effect(s){}", AudioMixer::GetBusName(*bus), count, effect.IsError() ? fmt::format(": {}", effect.GetError()) : std::string());
-				Result<std::string> name = StringArgument(arguments, 2, "parameter");
+				Result<std::string> name = PluginArguments::StringArgument(arguments, 2, "parameter");
 				if (name.IsError())
 					return Error(name.GetError());
 				const std::optional<AudioEffectParameter> parameter = AudioEffectParameterFromString(*name);
@@ -425,7 +369,7 @@ namespace Melaphyre {
 					return Error("unknown effect parameter '{}' (Enabled, Cutoff, Feedback, Wet or Dry)", *name);
 				if (function == "GetEffectParameter")
 					return nlohmann::json(AudioMixer::GetEffectParameter(*bus, static_cast<uint32_t>(*effect), *parameter));
-				Result<float> value = FloatArgument(arguments, 3, "value");
+				Result<float> value = PluginArguments::FloatArgument(arguments, 3, "value");
 				if (value.IsError())
 					return Error(value.GetError());
 				if (Result<void> set = AudioMixer::SetEffectParameter(*bus, static_cast<uint32_t>(*effect), *parameter, *value); set.IsError())
@@ -437,28 +381,6 @@ namespace Melaphyre {
 
 		// --- NavMesh ----------------------------------------------------------------------------------------
 
-		Result<glm::vec3> VectorArgument(const nlohmann::json& arguments, size_t index, std::string_view name)
-		{
-			const nlohmann::json* value = Argument(arguments, index);
-			if (!value)
-				return Error("{} is required", name);
-			if (!value->is_array() || value->size() != 3)
-				return Error("{} must be [x, y, z]", name);
-			glm::vec3 result(0.0f);
-			for (size_t i = 0; i < 3; i++)
-			{
-				if (!(*value)[i].is_number() || !Math::IsFiniteFloat((*value)[i].get<double>()))
-					return Error("{} must be three finite numbers in the float range", name);
-				result[static_cast<glm::length_t>(i)] = static_cast<float>((*value)[i].get<double>());
-			}
-			return result;
-		}
-
-		nlohmann::json VectorJson(const glm::vec3& value)
-		{
-			return nlohmann::json::array({ value.x, value.y, value.z });
-		}
-
 		Result<nlohmann::json> InvokeNavMesh(Scene& scene, std::string_view function, const nlohmann::json& arguments)
 		{
 			NavigationSystem* navigation = NavigationSystem::Get(scene);
@@ -469,8 +391,8 @@ namespace Melaphyre {
 				return nlohmann::json(query != nullptr);
 			if (function == "FindPath" || function == "Raycast")
 			{
-				Result<glm::vec3> from = VectorArgument(arguments, 0, "from");
-				Result<glm::vec3> to = VectorArgument(arguments, 1, "to");
+				Result<glm::vec3> from = PluginArguments::VectorArgument(arguments, 0, "from");
+				Result<glm::vec3> to = PluginArguments::VectorArgument(arguments, 1, "to");
 				if (from.IsError() || to.IsError())
 					return Error(from.IsError() ? from.GetError() : to.GetError());
 				if (function == "FindPath")
@@ -480,33 +402,29 @@ namespace Melaphyre {
 						return nlohmann::json();
 					nlohmann::json points = nlohmann::json::array();
 					for (const glm::vec3& point : path->Points)
-						points.push_back(VectorJson(point));
+						points.push_back(PluginArguments::VectorJson(point));
 					return nlohmann::json{ { "Points", std::move(points) }, { "Complete", path->Complete } };
 				}
 				const std::optional<NavMeshRaycastHit> hit = query ? query->Raycast(*from, *to) : std::nullopt;
 				if (!hit)
 					return nlohmann::json();
-				return nlohmann::json{ { "Hit", hit->Hit }, { "Position", VectorJson(hit->Position) }, { "Normal", VectorJson(hit->Normal) }, { "Distance", hit->Distance } };
+				return nlohmann::json{ { "Hit", hit->Hit }, { "Position", PluginArguments::VectorJson(hit->Position) }, { "Normal", PluginArguments::VectorJson(hit->Normal) }, { "Distance", hit->Distance } };
 			}
 			if (function == "GetAgent" || function == "SetStopped" || function == "SetDestination" || function == "Stop" || function == "Warp")
 			{
-				Result<std::string> id = StringArgument(arguments, 0, "entity");
-				if (id.IsError())
-					return Error(id.GetError());
-				uint64_t value = 0;
-				const auto [end, error] = std::from_chars(id->data(), id->data() + id->size(), value);
-				Entity entity = error == std::errc() && end == id->data() + id->size() ? scene.GetEntityByUUID(UUID(value)) : Entity();
-				if (!entity)
-					return Error("there is no entity {}", *id);
+				Result<Entity> found = PluginArguments::EntityArgument(scene, arguments, 0, "entity");
+				if (found.IsError())
+					return Error(found.GetError());
+				Entity entity = *found;
 				if (!entity.HasComponent<NavMeshAgentComponent>())
 					return Error("'{}' has no NavMeshAgent", entity.GetName());
 				NavMeshAgentComponent& agent = entity.GetComponent<NavMeshAgentComponent>();
 				if (function == "GetAgent")
-					return nlohmann::json{ { "HasPath", agent.HasPath }, { "RemainingDistance", std::isfinite(agent.RemainingDistance) ? agent.RemainingDistance : -1.0f }, { "Velocity", VectorJson(agent.Velocity) },
-						{ "Destination", VectorJson(agent.Destination) }, { "IsStopped", agent.IsStopped } };
+					return nlohmann::json{ { "HasPath", agent.HasPath }, { "RemainingDistance", std::isfinite(agent.RemainingDistance) ? agent.RemainingDistance : -1.0f }, { "Velocity", PluginArguments::VectorJson(agent.Velocity) },
+						{ "Destination", PluginArguments::VectorJson(agent.Destination) }, { "IsStopped", agent.IsStopped } };
 				if (function == "SetStopped")
 				{
-					Result<bool> stopped = BoolArgument(arguments, 1, "stopped");
+					Result<bool> stopped = PluginArguments::BoolArgument(arguments, 1, "stopped");
 					if (stopped.IsError())
 						return Error(stopped.GetError());
 					agent.IsStopped = *stopped;
@@ -518,7 +436,7 @@ namespace Melaphyre {
 						return Error(stopped.GetError());
 					return nlohmann::json();
 				}
-				Result<glm::vec3> point = VectorArgument(arguments, 1, function == "Warp" ? "position" : "destination");
+				Result<glm::vec3> point = PluginArguments::VectorArgument(arguments, 1, function == "Warp" ? "position" : "destination");
 				if (point.IsError())
 					return Error(point.GetError());
 				Result<bool> done = function == "Warp" ? navigation->Warp(entity, *point) : navigation->SetDestination(entity, *point);
@@ -528,14 +446,14 @@ namespace Melaphyre {
 			}
 			if (function == "SamplePosition")
 			{
-				Result<glm::vec3> position = VectorArgument(arguments, 0, "position");
-				Result<float> maxDistance = FloatArgument(arguments, 1, "maxDistance");
+				Result<glm::vec3> position = PluginArguments::VectorArgument(arguments, 0, "position");
+				Result<float> maxDistance = PluginArguments::FloatArgument(arguments, 1, "maxDistance");
 				if (position.IsError() || maxDistance.IsError())
 					return Error(position.IsError() ? position.GetError() : maxDistance.GetError());
 				if (*maxDistance <= 0.0f)
 					return Error("maxDistance must be positive (got {})", *maxDistance);
 				const std::optional<glm::vec3> point = query ? query->SamplePosition(*position, *maxDistance) : std::nullopt;
-				return point ? VectorJson(*point) : nlohmann::json();
+				return point ? PluginArguments::VectorJson(*point) : nlohmann::json();
 			}
 			return Error("unknown function 'NavMesh.{}'", function);
 		}
@@ -568,7 +486,13 @@ namespace Melaphyre {
 			return InvokeAudioMixer(name, arguments);
 		if (service == "NavMesh")
 			return InvokeNavMesh(scene, name, arguments);
-		return Error("unknown service '{}' (InputActions, AudioMixer, NavMesh)", service);
+		if (service == "Scene")
+			return PluginSceneFunctions::InvokeScene(scene, name, arguments);
+		if (service == "Entity")
+			return PluginSceneFunctions::InvokeEntity(scene, name, arguments);
+		if (service == "Prefs")
+			return PluginSceneFunctions::InvokePrefs(name, arguments);
+		return Error("unknown service '{}' (Scene, Entity, Prefs, InputActions, AudioMixer, NavMesh)", service);
 	}
 
 }

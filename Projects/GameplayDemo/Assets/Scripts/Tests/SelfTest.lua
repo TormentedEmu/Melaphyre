@@ -88,8 +88,12 @@ function SelfTest:OnStart()
 		-- The chain: point joints keep its links together while it swings.
 		local tail = Find("Chain Link 6")
 		local first = tail.transform.position
-		Coroutine.WaitForSeconds(1)
-		check("the chain swings", (tail.transform.position - first).magnitude > 0.05)
+		local swing = 0
+		for _ = 1, 10 do   -- the furthest it gets: after a whole swing it is back where it started
+			Coroutine.WaitForSeconds(0.1)
+			swing = math.max(swing, (tail.transform.position - first).magnitude)
+		end
+		check("the chain swings", swing > 0.05, swing)
 		local apart = Distance(Find("Chain Link 1"), Find("Chain Link 2"))
 		check("the chain's links stay together", math.abs(apart - 0.6) < 0.1, apart)
 

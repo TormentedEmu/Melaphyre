@@ -329,10 +329,10 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 2. Pending "Start" calls for scripts created last frame.
 3. Fixed loop (accumulator, `FixedTimestep` default 1/60 s, max 8 steps per frame): scripts
    `OnFixedUpdate` → physics step → contact/trigger callbacks. Transforms of interpolated bodies show
-   their simulated pose meanwhile.
+   their simulated pose meanwhile; after the loop, one interpolated for rendering (if enabled per body).
 4. Scripts `OnUpdate`, then coroutines resume; then Animators (state machines, poses, root motion).
 5. Scripts `OnLateUpdate`.
-6. Transform propagation; physics interpolation for rendering (if enabled per body).
+6. Transform propagation.
 7. Audio listener/source updates.
 8. Deferred destruction and deferred scene loads.
 9. Rendering (outside the scene: the layer calls the `SceneRenderer`).
@@ -675,8 +675,9 @@ public headers; `Physics/Jolt/*` is private to the module.
   (`PhysicsSettings::CollisionMasks`; `SetLayerCollision` at runtime). A rigidbody's colliders
   use the rigidbody entity's layer.
 - **Stepping**: `OnFixedUpdate` runs after the scripts' (lower order). Dynamic bodies write
-  their pose to the `TransformComponent` after each step; `Interpolate` bodies are written in
-  `OnLateUpdate` interpolated with the scene's fixed-step alpha (one step behind, Unity-like), and show
+  their pose to the `TransformComponent` after each step; `Interpolate` bodies are written after
+  the frame's steps, before the scripts' `OnUpdate`, interpolated with the scene's fixed-step alpha (up
+  to one step behind, Unity-like), and show
   the simulated pose while the fixed steps run (`OnBeforeFixedUpdate`), so a script that adds a step's
   motion to its transform moves at the speed it asked for.
   Editing a dynamic body's transform teleports it (velocity kept); kinematic bodies follow

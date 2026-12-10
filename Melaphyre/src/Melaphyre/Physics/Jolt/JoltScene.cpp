@@ -258,39 +258,7 @@ namespace Melaphyre {
 			return;
 		CollectInterpolating();
 		for (const auto& [depth, record] : WriteOrder)
-		{
-			if (!record->Shown)
-			{
-				const TransformComponent& transform = SceneRef.GetRegistry().get<TransformComponent>(record->OwnerHandle);
-				record->Shown = Pose{ transform.Translation, transform.Rotation };
-			}
 			WriteWorldPose(*record, record->Current);
-			ShowsSimulatedPoses = true;
-		}
-	}
-
-	void JoltScene::ShowRenderedPoses()
-	{
-		MP_PROFILE_FUNCTION();
-		AssertMainThread();
-		if (!Running || !ShowsSimulatedPoses)
-			return;
-		ShowsSimulatedPoses = false;
-		CollectInterpolating();
-		for (const auto& [depth, record] : WriteOrder)
-		{
-			// A local pose: what is above it shows its own again already. A body that only started moving in
-			// these steps shows what it did before them.
-			if (record->Shown)
-			{
-				TransformComponent& transform = SceneRef.GetRegistry().get<TransformComponent>(record->OwnerHandle);
-				transform.Translation = record->Shown->Position;
-				transform.SetRotation(record->Shown->Rotation);
-			}
-			record->LastWorld = GetWorld(record->OwnerHandle);
-		}
-		for (auto& [owner, record] : Records)
-			record->Shown.reset();
 	}
 
 	void JoltScene::Interpolate(float alpha)

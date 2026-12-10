@@ -408,7 +408,7 @@ return Player
   teleport it: it lands inside walls and is pushed out again, and its fall starts anew. Set its velocity or
   add forces, and do it in `OnFixedUpdate`, which runs once per physics step.
 - The body's own gravity does the falling (Use Gravity); the script only keeps the vertical speed it reads.
-- With **Interpolate** on (the default) the transform shows the body a step behind, smoothly; in
+- With **Interpolate** on (the default) the transform shows the body up to a step behind, smoothly; in
   `OnFixedUpdate` it shows where the body is, so `body:MovePosition(self.transform.position + velocity * dt)`
   goes at that velocity. Keep what the script steers (here `self.facing`) in the script instead of reading it
   back from the transform.

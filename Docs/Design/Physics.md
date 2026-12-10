@@ -695,8 +695,9 @@ pose written, so step 3 of the next step sees "no user edit". Iterate dynamic re
 `PhysicsSystem::GetActiveBodies` when determinism of write order matters; the active list's order is
 non-deterministic (Jolt docs, "Deterministic Simulation").
 
-**Render interpolation.** After scripts' `LateUpdate` and **before** transform propagation, the scene
-calls physics with `alpha = accumulator / fixedDt`. While the fixed steps run (`OnBeforeFixedUpdate` to
+**Render interpolation.** After the frame's fixed steps and **before** the scripts' `OnUpdate` (as Unity
+does: a camera that follows a body sees it where this frame draws it), the scene calls physics with
+`alpha = accumulator / fixedDt` (`ISceneSystem::OnAfterFixedUpdates`). While the fixed steps run (`OnBeforeFixedUpdate` to
 `OnAfterFixedUpdates`) the same records' transforms show the simulated pose, which is what Unity's scripts
 see in `FixedUpdate`: the usual `MovePosition(transform.position + velocity * dt)` went at half its speed
 while they showed the interpolated one.
@@ -1395,7 +1396,7 @@ code and this document disagree, fix one of them"):
    kinematic trigger body; contact events go to collider and body owners; survivors get `Exit` when a
    partner is destroyed (deviation from Unity).
 2. **§4.5 `ISceneSystem`** needs hooks the current list lacks:
-   - an interpolation hook after scripts' `LateUpdate` and **before** transform propagation, with
+   - an interpolation hook (built as `OnAfterFixedUpdates`, before the scripts' `OnUpdate`), with
      `alpha = accumulator / fixedDt` (step 6 of the update order);
    - `OnEntityActiveChanged(Entity, bool activeInHierarchy)` and `OnEntityParentChanged(Entity)`
      (body ownership and inactive-entity rules; polling every entity's hierarchy each step is the
@@ -1428,9 +1429,9 @@ and why. Architecture §4.9 describes the result.
   construct/destroy signals of the physics components queue entities (or subtrees) that
   `JoltScene::ProcessStructureChanges` re-resolves at the next step (O(changes)); destruction uses
   `OnEntityDestroyed`. Contact pairs are indexed by body and by entity, so removing a body visits
-  only its own contacts. (Phase 2 polled every physics entity's hierarchy each step.) Render interpolation runs in `OnLateUpdate`; the
+  only its own contacts. (Phase 2 polled every physics entity's hierarchy each step.) Render interpolation runs in `OnAfterFixedUpdates`; the
   physics system's `Order` (500) puts it after scripting, which gives the §4.5 order (scripts'
-  fixed update → physics step; scripts' late update → interpolation → transform propagation).
+  fixed update → physics step).
 - **Change detection**: user transform edits are detected by comparing the owner's freshly computed
   world matrix bitwise with the one physics last read or wrote (`BodyRecord::LastWorld`); scale
   changes use a relative tolerance (1e-5) because a rotating body's decomposed scale wobbles in the

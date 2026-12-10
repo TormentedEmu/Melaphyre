@@ -91,11 +91,14 @@ TEST_SUITE("Physics")
 			world.GetScene().OnUpdateRuntime(2.5f * FixedStep);
 			CHECK(world.GetBodyPosition(platform).x == doctest::Approx(2.0f + 4.0f * 2.0f * FixedStep).epsilon(0.001));
 
-			// Outside the fixed steps the transform still shows the pose rendered last, not the simulated one.
+			// OnUpdate sees this frame's pose: interpolated, it is at most one step behind the simulation
+			// (it used to be the previous frame's, and cameras that follow a body lagged).
 			const auto* mover = dynamic_cast<const Mover*>(world.GetScene().GetSystem("TestMover"));
 			REQUIRE(mover != nullptr);
-			const float lag = interpolate ? 2.0f * 2.0f * FixedStep : 0.0f;
-			CHECK(mover->Seen[59] == doctest::Approx(2.0f - lag).epsilon(0.001));
+			const float step = 2.0f * FixedStep;
+			CHECK(mover->Seen[59] == doctest::Approx(interpolate ? 2.0f - step : 2.0f).epsilon(0.001));
+			CHECK(mover->Seen[60] == doctest::Approx(interpolate ? 2.0f + 0.5f * step : 2.0f + step).epsilon(0.001));
+			CHECK(mover->Seen[61] == doctest::Approx(interpolate ? 2.0f + 3.0f * step : 2.0f + 4.0f * step).epsilon(0.001));
 		}
 	}
 

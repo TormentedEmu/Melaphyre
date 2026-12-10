@@ -174,11 +174,9 @@ namespace Melaphyre {
 		void Start();
 		void Stop();
 		void Step(float fixedTimestep);
-		// Transforms of interpolated bodies show a pose between the last two simulated ones (Interpolate,
-		// once per frame), and the simulated pose while the fixed steps run (ShowSimulatedPoses before each,
-		// ShowRenderedPoses after the last puts back what they showed).
+		// Transforms of interpolated bodies show the simulated pose while the fixed steps run
+		// (ShowSimulatedPoses before each), then one between the last two (Interpolate, once per frame).
 		void ShowSimulatedPoses();
-		void ShowRenderedPoses();
 		void Interpolate(float alpha);
 		void OnEntityDestroyed(Entity entity);
 
@@ -325,7 +323,6 @@ namespace Melaphyre {
 
 		bool Running = false;
 		uint64_t StepCount = 0;
-		bool ShowsSimulatedPoses = false; // between ShowSimulatedPoses and ShowRenderedPoses
 		float LastFixedTimestep = 1.0f / 60.0f;
 
 		std::map<UUID, Scope<BodyRecord>> Records; // ordered: Jolt calls in UUID order (determinism)

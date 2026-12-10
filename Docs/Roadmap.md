@@ -480,6 +480,10 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   the player's title screen; what earlier runs in the editor saved stays with the player's); `entity`,
   `entities` and `instance` (`asset`, `assets`) stand for one another in commands; `Scripts/melaphyre.py`
   prefers a Release editor built from the same sources.
+- 2026-12-10 — Scripts' `OnUpdate` and `OnLateUpdate` see interpolated bodies where this frame draws them
+  (`PhysicsScene::OnAfterFixedUpdates`), so a camera that follows one is no longer a frame behind.
+  GameplayDemo's "the chain swings" check compared two moments a second apart, nearly one swing, and passed
+  or failed by a frame; it measures how far the chain gets within that second now.
 
 ## Known gaps
 
@@ -487,10 +491,6 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   Inspector does not mark overridden fields; no variants and no editing of a prefab in a scene of its own; a
   change an outer prefab makes to the instances of other prefabs inside it reaches only new and reverted
   instances of it.
-- Physics: scripts' `OnUpdate` and `OnLateUpdate` see interpolated bodies where the last frame drew them, so a
-  camera that follows one is a frame behind. Interpolating before `OnUpdate` (Unity) would fix it; it changes
-  the poses games read by a frame, and GameplayDemo's "the chain swings" check, which compares two moments of
-  a swing a second apart, then misses its 5 cm.
 - Picking (editor views): blended (`Blend`) objects write no pick ID (only the depth prepass does), so clicks and
   drops that need the entity under the cursor go through them. A renderer drawn with a material override (the
   Scene view's drag preview) is picked by its geometry, also where its own masked material cuts holes: a

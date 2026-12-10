@@ -47,7 +47,8 @@ Never `using namespace JPH` (`JPH::PhysicsSystem`/`JPH::PhysicsScene` collide wi
    `MoveKinematic`, dynamic → teleport; `MovePosition` targets; zero stale kinematic velocity.
 6. `PhysicsSystem::Update` (Jolt workers run here and only here).
    Scripts see the simulated pose of interpolated bodies in their `OnFixedUpdate`
-   (`PhysicsScene::OnBeforeFixedUpdate` → `ShowSimulatedPoses`), the rendered one everywhere else.
+   (`PhysicsScene::OnBeforeFixedUpdate` → `ShowSimulatedPoses`) and the frame's rendered pose from
+   `OnUpdate` on (`OnAfterFixedUpdates` → `Interpolate`).
 7. `SyncJoints` runs before the update (after the bodies); `CheckJointBreaks` after it, then
    `WriteBack` (parents first), `ProcessContacts`, `Dispatch`, `DispatchJointBreaks`.
 

@@ -104,19 +104,18 @@ namespace Melaphyre {
 		// --- ISceneSystem ---------------------------------------------------------------------------
 		void OnRuntimeStart() override;
 		void OnRuntimeStop() override;
-		// While the fixed steps run, the transforms of Interpolate bodies show the simulated pose: what a
-		// script adds a step's motion to.
+		// Interpolate bodies: while the fixed steps run their transforms show the simulated pose, which a
+		// script adds a step's motion to; from the frame's OnUpdate on, a pose interpolated for rendering
+		// (alpha = the scene's fixed-step alpha), so a camera that follows one is never a frame behind.
 		void OnBeforeFixedUpdate(Timestep fixedTimestep) override;
 		void OnFixedUpdate(Timestep fixedTimestep) override;
 		void OnAfterFixedUpdates() override;
-		// Render interpolation of Interpolate bodies (alpha = the scene's fixed-step alpha).
-		void OnLateUpdate(Timestep timestep) override;
 		void OnEntityDestroyed(Entity entity) override;
 		void OnEntityActiveChanged(Entity entity) override;
 		void OnEntityParentChanged(Entity entity) override;
 
 		// Writes poses interpolated between the last two fixed steps (alpha in [0, 1]) to the transforms
-		// of Interpolate bodies. Called by OnLateUpdate; public for tools and tests.
+		// of Interpolate bodies. Called by OnAfterFixedUpdates; public for tools and tests.
 		void Interpolate(float alpha);
 
 		// --- World settings -------------------------------------------------------------------------

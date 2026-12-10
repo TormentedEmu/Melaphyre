@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 4529867766560286167
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "checkpoint_flag_mat", Type: Material, Handle: 3624292442054408948}
+  - {Key: Mesh0, Name: "checkpoint_flag", Type: StaticMesh, Handle: 738875243934232704}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 3066803557088697713}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 6582115383296618935}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 4155588795707437190}

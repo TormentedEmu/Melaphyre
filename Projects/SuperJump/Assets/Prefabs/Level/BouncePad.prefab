@@ -1,0 +1,81 @@
+FileVersion: 2
+Prefab: BouncePad
+Entities:
+  - Entity: 1606296763295779147
+    EntityInfo:
+      Name: BouncePad
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [8250908968325961201, 17938541188972489757]
+    Transform:
+      Translation: [-7, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [1.25, 0.6, 1.25]
+      Center: [0, 1.15, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 897886042224794350
+          Enabled: true
+          Properties:
+            height: 7.0
+            model: !entity 17938541188972489757
+            sound: !asset 5938812301101666629
+  - Entity: 8250908968325961201
+    EntityInfo:
+      Name: Body
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1606296763295779147
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [1, 0.85, 1]
+      Center: [0, 0.425, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 17938541188972489757
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1606296763295779147
+      Children: [6869945375972414282]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1.6, 1.6, 1.6]
+  - Entity: 6869945375972414282
+    EntityInfo:
+      Name: bounce_pad
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 17938541188972489757
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 2938168553416534528
+      Materials: [8613225283111992278]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 4

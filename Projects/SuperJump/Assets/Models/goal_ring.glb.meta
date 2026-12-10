@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 3685405440641925931
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "goal_ring_mat", Type: Material, Handle: 2947933384956476276}
+  - {Key: Mesh0, Name: "goal_ring", Type: StaticMesh, Handle: 5570210439747853820}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 5926414822775532862}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 7919283935100933894}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 2081538242263724204}

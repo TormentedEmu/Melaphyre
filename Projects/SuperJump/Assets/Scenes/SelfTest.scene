@@ -1,0 +1,48 @@
+FileVersion: 2
+Scene: SelfTest
+Entities:
+  - Entity: 5111097875099920235
+    EntityInfo:
+      Name: Self Test Launcher
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Script:
+      Scripts:
+        - Script: !asset 7547025143442870621
+          Enabled: true
+          Properties:
+            level: Level1
+  - Entity: 8972270189764077910
+    EntityInfo:
+      Name: Camera
+      Tag: MainCamera
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    Camera:
+      Primary: true
+      Projection: Perspective
+      FieldOfView: 60
+      OrthographicSize: 5
+      NearClip: 0.1
+      FarClip: 1000
+      ClearMode: Skybox
+      BackgroundColor: [0.19, 0.3, 0.47, 1]
+      Depth: 0
+    AudioListener:
+      Volume: 1
+EntityCount: 2

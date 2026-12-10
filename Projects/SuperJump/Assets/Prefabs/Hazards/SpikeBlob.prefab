@@ -1,0 +1,67 @@
+FileVersion: 2
+Prefab: SpikeBlob
+Entities:
+  - Entity: 14822906559020739839
+    EntityInfo:
+      Name: SpikeBlob
+      Tag: Hazard
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [16366392017252780533]
+    Transform:
+      Translation: [2.5, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SphereCollider:
+      Radius: 0.7
+      Center: [0, 0.75, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 7338565359096220646
+          Enabled: true
+          Properties:
+            {}
+        - Script: !asset 6289423758128519095
+          Enabled: true
+          Properties:
+            offset: [4, 0, 0]
+            duration: 2.2
+            pause: 0.5
+            faceTravel: true
+  - Entity: 16366392017252780533
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14822906559020739839
+      Children: [10361323813249989016]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 180, 0]
+      Scale: [1.8, 1.8, 1.8]
+  - Entity: 10361323813249989016
+    EntityInfo:
+      Name: enemy_spikeblob
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16366392017252780533
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 3922796664148318330
+      Materials: [5033636341019461726]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

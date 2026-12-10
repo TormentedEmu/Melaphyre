@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 6578295034596335354
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "spike_trap_mat", Type: Material, Handle: 7026173324275975140}
+  - {Key: Mesh0, Name: "spike_trap", Type: StaticMesh, Handle: 5306202665915215859}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 5260382902733441434}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 6591118212932660841}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 3308558063656667656}

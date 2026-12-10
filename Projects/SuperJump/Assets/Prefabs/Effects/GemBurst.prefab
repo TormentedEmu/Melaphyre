@@ -1,0 +1,88 @@
+FileVersion: 2
+Prefab: GemBurst
+Entities:
+  - Entity: 4258263847182068429
+    EntityInfo:
+      Name: GemBurst
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [2, 0, 6]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystem:
+      Duration: 0.9
+      Looping: false
+      Prewarm: false
+      StartDelay: [0, 0]
+      StartLifetime: [0.5, 0.9]
+      StartSpeed: [3, 6]
+      StartSize: [0.15, 0.32]
+      StartRotation: [0, 0]
+      StartColor: [0.35, 0.8, 1, 1]
+      RandomStartColor: true
+      StartColor2: [0.9, 1, 1, 1]
+      GravityModifier: 0.6
+      SimulationSpace: World
+      SimulationSpeed: 1
+      UpdateMode: Normal
+      PlayOnAwake: true
+      MaxParticles: 64
+      Seed: 0
+      StopAction: Destroy
+      RateOverTime: 0
+      RateOverDistance: 0
+      Bursts:
+        - Time: 0.0
+          Count: 36
+          Cycles: 1
+          Interval: 0.01
+          Probability: 1.0
+      Shape: Sphere
+      ShapeEmitFrom: Volume
+      ShapeRadius: 0.3
+      ShapeAngle: 25
+      ShapeArc: 360
+      ShapeBoxSize: [1, 1, 1]
+      ShapeRandomizeDirection: 0
+      VelocityOverLifetimeEnabled: false
+      VelocityOverLifetimeLinear: [0, 0, 0]
+      VelocityOverLifetimeSpace: Local
+      VelocityOverLifetimeDrag: 0
+      ColorOverLifetimeEnabled: true
+      ColorOverLifetime:
+        - Time: 0.0
+          Color: [1, 1, 1, 1]
+        - Time: 1.0
+          Color: [0.4, 0.7, 1, 0]
+      SizeOverLifetimeEnabled: true
+      SizeOverLifetime:
+        - Time: 0.0
+          Value: 1.0
+        - Time: 1.0
+          Value: 0.1
+      RotationOverLifetimeEnabled: false
+      RotationOverLifetime: [45, 45]
+      NoiseEnabled: false
+      NoiseStrength: 1
+      NoiseFrequency: 0.5
+      NoiseScrollSpeed: 0
+      TextureSheetEnabled: false
+      TextureSheetStartFrame: 0
+      TextureSheetFrameCount: 0
+      TextureSheetTimeMode: Lifetime
+      TextureSheetCycles: 1
+      TextureSheetFPS: 30
+      TextureSheetRandomStartFrame: false
+      RenderMode: Billboard
+      Texture: 43
+      BlendMode: Additive
+      Intensity: 4
+      SortMode: ByDistance
+      LengthScale: 2
+      SpeedScale: 0
+EntityCount: 1

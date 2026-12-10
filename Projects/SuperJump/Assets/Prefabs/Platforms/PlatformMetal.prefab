@@ -1,0 +1,54 @@
+FileVersion: 2
+Prefab: PlatformMetal
+Entities:
+  - Entity: 1875599125825964743
+    EntityInfo:
+      Name: PlatformMetal
+      Tag: Platform
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [11626498125682658552]
+    Transform:
+      Translation: [12, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [3.3, 1.2, 3.3]
+      Center: [0, -0.6, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 11626498125682658552
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 1875599125825964743
+      Children: [3960456590219893421]
+    Transform:
+      Translation: [0, -1.3, 0]
+      Rotation: [0, 0, 0]
+      Scale: [5, 5, 5]
+  - Entity: 3960456590219893421
+    EntityInfo:
+      Name: platform_metal
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 11626498125682658552
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 7859051230314624973
+      Materials: [1161899259357657847]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

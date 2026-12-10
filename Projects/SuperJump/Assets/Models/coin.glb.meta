@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 6451461138510978789
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "coin_mat", Type: Material, Handle: 4892788964926365114}
+  - {Key: Mesh0, Name: "coin", Type: StaticMesh, Handle: 1475872265701744338}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 8599485769820240576}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 5312786754712360308}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 151458434821187498}

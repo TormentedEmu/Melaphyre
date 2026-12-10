@@ -1,0 +1,33 @@
+FileVersion: 1
+Handle: 3913653320913449982
+Type: Texture2D
+Importer:
+  Name: Texture
+  Version: 2
+Settings:
+  Usage: Color
+  FlipGreen: false
+  GenerateMipmaps: true
+  Filter: Trilinear
+  Anisotropy: 8
+  WrapU: Clamp
+  WrapV: Clamp
+  MaxSize: 8192
+  ReadWrite: false
+  Compression: Normal
+  SpriteMode: None
+  PixelsPerUnit: 100
+  SpritePivotX: 0.5
+  SpritePivotY: 0.5
+  SpriteBorderLeft: 0
+  SpriteBorderTop: 0
+  SpriteBorderRight: 0
+  SpriteBorderBottom: 0
+  GridCellWidth: 64
+  GridCellHeight: 64
+  GridOffsetX: 0
+  GridOffsetY: 0
+  GridSpacingX: 0
+  GridSpacingY: 0
+SubAssets:
+  []

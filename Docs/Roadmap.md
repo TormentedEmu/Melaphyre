@@ -496,6 +496,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   particles too); models' `VerticalRootMotion: Drop`; characters stand in their default state's first frame
   while editing; a 3D platformer template (`project.create {"template": "3DPlatformer"}`) with a character script for
   any model; exports can bring the .NET runtime along (`bundleDotNet`).
+- 2026-12-10 — `Projects/SuperJump`, a 3D platformer written as a tutorial (commented scripts, a C# plugin, its art
+  tools): its self-test, a bot that plays the level to the goal, runs in "Sample games" and CTest.
 
 ## Known gaps
 

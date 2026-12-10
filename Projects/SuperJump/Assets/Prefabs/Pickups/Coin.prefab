@@ -1,0 +1,62 @@
+FileVersion: 2
+Prefab: Coin
+Entities:
+  - Entity: 5835340827068601274
+    EntityInfo:
+      Name: Coin
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [14378654893981746216]
+    Transform:
+      Translation: [-4, 1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SphereCollider:
+      Radius: 0.55
+      Center: [0, 0, 0]
+      IsTrigger: true
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 7847469459510477756
+          Enabled: true
+          Properties:
+            kind: 0
+            sound: !asset 6653738693428441574
+            effect: !asset 8439528050495813799
+  - Entity: 14378654893981746216
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 5835340827068601274
+      Children: [456542841888313515]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.85, 0.85, 0.85]
+  - Entity: 456542841888313515
+    EntityInfo:
+      Name: coin
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 14378654893981746216
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 1475872265701744338
+      Materials: [4892788964926365114]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

@@ -1,0 +1,31 @@
+FileVersion: 1
+Handle: 2394608953597317424
+Type: Model
+Importer:
+  Name: glTF
+  Version: 2
+Settings:
+  ImportScale: 1
+  FlipFacing: false
+  Tangents: ImportOrGenerate
+  ImportMaterials: true
+  ImportCameras: false
+  ImportLights: false
+  LightIntensityScale: 1
+  TextureMaxSize: 8192
+  TextureAnisotropy: 8
+  TextureCompression: Normal
+  MaxTriangles: 0
+  LODLevels: 0
+  LODReduction: 0.5
+  MaterialRemaps: {}
+  ImportSkins: true
+  ImportAnimations: true
+  RootMotionNode: ""
+  VerticalRootMotion: Keep
+SubAssets:
+  - {Key: Material0, Name: "platform_grass_mat", Type: Material, Handle: 7278393577488043750}
+  - {Key: Mesh0, Name: "platform_grass", Type: StaticMesh, Handle: 1633177165403806383}
+  - {Key: Texture0, Name: "Image_2", Type: Texture2D, Handle: 2336571754025366206}
+  - {Key: Texture1, Name: "Image_1", Type: Texture2D, Handle: 2184994969342851878}
+  - {Key: Texture2, Name: "Image_0", Type: Texture2D, Handle: 427738893091423498}

@@ -12,6 +12,11 @@ command line and AI agents can build games with exactly the tools a person uses.
 *Prismfall (`Projects/Prismfall`), a falling-blocks game made entirely through the editor's command
 layer.*
 
+![Super Jump, the tutorial platformer](Projects/SuperJump/Screenshots/02_meadow.jpg)
+
+*Super Jump (`Projects/SuperJump`), a 3D platformer written as a tutorial: every script is commented for someone
+who opens the engine for the first time.*
+
 ## Features
 
 - **Renderer**: Vulkan through NVRHI; physically based materials, image-based lighting from HDRIs

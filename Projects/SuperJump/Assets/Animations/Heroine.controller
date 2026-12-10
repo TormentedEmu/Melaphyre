@@ -1,0 +1,73 @@
+FileVersion: 1
+Parameters:
+  - Name: "Speed"
+    Type: Float
+    Default: 0
+  - Name: "Grounded"
+    Type: Bool
+    Default: true
+DefaultState: "Idle"
+States:
+  - Name: "Idle"
+    Clip: 5112864509246708019
+    Speed: 1
+    Loop: true
+  - Name: "Run"
+    Clip: 6668222259879647824
+    Speed: 1.15
+    Loop: true
+  - Name: "Jump"
+    Clip: 8525178223187841741
+    Speed: 0.55
+    Loop: false
+Transitions:
+  - From: "Idle"
+    To: "Jump"
+    Duration: 0.08
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0.3
+    Conditions:
+      - {Parameter: "Grounded", Mode: IfNot, Threshold: 0}
+  - From: "Run"
+    To: "Jump"
+    Duration: 0.08
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0.3
+    Conditions:
+      - {Parameter: "Grounded", Mode: IfNot, Threshold: 0}
+  - From: "Jump"
+    To: "Run"
+    Duration: 0.1
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Grounded", Mode: If, Threshold: 0}
+      - {Parameter: "Speed", Mode: Greater, Threshold: 0.5}
+  - From: "Jump"
+    To: "Idle"
+    Duration: 0.15
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Grounded", Mode: If, Threshold: 0}
+      - {Parameter: "Speed", Mode: Less, Threshold: 0.5}
+  - From: "Idle"
+    To: "Run"
+    Duration: 0.12
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Greater, Threshold: 0.5}
+  - From: "Run"
+    To: "Idle"
+    Duration: 0.15
+    HasExitTime: false
+    ExitTime: 1
+    Offset: 0
+    Conditions:
+      - {Parameter: "Speed", Mode: Less, Threshold: 0.5}

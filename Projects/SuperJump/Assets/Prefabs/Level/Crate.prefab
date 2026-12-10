@@ -1,0 +1,54 @@
+FileVersion: 2
+Prefab: Crate
+Entities:
+  - Entity: 12666709002124158591
+    EntityInfo:
+      Name: Crate
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [2748816387131855073]
+    Transform:
+      Translation: [6, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0.5, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+  - Entity: 2748816387131855073
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 12666709002124158591
+      Children: [1061837656177324764]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1.56, 1.56, 1.56]
+  - Entity: 1061837656177324764
+    EntityInfo:
+      Name: crate
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 2748816387131855073
+      Children: []
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, -0, 0]
+      Scale: [1, 1, 1]
+    MeshRenderer:
+      Mesh: 8701582282588256738
+      Materials: [6299145263194403100]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 3

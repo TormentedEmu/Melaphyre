@@ -46,7 +46,7 @@ libraries and `Resources/` (fonts, HDRIs), so keep these notices with a game you
 | [Inter](https://github.com/rsms/inter) | SIL Open Font License 1.1 | `Melaphyre/Resources/Fonts/Inter/LICENSE.txt` |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | SIL Open Font License 1.1 | `Melaphyre/Resources/Fonts/JetBrainsMono/OFL.txt` |
 | [Font Awesome Free](https://github.com/FortAwesome/Font-Awesome) (solid icon font, editor only) | SIL Open Font License 1.1 (font) | `Melaphyre-Editor/Resources/Fonts/FontAwesome/LICENSE.txt` |
-| [Poly Haven](https://polyhaven.com) HDRIs | CC0 1.0 (public domain) | `Melaphyre/Resources/HDRI/README.md`, `Projects/Prismfall/Assets/HDRI/Credits.txt` |
+| [Poly Haven](https://polyhaven.com) HDRIs | CC0 1.0 (public domain) | `Melaphyre/Resources/HDRI/README.md`, `Projects/Prismfall/Assets/HDRI/Credits.txt`, `Projects/SuperJump/Assets/HDRI/Credits.txt` |
 
 ## Sample projects and test data
 

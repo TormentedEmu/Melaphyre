@@ -6,6 +6,7 @@
 #include "Melaphyre/Physics/PhysicsScene.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Entity.h"
+#include "Melaphyre/Scene/SceneSystem.h"
 
 // Regression tests for problems found in review.
 
@@ -42,6 +43,60 @@ TEST_SUITE("Physics")
 		world.Step();
 		CHECK(world.GetBodyPosition(box).x == doctest::Approx(50.0f));
 		CHECK(world.GetTransformPosition(box).x == doctest::Approx(50.0f));
+	}
+
+	TEST_CASE("Physics regression: a body moved from its transform in the fixed step reaches its full speed, interpolated or not")
+	{
+		// What scripts do in OnFixedUpdate: body:MovePosition(self.transform.position + velocity * dt). The
+		// interpolated transform used to show the previous step there, so the body went at half its speed.
+		struct Mover final : ISceneSystem
+		{
+			Scene& Owner;
+			Entity Body;
+			std::vector<float> Seen; // the transform in OnUpdate
+
+			Mover(Scene& scene, Entity body)
+				: Owner(scene), Body(body)
+			{
+			}
+
+			float GetX() const { return Owner.GetWorldTransform(Body)[3].x; }
+			void OnFixedUpdate(Timestep step) override
+			{
+				static_cast<void>(PhysicsScene::Get(Owner)->MovePosition(Body, glm::vec3(GetX() + 2.0f * step.GetSeconds(), 0.0f, 0.0f)));
+			}
+			void OnUpdate(Timestep) override { Seen.push_back(GetX()); }
+		};
+
+		for (bool interpolate : { true, false })
+		{
+			CAPTURE(interpolate);
+			PhysicsTestWorld world;
+			Entity platform = world.CreateDynamicBox("Platform", glm::vec3(0.0f), glm::vec3(1.0f));
+			RigidbodyComponent& body = platform.GetComponent<RigidbodyComponent>();
+			body.IsKinematic = true;
+			body.Interpolate = interpolate;
+			SceneSystemDescriptor descriptor;
+			descriptor.Name = "TestMover";
+			descriptor.Order = 100; // before physics, like the scripts
+			descriptor.Create = [&platform](Scene& scene) { return CreateScope<Mover>(scene, platform); };
+			SceneSystemRegistry::Register(std::move(descriptor));
+			world.Start();
+			SceneSystemRegistry::Unregister("TestMover");
+
+			world.Step(60);
+			CHECK(world.GetBodyPosition(platform).x == doctest::Approx(2.0f).epsilon(0.001));
+			// Frames of one and a half steps, then two and a half: several fixed steps in one frame.
+			world.GetScene().OnUpdateRuntime(1.5f * FixedStep);
+			world.GetScene().OnUpdateRuntime(2.5f * FixedStep);
+			CHECK(world.GetBodyPosition(platform).x == doctest::Approx(2.0f + 4.0f * 2.0f * FixedStep).epsilon(0.001));
+
+			// Outside the fixed steps the transform still shows the pose rendered last, not the simulated one.
+			const auto* mover = dynamic_cast<const Mover*>(world.GetScene().GetSystem("TestMover"));
+			REQUIRE(mover != nullptr);
+			const float lag = interpolate ? 2.0f * 2.0f * FixedStep : 0.0f;
+			CHECK(mover->Seen[59] == doctest::Approx(2.0f - lag).epsilon(0.001));
+		}
 	}
 
 	TEST_CASE("Physics regression: flat static triggers need no volume")

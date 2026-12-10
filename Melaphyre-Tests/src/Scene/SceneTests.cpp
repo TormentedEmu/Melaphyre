@@ -46,7 +46,9 @@ namespace {
 		void OnRuntimeStart() override { m_Log.push_back(m_Name + ":start"); }
 		void OnRuntimeStop() override { m_Log.push_back(m_Name + ":stop"); }
 		void OnBeginFrame(Timestep) override { m_Log.push_back(m_Name + ":begin"); }
+		void OnBeforeFixedUpdate(Timestep) override { m_Log.push_back(m_Name + ":beforeFixed"); }
 		void OnFixedUpdate(Timestep step) override { m_Log.push_back(fmt::format("{}:fixed({:.4f})", m_Name, step.GetSeconds())); }
+		void OnAfterFixedUpdates() override { m_Log.push_back(m_Name + ":afterFixed"); }
 		void OnUpdate(Timestep) override { m_Log.push_back(m_Name + ":update"); }
 		void OnLateUpdate(Timestep) override { m_Log.push_back(m_Name + ":late"); }
 		void OnPostUpdate(Timestep) override { m_Log.push_back(m_Name + ":post"); }
@@ -561,8 +563,12 @@ TEST_SUITE("Scene")
 			"B:start",
 			"A:begin",
 			"B:begin",
+			"A:beforeFixed",
+			"B:beforeFixed",
 			"A:fixed(0.0200)",
 			"B:fixed(0.0200)",
+			"A:afterFixed",
+			"B:afterFixed",
 			"A:update",
 			"B:update",
 			"A:late",

@@ -225,23 +225,17 @@ namespace Melaphyre {
 		DispatchJointBreaks();
 	}
 
-	void JoltScene::Interpolate(float alpha)
+	void JoltScene::CollectInterpolating()
 	{
-		MP_PROFILE_FUNCTION();
-		AssertMainThread();
-		if (!Running)
-			return;
-		alpha = std::isfinite(alpha) ? std::clamp(alpha, 0.0f, 1.0f) : 1.0f;
-
 		// Parents before children: a child's local pose depends on its parent's new world pose.
 		WriteOrder.clear();
 		for (auto& [owner, record] : Records)
 		{
 			if (record->Type != RecordType::Rigidbody || !record->Interpolating)
 				continue;
-			// A transform edited since physics last wrote it (a script's OnUpdate, the editor) wins: the
-			// next step teleports the body there. Checked before any write, so a parent's new pose is not
-			// mistaken for an edit of its child.
+			// A transform edited since physics last wrote it (a script, the editor) wins: the next step
+			// teleports the body there. Checked before any write, so a parent's new pose is not mistaken for
+			// an edit of its child.
 			if (!BitEqual(GetWorld(record->OwnerHandle), record->LastWorld))
 			{
 				record->Interpolating = false;
@@ -254,7 +248,60 @@ namespace Melaphyre {
 				return a.first < b.first;
 			return a.second->Owner < b.second->Owner;
 		});
+	}
 
+	void JoltScene::ShowSimulatedPoses()
+	{
+		MP_PROFILE_FUNCTION();
+		AssertMainThread();
+		if (!Running)
+			return;
+		CollectInterpolating();
+		for (const auto& [depth, record] : WriteOrder)
+		{
+			if (!record->Shown)
+			{
+				const TransformComponent& transform = SceneRef.GetRegistry().get<TransformComponent>(record->OwnerHandle);
+				record->Shown = Pose{ transform.Translation, transform.Rotation };
+			}
+			WriteWorldPose(*record, record->Current);
+			ShowsSimulatedPoses = true;
+		}
+	}
+
+	void JoltScene::ShowRenderedPoses()
+	{
+		MP_PROFILE_FUNCTION();
+		AssertMainThread();
+		if (!Running || !ShowsSimulatedPoses)
+			return;
+		ShowsSimulatedPoses = false;
+		CollectInterpolating();
+		for (const auto& [depth, record] : WriteOrder)
+		{
+			// A local pose: what is above it shows its own again already. A body that only started moving in
+			// these steps shows what it did before them.
+			if (record->Shown)
+			{
+				TransformComponent& transform = SceneRef.GetRegistry().get<TransformComponent>(record->OwnerHandle);
+				transform.Translation = record->Shown->Position;
+				transform.SetRotation(record->Shown->Rotation);
+			}
+			record->LastWorld = GetWorld(record->OwnerHandle);
+		}
+		for (auto& [owner, record] : Records)
+			record->Shown.reset();
+	}
+
+	void JoltScene::Interpolate(float alpha)
+	{
+		MP_PROFILE_FUNCTION();
+		AssertMainThread();
+		if (!Running)
+			return;
+		alpha = std::isfinite(alpha) ? std::clamp(alpha, 0.0f, 1.0f) : 1.0f;
+
+		CollectInterpolating();
 		for (const auto& [depth, record] : WriteOrder)
 		{
 			if (record->Previous == record->Current || alpha >= 1.0f)

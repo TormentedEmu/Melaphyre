@@ -174,6 +174,11 @@ namespace Melaphyre {
 		void Start();
 		void Stop();
 		void Step(float fixedTimestep);
+		// Transforms of interpolated bodies show a pose between the last two simulated ones (Interpolate,
+		// once per frame), and the simulated pose while the fixed steps run (ShowSimulatedPoses before each,
+		// ShowRenderedPoses after the last puts back what they showed).
+		void ShowSimulatedPoses();
+		void ShowRenderedPoses();
 		void Interpolate(float alpha);
 		void OnEntityDestroyed(Entity entity);
 
@@ -226,6 +231,10 @@ namespace Melaphyre {
 		void SyncTransforms(float fixedTimestep);
 		void WriteBack();
 		void WriteWorldPose(BodyRecord& record, const Pose& pose);
+		// Fills WriteOrder with the interpolating records whose transform nobody edited since physics last
+		// wrote it, parents first. An edited transform wins: its record stops interpolating, and the next
+		// step moves the body there.
+		void CollectInterpolating();
 		// The owner's local transform for a world pose (false, with a warning, under a degenerate parent).
 		bool WorldToLocal(BodyRecord& record, const Pose& world, Pose& outLocal);
 		void SetMotionKind(BodyRecord& record, BodyKind kind);
@@ -236,6 +245,13 @@ namespace Melaphyre {
 		void RebuildCharacterShape(BodyRecord& record);
 		CollisionFlags MoveCharacter(BodyRecord& record, const glm::vec3& displacement, float deltaTime);
 		void SyncCharacterTeleport(BodyRecord& record);
+		// Puts the character where its transform was edited to.
+		void PlaceCharacter(BodyRecord& record, const glm::vec3& position);
+		// Carries the character along with the ground it stood on after its last move; returns how far that
+		// ground sank (zero or negative), for the character's own move to follow.
+		float RideGround(BodyRecord& record, float deltaTime);
+		// Remembers the ground the character stands on now, for the next RideGround.
+		void UpdateGround(BodyRecord& record);
 
 		// --- Events (JoltSceneEvents.cpp) -----------------------------------------------------------
 		void ProcessContacts();
@@ -309,6 +325,7 @@ namespace Melaphyre {
 
 		bool Running = false;
 		uint64_t StepCount = 0;
+		bool ShowsSimulatedPoses = false; // between ShowSimulatedPoses and ShowRenderedPoses
 		float LastFixedTimestep = 1.0f / 60.0f;
 
 		std::map<UUID, Scope<BodyRecord>> Records; // ordered: Jolt calls in UUID order (determinism)

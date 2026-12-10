@@ -215,6 +215,9 @@ describe("CharacterController", function()
 		controller.stepHeight = 0.4
 		controller.slopeLimit = 50
 		controller.center = Vec3(0, 0.9, 0)
+		expect(controller.rideMovingGround):toBe(true)
+		controller.rideMovingGround = false
+		expect(controller.rideMovingGround):toBe(false)
 		expect(controller.height):toBeNear(1.8, 1e-6)
 		expect(controller.radius):toBeNear(0.35, 1e-6)
 		expect(controller.stepHeight):toBeNear(0.4, 1e-6)
@@ -242,6 +245,8 @@ describe("CharacterController", function()
 		expect(Time.inFixedTimeStep):toBe(false)
 		controller:Move(Vec3(0.1, 0, 0))
 		expect(controller:GetVelocity().x):toBeNear(0.1 / Time.deltaTime, 1e-3)
+		-- The ground it rides stands still.
+		expect(controller:GetGroundVelocity()):toBeNear(Vec3.zero, 1e-6)
 	end)
 end)
 

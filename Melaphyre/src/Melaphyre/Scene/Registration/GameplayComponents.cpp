@@ -145,6 +145,7 @@ namespace Melaphyre {
 			builder.Field("StepHeight", &CharacterControllerComponent::StepHeight).Range(0.0, 100.0);
 			builder.Field("SlopeLimit", &CharacterControllerComponent::SlopeLimit).Range(0.0, 90.0).Tooltip("Steepest walkable slope in degrees");
 			builder.Field("Center", &CharacterControllerComponent::Center);
+			builder.Field("RideMovingGround", &CharacterControllerComponent::RideMovingGround).Tooltip("Move carries the character along with the ground it stands on (lifts, moving platforms, turntables). Off: scripts do it");
 			builder.Register();
 		}
 	}

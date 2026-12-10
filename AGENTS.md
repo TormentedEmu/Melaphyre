@@ -393,7 +393,12 @@ changes.
   once before querying.
 - **Interpolated bodies lag one step**: after a frame of exactly one fixed step the alpha is 0, so
   an `Interpolate` rigidbody's transform shows the previous step. Read the simulated pose with
-  `PhysicsScene::GetBodyInfo` or set `Interpolate = false` in tests.
+  `PhysicsScene::GetBodyInfo` or set `Interpolate = false` in tests. In `OnFixedUpdate` transforms show the
+  simulated pose (`ISceneSystem::OnBeforeFixedUpdate`): while they showed the interpolated one there,
+  `MovePosition(transform.position + velocity * dt)` went at half its speed.
+- **Jolt takes a character that sinks more slowly than its ground for one leaving it** (`CharacterVirtual`
+  compares their velocities): on a descending lift it reported "in the air" every frame until the ground's
+  downward motion was part of the character's own move (`JoltScene::RideGround`).
 - **Restitution and friction combine as the average** (Unity's default), so a restitution-0 ball
   still bounces on a restitution-1 floor.
 - **cgltf 1.15 sparse accessors**: `cgltf_accessor_unpack_floats` reads sparse values with the base

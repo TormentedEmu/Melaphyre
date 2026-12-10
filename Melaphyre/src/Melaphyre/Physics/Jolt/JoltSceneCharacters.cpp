@@ -149,7 +149,101 @@ namespace Melaphyre {
 		glm::quat rotation;
 		DecomposeColliderTransform(world, position, rotation, scale);
 		if (Math::IsFinite(position))
-			record.Character->SetPosition(ToJoltR(position));
+			PlaceCharacter(record, position);
+	}
+
+	void JoltScene::PlaceCharacter(BodyRecord& record, const glm::vec3& position)
+	{
+		// Placed elsewhere (a respawn, a parent that carries it): no longer where the ground would take it.
+		// A script that turns its character edits the transform too; that leaves it where it is.
+		constexpr float SamePlace = 1e-3f;
+		if (glm::distance(position, FromJolt(record.Character->GetPosition())) > SamePlace)
+			record.Ground = 0;
+		record.Character->SetPosition(ToJoltR(position));
+	}
+
+	float JoltScene::RideGround(BodyRecord& record, float deltaTime)
+	{
+		const Entity ground = GetEntity(record.Ground);
+		if (!ground)
+		{
+			record.GroundVelocity = glm::vec3(0.0f);
+			return 0.0f;
+		}
+		Pose pose;
+		glm::vec3 scale;
+		DecomposeColliderTransform(GetWorld(ground.GetHandle()), pose.Position, pose.Rotation, scale);
+		const glm::quat turn = glm::normalize(pose.Rotation * glm::inverse(record.GroundPose.Rotation));
+		glm::vec3 offset = pose.Position + turn * (record.GroundPoint - record.GroundPose.Position) - record.GroundPoint;
+		const glm::vec3 velocity = offset / deltaTime;
+		// NaN and infinite transforms, and jumps Jolt cannot square (it asserts).
+		constexpr float MaxSpeed = 1e6f;
+		if (!Math::IsFinite(offset) || !Math::IsFinite(turn) || glm::length(velocity) > MaxSpeed)
+		{
+			record.GroundVelocity = glm::vec3(0.0f);
+			return 0.0f;
+		}
+
+		if (offset != glm::vec3(0.0f) || record.GroundFrame != SceneRef.GetFrameCount() || record.GroundStep != StepCount)
+			record.GroundVelocity = velocity;
+		const auto* controller = SceneRef.GetRegistry().try_get<CharacterControllerComponent>(record.OwnerHandle);
+		if (controller == nullptr || !controller->RideMovingGround)
+			return 0.0f;
+
+		// A rising ground pushes the character up by itself: lifted to where a platform's transform already
+		// is, ahead of its body, the character would lose the ground and fall back onto it every frame. A
+		// sinking one is followed by the character's own move: Jolt takes a character that sinks more slowly
+		// than its ground for one that leaves it.
+		const float drop = std::min(offset.y, 0.0f);
+		offset.y = 0.0f;
+		constexpr float MinDistance = 1e-6f;
+		if (glm::length(offset) > MinDistance)
+		{
+			const JPH::ObjectLayer layer = MakeObjectLayer(record.CachedLayer, BodyClass::Moving);
+			const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter = System->GetDefaultBroadPhaseLayerFilter(layer);
+			const JPH::DefaultObjectLayerFilter objectLayerFilter = System->GetDefaultLayerFilter(layer);
+			const QueryBodyFilter bodyFilter(false);
+			const QueryShapeFilter shapeFilter(*this, false);
+			record.Character->SetLinearVelocity(ToJolt(offset / deltaTime));
+			// No gravity: only the character's own move rests its weight on the bodies below.
+			record.Character->Update(deltaTime, JPH::Vec3::sZero(), broadPhaseFilter, objectLayerFilter, bodyFilter, shapeFilter, *TempAllocator);
+		}
+
+		// On a turntable the character turns too, about the vertical (its capsule is always upright).
+		const float yaw = std::remainder(2.0f * std::atan2(turn.y, turn.w), glm::two_pi<float>());
+		constexpr float MinYaw = 1e-5f;
+		if (std::abs(yaw) > MinYaw)
+		{
+			Pose world;
+			DecomposeColliderTransform(GetWorld(record.OwnerHandle), world.Position, world.Rotation, scale);
+			world.Rotation = glm::normalize(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * world.Rotation);
+			Pose local;
+			if (WorldToLocal(record, world, local))
+				SceneRef.GetRegistry().get<TransformComponent>(record.OwnerHandle).SetRotation(local.Rotation);
+		}
+		return drop;
+	}
+
+	void JoltScene::UpdateGround(BodyRecord& record)
+	{
+		const JPH::CharacterVirtual& character = *record.Character;
+		const JoltBody* body = character.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround ? FindBody(character.GetGroundBodyID()) : nullptr;
+		// Other characters are not ground to ride: they would carry whoever lands on their head.
+		const Entity ground = body != nullptr && body->Record->Type != RecordType::Character ? GetEntity(body->Record->Owner) : Entity();
+		if (!ground)
+		{
+			record.Ground = 0;
+			record.GroundVelocity = glm::vec3(0.0f);
+			return;
+		}
+		if (ground.GetUUID() != record.Ground)
+			record.GroundVelocity = glm::vec3(0.0f);
+		record.Ground = ground.GetUUID();
+		glm::vec3 scale;
+		DecomposeColliderTransform(GetWorld(ground.GetHandle()), record.GroundPose.Position, record.GroundPose.Rotation, scale);
+		record.GroundPoint = FromJolt(character.GetGroundPosition());
+		record.GroundFrame = SceneRef.GetFrameCount();
+		record.GroundStep = StepCount;
 	}
 
 	CollisionFlags JoltScene::MoveCharacter(BodyRecord& record, const glm::vec3& displacement, float deltaTime)
@@ -159,10 +253,13 @@ namespace Melaphyre {
 		if (record.Character == nullptr)
 			return CollisionFlags::None;
 		SyncCharacterTeleport(record);
+		// Before and apart from the character's own move, whose velocity and collision flags are then
+		// relative to the ground it rides.
+		const glm::vec3 drop(0.0f, RideGround(record, deltaTime), 0.0f);
 
 		JPH::CharacterVirtual& character = *record.Character;
 		const JPH::RVec3 start = character.GetPosition();
-		character.SetLinearVelocity(ToJolt(displacement / deltaTime));
+		character.SetLinearVelocity(ToJolt((displacement + drop) / deltaTime));
 
 		const float stepHeight = std::isfinite(record.CachedCharacter.StepHeight) ? std::max(record.CachedCharacter.StepHeight * std::abs(record.CachedScale.y), 0.0f) : 0.0f;
 		JPH::CharacterVirtual::ExtendedUpdateSettings update;
@@ -178,11 +275,11 @@ namespace Melaphyre {
 		character.ExtendedUpdate(deltaTime, System->GetGravity(), update, broadPhaseFilter, objectLayerFilter, bodyFilter, shapeFilter, *TempAllocator);
 
 		const JPH::RVec3 end = character.GetPosition();
-		record.CharacterVelocity = FromJolt(JPH::Vec3(end - start) / deltaTime);
+		record.CharacterVelocity = (FromJolt(JPH::Vec3(end - start)) - drop) / deltaTime;
 		record.Current.Position = FromJolt(end);
 
 		// The entity follows right away (Unity's CharacterController.Move is synchronous).
-		// Only the position: the entity keeps its own rotation.
+		// Only the position: the entity keeps its own rotation (RideGround turns it with a turntable).
 		Pose world;
 		world.Position = record.Current.Position;
 		Pose local;
@@ -207,6 +304,7 @@ namespace Melaphyre {
 				flags = flags | CollisionFlags::Sides;
 		}
 		record.LastCollisionFlags = flags;
+		UpdateGround(record);
 		return flags;
 	}
 

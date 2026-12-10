@@ -325,8 +325,9 @@ EnTT registry wrapped Hazel-style: `Scene`, `Entity` (handle + scene pointer, ch
 
 1. Input state update (events, injected input), `Time` update (time scale, pause, step).
 2. Pending "Start" calls for scripts created last frame.
-3. Fixed loop (accumulator, `FixedTimestep` default 1/60 s, max 8 steps per frame):
-   scripts `OnFixedUpdate` → physics step → contact/trigger callbacks.
+3. Fixed loop (accumulator, `FixedTimestep` default 1/60 s, max 8 steps per frame): scripts
+   `OnFixedUpdate` → physics step → contact/trigger callbacks. Transforms of interpolated bodies show
+   their simulated pose meanwhile.
 4. Scripts `OnUpdate`, then coroutines resume; then Animators (state machines, poses, root motion).
 5. Scripts `OnLateUpdate`.
 6. Transform propagation; physics interpolation for rendering (if enabled per body).
@@ -361,7 +362,7 @@ not appear in "Add Component". Field names below are the serialized names.
 | `SphereColliderComponent` | `Radius: 0.5`, `Center`, `IsTrigger`, `Friction`, `Restitution` | |
 | `CapsuleColliderComponent` | `Radius: 0.5`, `Height: 2` (total, Y axis), `Center`, `IsTrigger`, `Friction`, `Restitution` | |
 | `MeshColliderComponent` | `Mesh: Asset<StaticMesh>` (empty = MeshRenderer's mesh), `Convex: false`, `IsTrigger`, `Friction`, `Restitution` | Non-convex only on static/kinematic bodies |
-| `CharacterControllerComponent` | `Height: 2`, `Radius: 0.5`, `StepHeight: 0.3`, `SlopeLimit: 45`, `Center` | Jolt `CharacterVirtual`; `Move(delta)`, `isGrounded` |
+| `CharacterControllerComponent` | `Height: 2`, `Radius: 0.5`, `StepHeight: 0.3`, `SlopeLimit: 45`, `Center`, `RideMovingGround: true` | Jolt `CharacterVirtual`; `Move(delta)`, `isGrounded`; carried along by what it stands on |
 | `FixedJointComponent`, `HingeJointComponent`, `SliderJointComponent`, `DistanceJointComponent`, `PointJointComponent`, `SwingTwistJointComponent` | `ConnectedBody: Entity` (none = the world), `Anchor`, `AutoConfigureConnectedAnchor`, `ConnectedAnchor`, `BreakForce`, `BreakTorque` (0 = unbreakable), `EnableCollision`; hinge `Axis`, limits, motor, spring, friction; slider `Axis`, limits, motor; distance `MinDistance`/`MaxDistance` (-1 = start distance), spring; swing twist cone and twist limits | Jolt constraints (§4.9); `IsConnected`, `GetForce`, `GetTorque`, `GetAngle`, `GetPosition`, `GetDistance`; `OnJointBreak` |
 | `NavMeshSurfaceComponent` | `NavMeshData: Asset<NavMesh>`, `UseGeometry: PhysicsColliders\|RenderMeshes`, `CollectChildrenOnly`, `IncludeLayers: -1`, `AgentRadius: 0.5`, `AgentHeight: 2`, `MaxSlope: 45`, `StepHeight: 0.4`, `VoxelSize: 0` (= radius / 3), `MinRegionArea: 2` | Baked by `navigation.bake` (§4.23) |
 | `NavMeshAgentComponent` | `Speed: 3.5`, `Acceleration: 8`, `AngularSpeed: 120`, `StoppingDistance: 0`, `Radius: 0.5`, `Height: 2`, `BaseOffset: 0`, `ObstacleAvoidance: true`, `AvoidanceQuality: 2`, `UpdatePosition: true`, `UpdateRotation: true`; runtime only: `IsStopped`, `HasPath`, `RemainingDistance`, `Velocity`, `Destination` | `SetDestination`, `Stop`, `Warp` (§4.23) |
@@ -673,7 +674,9 @@ public headers; `Physics/Jolt/*` is private to the module.
   use the rigidbody entity's layer.
 - **Stepping**: `OnFixedUpdate` runs after the scripts' (lower order). Dynamic bodies write
   their pose to the `TransformComponent` after each step; `Interpolate` bodies are written in
-  `OnLateUpdate` interpolated with the scene's fixed-step alpha (one step behind, Unity-like).
+  `OnLateUpdate` interpolated with the scene's fixed-step alpha (one step behind, Unity-like), and show
+  the simulated pose while the fixed steps run (`OnBeforeFixedUpdate`), so a script that adds a step's
+  motion to its transform moves at the speed it asked for.
   Editing a dynamic body's transform teleports it (velocity kept); kinematic bodies follow
   transform edits with `MoveKinematic` and stop when no new target arrives. When a project is
   active its `FixedTimestep` becomes the scene's fixed step at Play/Simulate start.
@@ -681,7 +684,7 @@ public headers; `Physics/Jolt/*` is private to the module.
   `AddForceAtPosition`, `AddTorque` with Unity force modes, `Get/SetVelocity`,
   `Get/SetAngularVelocity`, `MovePosition`, `MoveRotation`, `Sleep`, `WakeUp`, `IsSleeping`)
   and `CharacterController` (`Move(delta, deltaTime?)` → collision flags, `IsGrounded`,
-  `GetVelocity`): queries `Raycast`, `RaycastAll`, `SphereCast`, `OverlapSphere`, `OverlapBox`
+  `GetVelocity`, `GetGroundVelocity`): queries `Raycast`, `RaycastAll`, `SphereCast`, `OverlapSphere`, `OverlapBox`
   with layer masks and trigger handling (deterministically sorted results), gravity get/set.
 - **Contact events**: recorded lock-free on Jolt's threads, resolved and sorted on the main
   thread after each step and delivered to `IPhysicsContactHandler`s (`AddContactHandler`;

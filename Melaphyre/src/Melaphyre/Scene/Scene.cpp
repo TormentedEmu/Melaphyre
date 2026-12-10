@@ -1086,6 +1086,8 @@ namespace Melaphyre {
 		{
 			m_InFixedUpdate = true;
 			for (RunningSystem& system : m_Systems)
+				system.System->OnBeforeFixedUpdate(m_FixedTimestep);
+			for (RunningSystem& system : m_Systems)
 			{
 				const ProfileScope scope(system.ProfileScopes[static_cast<size_t>(SystemPhase::FixedUpdate)]);
 				system.System->OnFixedUpdate(m_FixedTimestep);
@@ -1099,6 +1101,8 @@ namespace Melaphyre {
 		if (steps == m_MaxFixedStepsPerFrame && m_FixedAccumulator + tolerance >= m_FixedTimestep)
 			m_FixedAccumulator = 0.0f;
 
+		for (RunningSystem& system : m_Systems)
+			system.System->OnAfterFixedUpdates();
 		UpdateWorldTransforms();
 		for (RunningSystem& system : m_Systems)
 		{

@@ -198,7 +198,7 @@ namespace Melaphyre {
 						case RecordType::Character:
 						{
 							if (record.Character != nullptr)
-								record.Character->SetPosition(ToJoltR(pose.Position));
+								PlaceCharacter(record, pose.Position);
 							break;
 						}
 					}

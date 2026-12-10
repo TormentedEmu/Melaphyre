@@ -696,7 +696,10 @@ pose written, so step 3 of the next step sees "no user edit". Iterate dynamic re
 non-deterministic (Jolt docs, "Deterministic Simulation").
 
 **Render interpolation.** After scripts' `LateUpdate` and **before** transform propagation, the scene
-calls physics with `alpha = accumulator / fixedDt` (proposed hook, §22):
+calls physics with `alpha = accumulator / fixedDt`. While the fixed steps run (`OnBeforeFixedUpdate` to
+`OnAfterFixedUpdates`) the same records' transforms show the simulated pose, which is what Unity's scripts
+see in `FixedUpdate`: the usual `MovePosition(transform.position + velocity * dt)` went at half its speed
+while they showed the interpolated one.
 
 ```cpp
 void PhysicsScene::Interpolate(float alpha)
@@ -1057,6 +1060,16 @@ CollisionFlags PhysicsScene::MoveCharacter(Entity entity, const glm::vec3& displ
   never block, Jolt reports them only as non-colliding contacts) and the query shape filter of §11
   (trigger slots of mixed rigidbodies are part of non-sensor bodies and would otherwise block the
   character).
+- **Moving ground** (`RideMovingGround`, on by default; Unreal's movement base, which Unity's controller has
+  no equal of): before its own move the character is carried by how far the entity it stood on moved since,
+  about the point it touched (and turned with it about the vertical). The entity's transform, not the body's
+  velocity: a platform moved by a transform edit has all its velocity in one step and none in the next, and
+  moves run in `OnUpdate`, between steps. The two moves are separate, so `GetVelocity` and the collision
+  flags are relative to the ground; `GetGroundVelocity` is the ground's own, for scripts that keep it in a
+  jump. Rising ground pushes the character by itself; sinking ground is followed by the character's own
+  move, because Jolt takes a character that sinks more slowly than its ground for one leaving it. Other
+  characters are not ridden, and a character whose transform was edited (a respawn, a parent that moves it)
+  starts over.
 - `isGrounded = GetGroundState() == EGroundState::OnGround` after the move. `OnSteepGround` (slope
   steeper than `SlopeLimit`) reports not grounded, so game code can apply sliding.
 - `CollisionFlags` (Unity semantics): for each `GetActiveContacts()` entry with `mHadCollision &&

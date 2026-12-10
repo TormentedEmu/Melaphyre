@@ -296,6 +296,17 @@ namespace Melaphyre {
 			return Value::Vec3((*physics)->GetCharacterVelocity(Entity(entity, &scene)));
 		}
 
+		Result<Value> InvokeCharacterGroundVelocity(Scene& scene, entt::entity entity, Arguments arguments)
+		{
+			constexpr std::string_view Method = "CharacterController.GetGroundVelocity";
+			Result<PhysicsScene*> physics = RequirePhysics(scene, entity, Method);
+			if (physics.IsError())
+				return Error(physics.GetError());
+			if (Result<void> count = CheckArgumentCount(arguments, 0, 0, Method); count.IsError())
+				return Error(count.GetError());
+			return Value::Vec3((*physics)->GetCharacterGroundVelocity(Entity(entity, &scene)));
+		}
+
 		void AddMethod(entt::id_type component, std::string name, std::string description, std::vector<MethodParameter> parameters, ValueType returnType, decltype(MethodInfo::Invoke) invoke)
 		{
 			MethodInfo method;
@@ -327,9 +338,10 @@ namespace Melaphyre {
 		AddMethod(rigidbody, "IsSleeping", "Whether the body is asleep.", {}, ValueType::Bool, InvokeIsSleeping);
 
 		const entt::id_type character = entt::type_hash<CharacterControllerComponent>::value();
-		AddMethod(character, "Move", "Moves the character now, sliding along walls and climbing steps; returns collision flags (Sides 1, Above 2, Below 4).", { { "motion", ValueType::Vec3 }, { "deltaTime", ValueType::Float } }, ValueType::Int, InvokeMove);
+		AddMethod(character, "Move", "Moves the character now, sliding along walls and climbing steps, and along with moving ground (rideMovingGround); returns collision flags (Sides 1, Above 2, Below 4).", { { "motion", ValueType::Vec3 }, { "deltaTime", ValueType::Float } }, ValueType::Int, InvokeMove);
 		AddMethod(character, "IsGrounded", "Whether the last Move ended on walkable ground.", {}, ValueType::Bool, InvokeIsGrounded);
-		AddMethod(character, "GetVelocity", "The velocity of the last Move (m/s).", {}, ValueType::Vec3, InvokeCharacterVelocity);
+		AddMethod(character, "GetVelocity", "The velocity of the last Move (m/s), relative to the ground the character rides.", {}, ValueType::Vec3, InvokeCharacterVelocity);
+		AddMethod(character, "GetGroundVelocity", "The velocity of the moving ground the last Move ended on (m/s), zero in the air. A jump keeps it when the script adds it to the moves until landing.", {}, ValueType::Vec3, InvokeCharacterGroundVelocity);
 	}
 
 }

@@ -459,9 +459,19 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   the engine's sources instead of the commit (`cmake/GenerateBuildInfo.cmake` hashes the engine folders'
   git tree hashes). A commit that changed one file under `Scripts/` had made the editor and the game player
   strangers to each other, and both had to be rebuilt before a game could be exported.
+- 2026-12-10 — Phase 2: characters ride what they stand on (`CharacterController.RideMovingGround`, on by
+  default, as in Unreal and Godot; Unity leaves it to scripts): platforms, lifts and turntables, moved by
+  physics or by their transform, at any frame rate. `GetGroundVelocity` lets a script keep the speed in a
+  jump. Fixed on the way: `MovePosition(transform.position + velocity * dt)` in `OnFixedUpdate` moved an
+  interpolated body at half that velocity, because the transform showed the previous step there; it shows
+  the simulated pose now.
 
 ## Known gaps
 
+- Physics: scripts' `OnUpdate` and `OnLateUpdate` see interpolated bodies where the last frame drew them, so a
+  camera that follows one is a frame behind. Interpolating before `OnUpdate` (Unity) would fix it; it changes
+  the poses games read by a frame, and GameplayDemo's "the chain swings" check, which compares two moments of
+  a swing a second apart, then misses its 5 cm.
 - Picking (editor views): blended (`Blend`) objects write no pick ID (only the depth prepass does), so clicks and
   drops that need the entity under the cursor go through them. A renderer drawn with a material override (the
   Scene view's drag preview) is picked by its geometry, also where its own masked material cuts holes: a

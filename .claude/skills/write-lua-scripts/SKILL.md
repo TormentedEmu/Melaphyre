@@ -136,6 +136,9 @@ end
 `Docs/ScriptingAPI.md` ("Gravity, floors and jumping") has the table of which component moves what and two
 whole player behaviours; `Melaphyre-Tests/Lua/Scripts/Recipes/` holds the same scripts, run by the tests.
 
+- A CharacterController rides moving ground by itself (`rideMovingGround`, on by default): never add the
+  platform's velocity to `Move` too. A jump leaves it; `controller:GetGroundVelocity()` is there to keep it.
+
 - A character: a **CharacterController** on the entity that moves (Height, Radius, Center Y = half the
   height for a model whose origin is at its feet), the model as a child, no Rigidbody. The script adds
   gravity itself and calls `Move` once a frame, also while standing still (`IsGrounded()` is about the last

@@ -99,6 +99,41 @@ describe("CharacterController methods", function()
 		expect(controller:GetVelocity().x > 0):toBe(true)
 	end)
 
+	it("ride the platform they stand on, and tell its velocity", function()
+		local platform = Scene.CreateEntity("RiddenPlatform")
+		platform.transform.position = Vec3(300, -0.5, 0)
+		platform:AddComponent("BoxCollider").size = Vec3(10, 1, 10)
+		local body = platform:AddComponent("Rigidbody")
+		body.isKinematic = true
+		local character = Scene.CreateEntity("Rider")
+		character.transform.position = Vec3(300, 1.05, 0)
+		local controller = character:AddComponent("CharacterController")
+		expect(controller.rideMovingGround):toBe(true)
+
+		local x = 300
+		local function frames(count, speed)
+			for _ = 1, count do
+				x = x + speed * FixedStep
+				body:MovePosition(Vec3(x, -0.5, 0))
+				Test.StepFrames(1)
+				controller:Move(Vec3(0, -1, 0) * FixedStep, FixedStep)
+			end
+		end
+		frames(30, 0)
+		expect(controller:IsGrounded()):toBe(true)
+		expect(controller:GetGroundVelocity()):toBeNear(Vec3.zero, 1e-3)
+		frames(60, 2)
+		expect(controller:GetGroundVelocity()):toBeNear(Vec3(2, 0, 0), 0.05)
+		expect(controller:GetVelocity().x):toBeNear(0, 0.05)
+		expect(character.transform.position.x - platform.transform.position.x):toBeNear(0, 0.05)
+
+		controller.rideMovingGround = false
+		local left = character.transform.position.x
+		frames(30, 2)
+		expect(character.transform.position.x):toBeNear(left, 0.01)
+		expect(controller:GetGroundVelocity()):toBeNear(Vec3(2, 0, 0), 0.05)
+	end)
+
 	it("cover the fixed step when Move is called from OnFixedUpdate without a deltaTime (regression)", function()
 		local character = Scene.CreateEntity("FixedWalker")
 		character.transform.position = Vec3(200, 50, 0)

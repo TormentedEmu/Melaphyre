@@ -484,6 +484,18 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   (`PhysicsScene::OnAfterFixedUpdates`), so a camera that follows one is no longer a frame behind.
   GameplayDemo's "the chain swings" check compared two moments a second apart, nearly one swing, and passed
   or failed by a frame; it measures how far the chain gets within that second now.
+- 2026-12-10 — Phase 6, smaller games: a project setting for texture compression and size that textures set to
+  `Project` (the new default) follow, on for new projects; `asset.setImportSettings` takes several assets or a
+  folder; meshes import within a triangle budget and generate their LOD levels (`MaxTriangles`, `LODLevels`;
+  meshoptimizer 1.3); an export reports what takes its space and leaves the editor's files out.
+- 2026-12-10 — Phase 7, scripting: C# plugins query scenes (tags, components, roots, children, parents), change
+  names, tags, layers, activation and parents, instantiate prefabs, load scenes and keep preferences (`Scene`,
+  `Entity`, `Prefs`: what Lua has); `lua.check` warns about uses of the engine's API that cannot work (misspelled
+  members and components, dots for colons, writes to read-only members).
+- 2026-12-10 — Phase 8, look and onboarding: a `Fog` component (distance and height, over the sky, sprites, text and
+  particles too); models' `VerticalRootMotion: Drop`; characters stand in their default state's first frame
+  while editing; a 3D platformer template (`project.create {"template": "3DPlatformer"}`) with a character script for
+  any model; exports can bring the .NET runtime along (`bundleDotNet`).
 
 ## Known gaps
 
@@ -503,9 +515,11 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Scene: creating or destroying any entity rebuilds the cached hierarchy order of the whole scene (2 ms at
   40,000 entities, 15 ms at 200,000 per frame that spawns; `Docs/Design/Instancing.md` §7); an incremental
   update would make spawning next to large scenes cheap.
+- Fog (`Docs/Design/SceneRenderer.md` §14.4): one colour for the whole scene (none from the sky or the sun), no volumes,
+  no light shafts; a game without a skybox must match its background colour to the fog itself.
 - LOD (`Docs/Design/Instancing.md` §5.6, §7, §9): levels switch without a cross-fade (no dithered
-  transition); no automatic generation of simplified levels at import (models bring their own `_LOD<n>`
-  meshes, no meshoptimizer); shadow maps use the level the camera's view selected; the selection runs on the
+  transition); generated levels (`LODLevels`) simplify every mesh of a model by the same share, without the
+  error each level would show deciding its distance; shadow maps use the level the camera's view selected; the selection runs on the
   main thread and hidden levels are still entities in the walk (the demo's 10,000 objects: level with no LOD;
   50,000: 18 % faster).
 - Materials (`Docs/Design/Materials.md` §1): no shader graph; surface functions only (no vertex functions
@@ -605,8 +619,7 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
 - Assets: exported games carry one archive (no splitting into several archives or patches, no streaming
   installs); archive entries above 2 GiB are refused; compressed entries are inflated whole (only stored
   entries stream in place); Lua scripts, scenes, materials and audio ship as sources (not cooked).
-- Assets: texture compression is opt-in per texture or model (no project-wide default or per-platform
-  override like Unity's); one texture encodes on one thread; no BC6H for HDR data, no BC1/BC3 for older
+- Assets: texture compression has no per-platform override like Unity's; one texture encodes on one thread; no BC6H for HDR data, no BC1/BC3 for older
   GPUs and no ASTC/ETC for mobile; 16-bit sources lose their extra precision when compressed.
 - Particles: CPU simulation on the main thread only (no GPU simulation, no worker threads); unlit, hard-edged
   billboards (no lit or soft particles, no mesh particles, trails/ribbons, collision, sub-emitters, lights,
@@ -650,8 +663,8 @@ Each phase ends with a review, a green `Scripts/test.py`, and a merge into `main
   structs directly does not notify `OnComponentChanged`.
 - C# plugins: mirrored plugin commands validate parameters with the command layer's JSON Schema subset;
   keywords outside it are logged once and not checked.
-- C# plugins: exported games are framework-dependent (the export ships `DotNet/` and the built
-  plugins); self-contained deployment (bundling the runtime, app-local hostfxr) is not supported.
+- C# plugins: a game exported without `bundleDotNet` needs the .NET runtime installed; the bundled one is the whole
+  framework of the exporting machine (no trimming, no other platform's).
 - Export: `build.export` runs synchronously (async commands are a gap: the editor waits, without
   progress or cancel); macOS `.app` bundles and an icon/version resource for the executable are not
   made.

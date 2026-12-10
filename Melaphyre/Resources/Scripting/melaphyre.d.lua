@@ -1017,6 +1017,7 @@ function Entity:CompareTag(tag) end
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer|nil
 ---@overload fun(self: Entity, name: "SkinnedMeshRenderer"): SkinnedMeshRenderer|nil
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight|nil
+---@overload fun(self: Entity, name: "Fog"): Fog|nil
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess|nil
 ---@overload fun(self: Entity, name: "SpriteRenderer"): SpriteRenderer|nil
 ---@overload fun(self: Entity, name: "LODGroup"): LODGroup|nil
@@ -1076,6 +1077,7 @@ function Entity:GetComponentInParent(name) end
 ---@overload fun(self: Entity, name: "MeshRenderer"): MeshRenderer
 ---@overload fun(self: Entity, name: "SkinnedMeshRenderer"): SkinnedMeshRenderer
 ---@overload fun(self: Entity, name: "SkyLight"): SkyLight
+---@overload fun(self: Entity, name: "Fog"): Fog
 ---@overload fun(self: Entity, name: "PostProcess"): PostProcess
 ---@overload fun(self: Entity, name: "SpriteRenderer"): SpriteRenderer
 ---@overload fun(self: Entity, name: "LODGroup"): LODGroup
@@ -1393,6 +1395,19 @@ local SkinnedMeshRenderer = {}
 ---@field skyboxBlur number Skybox Blur (SkyboxBlur). Range [0, 1].
 ---@field entity Entity The entity the component belongs to. (read-only)
 local SkyLight = {}
+
+---Fog that hides what is far away, thinning out above a height.
+---@class Fog : Component
+---@field color Color Color (Color).
+---@field intensity number Multiplies the colour, for skies brighter than white. Range [0, 1000].
+---@field density number How much fog a metre holds at and below Height: at 0.02, half of what is 35 metres away shows through. Range [0, 10].
+---@field height number The world height above which the fog thins out.
+---@field heightFalloff number How fast the fog thins out above Height, per metre; 0: as dense everywhere. Range [0, 10].
+---@field startDistance number Metres in front of the camera without fog. Range [0, 100000].
+---@field maxOpacity number Max Opacity (MaxOpacity). Range [0, 1].
+---@field skyOpacity number How much of the fog covers the skybox; 0: none. Range [0, 1].
+---@field entity Entity The entity the component belongs to. (read-only)
+local Fog = {}
 
 ---Exposure, tonemapping, bloom, ambient occlusion and anti-aliasing.
 ---@class PostProcess : Component

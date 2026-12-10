@@ -386,7 +386,7 @@ before exiting (Editor.md §22), so no work is silently lost.
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
 | `project.info` | — | `ProjectInfo = { name, path, projectFile, startScene: AssetInfo \| null, openScene: SceneInfo \| null, assetCount, recovery: [{ scene, savedAt }] }` | R I \* | NoProject |
-| `project.create` | `path: string` (absolute, or relative to the editor's working directory), `name?: string` (default: folder name), `template?: "Empty"\|"3DStarter"\|"Plugin" = "3DStarter"`, `open?: boolean = true`, `unsavedChanges?: "error"\|"save"\|"discard" = "error"` | `ProjectInfo` | X E | AlreadyExists (non-empty folder), IoError, UnsavedChanges |
+| `project.create` | `path: string` (absolute, or relative to the editor's working directory), `name?: string` (default: folder name), `template?: "Empty"\|"3DStarter"\|"3DPlatformer"\|"Plugin" = "3DStarter"`, `open?: boolean = true`, `unsavedChanges?: "error"\|"save"\|"discard" = "error"` | `ProjectInfo` | X E | AlreadyExists (non-empty folder), IoError, UnsavedChanges |
 | `project.open` | `path: string`, `unsavedChanges?: "error"\|"save"\|"discard" = "error"` | `ProjectInfo` | X E | NotFound, InvalidFile, Locked, UnsavedChanges |
 | `project.save` | — | `{ scenes: string[], assets: string[] }` | E | IoError |
 | `project.getSettings` | `section?: "Player"\|"Physics"\|"Tags"\|"Layers"\|"Scenes"` | `{ settings: Json }` (PascalCase, as in the `.mproj`) | R I \* | — |
@@ -480,7 +480,7 @@ changes nothing.
 | `asset.duplicate` | `asset: AssetRef` | `AssetInfo` (new handle, name `X 1.ext`) | U \* | AssetNotFound |
 | `asset.delete` | `assets: AssetRef[1..]` (files or folders, inside `Assets/` or not) | `{ deleted: string[] }` | U D \* | ReadOnly (built-in), NotAllowed (the asset folder, the open scene), ProtectedPath (`Library/`, the project file) |
 | `asset.reimport` | `assets: AssetRef[1..]` | `{ reimported: AssetInfo[] }` | A \* | ImportFailed |
-| `asset.setImportSettings` | `asset: AssetRef`, `settings: Json` (merge patch, PascalCase) | `{ importSettings: Json }` | U \* | FieldNotFound, InvalidValue, ImportFailed |
+| `asset.setImportSettings` | one of `asset: AssetRef`, `assets: AssetRef[]`, `folder: string`; `settings: Json` (merge patch, PascalCase) | `{ importSettings: Json, updated: string[] }` | U \* | FieldNotFound, InvalidValue, ImportFailed |
 | `asset.dependencies` | `asset: AssetRef`, `direction?: "dependencies"\|"dependents" = "dependents"`, `scope?: "project"\|"openScene" = "project"` | `{ assets: AssetInfo[], entities: EntityInfo[] }` | R I \* | AssetNotFound |
 | `asset.thumbnail` | `asset: AssetRef`, `size?: integer[32..512] = 128` | `Image` (PNG) | R A P \* | GpuUnavailable, Unsupported |
 
@@ -512,7 +512,7 @@ they have of their own, which `prefab.info.overrides` lists ([Prefabs.md](Prefab
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
 | `lua.exec` | `code: string[1..1 MiB]`, `context?: "auto"\|"edit"\|"play" = "auto"`, `chunkName?: string = "rpc"`, `timeoutMs?: integer[1..60000] = 5000` | `{ returns: Value[], output: string[] }` (`print` output captured and also logged) | U (edit context, whole-scene snapshot) \* | LuaError, LuaTimeout, WrongPlayMode (`play` while editing) |
-| `lua.check` | `script?: AssetRef`, `code?: string` (exactly one) | `{ ok, errors: [{ line, message }], className?, kind?: "behaviour"\|"module", returns?, attachable?, hint?, properties?, methods? }` (modules that return a function or a value are `ok`, not attachable) | R I \* | AssetNotFound |
+| `lua.check` | `script?: AssetRef`, `code?: string` (exactly one) | `{ ok, errors: [{ line, message }], warnings: [{ line, message }], className?, kind?: "behaviour"\|"module", returns?, attachable?, hint?, properties?, methods? }` (modules that return a function or a value are `ok`, not attachable) | R I \* | AssetNotFound |
 | `lua.attach` | `entities: EntityRef[1..]`, `script: AssetRef`, `properties?: Json`, `enabled?: boolean = true` | `{ updated }` | U \* | AssetNotFound, TypeMismatch, FieldNotFound (undeclared property) |
 | `lua.detach` | `entities: EntityRef[1..]`, `script: AssetRef`, `index?: integer[0..]` (one entry of the `Scripts` list, for a script attached twice) | `{ updated }` | U \* | NotFound |
 | `lua.setProperty` | `entities: EntityRef[1..]`, `script: AssetRef`, `property: string`, `value: Value`, `index?: integer[0..]` | `{ updated }` | U I \* | NotFound, FieldNotFound, InvalidValue |
@@ -584,7 +584,7 @@ task worker; the image is flipped in our code, never with the global
 
 | Command | Parameters | Result | Flags | Errors |
 |---------|-----------|--------|-------|--------|
-| `build.export` | `outputDir: string`, `configuration?: "Dist"\|"Release" = "Dist"`, `clean?: boolean = false`, `verify?: boolean = true`, `verifyFrames?: integer[1..10000] = 120` | `{ executable, outputDir, sizeBytes, durationSeconds, configuration, identity, verification: { passed, exitCode, frames, framesRun, timedOut, problems: string[], report, log: string[], output: string[] } \| null }` | A X E | BuildFailed, BuildVerificationFailed, IoError, NotAllowed, Cancelled |
+| `build.export` | `outputDir: string`, `configuration?: "Dist"\|"Release" = "Dist"`, `clean?: boolean = false`, `bundleDotNet?: boolean = false`, `verify?: boolean = true`, `verifyFrames?: integer[1..10000] = 120` | `{ executable, outputDir, sizeBytes, durationSeconds, configuration, identity, archiveBytes, assets: { largest, byType }, dotNet, verification: { passed, exitCode, frames, framesRun, timedOut, problems: string[], report, log: string[], output: string[] } \| null }` | A X E | BuildFailed, BuildVerificationFailed, IoError, NotAllowed, Cancelled |
 | `build.run` | `executable?: string` (default: last export), `args?: string[]`, `wait?: boolean = false`, `timeoutSeconds?: number[1..3600] = 300` | `{ pid, logFile }` detached; `{ exitCode, timedOut, log: string[] \| null, output: string[] }` with `wait` | A \* | NotFound, IoError, Timeout |
 
 Safety: `outputDir` must not be inside the project; `clean: true` only deletes a folder that
@@ -870,7 +870,7 @@ The GUI status bar toggle (Editor.md §13.12) makes the server answer every new 
 ### 7.1 Command line
 
 ```text
-Melaphyre-Editor [--project <dir> | --new-project <dir> [--template Empty|3DStarter|Plugin] [--name <name>]]
+Melaphyre-Editor [--project <dir> | --new-project <dir> [--template Empty|3DStarter|3DPlatformer] [--name <name>]]
                  [--headless] [--serve] [--port <n>] [--exec <file.json>] [--exec-output <file.json>]
                  [--idle-timeout <seconds>] [--parent-pid <pid>] [--log-level trace|debug|info|warn|error]
                  [--log-file <path>] [--no-gpu] [--no-rpc] [--view-size <W>x<H>] [--max-message-mb <n>]
@@ -968,7 +968,7 @@ visits only the cameras (about 90 frames/s in Debug; Release builds run several 
 ```text
 melaphyre <command> [options]
 
-  new <dir> [--template 3DStarter|Empty] [--name N] [--gui]
+  new <dir> [--template 3DStarter|3DPlatformer|Empty] [--name N] [--gui]
                               Create a project and start its editor (= call project.create)
   call <method> [params]      Call a command. params: JSON object, key=value pairs, @file.json or - (stdin)
   batch <file.json>           Run a batch file (editor.batch)

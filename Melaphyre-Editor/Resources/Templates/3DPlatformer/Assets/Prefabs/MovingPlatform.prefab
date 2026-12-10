@@ -1,0 +1,44 @@
+FileVersion: 2
+Prefab: Moving Platform
+Entities:
+  - Entity: 9385857519286265525
+    EntityInfo:
+      Name: Moving Platform
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: []
+    Transform:
+      Translation: [-4, 2.25, -21.75]
+      Rotation: [0, 0, 0]
+      Scale: [3, 0.5, 3]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [8511671026962745737]
+      CastShadows: true
+      ReceiveShadows: true
+    Rigidbody:
+      Mass: 1
+      LinearDamping: 0.05
+      AngularDamping: 0.05
+      UseGravity: true
+      IsKinematic: true
+      Interpolate: true
+      ContinuousCollision: false
+      FreezePosition: [false, false, false]
+      FreezeRotation: [false, false, false]
+    BoxCollider:
+      Size: [1, 1, 1]
+      Center: [0, 0, 0]
+      IsTrigger: false
+      Friction: 0.6
+      Restitution: 0
+    Script:
+      Scripts:
+        - Script: !asset 1896941834488488333
+          Enabled: true
+          Properties:
+            travel: [8, 0, 0]
+EntityCount: 1

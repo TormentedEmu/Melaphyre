@@ -18,6 +18,7 @@
 #include "MeshVertex.hlsli"
 #include "MaterialSampling.hlsli"
 #include "Lighting.hlsli"
+#include "Fog.hlsli"
 #include "Surface.hlsli"
 
 MeshVaryings MainVS(MeshVertexInput input, uint instanceID : SV_InstanceID)
@@ -75,7 +76,7 @@ float4 MainPS(MeshVaryings input, bool isFrontFace : SV_IsFrontFace) : SV_Target
 	if (g_View.DebugView != DebugViewNone)
 		return float4(surface.Albedo, alpha);
 	// Half-float targets: keep large values finite.
-	return float4(min(surface.Albedo + surface.Emission, 65504.0), alpha);
+	return float4(min(ApplyFog(surface.Albedo + surface.Emission, input.WorldPosition), 65504.0), alpha);
 #else
 	const float metallic = saturate(surface.Metallic);
 	const float perceptualRoughness = clamp(surface.Roughness, MinPerceptualRoughness, 1.0);
@@ -110,7 +111,7 @@ float4 MainPS(MeshVaryings input, bool isFrontFace : SV_IsFrontFace) : SV_Target
 
 	const bool receiveShadows = (instance.Flags & InstanceFlagReceiveShadows) != 0;
 	float3 color = EvaluateLights(s, receiveShadows) + EvaluateEnvironment(s);
-	color += surface.Emission;
+	color = ApplyFog(color + surface.Emission, input.WorldPosition);
 	// Half-float targets: keep large values finite.
 	return float4(min(color, 65504.0), alpha);
 #endif

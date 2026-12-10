@@ -28,6 +28,10 @@ project.setSettings {"settings": {"Player": {"WindowTitle": "Dodger", "Width": 1
 scene.get {}                                                       // what the template made
 ```
 
+For a 3D platformer, or any game with a character that runs and jumps, start from `"template": "3DPlatformer"`: a
+playable level whose `PlatformerCharacter.lua` (runs, turns and jumps a CharacterController, coyote time and jump
+buffer, double jumps, drives an Animator) and `FollowCamera.lua` work with any model in place of its capsule.
+
 - A 2D-style game: put the camera on +Z looking at -Z (`entity.setTransform {"entity": "Main Camera",
   "position": [0, 5, 18]}`), optionally orthographic
   (`component.set {"entities": ["Main Camera"], "component": "Camera", "values": {"Projection": "Orthographic", "OrthographicSize": 8}}`).
@@ -62,6 +66,10 @@ ui.setAnchors {"entities": ["Score"], "preset": "TopRight", "setPivot": true, "s
 ui.setRect {"entities": ["Score"], "x": -32, "y": 24, "width": 300, "height": 80}
 ui.create {"kind": "Button", "parent": "Menu", "name": "Play Button", "text": "Play"}  // menus: panels of buttons
 ```
+
+Models that are too detailed (generated or scanned ones often are) and big textures are reduced at import:
+`asset.setImportSettings {"folder": "Assets/Models", "settings": {"MaxTriangles": 20000, "LODLevels": 2,
+"TextureMaxSize": 1024}}`; `build.export`'s `assets.largest` shows what takes the space of the game.
 
 2D games use sprites: `asset.setImportSettings {"asset": "Assets/Textures/Sheet.png", "settings":
 {"SpriteMode": "Grid", "PixelsPerUnit": 64, "GridCellWidth": 64, "GridCellHeight": 64}}`, then

@@ -645,8 +645,12 @@ changes.
   attached to a hand bone overlapped its owner's CharacterController, which slid away at 7 m/s and
   fell through the ground. Remove the colliders of attached props (or make them triggers).
 - **Edit-mode world matrices are rebuilt before every render**: the viewport calls
-  `UpdateWorldTransforms` in `PrepareScene` and then `ApplyAnimationPreview`; code that needs the
-  previewed bone poses in edit mode must run after that, never cache matrices from before it.
+  `UpdateWorldTransforms` in `PrepareScene` and then `ApplyAnimationPreview`, which poses every Animator
+  (its default state, or the preview); code that needs the posed bones in edit mode must run after that, never
+  cache matrices from before it. `Scene::GetWorldTransform` knows nothing of poses: editor code about what
+  people see (gizmos, framing) asks `EditorContext::GetShownWorldTransform`.
+- **Import settings that follow the project are resolved before the cache key** (`AssetImporter::ApplyDefaults`):
+  an importer that looked at the project itself would make artifacts whose key does not name what they hold.
 - **Rows numbered from 0 in several lists under one ImGui ID collide**: the Animator Inspector's
   parameter, state and transition rows all pushed `PushID(i)` under one parent, and the UI harness
   reported ID conflicts. Give each list its own `PushID("Section")` scope.

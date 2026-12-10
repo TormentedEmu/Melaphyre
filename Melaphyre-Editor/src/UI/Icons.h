@@ -37,6 +37,7 @@ namespace Melaphyre::Icons {
 	inline constexpr const char* Navigation = ICON_FA_ROUTE;
 	inline constexpr const char* Script = ICON_FA_FILE_CODE;
 	inline constexpr const char* Sky = ICON_FA_CLOUD_SUN;
+	inline constexpr const char* Fog = ICON_FA_SMOG;
 	inline constexpr const char* PostProcess = ICON_FA_WAND_MAGIC_SPARKLES;
 	inline constexpr const char* Component = ICON_FA_PUZZLE_PIECE;
 

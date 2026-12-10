@@ -3,11 +3,13 @@
 #include "Asset/AssetTestUtils.h"
 
 #include "Melaphyre/Asset/AnimationClip.h"
+#include "Melaphyre/Asset/Importers/RootMotionSettings.h"
 #include "Melaphyre/Asset/Mesh/MeshProcessing.h"
 #include "Melaphyre/Asset/Model.h"
 #include "Melaphyre/Asset/ModelInstantiator.h"
 #include "Melaphyre/Asset/Skeleton.h"
 #include "Melaphyre/Asset/StaticMesh.h"
+#include "Melaphyre/Core/Base64.h"
 #include "Melaphyre/Core/FileSystem.h"
 #include "Melaphyre/Scene/Components.h"
 #include "Melaphyre/Scene/Scene.h"
@@ -17,7 +19,9 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace Melaphyre;
@@ -476,6 +480,61 @@ TEST_SUITE("Animation")
 		REQUIRE(clip);
 		CHECK(clip->GetRootMotionPath().empty());
 		CHECK(missing.HasMessage(ImportMessageSeverity::Warning, "RootMotionNode 'Nowhere' is not a node"));
+	}
+
+	TEST_CASE("glTF animations: VerticalRootMotion Drop keeps the root node at its resting height")
+	{
+		// "Hips" in a Z-up rig (Rig lies on its back): its local Z is the model's height. Rests at height 1, moves
+		// to (1, 2, 3) within a second.
+		const std::array<float, 8> data = { 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 3.0f };
+		const std::string buffer = Base64::Encode(std::string_view(reinterpret_cast<const char*>(data.data()), sizeof(data)));
+		TemporaryDirectory directory("MelaphyreRootMotion");
+		const std::filesystem::path file = directory / "ZUp.gltf";
+		const std::string text = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"nodes":[{"name":"Rig","children":[1],"rotation":[-0.70710678,0,0,0.70710678]},{"name":"Hips","translation":[0,0,1]}],
+"animations":[{"name":"Hop","channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}],"samplers":[{"input":0,"output":1}]}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},{"bufferView":1,"componentType":5126,"count":2,"type":"VEC3"}],
+"bufferViews":[{"buffer":0,"byteLength":8},{"buffer":0,"byteOffset":8,"byteLength":24}],
+"buffers":[{"byteLength":32,"uri":"data:application/octet-stream;base64,)" +
+			buffer + R"("}]})";
+		REQUIRE(FileSystem::WriteText(file, text).IsOk());
+		const auto keys = [&file](std::string_view vertical) {
+			DirectImport import(file);
+			import.GetSettings().Set("RootMotionNode", Value::String("Hips"));
+			import.GetSettings().Set("VerticalRootMotion", Value::String(std::string(vertical)));
+			REQUIRE(import.UpdateSubAssets().IsOk());
+			const Ref<AnimationClip> clip = import.ImportAs<AnimationClip>("Animation0");
+			REQUIRE(clip);
+			REQUIRE(clip->GetRootTranslationChannel() == 0);
+			return clip->GetChannels()[0].Values;
+		};
+		const std::vector<glm::vec4> kept = keys("Keep");
+		CHECK(Near(glm::vec3(kept[1]), glm::vec3(1.0f, 2.0f, 3.0f)));
+		const std::vector<glm::vec4> dropped = keys("Drop");
+		REQUIRE(dropped.size() == 2);
+		CHECK(Near(glm::vec3(dropped[0]), glm::vec3(0.0f, 0.0f, 1.0f)));
+		CHECK(Near(glm::vec3(dropped[1]), glm::vec3(1.0f, 2.0f, 1.0f)));
+	}
+
+	TEST_CASE("RootMotionSettings: cubic keys, scaled rigs and rigs without a height")
+	{
+		RootMotionSettings settings;
+		AnimationChannel channel;
+		channel.Interpolation = AnimationInterpolation::CubicSpline;
+		channel.Times = { 0.0f };
+		// In-tangent, value, out-tangent.
+		channel.Values = { glm::vec4(1.0f, 2.0f, 3.0f, 0.0f), glm::vec4(4.0f, 5.0f, 6.0f, 0.0f), glm::vec4(7.0f, 8.0f, 9.0f, 0.0f) };
+		const std::vector<glm::vec4> before = channel.Values;
+		settings.Apply(channel, glm::mat3(2.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		CHECK(channel.Values == before); // Keep
+
+		settings.DropVertical = true;
+		settings.Apply(channel, glm::mat3(0.0f), glm::vec3(0.0f));
+		CHECK(channel.Values == before); // no height in a rig squashed flat
+		settings.Apply(channel, glm::mat3(2.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		CHECK(Near(glm::vec3(channel.Values[0]), glm::vec3(1.0f, 0.0f, 3.0f)));
+		CHECK(Near(glm::vec3(channel.Values[1]), glm::vec3(4.0f, 1.0f, 6.0f)));
+		CHECK(Near(glm::vec3(channel.Values[2]), glm::vec3(7.0f, 0.0f, 9.0f)));
 	}
 
 	TEST_CASE("ModelInstantiator: skinned meshes get their bones, the root an Animator")

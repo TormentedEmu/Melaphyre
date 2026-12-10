@@ -56,12 +56,12 @@ namespace Melaphyre {
 			return size.x > 0 && size.y > 0 && size.x <= MaxViewDimension && size.y <= MaxViewDimension;
 		}
 
-		void ExpandEntity(const Scene& scene, Entity entity, AABB& bounds, std::unordered_set<UUID>& visited)
+		void ExpandEntity(const EditorContext& editor, const Scene& scene, Entity entity, AABB& bounds, std::unordered_set<UUID>& visited)
 		{
 			const UUID id = entity.GetUUID();
 			if (!visited.insert(id).second)
 				return;
-			const glm::mat4 world = scene.GetWorldTransform(entity);
+			const glm::mat4 world = editor.GetShownWorldTransform(entity);
 			bool hasMesh = false;
 			if (const MeshRendererComponent* renderer = entity.TryGetComponent<MeshRendererComponent>(); renderer && renderer->Mesh)
 			{
@@ -84,7 +84,7 @@ namespace Melaphyre {
 			for (UUID child : entity.GetComponent<RelationshipComponent>().Children)
 			{
 				if (Entity childEntity = scene.GetEntityByUUID(child))
-					ExpandEntity(scene, childEntity, bounds, visited);
+					ExpandEntity(editor, scene, childEntity, bounds, visited);
 			}
 		}
 
@@ -254,7 +254,7 @@ namespace Melaphyre {
 			if (!entity || !entity.IsActiveInHierarchy())
 				continue;
 			SkeletonGizmos::AddBones(scene, entity, lines);
-			const glm::mat4 world = scene.GetWorldTransform(entity);
+			const glm::mat4 world = m_Editor.GetShownWorldTransform(entity);
 			if (const ParticleSystemComponent* particles = entity.TryGetComponent<ParticleSystemComponent>())
 				ParticleGizmos::AddShape(*particles, world, lines);
 			if (m_SceneOptions.CameraFrustums)
@@ -364,7 +364,7 @@ namespace Melaphyre {
 		for (UUID id : entities)
 		{
 			if (Entity entity = scene.GetEntityByUUID(id))
-				ExpandEntity(scene, entity, bounds, visited);
+				ExpandEntity(m_Editor, scene, entity, bounds, visited);
 		}
 		return bounds;
 	}
@@ -380,7 +380,7 @@ namespace Melaphyre {
 		{
 			if (!entity.IsActiveInHierarchy())
 				continue;
-			const glm::mat4 world = scene.GetWorldTransform(entity);
+			const glm::mat4 world = m_Editor.GetShownWorldTransform(entity);
 			bool hit = false;
 			const MeshRendererComponent* renderer = entity.TryGetComponent<MeshRendererComponent>();
 			Ref<StaticMesh> mesh = renderer && renderer->Mesh ? AssetManager::GetAsset<StaticMesh>(renderer->Mesh) : nullptr;

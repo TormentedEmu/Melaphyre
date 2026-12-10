@@ -11,11 +11,14 @@ Texture2D<float4> g_Texture : register(t1, space1);
 SamplerState g_Sampler : register(s0, space1);
 [[vk::push_constant]] ConstantBuffer<ParticleDrawConstants> g_Draw;
 
+#include "Fog.hlsli"
+
 struct VSOutput
 {
 	float4 Position : SV_Position;
 	[[vk::location(0)]] float2 UV : TEXCOORD0;
 	[[vk::location(1)]] float4 Color : COLOR0;
+	[[vk::location(2)]] float Fog : TEXCOORD1; // at the particle's corners: quads are small
 };
 
 float4 UnpackColor(uint packed)
@@ -111,6 +114,7 @@ VSOutput MainVS(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
 	output.UV = float2(lerp(uv0.x, uv1.x, corner.x + 0.5), lerp(uv0.y, uv1.y, 0.5 - corner.y));
 	const float4 color = UnpackColor(particle.Color);
 	output.Color = float4(color.rgb * g_Draw.Intensity, color.a);
+	output.Fog = FogOpacity(world);
 	return output;
 }
 
@@ -118,6 +122,6 @@ float4 MainPS(VSOutput input) : SV_Target0
 {
 	const float4 color = g_Texture.Sample(g_Sampler, input.UV) * input.Color;
 	if ((g_Draw.Flags & ParticleFlagAdditive) != 0)
-		return float4(color.rgb * color.a, 0.0);
-	return color;
+		return float4(color.rgb * color.a * (1.0 - input.Fog), 0.0); // fog takes its light away
+	return float4(lerp(color.rgb, g_View.FogColor, input.Fog), color.a);
 }

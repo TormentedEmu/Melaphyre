@@ -217,6 +217,20 @@ namespace Melaphyre {
 		float SkyboxBlur = 0.0f; // 0..1
 	};
 
+	// Fog over the whole scene (Docs/Design/SceneRenderer.md §14.4): the first active one in hierarchy order
+	// applies. Its entity's place does not matter.
+	struct FogComponent
+	{
+		glm::vec3 Color = glm::vec3(0.62f, 0.7f, 0.78f); // sRGB
+		float Intensity = 1.0f;     // multiplies the colour, for skies brighter than white
+		float Density = 0.02f;      // per metre, at and below Height
+		float Height = 0.0f;        // world Y above which the fog thins out
+		float HeightFalloff = 0.1f; // per metre above Height; 0 = as dense everywhere
+		float StartDistance = 0.0f; // metres in front of the camera without fog
+		float MaxOpacity = 1.0f;    // 0..1
+		float SkyOpacity = 1.0f;    // 0..1: how much of the fog covers the skybox
+	};
+
 	enum class TonemapperType
 	{
 		ACES = 0,

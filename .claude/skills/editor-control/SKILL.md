@@ -22,10 +22,10 @@ live. The same commands are reachable four ways:
   `.mcp.json` runs `python`; where only `python3` exists (many Linux/macOS setups) set
   `MELAPHYRE_PYTHON=python3`.
 - MCP: call `project_create {path, template}` (template `3DStarter`: camera, light, sky,
-  post-processing; `Empty`) or `project_open {path}`. Relative paths start at the repository root. The
+  post-processing; `3DPlatformer`: a small playable level; `Empty`) or `project_open {path}`. Relative paths start at the repository root. The
   server starts a headless editor that lives as long as the MCP session.
 - CLI: a new project needs no `--project`: `python Scripts/melaphyre.py new Games/Dodger [--template
-  Empty] [--name "Dodger"]` (or `call project.create path=Games/Dodger`; paths relative to the working
+  3DPlatformer|Empty] [--name "Dodger"]` (or `call project.create path=Games/Dodger`; paths relative to the working
   directory) creates it and starts its headless editor; `call project.open path=<dir>` attaches to an
   existing one. Then `melaphyre call ... --project <dir>` (or run inside the project folder) starts a
   headless editor when none runs (it exits after 15 minutes without requests); `melaphyre start`
@@ -78,7 +78,7 @@ live. The same commands are reachable four ways:
 
 ```jsonc
 // An entity from a preset with component values (presets: Empty, Cube, Sphere, Capsule, Cylinder,
-// Plane, Quad, Cone, Torus, Camera, DirectionalLight, PointLight, SpotLight, SkyLight, AudioSource,
+// Plane, Quad, Cone, Torus, Camera, DirectionalLight, PointLight, SpotLight, SkyLight, Fog, AudioSource,
 // AudioListener, TextScreen, TextWorld, PostProcess, Sprite, ParticleSystem)
 entity.create {"name": "Crate", "preset": "Cube", "position": [0, 5, 0], "components": {"Rigidbody": {"Mass": 2}}}
 component.set {"entities": ["Crate"], "component": "BoxCollider", "values": {"Restitution": 0.6}}
@@ -116,7 +116,7 @@ Scripts (see the `write-lua-scripts` skill for the language side):
 
 ```jsonc
 asset.write {"path": "Assets/Scripts/Spinner.lua", "content": "local Spinner = {}\nSpinner.Properties = { speed = 90.0 }\nfunction Spinner:OnUpdate(dt)\n\tself.transform:Rotate(Vec3(0, self.speed * dt, 0))\nend\nreturn Spinner\n"}
-lua.check {"script": "Assets/Scripts/Spinner.lua"}          // syntax, load errors, kind (behaviour|module), properties
+lua.check {"script": "Assets/Scripts/Spinner.lua"}          // syntax, load errors, warnings (API typos), kind, properties
 // modules for require may return anything (a table of functions, a function, a value): ok, kind "module";
 // lua.attach needs a behaviour (a table; `attachable` says whether lua.attach accepts the script)
 lua.attach {"entities": ["Crate"], "script": "Assets/Scripts/Spinner.lua", "properties": {"speed": 45}}

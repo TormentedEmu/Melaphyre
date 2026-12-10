@@ -30,7 +30,7 @@ namespace Melaphyre::Interop {
 	static_assert(offsetof(SkinningConstants, JointOffset) == 4 && offsetof(SkinningConstants, JointCount) == 8 && offsetof(SkinningConstants, BaseVertex) == 12);
 	static_assert(offsetof(FrameConstants, DeltaTime) == 4 && offsetof(FrameConstants, FrameIndex) == 8);
 
-	static_assert(sizeof(ViewConstants) == 800 && IsGpuCopyable<ViewConstants>);
+	static_assert(sizeof(ViewConstants) == 848 && IsGpuCopyable<ViewConstants>);
 	static_assert(offsetof(ViewConstants, Projection) == 64);
 	static_assert(offsetof(ViewConstants, ViewProjection) == 128);
 	static_assert(offsetof(ViewConstants, InverseView) == 192);
@@ -48,6 +48,9 @@ namespace Melaphyre::Interop {
 	static_assert(offsetof(ViewConstants, CascadeViewProjection) == 480);
 	static_assert(offsetof(ViewConstants, CascadeSplits) == 736 && offsetof(ViewConstants, CascadeTexelWorldSize) == 752);
 	static_assert(offsetof(ViewConstants, CascadeDepthRange) == 768 && offsetof(ViewConstants, ShadowMapParams) == 784);
+	static_assert(offsetof(ViewConstants, FogColor) == 800 && offsetof(ViewConstants, FogDensity) == 812 && offsetof(ViewConstants, FogHeight) == 816);
+	static_assert(offsetof(ViewConstants, FogHeightFalloff) == 820 && offsetof(ViewConstants, FogStartDistance) == 824);
+	static_assert(offsetof(ViewConstants, FogMaxOpacity) == 828 && offsetof(ViewConstants, FogSkyOpacity) == 832);
 
 	static_assert(sizeof(MaterialConstants) == 80 && IsGpuCopyable<MaterialConstants>);
 	static_assert(offsetof(MaterialConstants, EmissiveFactor) == 16 && offsetof(MaterialConstants, AlphaCutoff) == 28);

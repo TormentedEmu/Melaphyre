@@ -115,6 +115,8 @@ Result<ExportReport> report = GameExporter::Export(*Project::GetActive(), option
   `ExportJson::ParseOptions(params)`, then `GameExporter::Export`, then `ExportJson::Report(report)`;
   errors are named by `ExportErrorKindToString(failure.Kind)` with `ExportJson::FailureData`, a failed
   verification is `BuildVerificationFailed` with `ExportJson::VerificationData`.
+- `bundleDotNet` ships the .NET runtime with the plugins (`DotNet/Runtime`, `DotNetHost::FindHostFxr`); the
+  FeatureTest export test uses it. `report.assets` (`largest`, `byType`) shows what takes the archive's space.
 - `GameExporter::RunGame(executable, args, GameRunOptions)` runs an exported game (verification,
   `build.run`): `Output` is what it printed, `Log` its log file (`CaptureLog` adds `--log-file`
   unless the arguments name one; exports whose marker has no `Identity` predate it and run without).
@@ -145,7 +147,7 @@ Result<ExportReport> report = GameExporter::Export(*Project::GetActive(), option
 - `Plugins/FeatureTestPlugin` provides `FeatureTest.*` functions for `Suites/Plugins.lua`; without .NET
   (or with `--no-plugins`) those checks are skipped, while a plugin that fails to build or load is an
   engine error.
-- Sample games (`Projects/Prismfall`, `Projects/AnimationDemo`, `Projects/UIDemo`, `Projects/EffectsDemo`,
+- Sample games (`Projects/Prismfall`, `Projects/SuperJump`, `Projects/AnimationDemo`, `Projects/UIDemo`, `Projects/EffectsDemo`,
   `Projects/GameplayDemo`):
   `Scripts/test.py`'s "Sample games"
   suite and the CTest entries `Sample games: <name>` run their self-tests (`--test --headless --scene

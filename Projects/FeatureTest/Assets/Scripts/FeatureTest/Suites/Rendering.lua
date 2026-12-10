@@ -1,5 +1,5 @@
 -- Rendering: the main camera and screen conversions, the fields of every rendering component
--- (Camera, Light, SkyLight, PostProcess, MeshRenderer, TextRenderer, SpriteRenderer, LODGroup), and the
+-- (Camera, Light, SkyLight, Fog, PostProcess, MeshRenderer, TextRenderer, SpriteRenderer, LODGroup), and the
 -- Graphics settings and statistics. The renderer draws whatever these tests leave in the scene for a frame (headless
 -- runs render offscreen when a GPU exists).
 local T = require("Scripts.FeatureTest.Harness")
@@ -97,6 +97,28 @@ describe("Rendering components", function()
 		expect(light.shadowBias):toBeNear(0.005, 1e-6)
 		expect(light.shadowNormalBias):toBeNear(0.05, 1e-6)
 		Coroutine.WaitForFrames(1)
+	end)
+
+	it("Fog reads and writes every field", function()
+		local fog = Make("Spare Fog"):AddComponent("Fog")
+		expect(fog.density):toBeNear(0.02, 1e-6)
+		fog.color = Color(1, 0.5, 0.25)
+		fog.intensity = 2
+		fog.density = 0.1
+		fog.height = -3
+		fog.heightFalloff = 0.5
+		fog.startDistance = 12
+		fog.maxOpacity = 0.75
+		fog.skyOpacity = 0.25
+		expect(fog.color):toBeNear(Color(1, 0.5, 0.25, 1), 1e-6)
+		expect(fog.intensity):toBe(2)
+		expect(fog.density):toBeNear(0.1, 1e-6)
+		expect(fog.height):toBe(-3)
+		expect(fog.heightFalloff):toBe(0.5)
+		expect(fog.startDistance):toBe(12)
+		expect(fog.maxOpacity):toBe(0.75)
+		expect(fog.skyOpacity):toBe(0.25)
+		expect(fog.entity.name):toBe("Spare Fog")
 	end)
 
 	it("SkyLight and PostProcess read and write every field", function()

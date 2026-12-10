@@ -2,6 +2,7 @@
 
 #include "Melaphyre/Asset/AssetManager.h"
 #include "Melaphyre/Asset/BuiltinAssets.h"
+#include "Melaphyre/Asset/ColorSpace.h"
 #include "Melaphyre/Asset/Mesh/MeshData.h"
 #include "Melaphyre/Asset/StaticMesh.h"
 #include "Melaphyre/Renderer/DemoScene.h"
@@ -16,6 +17,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <stb_image.h>
 
+#include <limits>
 #include <set>
 
 using namespace Melaphyre;
@@ -386,6 +388,122 @@ TEST_SUITE("GPU")
 			blurredDetail += std::abs(blurred->MeanLuma(x, 32, x + 1, 33) - blurred->MeanLuma(x + 1, 32, x + 2, 33));
 		}
 		CHECK(blurredDetail < sharpDetail);
+	}
+
+	TEST_CASE("GPU scene renderer: fog covers what is far and low, and the sky")
+	{
+		GpuTestScope gpu;
+		Scene scene("Fog");
+		AddCamera(scene, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+		// Black cards at 10 and 30 m, side by side; what is bright on them is fog.
+		MaterialProperties black;
+		black.ShadingModel = MaterialShadingModel::Unlit;
+		black.BaseColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+		const AssetHandle material = CreateMaterial(black);
+		AddMesh(scene, "Near", BuiltinAssets::Quad, material, glm::vec3(-3.0f, 0.0f, -10.0f), glm::vec3(5.0f));
+		AddMesh(scene, "Far", BuiltinAssets::Quad, material, glm::vec3(9.0f, 0.0f, -30.0f), glm::vec3(15.0f));
+		AddNeutralPostProcess(scene);
+		Entity entity = scene.CreateEntity("Fog");
+		FogComponent& fog = entity.AddComponent<FogComponent>();
+		fog.Color = glm::vec3(1.0f);
+		fog.Density = 0.05f;
+		fog.HeightFalloff = 0.0f;
+
+		SceneRenderer renderer({ .Width = 128, .Height = 128 });
+		// The fog on each card: the display value of white at the opacity over black.
+		const auto render = [&](const char* name) {
+			const std::optional<Image> image = RenderImage(renderer, scene, {}, name);
+			REQUIRE(image);
+			const glm::uvec2 nearCard = Pixel(renderer, glm::vec3(-3.0f, 0.0f, -10.0f));
+			const glm::uvec2 farCard = Pixel(renderer, glm::vec3(9.0f, 0.0f, -30.0f));
+			return glm::vec2(ColorSpace::SrgbToLinear(image->GetPixel(nearCard.x, nearCard.y).g), ColorSpace::SrgbToLinear(image->GetPixel(farCard.x, farCard.y).g));
+		};
+		const auto expected = [&](float distance) { return 1.0f - std::exp(-fog.Density * std::max(distance - fog.StartDistance, 0.0f)); };
+		const float nearDistance = glm::length(glm::vec3(-3.0f, 0.0f, -10.0f));
+		const float farDistance = glm::length(glm::vec3(9.0f, 0.0f, -30.0f));
+		glm::vec2 shown = render("FogUniform");
+		CHECK(shown.x == doctest::Approx(expected(nearDistance)).epsilon(0.03));
+		CHECK(shown.y == doctest::Approx(expected(farDistance)).epsilon(0.03));
+		CHECK(shown.y > shown.x + 0.2f);
+
+		// It starts further away, is never denser than asked for, and takes a colour.
+		fog.StartDistance = 20.0f;
+		fog.MaxOpacity = 0.25f;
+		shown = render("FogStart");
+		CHECK(shown.x < 0.01f);
+		CHECK(shown.y == doctest::Approx(0.25f).epsilon(0.03));
+		fog.StartDistance = 0.0f;
+		fog.MaxOpacity = 1.0f;
+		fog.Color = glm::vec3(1.0f, 0.0f, 0.0f);
+		CHECK(render("FogRed").y < 0.01f);
+		fog.Color = glm::vec3(1.0f);
+
+		// Above Height it thins out: from 5 m above, the cards' level is half as dense per 1/falloff, and the same
+		// cards 5 m lower stand in all of it.
+		fog.HeightFalloff = 0.5f;
+		fog.Height = -5.0f;
+		const glm::vec2 thin = render("FogAbove");
+		CHECK(thin.y == doctest::Approx(1.0f - std::exp(-fog.Density * std::exp(-2.5f) * farDistance)).epsilon(0.05));
+		fog.Height = 5.0f;
+		CHECK(render("FogBelow").y == doctest::Approx(expected(farDistance)).epsilon(0.03));
+
+		// An inactive one does nothing; neither do values that make no sense.
+		entity.SetActive(false);
+		CHECK(render("FogOff").y < 0.01f);
+		entity.SetActive(true);
+		fog.Density = std::numeric_limits<float>::quiet_NaN();
+		CHECK(render("FogNaN").y < 0.01f);
+
+		// An orthographic camera measures from its own plane.
+		fog.Density = 0.05f;
+		fog.HeightFalloff = 0.0f;
+		const glm::mat4 view = glm::lookAtRH(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		REQUIRE(renderer.Render(scene, RenderCamera::MakeOrthographic(view, 10.0f, 1.0f, 0.1f, 50.0f), {}));
+	}
+
+	TEST_CASE("GPU scene renderer: fog covers the horizon of the sky, sprites, text and particles")
+	{
+		GpuTestScope gpu;
+		Scene scene("Foggy Sky");
+		AddCamera(scene, glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(0.0f, 2.0f, -1.0f)).GetComponent<CameraComponent>().ClearMode = CameraClearMode::Skybox;
+		scene.CreateEntity("Sky").AddComponent<SkyLightComponent>().Environment = BuiltinAssets::DefaultSky;
+		AddNeutralPostProcess(scene);
+		Entity sprite = scene.CreateEntity("Sprite");
+		sprite.GetTransform().Translation = glm::vec3(-1.0f, 2.0f, -6.0f);
+		SpriteRendererComponent& renderedSprite = sprite.AddComponent<SpriteRendererComponent>();
+		renderedSprite.Sprite = BuiltinAssets::Square;
+		renderedSprite.Color = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+		Entity text = scene.CreateEntity("Text");
+		text.GetTransform().Translation = glm::vec3(1.0f, 2.0f, -6.0f);
+		TextRendererComponent& renderedText = text.AddComponent<TextRendererComponent>();
+		renderedText.Text = "Fog";
+		renderedText.Space = TextSpace::World;
+		scene.CreateEntity("Particles").AddComponent<ParticleSystemComponent>();
+
+		SceneRenderer renderer({ .Width = 128, .Height = 128 });
+		const std::optional<Image> clear = RenderImage(renderer, scene, {}, "FogSkyOff");
+		REQUIRE(clear);
+		FogComponent& fog = scene.CreateEntity("Fog").AddComponent<FogComponent>();
+		fog.Color = glm::vec3(1.0f, 0.0f, 0.0f);
+		fog.Density = 0.2f;
+		fog.HeightFalloff = 1.0f;
+		const std::optional<Image> foggy = RenderImage(renderer, scene, {}, "FogSkyOn");
+		REQUIRE(foggy);
+		// Red at the horizon, less of it above; the near sprite is partly covered.
+		const glm::vec4 horizon = foggy->GetPixel(120, 70);
+		const glm::vec4 top = foggy->GetPixel(120, 4);
+		CHECK(horizon.r > 0.95f);
+		CHECK(horizon.g < 0.05f);
+		CHECK(top.g > horizon.g + 0.1f);
+		const glm::uvec2 card = Pixel(renderer, glm::vec3(-1.0f, 2.0f, -6.0f));
+		CHECK(clear->GetPixel(card.x, card.y).r < 0.02f);
+		CHECK(foggy->GetPixel(card.x, card.y).r > 0.3f);
+
+		// Not over the sky.
+		fog.SkyOpacity = 0.0f;
+		const std::optional<Image> open = RenderImage(renderer, scene, {}, "FogSkyOpen");
+		REQUIRE(open);
+		CHECK(glm::distance(open->GetPixel(120, 70), clear->GetPixel(120, 70)) < 0.02f);
 	}
 
 	TEST_CASE("GPU scene renderer: alpha masks cut out and alpha blending composites")

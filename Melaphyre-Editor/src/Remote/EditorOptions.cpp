@@ -1,5 +1,7 @@
 #include "EditorOptions.h"
 
+#include "Editor/EditorContext.h"
+
 #include "Melaphyre/Core/FileSystem.h"
 
 namespace Melaphyre {
@@ -8,7 +10,7 @@ namespace Melaphyre {
 	{
 		commandLine.AddOption("project", "DIR", "Open this project (its folder or .mproj file)");
 		commandLine.AddOption("new-project", "DIR", "Create a project in DIR (new or empty) and open it");
-		commandLine.AddOption("template", "NAME", "Template of --new-project: 3DStarter (default) or Empty");
+		commandLine.AddOption("template", "NAME", "Template of --new-project: 3DStarter (default), 3DPlatformer or Empty");
 		commandLine.AddOption("name", "NAME", "Name of --new-project (default: the folder name)");
 		commandLine.AddFlag("serve", "Serve remote control (JSON-RPC) for the project; the windowed editor always does unless --no-rpc");
 		commandLine.AddFlag("no-rpc", "Windowed editor: do not serve remote control");
@@ -34,8 +36,8 @@ namespace Melaphyre {
 			return Error("--project and --new-project cannot be combined");
 		if (std::optional<std::string> name = commandLine.GetValue("template"))
 		{
-			if (*name != "3DStarter" && *name != "Empty")
-				return Error("--template must be 3DStarter or Empty, not '{}'", *name);
+			if (!ProjectTemplateFromString(*name))
+				return Error("--template must be 3DStarter, 3DPlatformer or Empty, not '{}'", *name);
 			options.Template = *name;
 		}
 		if ((commandLine.Has("template") || commandLine.Has("name")) && options.NewProject.empty())

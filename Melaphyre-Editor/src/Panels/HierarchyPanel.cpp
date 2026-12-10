@@ -37,6 +37,7 @@ namespace Melaphyre {
 				case HierarchyIcon::Text: return Icons::Text;
 				case HierarchyIcon::Mesh: return Icons::Entity;
 				case HierarchyIcon::Sky: return Icons::Sky;
+				case HierarchyIcon::Fog: return Icons::Fog;
 				case HierarchyIcon::PostProcess: return Icons::PostProcess;
 				case HierarchyIcon::Entity: return Icons::Entity;
 			}
@@ -644,6 +645,7 @@ namespace Melaphyre {
 			create("PointLight", "Point Light");
 			create("SpotLight", "Spot Light");
 			create("SkyLight", "Sky Light");
+			create("Fog", "Fog");
 			ImGui::EndMenu();
 		}
 		create("Camera", "Camera");

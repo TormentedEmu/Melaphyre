@@ -503,7 +503,7 @@ TEST_SUITE("Renderer")
 		CHECK(extract() == std::vector<std::string>{ "Near", "Far Again" });
 	}
 
-	TEST_CASE("LOD: a hidden renderer's light, text, sprite, particles, sky, post-processing and icons are still extracted")
+	TEST_CASE("LOD: a hidden renderer's light, text, sprite, particles, sky, fog, post-processing and icons are still extracted")
 	{
 		// Every component type the extraction walk stamps (m_ExtractsMore) on an entity of a culled level, next
 		// to a mesh renderer the level hides. A type read by the walk but not stamped would fail here.
@@ -520,6 +520,7 @@ TEST_SUITE("Renderer")
 		add("Sprite").AddComponent<SpriteRendererComponent>().Sprite = AssetHandle(4242);
 		add("Particles").AddComponent<ParticleSystemComponent>();
 		add("Sky").AddComponent<SkyLightComponent>();
+		add("Fog").AddComponent<FogComponent>();
 		add("Post").AddComponent<PostProcessComponent>();
 		add("Camera").AddComponent<CameraComponent>().Primary = false;
 		add("Audio").AddComponent<AudioSourceComponent>();
@@ -540,6 +541,7 @@ TEST_SUITE("Renderer")
 		CHECK(renderScene.GetSpriteItems().size() == 1);
 		CHECK(renderScene.GetParticleItems().size() == 1);
 		CHECK(renderScene.GetSkyLight() != nullptr);
+		CHECK(renderScene.GetFog() != nullptr);
 		CHECK(renderScene.GetPostProcess() != nullptr);
 		CHECK(renderScene.GetCameraItems().size() == 1);
 		// Icons: the light, the particles, the camera and the audio source.

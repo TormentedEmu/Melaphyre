@@ -1,0 +1,79 @@
+FileVersion: 2
+Prefab: Player
+Entities:
+  - Entity: 8648438914288150943
+    EntityInfo:
+      Name: Player
+      Tag: Player
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 0
+      Children: [16971651546809270757]
+    Transform:
+      Translation: [0, 0.1, 2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CharacterController:
+      Height: 1.8
+      Radius: 0.4
+      StepHeight: 0.35
+      SlopeLimit: 45
+      Center: [0, 0.9, 0]
+      RideMovingGround: true
+    Script:
+      Scripts:
+        - Script: !asset 4992201366781114123
+          Enabled: true
+          Properties:
+            {}
+  - Entity: 16971651546809270757
+    EntityInfo:
+      Name: Model
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 8648438914288150943
+      Children: [15301812855804588162, 7506109767434845068]
+    Transform:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+  - Entity: 15301812855804588162
+    EntityInfo:
+      Name: Body
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16971651546809270757
+      Children: []
+    Transform:
+      Translation: [0, 0.9, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.8, 0.9, 0.8]
+    MeshRenderer:
+      Mesh: 6
+      Materials: [7838058529695615311]
+      CastShadows: true
+      ReceiveShadows: true
+  - Entity: 7506109767434845068
+    EntityInfo:
+      Name: Visor
+      Tag: Untagged
+      Layer: 0
+      Active: true
+    Relationship:
+      Parent: 16971651546809270757
+      Children: []
+    Transform:
+      Translation: [0, 1.38, -0.3]
+      Rotation: [0, 0, 0]
+      Scale: [0.5, 0.2, 0.25]
+    MeshRenderer:
+      Mesh: 1
+      Materials: [3176592944394902450]
+      CastShadows: true
+      ReceiveShadows: true
+EntityCount: 4

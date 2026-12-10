@@ -16,6 +16,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -23,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace Melaphyre {
@@ -60,9 +62,27 @@ namespace Melaphyre {
 
 	enum class ProjectTemplate
 	{
-		Empty = 0,  // one empty scene
-		Starter3D   // one Basic scene
+		Empty = 0,    // one empty scene
+		Starter3D,    // one Basic scene
+		Platformer3D  // a small playable level (Resources/Editor/Templates/3DPlatformer)
 	};
+
+	// The templates' names in commands and on the command line, and what a menu says about them.
+	struct ProjectTemplateInfo
+	{
+		ProjectTemplate Template;
+		const char* Name;
+		const char* Label;
+	};
+
+	inline constexpr std::array<ProjectTemplateInfo, 3> ProjectTemplates = { {
+		{ ProjectTemplate::Empty, "Empty", "Empty" },
+		{ ProjectTemplate::Starter3D, "3DStarter", "3D Starter (camera, light, sky)" },
+		{ ProjectTemplate::Platformer3D, "3DPlatformer", "3D Platformer (a playable level)" },
+	} };
+
+	std::vector<std::string> GetProjectTemplateNames();
+	std::optional<ProjectTemplate> ProjectTemplateFromString(std::string_view name);
 
 	// What to do with unsaved changes when a command would discard them.
 	enum class UnsavedChangesPolicy
@@ -236,6 +256,9 @@ namespace Melaphyre {
 		// Poses the previewed Animator in `scene` (the edit scene, after its world transforms were
 		// updated); ends the preview when the entity or its controller went away.
 		void ApplyAnimationPreview(Scene& scene);
+		// An entity's world matrix as the views show it: in edit mode bones, and what is attached to them, stand
+		// where the pose puts them (since the last ApplyAnimationPreview).
+		glm::mat4 GetShownWorldTransform(Entity entity) const;
 		// The edit-mode particle preview (Docs/Design/Particles.md §7.2): the selected particle systems and
 		// those started by particles.* simulate with the editor's frames, without changing the scene.
 		ParticlePreview& GetParticlePreview() { return m_ParticlePreview; }
@@ -380,6 +403,7 @@ namespace Melaphyre {
 		std::filesystem::path m_LastExportExecutable;
 		uint64_t m_StateVersion = 0;
 		std::optional<AnimationPreviewState> m_AnimationPreview;
+		std::unordered_set<UUID> m_PosedAnimators; // the edit scene's, as of the last ApplyAnimationPreview
 		ParticlePreview m_ParticlePreview;
 	};
 

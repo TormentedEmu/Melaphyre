@@ -12,7 +12,7 @@
 namespace Melaphyre {
 
 	// The editor's command line (Docs/Design/RemoteControl.md §7.1):
-	//   Melaphyre-Editor [--project <dir> | --new-project <dir> [--template Empty|3DStarter] [--name N]]
+	//   Melaphyre-Editor [--project <dir> | --new-project <dir> [--template Empty|3DStarter|3DPlatformer] [--name N]]
 	//                    [--headless] [--serve] [--port N] [--exec file.json] [--exec-output file.json]
 	//                    [--idle-timeout S] [--parent-pid PID] [--no-rpc] [--max-message-mb N]
 	//                    [--dump-commands file.json] [--dump-commands-md file.md]

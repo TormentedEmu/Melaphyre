@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 
 namespace Melaphyre {
@@ -21,7 +22,7 @@ namespace Melaphyre {
 		EditorUI& m_UI;
 		std::string m_Name = "My Game";
 		std::string m_Location;
-		int m_Template = 1; // Empty, 3D Starter
+		size_t m_Template = 1; // into ProjectTemplates
 		std::string m_Error;
 	};
 

@@ -93,7 +93,8 @@ it works too). Without a project it shows the **Project Launcher**:
 
 1. Under **New Project**, choose a folder (the folder icon), type a name, pick the **3D Starter**
    template and press **Create Project**. 3D Starter gives you a camera, a sun, a sky and
-   post-processing; Empty gives you an empty scene.
+   post-processing; 3D Platformer gives you a small level to play and change; Empty gives you an empty
+   scene.
 2. The editor opens the project. Recent projects are listed on the left the next time.
 
 The window is laid out like Unity's:
@@ -241,6 +242,10 @@ editor's command layer by an AI agent.
 
   Add `--scene Assets/Scenes/SelfTest.scene --test --headless` to run its built-in self-test instead;
   the exit code is the number of failures.
+
+`Projects/SuperJump` is a 3D platformer written as a tutorial: its `README.md` lists the scripts in the order to
+read them, each commented for someone new to the engine, from the smallest behaviour to a character
+controller, menus and a C# plugin. Open it, press Play, and run and jump with WASD and Space.
 
 `Projects/AnimationDemo` shows skeletal animation: a third-person mannequin that walks, runs, jumps
 and swings a sword (WASD or a gamepad; its `README.md` lists the keys and how the controllers and

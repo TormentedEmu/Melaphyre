@@ -3,6 +3,7 @@
 #include "Melaphyre/Core/Result.h"
 #include "Melaphyre/Scene/Entity.h"
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -43,6 +44,11 @@ namespace Melaphyre {
 		// Poses `animator` with `state` (empty: the controller's default state) at `time` seconds of the
 		// state (its speed applies; looping states wrap). Errors name what is missing.
 		static Result<void> Apply(Scene& scene, Entity animator, std::string_view state, float time);
+		// Poses every active Animator but `except` with the first frame of its controller's default state, as it
+		// will stand when the game starts; returns those posed. Animators without a controller or clip, or whose
+		// assets are still being imported, keep their stored pose, and so does one with a bone in `selection`:
+		// a bone somebody edits stands where its transform says.
+		static std::vector<Entity> ApplyDefaultPoses(Scene& scene, Entity except, std::span<const UUID> selection);
 		// The seconds one play of a state lasts (its clip's length over its speed); errors as Apply.
 		static Result<float> GetStateLength(Entity animator, std::string_view state);
 	};

@@ -122,6 +122,7 @@ namespace Melaphyre {
 		Pose Previous;
 		Pose Current;
 		bool Interpolating = false;
+		std::optional<Pose> Shown; // the local pose its transform showed before this frame's fixed steps
 		bool KeepPrevious = false; // dynamic body placed by MovePosition: interpolate from the old pose
 		bool WriteBack = false;    // kinematic body moved by MovePosition/MoveRotation this step
 		bool ForceWrite = false;   // write the simulated pose after the next step (interpolation switched off)
@@ -133,6 +134,18 @@ namespace Melaphyre {
 		JPH::Ref<JPH::CharacterVirtual> Character;
 		glm::vec3 CharacterVelocity = glm::vec3(0.0f);
 		CollisionFlags LastCollisionFlags = CollisionFlags::None;
+		// The ground the last Move ended on (CharacterControllerComponent::RideMovingGround): the next one
+		// carries the character by how far that entity moved since. Its transform, not the body's velocity:
+		// a platform moved by a transform edit has its whole velocity in one physics step and none in the
+		// next, and characters move in the scripts' updates, at any rate between steps.
+		UUID Ground = 0;
+		Pose GroundPose;
+		glm::vec3 GroundPoint = glm::vec3(0.0f); // world space: where the character touched it
+		glm::vec3 GroundVelocity = glm::vec3(0.0f);
+		// The frame and the physics step GroundPose was read in: a second Move in the same one finds
+		// ground that has not moved, which is not ground that stopped.
+		uint64_t GroundFrame = 0;
+		uint64_t GroundStep = 0;
 	};
 
 	// The slot a sub-shape belongs to, or -1 (no slots: an empty rigidbody or a character). Only for

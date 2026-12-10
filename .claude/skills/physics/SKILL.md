@@ -46,6 +46,8 @@ Never `using namespace JPH` (`JPH::PhysicsSystem`/`JPH::PhysicsScene` collide wi
 5. `SyncTransforms` — transform edits (bitwise vs `LastWorld`): static → move + wake, kinematic →
    `MoveKinematic`, dynamic → teleport; `MovePosition` targets; zero stale kinematic velocity.
 6. `PhysicsSystem::Update` (Jolt workers run here and only here).
+   Scripts see the simulated pose of interpolated bodies in their `OnFixedUpdate`
+   (`PhysicsScene::OnBeforeFixedUpdate` → `ShowSimulatedPoses`), the rendered one everywhere else.
 7. `SyncJoints` runs before the update (after the bodies); `CheckJointBreaks` after it, then
    `WriteBack` (parents first), `ProcessContacts`, `Dispatch`, `DispatchJointBreaks`.
 
@@ -53,6 +55,14 @@ Rules that keep it deterministic: Jolt calls in UUID order (records live in a `s
 contacts sorted before processing, events sorted by (A, B, kind, phase), query results sorted.
 `LastWorld` is the world matrix as physics last read or wrote it: never compare poses with a
 tolerance to detect user edits.
+
+## Characters
+
+`JoltScene::MoveCharacter` (called by `CharacterController.Move`): `RideGround` carries the character by how
+far the entity it stood on moved since its last move (its transform, never the body's velocity), then the
+character's own move runs, then `UpdateGround` remembers the new ground. Ground that sinks is followed by the
+own move (Jolt takes a character slower than its sinking ground for one that leaves it); ground that rises
+pushes by itself. Other characters are never ridden; a teleport (`PlaceCharacter`) drops the ground.
 
 ## Adding a feature
 

@@ -320,6 +320,7 @@ namespace Melaphyre {
 		float StepHeight = 0.3f;
 		float SlopeLimit = 45.0f; // degrees
 		glm::vec3 Center = glm::vec3(0.0f);
+		bool RideMovingGround = true; // Move carries the character along with what it stands on
 	};
 
 	// --- Audio ----------------------------------------------------------------------------------

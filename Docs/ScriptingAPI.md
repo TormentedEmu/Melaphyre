@@ -328,6 +328,22 @@ return Player
   its transitions pick the clips; a transition that should react at once has **Has Exit Time** off.
 - Step Height is how high a ledge the character walks up without a jump, Slope Limit how steep a slope
   still counts as ground.
+- The character rides what it stands on: on a moving platform, a lift or a turntable, `Move` first carries it
+  along (and turns it), then does what the script asked. The script needs no line for it, and one that adds
+  the platform's velocity itself moves twice as far: untick **Ride Moving Ground** to leave it to the script,
+  which can read `controller:GetGroundVelocity()`. `GetVelocity()` is relative to the ground, so a character
+  that stands still on a platform plays its idle animation.
+- In the air nothing carries it: a jump straight up lets the platform slide away below. To keep its speed
+  instead, remember it while on the ground and add it to the moves until landing:
+
+  ```lua
+  if self.controller:IsGrounded() then
+  	self.carried = self.controller:GetGroundVelocity()
+  	self.carried.y = 0
+  else
+  	motion = motion + self.carried * dt
+  end
+  ```
 
 ### A physics body: the Rigidbody
 
@@ -391,8 +407,10 @@ return Player
   teleport it: it lands inside walls and is pushed out again, and its fall starts anew. Set its velocity or
   add forces, and do it in `OnFixedUpdate`, which runs once per physics step.
 - The body's own gravity does the falling (Use Gravity); the script only keeps the vertical speed it reads.
-- With **Interpolate** on (the default) the transform shows the body a step behind, smoothly. Keep what the
-  script steers (here `self.facing`) in the script instead of reading it back from the transform.
+- With **Interpolate** on (the default) the transform shows the body a step behind, smoothly; in
+  `OnFixedUpdate` it shows where the body is, so `body:MovePosition(self.transform.position + velocity * dt)`
+  goes at that velocity. Keep what the script steers (here `self.facing`) in the script instead of reading it
+  back from the transform.
 - Freeze Position and Freeze Rotation lock world axes: a 2D game freezes Position Z and Rotation X and Y.
 
 ## Input actions
@@ -1418,9 +1436,11 @@ A capsule character moved by scripts that slides along walls and climbs steps.
 | `stepHeight` | property | `number` | Step Height (StepHeight). Range [0, 100]. |
 | `slopeLimit` | property | `number` | Steepest walkable slope in degrees. Range [0, 90]. |
 | `center` | property | `Vec3` | Center (Center). |
-| `Move` | method | `CharacterController:Move(motion: Vec3, deltaTime: number): integer` | Moves the character now, sliding along walls and climbing steps; returns collision flags (Sides 1, Above 2, Below 4). |
+| `rideMovingGround` | property | `boolean` | Move carries the character along with the ground it stands on (lifts, moving platforms, turntables). Off: scripts do it. |
+| `Move` | method | `CharacterController:Move(motion: Vec3, deltaTime: number): integer` | Moves the character now, sliding along walls and climbing steps, and along with moving ground (rideMovingGround); returns collision flags (Sides 1, Above 2, Below 4). |
 | `IsGrounded` | method | `CharacterController:IsGrounded(): boolean` | Whether the last Move ended on walkable ground. |
-| `GetVelocity` | method | `CharacterController:GetVelocity(): Vec3` | The velocity of the last Move (m/s). |
+| `GetVelocity` | method | `CharacterController:GetVelocity(): Vec3` | The velocity of the last Move (m/s), relative to the ground the character rides. |
+| `GetGroundVelocity` | method | `CharacterController:GetGroundVelocity(): Vec3` | The velocity of the moving ground the last Move ended on (m/s), zero in the air. A jump keeps it when the script adds it to the moves until landing. |
 
 ### FixedJoint (component)
 

@@ -1538,9 +1538,10 @@ local MeshCollider = {}
 ---@field stepHeight number Step Height (StepHeight). Range [0, 100].
 ---@field slopeLimit number Steepest walkable slope in degrees. Range [0, 90].
 ---@field center Vec3 Center (Center).
+---@field rideMovingGround boolean Move carries the character along with the ground it stands on (lifts, moving platforms, turntables). Off: scripts do it.
 local CharacterController = {}
 
----Moves the character now, sliding along walls and climbing steps; returns collision flags (Sides 1, Above 2, Below 4).
+---Moves the character now, sliding along walls and climbing steps, and along with moving ground (rideMovingGround); returns collision flags (Sides 1, Above 2, Below 4).
 ---@param motion Vec3
 ---@param deltaTime number
 ---@return integer
@@ -1550,9 +1551,13 @@ function CharacterController:Move(motion, deltaTime) end
 ---@return boolean
 function CharacterController:IsGrounded() end
 
----The velocity of the last Move (m/s).
+---The velocity of the last Move (m/s), relative to the ground the character rides.
 ---@return Vec3
 function CharacterController:GetVelocity() end
+
+---The velocity of the moving ground the last Move ended on (m/s), zero in the air. A jump keeps it when the script adds it to the moves until landing.
+---@return Vec3
+function CharacterController:GetGroundVelocity() end
 
 ---Glues this rigidbody to another one (or to the world).
 ---@class FixedJoint : Component

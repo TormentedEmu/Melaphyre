@@ -104,7 +104,11 @@ namespace Melaphyre {
 		// --- ISceneSystem ---------------------------------------------------------------------------
 		void OnRuntimeStart() override;
 		void OnRuntimeStop() override;
+		// While the fixed steps run, the transforms of Interpolate bodies show the simulated pose: what a
+		// script adds a step's motion to.
+		void OnBeforeFixedUpdate(Timestep fixedTimestep) override;
 		void OnFixedUpdate(Timestep fixedTimestep) override;
+		void OnAfterFixedUpdates() override;
 		// Render interpolation of Interpolate bodies (alpha = the scene's fixed-step alpha).
 		void OnLateUpdate(Timestep timestep) override;
 		void OnEntityDestroyed(Entity entity) override;
@@ -165,14 +169,17 @@ namespace Melaphyre {
 
 		// --- Character controller -------------------------------------------------------------------
 		// Moves the character by `displacement` now (collide and slide, steps, slopes) and writes the
-		// entity's transform. `deltaTime` is the time the move covers (it sets the character's velocity
-		// and the push applied to bodies); without it the fixed step is used inside OnFixedUpdate
-		// (Scene::IsInFixedUpdate) and the scene's last frame time elsewhere.
+		// entity's transform; first along with the ground it stands on, when that moved since its last Move
+		// (CharacterControllerComponent::RideMovingGround). `deltaTime` is the time the move covers (it sets
+		// the character's velocity and the push applied to bodies); without it the fixed step is used inside
+		// OnFixedUpdate (Scene::IsInFixedUpdate) and the scene's last frame time elsewhere.
 		CollisionFlags MoveCharacter(Entity entity, const glm::vec3& displacement);
 		CollisionFlags MoveCharacter(Entity entity, const glm::vec3& displacement, float deltaTime);
 		bool IsCharacterGrounded(Entity entity) const;
-		// Velocity of the last Move.
+		// Velocity of the last Move, relative to the ground the character rides.
 		glm::vec3 GetCharacterVelocity(Entity entity) const;
+		// Velocity of the ground the last Move ended on, where the character stands (zero in the air).
+		glm::vec3 GetCharacterGroundVelocity(Entity entity) const;
 
 		// --- Joints (Docs/Design/Joints.md) ----------------------------------------------------------
 		// The state of the entity's joint of `type`, or std::nullopt when the entity has no such joint.

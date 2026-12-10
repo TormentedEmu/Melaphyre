@@ -114,6 +114,16 @@ namespace Melaphyre {
 		m_Scene->Step(fixedTimestep.GetSeconds());
 	}
 
+	void PhysicsScene::OnBeforeFixedUpdate([[maybe_unused]] Timestep fixedTimestep)
+	{
+		m_Scene->ShowSimulatedPoses();
+	}
+
+	void PhysicsScene::OnAfterFixedUpdates()
+	{
+		m_Scene->ShowRenderedPoses();
+	}
+
 	void PhysicsScene::OnLateUpdate([[maybe_unused]] Timestep timestep)
 	{
 		m_Scene->Interpolate(m_Scene->SceneRef.GetFixedStepAlpha());
@@ -460,6 +470,12 @@ namespace Melaphyre {
 	{
 		BodyRecord* record = FindCharacter(*m_Scene, entity, "CharacterController.GetVelocity");
 		return record != nullptr ? record->CharacterVelocity : glm::vec3(0.0f);
+	}
+
+	glm::vec3 PhysicsScene::GetCharacterGroundVelocity(Entity entity) const
+	{
+		BodyRecord* record = FindCharacter(*m_Scene, entity, "CharacterController.GetGroundVelocity");
+		return record != nullptr ? record->GroundVelocity : glm::vec3(0.0f);
 	}
 
 	std::optional<PhysicsBodyInfo> PhysicsScene::GetBodyInfo(Entity entity) const
